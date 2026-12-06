@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, inject } from "vue";
 import type { Tab } from "@sodashitsu/protocol";
 import PaneFrame from "./PaneFrame.vue";
 import PaneLayout from "./PaneLayout.vue";
 import PluginView from "./PluginView.vue";
 import TerminalPane from "./TerminalPane.vue";
 import NativeTabView from "./NativeTabView.vue";
+import { NativeCompositionKey } from "../injection.js";
+import { notificationZoomFor } from "../../../../../candidate/native-notification-open";
 
 const props = defineProps<{ tab: Tab; paneFrames?: boolean; followResize?: boolean; active?: boolean }>();
+const native = inject(NativeCompositionKey, null);
+const zoom = computed(() => notificationZoomFor(props.tab, native?.notificationZoom.value ?? null, native?.client.connectionId ?? null));
 const app = computed(() => !!props.tab.plugin && props.tab.perspective !== "terminal");
 </script>
 
@@ -17,7 +21,7 @@ const app = computed(() => !!props.tab.plugin && props.tab.perspective !== "term
       <NativeTabView v-if="active !== false && tab.nativeView && tab.nativeView !== 'web-preview'" :key="tab.id" class="tab-workspace-layer" :tab="tab" />
       <!-- visibility/inert preserve the terminal DOM and measurable size. -->
       <div v-if="!tab.nativeView" class="tab-workspace-layer" :class="{ 'tab-workspace-hidden': app || !!tab.nativeView }" :inert="app || !!tab.nativeView || undefined" :aria-hidden="app || !!tab.nativeView || undefined" data-work-panes>
-        <PaneLayout :workspace-id="tab.workspaceId" :tab-id="tab.id" :layout="tab.layout" :zoomed-pane-id="tab.zoomedPaneId" :follow-resize="followResize" :pane-frames="paneFrames">
+        <PaneLayout :workspace-id="tab.workspaceId" :tab-id="tab.id" :layout="tab.layout" :zoomed-pane-id="zoom" :follow-resize="followResize" :pane-frames="paneFrames">
           <template #pane="{ paneId }"><TerminalPane :pane-id="paneId" /></template>
         </PaneLayout>
       </div>

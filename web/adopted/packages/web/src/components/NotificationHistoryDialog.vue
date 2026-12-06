@@ -96,15 +96,22 @@ function onNativeCancel(ev: Event): void {
   else close();
 }
 
-/** 行の［移動］。**先に閉じてから**移る（`GotoPicker.accept` と同じ順。閉じたあとに `focusPane` するので端末へフォーカスが移る）。 */
-function go(key: string): void {
+/** 対象の確認と描画が済んだら、この操作を始めたダイアログを閉じる。 */
+async function go(key: string): Promise<void> {
+  const paneId = rows.value.find(row => row.key === key)?.paneId;
+  const context = view.dialogContext;
+  const opened = await notifications?.focusHistoryEntry(key);
+  if (!opened || !isOpen.value || view.dialogContext !== context) return;
   view.closeDialog();
-  notifications?.focusHistoryEntry(key);
+  await nextTick();
+  if (paneId && !view.modalOpen && view.focusedPaneId === paneId) registry?.focus(paneId);
 }
 
 /** 行の［×］。消えた行の次（無ければ前）の行へ、0 件なら［閉じる］へフォーカスを移す（AC12）。 */
-function remove(key: string, index: number): void {
-  notifications?.dismissHistoryEntry(key);
+async function remove(key: string, index: number): Promise<void> {
+  const context = view.dialogContext;
+  const removed = await notifications?.dismissHistoryEntry(key);
+  if (!removed || !isOpen.value || view.dialogContext !== context) return;
   void nextTick(() => {
     const goButtons = dialogEl.value?.querySelectorAll<HTMLElement>(".nh-go");
     const target = goButtons && goButtons.length > 0 ? goButtons[Math.min(index, goButtons.length - 1)] : dialogEl.value?.querySelector<HTMLElement>(".nh-close");
@@ -165,7 +172,7 @@ function cancelClear(): void {
           <span class="nh-move" aria-hidden="true">移動</span>
         </button>
         <button data-assistant-feature type="button" class="nh-del" :aria-label="`削除: ${e.label}`" @click="remove(e.key, i)">×</button>
-        <NotificationWorkSummary :pane-id="e.paneId" :notice-key="e.key" />
+        <NotificationWorkSummary v-if="isOpen" :pane-id="e.paneId" :notice-key="e.key" />
       </li>
     </ul>
     <div class="nh-actions">

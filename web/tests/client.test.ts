@@ -2082,6 +2082,43 @@ describe('current preview application and navigation', () => {
 });
 
 describe('notification requests on the management socket', () => {
+  it('retains a sent decision receipt after a shared push retires its UI owner', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const normal = socket.handler; let current = true;
+    socket.handler = request => { if (request.method !== 'notification_update') normal(request); };
+    const decision = { workspace_id: W, pane_id: P, run_id: R, notice_id: C, status: 'resolved' as const };
+    const work = f.c.updateDecision(decision, () => current);
+    await tick(); const request = socket.sent.find(frame => frame.method === 'notification_update')!;
+    expect(request).toBeDefined(); current = false;
+    socket.reply(request.id, { revision: '1', record: { ...decision, kind: 'waiting', at: 1 } });
+    await expect(work).resolves.toMatchObject({ revision: 1n, record: decision });
+    expect(socket.sent.filter(frame => frame.method === 'notification_update')).toHaveLength(1);
+    expect(f.c.phase).toBe('ready');
+  });
+  it('uses a local socket for inbox watch, exact unwatch, and pushed snapshots', async () => {
+    const f = fixture(); const packets = vi.fn(); f.hooks.notifications = packets; await f.ready();
+    const socket = f.sockets[0]!;
+    const original = socket.handler;
+    socket.handler = request => {
+      if (request.method === 'notification_inbox_subscribe') socket.reply(request.id, { watch_id: C, revision: '1', notices: [] });
+      else if (request.method === 'notification_inbox_unsubscribe') socket.reply(request.id, { watch_id: C });
+      else original(request);
+    };
+    expect((await f.c.subscribeInbox(C, () => true)).watch_id).toBe(C);
+    socket.frame({ event: 'notification_inbox_changed', watch_id: C, revision: '2', notices: [] });
+    await tick();
+    expect(packets).toHaveBeenCalledWith({ type: 'inbox', snapshot: { watch_id: C, revision: 2n, notices: [] } });
+    await f.c.unsubscribeInbox(C, () => true);
+    expect(socket.sent.findLast(frame => frame.method === 'notification_inbox_unsubscribe')?.params).toEqual({ watch_id: C });
+    await expect(f.c.unsubscribeInbox(C, () => false)).rejects.toMatchObject({ code: 'stale_connection' });
+    expect(socket.sent.filter(frame => frame.method === 'notification_inbox_unsubscribe')).toHaveLength(1);
+  });
+
+  it('does not subscribe inbox over a scoped bridge', async () => {
+    const f = fixture(true); await f.ready();
+    await expect(f.c.subscribeInbox(C, () => true)).rejects.toMatchObject({ code: 'stale_connection' });
+    expect(f.sockets[0]!.sent.some(frame => frame.method === 'notification_inbox_subscribe')).toBe(false);
+  });
   it('can select a newer live watch while the first reply is held and drops invalidated writes before send', async () => {
     const f = fixture();
     await f.ready();
@@ -3538,4 +3575,42 @@ it('cancels one explicit usage report on the original socket without automatic r
  await tick();expect(requestId).toBeGreaterThan(0);abort.abort();await expect(pending).rejects.toMatchObject({code:'agent_cancelled'});await tick();
  expect(socket.sent.filter(v=>v.method==='agent_usage_analysis_generate')).toHaveLength(1);
  expect(socket.sent.filter(v=>v.method==='agent_usage_analysis_cancel').map(v=>v.params)).toEqual([{request_id:requestId}]);
+});
+
+it('completes a visible non-active notification handover without taking input', async () => {
+  const f = fixture(); await f.ready(); const socket = multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
+  const lease = await f.c.prepareNotification(notice, () => true, async () => true);
+  expect(lease.promote()).toBe(true);
+  await f.c.view([Q], null);
+  expect(f.c.canResize(Q, R)).toBe(false);
+  const prior = socket.sent.filter(item => item.method === 'pane_subscribe').length;
+  expect(await f.c.completeNotificationHandover(notice, () => true)).toBe(true);
+  expect(f.c.canResize(Q, R)).toBe(true);
+  expect(() => f.c.input(Q, new Uint8Array([66]))).toThrow(OperationError);
+  expect(socket.sent.filter(item => item.method === 'pane_subscribe')).toHaveLength(prior);
+  await f.c.view([Q], Q);
+  f.c.input(Q, new Uint8Array([66])); await tick();
+  expect(socket.sent.filter(item => item.method === 'pane_input').at(-1)?.params?.pane_id).toBe(Q);
+  lease.release();
+});
+
+it('retires a non-active notification paint if its owner changes during the paint', async () => {
+  const f = fixture(); await f.ready(); multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  let current = true, finish!: (painted: boolean) => void;
+  const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
+  const lease = await f.c.prepareNotification(notice, () => current, async () => true);
+  expect(lease.promote()).toBe(true); await f.c.view([Q], null);
+  f.hooks.render = () => new Promise(resolve => { finish = resolve; });
+  const painting = f.c.completeNotificationHandover(notice, () => current);
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  current = false; finish(true);
+  await expect(painting).rejects.toMatchObject({ code: 'stale_connection' });
+  expect(f.c.canResize(Q, R)).toBe(false); lease.release();
 });

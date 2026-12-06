@@ -1029,3 +1029,61 @@ Received: 2
 - `ask-adoption-browser-v3`: exit0、31.618秒、log SHA `3aaee30023f0dfd9d32203831567bad68b28b109c4e228e24c46f4fafb66f87a`。private0700 state/HOMEと実server/WS/PTY/CLI、実native /ask-view資産とCSPを通して確認。6形式/条件/画像/実音声ボタン/コード、Other衝突の非送信と空Other+通常選択、任意single省略、singleだけの補足、512KiB超UTF8Markdownの複数実readと表示中の回答無効、HTML sandbox、frame内Ctrl+Enter/Escで親focusのみ、navigation失敗でも非取消・親ボタンの取消1回、reload後の有効質問と取消を確認。回答5件/取消2件、pageerror0。
 
 ログと実行argv/exitは `.git/aidev-notification-fixtures/local-work-inspection-primary/<label>.log` と同名receiptを参照。GUI私有fixtureは `next-ask-gui/check-ask.mjs`、最終結果 `/tmp/soda-ask-browser-A5pjPA/result.json`。正式T5独立点検、全画素比較、機器切替/遠隔と配布入口は継続する。
+
+## T5 通知・履歴の候補接続（D72/D73、限定検証）
+
+対象HEAD `4598c074` からの所有Web差分。rootが固定原典の通知controller/store、Bell/History/WorkSummary/Toastの制御、native Notice/Screen/Delivery/History/Summariesとprepare/confirm、server既存inboxを直接照合した。旧agentの連番による通知検知と旧wireを外し、UUID/run/current通知を元画面へ渡す。原典の表示・案内・音・OS API・queue helperを再用し、履歴の形式はnative Noticeだけにする。未使用の旧judged store APIは削除した。
+
+- `notification-inbox-client-v1`: pure通知13/delivery9/history1/summary4の27件成功後、新Client試験が非同期receive前にassertして失敗。fixtureに既存tickを追加した `notification-inbox-client-v2` はClient対象3件成功、exit0/3.311秒、SHA `a65e0715d27c812ce552cd001e21377391118f2c2fdbf25720fcf5f11a786b8b`。v1全体SHA `384ffc9d6551578c723f59b6034d5f15a8b684a2e85932b7dcd96601798728e5`。
+- `notification-controller-v1`: controller3/store1とScreenの既知receipt1が成功、exit0/3.325秒、SHA `8df91fdd92b6dbe1f260a97ce7107023ee179ce71d10dc8116cc594196d2e7aa`。初回基準線・一時待機・失敗時route保持、要約失効のOS取消、live消失後の既知応答を確認。
+- `notification-integration-web-v1`: 候補と直接所有component/試験の型、open3/既存terminal bridge5が成功、exit0/23.812秒、SHA `09296ab2c81622ae9f264e8c234c7ad9bb5e5f1d570940e415b93f7fd9bb542d`。
+- `notification-receipt-negative-v1`: Screenで受理済みreceiptを捨てる箇所だけ一時的に戻し、同じ単体が実際に失敗。source bytesを元通りに復元しSHA `ff22b1609aa2e13fbb0eaae26f58a13874542d2180f373386b8a4bed4d01f788` を確認後、同じ正例が成功。run自体exit0/1.397秒、SHA `4cb8f6d748b813fc8a8e42636f051f5af0200d25799fca479415f5fcf066d34b`。失敗の生出力抜粋:
+
+```text
+FAIL tests/notifications.test.ts > notification screen > retains a known decision receipt after the live row disappears first
+AssertionError: expected undefined to deeply equal { revision: 2n, record: { …(7) } }
+```
+
+- `notification-bundle-v1`: 983moduleの候補bundleとGUI構文成功、exit0/3.530秒、SHA `787044856656e409238b349863da29be6b3709992abaced0a852bb296ee331ec`。
+- `notification-browser-v1`: 通知とOS許可案内を同じsticky selectorで数えたfixtureが失敗。実画面で確認し［移動］付き通知だけに限定。製品変更なし。exit1/26.181秒、SHA `2c7659a4f2ce71f4853ccdfe8890e9b5c20be2bac0071c4ab5eb1add3c61fe20`。
+- `notification-browser-v2`: hidden通知先のprepaintでACKが出ず切離しに失敗。通常Registryが指定するxterm `allowProposedApi:true` が一時rendererに無かった。NativeDisplayが読むunicode APIを実packageで直接確認し、falseでは下記エラー、trueではregisterがfunctionだった。Clientのrender失敗時の保護を弱めず、renderer初期化を修正。exit1/64.729秒、SHA `2bea654b30beb26a9a30ae905e91d7bfbec4ad97826bfdf86812ea178ae319a5`。
+
+```text
+false You must set the allowProposedApi option to true to use proposed API
+true function
+```
+
+- `notification-integration-web-v2`: 上記rendererと削除後のフォーカス、未使用store APIの整理後、候補/所有型、controller/store/openの7件、bundle/GUI構文が成功。exit0/32.008秒、SHA `30aa38a9530a7de48d1c08f1437086ca39526c3e225b0face707055441ba2fb5`。
+- `notification-browser-v3`: 二つ目のbrowserの履歴削除後focusで失敗。wireで共有resolved pushが実RPCの既知receiptより先に届き、Client.updateDecisionが現在UIの失効を使ってreceiptをstale_connectionにしていたことを確認。exit1/49.681秒、SHA `37164e56d59addaf9506d1e241502291a57e6bd81c432801905b0f602337661f`。
+- `notification-client-receipt-negative-v1`: 同じ順序を単体で再現して修正前に失敗。exit1/2.300秒、SHA `fce9eb495164c034fa4beca3cb28dea94a23f05244005d9016ce0a1251d6d470`。生出力抜粋:
+
+```text
+FAIL tests/client.test.ts > notification requests on the management socket > retains a sent decision receipt after a shared push retires its UI owner
+AssertionError: promise rejected "Error: stale_connection { code: 'sta…' }" instead of resolving
+Caused by: Error: stale_connection
+Client.receive src/client.ts:724:65
+```
+
+送信直前は元のcurrentと物理接続を確認し、送信済み結果の読取は捕捉した物理接続で追跡するよう修正した。Screen/controllerで元selectionとreceipt identityを再確認し、新しい選択へ副作用を適用しない。`notification-client-receipt-positive-v1` は同じ負対照を含むClient対象4件、候補型、最終983module bundleが成功。exit0/18.428秒、SHA `fce96d8419ef84a1e7788b87a28425664369751d8e22bc262ef70af59e3d0724`。
+
+ログ/argv/exitは `.git/aidev-notification-fixtures/local-work-inspection-primary/<label>.log` と同名receipt、GUIは `next-native-notification-gui/check-notifications.mjs`。Rust runtime/assetsは無変更なのでD71の通常soda/CLIを再用し、server全量再buildを繰り返していない。正式T5点検・T7配布/画素比較、OS通知の実機観測と遠隔は未受入。
+
+通知の最終限定検証:
+
+- `notification-browser-v4`: 削除後focusは成功。その後、準備用ACKとDOM focusだけを移動完了と見なし、完了前にキーを送ったfixtureが失敗。trusted入力により未完了の移動が退役した。fixtureを実resolved receipt待ちへ直し、製品の失効検査は維持。exit1/54.206秒、SHA `a464d16139765e7c9d4f9da7855e65baa52855f021225202b6f7a55aca5780e9`。
+- `notification-browser-v5`: 二browserのdefer/resolved、削除後focus、別workspaceでの通知/要約表示→設定offで退役/非保存、共有zoomを変えないtoast移動→同runの入力を確認。exit0/24.759秒、SHA `092bfb1e5601c2a9e154d64e7ee9406d7ebd17d926142495a89c3b1b3c0c753e`。
+- `notification-browser-v6`: 履歴ダイアログの［移動］という別経路を追加し、実confirm成功後の描画引継ぎが未完了のまま失敗。元focusを守るmodalでは対象が非activeで、既存Client.viewはactiveだけを引き継ぐためだった。exit1/62.370秒、SHA `7fa1273115e5259d2dc6462dc582ab48c499280dd24b06255528a42ad6e30b47`。失敗生出力抜粋:
+
+```text
+ExpectError: expect(received).toBe(expected) // Object.is equality
+Expected: true
+Received: false
+Call Log:
+- Timeout 15000ms exceeded while waiting on the predicate
+```
+
+既存paintGraphPaneを再用する限定handover完了メソッドを追加。実socket/entry/hand-over/run/currentと可視性を照合し、実描画後に捕捉したhand-overだけを解放する。inputのactiveは変更せず、modalの焦点を維持する。`notification-modal-web-v1` は非activeの実FakeSocket描画→入力拒否→通常activeへ移った後の入力と、描画中の失効の2件、候補型・最終bundleが成功。exit0/17.650秒、SHA `d6cdf40870a1787b96d8dd083411c25f2f10a558738c6df79e9630f0b4daf9d1`。
+
+`notification-browser-v7` は同じfixtureで修正後成功。exit0/31.192秒、SHA `fb543d26a90fc7e9bde71f85610ca4df18cf19661d8cd7c61da6abbf94059d07`。v5の経路に加え、履歴modal内の移動→同じ通知の実resolved応答→modal閉鎖・自動focus→同runのHISTORY_TARGET_INPUTを実PTYで確認。pageerror0。結果 `/tmp/soda-notification-browser-eP9G17/result.json`。fixture最終SHA `10ba23a897377516b061f71e5f7d3d6c59c6ba1e9cde32a927ef8d213d77131e`。
+
+このチェックポイントの対象単体は重複を除き46件。接続・通知判断・要約元の変更に対する失効は対象単体で確認し、遅い実server応答と別操作が競合するstale focusを決定的に注入するGUIは未実施。OS/音の実機と全画素比較、遠隔、T5全体の独立点検・正式配布は継続する。

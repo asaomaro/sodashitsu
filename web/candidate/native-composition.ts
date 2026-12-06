@@ -1,3 +1,5 @@
+import type { NotificationZoom } from './native-notification-open';
+import { shallowRef } from 'vue';
 import type { CodexChildren } from '../src/codex-children';
 import { sameSource } from '../src/session-tools';
 import type { SubagentSnapshot } from '../src/agent-subagents';
@@ -18,11 +20,14 @@ import type { OrganizationItems } from '../src/organization-items';
 import type { CommandCatalog } from '../src/custom-commands';
 import type { ServerEvent } from '@sodashitsu/protocol';
 import type { GraphLimitNotice } from '../src/graph-limit-notice';
+import type { NotificationPacket } from '../src/notifications';
+import type { PaneStatus } from '../src/protocol';
 
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
   readonly client: Client;
   readonly port: ReturnType<typeof nativeConnection>;
+  readonly notificationZoom = shallowRef<NotificationZoom | null>(null);
   private state: Document | null = null;
   private organization: { document: Document; value: OrganizationItems } | null = null;
   private frames = new Map<string, Snapshot>();
@@ -42,6 +47,8 @@ export class NativeComposition {
   private reportListeners = new Set<(pane: string) => void>();
   private sourceListeners = new Set<(id: string) => void>();
   private questionListeners = new Set<() => void>();
+  private notificationListeners = new Set<(packet: NotificationPacket) => void>();
+  private paneStatusListeners = new Set<(pane: string, status: PaneStatus | null) => void>();
   private bridge: NativeTerminalBridge | null = null;
   private opened = new Set<() => void>();
   private closed = new Set<() => void>();
@@ -75,25 +82,11 @@ export class NativeComposition {
         console.error('Candidate snapshot projection failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
-      status: pane => { const status=this.client.statuses.get(pane), row=this.displayRows.get(pane); if(row && (!status || status.status!=='running' || status.run_id!==row.run_id)){this.displayRows.delete(pane);this.displayDeadlines.delete(pane);} this.publishPane(pane); this.syncReportedPanes(); this.refreshAgentDisplay(); },
-      render: async (snapshot, current) => {
-        const pane = snapshot.header.pane_id, run = snapshot.header.run_id;
-        const firstForEntry = !this.client.canResize(pane, run);
-        const painted = await this.bridge?.render(snapshot, current) ?? false;
-        if (painted && current()) {
-          this.frames.set(pane, snapshot); this.publishPane(pane);
-          if (firstForEntry) {
-            const connection = this.client.connectionId;
-            // Client marks the entry painted after this hook returns.
-            setTimeout(() => {
-              if (connection && connection === this.client.connectionId && this.client.canResize(pane, run)) this.firstPaint?.();
-            }, 0);
-          }
-        }
-        return painted;
-      },
+      status: pane => { const status=this.client.statuses.get(pane), row=this.displayRows.get(pane); for (const listener of this.paneStatusListeners) listener(pane, status ?? null); if(row && (!status || status.status!=='running' || status.run_id!==row.run_id)){this.displayRows.delete(pane);this.displayDeadlines.delete(pane);} this.publishPane(pane); this.syncReportedPanes(); this.refreshAgentDisplay(); },
+      render: (snapshot, current) => this.paintTerminal(snapshot, current),
       notice: code => { this.noticeListener?.(code); },
       questionsChanged: () => { for (const listener of this.questionListeners) listener(); },
+      notifications: packet => { for (const listener of this.notificationListeners) listener(packet); },
       agentDisplayChanged: (id, rows) => { if (id === this.displayWatchId) this.applyAgentDisplay(rows); },
       graphLimit: (connection,notice) => this.graphLimit?.(connection,notice),
       webPreferencesChanged: () => this.preferencesChanged?.(),
@@ -128,11 +121,26 @@ export class NativeComposition {
     const epoch=this.client.appGeneration,connection=this.client.connectionId;
     return () => !!connection && this.client.appGeneration===epoch && this.client.connectionId===connection && this.client.canResize(pane,run);
   }); }
+  async paintTerminal(snapshot: Snapshot, current: () => boolean): Promise<boolean> {
+    const pane = snapshot.header.pane_id, run = snapshot.header.run_id;
+    const firstForEntry = !this.client.canResize(pane, run);
+    const painted = await this.bridge?.render(snapshot, current) ?? false;
+    if (painted && current()) {
+      this.frames.set(pane, snapshot); this.publishPane(pane);
+      if (firstForEntry) {
+        const connection = this.client.connectionId;
+        setTimeout(() => { if (connection && connection === this.client.connectionId && this.client.canResize(pane, run)) this.firstPaint?.(); }, 0);
+      }
+    }
+    return painted;
+  }
   hideTerminal(pane:string):void { this.bridge?.hide(pane); }
   painted(pane: string): Snapshot | null { return this.bridge?.painted(pane) ?? null; }
   onOpened(listener: () => void): void { this.opened.add(listener); }
   onClosed(listener: () => void): void { this.closed.add(listener); }
   onQuestionsChanged(listener: () => void): void { this.questionListeners.add(listener); }
+  onNotificationPacket(listener: (packet: NotificationPacket) => void): void { this.notificationListeners.add(listener); }
+  onPaneStatus(listener: (pane: string, status: PaneStatus | null) => void): void { this.paneStatusListeners.add(listener); }
   onFirstPaint(listener: () => void): void { this.firstPaint = listener; }
   onSummarySettingsChanged(listener: (snapshot: import('../src/agent-summary').SummarySettingsSnapshot) => void): void { this.summarySettingsChanged = listener; }
   onPreferencesChanged(listener: () => void): void { this.preferencesChanged = listener; }

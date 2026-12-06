@@ -1,15 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, onScopeDispose, ref } from "vue";
 import {
-  addHistory as addHistoryPure,
   enqueue as enqueuePure,
-  parseHistory,
-  pruneExpired,
-  reconcileHistory as reconcileHistoryPure,
-  removeHistoryByKey,
-  removeHistoryByPane,
-  type HistoryEntry,
-  type PaneNow,
   loadNotifyPrefs as loadNotifyPrefsValue,
   removeByKey as removeByKeyPure,
   removeByPane as removeByPanePure,
@@ -18,6 +10,28 @@ import {
   type QueuedNotification,
 } from "@sodashitsu/client-core";
 import { readPrefs, writePrefs } from "./view.js";
+import type { Notice } from "../../../../../src/notifications";
+import { integer, object, uuid } from "../../../../../src/protocol";
+export interface HistoryEntry { key:string; kind:"blocked"|"done"; paneId:string; label:string; at:number; reason:"dismissed"|"evicted"|"no-toast"; notice:Notice }
+const RETENTION=7*24*60*60*1000;
+function normalize(list:HistoryEntry[], now:number):HistoryEntry[] {
+  const ids=new Set<string>(), panes=new Set<string>();
+  return list.filter(e=>now-e.at<=RETENTION).sort((a,b)=>b.at-a.at).filter(e=>{if(ids.has(e.key)||panes.has(e.paneId))return false;ids.add(e.key);panes.add(e.paneId);return true;}).slice(0,50).reverse();
+}
+function decodeHistory(raw:unknown):HistoryEntry[] {
+  if(!Array.isArray(raw))return [];
+  const out:HistoryEntry[]=[];
+  for(const value of raw.slice(0,512)) try {
+    const row=object(value,['key','kind','paneId','label','at','reason','notice']);
+    const input=row.notice as Record<string,unknown>;const hasTime=!!input&&Object.hasOwn(input,'occurred_at');
+    const n=object(input,hasTime?['workspace_id','pane_id','run_id','notice_id','kind','occurred_at']:['workspace_id','pane_id','run_id','notice_id','kind']);
+    if(n.kind!=='waiting'&&n.kind!=='completed'||n.kind==='completed'&&!hasTime)continue;
+    const notice:Notice={workspace_id:uuid(n.workspace_id),pane_id:uuid(n.pane_id),run_id:uuid(n.run_id),notice_id:uuid(n.notice_id),kind:n.kind,...(hasTime?{occurred_at:integer(n.occurred_at,0,Number.MAX_SAFE_INTEGER)}:{})};
+    if(row.key!==notice.notice_id||row.paneId!==notice.pane_id||row.kind!==(notice.kind==='waiting'?'blocked':'done')||typeof row.label!=='string'||row.label.length>16384||!['dismissed','evicted','no-toast'].includes(String(row.reason)))continue;
+    out.push({key:notice.notice_id,paneId:notice.pane_id,kind:notice.kind==='waiting'?'blocked':'done',label:row.label,at:integer(row.at,0,Number.MAX_SAFE_INTEGER),reason:row.reason as HistoryEntry['reason'],notice});
+  } catch { /* Ignore malformed local storage. */ }
+  return normalize(out,Date.now());
+}
 
 /**
  * 通知の状態（20260920-agent-notifications の design 概要）。
@@ -34,7 +48,7 @@ export function loadNotifyPrefs(raw: unknown = readPrefs()["notify"]): NotifyPre
  * 応答せずに閉じた知らせの履歴の保存先（20261005-notify-bell の design・decisions D2）。**このブラウザの localStorage だけ**（サーバの共有の設定へは載せない）——
  * pane・エージェントの id はマシンごとに衝突し、「閉じた」はこのブラウザでの操作だから。値は `{ [マシンの scope]: HistoryEntry[] }`（`seen.ts` の `seenKeyFor` と同じ scope）。
  */
-export const NOTIFY_HISTORY_STORAGE_KEY = "soda.native.notifyHistory.v1";
+export const NOTIFY_HISTORY_STORAGE_KEY = "soda.native.notificationHistory.v2";
 
 function readHistoryMap(): Record<string, unknown> {
   try {
@@ -48,7 +62,7 @@ function readHistoryMap(): Record<string, unknown> {
 }
 
 function loadHistory(scope: string): HistoryEntry[] {
-  return parseHistory(readHistoryMap()[scope], Date.now());
+  return decodeHistory(readHistoryMap()[scope]);
 }
 
 function saveHistory(scope: string, list: readonly HistoryEntry[]): void {
@@ -68,16 +82,6 @@ function loadFlag(key: string): boolean {
 
 export const useNotificationsStore = defineStore("notifications", () => {
   const prefs = ref<NotifyPrefs>(loadNotifyPrefs());
-
-  /**
-   * **判定済み**の鍵（`Map<paneId, Set<NotifyKey>>`）。「知らせ済み」ではない——
-   * **出さないと決めた場合も入れる**。入れないと「見ていたから出さなかった」出来事が
-   * 再接続のスナップショットで一斉に出る（AC14）。
-   *
-   * **掃除は件数の上限ではなく pane の寿命**（`forgetPane`）。件数の LRU にすると、
-   * **長く入力待ちのままの鍵ほど古い側に落ちて押し出され、再接続で再通知される**。
-   */
-  const judged = ref(new Map<string, Set<NotifyKey>>());
 
   /** 未処理の知らせ（`prefix+o` の行き先）。**最大 8 件**（`policy.MAX_QUEUED`）。 */
   const queue = ref<QueuedNotification[]>([]);
@@ -104,7 +108,7 @@ export const useNotificationsStore = defineStore("notifications", () => {
 
   /**
    * **応答せずに閉じた知らせの履歴**（追加順＝古い→新しい。**いまのマシンの scope の分だけ**）。待ち行列（`queue`）とは別の置き場で、ベルの件数はこちらだけを数える。
-   * 規則（同じ pane につき最新の 1 件・50 件・7 日・解消の判定）は `client-core/notify/history.ts`。
+   * 同じ pane につき最新の 1 件・50 件・7 日を保ち、解消はcurrent Noticeの照合で決める。
    */
   const historyScope = ref("local");
   const history = ref<HistoryEntry[]>(loadHistory("local"));
@@ -117,19 +121,19 @@ export const useNotificationsStore = defineStore("notifications", () => {
 
   /** 1 件足す（同じ pane の古いものは置き換わる）。 */
   function addHistory(entry: HistoryEntry): void {
-    setHistory(addHistoryPure(history.value, entry, Date.now()));
+    setHistory(normalize([...history.value.filter(e=>e.paneId!==entry.paneId&&e.key!==entry.key),entry],Date.now()));
   }
 
   /** 鍵で外す。外した件があれば `true`。 */
   function removeHistory(key: string): boolean {
-    const next = removeHistoryByKey(history.value, key);
+    const next = history.value.filter(e=>e.key!==key);
     if (next.length === history.value.length) return false;
     setHistory(next);
     return true;
   }
 
   function removeHistoryPane(paneId: string): void {
-    const next = removeHistoryByPane(history.value, paneId);
+    const next = history.value.filter(e=>e.paneId!==paneId);
     if (next.length !== history.value.length) setHistory(next);
   }
 
@@ -137,18 +141,13 @@ export const useNotificationsStore = defineStore("notifications", () => {
     if (history.value.length > 0) setHistory([]);
   }
 
-  /** 解消した件と、**7 日の期限を過ぎた件**を落とす（`lookup` はその pane のいまの状態）。解消で落とした件を返す。 */
-  function reconcileHistory(lookup: (paneId: string) => PaneNow, now: number = Date.now()): HistoryEntry[] {
-    const r = reconcileHistoryPure(history.value, lookup);
-    const live = pruneExpired(r.list, now);
-    if (r.removed.length > 0 || live.length !== r.list.length) setHistory(live);
-    return r.removed;
+  function reconcileHistory(valid: (notice: Notice) => boolean, now: number = Date.now()): void {
+    const next=normalize(history.value.filter(e=>valid(e.notice)),now);
+    if(JSON.stringify(next)!==JSON.stringify(history.value))setHistory(next);
   }
-
-  /** 期限（7 日）だけを見て落とす（ページを開いたままでも落ちるように、定期に呼ぶ）。 */
   function pruneExpiredHistory(now: number = Date.now()): void {
-    const live = pruneExpired(history.value, now);
-    if (live.length !== history.value.length) setHistory(live);
+    const next=normalize(history.value,now);
+    if(JSON.stringify(next)!==JSON.stringify(history.value))setHistory(next);
   }
 
   /**
@@ -178,26 +177,6 @@ export const useNotificationsStore = defineStore("notifications", () => {
   function setPrefs(patch: Partial<NotifyPrefs>): void {
     prefs.value = { ...prefs.value, ...patch };
     writePrefs({ notify: { ...prefs.value } });
-  }
-
-  function markJudged(paneId: string, key: NotifyKey): void {
-    const set = judged.value.get(paneId) ?? new Set<NotifyKey>();
-    set.add(key);
-    judged.value.set(paneId, set);
-  }
-
-  function isJudged(paneId: string, key: NotifyKey): boolean {
-    return judged.value.get(paneId)?.has(key) === true;
-  }
-
-  /** pane が閉じたら、その pane の鍵をまとめて捨てる（件数で切らない理由は `judged` の注記）。 */
-  function forgetPane(paneId: string): void {
-    judged.value.delete(paneId);
-  }
-
-  /** **基準線を引く**（初回のスナップショット）。何も知らせずに鍵だけ入れる。 */
-  function baseline(entries: { paneId: string; keys: NotifyKey[] }[]): void {
-    for (const e of entries) for (const k of e.keys) markJudged(e.paneId, k);
   }
 
   /** 1 件積む。**押し出された／置き換えられた件を返す**（呼ぶ側が片付ける。戻り値を捨てない）。 */
@@ -238,7 +217,6 @@ export const useNotificationsStore = defineStore("notifications", () => {
 
   return {
     prefs,
-    judged,
     queue,
     queueLength,
     history,
@@ -259,10 +237,6 @@ export const useNotificationsStore = defineStore("notifications", () => {
     soundBlocked,
     soundUsable,
     setPrefs,
-    markJudged,
-    isJudged,
-    forgetPane,
-    baseline,
     push,
     removeKey,
     removePane,

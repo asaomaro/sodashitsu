@@ -143,3 +143,7 @@ T4 Copilot履歴の中間実績（D69/D70）: 既存の履歴画面と通常cach
 T5着手（D71）: 既存AskDialog/AskViewer/AskControllerとcurrent QuestionPort/Client control lane、question-artifact-frame/bootstrapを結ぶ。回答の受理/取消/不明、Other・optional single・補足、媒体chunkと表示完了、iframe非確定を限定単体と実GUIで確認する。T4残対応を完了扱いせず、正式T5点検は利用単位全体の接続後に行う。
 
 T5質問の中間実績（D71）: 既存フォームからcurrent APIへ接続し、39対象試験・型/bundle/通常bin・実GUIの6形式/画像音声/Other/optional single/補足/大きい成果物/HTML隔離/表示失敗と再接続取消を確認。iframeからの確定は防止し、送信直前scopeと既知ACK/不明を区別する。通知・拡張・表示面・ファイル/Git、正式T5全体点検と配布受入は未了、全体進捗は据置き。
+
+T5通知の追加対象（D72）: 既存NotificationController/storeとToast/Bell/History/WorkSummary、native notifications/Client/inboxとcompositionへ接続。通常socketの全workspace通知、共有defer/resolved、要約需要、prepare/confirmの移動・描画所有を確認する。既存workspace専用経路と別件11WIPは保持する。
+
+T5通知の中間実績（D72/D73）: 原典のベル/トースト/履歴/案内/音とOS口を維持してcurrent inboxへ接続。46対象単体・候補/所有型/bundle、二browserの共有判断/削除後focus、要約off退役、共有zoom非変更、toastと履歴modalの別workspace移動→実run描画・自動focus・PTY入力を確認。送信済み判断の既知receiptを失う問題と、一時renderer/非active描画の不足を修正前の失敗・修正後成功で確認。拡張/表示面/ファイルGitと正式T5全体点検・配布は未了、全体受入率は据置き。

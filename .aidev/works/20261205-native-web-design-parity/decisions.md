@@ -213,3 +213,17 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: T3完了を前提とする同waveのT5を進める。既存queueとwidgetを維持し、current QuestionPortへ直接接続する。origin/run/接続世代を読み取りと送信直前で照合し、受領済み回答を一覧消失で捨てず、結果不明を自動再送しない。媒体は一問ずつ取得し非最終base64を3byte境界に合わせる。表示完了までは回答を保留し、親画面の取消を残す。成果物から回答・取消は確定させない。
 - 理由 / 代替案: 新しい質問画面やNode wire aliasは不要。optional singleは既存widgetの省略候補、単一選択だけの補足は既存note欄を使う。Otherは公開DOMマーカーを読み取るだけで同梱widgetを改変しない。既知の失効は取消を送らず退役する。
 - 影響: 採用Vue/controller/projection、既存Clientの送信直前scope、native iframe helper/bootstrapと限定試験を変更する。T4の残対応は保持し、T5全体独立点検・全画素比較・正式配布は未完了のままとする。
+
+## D72: 既存の通知・履歴をマシン全体のcurrent通知へ接続する
+
+- 背景: 原典の通知controller・ベル・履歴の操作とnativeのNotice/判断合成・配送・要約、通常socket所有のinbox実装を直接確認した。workspace一個の購読だけでは原典の別workspace通知を落とす。
+- 決定: 既存のnotification_inbox APIと同じNotificationScreenのwatch/revision/初期応答・receipt合成を使い、既存Vueのトースト・ベル・履歴・音・OS通知・設定導線へ接続する。通知の根拠はworkspace/pane/run/noticeのUUIDとcurrent server観測とし、旧agentのseqを生成しない。古いwire aliasと二重配送を追加しない。
+- 理由 / 代替案: serverには既に通常管理接続のbounded64件inboxがあり、新RPCや全workspaceの個別pollは不要。元の1秒待ち・判定済登録・配送先・queue上限・フォーカス復帰を保ち、移動は既存prepare/confirm/promote/releaseと実run描画の確認を通す。共有判断をローカル履歴で代用せず、要約も既存source/watchと設定revisionの保護を再用する。
+- 影響: 同じT5内のWeb契約・元controller/store/componentsとcomposition入口を変更する。通常ローカルWebが対象で、遠隔切替・他OS・正式T5独立点検/画素/配布は継続する。rootが原典を照合し、Sol mediumで上流案、Terra mediumで私有実装・試験準備を行う。
+
+## D73: 通知への移動で共有zoomを変えずに対象を表示する
+
+- 背景: rootが原典SessionModel.focusPaneとpane.focus surfaceを直接確認し、既存zoom中の別pane通知への移動でzoom解除が行われないことを確認した。一方、再構成したRustのWorkspaceSessionには通知用のローカルzoom投影が既にあり、共有layoutを変えずに対象を表示できる。
+- 決定: 利用者の再構成側の有用な改善を取り込む指示に従い、通知commitの接続/workspace/tab/pane/共有zoomを捕捉したローカル投影を既存TabWorkspaceの表示値に接続する。実入力は対象run描画確認後だけ許す。
+- 理由 / 代替案: 共有zoomへの新しいeditと結果不明処理は不要。元のVueの外観を保ち、選択/共有zoom/所属/接続変更時に投影を退役する。既存storeの共有状態を上書きせず、通知以外の通常表示を変えない。
+- 影響: D72の同じ通知移動処理とTabWorkspaceだけに限定。元版の全経路の再現試験は未実施なので、一般的なTS版の修正済みとは報告せず、候補GUIの対象zoom移動で確認する。

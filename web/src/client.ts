@@ -91,8 +91,8 @@ import { GraphPaneRejected } from './graph-pane-operation';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
-  currentNoticeMatches, liveNotices, notificationPacket, notificationReceipt, sharedDecisions,
-  type Decision, type DecisionReceipt, type LiveNotices, type Notice, type NotificationPacket, type SharedDecisions,
+  currentNoticeMatches, inboxNotices, liveNotices, notificationPacket, notificationReceipt, sharedDecisions,
+  type Decision, type DecisionReceipt, type InboxNotices, type LiveNotices, type Notice, type NotificationPacket, type SharedDecisions,
 } from './notifications';
 
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
@@ -896,7 +896,7 @@ export class Client {
     this.controlCount++; const epoch = this.epoch;
     const helperOperation = method.startsWith('preview_helper_');
     const releaseAfterSend = helperOperation || method === 'agent_start' || method === 'custom_command_run' || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
-      || method === 'notification_live_subscribe' || method === 'notification_subscribe'
+      || method === 'notification_live_subscribe' || method === 'notification_inbox_subscribe' || method === 'notification_inbox_unsubscribe' || method === 'notification_subscribe'
       || method === 'notification_summary' || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_model_options' || method === 'agent_summary_cancel'
       || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
@@ -1418,6 +1418,25 @@ export class Client {
     }, () => this.checkNotificationScope(current), current);
     return snapshot;
   }
+  async subscribeInbox(watch: UUID, current: () => boolean): Promise<InboxNotices> {
+    uuid(watch);
+    const sameConnection = this.localManagementConnection();
+    const valid = () => sameConnection() && current();
+    let snapshot!: InboxNotices;
+    await this.control('notification_inbox_subscribe', { watch_id: watch }, result => {
+      snapshot = inboxNotices(result);
+      if (snapshot.watch_id !== watch) throw new ProtocolError();
+    }, () => this.checkNotificationScope(valid), valid);
+    return snapshot;
+  }
+  async unsubscribeInbox(watch: UUID, current: () => boolean): Promise<void> {
+    uuid(watch);
+    const sameConnection = this.localManagementConnection();
+    const valid = () => sameConnection() && current();
+    await this.control('notification_inbox_unsubscribe', { watch_id: watch }, result => {
+      if (uuid(object(result, ['watch_id']).watch_id) !== watch) throw new ProtocolError();
+    }, () => this.checkNotificationScope(valid), valid);
+  }
   async subscribeDecisions(current: () => boolean): Promise<SharedDecisions> {
     let snapshot!: SharedDecisions;
     await this.control('notification_subscribe', {}, result => {
@@ -1543,10 +1562,12 @@ export class Client {
   }
 
   async updateDecision(decision: Decision, current: () => boolean): Promise<DecisionReceipt> {
+    const connection = this.summaryConnection(), socket = this.connection;
+    const physical = () => connection() && socket !== null && this.connection === socket;
     let receipt!: DecisionReceipt;
     await this.control('notification_update', decision, result => {
       receipt = notificationReceipt(result, decision);
-    }, () => this.checkNotificationScope(current), current);
+    }, () => this.checkNotificationScope(() => physical() && current()), physical);
     return receipt;
   }
   private checkNotificationScope(current: () => boolean): void {
@@ -1646,6 +1667,21 @@ export class Client {
       }
       throw new OperationError('stale_connection');
     } finally { if (timer) clearTimeout(timer); }
+  }
+  /** Complete a notification handover in a visible but non-active pane, without acquiring input. */
+  async completeNotificationHandover(notice: Notice, current: () => boolean): Promise<boolean> {
+    const pane = notice.pane_id, entry = this.entries.get(pane), handover = entry?.handover;
+    if (!current() || !entry || !handover || !this.visible.has(pane) || this.active === pane) return false;
+    const connection = this.connection, epoch = this.epoch;
+    const valid = () => current() && connection !== null && this.connection === connection && this.epoch === epoch &&
+      this.visible.has(pane) && this.active !== pane && this.entries.get(pane) === entry &&
+      !entry.draining && !entry.failed && entry.handover === handover && handover.current() &&
+      entry.status?.status === 'running' && entry.status.run_id === notice.run_id;
+    if (!valid()) throw new OperationError('stale_connection');
+    const run = await this.paintGraphPane(pane, valid);
+    if (!valid() || run !== notice.run_id) throw new OperationError('stale_connection');
+    entry.handover = undefined;
+    return true;
   }
   private needsReconcile(): boolean {
     return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional) || [...this.visible].some(pane => !this.entries.has(pane)));

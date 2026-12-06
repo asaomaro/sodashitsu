@@ -1,3 +1,4 @@
+import { notificationZoomRetainsFocus, openNativeNotification } from '../../../../candidate/native-notification-open';
 import { NativeSubagents } from '../../../../candidate/native-subagents';
 import { SummarySettingsSchema } from '@sodashitsu/protocol';
 import {focusAssistantPanelView} from "./store/assistantPanelView.js";
@@ -209,16 +210,11 @@ const storeAdapter = new StoreAdapter({
   onOriginRejectSuspected: (suspected) =>
     view.setOriginRejectSuspected(suspected && machines.selectedId === LOCAL_MACHINE_ID),
   // 通知（20260920-agent-notifications）。**`notifications` はこの後で作る**ので、遅延で参照する。
-  onAgentChanged: (paneId, prev, next) =>
-    notificationsBox.current?.onAgentChanged(paneId, prev, next),
+
   // 窓の pane の直結を、別のクライアントが奪った（20261008-graph-first の X7）。窓は W2 の表示に替わる。
   onPaneAttachChanged: (paneId, clientId) =>
     graphTerminalBox.current?.onAttachChanged(paneId, clientId),
-  onSnapshotApplied: (panes, first) => {
-    notificationsBox.current?.onSnapshotApplied(panes, first);
-    queueMicrotask(updateAssistantPanel);
-  },
-  onPaneClosed: (paneId) => notificationsBox.current?.onPaneClosed(paneId),
+  onSnapshotApplied: () => { queueMicrotask(updateAssistantPanel); },
   onAgentIntegrationChanged: (status) => useAgentIntegrationsStore(pinia).setStatus(status),
   // 利用状況の差分（20261010-agent-usage PR3）。ダッシュボードが見えている間（`agent.usage_watch` で頼んだ間）だけ届く。
   onUsageChanged: (data) => useUsageStore(pinia).applyChanged(data),
@@ -238,7 +234,6 @@ const storeAdapter = new StoreAdapter({
   onGraphEvent: (e) => {
     if (acceptsMainGraphEvent(machines.selectedId)) graph.applyEvent(e);
   },
-  onNotificationState: (state) => notifications.onSharedNotification(state),
   // 拡張（20261007-ext-host）。`extensionController` はこの後で作るので、遅延で参照する。
   onExtensionChanged: () => extensionController.onChanged(),
   // 表示の面（20261007-soda-extensions）。`displayController` はこの後で作るので、遅延で参照する。
@@ -258,6 +253,7 @@ let summaryUncertain: { value: import('../../../../src/agent-summary').SavedSumm
 let summaryDraft: import('@sodashitsu/protocol').SummarySettings | null | undefined;
 function applyNativeSummary(snapshot: import('../../../../src/agent-summary').SummarySettingsSnapshot) {
   summaryRevision = snapshot.revision; summaryReady = true; summaryVersion++;
+  notificationsBox.current?.summarySettings(snapshot.revision, snapshot.settings?.notification_summary === true);
   if (summaryWriting) return;
   if (summaryUncertain && JSON.stringify(snapshot.settings) === JSON.stringify(summaryUncertain.value)) {
     if (JSON.stringify(summaryDraft) === JSON.stringify(summaryUncertain.draft)) summaryDraft = undefined;
@@ -275,7 +271,7 @@ async function readNativeSummary() {
   try { const snapshot = await connection.client.readSummarySettings(current); if (current() && version === summaryVersion) applyNativeSummary(snapshot); } catch { if (current()) summaryReady = false; }
 }
 connection.onOpened(() => { summaryReady = false; void readNativeSummary(); });
-connection.onClosed(() => { summaryReady = false; summaryVersion++; summaryWriting = false; });
+connection.onClosed(() => { summaryReady = false; summaryVersion++; summaryWriting = false; notificationsBox.current?.summarySettings(undefined, false); });
 connection.onSummarySettingsChanged(applyNativeSummary);
 async function writeNativeSummary() {
   if (summaryWriting || summaryDraft === undefined) return;
@@ -643,16 +639,103 @@ connection.onOpened(() => void actionDispatcherBox.current?.refreshCommands());
 connection.onClosed(() => viewSync.onConnectionClosed());
 // 通知（20260920-agent-notifications）。`registry`（表示中の pane を引く）より後、
 // `ActionDispatcher`（`prefix+o` の行き先に使う）より前にしか置けない。
+let noticeMove = 0, noticeUserInput = 0, noticeModalGeneration = 0;
+for (const name of ['pointerdown', 'keydown'] as const) window.addEventListener(name, event => { if (event.isTrusted) noticeUserInput++; }, { capture: true });
+watch([() => view.openDialog, () => view.graphDialogOpen, () => view.askOpen, () => view.extensionApprovalOpen], () => { noticeModalGeneration++; }, { flush: 'sync' });
+watch([() => view.workspaceId, () => view.tabId, () => view.focusedPaneId,
+  () => { const zoom = connection.notificationZoom.value; return zoom ? session.tabs.get(zoom.tab)?.zoomedPaneId : null; }], () => {
+  const zoom = connection.notificationZoom.value;
+  if (!zoom) return;
+  if (zoom.connection !== connection.client.connectionId || view.workspaceId !== zoom.workspace || view.tabId !== zoom.tab ||
+      !notificationZoomRetainsFocus(zoom, view.focusedPaneId, view.modalOpen) ||
+      (session.tabs.get(zoom.tab)?.zoomedPaneId ?? null) !== zoom.shared || session.panes.get(zoom.pane)?.tabId !== zoom.tab) {
+    connection.notificationZoom.value = null;
+  }
+}, { flush: 'sync' });
+// closeDialog clears the modal before synchronously restoring its remembered focus.
+watch(() => view.modalOpen, () => {
+  const zoom = connection.notificationZoom.value;
+  if (zoom && !notificationZoomRetainsFocus(zoom, view.focusedPaneId, view.modalOpen)) connection.notificationZoom.value = null;
+}, { flush: 'post' });
 const notifications = new NotificationController({
-  summary:(paneId,key)=>!settings.summaryConfigured||settings.summarySettings.notificationSummary===false?Promise.resolve({status:"disabled",text:"",message:""}):conn.request("notification.summary",{paneId,key,refresh:false,expectedSettings:{kind:settings.summarySettings.kind,model:settings.summarySettings.model,effort:settings.summarySettings.effort??"",notificationSummary:true}}),
-  loadShared: () => conn.request("notification.state", {}),
-  updateShared: (n) => conn.request("notification.update", n),
-  pinia,
-  desktop: new DesktopNotifier(),
-  sound: new ToneSound(),
+  client: connection.client,
+  openTarget: async (notice, routeCurrent, fromDesktop) => {
+    const move = ++noticeMove, connCurrent = connection.client.localManagementConnection();
+    const selected = { workspace: view.workspaceId, tab: view.tabId, pane: view.focusedPaneId, screen: view.screen };
+    const selection = movementSelectionRevision, modal = noticeModalGeneration, input = noticeUserInput;
+    const previousZoom = connection.notificationZoom.value;
+    const modalFocus = {
+      dialog: view.openDialog !== null ? { pane: view.preDialogFocusPaneId } : null,
+      graph: view.graphDialogOpen ? { pane: view.preGraphFocusPaneId } : null,
+      ask: view.askOpen ? { pane: view.preAskFocusPaneId } : null,
+      extension: view.extensionApprovalOpen ? { pane: view.preExtensionApprovalFocusPaneId } : null,
+    };
+    const visible = document.visibilityState, machine = machines.selectedId;
+    const targetPane = session.panes.get(notice.pane_id), targetTab = targetPane && session.tabs.get(targetPane.tabId);
+    if (!targetPane || !targetTab || targetTab.workspaceId !== notice.workspace_id || machine !== LOCAL_MACHINE_ID) return false;
+    const targetTabId = targetTab.id;
+    let transition = false, committed: {selection:number; modal:number; workspace:string|null; tab:string|null; pane:string|null; screen:typeof view.screen} | null = null;
+    const topology = () => session.panes.get(notice.pane_id)?.tabId === targetTabId && session.tabs.get(targetTabId)?.workspaceId === notice.workspace_id &&
+      connection.client.state?.snapshot.workspaces.some(w => w.id === notice.workspace_id && w.tabs.some(t => t.id === targetTabId && t.panes.some(p => p.id === notice.pane_id && p.content.kind === 'terminal'))) === true;
+    const common = () => move === noticeMove && connCurrent() && routeCurrent() && machines.selectedId === machine && machine === LOCAL_MACHINE_ID &&
+      document.visibilityState === visible && noticeUserInput === input && topology();
+    const before = () => movementSelectionRevision === selection && noticeModalGeneration === modal && view.workspaceId === selected.workspace &&
+      view.tabId === selected.tab && view.focusedPaneId === selected.pane && view.screen === selected.screen;
+    const after = () => !!committed && movementSelectionRevision === committed.selection && noticeModalGeneration === committed.modal &&
+      view.workspaceId === committed.workspace && view.tabId === committed.tab && view.focusedPaneId === committed.pane && view.screen === committed.screen;
+    const current = () => common() && (transition || (committed ? after() : before()));
+    return openNativeNotification(connection.client, notice, {
+      current,
+      render: (snapshot, valid) => connection.paintTerminal(snapshot, valid),
+      commit: () => {
+        if (!current()) return false;
+        transition = true;
+        try {
+          view.setView(notice.workspace_id, targetTabId);
+          if (view.modalOpen) {
+            if (view.openDialog !== null) view.retargetPreDialogFocus(notice.pane_id);
+            if (view.graphDialogOpen) view.retargetPreGraphFocus(notice.pane_id);
+            if (view.askOpen) view.retargetPreAskFocus(notice.pane_id);
+            if (view.extensionApprovalOpen) view.retargetPreExtensionApprovalFocus(notice.pane_id);
+          } else {
+            view.focusPane(notice.pane_id);
+            if (view.screen !== 'base') view.setScreen('base');
+          }
+          const sharedZoom = session.tabs.get(targetTabId)?.zoomedPaneId ?? null;
+          connection.notificationZoom.value = sharedZoom && sharedZoom !== notice.pane_id && connection.client.connectionId ?
+            {connection:connection.client.connectionId, workspace:notice.workspace_id, tab:targetTabId, pane:notice.pane_id, originalPane:selected.pane, shared:sharedZoom} : null;
+          committed = {selection: movementSelectionRevision, modal: noticeModalGeneration, workspace:view.workspaceId, tab:view.tabId, pane:view.focusedPaneId, screen:view.screen};
+        } finally { transition = false; }
+        return current() && view.workspaceId === notice.workspace_id && view.tabId === targetTabId;
+      },
+      committed: current,
+      painted: () => connection.client.canResize(notice.pane_id, notice.run_id) && connection.painted(notice.pane_id)?.header.run_id === notice.run_id,
+      finish: () => { if (!current()) return; if (fromDesktop) window.focus(); if (!view.modalOpen && view.focusedPaneId === notice.pane_id) registry.focus(notice.pane_id); },
+      rollbackAllowed: () => move === noticeMove && connCurrent() && machines.selectedId === machine && noticeUserInput === input && after(),
+      rollback: () => {
+        transition = true;
+        try {
+          if (selected.workspace && selected.tab) view.setView(selected.workspace, selected.tab);
+          view.focusPane(selected.pane); view.setScreen(selected.screen);
+          // rollbackAllowed verified that the captured modal generation still owns the view.
+          if (modalFocus.dialog) view.retargetPreDialogFocus(modalFocus.dialog.pane);
+          if (modalFocus.graph) view.retargetPreGraphFocus(modalFocus.graph.pane);
+          if (modalFocus.ask) view.retargetPreAskFocus(modalFocus.ask.pane);
+          if (modalFocus.extension) view.retargetPreExtensionApprovalFocus(modalFocus.extension.pane);
+          connection.notificationZoom.value = previousZoom;
+        }
+        finally { transition = false; }
+      },
+    });
+  },
+  pinia, desktop: new DesktopNotifier(), sound: new ToneSound(),
   isPaneVisible: (paneId) => registry.isVisible(paneId),
-  onFocusPane: (paneId) => void conn.request("pane.focus", { paneId }).catch(() => undefined),
 });
+connection.onNotificationPacket(packet => notifications.onPacket(packet));
+connection.onPaneStatus((pane, status) => notifications.paneStatus(pane, status));
+connection.onConversationSourceChanged(id => notifications.sourceChanged(id));
+connection.onOpened(() => notifications.onOpened());
+connection.onClosed(() => { connection.notificationZoom.value = null; notifications.onClosed(); });
 // 利用者がトーストを消したのを拾う唯一の観測点（`sticky` は自動消去に掛からない）。
 watch(
   () => view.toasts.map((t) => t.id),
