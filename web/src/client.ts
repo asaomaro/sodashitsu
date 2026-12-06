@@ -171,11 +171,16 @@ interface Pending {
   maxBytes?: number;
   graphPane?: boolean;
 }
+interface EmbeddedSink {
+  current: () => boolean; render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>; lost: () => void;
+  painted: boolean; closed: boolean; task: Promise<void> | null; latest: Snapshot | null; last: Snapshot | null; cancelled: Promise<void>; cancel: () => void;
+}
 interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
   draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
   cancelled: Promise<void>; cancel: () => void;
   provisional?: { readonly token: object; readonly render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>; readonly current: () => boolean };
+  embedded?: Set<EmbeddedSink>;
   handover?: { readonly render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>; readonly current: () => boolean };
 }
 interface GraphLimitWatch {
@@ -203,7 +208,7 @@ interface InstalledGraphRevisionWatch {
 }
 interface InputJob {
   bytes: Uint8Array; epoch: number; pane: UUID; run: UUID;
-  popup?: object;
+  popup?: object; embedded?: EmbeddedSink;
   image?: ImageInput; file?: FileInput; guard?: () => boolean;
 }
 interface FileInput {
@@ -621,8 +626,20 @@ export class Client {
     });
   }
   private displayScope: { id: UUID; targets: AgentDisplayTarget[]; current: () => boolean } | undefined;
+  private gridListeners = new Set<(pane:UUID,run:UUID,generation:bigint)=>void>();
+  onPaneGridChanged(listener:(pane:UUID,run:UUID,generation:bigint)=>void):()=>void {this.gridListeners.add(listener);return ()=>this.gridListeners.delete(listener);}
+  private gridGeneration(value:unknown):bigint {
+    if(typeof value!=='string'||!/^(0|[1-9][0-9]{0,19})$/.test(value))throw new ProtocolError();
+    const n=BigInt(value);if(n>18446744073709551615n)throw new ProtocolError();return n;
+  }
   private async receive(raw: string, epoch: number, wireBytes: number, connection: () => boolean): Promise<void> {
     const parsed = parseJSON(raw);
+    if (parsed && typeof parsed==='object' && !Array.isArray(parsed) && (parsed as Record<string,unknown>).event==='pane_grid_changed') {
+      if(!connection())return;const event=object(parsed,['event','pane_id','run_id','generation']);
+      const pane=uuid(event.pane_id),run=uuid(event.run_id),generation=this.gridGeneration(event.generation);
+      if(!this.entries.has(pane))return;
+      for(const listener of this.gridListeners)listener(pane,run,generation);return;
+    }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'custom_commands_changed') {
       const event = object(parsed, ['event', 'catalog']);
       if (!this.connection || this.env.binding) throw new ProtocolError();
@@ -777,15 +794,24 @@ export class Client {
     if (snapshot) {
       let timer: ReturnType<typeof setTimeout> | undefined, painted: boolean, finished = false;
       const deadline = performance.now() + 2500;
-      const handover = entry.handover;
-      const provisional = !handover && !this.visible.has(value.pane_id) ? entry.provisional : undefined;
+      let handover = entry.handover;
+      let provisional = !handover && !this.visible.has(value.pane_id) ? entry.provisional : undefined;
+      const embedded = !handover && !provisional && !this.visible.has(value.pane_id) ? [...entry.embedded ?? []].find(s => !s.closed && s.current()) : undefined;
+      if (!handover && !provisional && !embedded && !this.visible.has(value.pane_id)) {
+        entry.draining=true;entry.cancel();entry.settle();
+        this.send({id:0,method:'pane_ack',params:{pane_id:value.pane_id,run_id:value.run_id,sequence:value.sequence}});
+        void this.reconcile().catch(()=>{});return;
+      }
+      let ordinaryPaint = !embedded;
+      for (const sink of entry.embedded ?? []) if (sink !== embedded) this.paintEmbedded(entry, sink, snapshot);
       const current = () => !finished && performance.now() < deadline && connection() &&
         this.entries.get(value.pane_id) === entry && !entry.draining && !entry.failed &&
         entry.status?.run_id === value.run_id && entry.model.current === snapshot &&
         (handover ? entry.handover === handover && handover.current() : provisional
-          ? entry.provisional === provisional && provisional.current() : this.visible.has(value.pane_id));
+          ? entry.provisional === provisional && provisional.current() : embedded ? !!entry.embedded?.has(embedded) && !embedded.closed && embedded.current() : this.visible.has(value.pane_id));
       try { painted = await Promise.race([handover ? handover.render(snapshot, current)
         : provisional ? provisional.render(snapshot, current)
+        : embedded ? Promise.race([this.paintEmbedded(entry, embedded, snapshot).then(() => embedded.last === snapshot && current()), embedded.cancelled.then(() => false)])
         : this.hooks.render(snapshot, current), entry.cancelled.then(() => false), new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new ProtocolError()), 2500);
       })]); } finally { finished = true; if (timer) clearTimeout(timer); }
@@ -793,13 +819,45 @@ export class Client {
       // A destroyed component is not a successful paint. Visible failures close
       // the connection rather than leaving an unacknowledged pane accepting keys.
       if (!painted && (entry.provisional && !entry.provisional.current() || entry.handover && !entry.handover.current())) {
-        entry.provisional = undefined; entry.handover = undefined; entry.draining = true; entry.cancel(); entry.settle();
-        this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
-        void this.reconcile().catch(() => {});
-        return;
+        entry.provisional = undefined; entry.handover = undefined; handover=undefined; provisional=undefined; entry.painted=false;
+        if (!entry.embedded?.size && !this.visible.has(value.pane_id)) {
+          entry.draining = true; entry.cancel(); entry.settle();
+          this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
+          void this.reconcile().catch(() => {}); return;
+        }
+      }
+      if (!painted && !provisional && !handover) {
+        const replacement = !this.visible.has(value.pane_id) ? [...entry.embedded ?? []].find(s => s !== embedded && !s.closed && s.current()) : undefined;
+        if (replacement) {
+          const valid = () => connection() && this.entries.get(value.pane_id) === entry && !entry.draining &&
+            entry.model.current === snapshot && !!entry.embedded?.has(replacement) && !replacement.closed && replacement.current();
+          let retryTimer: ReturnType<typeof setTimeout> | undefined;
+          try { await Promise.race([this.paintEmbedded(entry, replacement, snapshot), replacement.cancelled,
+            new Promise<void>(resolve => {retryTimer=setTimeout(resolve,Math.max(0,deadline-performance.now()));})]); }
+          finally {if(retryTimer)clearTimeout(retryTimer);}
+          painted = performance.now()<deadline && replacement.last === snapshot && valid();ordinaryPaint=false;
+          if (painted) replacement.painted = true;
+        } else if (this.visible.has(value.pane_id)) {
+          let retryFinished=false, retryTimer:ReturnType<typeof setTimeout>|undefined;
+          const valid = () => !retryFinished && performance.now()<deadline && connection() && this.entries.get(value.pane_id) === entry && !entry.draining &&
+            entry.model.current === snapshot && this.visible.has(value.pane_id);
+          try {
+            painted = await Promise.race([this.hooks.render({...snapshot, reset:true}, valid), entry.cancelled.then(()=>false),
+              new Promise<boolean>(resolve=>{retryTimer=setTimeout(()=>resolve(false),Math.max(0,deadline-performance.now()));})]);
+            painted = painted && valid();
+          } finally {retryFinished=true;if(retryTimer)clearTimeout(retryTimer);}
+          if(!connection() || epoch!==this.epoch || entry.draining || this.entries.get(value.pane_id)!==entry)return;
+          ordinaryPaint=true;
+          if (painted) entry.painted = true;
+        } else {
+          entry.draining = true; entry.cancel(); entry.settle();
+          this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
+          void this.reconcile().catch(() => {}); return;
+        }
       }
       if (!painted) throw new ProtocolError();
-      if (!entry.handover) entry.painted = true;
+      if (embedded && embedded.last === snapshot) embedded.painted = !embedded.closed && embedded.current();
+      if (!entry.handover && ordinaryPaint) entry.painted = true;
       entry.settle();
       this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
       if (this.displayPane === value.pane_id) this.displayPane = null;
@@ -1502,7 +1560,13 @@ export class Client {
     const owns = () => valid() && this.entries.get(pane) === entry && entry.provisional?.token === token && !entry.draining;
     const release = () => {
       if (this.entries.get(pane) !== entry) return;
-      entry.provisional = undefined; entry.draining = true; entry.cancel(); entry.settle();
+      entry.provisional = undefined;
+      if (entry.embedded?.size) {
+        entry.painted=false;
+        if (this.visible.has(pane) && connection()) void this.view([...this.visible],this.active).catch(()=>{});
+        return;
+      }
+      entry.draining = true; entry.cancel(); entry.settle();
       if (connection()) void this.reconcile().catch(() => {});
     };
     try {
@@ -1512,6 +1576,108 @@ export class Client {
       if (!owns() || !entry.painted) throw new OperationError('stale_connection');
       return { input: bytes => this.enqueueInput(pane, bytes, owns, token), release };
     } catch (error) { release(); throw error; }
+  }
+
+  private failEmbedded(entry:Entry, sink:EmbeddedSink):void {
+    if(sink.closed)return;
+    sink.closed=true;sink.cancel();sink.latest=null;sink.painted=false;entry.embedded?.delete(sink);
+    const pane=entry.status?.pane_id;
+    if(pane && this.entries.get(pane)===entry && !entry.embedded?.size && !this.visible.has(pane) && !entry.provisional && !entry.handover){
+      entry.draining=true;entry.cancel();entry.settle();void this.reconcile().catch(()=>{});
+    }
+    queueMicrotask(()=>sink.lost());
+  }
+
+  /** A bounded, non-ACK secondary paint. Each new snapshot supersedes the pending one. */
+  private paintEmbedded(entry: Entry, sink: EmbeddedSink, snapshot: Snapshot): Promise<void> {
+    if (sink.closed || !sink.current()) return Promise.resolve();
+    sink.latest = snapshot;
+    if (sink.task) return sink.task;
+    const task = (async () => {
+      try {
+        while (sink.latest && !sink.closed && sink.current()) {
+          const next = sink.latest; sink.latest = null;
+          const valid = () => !sink.closed && sink.current() && !!entry.embedded?.has(sink) &&
+            !entry.draining && entry.status?.status === 'running' && entry.status.run_id === next.header.run_id && entry.model.current === next;
+          const painted = await sink.render(next, valid);
+          if (painted && valid()) { sink.painted = true; sink.last = next; }
+          else if (valid()) { this.failEmbedded(entry,sink); break; }
+        }
+      } catch {
+        sink.painted=false; sink.last=null;
+        if(!sink.closed && sink.current())this.failEmbedded(entry,sink);
+      }
+    })();
+    sink.task = task;
+    void task.finally(() => { if (sink.task === task) sink.task = null; });
+    return task;
+  }
+
+  /** Share the pane's model and ACK owner; the caller supplies the current display/focus fence. */
+  async observeEmbeddedTerminal(pane: UUID, run: UUID, current: () => boolean,
+    render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>, lost: () => void = () => {}): Promise<{ input: (bytes: Uint8Array, focused: () => boolean) => void; release: () => void }> {
+    const connection = this.localManagementConnection(), valid = () => connection() && current();
+    if (!valid()) throw new OperationError('stale_connection');
+    let entry = this.entries.get(pane);
+    if (entry?.draining) { await this.reconcile(); entry = this.entries.get(pane); }
+    if (!valid()) throw new OperationError('stale_connection');
+    const created = !entry;
+    if (!entry) {
+      const reserved = [...this.visible].filter(id => !this.entries.has(id)).length;
+      if (this.entries.size + reserved >= 64) throw new OperationError('observation_limit');
+      let settle!: () => void, cancel!: () => void;
+      const ready = new Promise<void>(resolve => { settle = resolve; });
+      const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+      entry = {model:new TerminalModel(),status:null,subscribed:false,draining:false,painted:false,failed:false,ready,settle,cancelled,cancel};
+      this.entries.set(pane, entry);
+    }
+    const owned = entry; let cancelSink!: () => void;
+    const cancelledSink = new Promise<void>(resolve => { cancelSink=resolve; });
+    const sink: EmbeddedSink = {current:valid,render,lost,painted:false,closed:false,task:null,latest:null,last:null,cancelled:cancelledSink,cancel:cancelSink};
+    (owned.embedded ??= new Set()).add(sink);
+    const release = () => {
+      if (sink.closed) return; sink.closed=true; sink.cancel(); sink.latest=null; sink.painted=false; owned.embedded?.delete(sink);
+      if (this.entries.get(pane)===owned && !owned.embedded?.size && !this.visible.has(pane) && !owned.provisional && !owned.handover) {
+        owned.draining=true; owned.cancel(); owned.settle(); if (connection()) void this.reconcile().catch(() => {});
+      }
+    };
+    const demand = () => connection() && this.entries.get(pane) === owned && !owned.draining && [...owned.embedded ?? []].some(s => !s.closed && s.current());
+    try {
+      if (created) {
+        const status = paneStatus(await this.http(`/api/v1/panes/${pane}/status`, {}, owned.cancelled, {readOnly:true}));
+        if (!demand() || status.pane_id!==pane || status.status!=='running' || status.run_id!==run) throw new OperationError('stale_connection');
+        owned.status=status; this.setStatus(pane,status); owned.model.expect(pane,run);
+        await this.control('pane_subscribe', {pane_id:pane,run_id:run,...(this.hooks.inlineImages ? {inline_images:true} : {})}, undefined,
+          () => {if (!demand()) throw new OperationError('stale_connection'); owned.subscribed=true;}, demand);
+      } else {
+        const status = paneStatus(await this.http(`/api/v1/panes/${pane}/status`, {}, owned.cancelled, {readOnly:true}));
+        // Another holder may have created the entry but still be reading status or subscribing.
+        if (!owned.status) {
+          let timer:ReturnType<typeof setTimeout>|undefined;
+          try { await Promise.race([owned.ready, owned.cancelled,
+            new Promise<void>(resolve=>{timer=setTimeout(resolve,5000);})]); }
+          finally { if(timer)clearTimeout(timer); }
+        }
+        if (!valid() || sink.closed || this.entries.get(pane)!==owned || status.pane_id!==pane || status.status!=='running' || status.run_id!==run || owned.status?.run_id!==run) throw new OperationError('stale_connection');
+        owned.status=status; this.setStatus(pane,status);
+      }
+      await Promise.race([owned.ready, new Promise<never>((_,reject)=>setTimeout(()=>reject(new OperationError('unavailable')),5000))]);
+      if (!valid() || sink.closed || this.entries.get(pane)!==owned || owned.status?.status!=='running' || owned.status.run_id!==run || !owned.model.current) throw new OperationError('stale_connection');
+      if (!sink.painted) {
+        let timer:ReturnType<typeof setTimeout>|undefined;
+        try {await Promise.race([this.paintEmbedded(owned,sink,owned.model.current), sink.cancelled,
+          new Promise<void>(resolve=>{timer=setTimeout(resolve,2500);})]);} finally {if(timer)clearTimeout(timer);}
+      }
+      if(!sink.painted || !valid() || sink.closed)throw new OperationError('stale_connection');
+      return {input:(bytes,focused)=>this.enqueueInput(pane,bytes,focused,undefined,sink),release};
+    } catch (error) {
+      release();
+      if (created && this.entries.get(pane) === owned && !owned.subscribed) {
+        owned.failed=true; owned.draining=true; owned.cancel(); owned.settle();
+        if (connection()) void this.reconcile().catch(() => {});
+      }
+      throw error;
+    }
   }
 
   /** One isolated subscription and paint, without changing active input ownership. */
@@ -1542,7 +1708,13 @@ export class Client {
     const owns = () => valid() && this.entries.get(pane) === entry && entry.provisional?.token === token && !entry.draining;
     const release = () => {
       if (this.entries.get(pane) !== entry || entry.provisional?.token !== token && !(entry.handover && !this.visible.has(pane))) return;
-      entry.provisional = undefined; entry.handover = undefined; entry.draining = true; entry.cancel(); entry.settle();
+      entry.provisional = undefined; entry.handover = undefined;
+      if (entry.embedded?.size) {
+        entry.painted=false;
+        if (this.visible.has(pane) && connection()) void this.view([...this.visible],this.active).catch(()=>{});
+        return;
+      }
+      entry.draining = true; entry.cancel(); entry.settle();
       if (connection()) void this.reconcile().catch(() => {});
     };
     try {
@@ -1589,19 +1761,40 @@ export class Client {
     const apps = new Set(this.state?.snapshot.workspaces.flatMap(w => w.tabs.flatMap(t => t.panes.filter(p => p.content.kind === 'app').map(p => p.id))) ?? []);
     if (panes.some(pane => apps.has(pane))) throw new OperationError('invalid_input');
     const previous = this.active;
+    const previousVisible = this.visible;
     this.visible = new Set(panes); this.active = active;
+    for (const [pane, entry] of this.entries) if (previousVisible.has(pane) && !this.visible.has(pane) && entry.embedded?.size && !entry.provisional) entry.painted = false;
     const revision = ++this.viewRevision, epoch = this.epoch;
     if (previous !== active) this.discardInput();
-    for (const [pane, entry] of this.entries) if ((!this.visible.has(pane) && !entry.provisional) || entry.failed) {
+    // Visible pane demand has priority over background-only mounts at the shared cap.
+    let excess = [...this.entries].filter(([pane,entry]) => !entry.draining &&
+      (this.visible.has(pane) || !!entry.provisional || !!entry.handover || !!entry.embedded?.size)).length +
+      [...this.visible].filter(pane => !this.entries.has(pane) || this.entries.get(pane)?.draining).length - 64;
+    for (const [pane, entry] of this.entries) {
+      if (excess <= 0) break;
+      if (this.visible.has(pane) || entry.provisional || entry.handover || !entry.embedded?.size) continue;
+      for (const sink of entry.embedded) { sink.closed=true; sink.cancel(); sink.latest=null; sink.painted=false; queueMicrotask(() => sink.lost()); }
+      entry.embedded.clear(); entry.draining=true; entry.cancel(); entry.settle(); excess--;
+    }
+    if (excess > 0) throw new OperationError('observation_limit');
+    for (const [pane, entry] of this.entries) if ((!this.visible.has(pane) && !entry.provisional && !entry.embedded?.size) || entry.failed) {
       entry.draining = true; entry.painted = false; entry.cancel(); entry.settle();
     }
     if (this.phase !== 'ready') return;
     try {
       do { await this.reconcile(); }
       while (revision === this.viewRevision && epoch === this.epoch && this.needsReconcile());
+      for (const pane of this.visible) {
+        const candidate = this.entries.get(pane);
+        if (candidate?.embedded?.size && !candidate.painted && !candidate.handover && candidate.model.current)
+          await this.paintGraphPane(pane, () => revision === this.viewRevision && epoch === this.epoch);
+      }
       const entry = active ? this.entries.get(active) : undefined;
       if (revision === this.viewRevision && epoch === this.epoch && entry?.status?.run_id) {
         await entry.ready;
+        if (!entry.painted && entry.embedded?.size && !entry.handover) {
+          await this.paintGraphPane(active!, () => revision === this.viewRevision && epoch === this.epoch);
+        }
         const handover = entry.handover;
         if (handover) {
           this.setStatus(active!, entry.status);
@@ -1685,14 +1878,14 @@ export class Client {
     return true;
   }
   private needsReconcile(): boolean {
-    return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional) || [...this.visible].some(pane => !this.entries.has(pane)));
+    return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional && !entry.embedded?.size) || [...this.visible].some(pane => !this.entries.has(pane)));
   }
   private reconcile(): Promise<void> {
     if (this.reconciliation) return this.reconciliation;
     const epoch = this.epoch;
     const task = (async () => {
       while (epoch === this.epoch && this.phase === 'ready') {
-        const removals = [...this.entries].filter(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional);
+        const removals = [...this.entries].filter(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional && !entry.embedded?.size);
         // Unsubscribe the actual transaction owner first: 64 paced removals
         // take longer than its 3s ACK deadline, even though all are draining.
         const obsolete = removals.find(([pane]) => pane === this.displayPane) ?? removals[0];
@@ -1765,17 +1958,17 @@ export class Client {
   input(pane: UUID, bytes: Uint8Array, guard?: () => boolean): void {
     this.enqueueInput(pane, bytes, guard);
   }
-  private enqueueInput(pane: UUID, bytes: Uint8Array, guard?: () => boolean, popup?: object): void {
+  private enqueueInput(pane: UUID, bytes: Uint8Array, guard?: () => boolean, popup?: object, embedded?: EmbeddedSink): void {
     const entry = this.entries.get(pane), status = entry?.status;
-    if ((popup ? entry?.provisional?.token !== popup || !entry.provisional.current() : pane !== this.active) || this.phase !== 'ready' || entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
+    if ((embedded ? !entry?.embedded?.has(embedded) || embedded.closed || !embedded.painted || !embedded.current() || !guard?.() : popup ? entry?.provisional?.token !== popup || !entry.provisional.current() : pane !== this.active) || this.phase !== 'ready' || entry?.draining || (!embedded && !entry?.painted) || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
     if (!bytes.length) return;
     const tail = this.inputs.at(-1);
-    const space = tail && tail.guard === guard && tail.popup === popup && !inputTransfer(tail) && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
+    const space = tail && tail.guard === guard && tail.popup === popup && tail.embedded === embedded && !inputTransfer(tail) && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
     const jobs = Math.ceil(Math.max(0, bytes.length - space) / 8192);
     if (bytes.length + this.inputBytes > 65536 || jobs + this.inputs.length + (this.activeInput?.epoch === this.epoch ? 1 : 0) > 32) throw new OperationError('input_limit');
     const joined = Math.min(space, bytes.length);
     if (tail && joined) { const combined = new Uint8Array(tail.bytes.length + joined); combined.set(tail.bytes); combined.set(bytes.subarray(0, joined), tail.bytes.length); tail.bytes = combined; }
-    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id, guard, popup });
+    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id, guard, popup, embedded });
     this.inputBytes += bytes.length;
     if (!this.pumping) void this.pump();
   }
@@ -1951,7 +2144,7 @@ export class Client {
 
   private inputEntry(job: InputJob): Entry | undefined {
     const entry = this.entries.get(job.pane);
-    if (job.epoch !== this.epoch || (job.popup ? entry?.provisional?.token !== job.popup || !entry.provisional.current() : job.pane !== this.active) || entry?.status?.run_id !== job.run || entry.draining || !entry.painted) return;
+    if (job.epoch !== this.epoch || (job.embedded ? !entry?.embedded?.has(job.embedded) || job.embedded.closed || !job.embedded.painted || !job.embedded.current() || !job.guard?.() : job.popup ? entry?.provisional?.token !== job.popup || !entry.provisional.current() : job.pane !== this.active) || entry?.status?.run_id !== job.run || entry.draining || (!job.embedded && !entry.painted)) return;
     if (inputTransfer(job)?.controller.signal.aborted ||
         job.file && (this.phase !== 'ready' || this.connection !== job.file.connection)) return;
     const remote = job.image?.remote ?? job.file?.remote;
@@ -3416,14 +3609,35 @@ export class Client {
     });
     if (fence.epoch === this.epoch) await this.refreshPane(pane);
   }
-  async resize(pane: UUID, run: UUID, cols: number, rows: number, pixel_width: number, pixel_height: number): Promise<void> {
+  async resize(pane: UUID, run: UUID, cols: number, rows: number, pixel_width: number, pixel_height: number): Promise<'resized' | 'deferred'> {
     const fence = this.fence(pane, run);
     for (const value of [cols,rows,pixel_width,pixel_height]) integer(value, 0, 65535);
+    let result: 'resized' | 'deferred' = 'resized';
     await this.workspaceMutation(`${fence.path}/resize`, {
       method: 'POST', headers: { ...fence.headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ cols, rows, pixel_width, pixel_height }),
     }, 200, value => {
-      if (object(value, ['resized']).resized !== true) throw new ProtocolError();
+      const reply = object(value, ['resized', 'deferred']);
+      if (reply.resized === true && reply.deferred === false) result = 'resized';
+      else if (reply.resized === false && reply.deferred === true) result = 'deferred';
+      else throw new ProtocolError();
     });
+    return result;
+  }
+  async paneGrid(pane: UUID, run: UUID, lease: UUID, operation: 'acquire' | 'update' | 'release',
+    geometry: {cols:number;rows:number;pixel_width:number;pixel_height:number} | undefined, current: () => boolean): Promise<{status:'acquired'|'updated'|'released'|'busy'|'stale';generation:bigint}> {
+    uuid(pane); uuid(run); uuid(lease);
+    if ((operation === 'release') !== (geometry === undefined)) throw new OperationError('invalid_input');
+    if (geometry) for (const value of [geometry.cols,geometry.rows,geometry.pixel_width,geometry.pixel_height]) integer(value, 0, 65535);
+    const connection = this.localManagementConnection();
+    const valid = () => connection() && (operation === 'release' || current());
+    let status: 'acquired'|'updated'|'released'|'busy'|'stale' = 'stale', generation=0n;
+    await this.control('pane_grid', {pane_id:pane,run_id:run,lease_id:lease,operation,...(geometry ? {geometry} : {})}, value => {
+      const reply = object(value,['status','generation']), result=reply.status;generation=this.gridGeneration(reply.generation);
+      if (result !== 'acquired' && result !== 'updated' && result !== 'released' && result !== 'busy' && result !== 'stale') throw new ProtocolError();
+      if (result !== 'busy' && result !== 'stale' && result !== ({acquire:'acquired',update:'updated',release:'released'} as const)[operation]) throw new ProtocolError();
+      status = result;
+    }, () => { if (!valid()) throw new OperationError('stale_connection'); }, connection);
+    return {status,generation};
   }
 }

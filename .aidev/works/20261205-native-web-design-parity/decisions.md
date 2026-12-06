@@ -298,3 +298,22 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: 原典readThemeVars/静的・script既定CSSと同じ配色を初回renderと同じportの更新で渡す。作者APIはfrozen theme snapshot/onMessageとmaximizeを接続し、実current attachment・描画・engagement・親のuserActivationで最大化を判断する。
 - 理由 / 代替案: rootが固定TS DisplayFrame、frame/scriptのCSS・theme/viewport処理を一次照合。popoverを採用wrapperからさらに橋渡しせず、同じiframeとleaseを直接所有する既存native shellへ同じ最大化/復帰CSSを適用する。再parentや再renderをせず、親の復帰ボタンとcleanupを一箇所で管理する。実外観・同一DOM・入力保持の検証を条件にする。
 - 影響: 同じT5の表示面。静的textは原典pre.soda-textへ戻して改行/空白を保持する。opaque port・CSP・sandbox・static hashを維持し、固定childの変更をまとめた後に実GUI用serverを一度buildする。D81のbuiltin DOM操作とD82の固定iframe操作を分けて検査し、正式work全体ゲートは維持する。
+
+## D83: 埋め込み端末は既存Vueと単一のnative購読を使い、専用サイズをPTY ownerで調停する
+
+- 背景: 原典soda.mount/EmbeddedTerminalは別tabの同workspaceの実端末、readonlyでもCSSに追従する実PTYサイズ、解放時の復帰、interactive入力を持つ。旧attachMirrorのfanoutは現在のNativeTerminalBridgeを通らず、単純接続では出力/入力/サイズが揃わない。
+- 決定: 原典のxterm Vueとclip/CSSを維持し、現在のfixed script portに有限4slotのterminal mount/geometry/removeを追加する。親はexact DisplayAttachment/版と同workspaceの実pane/run・可視性・実focusを照合する。Clientの一Entry/TerminalModel/ACKにboundedな副rendererを置き、背景demand/通常面への再paintを明示する。入力はnative textareaから既存queueへ、各物理chunk送信直前にも同じownerを照合する。
+- 理由 / 代替案: 新しい汎用component brokerや別socketを作らず、旧wire/架空running status/二重ACKを使わない。gridは認証済親のnormal ConnectionGrantとcurrent pane/run・不透明UUIDだけで取得/更新/解放する一lease。実PTY baselineと有効な通常希望サイズを復帰先にし、取消/切断/期限でも戻す。サーバにdisplay版/catalog/metadataの追跡は持ち込まない。busy待ちは既存subscription上の限定世代通知と同tokenで扱う。
+- 影響: 同じT5内でchild/protocol、Client/採用Vue/graph resize、PTY owner/WSを対象とする。通常resizeは適用とdeferredを区別する。原典plugin-components/display-mount-scopeの代表とcurrentの対象試験・実PTY GUIを確認し、readonlyだけで全機能受入としない。desktop-CDPはT6のproviderに残す。T5全接続後の独立taskcheckとwork最終reviewは維持する。
+
+## D84: 既存script表示のHTTP(S)リンクを現在のフレームから親へ取り次ぐ
+
+- 背景: rootが原典のscript.html、frameMessages/DisplayFrame、docs/display.mdとdisplay-viewport-actions E2Eを直接確認し、通常のpane-authorを含むscriptの実クリックから別タブを開く既存機能がcurrent frameへ未接続と判明した。
+- 決定: 同じopaque Portに有限open-linkを追加し、固定childのtrusted anchor captureと現在の親FrameHost/DisplayAttachment・実focus/engagement・一時的userActivationを同時に照合して同期window.open(noopener,noreferrer)を行う。HTTP(S)、原典の2048code-unit上限・資格情報なしを維持する。不正な宛先はリンクだけを拒否し表示を壊さない。
+- 理由 / 代替案: 新しい作者APIやserverのURL取得を増やさず、既存機能の接続漏れを埋める。static link、CSP/sandbox、desktop providerには拡張しない。D83と固定childの変更をまとめてから実配信binaryを一度更新する。
+- 影響: 同じT5のscript操作範囲としてprotocol/bridge/host/entry/script・NativeFrameと対象試験へ追加。実popupのURL/opener、synthetic/旧port/非current拒否を検証し、正式T5独立点検の対象へ含める。
+
+## D85: 非表示後のファイル画面の待機解除はUI要求の所有で判定する
+- 背景: T5独立点検で、保存の応答中に画面を隠すと現在世代が変わり、待機状態が残る実経路を確認した。
+- 決定: 応答の値・メッセージを反映できるかと、その要求が保持するUI待機を解除するかを分ける。後続要求の待機を旧完了で解除せず、受理済み保存と結果照会を維持する。
+- 検証: 同じ実ファイル操作fixtureを修正前に失敗させ、限定修正後に再実行する。T5を修正前に完了扱いせず、max2round後の修正独立再確認はfresh finalへ継承する。

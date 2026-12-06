@@ -14,6 +14,7 @@ use tokio::sync::watch;
 
 pub(crate) struct Observation {
     pub sequence: u64,
+    pub grid_generation: u64,
     pub display: Option<Arc<RenderSnapshot>>,
     pub exit: Option<ExitInfo>,
     pub error: Option<&'static str>,
@@ -28,6 +29,7 @@ struct Active {
 pub(super) struct Publisher {
     budget: RenderBudget,
     sequence: u64,
+    grid_generation: u64,
     active: Option<Active>,
 }
 impl Publisher {
@@ -38,6 +40,7 @@ impl Publisher {
         Self {
             budget,
             sequence,
+            grid_generation: 0,
             active: None,
         }
     }
@@ -45,6 +48,7 @@ impl Publisher {
         Self {
             budget,
             sequence: 0,
+            grid_generation: 0,
             active: None,
         }
     }
@@ -68,6 +72,26 @@ impl Publisher {
             active.dirty = true;
         }
     }
+    pub fn grid_generation(&self) -> u64 {
+        self.grid_generation
+    }
+    pub fn grid_changed(&mut self) -> Result<u64> {
+        self.grid_generation = self
+            .grid_generation
+            .checked_add(1)
+            .ok_or(Error::ObservationLimit)?;
+        if let Some(active) = &self.active {
+            let old = active.send.borrow().clone();
+            active.send.send_replace(Arc::new(Observation {
+                sequence: old.sequence,
+                grid_generation: self.grid_generation,
+                display: old.display.clone(),
+                exit: old.exit.clone(),
+                error: old.error,
+            }));
+        }
+        Ok(self.grid_generation)
+    }
     pub fn deadline(&self) -> Option<Instant> {
         self.active
             .as_ref()
@@ -90,6 +114,7 @@ impl Publisher {
             .ok_or(Error::ObservationLimit)?;
         let (send, receive) = watch::channel(Arc::new(Observation {
             sequence: self.sequence,
+            grid_generation: self.grid_generation,
             display: Some(display),
             exit: None,
             error: None,
@@ -142,6 +167,7 @@ impl Publisher {
         let failed = captured.is_err();
         let value = Observation {
             sequence,
+            grid_generation: self.grid_generation,
             display: captured.ok().map(Arc::new),
             exit: exit.map(ExitInfo::from),
             error: if failed {
@@ -173,6 +199,27 @@ mod tests {
             ResponseRole::Owner,
         )
         .unwrap()
+    }
+    #[tokio::test]
+    async fn grid_release_wakes_existing_observers_without_forging_a_terminal_frame() {
+        let terminal = terminal();
+        let mut publisher = Publisher::new(RenderBudget::default());
+        let mut receiver = publisher.observe(&terminal).unwrap();
+        let before = receiver.borrow_and_update().clone();
+        assert_eq!(publisher.grid_changed().unwrap(), 1);
+        receiver.changed().await.unwrap();
+        let after = receiver.borrow_and_update().clone();
+        assert_eq!(after.grid_generation, 1);
+        assert_eq!(after.sequence, before.sequence);
+        assert!(Arc::ptr_eq(
+            after.display.as_ref().unwrap(),
+            before.display.as_ref().unwrap()
+        ));
+        assert_eq!(publisher.grid_changed().unwrap(), 2);
+        drop(receiver);
+        publisher.reap();
+        let again = publisher.observe(&terminal).unwrap();
+        assert_eq!(again.borrow().grid_generation, 2);
     }
     #[tokio::test]
     async fn observers_share_latest_rows_and_last_unsubscribe_releases_cache_without_pty_activity()

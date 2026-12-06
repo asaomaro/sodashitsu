@@ -68,7 +68,7 @@
       Copilot履歴の追加対象: `protocol/agent_history`、既存agent-usageのhistory/Copilot locator/本文射影、tasksの固定resume argv、management-client厳密decode、採用PastSessionsと既存typed adapter。D69に従いcore Engineを拡張せず、混在一覧・検索・記録の再検証と単一実起動を同じT4で確認する。
       検証: グラフ、会話本文・要約、履歴再開、メモ/ToDo、サブエージェント、利用状況・資源、予約を実データへ結び、可視時の購読、対象切替、編集と取消・競合・不明結果を確認する。run・選択・保存と権限を独立点検する。
 
-- [ ] T5: 質問、通知、拡張、表示面とワークスペースツールを既存導線に戻す
+- [x] T5: 質問、通知、拡張、表示面とワークスペースツールを既存導線に戻す
       対象: 監査表の TS `AskController.ts::hydrate/resetForMachineSwitch`、`AskDialog.vue::onSubmit/onViewKey`、`ExtensionApprovalDialog.vue::decide/startDelay`、`WorkspaceView.vue::call/beforeUnload`、`DisplayController.ts`、native `web/src/client.ts::Hooks`。根拠は監査表の質問からファイル/Git までと design の異常系。
       依存: T3
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
@@ -162,3 +162,9 @@ T5アプリの中間実績（D77/D78）: 実Appと独立workerの同時作成・
 T5メイン直操作の追加対象（D79）: current display-frame protocol/bridge/script/host・NativeFrame/DisplayFocus、採用PluginView/DisplaySurface/DisplayFrame、原典PrefixRelay/relayFocusとTerminalPane。メインの文字/Esc、許可prefixと禁止操作、actual焦点と版失効、app→terminalの入力漏れなし、ordinary維持を対象試験と実GUIで確認する。
 
 T5 D81/D82限定確認: 拡張なし標準開発tab・ファイル/実Git・placement remount下書きと保存、sameiframe theme/viewport/restore、static text/CSPを実GUIで確認。T5全体の独立点検/terminal mount/desktop provider/正式配布は未了のためチェックは据置き。
+
+T5 terminal mount追加対象（D83、依存D79/D82）: fixedframe protocol/bridge/script/host、採用EmbeddedTerminal/DisplayFrame・native composition/Client/DisplayFocus/resize/graph lifecycle、既存PTY owner/WS grid lease。ACは原典同workspace/readonly実grid/interactive/clip/mobile/cleanupを既存試験と実PTYで確認。状態/入力/所有に関わるためT5全接続後taskcheck対象へ含める。
+
+T5 scriptリンク追加対象（D84）: 原典にあるtrusted HTTP(S) anchorの親委譲を現在の同Port/Frameへ接続。別タブ/opener無しとcurrent/engagement/activationの拒否を対象検証し、T5状態/権限点検に含める。
+
+T5接続完了（D83–D85）: 既存端末mountの実run/共有ACK・grid所有と再接続、実リンクのpopup/opener/Referer、配色/最大化の退行、実配信CSPを候補GUIで確認。独立点検の保存待機1件は修正前失敗/修正後同fixture成功で是正。修正差分の独立再確認をfresh finalへ継承。T6/T7と正式配布受入・全体進捗率は完了扱いしない。

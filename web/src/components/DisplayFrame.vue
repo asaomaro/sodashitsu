@@ -1,11 +1,16 @@
 <script setup lang="ts">
+import EmbeddedTerminal from '../../adopted/packages/web/src/components/EmbeddedTerminal.vue';
+import type {EmbeddedTerminalPort} from '../../candidate/native-terminal-components';
 import { readThemeVars } from '../../adopted/packages/web/src/display/themeVars';
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { displayFocusKey, type DisplayFocusLease } from '../display-focus';
 import { FrameHost } from '../display-frame/host';
+import {externalDisplayLink} from '../display-frame/link';
 import type {PrefixChord,RelayKey} from '../display-frame/protocol';
 import type { DisplayAttachment, DisplayClient, DisplayView } from '../display-client';
-const props=defineProps<{entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement;externalControls?:boolean;direct?:{prefix:PrefixChord;current:()=>boolean;start:()=>boolean;key:(input:RelayKey)=>boolean;activity:()=>boolean}}>();
+type Rect={x:number;y:number;width:number;height:number};
+type TerminalFactory=(pane:string,current:()=>boolean,focused:(textarea:HTMLTextAreaElement)=>boolean,register:(textarea:HTMLTextAreaElement,current:()=>boolean)=>()=>void,failed:()=>void)=>EmbeddedTerminalPort;
+const props=defineProps<{terminal?:TerminalFactory;entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement;externalControls?:boolean;direct?:{prefix:PrefixChord;current:()=>boolean;start:()=>boolean;key:(input:RelayKey)=>boolean;activity:()=>boolean}}>();
 const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement];engaged:[boolean]}>();
 const focus=inject(displayFocusKey,null),engaged=ref(false),visible=ref(false);
 const scripted=computed(()=>props.entry.metadata.format==='script-html');
@@ -14,6 +19,24 @@ const shell=ref<HTMLElement>(),restore=ref<HTMLButtonElement>();
 const container=ref<HTMLElement>();let host:FrameHost|null=null,lease:DisplayAttachment|null=null,live=true;
 let directRendered=false,directAttempted=false;
 let rendered=false;const maximized=ref(false);
+type Slot={slot:number;pane:string;interactive:boolean;rect:Rect|null;clip:Rect|null;port:EmbeddedTerminalPort};
+const terminals=ref<Slot[]>([]);
+function slotViewport(slot:Slot):Rect|null {
+ const r=slot.rect,c=slot.clip,frame=host?.element;if(!r||!c||!frame)return null;
+ const x=Math.max(0,r.x,c.x),y=Math.max(0,r.y,c.y);
+ const width=Math.max(0,Math.min(frame.clientWidth,r.x+r.width,c.x+c.width)-x),height=Math.max(0,Math.min(frame.clientHeight,r.y+r.height,c.y+c.height)-y);
+ return width>0&&height>0?{x,y,width,height}:null;
+}
+function slotCurrent(id:number){const slot=terminals.value.find(s=>s.slot===id);return !!slot&&currentFrame()&&!!slotViewport(slot);}
+function mountTerminal(slot:number,pane:string,interactive:boolean){
+ if(!props.terminal)return;
+ const current=()=>slotCurrent(slot), focused=(textarea:HTMLTextAreaElement)=>current()&&engaged.value&&document.hasFocus()&&document.activeElement===textarea;
+ const port=props.terminal(pane,current,focused,(textarea,valid)=>focusLease?.registerTerminal(textarea,valid)??(()=>{}),()=>{if(terminals.value.some(s=>s.slot===slot)){host?.terminalError(slot);terminals.value=terminals.value.filter(s=>s.slot!==slot);}});
+ terminals.value.push({slot,pane,interactive,rect:null,clip:null,port});
+}
+function terminalGeometry(slot:number,rect:Rect,clip:Rect){const item=terminals.value.find(s=>s.slot===slot);if(item){item.rect=rect;item.clip=clip;}}
+function unmountTerminal(slot:number){terminals.value=terminals.value.filter(s=>s.slot!==slot);}
+
 let themeObserver:MutationObserver|null=null,lastTheme="";
 function appearance(){return readThemeVars();}
 function updateTheme(){if(!live||!host)return;const value=appearance(),encoded=JSON.stringify(value);if(encoded===lastTheme)return;lastTheme=encoded;host.updateTheme(value);}
@@ -39,7 +62,19 @@ function requestViewport(value:boolean){
  try{element.setAttribute('popover','manual');element.classList.add('display-viewport-maximized');element.showPopover();maximized.value=true;}catch{element.removeAttribute('popover');element.classList.remove('display-viewport-maximized');h.viewportState(false,'user-action-required');return;}
  h.viewportState(element.matches(':popover-open'));
 }
-function onDocumentVisibility(){if(document.visibilityState!=='visible'){closeViewport();focusLease?.setBlocked(true);}else focusLease?.setBlocked(props.blocked||!visible.value);}
+function requestLink(raw:string){
+ const value=externalDisplayLink(raw),frame=host?.element;
+ if(!value||!currentFrame()||(directRendered&&!currentDirect())||!scripted.value||!engaged.value||!frame||!document.hasFocus()||document.activeElement!==frame||navigator.userActivation?.isActive!==true)return;
+ window.open(value,'_blank','noopener,noreferrer');
+}
+function onDocumentVisibility(){
+ if(document.visibilityState!=='visible'){
+  visible.value=false;closeViewport();host?.setVisible(false);focusLease?.setBlocked(true);
+ } else if(visibility&&container.value) {
+  // Re-observe to obtain actual intersection rather than restoring stale visibility.
+  visibility.unobserve(container.value);visibility.observe(container.value);
+ }
+}
 function currentDirect(){return !!props.direct?.current() && live && !props.blocked && visible.value && !!host && document.visibilityState==='visible';}
 function relayAllowed(){return currentDirect()&&document.hasFocus()&&document.activeElement===host?.element&&engaged.value;}
 function tryDirect(){if(!directAttempted&&directRendered&&currentDirect()){directAttempted=true;focusLease?.activateDirect();}}
@@ -64,6 +99,8 @@ onMounted(()=>{
   prefixStart:()=>relayAllowed()?props.direct?.start()??false:false,
   prefixKey:input=>relayAllowed()?props.direct?.key(input)??false:false,
   viewportMaximize:requestViewport,
+  openLink:requestLink,
+  terminalMount:mountTerminal,terminalGeometry,terminalUnmount:unmountTerminal,
   directActivity:()=>{if(currentDirect()&&props.direct?.activity())focusLease?.directActivity();},
   failed:reason=>{if(live)lease?.failed(reason);},
  });
@@ -73,7 +110,7 @@ onMounted(()=>{
  currentHost.element.setAttribute('data-display-frame','');
  if(scripted.value)currentHost.element.setAttribute('data-display-script','');
  lease=props.manager.attach(props.entry.metadata,{
-  render:(format,content)=>{const accepted=currentHost.render(format,content,appearance(),typeof shell.value?.showPopover==='function',props.direct?.prefix);rendered=accepted;directRendered=accepted&&!!props.direct;tryDirect();focusLease?.check();return accepted;},
+  render:(format,content)=>{const accepted=currentHost.render(format,content,appearance(),typeof shell.value?.showPopover==='function',props.direct?.prefix,props.terminal?{input:true}:undefined);rendered=accepted;directRendered=accepted&&!!props.direct;tryDirect();focusLease?.check();return accepted;},
   data:raw=>currentHost.data(raw),close:()=>{closeViewport();rendered=false;notifyClosing(currentHost.element);focusLease?.close();currentHost.close();},
  });
  if(scripted.value){
@@ -94,6 +131,11 @@ onMounted(()=>{
 });
 function engage(event:Event){focusLease?.engage(event);}
 function end(){focusLease?.escape();}
+function embeddedEscape(){
+ focusLease?.escape();
+ shell.value?.closest('[data-display-float]')?.dispatchEvent(new CustomEvent('display-escape',{bubbles:true}));
+ emit('escape');
+}
 function focusInside(){if(!scripted.value&&!props.blocked&&visible.value)host?.element.focus({preventScroll:true});}
 defineExpose({engage,end,focusInside});
 watch(()=>props.direct ? JSON.stringify(props.direct.prefix) : null,key=>{const prefix=props.direct?.prefix;if(key&&prefix&&directRendered)host?.updatePrefix(prefix);});
@@ -110,6 +152,13 @@ onBeforeUnmount(()=>{
 </script>
 <template><div ref="shell" class="display-frame-shell" :class="{'display-viewport-maximized':maximized}">
  <div ref="container" class="display-frame" :data-display-engaged="scripted ? (engaged ? '1' : '0') : undefined" :inert="blocked||(scripted&&!engaged&&!direct)||undefined" />
+ <template v-for="slot in terminals" :key="slot.slot">
+  <div v-if="slotViewport(slot) && currentFrame()" class="native-component" data-native-component :style="{left:slotViewport(slot)!.x+'px',top:slotViewport(slot)!.y+'px',width:slotViewport(slot)!.width+'px',height:slotViewport(slot)!.height+'px'}">
+   <div :style="{position:'absolute',left:(slot.rect!.x-slotViewport(slot)!.x)+'px',top:(slot.rect!.y-slotViewport(slot)!.y)+'px',width:slot.rect!.width+'px',height:slot.rect!.height+'px'}">
+    <EmbeddedTerminal :pane-id="slot.pane" :interactive="slot.interactive" :enabled="engaged" :can-input="()=>slotCurrent(slot.slot) && engaged" :native-port="slot.port" @escape="embeddedEscape" />
+   </div>
+  </div>
+ </template>
  <button v-if="maximized" ref="restore" type="button" class="display-viewport-restore" data-display-viewport-restore data-assistant-action @mousedown.prevent @click="restoreViewport">元の表示へ戻す</button>
  <button v-if="!externalControls&&scripted&&!engaged" class="display-engage" :disabled="blocked||!visible||entry.phase!=='ready'" @click="engage">操作を始める</button>
 
@@ -117,6 +166,7 @@ onBeforeUnmount(()=>{
 
 <style scoped>
 
+.native-component { position:absolute;overflow:hidden; }
 .display-frame-shell { position:relative; width:100%;height:100%;min-width:0;min-height:0; }
 .display-viewport-maximized{position:fixed;inset:0;margin:0;padding:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:var(--soda-bg);overflow:hidden}.display-viewport-restore{position:absolute;bottom:8px;right:8px;z-index:10;padding:6px 10px;border:1px solid var(--soda-menu-border);background:var(--soda-menu-bg);color:var(--soda-fg);border-radius:6px}
 .display-frame { width:100%;height:100%; }

@@ -154,15 +154,18 @@ describe('native candidate connection', () => {
     const limits = { min_columns: 2, max_columns: 200, max_rows: 100, visible_cells: 10000, allocated_cells: 1000000, scrollback: 1000 };
     const frame = { header: { pane_id: 'a', run_id: 'run-a', cols: 80, rows: 24, limits } } as Snapshot;
     let finish!: () => void;
-    const resize = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; })).mockResolvedValue(undefined);
-    const client = { view: vi.fn(async () => {}), resize, connectionId: 'c', canResize: () => true } as unknown as Client;
+    const grid = vi.fn((_pane: string,_run: string,_lease: string,operation: string) => Promise.resolve({status:operation==='release'?'released':'updated',generation:2n}));
+    grid.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({status:'acquired',generation:1n}); }));
+    const client = { view: vi.fn(async () => {}), paneGrid:grid, onPaneGridChanged:()=>()=>{}, report:vi.fn(), connectionId: 'c', canResize: () => true } as unknown as Client;
     const port = nativeConnection(client, { active: () => 'a', frame: () => frame });
     await port.setGraphView(true, ['a'], 'a');
     const first = port.resizeGraphPane('a', 'run-a', { cols: 100, rows: 30, pixelWidth: 1000, pixelHeight: 600 }, () => true);
-    await vi.waitFor(() => expect(resize).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(grid).toHaveBeenCalledTimes(1));
     const second = port.resizeGraphPane('a', 'run-a', { cols: 80, rows: 24, pixelWidth: 800, pixelHeight: 480 }, () => true);
     finish(); await Promise.all([first, second]);
-    expect(resize).toHaveBeenLastCalledWith('a', 'run-a', 80, 24, 800, 480);
+    await vi.waitFor(() => expect(grid).toHaveBeenCalledTimes(2));
+    expect(grid).toHaveBeenLastCalledWith('a','run-a',grid.mock.calls[0]![2],'update',{cols:80,rows:24,pixel_width:800,pixel_height:480},expect.any(Function));
+    await port.setGraphView(false,[],null);
   });
 
   it('stops resizing while mobile fit is disabled and requests a fresh measurement when enabled', async () => {

@@ -2229,3 +2229,80 @@ async fn first_notice_unknown_receipt_preserves_body_or_body_and_enter_without_r
         live.finish().await;
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn queued_grid_release_survives_dropped_completion_receiver() {
+    use crate::runtime::panes::GridAction;
+    let l = Live::new(false).await;
+    let baseline = l
+        .hub
+        .call(l.f.session.clone(), Operation::Info(l.f.pane))
+        .await
+        .unwrap();
+    let id = Uuid::new_v4();
+    let acquired = l
+        .hub
+        .call(
+            l.f.session.clone(),
+            Operation::Grid(
+                l.f.pane,
+                l.run,
+                l.client.grant(&l.f.auth).unwrap(),
+                id,
+                GridAction::Acquire(Geometry {
+                    cols: 87,
+                    rows: 27,
+                    ..Geometry::default()
+                }),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(acquired["status"], "acquired");
+    {
+        // One poll on a single-thread runtime admits the hub job, then only
+        // drops its reply receiver; the queued owner intent must still execute.
+        let release = l.hub.call(
+            l.f.session.clone(),
+            Operation::Grid(
+                l.f.pane,
+                l.run,
+                l.client.grant(&l.f.auth).unwrap(),
+                id,
+                GridAction::Release,
+            ),
+        );
+        tokio::pin!(release);
+        assert!(matches!(
+            futures_util::poll!(release.as_mut()),
+            std::task::Poll::Pending
+        ));
+    }
+    let observed = l
+        .hub
+        .call(l.f.session.clone(), Operation::Info(l.f.pane))
+        .await
+        .unwrap();
+    assert_eq!(observed["terminal"]["cols"], baseline["terminal"]["cols"]);
+    assert_eq!(observed["terminal"]["rows"], baseline["terminal"]["rows"]);
+    let again = l
+        .hub
+        .call(
+            l.f.session.clone(),
+            Operation::Grid(
+                l.f.pane,
+                l.run,
+                l.client.grant(&l.f.auth).unwrap(),
+                Uuid::new_v4(),
+                GridAction::Acquire(Geometry {
+                    cols: 88,
+                    rows: 28,
+                    ..Geometry::default()
+                }),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again["status"], "acquired");
+    l.finish().await;
+}

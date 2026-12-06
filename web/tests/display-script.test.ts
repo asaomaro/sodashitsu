@@ -13,7 +13,7 @@ beforeAll(async () => {
       if (id === entry) return `import {mountScript} from ${JSON.stringify(resolve('src/display-frame/script.ts'))};
         import {exactJSON} from ${JSON.stringify(resolve('src/display-frame/protocol.ts'))};
         globalThis.events=[];let nextPrefixId=0; globalThis.renderer=mountScript(window,document.getElementById('root'),{
-          action: value=>events.push(value),escape:()=>events.push('escape'),prefixStart:()=>{events.push('prefix-start');return ++nextPrefixId},prefixKey:input=>{events.push({prefix:input});return ++nextPrefixId},directActivity:()=>events.push('activity'),viewportMaximize:value=>{events.push({maximized:value});return true},fail:()=>{events.push('failed');renderer.close();}});
+          action: value=>events.push(value),escape:()=>events.push('escape'),prefixStart:()=>{events.push('prefix-start');return ++nextPrefixId},prefixKey:input=>{events.push({prefix:input});return ++nextPrefixId},directActivity:()=>events.push('activity'),terminalMount:(slot,pane_id,interactive)=>{events.push({type:'mount',slot,pane_id,interactive});return true},terminalGeometry:(slot,rect,clip)=>events.push({type:'geometry',slot,rect,clip}),terminalUnmount:slot=>events.push({type:'unmount',slot}),openLink:url=>events.push({type:'open-link',url}),viewportMaximize:value=>{events.push({maximized:value});return true},fail:()=>{events.push('failed');renderer.close();}});
         globalThis.receive=raw=>renderer.data(exactJSON(raw));`;
     } }], build: { lib: { entry, name: 'ScriptProducerFixture', formats: ['iife'] }, write: false, minify: false, target: 'es2022' },
   });
@@ -34,9 +34,48 @@ describe('script DOM/API producer', () => {
   it('installs only immutable soda.action before author inline execution in document order', async () => {
     await fixture(async page => {
       await render(page, '<p id="result"></p><script>document.getElementById("result").textContent=Object.keys(soda).join(",");soda.action("first",{a:"1"});</script><script>soda.action("second");</script>');
-      expect(await page.locator('#result').textContent()).toBe('theme,features,maximize,onMessage,action');
+      expect(await page.locator('#result').textContent()).toBe('theme,components,features,mount,maximize,onMessage,action');
       expect(await page.evaluate(() => (window as unknown as Fixture).events)).toEqual([{ action: 'first', data: { a: '1' } }, { action: 'second' }]);
       expect(await page.evaluate(() => ({ frozen: Object.isFrozen((window as unknown as { soda: unknown }).soda), descriptor: Object.getOwnPropertyDescriptor(window, 'soda')?.writable }))).toEqual({ frozen: true, descriptor: false });
+    });
+  });
+  it('only advertises enabled terminal mounts and keeps handle, clipping and cleanup bounded',async()=>{
+    await fixture(async page=>{
+      await page.evaluate(()=>{(window as any).renderer.render({type:'render',appearance:{dark:true,vars:{},buttonTheme:'none',buttonCss:'',scrollbarCss:''},viewportMaximize:false,terminal:{input:false},format:'script-html',content:'<div id="clip" style="position:absolute;left:20px;top:20px;width:100px;height:60px;overflow:hidden"><div id="slot" style="width:200px;height:100px"></div></div>'});});
+      const value=await page.evaluate(()=>{const s=(window as any).soda,e=document.querySelector('#slot');const values=Array.from({length:4},()=>s.mount('terminal',e,{paneId:'11111111-1111-4111-8111-111111111111'}));(window as any).handles=values;s.onMessage((v:unknown)=>(window as any).events.push(v));return {components:s.components,input:s.features.terminalInput,componentFrozen:Object.isFrozen(s.components),featuresFrozen:Object.isFrozen(s.features),handleFrozen:Object.isFrozen(values[0]),fifth:s.mount('terminal',e,{paneId:'11111111-1111-4111-8111-111111111111'}),interactive:s.mount('terminal',e,{paneId:'11111111-1111-4111-8111-111111111111',interactive:true})};});
+      expect(value).toEqual({components:['terminal'],input:false,componentFrozen:true,featuresFrozen:true,handleFrozen:true,fifth:null,interactive:null});
+      await expect.poll(async()=>((await page.evaluate(()=>(window as any).events)) as any[]).some(e=>e.type==='geometry'&&e.slot===1&&e.clip.width===100&&e.clip.height===60)).toBe(true);
+      await page.evaluate(()=>{(window as any).renderer.componentError(1,'pane_not_available');(window as any).renderer.componentError(1,'pane_not_available');(window as any).handles[0].dispose();(window as any).handles[0].dispose();});
+      const events=await page.evaluate(()=>(window as any).events) as any[];
+      expect(events.filter(e=>e.type==='component-error')).toEqual([{type:'component-error',id:'1',error:'pane_not_available'}]);
+      expect(events.filter(e=>e.type==='unmount'&&e.slot===1)).toHaveLength(1);
+    });
+  });
+  it('keeps component APIs unavailable unless the parent explicitly enables them',async()=>{
+    await fixture(async page=>{
+      await render(page,'<div id="slot"></div>');
+      const state=await page.evaluate(()=>{const s=(window as any).soda;return {components:s.components,input:s.features.terminalInput,handle:s.mount('terminal',document.querySelector('#slot'),{paneId:'11111111-1111-4111-8111-111111111111'})};});
+      expect(state).toEqual({components:[],input:false,handle:null});
+      expect(await page.evaluate(()=>(window as any).events)).toEqual([]);
+    });
+  });
+  it('uses captured geometry primitives after author prototype changes',async()=>{
+    await fixture(async page=>{
+      await page.evaluate(()=>{(window as any).renderer.render({type:'render',appearance:{dark:true,vars:{},buttonTheme:'none',buttonCss:'',scrollbarCss:''},viewportMaximize:false,terminal:{input:true},format:'script-html',content:'<div id="slot" style="width:120px;height:80px"></div>'});});
+      await page.evaluate(()=>{const s=(window as any).soda;(window as any).handle=s.mount('terminal',document.querySelector('#slot'),{paneId:'11111111-1111-4111-8111-111111111111',interactive:true});(window as any).oldBounds=Element.prototype.getBoundingClientRect;(window as any).oldStyle=CSSStyleDeclaration.prototype.getPropertyValue;Element.prototype.getBoundingClientRect=()=>{throw Error('poison')};CSSStyleDeclaration.prototype.getPropertyValue=()=>{throw Error('poison')};});
+      try{await expect.poll(async()=>((await page.evaluate(()=>(window as any).events)) as any[]).some(e=>e.type==='geometry'&&e.rect.width===120&&e.rect.height===80)).toBe(true);}
+      finally{await page.evaluate(()=>{Element.prototype.getBoundingClientRect=(window as any).oldBounds;CSSStyleDeclaration.prototype.getPropertyValue=(window as any).oldStyle;(window as any).handle.dispose();});}
+    });
+  });
+  it('only forwards trusted absolute anchor clicks using captured DOM primitives',async()=>{
+    await fixture(async page=>{
+      await render(page,`<a id="good" href="https://example.test/界" onclick="return false"><span>open link</span></a><a id="relative" href="/relative" onclick="return false">relative</a>`);
+      await page.evaluate(()=>{document.querySelector('#good')!.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));});
+      expect(await page.evaluate(()=>(window as any).events)).toEqual([]);
+      await page.evaluate(()=>{(window as any).oldClosest=Element.prototype.closest;(window as any).oldGetAttribute=Element.prototype.getAttribute;document.querySelector('#good')!.addEventListener('pointerdown',()=>{Element.prototype.closest=()=>{throw Error('poison')};Element.prototype.getAttribute=()=>{throw Error('poison')};},{once:true});});
+      try{await page.getByText('open link',{exact:true}).click();}finally{await page.evaluate(()=>{Element.prototype.closest=(window as any).oldClosest;Element.prototype.getAttribute=(window as any).oldGetAttribute;});}
+      expect(await page.evaluate(()=>(window as any).events)).toEqual([{type:'open-link',url:'https://example.test/界'}]);
+      await page.getByText('relative',{exact:true}).click();expect(await page.evaluate(()=>(window as any).events)).toHaveLength(1);
     });
   });
   it('applies initial theme before script and preserves old frozen snapshots on update',async()=>{

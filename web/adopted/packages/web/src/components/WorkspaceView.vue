@@ -52,6 +52,8 @@ const history = ref(""),
 let generation = 0,
   diffRequest = 0;
 let saveInFlight = false;
+// UI busy belongs to the latest read/save, independently of the authority generation.
+let fileBusyRequest = 0;
 let loadedProject:string|null=null;
 const editorRevision=ref(0);
 let mounted=true;
@@ -284,6 +286,7 @@ async function read(path: string, force = false) {
   const discard = dirty.value;
   if (discard) force = true;
   const token = ++generation;
+  const busyRequest = ++fileBusyRequest;
   busy.value = true;
   error.value = "";
   message.value = "";
@@ -323,12 +326,12 @@ async function read(path: string, force = false) {
       failure(e);
     }
   } finally {
-    if (token === generation) busy.value = false;
+    if (busyRequest === fileBusyRequest) busy.value = false;
   }
 }
 async function save() {
   if(!visible.value||document.hidden||!native.workspaceLocal()||busy.value||composing.value||!loadedPath.value||!dirty.value||!editor.document)return;
-  const token=generation,saving=text.value,current=captureOwner();if(!current())return;saveInFlight=true;busy.value=true;error.value='';
+  const saving=text.value,current=captureOwner();if(!current())return;const busyRequest=++fileBusyRequest;saveInFlight=true;busy.value=true;error.value='';
   try {
     editor.edit(text.value);if(!editor.canSave)throw new Error('現在のファイルでは保存できません');
     const document=editor.document!;
@@ -343,7 +346,7 @@ async function save() {
       if(document?.external)error.value='保存後にファイルが変更されました。入力を保持しています';else message.value='保存しました';
     }else if(result?.receipt?.state==='failed'||result?.receipt?.state==='cancelled'){message.value='';error.value=result.receipt.error==='file_changed'?'ファイルが変更されました。未保存の入力を保持しています':`保存できませんでした: ${result.receipt.error ?? result.receipt.state}`;}else if(result?.phase==='rejected'||result?.phase==='not_sent')error.value=result.problem==='file_changed'?'ファイルが変更されました。未保存の入力を保持しています':`保存できませんでした: ${result.problem ?? '不明'}`;
     else message.value=result?.phase==='unknown'?'保存結果を確認できません。再送せず結果を確認してください。':'保存結果を確認してください。';
-  }catch(e){if(current())failure(e);}finally{saveInFlight=false;if(current()&&token===generation)busy.value=false;}
+  }catch(e){if(current())failure(e);}finally{saveInFlight=false;if(busyRequest===fileBusyRequest)busy.value=false;}
 }
 
 function saveKey(event: KeyboardEvent) {

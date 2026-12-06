@@ -22,6 +22,8 @@ mod conversation_ws;
 mod custom_commands_ws;
 #[path = "agent_fork_ws.rs"]
 mod fork_ws;
+#[path = "grid_ws.rs"]
+mod grid_ws;
 #[path = "agent_history_ws.rs"]
 mod history_ws;
 #[cfg(target_env = "gnu")]

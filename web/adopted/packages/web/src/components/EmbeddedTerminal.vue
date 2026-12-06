@@ -6,7 +6,7 @@ import { TerminalRegistryKey } from "../injection.js";
 import { TERMINAL_FONT_FAMILY } from "../term/terminalFonts.js";
 import { installQueryFilter } from "../term/QueryFilter.js";
 import { isEmbeddedAppEscape } from "../term/embeddedKeys.js";
-import { EmbeddedTerminalSize } from "../term/EmbeddedTerminalSize.js";
+import type { EmbeddedTerminalPort, EmbeddedTerminalHandle } from "../../../../../candidate/native-terminal-components";
 import { getCellSize, measure } from "../term/measure.js";
 import { createImageAddon } from "../term/imageAddon.js";
 
@@ -15,6 +15,7 @@ const props = defineProps<{
   interactive?: boolean;
   enabled?: boolean;
   canInput?: () => boolean;
+  nativePort: EmbeddedTerminalPort;
 }>();
 const emit = defineEmits<{ escape: [] }>();
 function onKeydown(ev: KeyboardEvent): void {
@@ -28,29 +29,20 @@ const viewport = ref<HTMLElement | null>(null);
 const mount = ref<HTMLElement | null>(null);
 const error = ref(false);
 let term: Terminal | undefined;
-let off: (() => void) | undefined;
-let sizing: EmbeddedTerminalSize | undefined;
+let handle: EmbeddedTerminalHandle | undefined;
 let observer: ResizeObserver | undefined;
 let disposed = false;
+const lifetime = new AbortController();
 const sizeError = ref(false);
 function fit() {
   if (disposed || !term || !viewport.value) return;
   const { clientWidth: width, clientHeight: height } = viewport.value;
   if (document.hidden || width <= 0 || height <= 0) {
-    sizing?.dispose();
-    sizing = undefined;
+    handle?.resize(null);
     return;
   }
   const { cols, rows } = measure(width, height, getCellSize(term));
-  if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
-  sizing ??= new EmbeddedTerminalSize(
-    props.paneId,
-    (state, event) => registry?.createComponentSizeConnection(state, event),
-    (failed) => {
-      sizeError.value = failed;
-    },
-  );
-  sizing.resize(cols, rows);
+  handle?.resize({cols, rows, pixel_width:width, pixel_height:height});
 }
 onMounted(() => {
   if (!registry || !mount.value) {
@@ -88,54 +80,18 @@ onMounted(() => {
       document.activeElement !== term?.textarea
     )
       return;
-    registry.sendMirrorInput(props.paneId, data);
+    handle?.input(new TextEncoder().encode(data));
   });
   term.options.disableStdin = !props.interactive || !props.enabled;
   term.textarea?.setAttribute(
     "aria-label",
     props.interactive ? "埋め込み端末への入力" : "埋め込み端末（閲覧専用）",
   );
-  const write = (data: string | Uint8Array, reset = false) => {
-    const el = viewport.value;
-    const cursorBottom = () => {
-      const screen = term?.element?.querySelector<HTMLElement>(".xterm-screen");
-      return term && screen
-        ? ((term.buffer.active.cursorY + 1) * screen.clientHeight) / term.rows
-        : 0;
-    };
-    const follow =
-      reset ||
-      !el ||
-      (term?.buffer.active.viewportY === term?.buffer.active.baseY &&
-        el.scrollTop + el.clientHeight >= Math.min(el.scrollHeight, cursorBottom()) - 2);
-    term?.write(data, () => {
-      if (follow && viewport.value)
-        viewport.value.scrollTop = Math.max(0, cursorBottom() - viewport.value.clientHeight);
-    });
-  };
-  off = registry.attachMirror(
-    props.paneId,
-    {
-      refreshFonts: () => {
-        term?.clearTextureAtlas();
-        if (term) term.refresh(0, term.rows - 1);
-        fit();
-      },
-      setTheme: (theme) => {
-        if (term) term.options.theme = theme;
-      },
-      onOutput: (_id, chunk) => write(chunk),
-      onSnapshot: (_id, cols, rows, text) => {
-        error.value = false;
-        fit();
-        write(`\x1bc${text}`, true);
-      },
-      onSizeChanged: () => fit(),
-    },
-    () => {
-      error.value = true;
-    },
-  );
+  const textarea=term.textarea;
+  if (!textarea) { error.value=true; return; }
+  void props.nativePort.open(term,mount.value,textarea,failed=>{if(!disposed)sizeError.value=failed;},lifetime.signal).then(opened=>{
+    if(disposed){opened.release();return;} handle=opened;fit();
+  },()=>{if(!disposed)error.value=true;});
   observer = new ResizeObserver(fit);
   observer.observe(viewport.value!);
   document.addEventListener("visibilitychange", fit);
@@ -157,11 +113,10 @@ watch(
   },
 );
 onBeforeUnmount(() => {
-  disposed = true;
+  disposed = true;lifetime.abort();
   document.removeEventListener("visibilitychange", fit);
   observer?.disconnect();
-  sizing?.dispose();
-  off?.();
+  handle?.release();
   term?.dispose();
 });
 </script>

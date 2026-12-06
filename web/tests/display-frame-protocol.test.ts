@@ -41,6 +41,21 @@ describe('finite current frame protocol', () => {
     expect(childMessage({type:'viewport-maximize',maximized:true})).toEqual({type:'viewport-maximize',maximized:true});
     expect(()=>childMessage({type:'viewport-maximize',maximized:'true'})).toThrow();
   });
+  it('bounds terminal messages and advertises capability only on script render',()=>{
+    const render={type:'render',appearance:theme,viewportMaximize:true,format:'script-html',content:'',terminal:{input:false}};
+    expect(parentMessage(render,'script')).toMatchObject({terminal:{input:false}});
+    expect(()=>parentMessage({...render,terminal:{input:false,extra:true}},'script')).toThrow();
+    expect(()=>parentMessage({type:'render',appearance:theme,format:'text',content:'',terminal:{input:false}},'static')).toThrow();
+    expect(childMessage({type:'terminal-mount',slot:1,pane_id:N,interactive:false})).toEqual({type:'terminal-mount',slot:1,pane_id:N,interactive:false});
+    for(const message of [{type:'terminal-mount',slot:0,pane_id:N,interactive:false},{type:'terminal-mount',slot:1,pane_id:'bad',interactive:false},{type:'terminal-geometry',slot:1,rect:{x:0,y:0,width:-1,height:1},clip:{x:0,y:0,width:1,height:1}},{type:'terminal-geometry',slot:1,rect:{x:Infinity,y:0,width:1,height:1},clip:{x:0,y:0,width:1,height:1}},{type:'terminal-unmount',slot:1,extra:true}])expect(()=>childMessage(message)).toThrow();
+    expect(parentMessage({type:'component-error',slot:1,error:'pane_not_available'},'script')).toEqual({type:'component-error',slot:1,error:'pane_not_available'});
+    expect(()=>parentMessage({type:'component-error',slot:1,error:'other'},'script')).toThrow();
+  });
+  it('bounds open-link messages by UTF-16 code units and rejects malformed envelopes',()=>{
+    expect(childMessage({type:'open-link',url:'https://example.test/界'})).toEqual({type:'open-link',url:'https://example.test/界'});
+    expect(childMessage({type:'open-link',url:'界'.repeat(2048)})).toEqual({type:'open-link',url:'界'.repeat(2048)});
+    for(const v of [{type:'open-link',url:'界'.repeat(2049)},{type:'open-link',url:null},{type:'open-link',url:'https://example.test',extra:true}])expect(()=>childMessage(v)).toThrow(ProtocolError);
+  });
   it('checks exact bootstrap version/mode/nonce/fields', () => {
     expect(bootstrap(hello, 'soda.display.bind', 'static', N)).toEqual(hello);
     for (const patch of [{ protocol: 2 }, { mode: 'script' }, { nonce: N.toUpperCase() }, { nonce: 'x' }, { extra: true }, { type: 'soda.display.hello' }]) {

@@ -1430,3 +1430,68 @@ Error: element(s) not found
 | tools-browser-v13 | 0 | 37.111 | `4b2de1257ef3335892d5e4ab7914f39344fef43034a4ce93aaa4cb524646ea72` |
 
 D81コードの限定接続checkpointは`126f12df`でコミット。D82固定iframeと本節の証跡を次のcheckpointへまとめる。T5全体受入は据置き。
+
+### T5 / D83 埋め込み端末の接続開始
+
+D81 `126f12df`、D82 `11a9d408`はどちらも作業branchへpush済み。rootが原典script mount/DisplayFrame/EmbeddedTerminal/SizeAuthorityと実E2E、現在のClient・NativeTerminalBridge・PTY owner・WSを一次照合し、Terra mediumのchild382行・server約1100行・parent約1000行とFIX/FIX2を全読して適用。独立T5点検前の接続途中であり受入済みとは扱わない。
+
+`terminal-child-v1`: protocol23・script15の38件成功。exit0/2.047秒、ログSHA `c6bf796260102a38d83d03c5f8f5afd77d4205013aaf19200ee4805282cd74dc`。機能の明示、4slot/clip/原始DOM呼出しの保存・通知/破棄を検査。現在配信binaryのchildはまだD82なので、実GUIは固定child bundleとserverbinを更新した後に行う。
+
+`terminal-grid-check-v1`: release/locked --testsでtestだけがtokio::fs feature不在で失敗。exit101/60.947秒、ログSHA `ee2173af4f05a0dd658713c2223caada0fde713b7eeff24e0954b23c80792364`。依存featureを増やさず私有小ファイルをstd::fsで読む試験へ訂正。v2成功、exit0/57.298秒、SHA `6e8e83a09b18a68d33e498f9476491db76931bf9acb943739249b007de7724da`。同sourceの実PTY対象test `terminal-grid-server-v1`を開始。
+
+`terminal-parent-v1`: Client224・grid race2・resize7・focus3、計236件成功。続くcandidate型検査でresize mockの新result未指定とtemplateからlet focusLeaseのnever判定で失敗。全体exit2/32.523秒、SHA `39550a194d9aaec80db6b21e0aed3130b3f21a350212bf995c82f7daebe3113d`。resize mockはcurrent resized値へ訂正し、Escapeの原典一致はnamed handlerで接続する。
+
+rootの静的照合で、初回同pane二つ同時mountのstatus初期化待ち、unknown acquireの同token cleanup、hidden時のreactive破棄、native Escapeの原典退出動作を追加修正対象にした。rendererのpaint guardが描画後必ず失効するというrootの途中懸念は、paintEmbeddedの実guardがprimaryのfinishedと独立だと確認して撤回し、不要な二重ownerを追加しない。
+
+D83追加FIX1〜8をroot全読して適用。initial同pane同時mount待ち・unknown acquireの同token release・hidden時overlay退役・原典native Escape・入力例外の既存通知・副paintの実resetのみの再構成を接続。rootはadopted relayFocusが使うdata-native-component属性を補った。原典の型付きresize結果に合わせnative-theme mockも訂正。
+
+`terminal-grid-server-v1`: 実PTYのgrid取得/更新/競合・deferred保持と復帰・切断・実31秒の期限切れ・無変化の世代通知・待機者限定配信・受理後reply破棄でもrelease継続、6件成功。release/locked/同UID/私有HOME、exit0/438.951秒、SHA `eb3ccec8fcee85667ea6358b38f4409f1d805ced8a3d417207664e9d10630233`。filterはmodule名grid_wsにも一致したため、後続のfallback対象1件は同じbinaryで0.25秒再実行済みで、独自件数には重複計上しない。
+
+`terminal-parent-v2`: Web Client226・grid3・focus3の232件成功、続くcandidate3fileは21件成功/graph fixture1件失敗。exit1/13.674秒、SHA `61b1e48009e19de4e13f1d3b828ace644644ad5dc39223e0c5219870b7461ef3`。graphは専用gridへ変更したため旧resize-only mockにonPaneGridChangedが無く、current paneGrid結果へfixtureを訂正。v3はそのmock引数のcurrent predicateをmatcher期待から漏らしてfixtureのみ失敗、exit1/3.520秒、SHA `01ce22286a6905d9fa09f71cb4131615f908257dedc6d01fb3a8ba3145081c82`。
+
+`terminal-parent-v4`: 同じgraphの一件とcandidate型/build成功。exit0/17.431秒、SHA `24dfe05a6bb3b75dbbcc888e0f49da468ff8008466ccd01109de8dc05ba8a591`。他21件・Web232件・変更のないresize7件を繰り返さない。fixedchild/serverbinの実配信更新とGUIは未実行。ordinaryへprimaryを持ち替える追加branchの待機も既存2.5秒へ収める点検修正を準備中。
+
+D83 ordinary fallbackのFIX9は回帰試験だけを先に適用して修正前の実sourceで検証した。`terminal-fallback-negative-v1`は期待どおりexit1/2.809秒、SHA `07779817af6fed14512a4cd4bce36af48a45afd946805e4cd8f430fd4f50ed1b`。生出力:
+
+```text
+FAIL tests/client.test.ts > bounds ordinary fallback after an embedded primary is released during promotion
+AssertionError: expected false to be true // Object.is equality
+ tests/client.test.ts:1297:85
+expect(guards.every(current=>!current())).toBe(true)
+Tests 1 failed | 226 skipped (227)
+```
+
+その後product側の同FIXを適用し、同じ試験`terminal-fallback-positive-v1`成功、exit0/2.356秒、SHA `78a9145ad12d21ce915fe1a245bf1add89f6fc17f3cf7b0bce90700f4e965ffa`。後続型/buildにも含む。
+
+D84はrootがSolのLINK-NOTESと原典script/codec/親/文書/実popup E2Eを直読し、Terra候補189行を全読して適用。mainのdirectRendered時はcurrentDirectも照合する最小条件を補った。`terminal-link-web-v1`: protocol24/script16/URL1、計41件とcandidate型/build・固定child bundle成功。exit0/23.636秒、SHA `8624f85cf2bdd1e94fb625104f6d5ccb9a76c81c3a5751b7104f06b2583842ba`。
+
+`terminal-link-binary-v1`: 上記固定childと実grid serverのrelease/locked bin成功、exit0/215.786秒、SHA `ed92d1c2da9f8159f1bfe67464697ec49d474a4635c8ba04c1b1fccc3e37d560`。新binary SHA `4168f868b7ead3cdb00a22f288f780a765185c64be1a2ca2626b1faa2a5ea4ba`。以降このbinと現candidate bundleを使い、限定実GUI terminal-mount-browser-v1（再接続含む）とdisplay-links-browser-v1を別私有HOME/state/port/browserで開始した。原典の実helper/CLI/SDKとserved固定childを使い、結果は実DOM/WS/実disk・sttyで確認する。未完了のためT5チェックは据置き。
+
+### D83/D84 実配信GUIの完了（T5独立点検前）
+
+`terminal-mount-browser-v1`: 実native端末は描画されたが、長い私有cwdのshell promptが8行程度の枠でmarkerを押し流し、viewportの確認文字が無いとしてfixtureが失敗。exit1/52.463秒、SHA `c702d7218af23914ff7bc7c8024ff5e26dd28835480cf983ae748edf81c6de2a`。rootがDOMの実promptを確認し、私有PTY内のPS1を短くして初期画面をclearする前提へ訂正。製品コードは変更しない。
+
+`display-links-browser-v1`: pane-authorの追加直後、まだDOMにないパネルtabのcountを読んで選択を飛ばしたfixtureで失敗。exit1/40.677秒、SHA `b110c28102be39755fb6831383ad958e43cb91e89c85a542f27d11c144aace6f`。原典PanePanelの既存role=tabの実表示を待って選ぶ。製品変更なし。
+
+`terminal-mount-browser-v2`: exit0/37.746秒、SHA `14d30042e4df9af6b154b48a609cc654b5706c81be37ac887a8540de9bf119df`。同workspace別tabの実背景runを読み、実DOMのreadonly出力・CSS幅と実stty grid・ACK、入力の非送信、同paneの独立2面、異workspaceの固定拒否、interactive実screen click/textarea焦点・IME中Esc維持・実PTY入力とsource非漏洩を検査。実proxy socket切断から別connectionのwelcome、旧iframe退役と同runの再描画/ACK、readonlyの入力権復活なし、利用者再入場後の実入力を確認。plainEscによる退出、hidden/scroll clipでnative DOMを解放・再生成、390px mobileと日本語、dispose後の実baseline復帰まで成功。pageerror0。最終画像はroot目視、画像は部品撤去後を示すもので埋め込み描画中の画素比較の代替にはしない。
+
+`display-links-browser-v2`: exit0/19.576秒、SHA `4564ed4db04d5d0fccc3ee499ce31bc544c64a0ef45fe100e8053d1b947f39d8`。実sodactlで出したpane-authorとSDK app mainの両方で実popupのURL、opener=null、Refererなしを確認。合成クリックとcredentials付きは0popup、入力値と同じiframe/sandboxを保持、pageerror0。最終app画面をroot目視。
+
+共有NativeFrame/Focus変更のため既存main/prefix/appearance代表を同一bin/bundleで再確認。`appearance-browser-v3`は私有recipe作成の置換assertが不一致で生成できず、実試験前のFileNotFoundでexit1/0.229秒（生receipt参照）。rootが生成成功を確認してから実行するよう訂正。`appearance-browser-v4`は実tab選択を待つfixtureへ揃え、exit0/32.063秒、SHA `e48cc506523e62dc261af763802ec3f564b15049606d35bb8170c124f0ef76af`。既存theme/同一iframe/maximize/restore、main入力/Esc、prefix許可・禁止・旧port/modal、ordinary paneとmobileを確認。`terminal-frame-csp-v1`は新生成ページの実CSP/hash/sandboxの1件成功、exit0/2.705秒、SHA `d344ed1865d2a6e0f9d2d6e44c263e0fcdf4c7ee7de846076dbca6b4f7400d25`。
+
+T5の質問/通知/拡張承認/パッケージ/表示面/app/ファイルGitと今回のscript操作の限定接続は揃った。これからT5全差分の独立taskcheckを実施する。work全体の正式smoke/全画素比較/独立最終reviewは後続で、T4/T6/T7は未完了。
+
+### D85 T5点検指摘の保存待機回帰
+- 修正前は既存のD83/D84候補bundle、修正後は`WorkspaceView.vue`のUI要求番号だけを変更した候補を型検査/build。通常serverはD83/D84と同じSHA4168f868b7ead3cdb00a22f288f780a765185c64be1a2ca2626b1faa2a5ea4ba、再コンパイルなし。
+- private `next-native-workspace-busy/check-busy.mjs`を同一内容で実行。実HTTP saveのupstream応答を遅延し、実ファイル変更を確認してから同じmounted documentのhidden/visibleイベントで表示権限を退役させ、応答を返す。OSの実タブ切替の画素確認とは区別する。
+- `workspace-busy-negative-v1` exit1/27.693秒、logSHA3e664614c63710044b526f365ac8d8b41c6c77602febc0a5c2f200790bcb87cd。狙った失敗の生出力:
+```text
+ExpectError: expect(locator).toBeEnabled() failed
+Locator:  locator('[data-workspace-view="development"]').locator('[data-workspace-view="file"]').getByRole('button', { name: '再読込', exact: true })
+Expected: enabled
+Received: disabled
+Timeout:  15000ms
+34 × locator resolved to <button disabled data-v-38da1b30="" data-assistant-action=""> 再読込</button>
+```
+- `workspace-busy-positive-v1` exit0/41.322秒、logSHAc90fa26f941c2d4fcf70fc4593153032d55feaafe1a1505e773e1f6b7fe5dac8。candidate型/buildと同じGUI、実save1回/ファイル本文/再読込有効/pageerror0成功。テスト先行→意図した修正適用であり、製品sourceを一時巻戻す変異は行っていない。
+- T5限定点検を完了。2round上限後のこの修正差分の独立再確認と全ACの検証証拠はfresh finalへ継承。T6機器/遠隔desktop、T7配布入口と全画像比較は未達として保持し、全体進捗率は据置き。

@@ -8,6 +8,7 @@ import type { LaunchCwd, LaunchIntent, LaunchReply } from '../src/terminal-launc
 import type { OrganizationItem, OrganizationRequest } from '../src/workspace-organization';
 import type { OrganizationItems } from '../src/organization-items';
 import { resizeForFrame } from './native-resize';
+import { EmbeddedGridLease } from './native-terminal-components';
 import { neighborPaneId } from '@sodashitsu/client-core';
 import type { NativePaneMovement } from './native-pane-movement';
 import type { CommandCatalog } from '../src/custom-commands';
@@ -66,10 +67,15 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   let graphConnection: string | null = null;
   let baseView: ParamsOf<'client.view'> | null = null;
   const graphResizes = new Map<string, Promise<void>>();
+  const graphGrids = new Map<string,{run:string;connection:string;current:()=>boolean;lease:EmbeddedGridLease}>();
+  function clearGraphGrids(keep:ReadonlySet<string> = new Set()):void {
+    for(const [pane,owner] of graphGrids)if(!keep.has(pane)||owner.connection!==client.connectionId){owner.lease.close();graphGrids.delete(pane);}
+  }
   async function setGraphView(enabled: boolean, panes: string[], active: string | null): Promise<void> {
     const unique = [...new Set(panes)];
     if (unique.length > 3 || active !== null && !unique.includes(active)) throw new OperationError('invalid_input');
     if (graphConnection === client.connectionId && graphView === enabled && graphActive === active && unique.length === graphPanes.length && unique.every((id, i) => id === graphPanes[i])) return viewing;
+    clearGraphGrids(enabled?new Set(unique):new Set());
     if (graphView !== enabled || graphActive !== active) inputScope++;
     graphConnection = client.connectionId; graphView = enabled; graphPanes = unique; graphActive = active;
     const revision = ++viewRevision;
@@ -84,19 +90,22 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return client.paintGraphPane(pane, () => graphView && graphPanes.includes(pane) && current());
   }
   async function resizeGraphPane(pane: string, run: string, size: {cols:number;rows:number;pixelWidth:number;pixelHeight:number}, current: () => boolean): Promise<void> {
-    const hadPending = graphResizes.has(pane);
-    const previous = graphResizes.get(pane) ?? Promise.resolve();
-    const work = previous.catch(() => {}).then(async () => {
-      if (!graphView || !graphPanes.includes(pane) || !current() || !client.canResize(pane, run)) return;
-      const frame = view?.frame(pane);
-      if (!frame || frame.header.run_id !== run) return;
-      const target = resizeForFrame(size, frame);
-      if (!target || !hadPending && target[0] === frame.header.cols && target[1] === frame.header.rows) return;
-      await client.resize(pane, run, ...target);
-    });
-    graphResizes.set(pane, work);
-    try { await work; } finally { if (graphResizes.get(pane) === work) graphResizes.delete(pane); }
+    if (!graphView || !graphPanes.includes(pane) || !current() || !client.canResize(pane,run)) return;
+    const frame=view?.frame(pane), connection=client.connectionId;
+    if(!connection || !frame || frame.header.run_id!==run)return;
+    const target=resizeForFrame(size,frame);if(!target)return;
+    let owner=graphGrids.get(pane);
+    if(owner && (owner.run!==run || owner.connection!==connection)){owner.lease.close();graphGrids.delete(pane);owner=undefined;}
+    if(!owner){
+      const captured={run,connection,current,lease:null as unknown as EmbeddedGridLease};
+      captured.lease=new EmbeddedGridLease(client,pane,run,
+        ()=>graphGrids.get(pane)===captured && graphView && graphPanes.includes(pane) && client.connectionId===connection && captured.current() && client.canResize(pane,run),
+        busy=>{if(busy)client.report(new OperationError('busy'));});
+      owner=captured;graphGrids.set(pane,owner);
+    } else owner.current=current;
+    owner.lease.resize({cols:target[0],rows:target[1],pixel_width:target[2],pixel_height:target[3]});
   }
+
   let customCatalog: CommandCatalog | null = null;
   const schedules = new NativeSchedules(client);
   const graph = new NativeGraph(client,event=>view?.onGraphEvent?.(event),()=>view?.onGraphGap?.());
@@ -613,7 +622,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   return {
     startGraphAgent: (pane,kind,name,current)=>startNativeAgent(client,pane,kind,name,current),
     startGraph:()=>graph.start(),
-    stopGraph:()=>graph.stop(),
+    stopGraph:()=>{clearGraphGrids();graph.stop();},
     openSchedules: changed => schedules.open(changed),
     closeSchedules: () => schedules.close(),
     setCustomCatalog(catalog) { customCatalog = catalog; },

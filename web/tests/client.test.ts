@@ -73,6 +73,13 @@ function fixture(scoped=false, target?: DesktopAgentTarget){
   };
 }
 
+it('preserves incremental snapshots for an embedded renderer', async () => {
+ const f=fixture();await f.ready();const resets:boolean[]=[];
+ const mount=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (snapshot,current)=>{resets.push(snapshot.reset);return current();});
+ const socket=f.sockets[0]!;socket.frame(header('2','1'));socket.frame(rows([],'2'));socket.frame(commit('2'));await tick();
+ expect(resets).toEqual([true,false]);mount.release();
+});
+
 it('passes login method and preserves the actual HTTP status and retry header', async () => {
   const f=fixture();
   await f.c.authenticate('001234567890','otp');
@@ -917,7 +924,7 @@ describe('current browser connection and input ownership',()=>{
     const f=fixture();await f.ready();f.sockets[0]!.reply(999,{accepted_bytes:1});await tick();expect(f.c.phase).toBe('protocol_error');
   });
   it('fences resize and stop with the current connection and run, without token headers',async()=>{
-    const f=fixture();await f.selected();f.setHttp(path=>Response.json(path.endsWith('/resize')?{resized:true}:{authenticated:true}));
+    const f=fixture();await f.selected();f.setHttp(path=>Response.json(path.endsWith('/resize')?{resized:true,deferred:false}:{authenticated:true}));
     await f.c.resize(P,R,80,24,800,480);const request=f.fetches.at(-1)!;
     expect(request.path).toBe(`/api/v1/panes/${P}/resize`);
     expect(request.init!.headers).toEqual({'Soda-Connection-Id':C,'Soda-Run-Id':R,'Content-Type':'application/json'});
@@ -1279,6 +1286,16 @@ it('enforces the aggregate model budget and inhibits input before acknowledging 
  const f=fixture();await f.ready();const socket=multi(f);
  const budget=vi.spyOn(TerminalModel.prototype,'retainedBytes','get').mockReturnValue(65*1024*1024);
  try{await f.c.view([P],P).catch(()=>{});await tick();expect(f.c.phase).toBe('protocol_error');expect(f.notices.at(-1)).toBe('observation_limit');expect(()=>f.c.input(P,new Uint8Array([1]))).toThrow(OperationError);expect(socket.sent.some(v=>v.method==='pane_ack')).toBe(false);}finally{budget.mockRestore();}
+});
+it('bounds ordinary fallback after an embedded primary is released during promotion',async()=>{
+ vi.useFakeTimers();const f=fixture();await f.ready();let delay=false;
+ const mount=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (_s,current)=>delay?new Promise<boolean>(()=>{}):current());
+ delay=true;const socket=f.sockets[0]!;socket.frame(header('2','1'));socket.frame(rows([],'2'));socket.frame(commit('2'));await tick();
+ const guards:(()=>boolean)[]=[];f.hooks.render=(_s,current)=>{guards.push(current);return new Promise<boolean>(()=>{});};
+ const viewing=f.c.view([P],P).catch(()=>{});await tick();mount.release();await tick();
+ await vi.advanceTimersByTimeAsync(2501);await viewing;await tick();
+ expect(guards.length).toBeGreaterThan(0);expect(guards.every(current=>!current())).toBe(true);
+ expect(socket.sent.filter(row=>row.method==='pane_ack'&&row.params?.sequence==='2')).toHaveLength(0);
 });
 it('times out a stalled visible paint without an ACK or accepting input',async()=>{
  vi.useFakeTimers();const f=fixture();await f.ready();const socket=multi(f);
@@ -3624,4 +3641,49 @@ it('retires a non-active notification paint if its owner changes during the pain
   current = false; finish(true);
   await expect(painting).rejects.toMatchObject({ code: 'stale_connection' });
   expect(f.c.canResize(Q, R)).toBe(false); lease.release();
+});
+
+it('shares one subscription and ACK with embedded observers and repaints ordinary on promotion', async () => {
+  const f=fixture(); await f.ready();
+  let a=0,b=0;
+  const first=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (_s,current)=>{a++;return current();});
+  const second=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (_s,current)=>{b++;return current();});
+  await tick();
+  const socket=f.sockets[0]!;
+  expect(socket.sent.filter(x=>x.method==='pane_subscribe')).toHaveLength(1);
+  expect(socket.sent.filter(x=>x.method==='pane_ack')).toHaveLength(1);
+  expect(a).toBeGreaterThan(0);expect(b).toBeGreaterThan(0);
+  expect(f.c.canResize(P,R)).toBe(false);
+  await f.c.view([P],P);
+  expect(f.rendered).toHaveLength(1);expect(f.c.canResize(P,R)).toBe(true);
+  first.release();second.release();await tick();
+  expect(socket.sent.filter(x=>x.method==='pane_unsubscribe')).toHaveLength(0);
+});
+
+it('stops remaining embedded input when focus is revoked between transport chunks', async () => {
+  const f=fixture();await f.ready();let focused=true;
+  const mount=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (_s,current)=>current());
+  await tick();f.setInputReply(false);
+  mount.input(new Uint8Array(16384),()=>focused);await tick();
+  const socket=f.sockets[0]!, sent=socket.sent.filter(x=>x.method==='pane_input');
+  expect(sent).toHaveLength(1);focused=false;
+  socket.reply(sent[0]!.id,{accepted_bytes:Buffer.from(String(sent[0]!.params!.data_base64),'base64url').length});
+  await tick();expect(socket.sent.filter(x=>x.method==='pane_input')).toHaveLength(1);mount.release();
+});
+
+it('shares the initial status and subscription between simultaneous embedded mounts', async () => {
+  const f=fixture(); await f.ready();
+  let finish!: (value:Response)=>void; let reads=0;
+  const status={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
+  f.setHttp(path=>{if(!path.endsWith('/status'))return Response.json({authenticated:true});
+    if(++reads===1)return new Promise<Response>(resolve=>{finish=resolve;});return Response.json(status);});
+  const a=f.c.observeEmbeddedTerminal(P,R,()=>true,async (_snapshot,current)=>current());
+  await tick();
+  const b=f.c.observeEmbeddedTerminal(P,R,()=>true,async (_snapshot,current)=>current());
+  await tick();finish(Response.json(status));
+  const [one,two]=await Promise.all([a,b]);await tick();
+  const socket=f.sockets[0]!;
+  expect(socket.sent.filter(row=>row.method==='pane_subscribe')).toHaveLength(1);
+  expect(socket.sent.filter(row=>row.method==='pane_ack')).toHaveLength(1);
+  one.release();two.release();
 });

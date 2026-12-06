@@ -198,6 +198,14 @@ pub(super) enum TerminalTabEdit {
     Split(sodashitsu_domain::Direction),
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(super) enum GridAction {
+    Acquire(Geometry),
+    Update(Geometry),
+    Release,
+}
+
 pub(super) enum Operation {
     #[cfg(target_os = "linux")]
     TerminalLaunch(
@@ -309,6 +317,8 @@ pub(super) enum Operation {
     DesktopStop(DesktopActionTarget),
     Input(Uuid, Uuid, ConnectionGrant, Vec<u8>),
     Resize(Uuid, Uuid, ConnectionGrant, Geometry),
+    #[cfg(target_os = "linux")]
+    Grid(Uuid, Uuid, ConnectionGrant, Uuid, GridAction),
     Observe(
         Uuid,
         Uuid,
@@ -333,6 +343,7 @@ impl Operation {
                 | Self::DesktopStop(..)
                 | Self::Input(..)
                 | Self::Resize(..)
+                | Self::Grid(..)
                 | Self::Observe(..)
                 | Self::UploadRun(..)
         )

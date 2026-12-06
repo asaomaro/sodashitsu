@@ -515,6 +515,8 @@ enum Method {
     PaneConfirm,
     PaneInput,
     #[cfg(target_os = "linux")]
+    PaneGrid,
+    #[cfg(target_os = "linux")]
     MachinesSubscribe,
     #[cfg(target_os = "linux")]
     MachinesUnsubscribe,
@@ -1157,13 +1159,23 @@ async fn transmit(
     shared: &Shared,
     lease: &mut ClientLease,
     sub: &mut Subscription,
+    grid_watch: bool,
 ) -> Result<(), ()> {
     let current = sub.receiver.borrow_and_update().clone();
+    if grid_watch
+        && sub
+            .last
+            .as_ref()
+            .is_none_or(|last| last.grid_generation != current.grid_generation)
+    {
+        tokio::time::timeout(Duration::from_secs(3),json_send(socket, shared, lease, &json!({"event":"pane_grid_changed","pane_id":sub.pane,"run_id":sub.run,"generation":current.grid_generation.to_string()}), FRAME_BYTES)).await.map_err(|_| ())??;
+    }
     if sub
         .last
         .as_ref()
         .is_some_and(|last| last.sequence == current.sequence)
     {
+        sub.last = Some(current);
         return Ok(());
     }
     tokio::time::timeout(
@@ -1328,6 +1340,7 @@ pub(super) async fn run(
     let mut transfer_reads = Window::new();
     let mut schedules: Option<ScheduleSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
+    let mut grid_watches: HashSet<(Uuid, Uuid, Uuid)> = HashSet::new();
     let mut cursor = 0;
     let mut domain = shared.panes.changed();
     domain.borrow_and_update();
@@ -1931,15 +1944,25 @@ pub(super) async fn run(
                     break;
                 }
                 let removed = subscriptions.remove(index);
+                grid_watches.retain(|(pane, run, _)| *pane != removed.pane || *run != removed.run);
                 shared
                     .clients
                     .themes
                     .unsubscribe(lease.id(), Some(removed.pane));
             }
             Event::Pane(index, true) => {
-                if transmit(&mut socket, &shared, &mut lease, &mut subscriptions[index])
-                    .await
-                    .is_err()
+                let watched = grid_watches.iter().any(|(pane, run, _)| {
+                    *pane == subscriptions[index].pane && *run == subscriptions[index].run
+                });
+                if transmit(
+                    &mut socket,
+                    &shared,
+                    &mut lease,
+                    &mut subscriptions[index],
+                    watched,
+                )
+                .await
+                .is_err()
                 {
                     code = 1013;
                     break;
@@ -2953,6 +2976,118 @@ pub(super) async fn run(
                             Err(Error::InvalidInput)
                         }
                     }
+                    #[cfg(target_os = "linux")]
+                    Method::PaneGrid => {
+                        #[derive(Deserialize)]
+                        #[serde(deny_unknown_fields)]
+                        struct GridSize {
+                            cols: u16,
+                            rows: u16,
+                            pixel_width: u16,
+                            pixel_height: u16,
+                        }
+                        impl From<GridSize> for sodashitsu_pty::Geometry {
+                            fn from(v: GridSize) -> Self {
+                                Self {
+                                    cols: v.cols,
+                                    rows: v.rows,
+                                    pixel_width: v.pixel_width,
+                                    pixel_height: v.pixel_height,
+                                }
+                            }
+                        }
+                        #[derive(Deserialize)]
+                        #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+                        enum RequestGrid {
+                            Acquire {
+                                pane_id: Uuid,
+                                run_id: Uuid,
+                                lease_id: Uuid,
+                                geometry: GridSize,
+                            },
+                            Update {
+                                pane_id: Uuid,
+                                run_id: Uuid,
+                                lease_id: Uuid,
+                                geometry: GridSize,
+                            },
+                            Release {
+                                pane_id: Uuid,
+                                run_id: Uuid,
+                                lease_id: Uuid,
+                            },
+                        }
+                        let parsed = request
+                            .params
+                            .and_then(|v| serde_json::from_value::<RequestGrid>(v).ok());
+                        let parts = parsed.map(|v| match v {
+                            RequestGrid::Acquire {
+                                pane_id,
+                                run_id,
+                                lease_id,
+                                geometry,
+                            } => (
+                                pane_id,
+                                run_id,
+                                lease_id,
+                                super::panes::GridAction::Acquire(geometry.into()),
+                            ),
+                            RequestGrid::Update {
+                                pane_id,
+                                run_id,
+                                lease_id,
+                                geometry,
+                            } => (
+                                pane_id,
+                                run_id,
+                                lease_id,
+                                super::panes::GridAction::Update(geometry.into()),
+                            ),
+                            RequestGrid::Release {
+                                pane_id,
+                                run_id,
+                                lease_id,
+                            } => (pane_id, run_id, lease_id, super::panes::GridAction::Release),
+                        });
+                        match parts {
+                            Some((pane, run, id, action))
+                                if request.id != 0
+                                    && !pane.is_nil()
+                                    && !run.is_nil()
+                                    && !id.is_nil()
+                                    && shared.actor.is_none()
+                                    && shared.auth.verify_normal_session(&lease.secret()) =>
+                            {
+                                let watch = !matches!(action, super::panes::GridAction::Release)
+                                    && subscriptions
+                                        .iter()
+                                        .any(|sub| sub.pane == pane && sub.run == run);
+                                let full = watch
+                                    && grid_watches.len() >= 256
+                                    && !grid_watches.contains(&(pane, run, id));
+                                if matches!(action, super::panes::GridAction::Release) {
+                                    grid_watches.remove(&(pane, run, id));
+                                } else if watch && !full {
+                                    grid_watches.insert((pane, run, id));
+                                }
+                                if full {
+                                    Err(Error::Busy)
+                                } else {
+                                    match lease.grant(&shared.auth) {
+                                        Ok(grant) => {
+                                            let secret = lease.secret();
+                                            tokio::select! { biased;
+                                                _=lease.cancelled()=>Err(Error::Unauthorized),
+                                                result=tokio::time::timeout(Duration::from_secs(3),shared.panes.call(secret,super::panes::Operation::Grid(pane,run,grant,id,action)))=>result.unwrap_or(Err(Error::OutcomeUnknown)),
+                                            }
+                                        }
+                                        Err(error) => Err(error),
+                                    }
+                                }
+                            }
+                            _ => Err(Error::InvalidInput),
+                        }
+                    }
                     Method::PaneInput => {
                         match decode_input(request.params).and_then(|(pane, run, bytes)| {
                             lease
@@ -3013,6 +3148,7 @@ pub(super) async fn run(
                         {
                             Some(value) if !value.pane_id.is_nil() => {
                                 subscriptions.retain(|sub| sub.pane != value.pane_id);
+                                grid_watches.retain(|(pane, _, _)| *pane != value.pane_id);
                                 shared
                                     .clients
                                     .themes
@@ -3024,6 +3160,7 @@ pub(super) async fn run(
                     }
                     Method::PaneUnsubscribeAll if request.params.is_none() => {
                         subscriptions.clear();
+                        grid_watches.clear();
                         shared.clients.themes.unsubscribe(lease.id(), None);
                         Ok(json!({"unsubscribed":true}))
                     }
@@ -3052,6 +3189,9 @@ pub(super) async fn run(
                                                 Ok(receiver) => {
                                                     subscriptions
                                                         .retain(|sub| sub.pane != value.pane_id);
+                                                    grid_watches.retain(|(pane, _, _)| {
+                                                        *pane != value.pane_id
+                                                    });
                                                     #[cfg(target_os = "linux")]
                                                     let inline_images = value.inline_images
                                                         && shared.actor.as_ref().is_none_or(|actor| {
@@ -3217,6 +3357,7 @@ mod tests {
         let mut subscriptions = Vec::new();
         for index in 0..3 {
             let observation = Arc::new(Observation {
+                grid_generation: 0,
                 sequence: 1,
                 display: None,
                 exit: None,

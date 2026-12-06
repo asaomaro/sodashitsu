@@ -3461,3 +3461,80 @@ async fn statusline_install_rejects_settings_that_would_exceed_read_limit() {
     drop(socket);
     fixture.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn grid_release_wakes_only_requesting_pane_subscriber() {
+    let f = AgentHttpFixture::new().await;
+    let (mut holder, _) = connected(&f).await;
+    let (mut waiter, _) = connected(&f).await;
+    let (mut passive, _) = connected(&f).await;
+    let target = json!({"pane_id":f.pane,"run_id":f.run});
+    for s in [&mut waiter, &mut passive] {
+        assert_eq!(
+            request(s, 1, "pane_subscribe", Some(target.clone())).await["result"]["subscribed"],
+            true
+        );
+        let commit = terminal_commit(s).await;
+        acknowledge(s, &commit).await;
+    }
+    let id = Uuid::new_v4();
+    let wait_id = Uuid::new_v4();
+    let geometry = json!({"cols":90,"rows":30,"pixel_width":0,"pixel_height":0});
+    let make = |operation: &str, lease: Uuid| {
+        let mut v = json!({"pane_id":f.pane,"run_id":f.run,"lease_id":lease,"operation":operation});
+        if operation != "release" {
+            v["geometry"] = geometry.clone();
+        }
+        v
+    };
+    let acquired = request(&mut holder, 1, "pane_grid", Some(make("acquire", id))).await;
+    assert_eq!(acquired["result"]["status"], "acquired");
+    // Clear and ACK the real resize before the waiter installs grid demand.
+    for s in [&mut waiter, &mut passive] {
+        let commit = terminal_commit(s).await;
+        acknowledge(s, &commit).await;
+    }
+    let busy = request(&mut waiter, 2, "pane_grid", Some(make("acquire", wait_id))).await;
+    assert_eq!(busy["result"]["status"], "busy");
+    let previous = busy["result"]["generation"]
+        .as_str()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    let released = request(&mut holder, 2, "pane_grid", Some(make("release", id))).await;
+    assert_eq!(released["result"]["status"], "released");
+    let event = loop {
+        let packet = receive(&mut waiter).await;
+        if packet["event"] == "terminal_commit" {
+            acknowledge(&mut waiter, &packet).await;
+        }
+        if packet["event"] == "pane_grid_changed" {
+            break packet;
+        }
+    };
+    assert_eq!(event["pane_id"], target["pane_id"]);
+    assert_eq!(event["run_id"], target["run_id"]);
+    assert!(
+        event["generation"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            > previous
+    );
+    // The ordinary subscriber must never receive the new event.
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    while let Ok(Some(Ok(message))) = tokio::time::timeout_at(deadline, passive.next()).await {
+        if let Message::Text(text) = message {
+            let packet: Value = serde_json::from_str(&text).unwrap();
+            assert_ne!(packet["event"], "pane_grid_changed");
+            if packet["event"] == "terminal_commit" {
+                acknowledge(&mut passive, &packet).await;
+            }
+        }
+    }
+    drop(holder);
+    drop(waiter);
+    drop(passive);
+    f.finish().await;
+}

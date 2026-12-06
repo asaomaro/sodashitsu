@@ -15,8 +15,8 @@ export class FocusBudget {
   history.attempts.push(this.now());if(history.attempts.length>=3){history.until=this.now()+COOLDOWN_MS;history.attempts=[];return true;}return false;
  }
 }
-interface Entry {pane:UUID;frame:HTMLIFrameElement;head:()=>HTMLElement|null;failed:()=>void;changed:(engaged:boolean)=>void;blocked:boolean;engaged:boolean;closed:boolean;revision:number;direct?:()=>boolean;restore?:()=>HTMLElement|null}
-export interface DisplayFocusLease {engage(event:Event):void;setBlocked(blocked:boolean):void;check():void;escape():void;activateDirect():void;directActivity():void;close():void}
+interface Entry {pane:UUID;frame:HTMLIFrameElement;head:()=>HTMLElement|null;failed:()=>void;changed:(engaged:boolean)=>void;blocked:boolean;engaged:boolean;closed:boolean;revision:number;direct?:()=>boolean;restore?:()=>HTMLElement|null;terminals:Map<HTMLTextAreaElement,()=>boolean>}
+export interface DisplayFocusLease {engage(event:Event):void;setBlocked(blocked:boolean):void;check():void;escape():void;activateDirect():void;directActivity():void;registerTerminal(element:HTMLTextAreaElement,current:()=>boolean):()=>void;close():void}
 export const displayFocusKey:InjectionKey<DisplayFocus>=Symbol('display-focus');
 /** Observes actual parent DOM focus. Author messages never grant engagement. */
 export class DisplayFocus {
@@ -35,7 +35,7 @@ export class DisplayFocus {
  #focus=(event:FocusEvent)=>{
   const target=event.target;if(!(target instanceof HTMLElement))return;
   if(this.#entries.has(target as HTMLIFrameElement)){this.#schedule();return;}
-  const owner=[...this.#entries.values()].find(entry=>entry.restore?.()===target&&this.#enabled(entry)&&entry.engaged);
+  const owner=[...this.#entries.values()].find(entry=>(entry.restore?.()===target||(target instanceof HTMLTextAreaElement&&entry.terminals.get(target)?.()))&&this.#enabled(entry)&&entry.engaged);
   if(owner){for(const other of this.#entries.values())if(other!==owner)this.#disengage(other);return;}
   if(this.#usable(target))this.#previous=target;
   for(const entry of this.#entries.values())this.#disengage(entry);
@@ -52,7 +52,7 @@ export class DisplayFocus {
   if(this.#disposed||this.document.visibilityState!=='visible')return;
   const active=this.document.activeElement,entry=this.#entries.get(active as HTMLIFrameElement);
   if(!entry){
-   const owner=[...this.#entries.values()].find(candidate=>candidate.restore?.()===active&&this.#enabled(candidate)&&candidate.engaged);
+   const owner=[...this.#entries.values()].find(candidate=>(candidate.restore?.()===active||(active instanceof HTMLTextAreaElement&&candidate.terminals.get(active)?.()))&&this.#enabled(candidate)&&candidate.engaged);
    if(owner){for(const other of this.#entries.values())if(other!==owner)this.#disengage(other);return;}
    if(active instanceof HTMLElement&&this.#usable(active))this.#previous=active;for(const other of this.#entries.values())this.#disengage(other);return;}
   if(!entry||!this.#current(entry)||entry.engaged&&!entry.blocked)return;
@@ -63,10 +63,10 @@ export class DisplayFocus {
   if(this.#budget.strike(entry.pane))for(const candidate of [...this.#entries.values()])if(this.#budget.blocked(candidate.pane))this.#fail(candidate);
  }
  #fail(entry:Entry){if(!this.#current(entry))return;this.#close(entry);entry.failed();}
- #close(entry:Entry){if(entry.closed)return;entry.closed=true;entry.revision++;entry.engaged=false;this.#entries.delete(entry.frame);if(!this.#entries.size&&this.#timer!==null){this.#window.clearTimeout(this.#timer);this.#timer=null;}entry.changed(false);}
+ #close(entry:Entry){if(entry.closed)return;entry.closed=true;entry.revision++;entry.engaged=false;entry.terminals.clear();this.#entries.delete(entry.frame);if(!this.#entries.size&&this.#timer!==null){this.#window.clearTimeout(this.#timer);this.#timer=null;}entry.changed(false);}
  attach(pane:UUID,frame:HTMLIFrameElement,head:()=>HTMLElement|null,failed:()=>void,changed:(engaged:boolean)=>void,direct?:()=>boolean,restore?:()=>HTMLElement|null):DisplayFocusLease{
-  const entry:Entry={pane,frame,head,failed,changed,blocked:false,engaged:false,closed:false,revision:0,direct,restore};
-  if(this.#disposed||this.#entries.size>=64||this.#entries.has(frame)){failed();return {engage(){},setBlocked(){},check(){},escape(){},activateDirect(){},directActivity(){},close(){}};}
+  const entry:Entry={pane,frame,head,failed,changed,blocked:false,engaged:false,closed:false,revision:0,direct,restore,terminals:new Map()};
+  if(this.#disposed||this.#entries.size>=64||this.#entries.has(frame)){failed();return {engage(){},setBlocked(){},check(){},escape(){},activateDirect(){},directActivity(){},registerTerminal(){return ()=>{};},close(){}};}
   this.#entries.set(frame,entry);
   if(this.#budget.blocked(pane))this.#fail(entry);
   return {
@@ -91,10 +91,16 @@ export class DisplayFocus {
     for(const other of this.#entries.values())if(other!==entry)this.#disengage(other);
     if(!entry.engaged){entry.engaged=true;entry.revision++;entry.changed(true);}
    },
+   registerTerminal:(element,current)=>{
+    if(!this.#current(entry)||entry.terminals.size>=4||!element.isConnected)return ()=>{};
+    entry.terminals.set(element,current);return ()=>{entry.terminals.delete(element);this.#schedule();};
+   },
    setBlocked:blocked=>{if(!this.#current(entry))return;entry.blocked=blocked;if(blocked)this.#disengage(entry);},
    check:this.#schedule,
    escape:()=>{
-    if(!this.#enabled(entry)||!entry.engaged||this.document.activeElement!==frame)return;
+    if(!this.#enabled(entry)||!entry.engaged)return;
+    const active=this.document.activeElement;
+    if(active!==frame && !(active instanceof HTMLTextAreaElement && entry.terminals.get(active)?.()))return;
     this.#disengage(entry);const target=head();if(this.#usable(target))target.focus({preventScroll:true});
    },
    close:()=>this.#close(entry),

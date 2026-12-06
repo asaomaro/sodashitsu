@@ -69,7 +69,7 @@ it('keeps resize fenced until the current connection has accepted its theme', as
   vi.spyOn(client, 'report').mockImplementation(() => {});
   vi.spyOn(client, 'view').mockResolvedValue();
   vi.spyOn(client, 'canResize').mockReturnValue(true);
-  const resize = vi.spyOn(client, 'resize').mockResolvedValue();
+  const resize = vi.spyOn(client, 'resize').mockResolvedValue('resized');
   const frame = header();
   frame.pane_id = 'a'; frame.run_id = 'run-a'; frame.cols = 80; frame.rows = 24;
   client.statuses.set('a', { status: 'running', run_id: 'run-a' } as never);

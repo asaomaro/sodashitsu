@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed,inject,onBeforeUnmount,onMounted,watch,ref } from 'vue';
 import type { NativeDisplayInfo } from '../display/faceInfo.js';
-import { DisplayControllerKey,DisplayHostKey } from '../injection.js';
+import { DisplayControllerKey,DisplayHostKey,NativeCompositionKey } from '../injection.js';
 import { useDisplayStore } from '../store/display.js';
 import { useViewStore } from '../store/view.js';
 import { headFocusTarget } from '../display/displayOps.js';
@@ -11,6 +11,7 @@ import { PrefixRelay } from '../display/prefixRelay.js';
 import { beginRelayNavigation, parkFocusAfterRelay } from '../display/relayFocus.js';
 import { chordToKeyInput } from '@sodashitsu/client-core';
 const props=defineProps<{info:NativeDisplayInfo;content?:unknown;main?:boolean;directCheck?:()=>boolean}>();
+const composition=inject(NativeCompositionKey,null);
 const controller=inject(DisplayControllerKey,null),host=inject(DisplayHostKey,undefined),store=useDisplayStore(),view=useViewStore();
 const entry=computed(()=>{void store.infos;return controller?.view(props.info.id) ?? null;});
 const frame=ref<InstanceType<typeof NativeFrame>|null>(null),head=ref<HTMLElement>();
@@ -26,6 +27,12 @@ const direct=computed(()=>{
  const current=()=>!!instance&&keymap.value===map&&!!props.directCheck?.()&&!blocked.value&&props.info.id===id&&props.info.version===version&&entry.value?.instance===instance&&entry.value.metadata.id===id&&entry.value.metadata.version===version;
  const ensure=()=>relay??=new PrefixRelay({keymap:()=>map,run:action=>{if(!current())return;beginRelayNavigation();host.runRelayedAction!(action);parkFocusAfterRelay();}});
  return {prefix:{key:prefix.key,ctrl:prefix.ctrl,alt:prefix.alt,shift:prefix.shift,meta:prefix.meta},current,activity:()=>current()&&ensure().activity(),start:()=>current()?ensure().start():false,key:(input:import('../../../../../src/display-frame/protocol').RelayKey)=>current()?ensure().key(input):false};
+});
+const terminal=computed(()=>{
+ const metadata=entry.value?.metadata;
+ if(!composition||!metadata||metadata.format!=='script-html'||metadata.owner.scope==='pane')return undefined;
+ return (pane:string,current:()=>boolean,focused:(textarea:HTMLTextAreaElement)=>boolean,register:(textarea:HTMLTextAreaElement,valid:()=>boolean)=>()=>void,failed:()=>void)=>
+   composition.embeddedTerminalPort(metadata,pane,current,focused,register,failed);
 });
 function sync(){if(props.main)controller?.manager.releaseOrdinary(props.info.metadata);else controller?.ordinary(props.info.metadata,false,true);}
 onMounted(()=>{head.value=headFocusTarget(props.info.id) ?? undefined;sync();registerFrame(props.info.id,registration);});
@@ -43,7 +50,7 @@ function closing(element:HTMLElement){
 </script>
 <template>
  <div class="display-frame-wrap">
-  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" external-controls @escape="escape" @closing="closing" @engaged="engaged" />
+  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" :terminal="terminal" external-controls @escape="escape" @closing="closing" @engaged="engaged" />
   <p v-if="entry?.error" class="display-frame-note" role="status">表示を読み込めませんでした。</p>
  </div>
 </template>

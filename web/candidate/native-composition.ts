@@ -15,6 +15,9 @@ import { TERMINAL_PALETTES, THEME_APPEARANCE, type TerminalPalette, type ThemeNa
 import { nativeConnection } from './native-connection';
 import { currentAgentRun, projectSession, type NativeFacts } from './native-projection';
 import { NativeTerminalBridge } from './native-terminal';
+import { EmbeddedGridLease, EmbeddedNativeRenderer, type EmbeddedTerminalPort } from './native-terminal-components';
+import { resizeForFrame } from './native-resize';
+import type { DisplayMetadata } from '../src/displays';
 import { NativeManagement } from './native-management';
 import {FileOperations} from '../src/file-operations';
 import { NativePaneMovement } from './native-pane-movement';
@@ -117,6 +120,8 @@ export class NativeComposition {
   private notificationListeners = new Set<(packet: NotificationPacket) => void>();
   private paneStatusListeners = new Set<(pane: string, status: PaneStatus | null) => void>();
   private bridge: NativeTerminalBridge | null = null;
+  private embeddedPalette: HostPalette | null = null;
+  private embeddedRenderers = new Set<EmbeddedNativeRenderer>();
   private opened = new Set<() => void>();
   private closed = new Set<() => void>();
   private firstPaint: (() => void) | null = null;
@@ -190,6 +195,44 @@ export class NativeComposition {
     this.port.cancelMovement = preparation => movement.cancel(preparation);
   }
 
+  /** The display attachment supplies current/visibility; the document supplies both workspace anchors. */
+  embeddedTerminalPort(metadata: DisplayMetadata, pane: string, current:()=>boolean,
+    focused:(textarea:HTMLTextAreaElement)=>boolean, register:(textarea:HTMLTextAreaElement,valid:()=>boolean)=>()=>void,
+    failed:()=>void): EmbeddedTerminalPort {
+    return {open:async (terminal,element,textarea,warning,signal)=>{
+      let live=true, run:string|null=null, stopState=()=>{}, stopFocus=()=>{}, stopStatus=()=>{};
+      let lease:Awaited<ReturnType<Client['observeEmbeddedTerminal']>>|undefined, grid:EmbeddedGridLease|undefined;
+      const scope=()=>{
+        if(!live||!current()||metadata.format!=='script-html'||metadata.owner.scope==='pane')return false;
+        const doc=this.state;if(!doc)return false;
+        const source=doc.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===metadata.pane_id)));
+        return !!source && source.tabs.some(t=>t.panes.some(p=>p.id===pane&&p.content.kind==='terminal'));
+      };
+      const valid=()=>scope()&&(!run || (()=>{const status=this.client.statuses.get(pane);return !!status&&status.status==='running'&&status.run_id===run;})());
+      const renderer=new EmbeddedNativeRenderer(terminal,element);this.embeddedRenderers.add(renderer);if(this.embeddedPalette)renderer.setPalette(this.embeddedPalette);
+      const release=()=>{if(!live)return;live=false;signal.removeEventListener('abort',release);stopState();stopStatus();stopFocus();grid?.close();lease?.release();this.embeddedRenderers.delete(renderer);renderer.dispose();};
+      const invalidate=()=>{if(!valid()){release();failed();}};
+      signal.addEventListener('abort',release,{once:true});
+      try {
+        if(signal.aborted||!scope())throw new Error('stale display');
+        const status=await this.client.observeArrangementPaneStatus(pane,scope);
+        if(!scope()||status.status!=='running'||!status.run_id)throw new Error('pane unavailable');
+        // Until subscription publishes its verified status, scope alone gates creation.
+        const selected=status.run_id;
+        lease=await this.client.observeEmbeddedTerminal(pane,selected,scope,(snapshot,guard)=>renderer.paint(snapshot,guard),()=>{release();failed();});
+        run=selected;
+        if(!valid())throw new Error('stale pane');
+
+        stopFocus=register(textarea,valid);
+        stopState=this.observeWorkspace(invalidate);
+        const listener=(changed:string)=>{if(changed===pane)invalidate();};
+        this.paneStatusListeners.add(listener);stopStatus=()=>this.paneStatusListeners.delete(listener);
+        return {input:bytes=>{try{lease?.input(bytes,()=>valid()&&document.hasFocus()&&document.activeElement===textarea&&focused(textarea));}catch(error){this.client.report(error);}},
+          resize:size=>{if(!valid()){invalidate();return;} if(size){const snapshot=renderer.latestSnapshot();const target=snapshot&&resizeForFrame({cols:size.cols,rows:size.rows,pixelWidth:size.pixel_width,pixelHeight:size.pixel_height},snapshot);if(!target)return;grid ??= new EmbeddedGridLease(this.client,pane,selected,valid,warning);grid.resize({cols:target[0],rows:target[1],pixel_width:target[2],pixel_height:target[3]});}else {grid?.close();grid=undefined;}},release};
+      } catch(error){release();if(!signal.aborted)failed();throw error;}
+    }};
+  }
+
   bindRegistry(registry: TerminalRegistry, scrollback?: (limit: number) => number): void { this.bridge = new NativeTerminalBridge(registry, scrollback, (pane,run) => {
     const epoch=this.client.appGeneration,connection=this.client.connectionId;
     return () => !!connection && this.client.appGeneration===epoch && this.client.connectionId===connection && this.client.canResize(pane,run);
@@ -231,7 +274,7 @@ export class NativeComposition {
     };
     const host: HostPalette = { foreground: rgb(palette.foreground), background: rgb(palette.background),
       cursor: rgb(palette.cursor), ansi: palette.ansi.map(rgb) };
-    this.bridge?.setPalette(host);
+    this.embeddedPalette=host;this.bridge?.setPalette(host);for(const renderer of this.embeddedRenderers)renderer.setPalette(host);
   }
   sendTheme(name: ThemeName): void {
     this.themeName = name;

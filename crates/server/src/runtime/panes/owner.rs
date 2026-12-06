@@ -94,7 +94,14 @@ enum Control {
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
     #[cfg(target_os = "linux")]
     PromptInput(PromptInput),
-    Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<()>>),
+    Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<bool>>),
+    #[cfg(target_os = "linux")]
+    Grid(
+        ConnectionGrant,
+        uuid::Uuid,
+        super::GridAction,
+        oneshot::Sender<Result<(&'static str, u64)>>,
+    ),
 }
 #[cfg(target_os = "linux")]
 struct GraphTail {
@@ -1106,10 +1113,23 @@ impl Handle {
         }
         true
     }
-    pub async fn resize(&self, grant: ConnectionGrant, geometry: Geometry) -> Result<()> {
+    pub async fn resize(&self, grant: ConnectionGrant, geometry: Geometry) -> Result<bool> {
         let (send, receive) = oneshot::channel();
         self.send
             .try_send(Control::Resize(grant, geometry, send))
+            .map_err(control_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn grid(
+        &self,
+        grant: ConnectionGrant,
+        id: uuid::Uuid,
+        action: super::GridAction,
+    ) -> Result<(&'static str, u64)> {
+        let (send, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::Grid(grant, id, action, send))
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
@@ -2248,6 +2268,64 @@ fn read_graph_tail(
         .ok_or(Error::Conflict)
 }
 
+fn validate_grid(terminal: &LiveSession, geometry: Geometry) -> Result<QueryContext> {
+    if geometry.cols < 2 {
+        return Err(Error::InvalidInput);
+    }
+    geometry.validate().map_err(|_| Error::InvalidInput)?;
+    terminal
+        .validate_resize(geometry.cols as usize, geometry.rows as usize)
+        .map_err(|_| Error::InvalidInput)?;
+    geometry_context(geometry)
+}
+fn apply_grid(
+    pty: &mut Pty,
+    terminal: &mut LiveSession,
+    context: &mut QueryContext,
+    prompt: &mut PromptVerification,
+    publisher: &mut Publisher,
+    geometry: Geometry,
+) -> Result<()> {
+    let next_geometry = validate_grid(terminal, geometry)?;
+    let mut next = *context;
+    next.cell_pixels = next_geometry.cell_pixels;
+    prompt.changing_screen(true);
+    pty.resize(geometry).map_err(|_| Error::Conflict)?;
+    terminal
+        .resize(geometry.cols as usize, geometry.rows as usize)
+        .map_err(|_| Error::Internal)?;
+    terminal.update_context(next).map_err(|_| Error::Internal)?;
+    *context = next;
+    publisher.dirty();
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+struct GridLease {
+    grant: ConnectionGrant,
+    id: uuid::Uuid,
+    cancel: watch::Receiver<bool>,
+    invalidations: watch::Receiver<()>,
+    expires: Instant,
+    baseline: Geometry,
+    applied: Geometry,
+    ordinary: Option<(ConnectionGrant, Geometry)>,
+}
+
+#[cfg(target_os = "linux")]
+async fn wait_grid_change(grid: &mut Option<GridLease>) {
+    match grid {
+        Some(lease) => {
+            tokio::select! { _ = lease.cancel.changed() => {}, _ = lease.invalidations.changed() => {} }
+        }
+        None => std::future::pending().await,
+    }
+}
+#[cfg(not(target_os = "linux"))]
+async fn wait_grid_change(_: &mut ()) {
+    std::future::pending().await
+}
+
 async fn run(
     mut pty: Pty,
     mut terminal: LiveSession,
@@ -2273,6 +2351,10 @@ async fn run(
     let mut prompt = PromptVerification::default();
     let mut pending_bytes = 0usize;
     let mut pending_since = None;
+    #[cfg(target_os = "linux")]
+    let mut grid: Option<GridLease> = None;
+    #[cfg(not(target_os = "linux"))]
+    let mut grid = ();
     let mut closing = false;
     let mut error = None;
     #[cfg(all(test, target_os = "linux"))]
@@ -2296,6 +2378,45 @@ async fn run(
                 } else {
                     context = next;
                     publisher.dirty();
+                }
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if !closing
+            && grid.as_ref().is_some_and(|lease| {
+                now >= lease.expires || lease.grant.check().is_err() || *lease.cancel.borrow()
+            })
+        {
+            let lease = grid.take().expect("grid lease checked");
+            // Wake waiters even when the restored screen has not changed.
+            if publisher.grid_changed().is_err() {
+                error = Some("resize_incomplete");
+                closing = true;
+                controls.close();
+                pty.stop();
+            }
+            let restore = lease
+                .ordinary
+                .filter(|(grant, _)| grant.check().is_ok())
+                .map_or(lease.baseline, |(_, geometry)| geometry);
+            if restore != lease.applied {
+                if let Err(reason) = apply_grid(
+                    &mut pty,
+                    &mut terminal,
+                    &mut context,
+                    &mut prompt,
+                    &mut publisher,
+                    restore,
+                ) {
+                    let _ = reason;
+                    error = Some("resize_incomplete");
+                    closing = true;
+                    controls.close();
+                    pty.stop();
+                } else if !observation.changed() {
+                    closing = true;
+                    controls.close();
+                    pty.stop();
                 }
             }
         }
@@ -2401,6 +2522,8 @@ async fn run(
                 retry,
                 publisher.deadline(),
                 observation.deadline(),
+                #[cfg(target_os = "linux")]
+                grid.as_ref().map(|lease| lease.expires),
             ]
             .into_iter()
             .flatten()
@@ -2417,6 +2540,7 @@ async fn run(
             },
             read=observation.completed()=>{observation.finish(read,&stop,closing);if closing {pty.stop();}},
             _=publisher.unobserved()=>{publisher.reap();},
+            _=wait_grid_change(&mut grid), if !closing => {},
             changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;controls.close();pty.stop();}},
             _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
             _=async { match &mut theme_changes { Some(changes) => { let _ = changes.changed().await; }, None => std::future::pending().await } }, if !closing => {},
@@ -2567,21 +2691,70 @@ async fn run(
                     #[cfg(target_os = "linux")]
                     Some(Control::PromptInput(input)) => prompt.start(input),
                     Some(Control::Resize(grant,geometry,reply))=>{
-                        let prepared=if grant.check().is_err(){Err(Error::Unauthorized)}else if geometry.cols<2 {Err(Error::InvalidInput)} else {geometry.validate().map_err(|_|Error::InvalidInput)
-                            .and_then(|_|terminal.validate_resize(geometry.cols as usize,geometry.rows as usize).map_err(|_|Error::InvalidInput))
-                            .and_then(|_|geometry_context(geometry))};
-                        let result=match prepared {
-                            Err(error)=>Err(error),
-                            Ok(geometry_context)=>{
-                                let mut next = context;
-                                next.cell_pixels = geometry_context.cell_pixels;
-                                prompt.changing_screen(true);
-                                if pty.resize(geometry).is_err() {Err(Error::Conflict)}
-                                else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(next).is_err(){
-                                    error=Some("resize_incomplete");closing=true;controls.close();pty.stop();Err(Error::Internal)
-                                }else{context = next; publisher.dirty();Ok(())}
+                        let result = if grant.check().is_err() { Err(Error::Unauthorized) }
+                        else if validate_grid(&terminal, geometry).is_err() { Err(Error::InvalidInput) }
+                        else {
+                            #[cfg(target_os = "linux")]
+                            let deferred = if let Some(lease) = grid.as_mut() { lease.ordinary = Some((grant,geometry)); true } else { false };
+                            #[cfg(not(target_os = "linux"))]
+                            let deferred = false;
+                            if deferred { Ok(false) } else {
+                                apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry).map(|()| true)
                             }
-                        };if result.is_ok() && !observation.changed(){closing=true;controls.close();pty.stop();}let _=reply.send(result);
+                        };
+                        if matches!(result, Ok(true)) && !observation.changed(){closing=true;controls.close();pty.stop();}
+                        if matches!(result, Err(Error::Internal)){error=Some("resize_incomplete");closing=true;controls.close();pty.stop();}
+                        let _=reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::Grid(grant,id,action,reply))=>{
+                        let valid = grant.normal_session() && !id.is_nil();
+                        let same = grid.as_ref().is_some_and(|g| g.id==id && g.grant.id()==grant.id());
+                        let occupied=grid.is_some();
+                        let mut result = if !valid { Err(Error::Unauthorized) } else { match action {
+                            super::GridAction::Acquire(geometry) => {
+                                if grid.is_some() && !same { Ok("busy") }
+                                else if same {
+                                    if validate_grid(&terminal,geometry).is_err() { Err(Error::InvalidInput) }
+                                    else {
+                                        let lease=grid.as_mut().expect("same grid");
+                                        let applied=if lease.applied==geometry {Ok(())} else {apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry)};
+                                        applied.map(|()| { lease.applied=geometry;lease.expires=Instant::now()+Duration::from_secs(30);"acquired" })
+                                    }
+                                }
+                                else if validate_grid(&terminal,geometry).is_err() { Err(Error::InvalidInput) }
+                                else { match (pty.geometry(), grant.cancellation()) {
+                                    (Ok(baseline), Ok(cancel)) => {
+                                        match apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry) {
+                                            Ok(()) => { let invalidations=grant.memo_invalidations(); grid=Some(GridLease { grant,id,cancel,invalidations,expires:Instant::now()+Duration::from_secs(30),baseline,applied:geometry,ordinary:None }); Ok("acquired") },
+                                            Err(e)=>Err(e),
+                                        }
+                                    }, _ => Err(Error::Conflict),
+                                }}
+                            },
+                            super::GridAction::Update(geometry) => {
+                                if !same { Ok("stale") }
+                                else if validate_grid(&terminal,geometry).is_err() { Err(Error::InvalidInput) }
+                                else {
+                                    let lease=grid.as_mut().expect("same grid");
+                                    let applied=if lease.applied==geometry { Ok(()) } else {apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry)};
+                                    applied.map(|()| {lease.applied=geometry;lease.expires=Instant::now()+Duration::from_secs(30);"updated"})
+                                }
+                            },
+                            super::GridAction::Release => {
+                                if !same { Ok("stale") } else {
+                                    let lease=grid.take().expect("same grid");
+                                    let restore=lease.ordinary.filter(|(g,_)|g.check().is_ok()).map_or(lease.baseline,|(_,v)|v);
+                                    if restore==lease.applied { Ok("released") } else { apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,restore).map(|()|"released").map_err(|_|Error::Internal) }
+                                }
+                            },
+                        }};
+                        if matches!(result, Ok("released")) || (!occupied && matches!(result, Ok("acquired"))) {
+                            if publisher.grid_changed().is_err() { result=Err(Error::Internal); }
+                        }
+                        if matches!(result, Err(Error::Internal)){error=Some("resize_incomplete");closing=true;controls.close();pty.stop();}
+                        if result.is_ok() && !observation.changed(){closing=true;controls.close();pty.stop();}
+                        let _=reply.send(result.map(|status|(status,publisher.grid_generation())));
                     },
                 }
             },
@@ -2656,6 +2829,10 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::PromptInput(input) => input.reply_with(Err(Error::Conflict)),
+            #[cfg(target_os = "linux")]
+            Control::Grid(_, _, _, reply) => {
+                let _ = reply.send(Err(Error::Conflict));
+            }
             Control::Resize(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }

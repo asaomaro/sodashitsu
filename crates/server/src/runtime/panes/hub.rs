@@ -2980,13 +2980,38 @@ impl State {
                 slot.refresh().await?;
                 let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
                 let ticket = self.clients.themes.ticket(grant.id(), id, run, tab);
-                handle.resize(grant.clone(), geometry).await?;
-                if grant.check().is_ok()
+                let resized = handle.resize(grant.clone(), geometry).await?;
+                if resized
+                    && grant.check().is_ok()
                     && let Some(ticket) = ticket
                 {
                     self.clients.themes.resized(ticket);
                 }
-                Ok(json!({"resized":true}))
+                Ok(json!({"resized":resized,"deferred":!resized}))
+            }
+            #[cfg(target_os = "linux")]
+            Operation::Grid(id, run, grant, lease, action) => {
+                if !grant.normal_session() || lease.is_nil() {
+                    return Err(Error::Unauthorized);
+                }
+                if !self
+                    .current()?
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .flat_map(|w| &w.tabs)
+                    .any(|t| t.panes.iter().any(|p| p.id == id))
+                {
+                    return Err(Error::Conflict);
+                }
+                let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+                if slot.run_id != Some(run) {
+                    return Err(Error::Conflict);
+                }
+                slot.refresh().await?;
+                let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                let (status, generation) = handle.grid(grant, lease, action).await?;
+                Ok(json!({"status":status,"generation":generation.to_string()}))
             }
         }
     }
