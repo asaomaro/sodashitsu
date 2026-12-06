@@ -338,7 +338,7 @@ const items = computed<MenuItem[]>(() => {
         : []),
 
       ...headerActionsFor(pane?.agent?.kind ?? pane?.agentSession?.kind ?? "", !!pane?.agentSession, configuredAgentActions(settings.agentActionSettings, settings.agentHeaderActions, true))
-        .filter((a) => a !== "fork" && (a !== "summary" || (pane?.agent?.kind ?? pane?.agentSession?.kind) !== "copilot") && (!!pane?.agent || ["messages","summary","notes","todos"].includes(a)))
+        .filter((a) => a !== "fork" && (!!pane?.agent || ["messages","summary","notes","todos"].includes(a)))
         .map((action) => ({
           label: HEADER_ACTION_LABELS[action] + (action === "usage" ? "（エージェント）" : ""),
           run: () => agentAction(target.paneId, action),

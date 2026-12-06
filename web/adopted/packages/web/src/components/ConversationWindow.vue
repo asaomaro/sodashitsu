@@ -112,7 +112,7 @@ async function cached() {
     g = generation;
   if (!t || document.hidden || t.mode !== "summary" || !native || busy.value) return;
   const owner = native.conversationTarget(t.paneId);
-  if (!owner || owner.source.kind === 'copilot') return;
+  if (!owner) return;
   const source = conversationSource(owner.source);
   try {
     const r = await native.client.readConversationSummary(owner.pane, source, () => g === generation && owner.current());
@@ -130,7 +130,7 @@ async function generate(mode: "update" | "rebuild" = "update") {
     g = generation;
   if (!t || document.hidden || !native || busy.value) return;
   const owner = native.conversationTarget(t.paneId);
-  if (!owner || owner.source.kind === 'copilot') return;
+  if (!owner) return;
   const source = conversationSource(owner.source);
   const selected = settings.summarySettings;
   if (selected.kind !== 'claude' && selected.kind !== 'codex') return;

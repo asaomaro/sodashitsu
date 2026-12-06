@@ -178,3 +178,7 @@ T6切替の中間実績（D87–D90）: Client/realm/概要/投影/切替の対�
 T6追加実績（D90–D94）: 同scopeの実SSH物理更新・旧socket解放/新入力とlocal下書き往復、root共有viewer catalogの対象契約/所有試験、既存プレビュー画面の実local/SSH helper・HTTP/WS・2browser同期・改名/並替/同iframe文書保持を確認。原典のpopover時機の不具合は修正前GUI失敗/同fixture修正後成功で是正。previewのCLI/hidden/失効/再起動等の残代表、desktop/CDP/outbound producer、T6全体点検・正式配布は引き続き未完了。
 
 T6追加実績（D95）: 実Bペインのsodactl要求を既存previewへ表示し、別画面/別workspace中の待機と復帰時だけのaccept、物理再接続後のfresh helper/CLI open、削除後のunwatch/viewers空を確認。原典由来の再接続時閲覧選択喪失を修正前単体失敗/同試験と同GUI成功で修正。desktop/CDP/outbound・正式T6点検と配布受入は未完了のまま。
+
+T4残対応（D96）: Copilot現在会話の手動要約/更新/再構築/cacheを、原典と既存runner/記録読取を再用して接続する。対象はagent-usage Source summary、server summary record/jobs/storageと元cache参照点、Web agent-summary decoder/ConversationWindowと対応試験。入力元と実行側IDを区別し、同FD header/cursor/保存時の原典照合・古い表示退役を確認する。T4全体taskcheckで状態/保存/権限を点検、ACはT4既存AC2/AC4/AC5/AC-I1/AC-I2/AC-I4へ対応する。
+
+T4追加実績（D96）: Copilot現在会話から既存要約画面の生成/増分更新/再構築/cacheを接続。Source9・Web17・server29対象試験と型/bundle/通常bin、実GUIの各1回生成・cache非生成・同run会話切替後の旧結果退役/新本文だけの生成を確認。ヘッダー/右クリックに残ったCopilot除外も解除し、原典template/CSSを維持。外部モデル品質、Copilot自動/通知要約、追加provider/遠隔・正式T4全体点検/配布受入は未了のまま。

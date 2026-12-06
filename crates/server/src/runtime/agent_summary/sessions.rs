@@ -1,5 +1,5 @@
 //! Only IDs issued by the native summary runners may be explicitly resumed.
-use super::record::Key;
+use super::record::{Key, SourceKey};
 use crate::runtime::{Error, Result, storage::StateFiles};
 use serde::{Deserialize, Serialize};
 use sodashitsu_protocol::{
@@ -170,10 +170,10 @@ impl Sessions {
         self: &Arc<Self>,
         files: &StateFiles,
         requested: Key,
-        source: &Key,
+        source: &SourceKey,
         in_use: bool,
     ) -> Result<Lease> {
-        if &requested == source || !valid(&requested) || in_use {
+        if source.matches_runner(&requested) || !valid(&requested) || in_use {
             return Err(Error::InvalidInput);
         }
         let _changes = self.changes.lock().await;

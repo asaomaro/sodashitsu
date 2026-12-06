@@ -593,6 +593,15 @@ async fn copilot_conversation_rechecks_the_report_after_encoding_and_binds_curso
         "current Copilot conversation"
     );
     assert_eq!(next["result"]["kind"], "copilot");
+    let subscription = Uuid::new_v4();
+    let watched = socket.call("agent_conversation_source_watch", Some(json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":subscription,
+    }))).await;
+    assert_eq!(
+        watched["result"],
+        json!({"subscription_id":subscription,
+        "source":{"kind":"copilot","session_id":COPILOT_B}})
+    );
     let mut old_cursor = params(COPILOT_B);
     old_cursor["cursor"] = next["result"]["end"].clone();
     let replacement = now.with_file_name("replacement.jsonl");

@@ -1,8 +1,9 @@
 import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
+import { reportIdentity, type ReportRef } from './session-tools';
 
 export type SummaryEngine = 'claude' | 'codex';
 export interface SummaryPane { workspace_id: UUID; pane_id: UUID; run_id: UUID }
-export interface ConversationSource { kind: SummaryEngine; session_id: string }
+export type ConversationSource = Pick<ReportRef, 'kind' | 'session_id'>;
 export interface SummarySettings { kind: SummaryEngine; model: string; effort: string }
 export interface SavedSummarySettings extends SummarySettings { notification_summary: boolean; auto_update: boolean }
 export interface SummarySettingsSnapshot { revision: UUID | null; settings: SavedSummarySettings | null }
@@ -14,7 +15,7 @@ export interface SummaryCatalog {
   models: SummaryModel[];
 }
 export interface ConversationSummary extends SummarySettings {
-  source_kind: SummaryEngine;
+  source_kind: ReportRef['kind'];
   source_session_id: string;
   session_id: string | null;
   text: string;
@@ -88,8 +89,7 @@ export function summarySettingsChanged(value: unknown): SummarySettingsSnapshot 
 }
 
 export function conversationSource(value: unknown): ConversationSource {
-  const row = object(value, ['kind', 'session_id']);
-  return { kind: summaryEngine(row.kind), session_id: session(row.session_id) };
+  return reportIdentity(value);
 }
 
 export function summarySubscription(value: unknown, expected: UUID): ConversationSource | null {
@@ -107,7 +107,7 @@ export function summarySourceChanged(value: unknown): UUID | undefined {
 export function conversationSummary(value: unknown, source: ConversationSource): ConversationSummary {
   const row = object(value, ['source_kind', 'source_session_id', 'kind', 'model', 'effort', 'session_id',
     'text', 'updated_at_ms', 'stale', 'partial']);
-  const sourceKind = summaryEngine(row.source_kind), sourceSession = session(row.source_session_id);
+  const {kind:sourceKind, session_id:sourceSession} = reportIdentity({kind:row.source_kind,session_id:row.source_session_id});
   if (sourceKind !== source.kind || sourceSession !== source.session_id ||
       typeof row.stale !== 'boolean' || typeof row.partial !== 'boolean') throw new ProtocolError();
   return {

@@ -373,3 +373,8 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 背景: 実CLI/SSH lifecycle GUIで、再接続後に開いていた閲覧タブが解除された。原典にもあるapplySnapshot→restoreView→setView→onWorkSelectedが原因であり、物理ownerの退役とは別の表示上の不具合。
 - 決定: restoreView内部だけ通知なしの共通適用を使う。通常setViewは同workspace/tabでも従来どおりwork選択通知を出す。認証終了時のcatalog/選択クリア、接続更新時の旧preview許可・frame退役は維持する。選択を保存する新設定や再接続timerを作らない。
 - 検証: 実StoreAdapter＋Pinia viewer storeの試験を先に追加し、元sourceで再接続後activeがundefinedとなる失敗を確認。この1ファイルの修正後、同試験と既存store試験、型/buildを確認した。実SSH lifecycleの同fixtureで再接続後の新open・削除後の解放まで成功した。T6全体点検は全経路接続後、正式配布と全画素比較はT7/testのまま。
+
+## D96: Copilotの会話入力を既存の手動要約へ接続する
+- 一次照合: 原典ConversationService/SummaryService/ConversationWindowとcurrent ReportedEngine、会話Sources/Copilot locator、summary入力・保存・jobs・Vue decoderをroot直読。原典は会話入力元と要約実行providerを区別する。currentはCopilot本文/履歴に対応しているが、要約prepareとVueがCore以外を拒否する。
+- 決定: 同じT4でCopilotの現在会話→既存要約画面の生成/増分更新/再構築/cache読取を接続する。入力元は既存ReportedEngineとstrict session ID、実行側Settings/発行済み専用ID registryは既存Claude/Codex Engineを維持。入力元cache keyとrunner ID keyを明示的に区別し、既存Claude/Codexの保存名・version・予算・同source排他・publication/取消後drainを維持する。旧形式の読替えや新画面は加えない。
+- 安全/検証: Copilotの同FDのsession.start header確認は通常会話読取と同じ既存関数を使い、入力取得とcursor再検証の双方へ適用。元会話をrunner resumeへ指定しない。Source/保存の短い対象試験を先行し、backend修正をまとめて通常release/locked build後に既存GUIと実fixtureで確認する。自動/通知要約のCopilot対応、追加runner/provider、遠隔はこの限定変更の成功として計上しない。正式T4点検と全体受入は継続する。

@@ -228,7 +228,10 @@ async fn collect_work(
             let check_scope = scope.clone();
             let check_connection = connection.clone();
             let check_live = live.clone();
-            let key = Key { engine, session };
+            let key = SourceKey {
+                engine: engine.into(),
+                session,
+            };
             let cached = shared
                 .files
                 .load_summary_record_with_check(key, move |context| {
@@ -254,7 +257,7 @@ async fn collect_work(
                 let ended_live = live.clone();
                 let checked = shared.agent_usage.read_summary_record(scope.clone(), deadline,
                     async move { tokio::select! { _ = ended_live.ended() => {}, _ = ended_scope.report_ended() => {} } },
-                    move |sources, context, _, session| sources.verify_summary_cursor(context, engine, session, &cursor)).await;
+                    move |sources, context, _, session| sources.verify_summary_cursor(context, engine.into(), session, &cursor)).await;
                 if let Ok((Some(size), _)) = checked {
                     if size >= observed {
                         let stale = size > record.cursor.offset() || record.history_incomplete;
@@ -398,7 +401,7 @@ pub(in crate::runtime) struct ReportReservation {
 
 #[cfg(test)]
 mod tests {
-    use super::{Key, RunSendGate, Slots, bounded_work_text, group, ratio};
+    use super::{RunSendGate, Slots, SourceKey, bounded_work_text, group, ratio};
     use sodashitsu_protocol::agent_report::{Engine, SessionId};
     use std::sync::Arc;
 
@@ -432,8 +435,8 @@ mod tests {
         slots.report = Some(Arc::new(RunSendGate::default()));
         assert!(!slots.logical_full());
         slots.reserved.push((
-            Key {
-                engine: Engine::Claude,
+            SourceKey {
+                engine: Engine::Claude.into(),
                 session: SessionId::parse("11111111-1111-4111-8111-111111111111").unwrap(),
             },
             Arc::new(RunSendGate::default()),

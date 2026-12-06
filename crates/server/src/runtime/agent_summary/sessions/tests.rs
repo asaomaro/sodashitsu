@@ -112,20 +112,26 @@ async fn summary_session_registry_restarts_and_reserves_only_an_issued_idle_id()
         denied,
     ] {
         assert!(matches!(
-            sessions.claim(store, requested, &original, false).await,
+            sessions
+                .claim(store, requested, &SourceKey::from(&original), false)
+                .await,
             Err(Error::InvalidInput)
         ));
     }
     assert!(matches!(
-        sessions.claim(store, issued.clone(), &issued, false).await,
+        sessions
+            .claim(store, issued.clone(), &SourceKey::from(&issued), false)
+            .await,
         Err(Error::InvalidInput)
     ));
     assert!(matches!(
-        sessions.claim(store, issued.clone(), &original, true).await,
+        sessions
+            .claim(store, issued.clone(), &SourceKey::from(&original), true)
+            .await,
         Err(Error::InvalidInput)
     ));
     let lease = sessions
-        .claim(store, issued.clone(), &original, false)
+        .claim(store, issued.clone(), &SourceKey::from(&original), false)
         .await
         .unwrap();
     assert_eq!(
@@ -144,18 +150,18 @@ async fn summary_session_registry_restarts_and_reserves_only_an_issued_idle_id()
         .unwrap();
     assert!(matches!(
         sessions
-            .claim(store, issued.clone(), &original, false)
+            .claim(store, issued.clone(), &SourceKey::from(&original), false)
             .await,
         Err(Error::Busy)
     ));
     drop(lease);
     let lease = sessions
-        .claim(store, issued, &original, false)
+        .claim(store, issued, &SourceKey::from(&original), false)
         .await
         .unwrap();
     drop(lease);
     let claude_lease = sessions
-        .claim(store, claude, &original, false)
+        .claim(store, claude, &SourceKey::from(&original), false)
         .await
         .unwrap();
     drop(claude_lease);

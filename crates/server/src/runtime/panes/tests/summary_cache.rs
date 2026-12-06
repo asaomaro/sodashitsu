@@ -2,7 +2,7 @@ use super::*;
 use crate::runtime::{
     agent_summary::{
         Input as SummaryInput, Mode, Plan,
-        record::{Key, Settings},
+        record::{Settings, SourceKey},
     },
     lifecycle::ClientLease,
 };
@@ -143,8 +143,8 @@ async fn summary_cache_service_rechecks_the_actual_record_before_replacing_saved
         input.complete("入れ替え前の要約".to_owned()).await,
         Err(Error::Conflict)
     ));
-    let key = Key {
-        engine: Engine::Claude,
+    let key = SourceKey {
+        engine: Engine::Claude.into(),
         session: SessionId::parse(A_SESSION).unwrap(),
     };
     assert_eq!(
@@ -1277,6 +1277,81 @@ async fn summary_runner_management_ws_cancels_only_its_own_pending_generation() 
     assert_eq!(replacement["result"]["text"], "要約結果", "{replacement}");
     owner.close().await;
     sibling.close().await;
+    drop(lease);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn copilot_current_report_reuses_source_cache_updates_and_rebuilds_without_changing_runner() {
+    const ID: &str = "0452ef55-ed70-4f22-9fd7-0c2b457f8f2e";
+    let f = AgentHttpFixture::new().await;
+    let home = f.root.join("copilot-summary-home");
+    let directory = home.join(".copilot/session-state").join(ID);
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("events.jsonl");
+    let header = json!({"type":"session.start","data":{"sessionId":ID}}).to_string() + "\n";
+    let line = |text| json!({"type":"user.message","data":{"content":text}}).to_string() + "\n";
+    fs::write(&path, header.clone() + &line("最初")).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(home), None, None));
+    let (socket, mut request) = child_scope(&f.server, &f.secret(), f.pane).await;
+    request.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(ID).unwrap(),
+    });
+    assert_eq!(
+        invoke(&socket, &request).await,
+        Reply::ReportAccepted(request.target)
+    );
+    let lease = f
+        .server
+        .shared
+        .clients
+        .register(&f.server.shared.auth, f.secret())
+        .unwrap();
+    let target = Location::new(f.workspace, f.pane, f.run).unwrap();
+    assert!(matches!(
+        plan(&f, &lease, target, Mode::Cached).await,
+        Plan::Missing(_)
+    ));
+    let first = generate(plan(&f, &lease, target, Mode::Update(settings())).await);
+    assert_eq!(first.snapshot.engine, ReportedEngine::Copilot);
+    assert_eq!(first.snapshot.messages[0].text, "最初");
+    let saved = first.complete("要約".into()).await.unwrap();
+    assert_eq!(saved.record.settings.engine, Engine::Codex);
+    assert!(matches!(
+        plan(&f, &lease, target, Mode::Cached).await,
+        Plan::Cached(_)
+    ));
+    append(&path, &line("追記"));
+    let delta = generate(plan(&f, &lease, target, Mode::Update(settings())).await);
+    assert_eq!(delta.previous.as_deref(), Some("要約"));
+    assert_eq!(delta.snapshot.messages[0].text, "追記");
+    delta.complete("更新".into()).await.unwrap();
+    let rebuild = generate(plan(&f, &lease, target, Mode::Rebuild(settings())).await);
+    assert!(rebuild.previous.is_none());
+    assert_eq!(rebuild.snapshot.messages.len(), 2);
+    fs::write(
+        &path,
+        header.replace(ID, "1452ef55-ed70-4f22-9fd7-0c2b457f8f2e") + &line("違う会話"),
+    )
+    .unwrap();
+    assert!(matches!(
+        rebuild.complete("間違い".into()).await,
+        Err(Error::Conflict)
+    ));
+    fs::write(&path, header + &line("元の会話")).unwrap();
+    let stale = generate(plan(&f, &lease, target, Mode::Rebuild(settings())).await);
+    let (socket, mut changed) = child_scope(&f.server, &f.secret(), f.pane).await;
+    changed.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse("1452ef55-ed70-4f22-9fd7-0c2b457f8f2e").unwrap(),
+    });
+    assert_eq!(
+        invoke(&socket, &changed).await,
+        Reply::ReportAccepted(changed.target)
+    );
+    assert!(stale.complete("旧会話".into()).await.is_err());
     drop(lease);
     f.finish().await;
 }

@@ -469,7 +469,7 @@ const agentActions = computed(() => {
   const pane = session?.panes.get(props.paneId);
   const kind = pane?.agent?.kind ?? pane?.agentSession?.kind;
   return kind ? headerActionsFor(kind, !!pane?.agentSession, configuredAgentActions(settings?.agentActionSettings, settings?.agentHeaderActions))
-    .filter(action => (action !== 'summary' || kind !== 'copilot') && (!!pane?.agent || ['messages','summary','notes','todos'].includes(action))) : [];
+    .filter(action => (!!pane?.agent || ['messages','summary','notes','todos'].includes(action))) : [];
 });
 const agentSlots = computed(() =>
   bodySize.value.w <= 0

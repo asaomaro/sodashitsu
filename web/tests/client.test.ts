@@ -2352,6 +2352,26 @@ describe('conversation summary on the current management socket', () => {
     expect(socket.closed).toBe(false);
   });
 
+  it('uses Copilot only as a strict source for the existing runner and fences late results', async () => {
+    const f=fixture(true);await f.ready();const socket=f.sockets[0]!;
+    const frame=hold(socket,'agent_conversation_source_watch','agent_summary_cached','agent_summary');
+    const copilot={kind:'copilot',session_id:'ab000000-0000-4000-8000-000000000001'} as const;
+    const resultSummary={...summary,source_kind:copilot.kind,source_session_id:copilot.session_id};
+    const watching=f.c.watchSummarySource(pane,C,current);await tick();
+    socket.reply(frame('agent_conversation_source_watch').id,{subscription_id:C,source:copilot});
+    await expect(watching).resolves.toEqual(copilot);
+    const cached=f.c.readConversationSummary(pane,copilot,current);await tick();
+    expect(frame('agent_summary_cached').params).toEqual({...pane,...copilot});
+    socket.reply(frame('agent_summary_cached').id,{summary:resultSummary});await expect(cached).resolves.toEqual(resultSummary);
+    let currentSource=true;
+    const stale=f.c.generateConversationSummary(pane,copilot,settings,'update',()=>currentSource,new AbortController().signal,()=>{}).catch(e=>e);
+    await tick();const sent=frame('agent_summary');expect(sent.params).toEqual({...pane,...copilot,settings,mode:'update'});
+    currentSource=false;socket.reply(sent.id,resultSummary);
+    expect(await stale).toMatchObject({code:'stale_connection'});
+    expect(socket.sent.filter(x=>x.method==='agent_summary')).toHaveLength(1);
+    expect(()=>f.c.readConversationSummary(pane,{kind:'copilot',session_id:'invalid'},current)).toThrow();
+  });
+
   it('unwatches a held source immediately but never uses the replacement socket', async () => {
     const f = fixture(true);
     await f.ready();

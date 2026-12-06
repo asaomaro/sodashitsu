@@ -1,6 +1,7 @@
 #[cfg(target_os = "linux")]
 use super::agent_summary::record::{
     FILE_LIMIT as SUMMARY_FILE_LIMIT, Key as SummaryKey, Record as SummaryRecord,
+    SourceKey as SummarySourceKey,
 };
 #[cfg(target_os = "linux")]
 use super::lifecycle::RunSendGate;
@@ -925,7 +926,7 @@ impl StateFiles {
     #[cfg(target_os = "linux")]
     pub(super) async fn load_summary_record(
         &self,
-        key: SummaryKey,
+        key: SummarySourceKey,
     ) -> Result<Option<SummaryRecord>> {
         self.load_summary_record_with_check(key, |_| Ok(())).await
     }
@@ -933,7 +934,7 @@ impl StateFiles {
     #[cfg(target_os = "linux")]
     pub(super) async fn load_summary_record_with_check(
         &self,
-        key: SummaryKey,
+        key: SummarySourceKey,
         check: impl FnOnce(&Context) -> Result<()> + Send + 'static,
     ) -> Result<Option<SummaryRecord>> {
         let files = self.clone();

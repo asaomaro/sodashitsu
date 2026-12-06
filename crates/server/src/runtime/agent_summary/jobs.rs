@@ -1,7 +1,7 @@
 mod report;
 use super::{
     executor::{self, Executor},
-    record::{Key, Record, Settings},
+    record::{Key, Record, Settings, SourceKey},
     sessions::Sessions,
 };
 use crate::runtime::{
@@ -51,7 +51,7 @@ type Pause = (oneshot::Sender<()>, std::sync::mpsc::Receiver<()>);
 #[derive(Default)]
 struct Slots {
     stopping: bool,
-    reserved: Vec<(Key, Arc<RunSendGate>)>,
+    reserved: Vec<(SourceKey, Arc<RunSendGate>)>,
     report: Option<Arc<RunSendGate>>,
 }
 
@@ -63,7 +63,7 @@ impl Slots {
 
 struct Reservation {
     service: Arc<Service>,
-    key: Key,
+    key: SourceKey,
     live: Arc<RunSendGate>,
 }
 
@@ -312,7 +312,10 @@ impl Service {
     fn take_pause(&self, point: Point) -> Option<Pause> {
         self.pauses.lock().unwrap()[point as usize].take()
     }
-    fn reserve(self: &Arc<Self>, key: Key) -> Result<Reservation> {
+    fn reserve(self: &Arc<Self>, key: SourceKey) -> Result<Reservation> {
+        if !key.valid() {
+            return Err(Error::InvalidInput);
+        }
         let mut slots = self.slots.lock().map_err(|_| Error::Internal)?;
         if slots.stopping {
             return Err(Error::Closed);
@@ -346,8 +349,8 @@ impl Service {
         {
             return Err(Error::Conflict);
         }
-        let reservation = self.reserve(Key {
-            engine: expected.0,
+        let reservation = self.reserve(SourceKey {
+            engine: expected.0.into(),
             session: expected.1,
         })?;
         let access = Access::Auto(shared.summary_settings.clone(), revision);
@@ -462,10 +465,7 @@ impl Service {
         if source.is_some_and(|(expected, id)| expected != *engine || id != *session) {
             return Err(Error::Conflict);
         }
-        let ReportedEngine::Core(engine) = engine else {
-            return Err(Error::NotFound);
-        };
-        let reservation = self.reserve(Key {
+        let reservation = self.reserve(SourceKey {
             engine: *engine,
             session: session.clone(),
         })?;
@@ -737,7 +737,7 @@ impl Job {
                             engine,
                             session: id.clone(),
                         });
-                        if key.as_ref() == Some(&original) {
+                        if key.as_ref().is_some_and(|key| original.matches_runner(key)) {
                             return Err(executor::Failure::Invalid);
                         }
                         panes
@@ -782,7 +782,10 @@ impl Job {
                 return Err(Error::Internal);
             }
         };
-        if record.key.engine == engine && record.key.session == output.session_id {
+        if record.key.matches_runner(&Key {
+            engine,
+            session: output.session_id.clone(),
+        }) {
             return Err(Error::InvalidInput);
         }
         let created_at = agents::now().map_err(failure)?;
@@ -1165,7 +1168,10 @@ impl Service {
             }
         }
         // Only include a cache whose cursor still belongs to this exact conversation.
-        let key = Key { engine, session };
+        let key = SourceKey {
+            engine: engine.into(),
+            session,
+        };
         let cache_authority = authority.clone();
         if let Ok(Some(record)) = shared
             .files
@@ -1185,7 +1191,7 @@ impl Service {
                     authority.ended(),
                     move |sources, context, _, session| {
                         verify_notice_read(context, &cursor_authority)?;
-                        sources.verify_summary_cursor(context, engine, session, &cursor)
+                        sources.verify_summary_cursor(context, engine.into(), session, &cursor)
                     },
                 )
                 .await;
@@ -1258,7 +1264,7 @@ impl Service {
                                 engine: settings.engine,
                                 session: id.clone(),
                             });
-                            if key.as_ref() == Some(&original) {
+                            if key.as_ref().is_some_and(|key| original.matches_runner(key)) {
                                 return Err(executor::Failure::Invalid);
                             }
                             panes

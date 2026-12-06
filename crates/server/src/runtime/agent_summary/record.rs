@@ -4,7 +4,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sodashitsu_protocol::{
     agent_conversation::{Cursor, FILE_BYTES},
-    agent_report::{Engine, SessionId},
+    agent_report::{Engine, ReportedEngine, SessionId},
     json::{self as wire, Limits},
 };
 use std::fmt::{self, Write};
@@ -25,7 +25,26 @@ pub(in crate::runtime) struct Key {
     pub session: SessionId,
 }
 
-impl Key {
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::runtime) struct SourceKey {
+    pub engine: ReportedEngine,
+    pub session: SessionId,
+}
+impl From<&Key> for SourceKey {
+    fn from(key: &Key) -> Self {
+        Self {
+            engine: key.engine.into(),
+            session: key.session.clone(),
+        }
+    }
+}
+impl SourceKey {
+    pub(in crate::runtime) fn matches_runner(&self, runner: &Key) -> bool {
+        self.engine == ReportedEngine::Core(runner.engine) && self.session == runner.session
+    }
+    pub(in crate::runtime) fn valid(&self) -> bool {
+        self.engine.parse_session(self.session.as_str()).is_some()
+    }
     pub(in crate::runtime) fn filename(&self) -> String {
         let mut digest = Sha256::new();
         digest.update(self.engine.as_str());
@@ -82,7 +101,7 @@ pub(in crate::runtime) struct Execution {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::runtime) struct Record {
-    pub key: Key,
+    pub key: SourceKey,
     pub settings: Settings,
     pub text: String,
     pub cursor: Cursor,
@@ -128,7 +147,8 @@ impl Record {
     }
 
     fn valid(&self) -> bool {
-        self.settings.valid()
+        self.key.valid()
+            && self.settings.valid()
             && self.text.len() <= TEXT_LIMIT
             && self.observed_size <= FILE_BYTES
             && self.cursor.offset() <= self.observed_size
@@ -164,7 +184,7 @@ impl Record {
         .map_err(|_| Error::InvalidInput)
     }
 
-    pub(in crate::runtime) fn parse(bytes: &[u8], key: &Key) -> Result<Self> {
+    pub(in crate::runtime) fn parse(bytes: &[u8], key: &SourceKey) -> Result<Self> {
         let value = wire::parse(bytes, LIMITS).map_err(|_| Error::InvalidState)?;
         let raw: Raw = serde_json::from_value(value).map_err(|_| Error::InvalidState)?;
         if raw.version != VERSION

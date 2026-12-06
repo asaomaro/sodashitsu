@@ -1198,9 +1198,7 @@ pub(super) fn start(
                     } else {
                         match scope.check_report()? {
                             State::Reported {
-                                engine: ReportedEngine::Core(engine),
-                                session,
-                                ..
+                                engine, session, ..
                             } => json!({"kind":engine.as_str(),"session_id":session.as_str()}),
                             _ => Value::Null,
                         }
