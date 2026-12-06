@@ -1,3 +1,4 @@
+import { packageCandidates, packageReceipt, type PackageCandidate, type PackageReceipt, type PackageTarget } from './extension-packages';
 import { usageReportParams, usageReportReply, type NativeReportRequest } from './usage-report';
 import type { UsageReport } from '@sodashitsu/protocol';
 import { insightParams, usageInsights } from './usage-insights';
@@ -2782,6 +2783,26 @@ export class Client {
   }
   async extensionApprovals(cancelled?:Promise<void>):Promise<ApprovalHistory> {
     return approvalHistory(await this.extensionRead('/approvals',undefined,640*1024,cancelled));
+  }
+  async packageCandidates():Promise<{candidates:PackageCandidate[];limited:boolean}> {
+    return packageCandidates(await this.extensionRead('/package-candidates',undefined,1024*1024));
+  }
+  async packageOperation(id:UUID):Promise<PackageReceipt> {
+    const record=packageReceipt(await this.extensionRead('/operation',{operation_id:uuid(id)},16*1024));
+    if(record.operation_id!==id)throw new ProtocolError();
+    return record;
+  }
+  async changePackage(id:UUID,key:string,expectedDigest:string,kind:'package_install'|'package_enable',target:PackageTarget | {scope:'project'},current:()=>boolean,sent:()=>void):Promise<PackageReceipt> {
+    this.requireReady();const epoch=this.epoch,connection=this.connection!,owner=this.localManagementConnection();
+    if(!owner()||!current())throw new OperationError('stale_connection');
+    const body={operation_id:uuid(id),key:kind==='package_install'?uuid(key):extensionKey(key),digest:digest(expectedDigest)};
+    if(!owner()||!current())throw new OperationError('stale_connection');
+    sent();
+    const raw=await this.http(`/api/v1/extensions/${kind==='package_install'?'package-install':'package-enable'}`,{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection},body:JSON.stringify(body)},undefined,{maximum:16*1024});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
+    const record=packageReceipt(raw);
+    if(record.operation_id!==id||record.key!==key||record.digest!==expectedDigest||record.change.kind!==kind||record.change.target.scope!==target.scope||(kind==='package_install'&&JSON.stringify(record.change.target)!==JSON.stringify(target)))throw new ProtocolError();
+    return record;
   }
   async extensionOperation(id:UUID,cancelled?:Promise<void>):Promise<OperationRecord> {
     const result=operationRecord(await this.extensionRead('/operation',{operation_id:uuid(id)},16*1024,cancelled));

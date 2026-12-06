@@ -279,6 +279,8 @@ pub struct CatalogRow {
     pub allow: Vec<&'static str>,
     pub on_unresponsive: &'static str,
     pub approval: Option<&'static str>,
+    pub managed: bool,
+    pub saved_decision: Option<&'static str>,
 }
 #[derive(Debug)]
 pub struct CatalogSnapshot {
@@ -520,6 +522,16 @@ impl Controller {
                     allow: d.entry.allow().iter().map(|a| a.as_str()).collect(),
                     on_unresponsive: d.entry.on_unresponsive().as_str(),
                     approval,
+                    managed: d.entry.package().is_some(),
+                    saved_decision: d.root.as_deref().and_then(|root| {
+                        s.approval_document
+                            .as_ref()?
+                            .find(root, d.entry.id())
+                            .map(|r| match r.decision() {
+                                crate::trust::Decision::Approved { .. } => "approved",
+                                crate::trust::Decision::Denied { .. } => "denied",
+                            })
+                    }),
                 }
             })
             .collect();

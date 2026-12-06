@@ -477,6 +477,31 @@ async fn extensions(
     }
     extension_response(shared.extensions.bounded_view())
 }
+async fn extension_package_candidates(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    let Some(secret) = session(&headers, &shared) else {
+        return failure(StatusCode::UNAUTHORIZED);
+    };
+    if !shared.auth.verify_normal_session(&secret) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() || uri.query().is_some() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    extension_response(
+        shared
+            .extensions
+            .call(secret, super::extensions::Operation::PackageDiscover)
+            .await,
+    )
+}
 async fn extension_approvals(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -499,6 +524,13 @@ struct ExtensionKey {
 #[serde(deny_unknown_fields)]
 struct ExtensionOperationId {
     operation_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtensionPackageWrite {
+    operation_id: String,
+    key: String,
+    digest: String,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -574,6 +606,39 @@ async fn extension_operation(
                 Err(error) => return operation_error(error),
             };
             return extension_response(shared.extensions.operation(&secret, id));
+        }
+        "package-install" | "package-enable" => {
+            let input = match extension_json::<ExtensionPackageWrite>(&headers, &body) {
+                Ok(input) => input,
+                Err(error) => return operation_error(error),
+            };
+            let request = (|| -> super::Result<super::extensions::PackageRequest> {
+                extension_key(&input.key)?;
+                let operation_id = target(&input.operation_id)?;
+                let digest = sodashitsu_extension_host::trust::Digest::from_hex(&input.digest)
+                    .ok_or(super::Error::InvalidInput)?;
+                let connection = target(
+                    single(&headers, "soda-connection-id").ok_or(super::Error::InvalidInput)?,
+                )?;
+                let grant = shared
+                    .clients
+                    .connection(&shared.auth, secret.clone(), connection)?;
+                if !grant.normal_session() {
+                    return Err(super::Error::Unauthorized);
+                }
+                Ok(super::extensions::PackageRequest {
+                    operation_id,
+                    key: input.key,
+                    digest,
+                    grant,
+                    enable: action == "package-enable",
+                    binding: None,
+                })
+            })();
+            match request {
+                Ok(request) => super::extensions::Operation::Package(request),
+                Err(error) => return operation_error(error),
+            }
         }
         "change" => {
             let input = match extension_json::<ExtensionChange>(&headers, &body) {
@@ -1191,6 +1256,10 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         )
         .route("/api/v1/extensions", get(extensions))
         .route("/api/v1/extensions/approvals", get(extension_approvals))
+        .route(
+            "/api/v1/extensions/package-candidates",
+            get(extension_package_candidates),
+        )
         .route("/api/v1/extensions/{action}", post(extension_operation))
         .route(
             "/api/v1/extension-registrations/{action}",

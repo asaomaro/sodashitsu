@@ -235,3 +235,12 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 理由 / 代替案: 設定digestだけでは同じ設定の新しい判断を消し得る。条件検査前のrun隔離は新しい承認の実行を止め得るため行わず、確定後の既存trackerと再調停を使う。受領済み要求は既存operation UUID/journalで追い、ダイアログの取消や一覧更新で再送しない。deniedのpreviousは比較専用で、以前の許可が生きているとは表示しない。
 - 変化の取得: nativeには原典の拡張変更pushがまだないため、既存管理側の定期読取を元controllerのcoalescingへ接続する。通常のローカル接続は最小catalogを5秒ごと、設定・承認が見える間は2秒ごとに読む。初回は元の1/3/8秒の再試行を使い、遠隔・切断・認証失効では止める。candidate全文と履歴を定期取得せず、非表示中に新しい承認待ちや起動失敗を見失わない。新しいWS購読基盤は増やさず、原典pushとの最大遅延差は正式検証へ残す。
 - 影響: 拡張hostの既存状態/保存・serverの既存管理HTTP・元Vue/controllerと対象試験。ログは実際の200確定行と未完1行を受ける。配布済みパッケージの探索・登録は同じ既存設定枠の次の接続範囲とし、旧パッケージ形式や新管理画面を作らない。T5は部分実装中のまま、正式独立点検・画素比較・work全体受入は継続する。
+
+
+## D75: 既存パッケージ枠をcurrent配布物の確認付き導入と明示有効化へ接続する
+
+- 背景: rootが原典PluginPackages/PluginDiscovery全体、現行package Storeの導入/一覧/入切とIO/実行検証、登録binding/Fence/WriteTicket/persistの実FD境界を直接照合した。元の設定枠は採用済みだが、現在のHTTPには探索・導入の入口がない。
+- 決定: 同じT5で元の配置場所（HOME・起動cwd・現在のadmitted project、その直下/plugins/.soda/plugins/.soda/packages）をcurrent SODAPKGファイルだけ浅く読む。root/ディレクトリとファイルのidentity・literal name・配布物digestを捕捉し、受理するworkerで再照合する。実際に配置する同じ読取bytesのparse/hash照合後だけ配置を始める。任意入力path・再帰探索・旧形式・source directoryの自動実行を追加しない。
+- 理由 / 代替案: 先にinspectして別openへ渡すと差替えを見落とす。既存Filesのpool、管理queue、BoundRegistrationとRegistrationのwrite fence、WriteTicket・journal32件/5分を再用し、二重pool/別tracker/画面取消による受理済みIO破棄を避ける。探索は最大32project+2user root、4固定配置、各256名、64候補/parse試行、総読取128MiB、soft4秒/worker6秒、応答1MiBを上限とする。打切りを表示し、定期探索しない。
+- 画面と結果: 元の設定内で探索→確認→無効の登録→明示有効化→project実行承認を行う。登録更新とartifact配置の結果を別に保持し、同sessionの操作ID照会だけで回復する。設定入切のdisabled_by_userで登録enabledを代用しない。catalogにmanagedとsaved_decisionを最小追加し、現在digestとは異なる保存済みapprovedの注意・取消を戻す。取消は表示した履歴Record fingerprintのCASを使い、未取得時に無条件削除へ落とさない。
+- 影響: packageの既存worker入力/monitor、hostの既存fence/trackerへの狭いRust内部入口、serverの既存管理HTTP/journal、採用PluginPackages/設定/controllerと対象試験。面数/view定義の接続は同T5の表示面・アプリへ残す。新しいwork・独自管理画面・初回移行/互換コードを増やさない。上流はSol medium、実装と試験準備はTerra medium、rootが一次照合・適用・検証・記録・Gitを担う。

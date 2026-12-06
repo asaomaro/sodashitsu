@@ -51,3 +51,25 @@ it('reports a lost reload as unknown without repeating it', async () => {
   expect(reloadExtensions).toHaveBeenCalledOnce();expect(toast).toHaveBeenCalledWith(expect.stringContaining('実行された可能性'));
   controller.resetForSession();
 });
+
+
+it('settles one accepted package install after the review closes by reading the same operation', async () => {
+  const store=makeStore(createPinia()), target={scope:'user' as const}, digest='a'.repeat(64);
+  let finish!:(value:unknown)=>void;
+  const pending=new Promise(resolve=>{finish=resolve;});
+  const write=vi.fn(async (id:string,key:string,d:string,kind:string,t:unknown,current:()=>boolean,sent:()=>void)=>{
+    expect(current()).toBe(true);sent();return {operation_id:id,write_id:null,key,digest:d,change:{kind,target:t},status:'queued',changed:null,error:null,effect:'none',cleanup_incomplete:false,artifact:null,result:null};
+  });
+  const read=vi.fn(()=>pending);
+  const client={localManagementConnection:()=>()=>true,extensions:()=>new Promise(()=>{}),changePackage:write,packageOperation:read} as unknown as Client;
+  const controller=new ExtensionController({client,store,toast:vi.fn()});controller.onOpened();
+  let visible=true;
+  const result=controller.submitPackage('12345678-1234-4234-8234-123456789abc',digest,'package_install',target,()=>visible);
+  await vi.waitFor(()=>expect(read).toHaveBeenCalledOnce());visible=false;
+  const id=write.mock.calls[0]![0];
+  expect(read).toHaveBeenCalledWith(id);
+  finish({operation_id:id,write_id:'write',key:write.mock.calls[0]![1],digest,change:{kind:'package_install',target},status:'succeeded',changed:true,error:null,effect:'replaced',cleanup_incomplete:false,artifact:{install_id:'install',state:'complete'},result:{}});
+  expect(await result).toBe('done');expect(write).toHaveBeenCalledOnce();
+  expect([...store.operationResults.values()][0]).toMatchObject({operation_id:id,artifact:{state:'complete'}});
+  controller.resetForSession();
+});

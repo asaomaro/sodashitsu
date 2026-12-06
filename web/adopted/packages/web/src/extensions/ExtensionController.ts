@@ -1,3 +1,4 @@
+import type { PackageCandidate, PackageReceipt, PackageTarget } from '../../../../../src/extension-packages';
 import { OperationError, type Client } from '../../../../../src/client';
 import type { ApprovalRecord, Candidate, Change, OperationRecord } from '../../../../../src/extensions';
 import { isTerminal } from '../../../../../src/extensions';
@@ -18,9 +19,9 @@ interface Job {
   id: string;
   key: string;
   digest: string;
-  intent: Change;
+  intent: Change | { kind: 'package_install' | 'package_enable'; target: PackageTarget | {scope:'project'} };
   sent: boolean;
-  record: OperationRecord | null;
+  record: OperationRecord | PackageReceipt | null;
   timer: ReturnType<typeof setTimeout> | null;
   deadline: number;
   unknown: boolean;
@@ -223,6 +224,42 @@ export class ExtensionController {
     this.opts.store.setBusy(key, true);
     void this.poll(job);
   }
+  async packages(current: () => boolean): Promise<{candidates:PackageCandidate[];limited:boolean}|null> {
+    const g=this.generation, owner=this.opts.client.localManagementConnection();
+    try {
+      const result=await this.opts.client.packageCandidates();
+      return g===this.generation && owner() && this.opts.active?.()!==false && current() ? result : null;
+    } catch {
+      if(g===this.generation && owner() && current()) this.opts.toast('パッケージを取得できませんでした');
+      return null;
+    }
+  }
+  async installPackage(candidate: PackageCandidate, current: () => boolean): Promise<ApprovalResult> {
+    return this.submitPackage(candidate.key,candidate.digest,'package_install',candidate.target,current);
+  }
+  async submitPackage(key:string, digest:string, kind:'package_install'|'package_enable', target:PackageTarget | {scope:'project'}, current:()=>boolean):Promise<ApprovalResult> {
+    if(this.jobs.has(key)||this.jobs.size>=32||!this.connected||this.opts.active?.()===false)return 'skipped';
+    const g=this.generation,owner=this.opts.client.localManagementConnection();
+    let resolve!:(value:ApprovalResult)=>void;
+    const settled=new Promise<ApprovalResult>(yes=>{resolve=yes;});
+    const job:Job={id:crypto.randomUUID(),key,digest,intent:{kind,target},sent:false,record:null,timer:null,deadline:Date.now()+300000,unknown:false,polling:null,resolve};
+    this.jobs.set(key,job);this.opts.store.setBusy(key,true);
+    try {
+      const record=await this.opts.client.changePackage(job.id,key,digest,kind,target,
+        ()=>g===this.generation&&owner()&&this.opts.active?.()!==false&&current(),()=>{job.sent=true;});
+      if(this.jobs.get(key)!==job)return 'skipped';
+      job.record=record;
+      job.intent={kind,target:record.change.target};
+      if(!['queued','running','uncertain'].includes(record.status))this.finish(job,this.outcome(record));
+      else void this.poll(job);
+    } catch {
+      if(this.jobs.get(key)!==job)return 'skipped';
+      if(job.sent)void this.poll(job);
+      else if(g!==this.generation||!owner()||this.opts.active?.()===false||!current())this.finish(job,'skipped');
+      else this.finish(job,'failed');
+    }
+    return settled;
+  }
   private async submit(key: string, digest: string, intent: Change, current: () => boolean): Promise<ApprovalResult> {
     if (this.jobs.has(key) || this.jobs.size >= 32 || !this.connected || this.opts.active?.() === false) return 'skipped';
     const g = this.generation, owner = this.opts.client.localManagementConnection();
@@ -247,7 +284,7 @@ export class ExtensionController {
     }
     return settled;
   }
-  private outcome(record: OperationRecord): ApprovalResult {
+  private outcome(record: OperationRecord | PackageReceipt): ApprovalResult {
     return record.status === 'succeeded' ? 'done' :
       record.error === 'approval_changed' || record.error === 'conflict' ? 'stale' : 'failed';
   }
@@ -267,13 +304,18 @@ export class ExtensionController {
     const g = this.generation, owner = this.opts.client.localManagementConnection();
     const token = job.polling = {};
     try {
-      const record = await this.opts.client.extensionOperation(job.id);
+      const record = job.intent.kind === 'package_install' || job.intent.kind === 'package_enable'
+        ? await this.opts.client.packageOperation(job.id) : await this.opts.client.extensionOperation(job.id);
       if (g !== this.generation || !owner() || this.opts.active?.() === false || this.jobs.get(job.key) !== job) return;
-      if (record.key !== job.key || record.digest !== job.digest || JSON.stringify(record.change) !== JSON.stringify(job.intent)) {
+      if (record.key !== job.key || record.digest !== job.digest || record.change.kind !== job.intent.kind ||
+          (('target' in job.intent) && ('target' in record.change) &&
+           (record.change.target.scope !== job.intent.target.scope || ('workspace_id' in job.intent.target && JSON.stringify(record.change.target) !== JSON.stringify(job.intent.target)))) ||
+          (!('target' in job.intent) && JSON.stringify(record.change) !== JSON.stringify(job.intent))) {
         this.unknown(job); return;
       }
       job.record = record;
-      if (isTerminal(record)) { this.finish(job, this.outcome(record)); return; }
+      if ('target' in record.change) job.intent = record.change;
+      if (!['queued', 'running', 'uncertain'].includes(record.status)) { this.finish(job, this.outcome(record)); return; }
     } catch (error) {
       if (g !== this.generation || !owner() || this.opts.active?.() === false || this.jobs.get(job.key) !== job) return;
       if (error instanceof OperationError && ['not_found', 'authentication_required', 'invalid_request'].includes(error.code)) {

@@ -4,6 +4,7 @@ mod control;
 pub(in crate::runtime) use control::ScreenPorts;
 mod journal;
 mod package;
+mod package_management;
 mod registration;
 use super::displays::Broker;
 use super::panes::Source;
@@ -17,6 +18,7 @@ use super::{
 use crate::auth::{AuthService, Secret};
 pub(super) use control::{Change, ChangeRequest};
 use journal::Journal;
+pub(super) use package_management::Request as PackageRequest;
 pub(super) use registration::{
     EditRequest as RegistrationEditRequest, Target as RegistrationTarget,
 };
@@ -42,12 +44,15 @@ pub(super) enum Operation {
     Change(ChangeRequest),
     RegistrationRead(RegistrationTarget),
     RegistrationEdit(RegistrationEditRequest),
+    PackageDiscover,
+    Package(package_management::Request),
 }
 impl Operation {
     fn operation_id(&self) -> Option<uuid::Uuid> {
         match self {
             Self::Change(request) => Some(request.operation_id),
             Self::RegistrationEdit(request) => Some(request.operation_id),
+            Self::Package(request) => Some(request.operation_id),
             _ => None,
         }
     }
@@ -55,6 +60,7 @@ impl Operation {
         match self {
             Self::Change(request) => request.grant.check_session(secret),
             Self::RegistrationEdit(request) => request.grant.check_session(secret),
+            Self::Package(request) => request.check_session(secret),
             _ => Ok(()),
         }
     }
@@ -78,6 +84,7 @@ pub(super) struct Host {
     send: mpsc::Sender<Job>,
     startup: Arc<Mutex<Startup>>,
     journal: Arc<Journal>,
+    package_cache: Arc<package_management::Cache>,
     join: tokio::sync::Mutex<Option<JoinHandle<Result<()>>>>,
 }
 /// This bundle outlives the worker on panic/abort, and retains the server lease.
@@ -86,6 +93,9 @@ struct Cleanup {
     clients: Arc<Clients>,
     _files: Arc<StateFiles>,
     journal: Arc<Journal>,
+    package_cache: Arc<package_management::Cache>,
+    package_roots: package_management::Roots,
+    package_store: sodashitsu_extension_package::managed::Store,
 }
 struct Guard(Option<Cleanup>);
 impl Drop for Guard {
@@ -228,11 +238,17 @@ impl Host {
         let (send, receive) = mpsc::channel(8);
         let startup = Arc::new(Mutex::new(Startup::default()));
         let journal = Arc::new(Journal::default());
+        let package_cache = Arc::new(package_management::Cache::default());
+        let package_store =
+            sodashitsu_extension_package::managed::Store::new(controller.registration_io_pool());
         let guard = Guard(Some(Cleanup {
             controller: controller.clone(),
             clients: clients.clone(),
             _files: files,
             journal: journal.clone(),
+            package_cache: package_cache.clone(),
+            package_roots: package_management::Roots::capture(),
+            package_store,
         }));
         let join = tokio::spawn(run(guard, auth, receive, startup.clone()));
         Ok(Self {
@@ -244,6 +260,7 @@ impl Host {
             send,
             startup,
             journal,
+            package_cache,
             join: tokio::sync::Mutex::new(Some(join)),
         })
     }
@@ -286,7 +303,7 @@ impl Host {
             };
             let last_exit=view.last_exit.as_ref().map(|exit|json!({"run_id":exit.run_id.as_str(),"code":exit.code,"signal":exit.signal,"at":exit.at.as_millis(),"reason":exit.reason.as_str()}));
             extensions.push(json!({"key":view.key,"id":view.id,"scope":control::scope(view.scope),"source":source,
-                "description":row.description,"allow":row.allow,"on_unresponsive":row.on_unresponsive,"approval":row.approval,
+                "description":row.description,"allow":row.allow,"on_unresponsive":row.on_unresponsive,"approval":row.approval,"managed":row.managed,"saved_decision":row.saved_decision,
                 "configured_enabled":view.configured_enabled,"disabled_by_user":view.disabled_by_user,"group_writable":view.group_writable,
                 "decision":control::decision(view.decision),"state":view.state.as_str(),"failures":view.failures,"run_id":view.run_id.as_ref().map(|id|id.as_str()),"digest":view.digest.to_hex(),"last_exit":last_exit}));
         }
@@ -325,7 +342,7 @@ impl Host {
     pub fn registration_operation(&self, secret: &Secret, id: uuid::Uuid) -> Result<Value> {
         self.journal.get_registration(secret, id)
     }
-    pub async fn call(&self, secret: Secret, operation: Operation) -> Result<Value> {
+    pub async fn call(&self, secret: Secret, mut operation: Operation) -> Result<Value> {
         let permit = self.send.try_reserve().map_err(|error| match error {
             mpsc::error::TrySendError::Full(_) => Error::Busy,
             mpsc::error::TrySendError::Closed(_) => Error::Closed,
@@ -342,6 +359,13 @@ impl Host {
         }
         if let Operation::RegistrationEdit(request) = &operation {
             self.journal.reserve_registration(&secret, request)?;
+        }
+        if let Operation::Package(request) = &mut operation {
+            request.check_session(&secret)?;
+            let descriptor = self
+                .package_cache
+                .descriptor(&self.controller, &secret, request)?;
+            self.journal.reserve_package(&secret, request, descriptor)?;
         }
         let (reply, receive) = oneshot::channel();
         permit.send(Job {
@@ -438,6 +462,30 @@ async fn run(
                     Operation::Reload => settle(controller, clients, &mut status, controller.reload()).await.map(|_| json!({"completed":true})),
                     Operation::Restart(key) => settle(controller, clients, &mut status, controller.restart(&key)).await.map(|_| json!({"completed":true})),
                     Operation::Log(key) => controller.log(&key).map(|log| json!({"key":key,"lines":log.lines,"dropped":log.dropped})).map_err(controller_error),
+                    Operation::PackageDiscover => {
+                        if !auth.verify_normal_session(&job.secret) { Err(Error::Unauthorized) }
+                        else {
+                            let value = cleanup.package_cache.discover(controller, &job.secret, &cleanup.package_roots, || auth.verify_normal_session(&job.secret)).await;
+                            if !auth.verify_normal_session(&job.secret) { Err(Error::Unauthorized) } else { value }
+                        }
+                    },
+                    Operation::Package(request) => {
+                        let id = request.operation_id;
+                        match journal.begin(id) {
+                            Err(error) => Err(error),
+                            Ok(()) => {
+                                let accepted = if request.enable {
+                                    cleanup.package_cache.enable(controller, &job.secret, &request, &cleanup.package_store)
+                                } else {
+                                    cleanup.package_cache.install(controller, &job.secret, &request, &cleanup.package_store)
+                                };
+                                match accepted {
+                                    Ok((ticket, monitor)) => journal.attach_package(id, ticket, monitor).and_then(|()| journal.get(&job.secret, id)),
+                                    Err(error) => { journal.reject_before_write(id, error); journal.get(&job.secret, id) }
+                                }
+                            }
+                        }
+                    },
                     Operation::RegistrationRead(target) => match target.core() {
                         Ok(target)=>settle(controller,clients,&mut status,controller.read_registration(target)).await.and_then(registration::value),
                         Err(error)=>Err(error),

@@ -96,8 +96,11 @@ async function reload(): Promise<void> {
   }
 }
 
-async function setEnabled(e: { key: string; id: string }, enabled: boolean): Promise<void> {
-  const r = await controller?.setEnabled(e.key, enabled, current);
+async function setEnabled(e: { key: string; id: string; digest:string; scope:'user'|'project'; managed:boolean; enabledInConfig:boolean }, enabled: boolean): Promise<void> {
+  const expected=e.digest;
+  const r = enabled && e.managed && !e.enabledInConfig
+    ? await controller?.submitPackage(e.key,expected,'package_enable',e.scope==='user'?{scope:'user'}:{scope:'project'},()=>current() && store.list?.extensions.some(row=>row.key===e.key && row.digest===expected && row.managed && !row.enabledInConfig)===true)
+    : await controller?.setEnabled(e.key, enabled, current);
   if (mounted && r === "done") noteDone(e.key, enabled ? "有効にしました。" : "無効にしました。");
 }
 
@@ -135,7 +138,13 @@ function review(e: { key: string }): void {
 }
 
 async function revoke(e: { key: string; digest: string }): Promise<void> {
-  const r = await controller?.revoke(e.key, e.digest, current);
+  const record = store.approvalHistory?.records.find(r => r.key === e.key && r.state === 'approved');
+  if (!record) {
+    await controller?.loadApprovals();
+    if (mounted && current()) noteDone(e.key, "承認の記録を確認しました。内容を確認してもう一度押してください。");
+    return;
+  }
+  const r = await controller?.revokeRecord(record, current);
   if (mounted && r === "done") noteDone(e.key, "承認の記録を消しました。");
 }
 
@@ -218,6 +227,7 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
           <template v-if="e.scope === 'project'">
             <p class="settings-note" data-ext-approval-status>承認: {{ approvalStatusText(e.approvalStatus) }}</p>
             <p v-if="e.groupWritable" class="settings-note ext-warn" data-ext-group-writable><span class="ext-mark" aria-hidden="true">⚠</span>この設定ファイル（か、その場所）は、同じグループのほかの利用者が書き換えられます。</p>
+            <p v-if="e.savedDecision === 'approved' && e.approvalStatus !== 'approved'" class="settings-note ext-warn">以前の承認記録が残っています。現在の登録は承認されていません。</p>
             <p class="settings-note ext-config-path" data-ext-config-path>設定ファイル: <code class="ext-path">{{ showPath(e.configPath) }}</code></p>
           </template>
           <div class="ext-ops">
@@ -227,7 +237,7 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
               class="settings-switch ext-switch"
               :aria-checked="isOn(e)"
               :aria-label="`拡張 ${e.id} を有効にする`"
-              :disabled="!e.enabledInConfig"
+              :disabled="!e.enabledInConfig && !e.managed"
               :aria-disabled="store.busy.has(e.key) ? 'true' : undefined"
               data-ext-switch
               @click="setEnabled(e, !isOn(e))"
@@ -252,7 +262,7 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
               確認
             </button>
             <button data-assistant-action
-              v-if="e.scope === 'project' && e.approvalStatus === 'approved'"
+              v-if="e.scope === 'project' && (e.approvalStatus === 'approved' || e.savedDecision === 'approved')"
               type="button"
               class="settings-btn"
               data-ext-revoke
@@ -280,6 +290,7 @@ function isOn(e: { state: string; enabledInConfig: boolean; disabledByUser: bool
             <span>操作ID: {{ result.operation_id }}</span>
             <span>保存結果: {{ effectText(result.effect) }}</span>
             <span v-if="result.error">エラー: {{ result.error }}</span>
+            <span v-if="'artifact' in result && result.artifact">配置: {{ result.artifact.state }} ({{ result.artifact.install_id }})</span>
             <span v-if="result.cleanup_incomplete">回収を確認できていません</span>
             <button type="button" class="settings-btn" @click="store.dismissResult(result.operation_id)">結果を閉じる</button>
           </li>

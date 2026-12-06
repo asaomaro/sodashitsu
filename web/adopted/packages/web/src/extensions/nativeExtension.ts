@@ -4,6 +4,8 @@ import type { Catalog } from '../../../../../src/extensions';
 // An unavailable display count or approval lookup is not zero or an approval.
 export type NativeExtensionInfo = Omit<ExtensionInfo, 'approval' | 'displays'> & {
   digest: string;
+  managed: boolean;
+  savedDecision: 'approved' | 'denied' | null;
   approvalStatus: 'approved' | 'denied' | 'none' | null;
   groupWritable: boolean;
   displays: null;
@@ -38,6 +40,8 @@ export function projectCatalog(catalog: Catalog): NativeExtensionList {
         failures: e.failures,
         ...(e.run_id === null ? {} : { runId: e.run_id }),
         digest: e.digest,
+        managed: e.managed,
+        savedDecision: e.saved_decision,
         approvalStatus: e.approval,
         groupWritable: e.group_writable,
         displays: null,

@@ -1,4 +1,5 @@
 import type { NativeExtensionList } from "../extensions/nativeExtension.js";
+import type { PackageReceipt } from "../../../../../src/extension-packages";
 import type { ApprovalHistory, OperationRecord } from "../../../../../src/extensions";
 import { defineStore } from "pinia";
 import { ref } from "vue";
@@ -11,8 +12,8 @@ export const useExtensionsStore = defineStore("extensions", () => {
   const approvalHistory = ref<ApprovalHistory | null>(null);
   const operationUnknown = ref<Map<string,string>>(new Map());
   // Retain terminal receipts independently of settings/dialog lifetime.
-  const operationResults = ref<Map<string,OperationRecord>>(new Map());
-  function setResult(record: OperationRecord): void {
+  const operationResults = ref<Map<string,OperationRecord | PackageReceipt>>(new Map());
+  function setResult(record: OperationRecord | PackageReceipt): void {
     const next = new Map(operationResults.value);
     next.delete(record.operation_id);
     while (next.size >= 32) next.delete(next.keys().next().value!);

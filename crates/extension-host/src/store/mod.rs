@@ -112,6 +112,11 @@ pub struct PendingWrite {
     inner: sodashitsu_persist::operation::PendingWrite<StoreResult<WriteReport>>,
 }
 impl WriteOperation {
+    /// Wrap one operation from a trusted Rust caller in the controller's IO pool.
+    /// The caller must preserve persistence errors and their target effects.
+    pub fn from_trusted_operation(inner: Operation<StoreResult<WriteReport>>) -> Self {
+        Self { inner }
+    }
     #[cfg(test)]
     pub(crate) fn from_test_operation(inner: Operation<StoreResult<WriteReport>>) -> Self {
         Self { inner }

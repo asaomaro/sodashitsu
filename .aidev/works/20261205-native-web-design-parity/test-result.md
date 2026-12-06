@@ -1121,3 +1121,20 @@ Webの型/対象単体、修正後の201行受理、実serverと候補Vueによ�
 - rootの画像確認でJSON整形改行が\u{a}になり、ASCII警告にも数えられることを発見。実行指定の比較はcompact JSON、登録全文はJSON文字列内のescapeを保ち整形改行だけ残した。最終 `extension-final-web-v1` は型/bundleと同じ実GUI成功、exit0/29.840秒、SHA `06f4c0815302a5829447a90a437ff75e252ba1d7dd033c8cde1f1f396097e587`。実際のRust/Node peer双方のverifiedログ、入切、denyへの初期focusと1秒待ち、approve後の変更比較/deny、inactive履歴削除、受領200の応答をhold→503にした後の同UUID読取1回/変更送信1回、設定再表示後の保存結果保持、pageerror0。画像 `/tmp/soda-extension-browser-G5iFug/extension-{settings,approval}.png` をrootが目視。fixture `.git/aidev-notification-fixtures/next-native-extension-gui/check-extensions.mjs`。
 
 原典とSettings/ApprovalDialogのstyle bytesは一致（SHA各 `bcfdc5e677dcdcd943cb965a09d53617a8bcb879204c65149e1c0b96b596a3fc` / `58c60f04fb164d52b10a2d9a4e12617b39a3276daa21fa9558e4427c62dbe636`）。正式画素一致は未判定。現在のapprovalと別の保存済み旧approvedを一覧で示すapprovedAlive相当・その取消導線は次のmetadata補完へ残す（履歴からの条件付き削除は確認済み）。パッケージ探索/導入・有効化、面数/view定義、遠隔、正式T5独立点検/全体smoke/配布切替は未完了。今回の変更で形式上のT5完了や進捗の再加算はしない。
+
+
+## T5継続：配布パッケージの接続（D75、検証中）
+
+基準HEAD `36fdd0ee`。hostのtrusted WriteOperation factoryとpackage既存workerのCheckedSource/typed monitorを適用した。実際のCLI口だけを保ち、途中案だけのpath-checked公開APIは採らない。server/HTTP/journalと採用Vueの候補は準備中であり、接続済みとは数えない。
+
+`package-store-v1`: `cargo test --release --locked -p sodashitsu-extension-package --features io --lib` 26件成功。実UID、私有HOME/state、TMPDIR=/tmp、umask077。exit0/18.130秒、ログSHA `277848cd9e2a3624362583e80e78a1228581a4c3c01f402ec2f1f631216beaec`。`.git/aidev-notification-fixtures/local-work-inspection-primary/package-store-v1.log`。既存CLI worker/配置・取消/期限/競合を含み、今回の内容差替え・同bytes別inode・異なるroot/Entryによるenable拒否とno-op・ticket完了前のmonitor公開を確認。Rustの新しい大規模server codegenはまだ開始していない。
+
+### D75：接続後の限定確認完了（2026-12-06）
+
+- `package-backend-metadata-v1`: hostのregistration対象8件とserverの`cargo check --release --locked -p sodashitsu-server --tests`成功。exit0/87.626秒、ログSHA `58cfe59447c176f4094c8fcccc71798806c13acf28c76d4fd1cb8048dc90fc68`。
+- `package-runtime-v1`: `cargo build --release --locked -p sodashitsu-server --bin soda`と`cargo test --release --locked -p sodashitsu-server --lib runtime::extensions`成功。後者23件（包絡の重複排除・session分離・受付後照会・探索・権限再検査・IO/shutdown所有を含む）。exit0/713.270秒、ログSHA `67dfda4acadf58e6da67e7c4d641dbd552be5239fd992505fa1e84df56f87d8c`。binary SHA `5ed1a721d5fbcf5da81aae0a75c5f8e5116b6f40c8920ef8eaaa60629bbeb19d`。既存WIP込みの通常targetでありclean正式smokeではない。compile中のRust製品ソースは固定した。
+- 最終`package-web-v2`: DTO/HTTP13件と採用controller4件、候補Vue型検査・bundle成功。exit0/91.565秒、ログSHA `c980c9c97a64a358dab24093a6194ae72ade4e32d6a813d78b7f62ca9bd069c6`。native manifestと一致するid/version/descriptionの厳密性も確認。v1も成功したが17件を再加算しない。
+- 実GUI `package-browser-v1`はproject peerの起動前にログsnapshotを取得して停止（exit1/45.148秒、SHA `150b81dcf8ce2768dcd2d21cf79a66ec627fa9421a3fd7204dd469b80f19187f`）。実catalogはrunning、pageerror0。fixtureのみ、runningを待ち利用者のログ更新操作を行うよう訂正した。製品修正はしていない。
+- 最終`package-browser-v2`: 実Rust server/Node peerでuser・projectの探索、cancel時変更送信0、無効導入、同じtarget/digestの明示有効化、projectだけ別途承認、双方のverifiedログ、操作IDとartifact/config結果を確認。exit0/29.730秒、SHA `c9b94a0cfe67b4a3cb01466c6be65ef1869c751e4dc233470b6d12d3fdb60dc5`、pageerror0。rootは`/tmp/soda-package-browser-SZkiji/package-{review,settings}.png`を目視した。fixtureは`.git/aidev-notification-fixtures/next-native-package-gui/check-packages.mjs`。配布物の差替えは実IO単体で確認しGUIでの重複試験はしない。package専用の応答喪失GUIは未実行（共有journal/controllerの対象試験とD74のcontrol実GUIを参照）。
+
+各wrapperログは`.git/aidev-notification-fixtures/local-work-inspection-primary/`にある。D74で未了だった別digestの保存済み承認の警告と条件付き取消導線も接続した。表示面数/view定義、表示面・アプリ、ファイル/Git、正式T5独立点検とwork全体検証は継続する。限定確認をT5全体の完了・正式配布受入とは数えず、固定台帳の同範囲にも再加算しない。進捗率の対象範囲のずれは`docs/migration/progress.md`へ明記した。
