@@ -2624,8 +2624,8 @@ impl State {
                 self.manage_terminal_workspace(request, grant).await
             }
             #[cfg(target_os = "linux")]
-            Operation::ManageLinkedWorkspaces(request, grant) => {
-                self.manage_linked_workspaces(request, grant).await
+            Operation::ManageWebWorkspaceClose(request, grant) => {
+                self.manage_web_workspace_close(request, grant).await
             }
             #[cfg(target_os = "linux")]
             Operation::ManageTerminalTab(request, grant) => {

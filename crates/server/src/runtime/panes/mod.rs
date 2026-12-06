@@ -1,14 +1,16 @@
 #[cfg(target_os = "linux")]
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(in crate::runtime) struct LinkedWorkspaceRequest {
-    pub focus: sodashitsu_protocol::local_tui::TabFocus,
-    pub action: LinkedWorkspaceAction,
+pub(in crate::runtime) struct WorkspaceCloseRequest {
+    pub workspace_id: uuid::Uuid,
+    pub action: WorkspaceCloseAction,
 }
 #[cfg(target_os = "linux")]
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
-pub(in crate::runtime) enum LinkedWorkspaceAction {
+pub(in crate::runtime) enum WorkspaceCloseAction {
+    InspectClose {},
+    CloseConfirmed { digest: [u8; 32] },
     InspectLinked {},
     CloseLinked { digest: [u8; 32] },
 }
@@ -249,7 +251,7 @@ pub(super) enum Operation {
         ConnectionGrant,
     ),
     #[cfg(target_os = "linux")]
-    ManageLinkedWorkspaces(LinkedWorkspaceRequest, ConnectionGrant),
+    ManageWebWorkspaceClose(WorkspaceCloseRequest, ConnectionGrant),
     #[cfg(target_os = "linux")]
     ManageTerminalTab(
         sodashitsu_protocol::local_tui::TabManagementRequest,

@@ -56,7 +56,10 @@ pub(super) async fn workspace(
     let action = serde_json::from_slice::<serde_json::Value>(&body)
         .ok()
         .and_then(|value| value.get("action")?.get("op")?.as_str().map(str::to_owned));
-    if !matches!(action.as_deref(), Some("inspect_linked" | "close_linked")) {
+    if !matches!(
+        action.as_deref(),
+        Some("inspect_close" | "close_confirmed" | "inspect_linked" | "close_linked")
+    ) {
         return workspace_management::manage(State(shared), headers, body).await;
     }
     use sodashitsu_protocol::local_tui::TabManagementRejection as Rejection;
@@ -64,8 +67,7 @@ pub(super) async fn workspace(
     if single(&headers, "content-type") != Some("application/json") {
         return tab_management::failure(Failure::Rejected(Rejection::InvalidInput));
     }
-    let Ok(request) =
-        serde_json::from_slice::<crate::runtime::panes::LinkedWorkspaceRequest>(&body)
+    let Ok(request) = serde_json::from_slice::<crate::runtime::panes::WorkspaceCloseRequest>(&body)
     else {
         return tab_management::failure(Failure::Rejected(Rejection::InvalidInput));
     };
@@ -76,7 +78,7 @@ pub(super) async fn workspace(
         .panes
         .call(
             secret,
-            crate::runtime::panes::Operation::ManageLinkedWorkspaces(request, grant),
+            crate::runtime::panes::Operation::ManageWebWorkspaceClose(request, grant),
         )
         .await
     {
@@ -246,21 +248,34 @@ mod tests {
             Workspace::single(path.to_str().unwrap().into(), "/bin/cat".into()).unwrap()
         };
         let mut linked_a = ws(&linked);
-        let linked_b = ws(&linked);
+        let mut linked_b = ws(&linked);
         let main = ws(&repo);
-        let other = ws(&other);
+        let mut other = ws(&other);
+        for workspace in [&mut linked_a, &mut linked_b, &mut other] {
+            let tab = &mut workspace.tabs[0];
+            let pane_id = tab.panes[0].id;
+            tab.panes[0].content = sodashitsu_domain::PaneContent::App {
+                binding: sodashitsu_domain::AppBinding {
+                    id: new_id().unwrap(),
+                    extension_key: "opaque:fixture".into(),
+                },
+            };
+            tab.views.push(sodashitsu_domain::ViewBinding {
+                id: new_id().unwrap(),
+                extension_key: "opaque:fixture".into(),
+                view_id: "view".into(),
+                target: sodashitsu_domain::ViewTarget::Tab,
+                pane_id,
+                placement: sodashitsu_domain::ViewPlacement::Left,
+            });
+        }
         let group = new_id().unwrap();
         linked_a.group_id = Some(group);
         let main_id = main.id;
+        let other_id = other.id;
         let linked_ids = [linked_a.id, linked_b.id];
         let main_tab = main.tabs[0].id;
         let main_pane = main.tabs[0].panes[0].id;
-        let layout = sodashitsu_domain::terminal_layout_digest(
-            &main.tabs[0].layout,
-            main.tabs[0].zoomed_pane_id,
-            [main_pane],
-        )
-        .unwrap();
         let mut snapshot = Snapshot::empty(0);
         snapshot.groups.push(Group {
             id: group,
@@ -325,7 +340,7 @@ mod tests {
             .json()
             .await
             .unwrap();
-        let run_id = status["run_id"].as_str().unwrap().to_owned();
+        assert!(status["run_id"].as_str().is_some());
         let mut handshake = format!("ws://{}/api/v1/ws", server.address())
             .into_client_request()
             .unwrap();
@@ -344,14 +359,13 @@ mod tests {
             .unwrap();
         let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
         let connection = welcome["connection_id"].as_str().unwrap().to_owned();
-        let focus = serde_json::json!({"workspace_id":main_id,"tab_id":main_tab,"pane_id":main_pane,"layout_digest":layout,"runs":[{"pane_id":main_pane,"run_id":run_id}]});
         let path = format!("{}{WORKSPACE_PATH}", server.url());
         let inspect = || {
             client
                 .post(&path)
                 .header("cookie", &cookie)
                 .header("soda-connection-id", &connection)
-                .json(&serde_json::json!({"focus":focus,"action":{"op":"inspect_linked"}}))
+                .json(&serde_json::json!({"workspace_id":main_id,"action":{"op":"inspect_linked"}}))
         };
         let reply = inspect().send().await.unwrap();
         assert_eq!(reply.status(), StatusCode::OK);
@@ -363,22 +377,11 @@ mod tests {
         assert!(linked_ids.contains(&linked_id));
         let digest = value["result"]["digest"].clone();
         for id in linked_ids {
-            let document = server.shared.panes.source().current().unwrap();
-            let workspace = document
-                .snapshot()
-                .workspaces
-                .iter()
-                .find(|workspace| workspace.id == id)
-                .unwrap();
-            let tab = &workspace.tabs[0];
-            let pane = tab.panes[0].id;
-            let linked_focus = serde_json::json!({"workspace_id":id,"tab_id":tab.id,"pane_id":pane,
-                "layout_digest":sodashitsu_domain::terminal_layout_digest(&tab.layout, tab.zoomed_pane_id, [pane]).unwrap(),"runs":[]});
             let linked_response = client
                 .post(&path)
                 .header("cookie", &cookie)
                 .header("soda-connection-id", &connection)
-                .json(&serde_json::json!({"focus":linked_focus,"action":{"op":"inspect_linked"}}))
+                .json(&serde_json::json!({"workspace_id":id,"action":{"op":"inspect_linked"}}))
                 .send()
                 .await
                 .unwrap();
@@ -390,6 +393,19 @@ mod tests {
             );
             assert!(linked_value["result"]["digest"].is_null());
         }
+        // A background app-only workspace needs no PTY observation. Its confirmation
+        // must be invalidated by the same document revision change as linked close.
+        let single = client
+            .post(&path)
+            .header("cookie", &cookie)
+            .header("soda-connection-id", &connection)
+            .json(&serde_json::json!({"workspace_id":linked_id,"action":{"op":"inspect_close"}}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(single.status(), StatusCode::OK);
+        let single: serde_json::Value = single.json().await.unwrap();
+        let single_digest = single["result"]["digest"].clone();
         let secret = server.shared.auth.cookies().parse(Some(&cookie)).unwrap();
         server
             .shared
@@ -403,12 +419,15 @@ mod tests {
             )
             .await
             .unwrap();
+        let stale_single=client.post(&path).header("cookie", &cookie).header("soda-connection-id", &connection)
+            .json(&serde_json::json!({"workspace_id":linked_id,"action":{"op":"close_confirmed","digest":single_digest}})).send().await.unwrap();
+        assert_eq!(stale_single.status(), StatusCode::CONFLICT);
         let stale = client
             .post(&path)
             .header("cookie", &cookie)
             .header("soda-connection-id", &connection)
             .json(
-                &serde_json::json!({"focus":focus,"action":{"op":"close_linked","digest":digest}}),
+                &serde_json::json!({"workspace_id":main_id,"action":{"op":"close_linked","digest":digest}}),
             )
             .send()
             .await
@@ -423,7 +442,7 @@ mod tests {
         let close_connection = connection.clone();
         let close = tokio::spawn(async move {
             close_client.post(close_path).header("cookie", close_cookie).header("soda-connection-id", close_connection)
-            .json(&serde_json::json!({"focus":focus,"action":{"op":"close_linked","digest":digest}})).send().await
+            .json(&serde_json::json!({"workspace_id":main_id,"action":{"op":"close_linked","digest":digest}})).send().await
         });
         tokio::time::timeout(Duration::from_secs(8), entered)
             .await
@@ -463,6 +482,28 @@ mod tests {
         })
         .await
         .unwrap();
+        let single = client
+            .post(&path)
+            .header("cookie", &cookie)
+            .header("soda-connection-id", &connection)
+            .json(&serde_json::json!({"workspace_id":other_id,"action":{"op":"inspect_close"}}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(single.status(), StatusCode::OK);
+        let single: serde_json::Value = single.json().await.unwrap();
+        let done=client.post(&path).header("cookie", &cookie).header("soda-connection-id", &connection)
+            .json(&serde_json::json!({"workspace_id":other_id,"action":{"op":"close_confirmed","digest":single["result"]["digest"]}})).send().await.unwrap();
+        assert_eq!(done.status(), StatusCode::OK);
+        let state = server.shared.panes.source().current().unwrap();
+        assert!(!state.snapshot().workspaces.iter().any(|w| w.id == other_id));
+        assert!(
+            state
+                .snapshot()
+                .workspaces
+                .iter()
+                .any(|w| linked_ids.contains(&w.id))
+        );
         drop(socket);
         assert!(server.shutdown().await.unwrap().complete);
         fs::remove_dir_all(root).unwrap();

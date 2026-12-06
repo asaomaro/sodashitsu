@@ -28,6 +28,54 @@ impl State {
         }
         Ok(change)
     }
+    /// Only the workspaces captured by a confirmed browser close may lose protected bindings.
+    pub(super) fn plan_confirmed_workspace_close(
+        expected: &SessionDocument,
+        ids: &[Uuid],
+    ) -> Result<Change> {
+        let unique: std::collections::BTreeSet<_> = ids.iter().copied().collect();
+        if unique.len() != ids.len()
+            || ids.is_empty()
+            || ids
+                .iter()
+                .any(|id| !expected.snapshot().workspaces.iter().any(|w| w.id == *id))
+        {
+            return Err(Error::Conflict);
+        }
+        let edit = if ids.len() == 1 {
+            Edit::CloseWorkspace {
+                workspace_id: ids[0],
+            }
+        } else {
+            Edit::CloseWorkspaces {
+                workspace_ids: ids.to_vec(),
+            }
+        };
+        let change = expected.plan(edit, now()?).map_err(|error| match error {
+            EditError::InvalidInput => Error::InvalidInput,
+            EditError::Conflict => Error::Conflict,
+            EditError::NotFound => Error::NotFound,
+            EditError::Limit => Error::Busy,
+            EditError::Entropy => Error::Internal,
+        })?;
+        if change
+            .document
+            .snapshot()
+            .workspaces
+            .iter()
+            .any(|w| unique.contains(&w.id))
+        {
+            return Err(Error::Conflict);
+        }
+        let before = protected(expected)
+            .into_iter()
+            .filter(|(_, p)| !unique.contains(&p.scope_id()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        if before != protected(&change.document) {
+            return Err(Error::Conflict);
+        }
+        Ok(change)
+    }
     pub(super) async fn apply_change(
         &mut self,
         expected: Arc<SessionDocument>,
@@ -352,6 +400,13 @@ enum Protected<'a> {
         tab: Uuid,
         binding: &'a sodashitsu_domain::ViewBinding,
     },
+}
+impl Protected<'_> {
+    fn scope_id(&self) -> Uuid {
+        match self {
+            Self::Main { scope, .. } | Self::View { scope, .. } => scope.id,
+        }
+    }
 }
 fn protected(document: &SessionDocument) -> std::collections::BTreeMap<Uuid, Protected<'_>> {
     let mut bindings = std::collections::BTreeMap::new();

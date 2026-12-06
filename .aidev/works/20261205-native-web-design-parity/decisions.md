@@ -277,3 +277,10 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: primaryFaceで照合した現在workspace/tab/app instance/run/versionのmainだけにdirectを渡す。current固定MessagePortへ小さいchord/待機/キー通知を足し、原典の専用KeyRouter・許可されたtab/workspace移動だけ・30message/5action毎秒を再用する。ordinary script面のengage/Escは維持し、authorから端末入力や構造変更を呼べる経路を作らない。
 - 焦点: 現DisplayFocusを唯一のownerとして初期選択・明示End・実pointer再入場を区別する。modal/現在binding/実iframe焦点と可視性を各中継で確認し、原典relayFocusと端末の自動focus抑止で切替先のPTYへ後続キーを流さない。固定scriptのcaptureは原典と同じ控えたgetter/Reflect.applyを使う。port通知だけをtrusted操作とはみなさない。
 - 影響: 同T5で既存CSS・main/ordinaryの見た目とキー操作を対象試験/実GUIへ接続。terminal/CDP mount、viewportや内側theme等、workspace全体閉鎖、標準file/Gitは別の残接続として維持する。root一次照合/適用/実行、Terra medium実装/試験準備、Sol medium上流案の分担を継続する。
+
+## D80: アプリを含むworkspaceの閉鎖を既存確認から同一scopeで適用する
+
+- 背景: pane/tabの保護付き閉鎖は接続済みだが、workspace閉鎖は可視端末を要求し、app/viewを含む対象を汎用topology保護が拒否していた。
+- 決定: 既存normal接続grantでworkspace UUIDから単体/関連worktree集合を準備し、文書revision・実slot・Git証拠のdigestを再確認して既存applyへ一回渡す。照合済み対象scopeだけのapp/view除去を許す専用plannerを使い、汎用plannerとGit削除の保護は維持する。
+- 理由 / 代替案: 固定TSのSessionService/SessionModelと確認dialog/actionをroot直読し、背景行・既定off・cancel・PTY解放を継承する。架空のPTYや旧request fallback、別journalを足さない。失ったreceiptはUUID消滅から成功へ推測しない。
+- 影響: T5の同じ管理導線に含める。実HTTPの取消後完了、古い確認拒否、残存scope保護と既存Vueの単体/関連閉鎖を限定検証する。全T5の独立点検は接続が揃った後に行う。

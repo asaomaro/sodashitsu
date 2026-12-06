@@ -76,6 +76,7 @@
       パッケージの追加対象: `extension-package/managed`の既存workerとCheckedSource/monitor、hostの既存登録binding/WriteTicketとserver管理queue/journal/HTTP、採用PluginPackages/設定/controller。D75に従い実FDと配置する同bytesのdigestを照合し、無効導入→明示有効化→project承認を分ける。配置と登録の保存結果、受領後の照会、元の承認取消導線を同じ利用単位で確認する。面数/view定義は表示面・アプリの接続範囲で補う。
       表示面の追加対象: 採用DisplayController/store/面配置とcurrent DisplayClient/FrameHost/DisplayOperations、native-composition/main。D76に従い実metadata/versionで通常面を接続し、原典main・perspective・埋め込みの未了を分ける。
       アプリの追加対象: domainのapp作成/Tab保存、既存apps ConfigChange/Hub/terminal_launchと現在Web codec、採用NameDialog/TabViews/PluginView/TabWorkspace/mobile。D77に従い実workerと永続表示切替、lastworker閉鎖、typed catalog/receiptと実bindingを同じ利用単位で接続する。
+      workspace閉鎖の追加対象: `runtime/http/web_management`、`panes/workspace_management/topology`と採用`native-management`。D80に従い実normal grant・revision・slot/Git集合を確認し、対象scopeのapp/viewだけを既存applyで閉じる。既存確認の背景UUID・既定off・cancelと結果不明を検証する。
       検証: 質問/成果物、通知/履歴、拡張承認/管理、表示面/アプリ、ファイル/Git を接続する。回答の単送信と隔離、表示した digest と確認待ち、frame/ack・permit、ファイルの版と結果照会を確認し、所有・権限と保存結果を独立点検する。
 
 - [ ] T6: 機器接続と遠隔 Web・desktop を既存導線へ接続する

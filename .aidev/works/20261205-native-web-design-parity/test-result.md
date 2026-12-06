@@ -1319,3 +1319,17 @@ parent prefix-update: {key:'b',ctrl:true,alt:false,shift:false,meta:false} (unch
 原因を原典`display/engageGuard.ts`と`native-main.ts::installEngageGuard`へ照合。面/箱が変わった500ms以内のtrustedクリックをwindow captureで止める既存の保護で、原典E2E `support/displayScript.ts::settleEngage`も800msを待つ。新しいpane面を表示直後に押すfixtureが既存保護を考慮していなかった。製品guardは変更せず、実本文表示の確認後に原典の待機条件を使う。合否は待機だけでなく実engaged属性・Esc・PTY非送信の観測で判断する。
 
 `main-browser-v5`: 修正済みの同一server binary/fixed child、main-parent-v3 bundleと原典のengage待機条件で実GUI成功。exit0/25.676秒、ログSHA `e5e08d0108069bb6bb2233eec5a49570c673a995d2b397975d0754d161aac2b1`。実入力/作者action、main Esc、End→実pointer再入場、禁止prefixの作者/PTY非送信、catalog更新中prefix、app間/terminal切替、旧portとmodal中拒否、ordinary拡張と同名pane面のengage/Esc、390px mobile mainを確認。pageerror0。`/tmp/soda-workspace-organization-main-browser-v5-eu2f7a_m/tmp/soda-main-direct-browser-P1xlae/main-mobile.png`をroot目視。T5全体の受入・独立点検ではなくmain接続の限定確認。
+
+### T5 / D80 アプリを含むworkspace閉鎖（限定接続）
+
+D79の限定接続checkpointは`82cb017a`でcommit/push済み。次にTerra mediumのworkspace-close案をrootが現在source・固定TS SessionService/SessionModel/ActionDispatcher/ConfirmDialogへ一次照合し適用。single/linkedともnormal grantと同じrevision、実slot、linkedのGit証拠を再確認し、既存apply_change_reportを再用する。Web用UUID要求へ一本化し、旧Web focus要求へfallbackしない。TUI/rename/addは現行の通常機能として維持する。
+
+`close-web-v1`: `native-management.test.ts`12件、candidate型検査とbundle成功。exit0/14.724秒、ログSHA `773b0971de8be01f251feadff4acc33cfa3cff0fa107f90467ea87976a23c1e5`。背景app-only対象にはscreen/resize要求を出さず、single/linkedの一回送信、stale、linked unavailable時のsingle、実readbackと未知receiptを検査。Rust統合前に、旧テストの不要focus/layout計算を除去（app面をterminal digestへ渡す計算は新UUID要求には不要）。domain `close_workspaces→repair_focus`は対象workspaceがglobal focusならNone、残存workspaceならactive tab/paneへ修復し、Webのreceipt照合と一致することをroot確認。
+
+`close-server-v1`: release/locked同UID・私有HOME/TMPDIR=/tmpでserver libの変更対象試験9件成功（workspace_management filter7件、Web HTTP2件）。exit0/341.787秒、ログSHA `7c353739b7bfa8bc0d6139cff1b8a07fe10a01d0c3c6f9f9091a135225dd6dba`。選択scopeのapp/view除去と残存scope保護、重複UUID拒否、汎用planner保護、既存private TUI/organization、正常cookie+live接続、実Git代表集合とstale single/linked確認拒否、受領後HTTP応答取消でも完了を確認。既存のunused/deprecated警告は変更しない。実Vue検証用のserver binは同じsourceを一度再buildし、旧binaryで新HTTPを検証しない。
+
+`close-binary-v1`: 同sourceの実GUI用server bin成功。exit0/180.417秒、ログSHA `8624dcc53f05fc704821ce401a9b5d9e4c845e065ff20daa06465d87cdadc934`。binary SHA `431f1e8b85e69166afff42b3a077b5bce112e4d1e0aad3563388b2e2faf45240`。
+
+`close-browser-v1`は取消後の確認dialogに対し「DOMから消える」と誤った期待で失敗。exit1/16.915秒、SHA `aa2a59b7c363ff5125c81c543208ddaf603475a9c35ab5f61e01fd232afaef55`。原典/採用ConfirmDialogは常設dialogのcloseで非表示にするため、rootが画像で取消後に通常端末へ戻ることと実templateを確認し、fixtureをnot.toBeVisibleへ修正。製品変更なし。取消時0mutation/同UUID/生存PID/背景選択維持の検査は残す。
+
+`close-browser-v2`: 同binary/bundleで実Vueの単体/関連worktree閉鎖成功。exit0/15.894秒、ログSHA `28b552aa717f1783898f3cc4d987ae227b546fc5169f2ea4fc1cabf4e1764683`。通常cookieと実接続、実Node SDK app/worker、別workspaceを選んだまま背景行の既存確認を使い、取消0mutation/プロセス生存、再確認後一回適用、対象UUID消滅と全worker PID終了、残存選択維持を検査。実Git linked代表の既定offチェック、取消、再確認後の一括closeと同PID終了を確認。実ディレクトリとGit worktreeは残存、pageerror0。T5全体/正式smokeの完了とは区別する。

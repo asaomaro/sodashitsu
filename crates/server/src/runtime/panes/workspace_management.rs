@@ -259,53 +259,67 @@ impl State {
 }
 
 impl State {
-    pub(super) async fn manage_linked_workspaces(
+    pub(super) async fn manage_web_workspace_close(
         &mut self,
-        request: super::super::LinkedWorkspaceRequest,
+        request: super::super::WorkspaceCloseRequest,
         grant: ConnectionGrant,
     ) -> Result<serde_json::Value> {
-        let inspecting = matches!(
-            &request.action,
-            super::super::LinkedWorkspaceAction::InspectLinked {}
-        );
-        let prepared = self.prepare_linked(&request.focus, &grant).await;
-        let (document, ids, digest) = match prepared {
+        use super::super::WorkspaceCloseAction as A;
+        let linked = matches!(&request.action, A::InspectLinked {} | A::CloseLinked { .. });
+        let prepared = self
+            .prepare_web_close(request.workspace_id, linked, &grant)
+            .await;
+        let (document, revision, ids, digest) = match prepared {
             Ok(value) => value,
             Err(code) => return Ok(serde_json::json!({"status":"rejected","code":code})),
         };
         if grant.check().is_err() {
             return Ok(serde_json::json!({"status":"rejected","code":Rejection::Unauthorized}));
         }
-        if inspecting {
+        if matches!(&request.action, A::InspectLinked {}) {
             return Ok(
                 serde_json::json!({"status":"ok","result":{"op":"linked_context","workspace_ids":ids,"digest":digest}}),
             );
         }
-        let super::super::LinkedWorkspaceAction::CloseLinked { digest: expected } = request.action
-        else {
-            unreachable!()
+        if matches!(&request.action, A::InspectClose {}) {
+            let workspace = document
+                .snapshot()
+                .workspaces
+                .iter()
+                .find(|w| w.id == request.workspace_id)
+                .ok_or(Error::Conflict)?;
+            return Ok(
+                serde_json::json!({"status":"ok","result":{"op":"context","label":workspace.label,"cwd":null,"shell":null,
+                "tab_count":workspace.tabs.len(),"pane_count":workspace.tabs.iter().map(|t|t.panes.len()).sum::<usize>(),
+                "last_workspace":document.snapshot().workspaces.len()==1,"digest":digest}}),
+            );
+        }
+        let expected = match request.action {
+            A::CloseConfirmed { digest } | A::CloseLinked { digest } => digest,
+            _ => unreachable!(),
         };
-        if ids.len() < 2 || digest != Some(expected) {
+        if ids.is_empty() || linked && ids.len() < 2 || digest != Some(expected) {
             return Ok(serde_json::json!({"status":"rejected","code":Rejection::TargetChanged}));
         }
         let was_focused = document
             .snapshot()
             .focus
             .as_ref()
-            .is_some_and(|focus| ids.contains(&focus.workspace_id));
-        let change = match Self::plan_edit(
-            &document,
-            Edit::CloseWorkspaces {
-                workspace_ids: ids.clone(),
-            },
-        ) {
+            .is_some_and(|f| ids.contains(&f.workspace_id));
+        let change = match Self::plan_confirmed_workspace_close(&document, &ids) {
             Ok(change) => change,
             Err(error) => {
                 return Ok(serde_json::json!({"status":"rejected","code":map_pre(error)}));
             }
         };
-        if grant.check().is_err() {
-            return Ok(serde_json::json!({"status":"rejected","code":Rejection::Unauthorized}));
+        if self
+            .source
+            .with_version(&document, revision, || grant.check())
+            .ok()
+            .and_then(|x| x.ok())
+            .is_none()
+        {
+            return Ok(serde_json::json!({"status":"rejected","code":Rejection::TargetChanged}));
         }
         if let Err(error) = self.apply_change_report(document, change).await.result {
             let _ = applied_rejection(&self.clients, error, false);
@@ -326,33 +340,61 @@ impl State {
                 tab_id: f.tab_id,
                 pane_id: f.pane_id,
             });
-        Ok(
-            serde_json::json!({"status":"ok","result":{"op":"linked_closed","workspace_ids":ids,"was_focused":was_focused,"focus":focus}}),
-        )
+        if linked {
+            Ok(
+                serde_json::json!({"status":"ok","result":{"op":"linked_closed","workspace_ids":ids,"was_focused":was_focused,"focus":focus}}),
+            )
+        } else {
+            Ok(
+                serde_json::json!({"status":"ok","result":{"op":"closed","was_focused":was_focused,"focus":focus}}),
+            )
+        }
     }
 
-    async fn prepare_linked(
+    async fn prepare_web_close(
         &mut self,
-        focus: &sodashitsu_protocol::local_tui::TabFocus,
+        workspace_id: uuid::Uuid,
+        linked: bool,
         grant: &ConnectionGrant,
     ) -> std::result::Result<
         (
             std::sync::Arc<sodashitsu_domain::SessionDocument>,
+            u64,
             Vec<uuid::Uuid>,
             Option<[u8; 32]>,
         ),
         Rejection,
     > {
-        let document = self.validate_management_focus(focus, grant).await?;
-        let items = self.organization_items(&document).await.map_err(map_pre)?;
-        let ids = items
-            .items
+        grant.check().map_err(|_| Rejection::Unauthorized)?;
+        let (document, revision) = self.source.current_with_revision().map_err(map_pre)?;
+        if !document
+            .snapshot()
+            .workspaces
             .iter()
-            .find(|item| item.workspace_id == focus.workspace_id && item.member_ids.len() > 1)
-            .map(|item| item.member_ids.clone())
-            .unwrap_or_default();
+            .any(|w| w.id == workspace_id)
+        {
+            return Err(Rejection::TargetChanged);
+        }
+        let items = if linked {
+            Some(self.organization_items(&document).await.map_err(map_pre)?)
+        } else {
+            None
+        };
+        let ids = match &items {
+            Some(items) => items
+                .items
+                .iter()
+                .find(|item| item.workspace_id == workspace_id && item.member_ids.len() > 1)
+                .map(|item| item.member_ids.clone())
+                .unwrap_or_default(),
+            None => vec![workspace_id],
+        };
         if ids.is_empty() {
-            return Ok((document, ids, None));
+            self.source
+                .with_version(&document, revision, || grant.check())
+                .map_err(map_pre)?
+                .map_err(|_| Rejection::Unauthorized)?;
+            return Ok((document, revision, ids, None));
         }
         let mut slots = Vec::new();
         let mut workspaces = Vec::new();
@@ -361,10 +403,10 @@ impl State {
                 .snapshot()
                 .workspaces
                 .iter()
-                .find(|workspace| workspace.id == *id)
+                .find(|w| w.id == *id)
                 .ok_or(Rejection::TargetChanged)?;
             workspaces.push(workspace);
-            for pane in workspace.tabs.iter().flat_map(|tab| &tab.panes) {
+            for pane in workspace.tabs.iter().flat_map(|t| &t.panes) {
                 let state = if let Some(slot) = self.slots.get_mut(&pane.id) {
                     if let Err(error) = slot.refresh().await {
                         if matches!(error, Error::ShutdownIncomplete) {
@@ -382,12 +424,17 @@ impl State {
                 slots.push((pane.id, state));
             }
         }
-        let targets = self.worktree_targets(&document);
-        let metadata = self
-            .graph_worktrees
-            .strict_metadata_evidence(&targets, &ids)
-            .await
-            .map_err(|_| Rejection::TargetChanged)?;
+        let metadata = if linked {
+            let targets = self.worktree_targets(&document);
+            Some(
+                self.graph_worktrees
+                    .strict_metadata_evidence(&targets, &ids)
+                    .await
+                    .map_err(|_| Rejection::TargetChanged)?,
+            )
+        } else {
+            None
+        };
         for (id, before) in &slots {
             let current = if let Some(slot) = self.slots.get_mut(id) {
                 if let Err(error) = slot.refresh().await {
@@ -407,25 +454,28 @@ impl State {
                 return Err(Rejection::TargetChanged);
             }
         }
-        if grant.check().is_err() {
-            return Err(Rejection::Unauthorized);
-        }
-        let input = (
-            &focus,
+        self.source
+            .with_version(&document, revision, || grant.check())
+            .map_err(map_pre)?
+            .map_err(|_| Rejection::Unauthorized)?;
+        let bytes = serde_json::to_vec(&(
+            linked,
+            workspace_id,
             grant.id(),
+            revision,
             &ids,
-            &items.workspaces,
+            items.as_ref().map(|i| &i.workspaces),
             &workspaces,
             &slots,
             &document.snapshot().focus,
             document.snapshot().workspaces.len(),
             metadata,
-        );
-        let bytes = serde_json::to_vec(&input).map_err(|_| Rejection::TargetChanged)?;
+        ))
+        .map_err(|_| Rejection::TargetChanged)?;
         let mut hash = Sha256::new();
-        hash.update(b"sodashitsu:linked-workspace-close:v1\0");
+        hash.update(b"sodashitsu:web-workspace-close:v1\0");
         hash.update(bytes);
-        Ok((document, ids, Some(hash.finalize().into())))
+        Ok((document, revision, ids, Some(hash.finalize().into())))
     }
 }
 
@@ -464,6 +514,43 @@ mod tests {
         assert!(change.added.is_empty() && change.removed.is_empty());
         assert_eq!(change.document.snapshot().workspaces[0].label, "アプリ");
         assert_eq!(document.to_json().unwrap(), before);
+    }
+    #[test]
+    fn confirmed_close_removes_only_selected_app_and_views() {
+        let mut selected = Workspace::single("/tmp".into(), "/bin/cat".into()).unwrap();
+        let mut survivor = Workspace::single("/tmp".into(), "/bin/cat".into()).unwrap();
+        for workspace in [&mut selected, &mut survivor] {
+            let tab = &mut workspace.tabs[0];
+            let pane_id = tab.panes[0].id;
+            tab.panes[0].content = PaneContent::App {
+                binding: AppBinding {
+                    id: sodashitsu_domain::new_id().unwrap(),
+                    extension_key: "opaque:fixture".into(),
+                },
+            };
+            tab.views.push(sodashitsu_domain::ViewBinding {
+                id: sodashitsu_domain::new_id().unwrap(),
+                extension_key: "opaque:fixture".into(),
+                view_id: "view".into(),
+                target: sodashitsu_domain::ViewTarget::Tab,
+                pane_id,
+                placement: sodashitsu_domain::ViewPlacement::Left,
+            });
+        }
+        let id = selected.id;
+        let survivor_id = survivor.id;
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.workspaces = vec![selected, survivor];
+        let document = SessionDocument::new(snapshot).unwrap();
+        let change = State::plan_confirmed_workspace_close(&document, &[id]).unwrap();
+        assert_eq!(change.document.snapshot().workspaces.len(), 1);
+        assert_eq!(change.document.snapshot().workspaces[0].id, survivor_id);
+        assert_eq!(
+            change.document.snapshot().workspaces[0].tabs[0].views.len(),
+            1
+        );
+        assert!(State::plan_confirmed_workspace_close(&document, &[id, id]).is_err());
+        assert!(State::plan_edit(&document, Edit::CloseWorkspace { workspace_id: id }).is_err());
     }
     #[test]
     fn linked_close_preserves_all_app_and_view_protections() {
