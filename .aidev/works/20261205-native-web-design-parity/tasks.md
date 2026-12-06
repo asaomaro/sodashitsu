@@ -155,3 +155,5 @@ T5通知の中間実績（D72/D73）: 原典のベル/トースト/履歴/案内
 T5アプリ継続の残確認: アプリ/追加viewを含むworkspace全体の閉鎖・関連worktree一括閉鎖は、通常topologyのprotected比較で拒否される。D77の保護closeはtab/paneのみのため、current閉鎖計画の権限/結果所有へ接続する必要があり未受入。main直操作/prefix、mount、標準file/Gitと合わせT5全体完了前に対応する。
 
 T5アプリの中間実績（D77/D78）: 実Appと独立workerの同時作成・永続perspective・lastworker閉鎖を実装。domain/apps192・server対象170・Web対象61単体とcandidate型/bundle、実Node SDK/既存NameDialog/TabViewsによる作成・worker継続・hidden入力resize防止・再接続・tabview維持/移動/削除・保護tab閉鎖を確認。原典7画面のCSS維持、normal画面の余分な結果行を抑えた。pending結果/canonical catalogの待機漏れと配置読取を実GUIで検出修正。上記workspace全体閉鎖、main direct/prefix/mount、標準file/Git、正式T5点検と配布の保留は維持する。
+
+T5メイン直操作の追加対象（D79）: current display-frame protocol/bridge/script/host・NativeFrame/DisplayFocus、採用PluginView/DisplaySurface/DisplayFrame、原典PrefixRelay/relayFocusとTerminalPane。メインの文字/Esc、許可prefixと禁止操作、actual焦点と版失効、app→terminalの入力漏れなし、ordinary維持を対象試験と実GUIで確認する。

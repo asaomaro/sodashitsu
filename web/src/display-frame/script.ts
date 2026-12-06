@@ -2,22 +2,49 @@ import { action, CONTENT_BYTES, type ParentMessage } from './protocol';
 import { text, ProtocolError } from '../protocol';
 import type { connectBridge } from './bridge';
 
-type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail'>;
+type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity'>;
 /** Same realm as the author, deliberately not an authorization boundary or an OS sandbox. */
 export function mountScript(window: Window & typeof globalThis, root: HTMLElement, bridge: Bridge) {
   const add = window.addEventListener.bind(window), remove = window.removeEventListener.bind(window);
+  const apply = Reflect.apply.bind(Reflect);
   const dispatch = window.dispatchEvent.bind(window), Message = window.MessageEvent;
   const replaceChildren = window.Element.prototype.replaceChildren;
   const replaceChild = window.Node.prototype.replaceChild;
   const createElement = window.document.createElement.bind(window.document);
-  let rendered = false, closed = false;
+  const getter=(name:string)=>Object.getOwnPropertyDescriptor(window.KeyboardEvent.prototype,name)?.get;
+  const keyGetter=getter('key'),codeGetter=getter('code'),ctrlGetter=getter('ctrlKey'),altGetter=getter('altKey'),shiftGetter=getter('shiftKey'),metaGetter=getter('metaKey'),composeGetter=getter('isComposing'),keyCodeGetter=getter('keyCode');
+  const prevent=window.Event.prototype.preventDefault,stop=window.Event.prototype.stopImmediatePropagation;
+  const lower=String.prototype.toLowerCase;
+  const setTimer=window.setTimeout.bind(window),clearTimer=window.clearTimeout.bind(window);
+  let rendered = false, closed = false, direct=false, pending=false, timer:number|null=null;
+  let latestRequest:number|null=null, awaitingKeyReply=false;
+  let chord:import('./protocol').PrefixChord|undefined;
+  const read=(get:(()=>unknown)|undefined,event:KeyboardEvent):unknown=>get ? apply(get,event,[]) : undefined;
+  const clear=()=>{pending=false;latestRequest=null;awaitingKeyReply=false;if(timer!==null){clearTimer(timer);timer=null;}};
+  const arm=()=>{clear();pending=true;timer=setTimer(()=>{pending=false;latestRequest=null;awaitingKeyReply=false;timer=null;},3000);};
+  const swallow=(event:KeyboardEvent)=>{apply(prevent,event,[]);apply(stop,event,[]);};
   const escape = (event: KeyboardEvent) => {
-    if (closed || !event.isTrusted || event.key !== 'Escape') return;
-    event.preventDefault(); event.stopImmediatePropagation(); bridge.escape();
+    if (closed || !event.isTrusted || read(composeGetter,event) || read(keyCodeGetter,event)===229) return;
+    const key=read(keyGetter,event);if(typeof key!=='string')return;
+    if(!direct){if(key==='Escape'){swallow(event);bridge.escape();}return;}
+    const matches=!!chord && apply(lower,key,[])===apply(lower,chord.key,[]) && !!read(ctrlGetter,event)===chord.ctrl && !!read(altGetter,event)===chord.alt && !!read(shiftGetter,event)===chord.shift && !!read(metaGetter,event)===chord.meta;
+    // A new chord after an already-sent key must not be merged into the
+    // previous pending cycle merely because its reply is still in flight.
+    if(matches&&(!pending||awaitingKeyReply)){
+      swallow(event);arm();latestRequest=bridge.prefixStart();if(latestRequest===null)clear();return;
+    }
+    if(pending){
+      if(['Shift','Control','Alt','Meta','AltGraph','CapsLock','OS'].includes(key))return;
+      const code=read(codeGetter,event);swallow(event);arm();
+      latestRequest=bridge.prefixKey({key,code:typeof code==='string'?code:'',ctrl:!!read(ctrlGetter,event),alt:!!read(altGetter,event),shift:!!read(shiftGetter,event),meta:!!read(metaGetter,event)});
+      awaitingKeyReply=latestRequest!==null;if(latestRequest===null)clear();return;
+    }
   };
+  const activity=(event:Event)=>{if(!closed&&direct&&event.isTrusted)bridge.directActivity();};
+  const blur=()=>clear();
   const error = () => { if (!closed) bridge.fail(); };
   // Register before any author markup/script. No function/host object is put on an event.
-  add('keydown', escape, true); add('error', error); add('unhandledrejection', error);
+  add('keydown', escape, true); add('pointerdown',activity,true); add('blur',blur); add('error', error); add('unhandledrejection', error);
   const api = Object.freeze({
     action(name: unknown, data?: unknown): boolean {
       if (closed || !rendered) return false;
@@ -32,12 +59,13 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
   return {
     render(message: Extract<ParentMessage, { type: 'render' }>) {
       if (closed || rendered || message.format !== 'script-html') throw new ProtocolError();
+      direct=message.direct===true;chord=message.prefix;
       const content = text(message.content, CONTENT_BYTES);
       const template = createElement('template');
       template.innerHTML = content;
       const scripts = Array.from(template.content.querySelectorAll('script'));
       rendered = true;
-      replaceChildren.call(root, template.content);
+      apply(replaceChildren,root,[template.content]);
       // Scripts created by parsing a template are inert. Activate only inline scripts,
       // in document order, after the already-installed fixed bridge/API and key capture.
       for (const original of scripts) {
@@ -49,9 +77,11 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
         if (type !== null) script.setAttribute('type', type);
         // No external script loader. CSP also denies self/eval/blob script sources.
         if (!original.hasAttribute('src')) script.textContent = original.textContent;
-        replaceChild.call(parent, script, original);
+        apply(replaceChild,parent,[script,original]);
       }
     },
+    prefixUpdate(value:import('./protocol').PrefixChord){if(!direct||closed)throw new ProtocolError();clear();chord=value;},
+    prefixState(value:boolean,request_id:number){if(!direct||closed)throw new ProtocolError();if(latestRequest!==request_id)return;if(value){arm();latestRequest=request_id;}else clear();},
     data(value: unknown) {
       if (closed || !rendered) throw new ProtocolError();
       dispatch(new Message('message', { data: value }));
@@ -59,8 +89,8 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
     close() {
       if (closed) return;
       closed = true;
-      remove('keydown', escape, true); remove('error', error); remove('unhandledrejection', error);
-      replaceChildren.call(root);
+      clear();remove('keydown', escape, true);remove('pointerdown',activity,true);remove('blur',blur); remove('error', error); remove('unhandledrejection', error);
+      apply(replaceChildren,root,[]);
     },
   };
 }

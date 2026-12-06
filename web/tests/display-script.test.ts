@@ -5,15 +5,15 @@ import { resolve } from 'node:path';
 
 // Script DOM/API producer only. T4/T5 test actual opaque pages/CSP/one parent port.
 let browser: Browser, code: string;
-interface Fixture { renderer: { render(value: unknown): void; data(value: unknown): void; close(): void }; events: unknown[]; receive(raw: string): void }
+interface Fixture { renderer: { render(value: unknown): void; prefixState(value:boolean,request_id:number):void; data(value: unknown): void; close(): void }; events: unknown[]; receive(raw: string): void }
 beforeAll(async () => {
   const entry = resolve('tests/.display-script-test-entry.js');
   const result = await build({ configFile: false, logLevel: 'silent',
     plugins: [{ name: 'test-entry', resolveId(id) { if (id === entry) return id; }, load(id) {
       if (id === entry) return `import {mountScript} from ${JSON.stringify(resolve('src/display-frame/script.ts'))};
         import {exactJSON} from ${JSON.stringify(resolve('src/display-frame/protocol.ts'))};
-        globalThis.events=[]; globalThis.renderer=mountScript(window,document.getElementById('root'),{
-          action: value=>events.push(value),escape:()=>events.push('escape'),fail:()=>{events.push('failed');renderer.close();}});
+        globalThis.events=[];let nextPrefixId=0; globalThis.renderer=mountScript(window,document.getElementById('root'),{
+          action: value=>events.push(value),escape:()=>events.push('escape'),prefixStart:()=>{events.push('prefix-start');return ++nextPrefixId},prefixKey:input=>{events.push({prefix:input});return ++nextPrefixId},directActivity:()=>events.push('activity'),fail:()=>{events.push('failed');renderer.close();}});
         globalThis.receive=raw=>renderer.data(exactJSON(raw));`;
     } }], build: { lib: { entry, name: 'ScriptProducerFixture', formats: ['iife'] }, write: false, minify: false, target: 'es2022' },
   });
@@ -37,6 +37,50 @@ describe('script DOM/API producer', () => {
       expect(await page.locator('#result').textContent()).toBe('action');
       expect(await page.evaluate(() => (window as unknown as Fixture).events)).toEqual([{ action: 'first', data: { a: '1' } }, { action: 'second' }]);
       expect(await page.evaluate(() => ({ frozen: Object.isFrozen((window as unknown as { soda: unknown }).soda), descriptor: Object.getOwnPropertyDescriptor(window, 'soda')?.writable }))).toEqual({ frozen: true, descriptor: false });
+    });
+  });
+  it('direct script receives Escape while trusted prefix keys are consumed', async()=>{
+    await fixture(async page=>{
+      await page.evaluate(()=>{(window as unknown as Fixture).renderer.render({type:'render',format:'script-html',content:'<input id="field"><script>window.addEventListener("keydown",e=>{if(e.key==="Escape")events.push("author-escape")})</script>',direct:true,prefix:{key:'b',ctrl:true,alt:false,shift:false,meta:false}});});
+      await page.locator('#field').focus();await page.keyboard.press('Escape');await page.keyboard.press('Control+b');await page.keyboard.press('n');
+      const events=await page.evaluate(()=>(window as unknown as Fixture).events);
+      expect(events).toContain('author-escape');expect(events).not.toContain('escape');expect(events).toContain('prefix-start');
+      expect(events).toContainEqual({prefix:{key:'n',code:'KeyN',ctrl:false,alt:false,shift:false,meta:false}});
+    });
+  });
+  it('does not let a delayed old state reply clear the next trusted prefix cycle',async()=>{
+    await fixture(async page=>{
+      await page.evaluate(()=>{(window as unknown as Fixture).renderer.render({type:'render',format:'script-html',content:'<input id="field"><script>window.addEventListener("keydown",e=>{if(e.key==="c")events.push("author-c")})</script>',direct:true,prefix:{key:'b',ctrl:true,alt:false,shift:false,meta:false}});});
+      await page.locator('#field').focus();
+      await page.keyboard.press('Control+b');await page.keyboard.press('n');
+      await page.keyboard.press('Control+b');
+      await page.evaluate(()=>(window as unknown as Fixture).renderer.prefixState(false,2));
+      await page.keyboard.press('c');
+      const events=await page.evaluate(()=>(window as unknown as Fixture).events);
+      expect(events.filter(e=>e==='prefix-start')).toHaveLength(2);
+      expect(events).toContainEqual({prefix:{key:'c',code:'KeyC',ctrl:false,alt:false,shift:false,meta:false}});
+      expect(events).not.toContain('author-c');
+    });
+  });
+  it('keeps a genuine prefix double press as a consumed prefix-key',async()=>{
+    await fixture(async page=>{
+      await page.evaluate(()=>{(window as unknown as Fixture).renderer.render({type:'render',format:'script-html',content:'<input id="field">',direct:true,prefix:{key:'b',ctrl:true,alt:false,shift:false,meta:false}});});
+      await page.locator('#field').focus();await page.keyboard.press('Control+b');await page.keyboard.press('Control+b');
+      const events=await page.evaluate(()=>(window as unknown as Fixture).events);
+      expect(events.filter(e=>e==='prefix-start')).toHaveLength(1);
+      expect(events).toContainEqual({prefix:{key:'b',code:'KeyB',ctrl:true,alt:false,shift:false,meta:false}});
+    });
+  });
+  it('direct prefix uses captured event getters and Reflect.apply after author prototype edits',async()=>{
+    await fixture(async page=>{
+      await page.evaluate(()=>{(window as unknown as Fixture).renderer.render({type:'render',format:'script-html',content:`<input id="field"><script>
+        const oldCall=Function.prototype.call;const oldKey=Object.getOwnPropertyDescriptor(KeyboardEvent.prototype,'key');
+        window.addEventListener('keyup',()=>{Function.prototype.call=oldCall;if(oldKey)Object.defineProperty(KeyboardEvent.prototype,'key',oldKey)},{once:true});
+        Object.defineProperty(KeyboardEvent.prototype,'key',{configurable:true,get(){return 'forged'}});
+        Function.prototype.call=function(){throw Error('poisoned call')};
+      </script>`,direct:true,prefix:{key:'b',ctrl:true,alt:false,shift:false,meta:false}});});
+      await page.locator('#field').focus();await page.keyboard.press('Control+b');
+      expect(await page.evaluate(()=>(window as unknown as Fixture).events)).toContain('prefix-start');
     });
   });
   it('rejects bad action names/fields and acts only between one render and close', async () => {

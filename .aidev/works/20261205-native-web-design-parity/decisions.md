@@ -269,3 +269,11 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: 唯一のNativeApps/AppOperationsで受理済み操作とcanonical読取を所有する。pending構成操作へ別操作を重ねずbusyとし、切替・作成・追加のボタンと配置選択肢を同じ待機条件へ接続する。dialog閉鎖は取消ではなく、同session再接続は同IDの読取だけを再開する。currentカタログのbinding/instance/run/候補宣言から許可配置を読み、拡張一覧へ全catalogを複製しない。
 - 理由: 保存結果を待たずにrevisionを推測したり、自動で新IDを再送したりしない。既存の有限ownerと2秒のcatalog観測を再用し、新queue/journalを作らない。正常結果の履歴は通常画面へ余分な行を残さず、失敗/不明を確認する導線を維持する。
 - 影響: 同じT5内のD77候補接続。対象単体・修正前失敗・実GUI成功を記録済み。main直操作やworkspace全体閉鎖など未了の範囲はT5に残し、通常配布の型設定/古い重複UI整理はT7へ保持する。
+
+
+## D79: メインのscript画面だけ原典の直操作と限定prefix中継を戻す
+
+- 背景: D77/D78で実app bindingと表示モードは接続できたが、native固定script枠は通常面の明示engage/Escしか持たず、原典mainの初期直操作とprefixによる画面移動が欠ける。rootが固定原典DisplayFrameのtryConnect/sendRender/onPortMessageとrelay、script.htmlのtrusted先行capture、PrefixRelay/relayFocus、current FrameHost/bridge/DisplayFocus/TerminalPaneを直接照合した。
+- 決定: primaryFaceで照合した現在workspace/tab/app instance/run/versionのmainだけにdirectを渡す。current固定MessagePortへ小さいchord/待機/キー通知を足し、原典の専用KeyRouter・許可されたtab/workspace移動だけ・30message/5action毎秒を再用する。ordinary script面のengage/Escは維持し、authorから端末入力や構造変更を呼べる経路を作らない。
+- 焦点: 現DisplayFocusを唯一のownerとして初期選択・明示End・実pointer再入場を区別する。modal/現在binding/実iframe焦点と可視性を各中継で確認し、原典relayFocusと端末の自動focus抑止で切替先のPTYへ後続キーを流さない。固定scriptのcaptureは原典と同じ控えたgetter/Reflect.applyを使う。port通知だけをtrusted操作とはみなさない。
+- 影響: 同T5で既存CSS・main/ordinaryの見た目とキー操作を対象試験/実GUIへ接続。terminal/CDP mount、viewportや内側theme等、workspace全体閉鎖、標準file/Gitは別の残接続として維持する。root一次照合/適用/実行、Terra medium実装/試験準備、Sol medium上流案の分担を継続する。

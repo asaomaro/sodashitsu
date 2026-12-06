@@ -5,6 +5,8 @@ export interface BridgeHandlers {
   render(message: Extract<ParentMessage, { type: 'render' }>): void;
   data(value: unknown): void;
   close(): void;
+  prefixState?(pending:boolean,request_id:number):void;
+  prefixUpdate?(prefix:import('./protocol').PrefixChord):void;
 }
 /** Isolated child endpoint. No author body or credentials cross the public window channel. */
 export function connectBridge(window: Window, expectedMode: Mode, handlers: BridgeHandlers) {
@@ -15,7 +17,7 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
   const add = window.addEventListener.bind(window), remove = window.removeEventListener.bind(window);
   const hello: Bootstrap = { type: 'soda.display.hello', protocol: 1, mode: expectedMode, nonce };
   let port: MessagePort | null = null, send: ((message: ChildMessage) => void) | null = null;
-  let closed = false, rendered = false;
+  let closed = false, rendered = false, direct = false, nextPrefixId=0;
   const close = () => {
     if (closed) return;
     closed = true; remove('message', bind);
@@ -41,10 +43,12 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
         const message = parentMessage(event.data, expectedMode);
         switch (message.type) {
           case 'close': close(); break;
+          case 'prefix-update': if(!rendered || !direct || expectedMode!=='script') throw new Error('prefix before render'); handlers.prefixUpdate?.(message.prefix); break;
+          case 'prefix-state': if(!rendered || !direct || expectedMode!=='script') throw new Error('prefix before render'); handlers.prefixState?.(message.pending,message.request_id); break;
           case 'ping': send?.({ type: 'pong', id: message.id }); break;
           case 'render':
             if (rendered) throw new Error('duplicate render');
-            rendered = true; handlers.render(message); break;
+            rendered = true; direct = message.direct === true; handlers.render(message); break;
           case 'data':
             if (!rendered) throw new Error('data before render');
             handlers.data(exactJSON(message.data_json)); break;
@@ -60,6 +64,17 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
       if (!closed && rendered) send?.(action({ type: 'action', ...value }));
     },
     escape() { if (!closed) send?.({ type: 'escape' }); },
+    prefixStart():number|null {
+      if(closed||!rendered||!direct||!send)return null;
+      if(nextPrefixId===4294967295){fail();return null;}
+      const request_id=++nextPrefixId;send({type:'prefix-start',request_id});return request_id;
+    },
+    prefixKey(input:import('./protocol').RelayKey):number|null {
+      if(closed||!rendered||!direct||!send)return null;
+      if(nextPrefixId===4294967295){fail();return null;}
+      const request_id=++nextPrefixId;send({type:'prefix-key',request_id,input});return request_id;
+    },
+    directActivity(){if(!closed&&rendered)send?.({type:'direct-activity'});},
     fail, close,
   };
 }

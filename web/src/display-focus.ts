@@ -15,8 +15,8 @@ export class FocusBudget {
   history.attempts.push(this.now());if(history.attempts.length>=3){history.until=this.now()+COOLDOWN_MS;history.attempts=[];return true;}return false;
  }
 }
-interface Entry {pane:UUID;frame:HTMLIFrameElement;head:()=>HTMLElement|null;failed:()=>void;changed:(engaged:boolean)=>void;blocked:boolean;engaged:boolean;closed:boolean;revision:number}
-export interface DisplayFocusLease {engage(event:Event):void;setBlocked(blocked:boolean):void;check():void;escape():void;close():void}
+interface Entry {pane:UUID;frame:HTMLIFrameElement;head:()=>HTMLElement|null;failed:()=>void;changed:(engaged:boolean)=>void;blocked:boolean;engaged:boolean;closed:boolean;revision:number;direct?:()=>boolean}
+export interface DisplayFocusLease {engage(event:Event):void;setBlocked(blocked:boolean):void;check():void;escape():void;activateDirect():void;directActivity():void;close():void}
 export const displayFocusKey:InjectionKey<DisplayFocus>=Symbol('display-focus');
 /** Observes actual parent DOM focus. Author messages never grant engagement. */
 export class DisplayFocus {
@@ -59,9 +59,9 @@ export class DisplayFocus {
  }
  #fail(entry:Entry){if(!this.#current(entry))return;this.#close(entry);entry.failed();}
  #close(entry:Entry){if(entry.closed)return;entry.closed=true;entry.revision++;entry.engaged=false;this.#entries.delete(entry.frame);if(!this.#entries.size&&this.#timer!==null){this.#window.clearTimeout(this.#timer);this.#timer=null;}entry.changed(false);}
- attach(pane:UUID,frame:HTMLIFrameElement,head:()=>HTMLElement|null,failed:()=>void,changed:(engaged:boolean)=>void):DisplayFocusLease{
-  const entry:Entry={pane,frame,head,failed,changed,blocked:false,engaged:false,closed:false,revision:0};
-  if(this.#disposed||this.#entries.size>=64||this.#entries.has(frame)){failed();return {engage(){},setBlocked(){},check(){},escape(){},close(){}};}
+ attach(pane:UUID,frame:HTMLIFrameElement,head:()=>HTMLElement|null,failed:()=>void,changed:(engaged:boolean)=>void,direct?:()=>boolean):DisplayFocusLease{
+  const entry:Entry={pane,frame,head,failed,changed,blocked:false,engaged:false,closed:false,revision:0,direct};
+  if(this.#disposed||this.#entries.size>=64||this.#entries.has(frame)){failed();return {engage(){},setBlocked(){},check(){},escape(){},activateDirect(){},directActivity(){},close(){}};}
   this.#entries.set(frame,entry);
   if(this.#budget.blocked(pane))this.#fail(entry);
   return {
@@ -72,6 +72,19 @@ export class DisplayFocus {
     entry.engaged=true;const revision=++entry.revision;entry.changed(true);
     // Let Vue remove the inert overlay first; retain the exact lifetime/gesture revision.
     queueMicrotask(()=>{if(this.#enabled(entry)&&entry.engaged&&revision===entry.revision)frame.focus({preventScroll:true});});
+   },
+   activateDirect:()=>{
+    if(!entry.direct?.()||!this.#enabled(entry)||!this.document.hasFocus())return;
+    const active=this.document.activeElement,root=frame.closest('[data-plugin-view]');
+    if(active!==this.document.body && !(active instanceof HTMLElement&&(root?.contains(active)||active.matches('.tab-bar [role=tab][aria-selected=true]'))))return;
+    for(const other of this.#entries.values())if(other!==entry)this.#disengage(other);
+    entry.engaged=true;const revision=++entry.revision;entry.changed(true);
+    queueMicrotask(()=>{if(this.#enabled(entry)&&entry.direct?.()&&entry.engaged&&revision===entry.revision)frame.focus({preventScroll:true});});
+   },
+   directActivity:()=>{
+    if(!entry.direct?.()||!this.#enabled(entry)||!this.document.hasFocus()||this.document.activeElement!==frame||this.#window.navigator.userActivation?.isActive!==true)return;
+    for(const other of this.#entries.values())if(other!==entry)this.#disengage(other);
+    if(!entry.engaged){entry.engaged=true;entry.revision++;entry.changed(true);}
    },
    setBlocked:blocked=>{if(!this.#current(entry))return;entry.blocked=blocked;if(blocked)this.#disengage(entry);},
    check:this.#schedule,

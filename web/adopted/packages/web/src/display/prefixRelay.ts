@@ -78,6 +78,9 @@ export class PrefixRelay {
     this.now = deps.now ?? (() => Date.now());
   }
 
+  /** Direct activity shares the same bounded message budget. */
+  activity(): boolean { return this.admit(this.messages, RELAY_MESSAGE_MAX); }
+
   /** prefix が押された。待ち（次のキーを受ける状態）に入れたら `true`。 */
   start(): boolean {
     if (!this.admit(this.messages, RELAY_MESSAGE_MAX)) return this.pending;

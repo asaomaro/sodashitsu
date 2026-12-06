@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { relayAutofocusSuppressed } from "../display/relayFocus.js";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { FileTransferKey, TerminalHostKey, TerminalRegistryKey } from "../injection.js";
 import type { TermEntry } from "../term/TerminalRegistry.js";
@@ -56,7 +57,7 @@ onMounted(() => {
   base = { mount: mountPoint.value, syncTabStop };
   entry = host.mountBase(props.paneId, base);
   syncTabStop();
-  if (view.focusedPaneId === props.paneId) entry.term.focus();
+  if (view.focusedPaneId === props.paneId && !relayAutofocusSuppressed()) entry.term.focus();
   // 20260925-seen-semantics-fix（design「振る舞いの詳細」手順3）：この pane が今まさに表示
   // された、という事実そのものなので paneVisible は自明に true。ウィンドウが既にフォーカス
   // されたまま表示に切り替わった遷移を拾う——main.ts の発火点（completionSeq の変化・window
@@ -76,7 +77,7 @@ watch(
   () => view.focusedPaneId,
   (id) => {
     syncTabStop();
-    if (id === props.paneId) entry?.term.focus();
+    if (id === props.paneId && !relayAutofocusSuppressed()) entry?.term.focus();
   },
 );
 

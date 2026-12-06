@@ -1,10 +1,13 @@
-import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage } from './protocol';
+import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage, type PrefixChord, type RelayKey } from './protocol';
 
 export type FrameFailure = 'render_failed' | 'unsupported' | 'navigated' | 'unresponsive';
 export interface FrameCallbacks {
   ready(): void;
   action(value: Omit<Action, 'type'>): void;
   escape(): void;
+  prefixStart?():boolean;
+  prefixKey?(input:RelayKey):boolean;
+  directActivity?():void;
   failed(reason: FrameFailure): void;
 }
 /** Owns one opaque window/nonce/port lifetime. The Vue consumer owns target/grant/focus. */
@@ -16,6 +19,7 @@ export class FrameHost {
   readonly #callbacks: FrameCallbacks;
   #loaded = false; #hello = false; #closed = false; #ready = false; #rendered = false; #visible = true;
   #port: MessagePort | null = null;
+  #direct=false;
   #timer: number;
   #pendingPing: string | null = null;
   #lastResponse: number;
@@ -69,6 +73,15 @@ export class FrameHost {
         case 'pong':
           if (message.id === this.#pendingPing) { this.#pendingPing = null; this.#lastResponse = this.#window.performance.now(); }
           break;
+        case 'prefix-start':
+          if(!this.#rendered||!this.#direct){this.#fail('render_failed');return;}
+          this.#post({type:'prefix-state',request_id:message.request_id,pending:this.#callbacks.prefixStart?.()??false});break;
+        case 'prefix-key':
+          if(!this.#rendered||!this.#direct){this.#fail('render_failed');return;}
+          this.#post({type:'prefix-state',request_id:message.request_id,pending:this.#callbacks.prefixKey?.(message.input)??false});break;
+        case 'direct-activity':
+          if(!this.#rendered||!this.#direct){this.#fail('render_failed');return;}
+          this.#callbacks.directActivity?.();break;
         case 'escape': if (this.#rendered) this.#callbacks.escape(); break;
         case 'action':
           if (!this.#rendered) { this.#fail('render_failed'); return; }
@@ -91,10 +104,14 @@ export class FrameHost {
     try { this.#port.postMessage(message); return true; } catch { this.#fail('render_failed'); return false; }
   }
   #fail(reason: FrameFailure) { if (!this.#closed) { this.close(); this.#callbacks.failed(reason); } }
-  render(format: Format, content: string): boolean {
+  render(format: Format, content: string, prefix?:PrefixChord): boolean {
     if (this.#closed || !this.#ready || this.#rendered) return false;
-    const message = parentMessage({ type: 'render', format, content }, this.#mode);
-    this.#rendered = true; return this.#post(message);
+    const message = parentMessage({ type: 'render', format, content,...(prefix?{direct:true,prefix}:{}) }, this.#mode);
+    this.#direct=!!prefix;this.#rendered = true; return this.#post(message);
+  }
+  updatePrefix(prefix:PrefixChord):boolean {
+    if(this.#closed||!this.#rendered||!this.#direct)return false;
+    return this.#post(parentMessage({type:'prefix-update',prefix},this.#mode));
   }
   data(data_json: string): boolean {
     if (this.#closed || !this.#ready || !this.#rendered || this.#mode !== 'script') return false;

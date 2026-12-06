@@ -52,6 +52,16 @@ describe('finite current frame protocol', () => {
     expect(() => childMessage({ type: 'failed', reason: 'author message' })).toThrow(ProtocolError);
     expect(() => parentMessage({ type: 'data', data_json: ' '.repeat(65537) }, 'script')).toThrow(ProtocolError);
   });
+  it('validates direct prefix envelopes only for script render',()=>{
+    const prefix={key:'b',ctrl:true,alt:false,shift:false,meta:false};
+    expect(parentMessage({type:'render',format:'script-html',content:'',direct:true,prefix},'script')).toMatchObject({direct:true,prefix});
+    expect(parentMessage({type:'prefix-state',request_id:1,pending:false},'script')).toEqual({type:'prefix-state',request_id:1,pending:false});
+    expect(childMessage({type:'prefix-key',request_id:1,input:{key:'x',code:'KeyX',ctrl:false,alt:false,shift:false,meta:false}}).type).toBe('prefix-key');
+    for(const bad of [{type:'render',format:'text',content:'',direct:true,prefix},{type:'render',format:'script-html',content:'',direct:true,prefix:{...prefix,extra:true}},{type:'prefix-state',request_id:1,pending:'yes'}])expect(()=>parentMessage(bad,'script')).toThrow(ProtocolError);
+    expect(()=>childMessage({type:'prefix-key',request_id:1,input:{key:'x',code:'KeyX',ctrl:false,alt:false,shift:false,meta:false,extra:true}})).toThrow(ProtocolError);
+    for(const request_id of [0,-1,1.5,4294967296,'1'])expect(()=>childMessage({type:'prefix-start',request_id})).toThrow(ProtocolError);
+    expect(()=>parentMessage({type:'prefix-state',pending:false},'script')).toThrow(ProtocolError);
+  });
   it('keeps string fields exact and bounds names/scalars/encoded bytes without coercion', () => {
     const data = JSON.parse('{"__proto__":"value","a":"界"}');
     expect(action({ type: 'action', action: 'a.b:c-d_e', data }).data?.__proto__).toBe('value');
@@ -105,6 +115,15 @@ describe('single child channel ownership', () => {
     expect(f.renders).toHaveLength(1); expect(f.port.sent.at(-1)).toEqual({ type: 'failed', reason: 'render_failed' }); expect(f.port.closed).toBe(true);
     const g = fixture('script'); g.emit(); g.port.receive({ type: 'data', data_json: '{}' }); expect(g.port.closed).toBe(true); expect(g.data).toEqual([]);
     const h = fixture(); h.emit(); h.port.receive({ type: 'host.admin' }); expect(h.port.closed).toBe(true);
+  });
+  it('keeps direct messages in the current rendered script channel',()=>{
+    const prefix={key:'b',ctrl:true,alt:false,shift:false,meta:false};
+    const f=fixture('script');f.emit();f.port.receive({type:'render',format:'script-html',content:'',direct:true,prefix});
+    f.port.receive({type:'prefix-update',prefix:{...prefix,key:'a'}});
+    f.bridge.prefixStart();expect(f.port.sent.at(-1)).toEqual({type:'prefix-start',request_id:1});
+    f.bridge.close();f.bridge.directActivity();expect(f.port.closed).toBe(true);
+    const ordinary=fixture('script');ordinary.emit();ordinary.port.receive({type:'render',format:'script-html',content:''});
+    ordinary.port.receive({type:'prefix-state',request_id:1,pending:true});expect(ordinary.port.closed).toBe(true);
   });
   it('delivers exact script data only through the bound current port and closes before stale delivery', () => {
     const f = fixture('script'); f.emit(); f.port.receive({ type: 'render', format: 'script-html', content: '<b>author</b>' });

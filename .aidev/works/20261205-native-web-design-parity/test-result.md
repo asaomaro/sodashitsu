@@ -1268,3 +1268,54 @@ Received: 0
 - rootが `/tmp/soda-workspace-organization-app-browser-v7-9cgf5_yy/tmp/soda-app-browser-GsrMmh/{worker-visible,app-with-view}.png` を目視し、端末の実sentinelとアプリ/追加viewの配置を確認。canvasの文字はbrowser受信terminal_rowsとpaint後pane_ack、画面画像を合わせて観測。raw author HTMLの内側themeは未接続であり、全画素一致は主張しない。
 
 この区切りは候補VueとLinuxの限定確認。GUIサーバー再起動によるperspective復元、main script direct/prefix、terminal/CDP mount、appを含むworkspace全体閉鎖、標準file/Git、正式T5 taskcheck/通常配布切替/別worktree smoke/fresh最終reviewは未了。旧固定台帳へ加算せず、T5を未完のまま継続する。
+
+
+## T5継続：mainの直操作とprefix（D79、検証中）
+
+基準HEAD `de8086df`（D77/D78をoriginへpush済み）。`main-unit-v1`: current frame protocol21・prefix relay2・実ブラウザscript producer7の計30件成功。exit0/1.902秒、SHA `c5f7daa10a8905db4a7bc120aea6eb53344381c82312add417e408c9253df46c`。型・本物の固定childを埋め込んだserver・既存Vue上の直操作/焦点は後続であり、基礎だけで完了とはしない。
+
+`main-types-v1`: PluginView import等の静的指摘修正を含むcandidate型成功、exit0/11.432秒、SHA `11ea1cbffe6c4ccd637edde6e0036e1155bf0afbc136393ce241322ec3f48515`。`main-script-v2`: captured getter/Reflect.applyのauthor prototype差替え代表を含む8件成功、exit0/1.902秒、SHA `87f9f1cade169c8ac355d6342da449977085a58aaf0958ea60d9c88de755beea`。前回と重複を除きmain対象31固有件。`main-bundle-v1`: candidateと固定display bridgeのbundle成功、exit0/2.227秒、SHA `00faa2326e1a8d63365f48b9fe5060c5dc7989444fbc83839c7826467a71ee58`。新しい固定childを埋め込んだ通常server binaryを一回ビルドしてから実GUIを行う。
+
+`main-binary-v1`: 新固定childを埋め込んだrelease server bin成功、exit0/151.104秒、ログSHA `1e71a742f48153fc660e46d556e05dbc37044af6588a6225bc5941c7faa80a6d`。binary SHA `60d1042124eeca4370603c14cd29f9e32b96e3adaeb14d6be6bd1aee7a5b4c48`。RustロジックはD77から無変更なのでruntime一式を重複実行せず、当該固定frameと候補Vueの実接続を確認する。別件WIPを含む通常targetであり、正式なclean別worktree smokeとは区別する。
+
+`main-browser-v1`: 実main本文が読み込まれたが、空で高さ0のkey-log p要素をvisibleとしたfixtureが失敗。exit1/34.229秒、SHA `ccb33e0600df505cac4cfde324aa09ee1f706b25623ab978d25a5798a88f2c88`。実際の入力欄の可視性をready条件に訂正し、文字/Escログの本文検証は維持する。製品は変更せず、同binary/bundleで次を確認する。
+
+`main-browser-v2`: 初期main焦点・文字/Esc・実action・End→実pointer再入場を通過後、連続した禁止prefixの際に作者へcが1字漏れて失敗。exit1/16.647秒、SHA `77eeb9005b736fb27b5342eef67c661e648039fdd948fd491932412cb9673af6`。
+
+```text
+AssertionError: Expected values to be strictly deep-equal:
+actual: [ 'a', 'Escape', 'a', 'b', 'c', 'c' ]
+expected: [ 'a', 'Escape', 'a', 'b', 'c' ]
+```
+
+同binary/bundleへ読み取り専用のprefix/focus診断を足した`main-browser-diagnose-v1`は当該漏れが再現せず、許可app→app→terminal、旧port拒否とPTY送信なし、ordinary拡張面のengage/Escまで進み、同名pane scriptのengageで失敗。exit1/25.480秒、SHA `f1820ab8341a61ad0edae9bb1f2a48cb6914d9e9db7f90c68f0bbfd689d248b8`。prefix traceでは前keyの返答待ち中に次Ctrl+bがprefix-keyとして扱われる列を観測。30message/5action枠未満でありrate超過ではない。ID無しの古いfalse返答が新pendingを解除できる構造を読み取りで確認したため、有限単調request_idの一致返信だけを適用し、前key応答待ち中の次chordを分ける。原典にも同じ識別子無しの構造はあるが、TS版での実再現は未実施。通常pane scriptはiframe外枠のみをreadyとせず本文入力欄の実表示を待つfixtureへ訂正して再検査する。
+
+`main-prefix-negative-v1`: 同じ遅延返信の実ブラウザproducer試験を修正前scriptへ戻すと失敗。wrapper exit0/1.860秒、Vitest1、SHA `c9e133d19f772bc7caaaa358ebcf2266c308c565cee1ef4cb536d647c7126f49`。bytes/mode復元SHA `05ff2158e85c2e4f558b13da26b963b18c82a8e2a3b7019ea274ba0850700bb2`。raw failure:
+
+```text
+FAIL tests/display-script.test.ts > script DOM/API producer > does not let a delayed old state reply clear the next trusted prefix cycle
+AssertionError: expected [ 'prefix-start' ] to have a length of 2 but got 1
+❯ tests/display-script.test.ts:60:52
+negative_test_exit 1
+```
+
+復元後`main-web-v2`は33対象単体、candidate型、candidateと固定bridge bundle全て成功。exit0/16.050秒、SHA `66692541f97b4072fe17959d5760778e25cd65a5066901edb173f16922d39247`。新規要求IDは1..4294967295の単調値、old reply/blur/close/prefix設定変更後の返信は現在pendingを再開しない。純粋な二度押しは元のprefix-key消費を維持する。実キーの返答待ち中に次のprefixが来たケースだけ新cycleを開始する。原典を参照した処理の具体的な競合に対応し、旧RPCや旧frameへのfallbackは持たせない。実GUIで発見した固定childの修正を埋め込むため、server binをもう一度ビルドする。
+
+`main-binary-v2`: prefix返信照合の新固定childを含むserver bin成功。exit0/154.742秒、SHA `e65b568c34b29a65b133eccd02df911cf5bbb77078d3060adbfa63b53b40fb0c`、binary SHA `f6437594ab0957f48b7aff1f6ee90f097908582f553a0a378513ee658fca944e`。
+
+`main-browser-v3`: 連続prefixの作者への文字漏れは解消したが、prefix待機中に実catalog更新を挟むと許可tab移動ができず失敗。exit1/31.200秒、SHA `60a2195f73ebae91a87525fe63cfa6039ed7fac4c5e5352092509f9f23258c91`。実port traceで同じchord `{key:b,ctrl:true,...}` のprefix-updateが約2秒ごとに送られていた。親Vueがprefixオブジェクトの参照変更を設定変更と誤認し、child pendingを消していた。chordの値だけを比較するよう親watchを修正する。これは同じ実GUIの修正前失敗であり、childとserverを変更せず候補の親Vueだけ再bundleする。
+
+```text
+Locator: locator('.tab-bar [role="tab"][aria-selected="true"]')
+Expected: "ece213b8-7d45-4937-918e-79f5b66acca4"
+Received: "9bbcb8c8-41a1-4094-acda-8cc77e448e67"
+parent prefix-update: {key:'b',ctrl:true,alt:false,shift:false,meta:false} (unchanged, repeated each catalogue update)
+```
+
+`main-parent-v3`: prefix chordの値比較へ変更した親Vueのcandidate型検査・bundle成功。exit0/13.553秒、ログSHA `f717d5f24610aa156ed6d673615f2048b8cab50f2e00d7b6fad1389a03f591ab`。固定child/binaryはmain-binary-v2と同一。
+
+`main-browser-v4`はcatalog更新を挟むprefix移動、禁止キーが作者/PTYへ漏れないこと、app→app→terminal、ordinary拡張面のengage/Escを通過し、同名pane面へのengageで失敗。exit1/27.431秒、SHA `b287de19b1e76fff49d0d7d6d8bf05c0fc03398176105919b860013c640745db`。読み取り専用診断`main-focus-diagnose-v2`（exit1/28.384秒、SHA `269eca9de6d1ca2eac4bf297b3b26f27c05caa1077c4cf9bf2d04290021a04c5`）およびv3（exit1/26.924秒、SHA `8127341e5fa1723df771f56f6c99658a397d3d9fd54ae8b1ba0fb9980c26bf32`）で、pane iframeの実入力と正の交差・実ボタンのelementFromPointは確認できたが、クリックがdocument captureへ届かなかった。
+
+原因を原典`display/engageGuard.ts`と`native-main.ts::installEngageGuard`へ照合。面/箱が変わった500ms以内のtrustedクリックをwindow captureで止める既存の保護で、原典E2E `support/displayScript.ts::settleEngage`も800msを待つ。新しいpane面を表示直後に押すfixtureが既存保護を考慮していなかった。製品guardは変更せず、実本文表示の確認後に原典の待機条件を使う。合否は待機だけでなく実engaged属性・Esc・PTY非送信の観測で判断する。
+
+`main-browser-v5`: 修正済みの同一server binary/fixed child、main-parent-v3 bundleと原典のengage待機条件で実GUI成功。exit0/25.676秒、ログSHA `e5e08d0108069bb6bb2233eec5a49570c673a995d2b397975d0754d161aac2b1`。実入力/作者action、main Esc、End→実pointer再入場、禁止prefixの作者/PTY非送信、catalog更新中prefix、app間/terminal切替、旧portとmodal中拒否、ordinary拡張と同名pane面のengage/Esc、390px mobile mainを確認。pageerror0。`/tmp/soda-workspace-organization-main-browser-v5-eu2f7a_m/tmp/soda-main-direct-browser-P1xlae/main-mobile.png`をroot目視。T5全体の受入・独立点検ではなくmain接続の限定確認。

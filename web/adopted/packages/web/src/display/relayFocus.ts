@@ -4,6 +4,19 @@
  * 切り替えの結果、端末（xterm の入力欄）がフォーカスを持っていたら、タブ行の選ばれているタブへ移す（無ければアプリ画面の根・どちらも無ければ blur）。
  * 端末で打つには、利用者が端末を押す。行き先がアプリのタブなら、そのメイン画面が枠へフォーカスを移す（端末ではないので、そのまま）。
  */
+let suppressUntil=0, relayGeneration=0;
+let releaseInput:(()=>void)|null=null;
+/** A trusted parent gesture cancels the delayed relay focus work. */
+export function beginRelayNavigation(doc:Document=document):void {
+  releaseInput?.();const generation=++relayGeneration;const w=doc.defaultView;
+  suppressUntil=performance.now()+350;
+  const cleanup=()=>{doc.removeEventListener('pointerdown',cancel,true);doc.removeEventListener('keydown',cancel,true);if(releaseInput===cleanup)releaseInput=null;};
+  const cancel=(event:Event)=>{if(!event.isTrusted)return;relayGeneration++;suppressUntil=0;cleanup();};
+  releaseInput=cleanup;doc.addEventListener('pointerdown',cancel,true);doc.addEventListener('keydown',cancel,true);
+  w?.setTimeout(()=>{if(generation===relayGeneration)cleanup();},350);
+}
+export function relayAutofocusSuppressed():boolean { return performance.now()<suppressUntil; }
+
 const TERMINAL_SELECTOR = ".xterm, .terminal-pane";
 
 function terminalFocused(doc: Document): boolean {
@@ -30,5 +43,6 @@ export function parkFocusOffTerminal(doc: Document = document): boolean {
 export function parkFocusAfterRelay(doc: Document = document): void {
   const w = doc.defaultView;
   if (!w) return;
-  for (const ms of [0, 50, 200]) w.setTimeout(() => parkFocusOffTerminal(doc), ms);
+  const generation=relayGeneration;
+  for (const ms of [0, 50, 200]) w.setTimeout(() => {if(generation===relayGeneration)parkFocusOffTerminal(doc);}, ms);
 }

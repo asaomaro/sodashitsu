@@ -4,6 +4,7 @@ import { DisplayHostKey, NativeCompositionKey } from "../injection.js";
 import type { PluginTab } from "@sodashitsu/protocol";
 import {useSettingsStore} from "../store/settings.js";
 import { useDisplayStore } from "../store/display.js";
+import { useSessionStore } from "../store/session.js";
 import { displayLabel } from "../display/displayLabel.js";
 import DisplayFrame from "./DisplaySurface.vue";
 import {primaryFace} from '../../../../../src/app-views';
@@ -33,6 +34,13 @@ const face=computed(()=>{
   return primaryFace(native.apps.catalog.catalog,workspace.id,tab.id,pane,native.faceClient.views,props.mobile===true,useSettingsStore().displayScriptEnabled===true);
 });
 const info=computed(()=>face.value?.entry ? faceInfo(face.value.entry.metadata) : null);
+function directCurrent():boolean {
+  const entry=face.value?.entry, current=info.value;
+  const tab=useSessionStore().tabs.get(view.tabId ?? '');
+  return !!entry && !!current && tab?.nativeApp?.paneId===props.paneId && tab.nativeApp.perspective==='app'
+    && entry.metadata.id===current.id && entry.metadata.version===current.version
+    && entry.metadata.owner.scope!=='pane' && entry.metadata.format==='script-html';
+}
 const content = computed(() => info.value ? displays.contents.get(info.value.id) : undefined);
 </script>
 
@@ -40,11 +48,11 @@ const content = computed(() => info.value ? displays.contents.get(info.value.id)
   <section ref="root" tabindex="-1" class="plugin-view" data-plugin-view :data-mobile-view="mobile || undefined" :data-plugin="appKey" :data-display-root="info?.id">
     <header v-if="info" class="plugin-view-head" data-display-chrome>
       <span>{{ displayLabel(info) }}</span>
-      <DisplayScriptMark :info="info" part="mark" />
-      <DisplayScriptMark :info="info" part="button" />
-      <DisplayScriptMark :info="info" part="end" />
+      <DisplayScriptMark :info="info" part="mark" :main="directCurrent()" />
+      <DisplayScriptMark :info="info" part="button" :main="directCurrent()" />
+      <DisplayScriptMark :info="info" part="end" :main="directCurrent()" />
     </header>
-    <DisplayFrame v-if="info" :key="info.id" :info="info" :content="content" main />
+    <DisplayFrame v-if="info" :key="info.id" :info="info" :content="content" main :direct-check="directCurrent" />
     <div v-else class="plugin-view-empty" role="status">
       {{ face?.reason ?? 'アプリの情報を確認しています。' }}
     </div>

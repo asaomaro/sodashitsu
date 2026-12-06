@@ -7,18 +7,33 @@ import { useViewStore } from '../store/view.js';
 import { headFocusTarget } from '../display/displayOps.js';
 import { registerFrame,unregisterFrame } from '../display/frameRegistry.js';
 import NativeFrame from '../../../../../src/components/DisplayFrame.vue';
-const props=defineProps<{info:DisplayInfo;content?:unknown;main?:boolean}>();
+import { PrefixRelay } from '../display/prefixRelay.js';
+import { beginRelayNavigation, parkFocusAfterRelay } from '../display/relayFocus.js';
+import { chordToKeyInput } from '@sodashitsu/client-core';
+const props=defineProps<{info:DisplayInfo;content?:unknown;main?:boolean;directCheck?:()=>boolean}>();
 const controller=inject(DisplayControllerKey,null),host=inject(DisplayHostKey,undefined),store=useDisplayStore(),view=useViewStore();
 const entry=computed(()=>{void store.infos;return controller?.view(props.info.id) ?? null;});
 const frame=ref<InstanceType<typeof NativeFrame>|null>(null),head=ref<HTMLElement>();
 const registration={focusInside:()=>frame.value?.focusInside(),engageFromButton:(event:Pick<MouseEvent,'detail'>)=>frame.value?.engage(event as MouseEvent),endEngage:()=>{frame.value?.end();host?.focusTerminal(props.info.paneId);}};
-const blocked=computed(()=>view.modalOpen || document.hidden);
+const blocked=computed(()=>view.modalOpen || document.hidden || (!!props.main && (view.keysCaptured || view.graphVisible)));
+const keymap=computed(()=>host?.relayKeymap?.());
+let relay:PrefixRelay|null=null;
+watch(keymap,()=>{relay?.dispose();relay=null;});
+const direct=computed(()=>{
+ const map=keymap.value;if(!props.main||!props.directCheck||!props.directCheck()||props.info.format!=='script-html'||props.info.metadata.owner.scope==='pane'||!map||!host?.runRelayedAction)return undefined;
+ const prefix=chordToKeyInput(map.prefix);
+ const version=props.info.version,id=props.info.id,instance=entry.value?.instance;
+ const current=()=>!!instance&&keymap.value===map&&!!props.directCheck?.()&&!blocked.value&&props.info.id===id&&props.info.version===version&&entry.value?.instance===instance&&entry.value.metadata.id===id&&entry.value.metadata.version===version;
+ const ensure=()=>relay??=new PrefixRelay({keymap:()=>map,run:action=>{if(!current())return;beginRelayNavigation();host.runRelayedAction!(action);parkFocusAfterRelay();}});
+ return {prefix:{key:prefix.key,ctrl:prefix.ctrl,alt:prefix.alt,shift:prefix.shift,meta:prefix.meta},current,activity:()=>current()&&ensure().activity(),start:()=>current()?ensure().start():false,key:(input:import('../../../../../src/display-frame/protocol').RelayKey)=>current()?ensure().key(input):false};
+});
 function sync(){if(props.main)controller?.manager.releaseOrdinary(props.info.metadata);else controller?.ordinary(props.info.metadata,false,true);}
 onMounted(()=>{head.value=headFocusTarget(props.info.id) ?? undefined;sync();registerFrame(props.info.id,registration);});
 watch(()=>props.info.version,sync);
-onBeforeUnmount(()=>{unregisterFrame(props.info.id,registration);props.main ? controller?.manager.visibility(props.info.metadata,false) : controller?.ordinary(props.info.metadata,false,false);});
+onBeforeUnmount(()=>{relay?.dispose();relay=null;unregisterFrame(props.info.id,registration);props.main ? controller?.manager.visibility(props.info.metadata,false) : controller?.ordinary(props.info.metadata,false,false);});
 function escape(){host?.focusTerminal(props.info.paneId);}
 function engaged(value:boolean){
+ if(!value)relay?.dispose();
  if(value)store.setFocused(props.info.id);
  else if(store.focusedDisplayId===props.info.id)store.setFocused(null);
 }
@@ -28,7 +43,7 @@ function closing(element:HTMLElement){
 </script>
 <template>
  <div class="display-frame-wrap">
-  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" external-controls @escape="escape" @closing="closing" @engaged="engaged" />
+  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" external-controls @escape="escape" @closing="closing" @engaged="engaged" />
   <p v-if="entry?.error" class="display-frame-note" role="status">表示を読み込めませんでした。</p>
  </div>
 </template>
