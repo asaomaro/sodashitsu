@@ -1,3 +1,4 @@
+import {setNativeProject} from '../../../../../candidate/native-project-setting';
 import {useSessionStore} from "../store/session.js";
 import { useViewerTabsStore } from "../store/viewerTabs.js";
 import type { AgentIntegrationInstallResult, AgentIntegrationKind, ItemTarget, NewCwd, PaneMoveBlock, WorkspaceGroup } from "@sodashitsu/protocol";
@@ -375,6 +376,27 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
       },after);
       if(this.view.dialogContext===ctx)this.view.closeDialog();
     } catch {this.view.toast('アプリを作成できませんでした。候補を確認し直してください');}
+  }
+
+  confirmNativeBuiltin(label:string,revision:number):void {
+    const ctx=this.view.dialogContext,owner=this.nativeApps;
+    if(ctx?.kind!=='newTab'||!owner)return;
+    const workspace=ctx.workspaceId,project=this.session.workspaces.get(workspace)?.projectDir;
+    if(!project)return;
+    const selected={workspace:this.view.workspaceId,tab:this.view.tabId,pane:this.view.focusedPaneId,screen:this.view.screen},physical=owner.client.connectionId;
+    const unchanged=()=>this.machines.selectedId===LOCAL_MACHINE_ID && this.view.workspaceId===selected.workspace && this.view.tabId===selected.tab && this.view.focusedPaneId===selected.pane && this.view.screen===selected.screen && this.session.workspaces.get(workspace)?.projectDir===project;
+    const after=()=>unchanged()&&!this.view.modalOpen&&physical!==null&&owner.client.connectionId===physical;
+    const before=()=>unchanged()&&owner.catalog.catalog?.workspace_id===workspace&&owner.catalog.catalog.source_revision===revision;
+    try {
+      owner.submit({kind:'create_builtin',workspace_id:workspace,label:label.trim()},before,(document,outcome)=>{
+        if(!('tab_id' in outcome))return;
+        const tab=document.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===outcome.tab_id),pane=tab?.panes.find(p=>p.id===outcome.pane_id);
+        if(!tab||!pane||pane.content.kind!=='app'||pane.content.binding.id!==outcome.instance_id||pane.content.binding.extension_key!=='builtin:workspace'||tab.app_perspective!=='app')return;
+        const worker=tab.panes.find(p=>p.id===tab.focused_pane_id&&p.content.kind==='terminal');if(!worker||!after())return;
+        this.view.setView(workspace,tab.id);this.view.focusPane(worker.id);
+      },after);
+      if(this.view.dialogContext===ctx)this.view.closeDialog();
+    } catch {this.view.toast('開発タブを作成できませんでした');}
   }
 
   /** T23（`NameDialog`）が新規 tab の名前を確定したときに呼ぶ。 */
@@ -1665,12 +1687,23 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     if (ws) this.view.openDialogWithContext({ kind: "projectFolder", workspaceId, currentPath: ws.projectDir ?? "" });
   }
 
+  private projectRequest:object|null=null;
   confirmProjectFolder(path: string): void {
-    const ctx = this.view.dialogContext;
-    if (ctx?.kind !== "projectFolder") return;
-    void this.conn.request("workspace.set_project_folder", { workspaceId: ctx.workspaceId, path: path.trim() || null })
-      .then(() => { if (this.view.dialogContext === ctx) this.view.closeDialog(); })
-      .catch(() => this.view.toast("PJフォルダを設定できません。サーバ側に存在する絶対パスを指定してください"));
+    const ctx=this.view.dialogContext,owner=this.nativeApps;
+    if(ctx?.kind!=='projectFolder'||!owner||this.projectRequest)return;
+    const workspace=ctx.workspaceId,project=path.trim()||null,old=ctx.currentPath||null;
+    const captured=owner.client.state,target=captured?.snapshot.workspaces.find(w=>w.id===workspace);
+    if(!target||target.project_dir!==old){this.view.toast('PJフォルダが変更されました。読み直してください');return;}
+    if(project===old){this.view.closeDialog();return;}
+    const token={};this.projectRequest=token;
+    const before=()=>this.projectRequest===token&&this.view.dialogContext===ctx&&this.machines.selectedId===LOCAL_MACHINE_ID&&owner.client.state===captured&&owner.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.project_dir===old;
+    void setNativeProject(owner,workspace,project,before).then(()=>{
+      if(this.projectRequest===token&&this.view.dialogContext===ctx)this.view.closeDialog();
+    }).catch(error=>{
+      if(this.projectRequest!==token||this.view.dialogContext!==ctx)return;
+      const code=typeof error==='object'&&error!==null&&'code' in error?String(error.code):'';
+      this.view.toast(code==='outcome_unknown'||code==='committed_state_unavailable'?'PJフォルダの変更結果を確認できません。自動で再送しません':'PJフォルダを設定できません。サーバ側に存在する絶対パスを指定してください');
+    }).finally(()=>{if(this.projectRequest===token)this.projectRequest=null;});
   }
 
   confirmRenameWorkspace(label: string): void {

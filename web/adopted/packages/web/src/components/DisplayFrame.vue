@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed,inject,onBeforeUnmount,onMounted,watch,ref } from 'vue';
-import type { DisplayInfo } from '../display/faceInfo.js';
+import type { NativeDisplayInfo } from '../display/faceInfo.js';
 import { DisplayControllerKey,DisplayHostKey } from '../injection.js';
 import { useDisplayStore } from '../store/display.js';
 import { useViewStore } from '../store/view.js';
@@ -10,7 +10,7 @@ import NativeFrame from '../../../../../src/components/DisplayFrame.vue';
 import { PrefixRelay } from '../display/prefixRelay.js';
 import { beginRelayNavigation, parkFocusAfterRelay } from '../display/relayFocus.js';
 import { chordToKeyInput } from '@sodashitsu/client-core';
-const props=defineProps<{info:DisplayInfo;content?:unknown;main?:boolean;directCheck?:()=>boolean}>();
+const props=defineProps<{info:NativeDisplayInfo;content?:unknown;main?:boolean;directCheck?:()=>boolean}>();
 const controller=inject(DisplayControllerKey,null),host=inject(DisplayHostKey,undefined),store=useDisplayStore(),view=useViewStore();
 const entry=computed(()=>{void store.infos;return controller?.view(props.info.id) ?? null;});
 const frame=ref<InstanceType<typeof NativeFrame>|null>(null),head=ref<HTMLElement>();

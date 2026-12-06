@@ -25,7 +25,7 @@ import { rejected as arrangementRejected, result as arrangementResult } from './
 import { rejected as transferRejected, result as transferResult } from './pane-transfer';
 import { notes as parseNotes, todos as parseTodos, toolsSubscription, reportRef, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
 import { parseInfo, parseResolve, parsePrepared, parseAction, parseTerminalError, validateCandidates, TerminalFileError, type TerminalFilePort, type Candidate as TerminalCandidate, type ResolveResult, type Locality, type Purpose, type ActionResult, type OpenResult } from './terminal-file-api';
-import {GIT_REPLY_BYTES,gitJSON,gitRequest,gitHistory,gitChanges,gitDiff,gitErrorCode,type GitHistory,type GitChanges,type GitDiff,type GitMode} from './git';
+import {GIT_REPLY_BYTES,gitJSON,gitRequest,gitHistory,gitGraph,gitChanges,gitDiff,gitErrorCode,type GitHistory,type GitGraph,type GitChanges,type GitDiff,type GitMode} from './git';
 import { historyCatalogue, historyChild, historyQuery, historyResumeParams, type HistoryCatalogue, type HistoryChild, type HistoryQuery, type HistorySession } from './agent-history';
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
   summarySourceChanged, summarySubscription, summarySettingsSnapshot, summarySettingsChanged, savedSummarySettings, type SavedSummarySettings, type SummarySettingsSnapshot, type ConversationSource, type ConversationSummary, type SummaryCatalog,
@@ -2676,11 +2676,12 @@ export class Client {
     const result=await decode(raw);
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
   }
-  private async gitRead(kind:string,body:string,cancelled?:Promise<void>):Promise<unknown> {
+  private async gitRead(kind:'history'|'graph'|'status'|'commit-diff'|'worktree-diff',body:string,cancelled?:Promise<void>):Promise<unknown> {
     this.requireReady();const epoch=this.epoch;
     const result=await this.http(`/api/v1/files/git-${kind}`,{method:'POST',headers:{'Content-Type':'application/json'},body},cancelled,{maximum:GIT_REPLY_BYTES,readOnly:true,parse:gitJSON,expectedStatus:200,errorMaximum:FILE_SMALL_BYTES,busyCode:'file_busy',error:(status,raw)=>new OperationError(gitErrorCode(status,raw))});
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
   }
+  async gitGraph(workspace:UUID,cancelled?:Promise<void>):Promise<GitGraph> {const id=uuid(workspace);return gitGraph(await this.gitRead('graph',gitRequest(id,null),cancelled),id);}
   async gitHistory(workspace:UUID,cancelled?:Promise<void>):Promise<GitHistory> {const id=uuid(workspace);return gitHistory(await this.gitRead('history',gitRequest(id,null),cancelled),id);}
   async gitChanges(workspace:UUID,cancelled?:Promise<void>):Promise<GitChanges> {const id=uuid(workspace);return gitChanges(await this.gitRead('status',gitRequest(id,null),cancelled),id);}
   async gitCommitDiff(workspace:UUID,commit:string,path:string|null,cancelled?:Promise<void>):Promise<GitDiff> {const id=uuid(workspace);return gitDiff(await this.gitRead('commit-diff',gitRequest(id,path,commit),cancelled),id,'commit',commit,path);}

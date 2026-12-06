@@ -1,3 +1,4 @@
+import {BUILTIN_VIEWS} from '@sodashitsu/protocol';
 import { nativeViewPlacements } from '../../../../candidate/native-app-placements';
 import { DisplayFocus,displayFocusKey } from '../../../../src/display-focus';
 import { notificationZoomFor } from '../../../../candidate/native-notification-open';
@@ -423,7 +424,8 @@ const extensionController = new ExtensionController({
   toast: (message) => view.toast(message),
 });
 
-watch(() => view.authRequiredCount, () => {extensionController.resetForSession();displayController.resetForMachineSwitch();connection.apps.reset();}, { flush: 'sync' });
+watch(() => view.authRequiredCount, () => {extensionController.resetForSession();displayController.resetForMachineSwitch();connection.apps.reset();connection.resetWorkspaceEditors();}, { flush: 'sync' });
+watch(() => machines.selectedId, () => connection.resetWorkspaceEditors(), {flush:'sync'});
 
 // 表示の面（20261007-soda-extensions）。接続のたびに `display.subscribe` して名乗り、全 pane の面の見出しを受け取る（下の `onOpened`）。
 const displayController = new DisplayController({
@@ -435,11 +437,28 @@ const displayController = new DisplayController({
 
 useDisplayStore(pinia).setViewPlacements((info,tabId,instanceId)=>{
   void connection.apps.revision.value;
-  return connection.apps.perspectiveChanging ? [] : nativeViewPlacements(connection.apps.catalog.catalog,connection.client.state,info.metadata,tabId,instanceId);
+  if(connection.apps.perspectiveChanging)return [];
+  if(!info.metadata){
+    const w=connection.client.state?.snapshot.workspaces.find(w=>w.id===view.workspaceId),tab=w?.tabs.find(t=>t.id===tabId),binding=tab?.views.find(v=>v.id===instanceId);
+    const def=BUILTIN_VIEWS.find(v=>v.id===binding?.view_id);
+    return connection.apps.catalog.catalog?.workspace_id===w?.id && w?.project_dir && binding?.extension_key==='builtin:workspace' && binding.target==='tab' && binding.pane_id===info.paneId && binding.id===info.id && def ? def.placements : [];
+  }
+  return nativeViewPlacements(connection.apps.catalog.catalog,connection.client.state,info.metadata,tabId,instanceId);
 });
 useDisplayStore(pinia).setViewMover(async move=>{
   const workspace=view.workspaceId,tabId=view.tabId,tab=connection.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===tabId);
   const binding=tab?.views.find(v=>v.id===move.viewInstanceId),catalog=connection.apps.catalog.catalog;
+  if(binding?.extension_key==='builtin:workspace'){
+    const def=BUILTIN_VIEWS.find(v=>v.id===binding.view_id),project=connection.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.project_dir;
+    if(!workspace||tabId!==move.tabId||!catalog||catalog.workspace_id!==workspace||!project||binding.target!=='tab'||!def||!(def.placements as readonly string[]).includes(move.placement))throw Error('stale');
+    const stamp=JSON.stringify(binding),connectionId=connection.client.connectionId,selectedPane=view.focusedPaneId,screen=view.screen;
+    const current=()=>machines.selectedId===LOCAL_MACHINE_ID&&view.workspaceId===workspace&&view.tabId===tabId&&connection.client.connectionId===connectionId&&connection.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.project_dir===project&&JSON.stringify(connection.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===tabId)?.views.find(v=>v.id===binding.id))===stamp;
+    const id=connection.apps.submit({kind:'move_builtin_view',instance_id:binding.id,placement:move.placement},current);
+    await connection.apps.wait(id,()=>connectionId!==null&&connection.client.connectionId===connectionId);
+    await connection.client.refreshState(()=>connectionId!==null&&connection.client.connectionId===connectionId);
+    const actual=connection.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===tabId)?.views.find(v=>v.id===binding.id);
+    if(!actual||actual.placement!==move.placement||view.workspaceId!==workspace||view.tabId!==tabId||view.focusedPaneId!==selectedPane||view.screen!==screen||view.modalOpen)throw Error('not current');return;
+  }
   const candidate=catalog?.candidates.find(c=>c.selection.extension_key===binding?.extension_key);
   const decl=candidate?.views.find(v=>v.declaration.id===binding?.view_id);
   if(!workspace||tabId!==move.tabId||!binding||!catalog||catalog.workspace_id!==workspace||!candidate||!decl?.available||!decl.declaration.placements.includes(move.placement))throw Error('stale');
@@ -471,10 +490,10 @@ const syncAppDemand=()=>{
  const dialog=view.dialogContext;
  const closeTarget=dialog?.kind==='confirmClose'?dialog.targets[0]:undefined;
  const closeTab=closeTarget?.type==='tab'?session.tabs.get(closeTarget.id):closeTarget?.type==='pane'?session.tabs.get(session.panes.get(closeTarget.id)?.tabId ?? ''):undefined;
- const workspace=dialog?.kind==='newTab'?dialog.workspaceId:closeTab?.workspaceId ?? view.workspaceId;
+ const workspace=dialog?.kind==='newTab'||dialog?.kind==='projectFolder'?dialog.workspaceId:closeTab?.workspaceId ?? view.workspaceId;
  const tab=view.tabId ? session.tabs.get(view.tabId) : undefined;
  const hasApp=!!tab && [...session.panes.values()].some(p=>p.tabId===tab.id && p.virtual);
- const needed=dialog?.kind==='newTab'||dialog?.kind==='addView'||dialog?.kind==='confirmClose' && !!closeTab && (!!closeTab.nativeApp || !!closeTab.views?.length)||!!tab?.nativeApp||!!tab?.views?.length||hasApp;
+ const needed=dialog?.kind==='newTab'||dialog?.kind==='projectFolder'||dialog?.kind==='addView'||dialog?.kind==='confirmClose' && !!closeTab && (!!closeTab.nativeApp || !!closeTab.views?.length)||!!tab?.nativeApp||!!tab?.views?.length||hasApp;
  connection.apps.view(workspace,needed && machines.selectedId===LOCAL_MACHINE_ID && view.connectionState==='open' && !document.hidden);
  displayController.sync();
 };

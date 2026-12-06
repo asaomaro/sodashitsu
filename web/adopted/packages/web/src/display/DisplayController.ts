@@ -1,3 +1,4 @@
+import {BUILTIN_VIEWS} from '@sodashitsu/protocol';
 import {ordinaryFaces,primaryFace,viewFace} from '../../../../../src/app-views';
 import type { NativeComposition } from '../../../../../candidate/native-composition';
 import type { DisplayMetadata } from '../../../../../src/displays';
@@ -66,10 +67,6 @@ export class DisplayController {
     }
     if(!this.opts.active())return;
     const manager=this.opts.composition.faceClient;
-    if(!manager.metadataReady) {
-      this.opts.store.replaceAll([...this.opts.store.infos.values()].filter(face=>this.panes.includes(face.paneId)));
-      return;
-    }
     const doc=this.opts.composition.client.state, catalogue=this.opts.composition.apps.catalog.catalog;
     const allowed=new Map<string,import('../../../../../src/display-client').DisplayView>();
     const mainIds=new Set<string>();
@@ -87,14 +84,29 @@ export class DisplayController {
         if(face.entry)allowed.set(face.entry.metadata.id,face.entry);
       }
     }
+    const existing = manager.metadataReady ? [...allowed.values()].map(view=>faceInfo(view.metadata)) : [...this.opts.store.infos.values()].filter(face=>!!face.metadata && this.panes.includes(face.paneId));
+    const builtin:import('./faceInfo.js').BuiltinDisplayInfo[]=[];
+    if(doc)for(const workspace of doc.snapshot.workspaces)for(const tab of workspace.tabs)for(const binding of tab.views){
+      if(binding.extension_key!=='builtin:workspace'||binding.target!=='tab'||!this.panes.includes(binding.pane_id)||!tab.panes.some(p=>p.id===binding.pane_id))continue;
+      const def=BUILTIN_VIEWS.find(v=>v.id===binding.view_id);if(!def||!(def.placements as readonly string[]).includes(binding.placement))continue;
+      const band=binding.placement==='band-top'||binding.placement==='band-bottom';
+      builtin.push({id:binding.id,paneId:binding.pane_id,name:binding.id.replaceAll('-',''),title:def.title,kind:band?'band':'panel',format:'html',size:band?32:binding.view_id==='files'?280:420,collapsed:false,source:{type:'builtin',id:'workspace',scope:'user'},...(band?{edge:binding.placement==='band-top'?'top' as const:'bottom' as const}:{dock:binding.placement as 'left'|'right'|'top'|'bottom'|'float'})});
+    }
     this.opts.store.setMainFaceIds(mainIds);
-    this.opts.store.replaceAll([...allowed.values()].map(view=>faceInfo(view.metadata)));
+    this.opts.store.replaceAll([...existing,...builtin]);
   }
   view(id:string) {return this.opts.composition.faceClient.views.find(view=>view.metadata.id===id) ?? null;}
   ordinary(metadata:DisplayMetadata,collapsed:boolean,visible:boolean):void {
     this.opts.composition.faceClient.ordinary(metadata,collapsed,visible);
   }
   dismiss(selector:{id:string}|{paneId:string}):void {
+    const composition=this.opts.composition,doc=composition.client.state;
+    const bindings=doc?.snapshot.workspaces.flatMap(w=>w.tabs.flatMap(t=>t.views.filter(v=>v.extension_key==='builtin:workspace'&&('id' in selector ? v.id===selector.id : v.pane_id===selector.paneId)).map(v=>({workspace:w.id,tab:t.id,binding:v}))))??[];
+    for(const item of bindings){
+      const connection=composition.client.connectionId,stamp=JSON.stringify(item.binding);
+      const current=()=>this.opts.active()&&connection!==null&&composition.client.connectionId===connection&&JSON.stringify(composition.client.state?.snapshot.workspaces.find(w=>w.id===item.workspace)?.tabs.find(t=>t.id===item.tab)?.views.find(v=>v.id===item.binding.id))===stamp;
+      void composition.apps.requireCatalog(item.workspace,current).then(()=>{if(current())composition.apps.submit({kind:'remove_view',instance_id:item.binding.id},current);}).catch(()=>this.opts.toast('ビューを閉じられませんでした'));
+    }
     const targets=this.opts.composition.faceClient.views.filter(view=>'id' in selector ? view.metadata.id===selector.id : view.metadata.pane_id===selector.paneId);
     for(const target of targets)try {this.opts.composition.faceClient.dismiss(target.metadata);}catch {this.opts.toast('表示を閉じられませんでした');}
   }

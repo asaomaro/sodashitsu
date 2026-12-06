@@ -56,7 +56,7 @@ export class AppOperations {
   if(record.status==='succeeded'&&entry.intent.kind==='config'){
    const result=appConfigResult(record.result_json!);if(!result.published||!result.outcome)throw new ProtocolError();
    const outcome=result.outcome,kind=entry.intent.change.kind;
-   if(kind==='create'?!('tab_id' in outcome):kind==='add_view'?(!('instance_id' in outcome)||'tab_id' in outcome):kind==='move_view'||kind==='set_project'||kind==='set_perspective'?!('updated' in outcome):!('closed' in outcome))throw new ProtocolError();
+   if(kind==='create'||kind==='create_builtin'?!('tab_id' in outcome):kind==='add_view'||kind==='add_builtin_view'?(!('instance_id' in outcome)||'tab_id' in outcome):kind==='move_view'||kind==='move_builtin_view'||kind==='set_project'||kind==='set_perspective'?!('updated' in outcome):!('closed' in outcome))throw new ProtocolError();
   }
   return record;
  }

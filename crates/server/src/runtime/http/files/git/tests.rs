@@ -461,3 +461,77 @@ async fn actual_git_worktree_http_rejects_unknown_oversize_and_revoked_requests(
     );
     f.finish().await;
 }
+
+#[tokio::test]
+async fn graph_returns_one_real_git_observation_for_merge_and_project_subdirectory() {
+    use std::process::Command;
+    let f = AgentHttpFixture::new().await;
+    let repo = f.root.join("graph-repo");
+    let project = repo.join("project");
+    fs::create_dir_all(&project).unwrap();
+    assign(&f, Some(&project));
+    let request = json!({"workspace_id": f.workspace});
+    let fetch = || {
+        f.client
+            .post(format!("{}{GRAPH_PATH}", f.server.url()))
+            .header("cookie", &f.cookie)
+            .json(&request)
+            .send()
+    };
+    assert_eq!(
+        checked(fetch().await.unwrap(), StatusCode::OK).await["status"],
+        "not_repository"
+    );
+    fixture_git(&repo, &["init", "-b", "main"]);
+    assert_eq!(
+        checked(fetch().await.unwrap(), StatusCode::OK).await["text"],
+        ""
+    );
+    fs::write(project.join("base"), "base").unwrap();
+    fixture_git(&repo, &["add", "."]);
+    fixture_git(&repo, &["commit", "-m", "base"]);
+    fixture_git(&repo, &["checkout", "-b", "topic"]);
+    fs::write(project.join("topic"), "topic").unwrap();
+    fixture_git(&repo, &["add", "."]);
+    fixture_git(&repo, &["commit", "-m", "topic"]);
+    fixture_git(&repo, &["checkout", "main"]);
+    fs::write(repo.join("outside"), "outside").unwrap();
+    fixture_git(&repo, &["add", "."]);
+    fixture_git(&repo, &["commit", "-m", "outside"]);
+    fixture_git(&repo, &["merge", "--no-ff", "topic", "-m", "merge"]);
+    fixture_git(&repo, &["commit", "--allow-empty", "-m", "empty commit"]);
+    let empty_oid = fixture_git(&repo, &["rev-parse", "HEAD"]);
+    for cwd in [&repo, &project] {
+        assign(&f, Some(cwd));
+        let actual = checked(fetch().await.unwrap(), StatusCode::OK).await;
+        let expected = Command::new("/usr/bin/git")
+            .current_dir(cwd)
+            .env_clear()
+            .envs([
+                ("LC_ALL", "C"),
+                ("GIT_CONFIG_GLOBAL", "/dev/null"),
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+            ])
+            .args([
+                "log",
+                "--graph",
+                "--format=%H %s %d",
+                "--decorate",
+                "--all",
+                "--no-color",
+                "-n",
+                "150",
+                "--",
+                ".",
+            ])
+            .output()
+            .unwrap();
+        assert!(expected.status.success());
+        let expected = String::from_utf8(expected.stdout).unwrap();
+        assert!(!expected.contains(&empty_oid));
+        assert_eq!(actual["text"], expected);
+        assert_eq!(actual["status"], "graph");
+        assert_eq!(actual["truncated"], false);
+    }
+    f.finish().await;
+}

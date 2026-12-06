@@ -207,7 +207,7 @@ fn validate_git_request(path: &str, headers: &HeaderMap, body: &[u8]) -> Result<
     use sodashitsu_workspace_files::{GitCommitDiffRequest, GitWorktreeDiffRequest, ScopeRequest};
     json_input(headers)?;
     match path {
-        "/api/v1/files/git-history" | "/api/v1/files/git-status" => {
+        "/api/v1/files/git-history" | "/api/v1/files/git-graph" | "/api/v1/files/git-status" => {
             ScopeRequest::parse(body).map(|_| ())
         }
         "/api/v1/files/git-commit-diff" => GitCommitDiffRequest::parse(body).map(|_| ()),
@@ -550,6 +550,7 @@ mod tests {
         let workspace = sodashitsu_domain::new_id().unwrap();
         for (path, limit, body) in [
             ("git-history", 1024, json!({"workspace_id":workspace})),
+            ("git-graph", 1024, json!({"workspace_id":workspace})),
             ("git-status", 1024, json!({"workspace_id":workspace})),
             (
                 "git-commit-diff",

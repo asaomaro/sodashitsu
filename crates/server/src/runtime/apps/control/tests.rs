@@ -721,3 +721,87 @@ async fn last_worker_close_through_apps_removes_tab_and_stops_worker() {
     );
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn builtin_app_and_views_use_real_journal_without_extension_context() {
+    let f = Fixture::new(false).await;
+    f.disable().await;
+    let no_project = f
+        .change(json!({"kind":"create_builtin","workspace_id":f.workspace,"label":"開発"}))
+        .await;
+    assert_eq!(no_project["status"], "rejected");
+    let project = f.change(json!({"kind":"set_project","workspace_id":f.workspace,"project_dir":f.path.to_str().unwrap()})).await;
+    assert_eq!(project["status"], "succeeded");
+    let created = f
+        .change(json!({"kind":"create_builtin","workspace_id":f.workspace,"label":"開発"}))
+        .await;
+    assert_eq!(created["status"], "succeeded");
+    let made = outcome(&created);
+    let tab = made["tab_id"].clone();
+    let pane = made["pane_id"].clone();
+    let document = f.server.shared.panes.current().unwrap();
+    let actual = document.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id.to_string() == tab.as_str().unwrap())
+        .unwrap();
+    assert_eq!(actual.label, "開発");
+    assert_eq!(
+        actual
+            .panes
+            .iter()
+            .filter(|p| p.content.terminal().is_some())
+            .count(),
+        1
+    );
+    assert!(actual.panes.iter().any(|p| matches!(&p.content, PaneContent::App { binding } if binding.extension_key == BUILTIN_WORKSPACE)));
+    let invalid = f.change(json!({"kind":"add_builtin_view","tab_id":tab,"pane_id":pane,"view_id":"files","placement":"top"})).await;
+    assert_eq!(invalid["status"], "rejected");
+    let added = f.change(json!({"kind":"add_builtin_view","tab_id":tab,"pane_id":pane,"view_id":"files","placement":"left"})).await;
+    assert_eq!(added["status"], "succeeded");
+    let instance = outcome(&added)["instance_id"].clone();
+    let invalid_move = f
+        .change(json!({"kind":"move_builtin_view","instance_id":instance,"placement":"bottom"}))
+        .await;
+    assert_eq!(invalid_move["status"], "rejected");
+    let moved = f
+        .change(json!({"kind":"move_builtin_view","instance_id":instance,"placement":"right"}))
+        .await;
+    assert_eq!(moved["status"], "succeeded");
+    let current = f.server.shared.panes.current().unwrap();
+    let view = current.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .flat_map(|t| &t.views)
+        .find(|v| v.id.to_string() == instance.as_str().unwrap())
+        .unwrap();
+    assert_eq!(view.extension_key, BUILTIN_WORKSPACE);
+    assert_eq!(view.target, sodashitsu_domain::ViewTarget::Tab);
+    assert_eq!(view.placement, sodashitsu_domain::ViewPlacement::Right);
+    let switched = f
+        .change(json!({"kind":"set_perspective","tab_id":tab,"perspective":"terminal"}))
+        .await;
+    let removed = f
+        .change(json!({"kind":"remove_view","instance_id":instance}))
+        .await;
+    let cleared = f
+        .change(json!({"kind":"set_project","workspace_id":f.workspace,"project_dir":null}))
+        .await;
+    let closed = f.change(json!({"kind":"close_tab","tab_id":tab})).await;
+    for result in [switched, removed, cleared, closed] {
+        assert_eq!(result["status"], "succeeded");
+    }
+    f.finish().await;
+}
+
+#[test]
+fn builtin_definition_rejects_unknown_and_cross_definition_placements() {
+    use sodashitsu_domain::ViewPlacement::*;
+    assert!(builtin_view("files", Left));
+    assert!(!builtin_view("files", Bottom));
+    assert!(builtin_view("file", Bottom));
+    assert!(builtin_view("git-graph", Bottom));
+    assert!(!builtin_view("git-graph", Left));
+    assert!(builtin_view("git-diff", Right));
+    assert!(!builtin_view("development", Right));
+}

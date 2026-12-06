@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch, nextTick, onBeforeUnmount } from "vue";
+import { computed, inject, ref, watch, nextTick, onBeforeUnmount, onMounted } from "vue";
 import {
   BUILTIN_WORKSPACE_KEY,
   type BuiltinViewId,
@@ -7,7 +7,7 @@ import {
   type WorkspaceToolsParams,
 } from "@sodashitsu/protocol";
 import GitHistoryGraph from "./GitHistoryGraph.vue";
-import { ConnectionKey } from "../injection.js";
+import { NativeCompositionKey } from "../injection.js";
 import { useSessionStore } from "../store/session.js";
 import { useWorkspaceToolsStore } from "../store/workspaceTools.js";
 const props = defineProps<{
@@ -16,8 +16,10 @@ const props = defineProps<{
   kind: Exclude<BuiltinViewId, "statusline">;
   targetPaneId?: string | undefined;
   showHeading?: boolean;
+  ownerId?: string;
 }>();
-const conn = inject(ConnectionKey)!;
+const native = inject(NativeCompositionKey)!;
+const client = native.client;
 const session = useSessionStore(),
   tools = useWorkspaceToolsStore();
 const selection = computed(() => tools.forTab(JSON.stringify([props.tabId, props.targetPaneId])));
@@ -50,16 +52,96 @@ const history = ref(""),
 let generation = 0,
   diffRequest = 0;
 let saveInFlight = false;
-const rootEl = ref<HTMLElement | null>(null);
+let loadedProject:string|null=null;
+const editorRevision=ref(0);
+let mounted=true;
+let editorOwner:import('../../../../../src/file-operations').FileOperations|null=null;
+const editorLease=native.workspaceEditor(props.workspaceId,props.tabId,props.ownerId ?? '',props.kind,()=>{
+  if(loadedPath.value && loadedProject && text.value!==loaded.value)tools.drafts[JSON.stringify([props.workspaceId,loadedProject,loadedPath.value])]={text:text.value,loaded:loaded.value,version:version.value};
+  const d=editorOwner?.document;
+  if(d?.dirty && !(loadedPath.value===d.read.path && loadedProject===d.scope.project_dir && text.value!==loaded.value))tools.drafts[JSON.stringify([props.workspaceId,d.scope.project_dir,d.read.path])]={text:d.draft,loaded:d.read.text,version:d.read.version};
+  editorRevision.value++;
+});
+const editor=editorLease.owner;editorOwner=editor;
+const editorStatus=computed(()=>{void editorRevision.value;return editor.result;});
+const editorCanCheck=computed(()=>{void editorRevision.value;return editor.canCheck;});
+const editorWritable=computed(()=>{void editorRevision.value;const d=editor.document;return !!d?.read.writable&&!d.stale&&!editor.locked&&!d.attempted&&!d.external;});
+if(editor.document && editor.document.scope.workspace_id===props.workspaceId && editor.document.scope.project_dir===session.workspaces.get(props.workspaceId)?.projectDir){
+ const d=editor.document,draft=tools.drafts[JSON.stringify([props.workspaceId,d.scope.project_dir,d.read.path])];
+ loadedProject=d.scope.project_dir;text.value=draft?.text??d.draft;loaded.value=draft?.loaded??d.read.text;version.value=draft?.version??d.read.version;loadedPath.value=d.read.path;pathInput.value=d.read.path;editing.value=text.value!==loaded.value;
+ if(draft && (draft.version!==d.read.version || draft.loaded!==d.read.text)){error.value='ファイルが変更されました。未保存の入力を保持しています';editor.clearDocument();}
+ else if(draft && !editor.locked && d.draft!==draft.text)editor.edit(draft.text);
+}
+async function restoreEditor(){
+ const previous=editor.document, project=session.workspaces.get(props.workspaceId)?.projectDir,connection=client.connectionId,epoch=generation;
+ if(!previous||!project||!connection||previous.scope.workspace_id!==props.workspaceId||previous.scope.project_dir!==project)return;
+ let cancel!:()=>void;const cancelled=new Promise<void>(resolve=>{cancel=resolve;});cancelReads.add(cancel);
+ try{
+  const scope=await client.fileScope(props.workspaceId,cancelled);
+  if(epoch!==generation||!visible.value||client.connectionId!==connection||scope.project_dir!==project)throw new Error('stale-workspace-view');
+  editor.sync(scope,editorLease.generation());const stamp=editor.beginRead(previous.read.path);
+  const next=await client.fileRead(scope.scope_id,previous.read.path,cancelled);
+  if(epoch!==generation||!visible.value||client.connectionId!==connection)throw new Error('stale-workspace-view');
+  const saved=editor.result?.receipt?.state==='saved' && editor.result.receipt.version===next.version && next.text===previous.draft;
+  if(!saved && (next.version!==previous.read.version||next.text!==previous.read.text)){editor.cancelRead();editor.sync(null,editorLease.generation());error.value='ファイルが変更されました。未保存の入力を保持しています';return;}
+  if(!editor.completeRead(stamp,next))return;
+  if(saved){loaded.value=next.text;version.value=next.version;if(text.value!==next.text)editor.edit(text.value);}
+  else if(previous.draft!==next.text)editor.edit(previous.draft);
+ }catch(e){editor.cancelRead();failure(e);}finally{cancelReads.delete(cancel);}
+}
+function captureOwner(){
+ const epoch=generation,project=session.workspaces.get(props.workspaceId)?.projectDir,connection=client.connectionId;
+ return ()=>mounted&&visible.value&&!document.hidden&&native.workspaceLocal()&&generation===epoch&&client.connectionId===connection&&!!project&&session.workspaces.get(props.workspaceId)?.projectDir===project&&!!client.state?.snapshot.workspaces.find(w=>w.id===props.workspaceId&&w.project_dir===project)?.tabs.some(t=>t.id===props.tabId&&(t.views.some(v=>v.id===props.ownerId&&v.extension_key===BUILTIN_WORKSPACE_KEY)||t.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key===BUILTIN_WORKSPACE_KEY)));
+}
+async function checkSave(){
+ if(!visible.value||document.hidden||!native.workspaceLocal()||!editorCanCheck.value)return;
+ const current=captureOwner();if(!current())return;
+ try{await editor.check();if(!current())return;const result=editor.result;if(result?.project!==session.workspaces.get(props.workspaceId)?.projectDir)return;if(result?.receipt?.state==='saved'){message.value='保存しました';if(editor.document?.stale)void restoreEditor();}else if(result?.receipt?.state==='failed'||result?.receipt?.state==='cancelled'){message.value='';error.value=result.receipt.error==='file_changed'?'ファイルが変更されました。未保存の入力を保持しています':`保存できませんでした: ${result.receipt.error ?? result.receipt.state}`;}else message.value='保存結果を確認してください';}catch(e){if(current())failure(e);}
+}
+function forgetSave(){
+ if(editor.busy||editor.result?.phase!=='unknown'||!window.confirm('結果が不明な保存の追跡を終了し、ファイルを読み直します。未保存の入力は保持します。よろしいですか？'))return;
+ const old=editor.document,result=editor.result;
+ if(old?.dirty)tools.drafts[JSON.stringify([props.workspaceId,old.scope.project_dir,old.read.path])]={text:loadedPath.value===old.read.path&&loadedProject===old.scope.project_dir?text.value:old.draft,loaded:old.read.text,version:old.read.version};
+ try{
+  editor.forgetResult();editor.clearDocument();message.value='結果の追跡を終了しました。保存は再送されません';
+  if(result && result.project===session.workspaces.get(props.workspaceId)?.projectDir){
+   text.value=loaded.value='';loadedPath.value='';loadedProject=null;selection.value.path=result.path;void read(result.path);
+  }
+ }catch(e){failure(e);}
+}
+
+let projectSeen=session.workspaces.get(props.workspaceId)?.projectDir ?? null;
+const cancelReads=new Set<()=>void>();
+const stopObserve=native.observeWorkspace(document=>{
+  const w=document?.snapshot.workspaces.find(w=>w.id===props.workspaceId),tab=w?.tabs.find(t=>t.id===props.tabId);
+  const project=w?.project_dir??null;
+  const bound=!!tab && !!props.ownerId && (tab.views.some(v=>v.id===props.ownerId&&v.extension_key==='builtin:workspace')||tab.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key==='builtin:workspace'));
+  if(!bound||project!==projectSeen){projectSeen=project;generation++;for(const cancel of cancelReads)cancel();cancelReads.clear();editor.sync(null,generation);}
+});
+const rootEl = ref<HTMLElement | null>(null), visible=ref(false);
+let visibility:IntersectionObserver|null=null;
+function onPageVisibility(){if(document.hidden){visible.value=false;generation++;for(const cancel of cancelReads)cancel();cancelReads.clear();editor.sync(null,editorLease.generation());}else if(rootEl.value){visibility?.unobserve(rootEl.value);visibility?.observe(rootEl.value);}}
+onMounted(()=>{
+ if(!rootEl.value)return;document.addEventListener('visibilitychange',onPageVisibility);
+ visibility=new IntersectionObserver(entries=>{
+   const next=entries.some(e=>e.target===rootEl.value&&e.isIntersecting&&e.intersectionRect.width>0&&e.intersectionRect.height>0)&&!document.hidden;
+   if(next===visible.value)return;visible.value=next;
+   if(!next){generation++;for(const cancel of cancelReads)cancel();cancelReads.clear();editor.sync(null,editorLease.generation());}
+   else if(props.kind==='file'){if(editor.document?.stale && !editor.locked)void restoreEditor();else if(selection.value.path && !editor.document && !editor.locked && text.value===loaded.value)void read(selection.value.path);}else if(props.kind!=='development')void refresh();
+ });visibility.observe(rootEl.value);
+});
 const draftKey = (path: string) =>
-  JSON.stringify([props.workspaceId, session.workspaces.get(props.workspaceId)?.projectDir, path]);
-watch([text, loaded, version, loadedPath], () => {
-  if (!loadedPath.value) return;
+  JSON.stringify([props.workspaceId, loadedProject, path]);
+function rememberDraft() {
+  if (!loadedPath.value || !loadedProject) return;
   const key = draftKey(loadedPath.value);
   if (text.value !== loaded.value)
     tools.drafts[key] = { text: text.value, loaded: loaded.value, version: version.value };
   else delete tools.drafts[key];
-});
+  const document=editor.document;
+  if(!saveInFlight && !editor.locked && !editor.opening && document?.read.path===loadedPath.value && document.scope.workspace_id===props.workspaceId && document.scope.project_dir===loadedProject && document.read.version===version.value && document.read.text===loaded.value && document.draft!==text.value)editor.edit(text.value);
+}
+watch([text, loaded, version, loadedPath], rememberDraft);
 function beforeUnload(e: BeforeUnloadEvent) {
   if (Object.keys(tools.drafts).length) {
     e.preventDefault();
@@ -68,27 +150,40 @@ function beforeUnload(e: BeforeUnloadEvent) {
 }
 window.addEventListener("beforeunload", beforeUnload);
 onBeforeUnmount(() => {
-  generation++;
+  rememberDraft();
+  mounted=false;generation++;document.removeEventListener('visibilitychange',onPageVisibility);visibility?.disconnect();visibility=null;
+  for(const cancel of cancelReads)cancel();cancelReads.clear();stopObserve();editorLease.release();
   window.removeEventListener("beforeunload", beforeUnload);
 });
 const dirty = computed(() => text.value !== loaded.value);
-async function call(
-  operation: WorkspaceToolsParams["operation"],
-  extra: Partial<WorkspaceToolsParams> = {},
-) {
-  const epoch = generation;
-  const result = await conn.request("workspace.tools", {
-    workspaceId: props.workspaceId,
-    ...(session.workspaces.get(props.workspaceId)?.projectDir
-      ? { expectedFolder: session.workspaces.get(props.workspaceId)!.projectDir }
-      : {}),
-    operation,
-    path: "",
-    ...extra,
-  });
-  if (epoch !== generation) throw new Error("stale-workspace-view");
-  return result;
+async function call(operation:WorkspaceToolsParams["operation"],extra:Partial<WorkspaceToolsParams>={}):Promise<WorkspaceToolsResult> {
+  const epoch=generation,connection=client.connectionId,project=session.workspaces.get(props.workspaceId)?.projectDir;
+  if(!project || !connection || client.phase!=='ready')throw new Error('PJフォルダを確認してください');
+  let cancel!:()=>void;const cancelled=new Promise<void>(resolve=>{cancel=resolve;});cancelReads.add(cancel);
+  const current=()=>{
+    const tab=client.state?.snapshot.workspaces.find(w=>w.id===props.workspaceId&&w.project_dir===project)?.tabs.find(t=>t.id===props.tabId);
+    return visible.value&&!document.hidden&&epoch===generation&&client.connectionId===connection&&client.phase==='ready'&&native.workspaceLocal()&&session.workspaces.get(props.workspaceId)?.projectDir===project&&!!props.ownerId&&!!tab&&(tab.views.some(v=>v.id===props.ownerId&&v.extension_key===BUILTIN_WORKSPACE_KEY)||tab.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key===BUILTIN_WORKSPACE_KEY));
+  };
+  try {
+    if(!current())throw new Error('stale-workspace-view');
+    if(operation==='git-log'){const r=await client.gitGraph(props.workspaceId,cancelled);if(!current())throw new Error('stale-workspace-view');if(r.status==='not_repository')throw new Error('Git リポジトリではありません');return {text:r.text,truncated:r.truncated};}
+    if(operation==='git-status'){const r=await client.gitChanges(props.workspaceId,cancelled);if(!current())throw new Error('stale-workspace-view');if(r.status==='not_repository')throw new Error('Git リポジトリではありません');return {files:r.files};}
+    if(operation==='git-diff'){
+      const r=extra.commit?await client.gitCommitDiff(props.workspaceId,extra.commit,extra.path||null,cancelled):await client.gitWorktreeDiff(props.workspaceId,extra.staged?'staged':'unstaged',extra.path||null,cancelled);
+      if(!current())throw new Error('stale-workspace-view');if(r.status==='not_repository')throw new Error('Git リポジトリではありません');if(r.status==='commit_not_found')throw new Error('コミットが見つかりません');if(r.status==='not_commit')throw new Error('指定はコミットではありません');if(r.status==='untracked')message.value=r.patch?'未追跡ファイルの本文':'未追跡ファイルの本文は空です';return {text:r.patch};
+    }
+    const scope=await client.fileScope(props.workspaceId,cancelled);if(!current()||scope.project_dir!==project)throw new Error('stale-workspace-view');
+    if(operation==='list'){const r=await client.fileList(scope.scope_id,extra.path??'',cancelled);if(!current())throw new Error('stale-workspace-view');if(r.skipped)message.value=`${r.skipped} 件を表示できませんでした`;return {entries:r.entries.map(e=>({name:e.name,path:r.path?r.path+'/'+e.name:e.name,directory:e.kind==='directory',link:false})),truncated:r.limited};}
+    if(operation==='search'){const r=await client.fileSearch(scope.scope_id,'',extra.query??'',extra.grep?'text':'name',extra.caseSensitive??false,cancelled);if(!current())throw new Error('stale-workspace-view');if(r.skipped)message.value=`${r.skipped} 件を検索できませんでした`;return {matches:r.matches.map(m=>({path:m.path,...(m.line===null?{}:{line:m.line}),...(m.snippet===null?{}:{text:m.snippet})})),truncated:r.limited};}
+    if(operation==='read'){
+      editor.sync(scope,editorLease.generation());const stamp=editor.beginRead(extra.path??'');
+      try {const r=await client.fileRead(scope.scope_id,extra.path??'',cancelled);if(!current()||!editor.completeRead(stamp,r))throw new Error('stale-workspace-view');return {text:r.text,version:r.version};}
+      catch(error){editor.cancelRead();throw error;}
+    }
+    throw new Error('利用できない操作です');
+  } finally {cancelReads.delete(cancel);}
 }
+
 function failure(e: unknown) {
   if (e instanceof Error && e.message === "stale-workspace-view") return;
   error.value = e instanceof Error ? e.message : "操作に失敗しました";
@@ -137,35 +232,20 @@ async function toggle(path: string) {
     failure(e);
   }
 }
+async function addCompanion(viewId:'file'|'git-diff') {
+  const tab=session.tabs.get(props.tabId), project=session.workspaces.get(props.workspaceId)?.projectDir, connection=client.connectionId, epoch=generation;
+  if(!tab||!project||!connection)return;
+  const current=()=>epoch===generation&&client.connectionId===connection&&session.workspaces.get(props.workspaceId)?.projectDir===project&&session.tabs.get(props.tabId)?.workspaceId===props.workspaceId;
+  try {
+    const catalog=await native.apps.requireCatalog(props.workspaceId,current);if(!current())return;
+    native.apps.submit({kind:'add_builtin_view',tab_id:props.tabId,pane_id:tab.nativeApp?.paneId??tab.focusedPaneId,view_id:viewId,placement:'float'},()=>current()&&native.apps.catalog.catalog?.source_revision===catalog.source_revision);
+  } catch(e) {failure(e);}
+}
+
 async function choose(path: string, line = 1) {
   selection.value.path = path;
   selection.value.line = line;
-  // 既存の表示を連携し、無い場合はファイル閲覧用の浮いた窓を開く。
-  const tab = session.tabs.get(props.tabId);
-  if (
-    props.kind === "files" &&
-    (props.targetPaneId || tab?.plugin?.extensionKey !== BUILTIN_WORKSPACE_KEY) &&
-    !tab?.views?.some(
-      (v) =>
-        v.extensionKey === BUILTIN_WORKSPACE_KEY &&
-        v.viewId === "file" &&
-        (props.targetPaneId
-          ? v.target === "pane" && v.paneId === props.targetPaneId
-          : v.target === "tab"),
-    )
-  )
-    try {
-      await conn.request("tab.add_view", {
-        tabId: props.tabId,
-        extensionKey: BUILTIN_WORKSPACE_KEY,
-        viewId: "file",
-        target: props.targetPaneId ? "pane" : "tab",
-        ...(props.targetPaneId ? { paneId: props.targetPaneId } : {}),
-        placement: "float",
-      });
-    } catch (e) {
-      failure(e);
-    }
+  if(props.kind==='files' && session.tabs.get(props.tabId)?.nativeApp?.extensionKey!==BUILTIN_WORKSPACE_KEY && !session.tabs.get(props.tabId)?.views?.some(v=>v.extensionKey===BUILTIN_WORKSPACE_KEY&&v.viewId==='file'&&v.target==='tab'))await addCompanion('file');
 }
 async function search() {
   searching.value = true;
@@ -220,9 +300,11 @@ async function read(path: string, force = false) {
     text.value = loaded.value = r.text ?? "";
     version.value = r.version ?? "";
     loadedPath.value = path;
+    loadedProject=session.workspaces.get(props.workspaceId)?.projectDir ?? null;
     pathInput.value = path;
     const draft = tools.drafts[draftKey(path)];
     if (draft && !force) {
+      if(draft.version!==r.version || draft.loaded!==r.text){text.value=draft.text;loaded.value=draft.loaded;version.value=draft.version;editing.value=true;error.value='ファイルが変更されました。未保存の入力を保持しています';editor.sync(null,editorLease.generation());return;}
       text.value = draft.text;
       loaded.value = draft.loaded;
       version.value = draft.version;
@@ -232,6 +314,7 @@ async function read(path: string, force = false) {
       editing.value = false;
       delete tools.drafts[draftKey(path)];
     }
+    if(editor.document && text.value!==editor.document.draft)editor.edit(text.value);
     await nextTick();
     rootEl.value?.querySelector(".selected-line")?.scrollIntoView({ block: "nearest" });
   } catch (e) {
@@ -244,28 +327,25 @@ async function read(path: string, force = false) {
   }
 }
 async function save() {
-  if (busy.value || composing.value || !loadedPath.value || !dirty.value) return;
-  const token = generation;
-  saveInFlight = true;
-  busy.value = true;
-  error.value = "";
-  const saving = text.value;
+  if(!visible.value||document.hidden||!native.workspaceLocal()||busy.value||composing.value||!loadedPath.value||!dirty.value||!editor.document)return;
+  const token=generation,saving=text.value,current=captureOwner();if(!current())return;saveInFlight=true;busy.value=true;error.value='';
   try {
-    const r = await call("write", {
-      path: loadedPath.value,
-      content: saving,
-      version: version.value,
-    });
-    loaded.value = saving;
-    version.value = r.version ?? "";
-    message.value = "保存しました";
-  } catch (e) {
-    failure(e);
-  } finally {
-    saveInFlight = false;
-    if (token === generation) busy.value = false;
-  }
+    editor.edit(text.value);if(!editor.canSave)throw new Error('現在のファイルでは保存できません');
+    const document=editor.document!;
+    const key=JSON.stringify([props.workspaceId,document.scope.project_dir,document.read.path]);
+    const captured={text:saving,loaded:loaded.value,version:version.value};
+    tools.drafts[key]=captured;
+    editorLease.trackDraft(tools.drafts,key,document.read.document_id,captured);
+    await editor.save();
+    if(!current())return;const result=editor.result;
+    if(result?.phase==='known'&&result.receipt?.state==='saved'){
+      const document=editor.document;loaded.value=saving;version.value=result.receipt.version??version.value;
+      if(document?.external)error.value='保存後にファイルが変更されました。入力を保持しています';else message.value='保存しました';
+    }else if(result?.receipt?.state==='failed'||result?.receipt?.state==='cancelled'){message.value='';error.value=result.receipt.error==='file_changed'?'ファイルが変更されました。未保存の入力を保持しています':`保存できませんでした: ${result.receipt.error ?? result.receipt.state}`;}else if(result?.phase==='rejected'||result?.phase==='not_sent')error.value=result.problem==='file_changed'?'ファイルが変更されました。未保存の入力を保持しています':`保存できませんでした: ${result.problem ?? '不明'}`;
+    else message.value=result?.phase==='unknown'?'保存結果を確認できません。再送せず結果を確認してください。':'保存結果を確認してください。';
+  }catch(e){if(current())failure(e);}finally{saveInFlight=false;if(current()&&token===generation)busy.value=false;}
 }
+
 function saveKey(event: KeyboardEvent) {
   if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
   event.preventDefault();
@@ -286,56 +366,32 @@ async function loadDiff() {
   }
 }
 async function commit(line: string) {
-  const hash = line.match(/\b[a-f0-9]{40,64}\b/)?.[0];
-  if (!hash) return;
-  selection.value.commit = hash;
-  const tab = session.tabs.get(props.tabId);
-  if (
-    (props.targetPaneId || tab?.plugin?.extensionKey !== BUILTIN_WORKSPACE_KEY) &&
-    !tab?.views?.some(
-      (v) =>
-        v.extensionKey === BUILTIN_WORKSPACE_KEY &&
-        v.viewId === "git-diff" &&
-        (props.targetPaneId
-          ? v.target === "pane" && v.paneId === props.targetPaneId
-          : v.target === "tab"),
-    )
-  )
-    try {
-      await conn.request("tab.add_view", {
-        tabId: props.tabId,
-        extensionKey: BUILTIN_WORKSPACE_KEY,
-        viewId: "git-diff",
-        target: props.targetPaneId ? "pane" : "tab",
-        ...(props.targetPaneId ? { paneId: props.targetPaneId } : {}),
-        placement: "float",
-      });
-    } catch (e) {
-      failure(e);
-    }
+  const hash = line.match(/^[ |*\/\\_.\-]*((?:[a-f0-9]{40}|[a-f0-9]{64}))(?:\s|$)/)?.[1];
+  if(!hash)return;selection.value.commit=hash;
+  if(session.tabs.get(props.tabId)?.nativeApp?.extensionKey!==BUILTIN_WORKSPACE_KEY && !session.tabs.get(props.tabId)?.views?.some(v=>v.extensionKey===BUILTIN_WORKSPACE_KEY&&v.viewId==='git-diff'&&v.target==='tab'))await addCompanion('git-diff');
 }
 watch(
-  () => [props.workspaceId, props.kind, session.workspaces.get(props.workspaceId)?.projectDir],
+  [() => props.workspaceId, () => props.kind, () => session.workspaces.get(props.workspaceId)?.projectDir],
   (values, previous) => {
     generation++;
+    if(previous?.length && loadedPath.value && text.value!==loaded.value)tools.drafts[draftKey(loadedPath.value)]={text:text.value,loaded:loaded.value,version:version.value};
     roots.value = [];
     children.value = {};
     history.value = "";
     files.value = [];
     diff.value = "";
-    text.value = loaded.value = "";
-    loadedPath.value = "";
+    if(previous?.length || !editor.document){text.value=loaded.value="";loadedPath.value="";loadedProject=null;}
     if (previous && (previous[0] !== values[0] || previous[2] !== values[2]))
       selection.value.path = "";
     searched.value = false;
-    if (props.kind !== "development") void refresh();
+    if (props.kind !== "development" && visible.value) void refresh();
   },
   { immediate: true },
 );
 watch(
   () => selection.value.path,
   (path) => {
-    if (props.kind === "file" && path !== loadedPath.value) void read(path);
+    if (props.kind === "file" && visible.value && path !== loadedPath.value) void read(path);
   },
   { immediate: true },
 );
@@ -400,6 +456,7 @@ watch([staged, diffPath, () => selection.value.commit], () => {
           :workspace-id="workspaceId"
           :target-pane-id="targetPaneId"
           :tab-id="tabId"
+          :owner-id="ownerId"
           :kind="section"
           :show-heading="true"
         />
@@ -421,6 +478,7 @@ watch([staged, diffPath, () => selection.value.commit], () => {
       </header>
       <p v-if="error" class="workspace-error" role="alert">{{ error }}</p>
       <p v-if="message" role="status">{{ message }}</p>
+      <p v-if="kind==='file' && editorStatus && (editorStatus.project!==session.workspaces.get(workspaceId)?.projectDir || editorStatus.phase!=='known' || editorStatus.receipt?.state!=='saved')" role="status">保存結果（{{ editorStatus.project }} / {{ editorStatus.path }}）: {{ editorStatus.receipt?.state ?? editorStatus.phase }} <button v-if="editorCanCheck" type="button" @click="checkSave">結果を確認</button><button v-if="editorStatus.phase==='unknown' && !editor.busy" type="button" @click="forgetSave">追跡を終了して読み直す</button></p>
       <template v-if="kind === 'files'">
         <form class="workspace-search" @submit.prevent="search">
           <input
@@ -469,7 +527,7 @@ watch([staged, diffPath, () => selection.value.commit], () => {
         <div v-if="loadedPath" class="workspace-toolbar">
           <span class="workspace-path">{{ loadedPath }}{{ dirty ? " *" : "" }}</span
           ><label><input v-model="editing" type="checkbox" />編集</label
-          ><button data-assistant-action :disabled="!dirty || busy" @click="save">保存</button>
+          ><button data-assistant-action :disabled="!dirty || busy || !editorWritable" @click="save">保存</button>
         </div>
         <textarea
           v-if="editing"
@@ -514,7 +572,7 @@ watch([staged, diffPath, () => selection.value.commit], () => {
         </form>
         <select v-model="diffPath" aria-label="差分のファイル">
           <option value="">すべてのファイル</option>
-          <option v-for="f in files" :key="f.path" :value="f.path">
+          <option v-for="f in files" :key="f.path" :value="f.path" :disabled="f.path.endsWith('/') || (f.status==='??' ? staged : (staged ? f.status[0]===' ' : f.status[1]===' '))">
             {{ f.status }} {{ f.path }}
           </option>
         </select>

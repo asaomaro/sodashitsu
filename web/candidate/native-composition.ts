@@ -16,6 +16,7 @@ import { nativeConnection } from './native-connection';
 import { currentAgentRun, projectSession, type NativeFacts } from './native-projection';
 import { NativeTerminalBridge } from './native-terminal';
 import { NativeManagement } from './native-management';
+import {FileOperations} from '../src/file-operations';
 import { NativePaneMovement } from './native-pane-movement';
 import { NativeWorktreeRemoval } from './native-worktree-removal';
 import type { OrganizationItems } from '../src/organization-items';
@@ -25,9 +26,67 @@ import type { GraphLimitNotice } from '../src/graph-limit-notice';
 import type { NotificationPacket } from '../src/notifications';
 import type { PaneStatus } from '../src/protocol';
 
+type WorkspaceDraft = {text:string;loaded:string;version:string};
+type DraftTracking = {drafts:Record<string,WorkspaceDraft>;key:string;document:string;captured:WorkspaceDraft};
+type WorkspaceEditorOwner = {owner:FileOperations;listeners:Set<()=>void>;workspace:string;tab:string;id:string;identity:string|null;lastIdentity:string|null;generation:number;tracking:DraftTracking|null};
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
   readonly client: Client;
+  readonly workspaceEpoch=shallowRef(0);
+  readonly workspaceRevision=shallowRef(0);
+  private workspaceLocalCheck:()=>boolean=()=>false;
+  workspaceLocal():boolean{return this.workspaceLocalCheck();}
+  private workspaceObservers=new Set<(document:Document|null)=>void>();
+  private workspaceEditors=new Map<string,WorkspaceEditorOwner>();
+  observeWorkspace(listener:(document:Document|null)=>void):()=>void {this.workspaceObservers.add(listener);return ()=>this.workspaceObservers.delete(listener);}
+  private workspaceIdentity(document:Document|null,workspace:string,tabId:string,id:string):string|null {
+    const w=document?.snapshot.workspaces.find(w=>w.id===workspace),tab=w?.tabs.find(t=>t.id===tabId);
+    if(!w?.project_dir||!tab)return null;
+    const binding=tab.views.find(v=>v.id===id&&v.extension_key==='builtin:workspace');
+    if(binding)return JSON.stringify([workspace,tabId,w.project_dir,binding.id,binding.extension_key,binding.view_id,binding.target,binding.pane_id]);
+    const pane=tab.panes.find(p=>p.content.kind==='app'&&p.content.binding.id===id&&p.content.binding.extension_key==='builtin:workspace');
+    return pane&&pane.content.kind==='app'?JSON.stringify([workspace,tabId,w.project_dir,pane.id,pane.content.binding.id,pane.content.binding.extension_key]):null;
+  }
+  private observeWorkspaceEditors(document:Document|null):void {
+    for(const item of this.workspaceEditors.values()){
+      const identity=this.workspaceIdentity(document,item.workspace,item.tab,item.id);
+      if(identity!==item.identity){
+        // A transport pause alone does not change the owner. An actual published
+        // project/binding change retires its editor document, retaining its receipt.
+        if(document && item.lastIdentity!==identity){
+          for(const notify of [...item.listeners])notify();
+          item.owner.clearDocument();item.lastIdentity=identity;
+        }
+        item.identity=identity;item.owner.sync(null,++item.generation);for(const notify of [...item.listeners])notify();
+      }
+    }
+  }
+  workspaceEditor(workspace:string,tab:string,id:string,kind:string,listener:()=>void):{owner:FileOperations;generation:()=>number;trackDraft:(drafts:Record<string,WorkspaceDraft>,key:string,document:string,captured:WorkspaceDraft)=>void;release:()=>void} {
+    const key=JSON.stringify([workspace,tab,id,kind]);let item=this.workspaceEditors.get(key);
+    if(!item){
+      if(this.workspaceEditors.size>=64)for(const [oldKey,old] of this.workspaceEditors){
+        const result=old.owner.result;
+        if(!old.listeners.size&&!old.owner.busy&&!old.owner.locked&&!old.owner.document?.dirty&&(!result||result.phase==='known'&&result.receipt?.state==='saved')){this.workspaceEditors.delete(oldKey);void old.owner.dispose();if(this.workspaceEditors.size<64)break;}
+      }
+      if(this.workspaceEditors.size>=64)throw new Error('file_busy');
+      const listeners=new Set<()=>void>();
+      let created:WorkspaceEditorOwner;
+      let owner:FileOperations;
+      owner=new FileOperations(this.client,()=>{
+        for(const notify of [...listeners])notify();
+        const tracked=created.tracking,result=owner.result;
+        if(tracked && result && result.document_id===tracked.document && result.phase==='known' && result.receipt?.state==='saved'){
+          const current=tracked.drafts[tracked.key],expected=tracked.captured;
+          if(current && current.text===expected.text && current.loaded===expected.loaded && current.version===expected.version)delete tracked.drafts[tracked.key];
+          created.tracking=null;
+        }
+      });
+      created={owner,listeners,workspace,tab,id,identity:this.workspaceIdentity(this.state,workspace,tab,id),lastIdentity:this.workspaceIdentity(this.state,workspace,tab,id),generation:1,tracking:null};item=created;this.workspaceEditors.set(key,item);
+    }
+    item.listeners.add(listener);const owned=item;
+    return {owner:owned.owner,generation:()=>owned.generation,trackDraft:(drafts,key,document,captured)=>{owned.tracking={drafts,key,document,captured:{...captured}};},release:()=>owned.listeners.delete(listener)};
+  }
+  resetWorkspaceEditors():void {this.workspaceEpoch.value++;for(const item of this.workspaceEditors.values())void item.owner.dispose();this.workspaceEditors.clear();}
   readonly apps:NativeApps;
   private appListeners=new Set<()=>void>();
   onAppsChanged(listener:()=>void):()=>void {this.appListeners.add(listener);return ()=>this.appListeners.delete(listener);}
@@ -80,13 +139,14 @@ export class NativeComposition {
   constructor(private readonly store: StoreAdapter, private readonly active: () => string | null,
     private readonly selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null } = () => ({ workspaceId: null, tabId: null, paneId: null }),
     revision: () => number = () => 0, local: () => boolean = () => true) {
+    this.workspaceLocalCheck=local;
     this.client = new Client({
       inlineImages: true,
       phase: value => { try { this.phase(value); } catch (error) {
         console.error('Candidate phase update failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
-      state: value => { this.state = value; this.organization = null; try { this.publish(); this.loadOrganization(value); this.syncReportedPanes(); this.refreshAgentDisplay(); } catch (error) {
+      state: value => { this.state = value; this.workspaceRevision.value++; this.observeWorkspaceEditors(value); for(const observer of this.workspaceObservers)observer(value); this.organization = null; try { this.publish(); this.loadOrganization(value); this.syncReportedPanes(); this.refreshAgentDisplay(); } catch (error) {
         console.error('Candidate snapshot projection failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
@@ -426,8 +486,11 @@ export class NativeComposition {
     if (pane) this.store.updatePane(pane);
   }
   private phase(phase: Phase): void {
+    if (phase === 'ready' && !this.wasReady) this.workspaceEpoch.value++;
     if (phase !== 'ready' && this.wasReady) {
+      this.workspaceEpoch.value++;
       this.wasReady = false; this.frames.clear(); this.subagents.clear(); this.reports.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
+      this.observeWorkspaceEditors(null);for(const observer of this.workspaceObservers)observer(null);
       this.apps.close();this.state = null; this.organization = null; this.appliedConnection = null;
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };
       for (const listener of this.closed) listener();

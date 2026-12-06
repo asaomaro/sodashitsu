@@ -77,8 +77,8 @@ it('distinguishes a confirmed unsent effect and a lost result using the scope re
 const socket = (): Socket => ({ readyState: 1, onmessage: null, onclose: null, onerror: null, send: vi.fn(), close: vi.fn() });
 
 describe('remote workspace transport', () => {
-  it('allows only the four Git POSTs when the current binding advertises Git reads', async () => {
-    const paths = ['git-history', 'git-status', 'git-commit-diff', 'git-worktree-diff'].map(name => `/api/v1/files/${name}`);
+  it('allows only the five Git POSTs when the current binding advertises Git reads', async () => {
+    const paths = ['git-history', 'git-graph', 'git-status', 'git-commit-diff', 'git-worktree-diff'].map(name => `/api/v1/files/${name}`);
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}', { status: 409 }));
     const enabled = machineScope({ ...scope, capabilities: [...scope.capabilities, 'git-read-v1'] });
     const remote = new MachineTransport(enabled, fetcher, () => socket());
@@ -88,11 +88,11 @@ describe('remote workspace transport', () => {
       await expect(remote.environment.fetch(`${path}?x=1`, { method: 'POST' })).rejects.toMatchObject({ code: 'unsupported' });
     }
     await expect(remote.environment.fetch('/api/v1/files/git-other', { method: 'POST' })).rejects.toMatchObject({ code: 'unsupported' });
-    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(fetcher).toHaveBeenCalledTimes(paths.length);
     expect(remote.rebind({ ...scope, connection_id: id(99) })).toBe(true);
     for (const path of paths) await expect(remote.environment.fetch(path, { method: 'POST' })).rejects.toMatchObject({ code: 'unsupported' });
     await remote.environment.fetch('/api/v1/files/read', { method: 'POST' });
-    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(fetcher).toHaveBeenCalledTimes(paths.length + 1);
     remote.dispose();
   });
 

@@ -29,11 +29,12 @@ const inputEl = ref<HTMLInputElement | null>(null);
 const value = ref("");
 const pluginKey = ref("");
 const native=inject(NativeCompositionKey,null);
+const builtinRevision=ref<number|null>(null);
 const captured=ref<{selection:import("../../../../../src/apps").AppSelection;revision:number}|null>(null);
 const catalog=computed(()=>{void native?.apps.revision.value;const ctx=view.dialogContext;const c=native?.apps.catalog.catalog;return ctx?.kind==='newTab'&&c?.workspace_id===ctx.workspaceId?c:null;});
 const plugins=computed(()=>catalog.value?.candidates.filter(c=>c.main!==null) ?? []);
-const selectionStale=computed(()=>{if(!pluginKey.value)return false;const c=catalog.value,saved=captured.value,item=plugins.value.find(v=>v.selection.extension_key===pluginKey.value);return !c||!saved||!item?.main?.available||c.source_revision!==saved.revision||JSON.stringify(item.selection)!==JSON.stringify(saved.selection);});
-watch(pluginKey,key=>{const c=plugins.value.find(v=>v.selection.extension_key===key),catalogue=catalog.value;captured.value=c && catalogue ? {selection:{...c.selection},revision:catalogue.source_revision}:null;});
+const selectionStale=computed(()=>{if(!pluginKey.value)return false;if(pluginKey.value===BUILTIN_WORKSPACE_KEY)return !projectDir.value||!catalog.value||builtinRevision.value!==catalog.value.source_revision;const c=catalog.value,saved=captured.value,item=plugins.value.find(v=>v.selection.extension_key===pluginKey.value);return !c||!saved||!item?.main?.available||c.source_revision!==saved.revision||JSON.stringify(item.selection)!==JSON.stringify(saved.selection);});
+watch(pluginKey,key=>{builtinRevision.value=key===BUILTIN_WORKSPACE_KEY ? catalog.value?.source_revision ?? null : null;const c=plugins.value.find(v=>v.selection.extension_key===key),catalogue=catalog.value;captured.value=c && catalogue ? {selection:{...c.selection},revision:catalogue.source_revision}:null;});
 const projectDir = computed(() => { const ctx = view.dialogContext; return ctx?.kind === "newTab" ? session.workspaces.get(ctx.workspaceId)?.projectDir : undefined; });
 /** 開いたときのプリフィル値（newTab の「変更なし」判定用。D75）。 */
 let openedWithValue = "";
@@ -96,7 +97,10 @@ const confirm = (): void => {
   if (ctx.kind === "newTab") {
     const trimmed = value.value.trim();
     // プリフィルから変更していなければ、送信対象を空文字にして「送らない」判定へ合流させる（D75）。
-    if(pluginKey.value) {
+    if(pluginKey.value===BUILTIN_WORKSPACE_KEY) {
+      if(!projectDir.value||!catalog.value||builtinRevision.value!==catalog.value.source_revision)return;
+      actions.confirmNativeBuiltin(trimmed===openedWithValue.trim()?'開発':value.value,catalog.value.source_revision);
+    } else if(pluginKey.value) {
       const ext=plugins.value.find(e=>e.selection.extension_key===pluginKey.value),saved=captured.value,c=catalog.value;
       if(!ext?.main?.available || !saved || !c || c.source_revision!==saved.revision || JSON.stringify(ext.selection)!==JSON.stringify(saved.selection))return;
       const label=trimmed===openedWithValue.trim()?ext.main.declaration.title:value.value;
@@ -146,7 +150,7 @@ function onNativeCancel(ev: Event): void {
         <span>タブの種類</span>
         <select v-model="pluginKey" aria-label="タブの種類">
           <option value="">ターミナル</option>
-          <option :value="BUILTIN_WORKSPACE_KEY" disabled>開発（標準・未接続）</option>
+          <option :value="BUILTIN_WORKSPACE_KEY" :disabled="!projectDir || !catalog">開発（標準）</option>
           <option v-for="ext in plugins" :key="ext.selection.extension_key" :value="ext.selection.extension_key" :disabled="!ext.main?.available">{{ ext.main?.declaration.title }}（{{ ext.scope === 'user' ? 'ユーザー' : 'PJ' }}）</option>
         </select>
       </label>

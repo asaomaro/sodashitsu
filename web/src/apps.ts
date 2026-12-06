@@ -16,6 +16,9 @@ export type AppChange={kind:'create';workspace_id:UUID;label:string;selection:Ap
  |{kind:'set_perspective';tab_id:UUID;perspective:'app'|'terminal'}
  |{kind:'add_view';tab_id:UUID;pane_id:UUID;view_id:string;target:ViewTarget;placement:Placement;selection:AppSelection}
  |{kind:'remove_view';instance_id:UUID}|{kind:'move_view';instance_id:UUID;placement:Placement;selection:AppSelection}
+ |{kind:'create_builtin';workspace_id:UUID;label:string}
+ |{kind:'add_builtin_view';tab_id:UUID;pane_id:UUID;view_id:string;placement:Placement}
+ |{kind:'move_builtin_view';instance_id:UUID;placement:Placement}
  |{kind:'set_project';workspace_id:UUID;project_dir:string|null}|{kind:'close_pane';pane_id:UUID}|{kind:'close_tab';tab_id:UUID};
 export type AppIntent={kind:'config';expected_revision:number;change:AppChange}
  |{kind:'call';extension_key:string;instance_id:UUID;operation:string;params_json:string};
@@ -101,8 +104,11 @@ export function projectDirectory(v:unknown):string|null{
  return nullable(v,v=>{const s=text(v,4096);if(cc.test(s)||!(/^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(s)))fail();return s;});
 }
 export function appChange(v:unknown):AppChange{
- const kind=choice((v as {kind?:unknown}|null)?.kind,['create','set_perspective','add_view','remove_view','move_view','set_project','close_pane','close_tab']);
+ const kind=choice((v as {kind?:unknown}|null)?.kind,['create','create_builtin','add_builtin_view','move_builtin_view','set_perspective','add_view','remove_view','move_view','set_project','close_pane','close_tab']);
  switch(kind){
+  case 'create_builtin':{const o=object(v,['kind','workspace_id','label']);const label=text(o.label,16384);if(label.includes('\0'))fail();return {kind,workspace_id:uuid(o.workspace_id),label};}
+  case 'add_builtin_view':{const o=object(v,['kind','tab_id','pane_id','view_id','placement']);const view_id=choice(o.view_id,['files','file','git-graph','git-diff'] as const);return {kind,tab_id:uuid(o.tab_id),pane_id:uuid(o.pane_id),view_id,placement:choice(o.placement,placements)};}
+  case 'move_builtin_view':{const o=object(v,['kind','instance_id','placement']);return {kind,instance_id:uuid(o.instance_id),placement:choice(o.placement,placements)};}
   case 'create':{const o=object(v,['kind','workspace_id','label','selection']);const label=text(o.label,16384);if(label.includes('\0'))fail();return {kind,workspace_id:uuid(o.workspace_id),label,selection:appSelection(o.selection)};}
   case 'set_perspective':{const o=object(v,['kind','tab_id','perspective']);return {kind,tab_id:uuid(o.tab_id),perspective:choice(o.perspective,['app','terminal'] as const)};}
   case 'add_view':{const o=object(v,['kind','tab_id','pane_id','view_id','target','placement','selection']);return {kind,tab_id:uuid(o.tab_id),pane_id:uuid(o.pane_id),view_id:identifier(o.view_id),target:choice(o.target,['tab','pane']),placement:choice(o.placement,placements),selection:appSelection(o.selection)};}

@@ -105,6 +105,20 @@ enum Planned {
     App(AppEdit),
     Ordinary(Edit),
 }
+const BUILTIN_WORKSPACE: &str = "builtin:workspace";
+fn builtin_view(id: &str, placement: sodashitsu_domain::ViewPlacement) -> bool {
+    use sodashitsu_domain::ViewPlacement::*;
+    match id {
+        "files" => matches!(placement, Left | Right | Float | BandTop | BandBottom),
+        "file" => matches!(
+            placement,
+            Left | Right | Bottom | Float | BandTop | BandBottom
+        ),
+        "git-graph" => matches!(placement, Bottom | Right | Float | BandTop | BandBottom),
+        "git-diff" => matches!(placement, Right | Bottom | Float | BandTop | BandBottom),
+        _ => false,
+    }
+}
 fn choice(
     document: &SessionDocument,
     change: &ConfigChange,
@@ -150,6 +164,77 @@ fn choice(
             .ok_or(Error::NotFound)
     };
     let (w, anchor, selection, edit) = match change {
+        ConfigChange::CreateBuiltin {
+            workspace_id,
+            label,
+        } => {
+            let w = workspace(*workspace_id)?;
+            if w.project_dir.is_none() {
+                return Err(Error::Conflict);
+            }
+            let (cwd, shell) = worker.ok_or(Error::Unavailable)?;
+            (
+                w,
+                w.tabs[0].panes[0].id,
+                None,
+                Planned::App(AppEdit::Create {
+                    workspace_id: w.id,
+                    extension_key: BUILTIN_WORKSPACE.into(),
+                    label: label.clone(),
+                    cwd,
+                    shell,
+                }),
+            )
+        }
+        ConfigChange::AddBuiltinView {
+            tab_id,
+            pane_id,
+            view_id,
+            placement,
+        } => {
+            let (w, t) = tab(*tab_id)?;
+            if !t.panes.iter().any(|p| p.id == pane_id.as_uuid()) {
+                return Err(Error::NotFound);
+            }
+            if w.project_dir.is_none() || !builtin_view(view_id, *placement) {
+                return Err(Error::Conflict);
+            }
+            (
+                w,
+                pane_id.as_uuid(),
+                None,
+                Planned::App(AppEdit::AddView {
+                    tab_id: t.id,
+                    pane_id: pane_id.as_uuid(),
+                    extension_key: BUILTIN_WORKSPACE.into(),
+                    view_id: view_id.clone(),
+                    target: sodashitsu_domain::ViewTarget::Tab,
+                    placement: *placement,
+                }),
+            )
+        }
+        ConfigChange::MoveBuiltinView {
+            instance_id,
+            placement,
+        } => {
+            let (w, _, v) = view(*instance_id)?;
+            if v.extension_key != BUILTIN_WORKSPACE
+                || v.target != sodashitsu_domain::ViewTarget::Tab
+                || w.project_dir.is_none()
+                || !builtin_view(&v.view_id, *placement)
+            {
+                return Err(Error::Conflict);
+            }
+            (
+                w,
+                v.pane_id,
+                None,
+                Planned::App(AppEdit::MoveView {
+                    instance_id: v.id,
+                    placement: *placement,
+                }),
+            )
+        }
         ConfigChange::Create {
             workspace_id,
             label,
@@ -396,7 +481,8 @@ fn check_view(
 impl AppJob {
     pub(in crate::runtime) fn create_workspace(&self) -> Option<uuid::Uuid> {
         match self.request.change() {
-            ConfigChange::Create { workspace_id, .. } => Some(workspace_id.as_uuid()),
+            ConfigChange::Create { workspace_id, .. }
+            | ConfigChange::CreateBuiltin { workspace_id, .. } => Some(workspace_id.as_uuid()),
             _ => None,
         }
     }

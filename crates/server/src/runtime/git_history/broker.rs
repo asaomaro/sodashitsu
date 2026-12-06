@@ -79,8 +79,36 @@ impl Owner {
     }
 }
 
+// Count only actual commit rows, including octopus-merge geometry ("*-. ").
+fn graph_commit_line(line: &str) -> bool {
+    let prefix_len = line
+        .bytes()
+        .take_while(|c| matches!(c, b'*' | b'|' | b'\\' | b'/' | b' ' | b'_' | b'.' | b'-'))
+        .count();
+    if !line.as_bytes()[..prefix_len].contains(&b'*') {
+        return false;
+    }
+    let rest = &line.as_bytes()[prefix_len..];
+    let oid_len = rest
+        .iter()
+        .take_while(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(*c))
+        .count();
+    matches!(oid_len, 40 | 64) && rest.get(oid_len).is_some_and(u8::is_ascii_whitespace)
+}
+
+#[test]
+fn graph_count_recognizes_octopus_commits_without_counting_continuations() {
+    let oid = "a".repeat(40);
+    assert!(graph_commit_line(&format!("*-. {oid} merge")));
+    assert!(graph_commit_line(&format!("| * {oid} branch")));
+    assert!(!graph_commit_line("|\\  continuation"));
+    assert!(!graph_commit_line(&format!("| {oid} subject with *")));
+    assert!(!graph_commit_line(&format!("* {} subject", "a".repeat(41))));
+}
+
 enum Query {
     History(ScopeRequest),
+    Graph(ScopeRequest),
     CommitDiff(GitCommitDiffRequest),
     Changes(ScopeRequest),
     WorktreeDiff(GitWorktreeDiffRequest),
@@ -89,7 +117,9 @@ enum Query {
 impl Query {
     fn workspace(&self) -> Id {
         match self {
-            Self::History(request) | Self::Changes(request) => *request.workspace_id(),
+            Self::History(request) | Self::Graph(request) | Self::Changes(request) => {
+                *request.workspace_id()
+            }
             Self::CommitDiff(request) => *request.workspace_id(),
             Self::WorktreeDiff(request) => *request.workspace_id(),
         }
@@ -106,6 +136,41 @@ impl Query {
         match self {
             Self::History(_) => query(context, project, git, |history| {
                 history.encode(workspace).map_err(protocol_failure)
+            }),
+            Self::Graph(_) => super::with_repository(context, project, |repository| {
+                let (status, text, truncated) = if let Some((metadata, path)) = repository.target()
+                {
+                    let bytes = super::process::graph(
+                        context,
+                        metadata,
+                        path,
+                        git.ok_or(Failure::MissingGit)?,
+                    )?;
+                    let text: String = String::from_utf8_lossy(&bytes)
+                        .chars()
+                        .map(|c| {
+                            if c.is_control() && c != '\n' && c != '\t' {
+                                '\u{fffd}'
+                            } else {
+                                c
+                            }
+                        })
+                        .collect();
+                    // Reaching the requested cap means there may be more commits.
+                    let count = text.lines().filter(|line| graph_commit_line(line)).count();
+                    ("graph", text, count >= 150)
+                } else {
+                    ("not_repository", String::new(), false)
+                };
+                let encoded = serde_json::to_string(&serde_json::json!({
+                    "version": 1, "workspace_id": workspace, "status": status,
+                    "text": text, "truncated": truncated
+                }))
+                .map_err(|_| Failure::Failed)?;
+                if encoded.len() > sodashitsu_protocol::git_history::REPLY_BYTES {
+                    return Err(Failure::Limit);
+                }
+                Ok(encoded)
             }),
             Self::CommitDiff(request) => diff::query(context, project, git, &request, |result| {
                 result
@@ -729,6 +794,16 @@ impl Broker {
         deadline: Instant,
     ) -> Result<String> {
         self.submit(caller.into(), Query::History(request), deadline)
+            .await
+    }
+
+    pub(in crate::runtime) async fn graph(
+        self: &Arc<Self>,
+        caller: impl Into<Owner>,
+        request: ScopeRequest,
+        deadline: Instant,
+    ) -> Result<String> {
+        self.submit(caller.into(), Query::Graph(request), deadline)
             .await
     }
 

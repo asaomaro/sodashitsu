@@ -278,3 +278,21 @@ fn perspective_change_is_strictly_tagged_and_requires_a_valid_tab_and_mode() {
         );
     }
 }
+
+#[test]
+fn builtin_configuration_is_strict_and_has_no_fake_selection() {
+    for change in [
+        json!({"kind":"create_builtin","workspace_id":id(),"label":"開発"}),
+        json!({"kind":"add_builtin_view","tab_id":id(),"pane_id":id(),"view_id":"files","placement":"left"}),
+        json!({"kind":"move_builtin_view","instance_id":id(),"placement":"float"}),
+    ] {
+        let request = config(change);
+        assert_eq!(
+            serde_json::to_value(ConfigRequest::from_value(request.clone()).unwrap()).unwrap(),
+            request
+        );
+    }
+    assert!(ConfigRequest::from_value(config(json!({"kind":"add_builtin_view","tab_id":id(),"pane_id":id(),"view_id":"development","placement":"left"}))).is_err());
+    assert!(ConfigRequest::from_value(config(json!({"kind":"add_builtin_view","tab_id":id(),"pane_id":id(),"view_id":"files","target":"pane","placement":"left"}))).is_err());
+    assert!(ConfigRequest::from_value(config(json!({"kind":"create_builtin","workspace_id":id(),"label":"開発","selection":selection()}))).is_err());
+}

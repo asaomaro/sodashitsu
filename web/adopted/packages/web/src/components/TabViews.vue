@@ -21,8 +21,9 @@ const workspace = computed(() => session.workspaces.get(props.tab.workspaceId));
 const operations=computed(()=>{void native?.apps.revision.value;return (native?.apps.operations.views ?? []).filter(op=>!op.sending&&!op.reading&&(op.uncertain||op.error!==null||op.record?.status==='rejected'));});
 const catalog=computed(()=>{void native?.apps.revision.value;const c=native?.apps.catalog.catalog;return c?.workspace_id===props.tab.workspaceId?c:null;});
 const perspectiveBusy=computed(()=>{void native?.apps.revision.value;return !native || !catalog.value || native.apps.perspectiveChanging;});
-const candidates=computed(()=>[...BUILTIN_WEB_VIEWS.map(def=>({key:JSON.stringify([BUILTIN_WORKSPACE_KEY,def.id]),ext:{key:BUILTIN_WORKSPACE_KEY,id:'標準',scope:'builtin' as const,state:'unavailable',selection:null},def:{...def,requiresProject:true,placements:[...def.placements] as TabViewInstance['placement'][]},available:false})),...(catalog.value?.candidates.flatMap(c=>c.views.map(v=>({key:JSON.stringify([c.selection.extension_key,v.declaration.id]),ext:{key:c.selection.extension_key,id:c.extension_id,scope:c.scope,state:'running',selection:c.selection},def:{id:v.declaration.id,title:v.declaration.title,requiresProject:v.declaration.requires_project,placements:v.declaration.placements,targets:v.declaration.targets,assistant:v.declaration.assistant},available:v.available})))??[])]);
+const candidates=computed(()=>[...BUILTIN_WEB_VIEWS.map(def=>({key:JSON.stringify([BUILTIN_WORKSPACE_KEY,def.id]),ext:{key:BUILTIN_WORKSPACE_KEY,id:'標準',scope:'builtin' as const,state:'available',selection:null},def:{...def,requiresProject:true,placements:[...def.placements] as TabViewInstance['placement'][]},available:!!workspace.value?.projectDir && !!catalog.value})),...(catalog.value?.candidates.flatMap(c=>c.views.map(v=>({key:JSON.stringify([c.selection.extension_key,v.declaration.id]),ext:{key:c.selection.extension_key,id:c.extension_id,scope:c.scope,state:'running',selection:c.selection},def:{id:v.declaration.id,title:v.declaration.title,requiresProject:v.declaration.requires_project,placements:v.declaration.placements,targets:v.declaration.targets,assistant:v.declaration.assistant},available:v.available})))??[])]);
 const chosen=ref<{selection:import('../../../../../src/apps').AppSelection;revision:number}|null>(null);
+const builtinRevision=ref<number|null>(null);
 const filtered = computed(() =>
   candidates.value
     .filter((c) => c.ext.scope==='builtin' ? viewSupportsTarget(c.def,target.value) : c.def.targets?.some(t=>t===target.value)===true)
@@ -85,21 +86,30 @@ watch(search, () => {
 });
 function select() {
   placement.value = selected.value?.def.placements[0] ?? "right";
+  builtinRevision.value=selected.value?.ext.scope==='builtin' ? catalog.value?.source_revision ?? null : null;
   const c=selected.value,revision=catalog.value?.source_revision;chosen.value=c?.available && c.ext.selection && revision ? {selection:{...c.ext.selection},revision}:null;
 }
 async function add() {
   const item = selected.value;
   if (
-    !item || perspectiveBusy.value || !item.available || !item.ext.selection ||
+    !item || perspectiveBusy.value || !item.available ||
     missingProject.value ||
     (target.value === "pane" && !workers.value.some((p) => p.id === paneId.value))
   )
     return;
+  if(item.ext.scope==='builtin') {
+    if(!native || !catalog.value || builtinRevision.value!==catalog.value.source_revision || target.value!=='tab' || !workspace.value?.projectDir)return;
+    const tab=props.tab.id,workspaceId=props.tab.workspaceId,project=workspace.value.projectDir,revision=catalog.value.source_revision,ctx=view.dialogContext;
+    const anchor=props.tab.nativeApp?.paneId ?? props.tab.focusedPaneId;
+    const current=()=>view.tabId===tab&&view.workspaceId===workspaceId&&session.workspaces.get(workspaceId)?.projectDir===project&&catalog.value?.source_revision===revision;
+    try {native.apps.submit({kind:'add_builtin_view',tab_id:tab,pane_id:anchor,view_id:item.def.id,placement:placement.value},current);if(view.dialogContext===ctx)close();}
+    catch {view.toast('ビューを追加できません。PJフォルダを確認してください');}return;
+  }
   const saved=chosen.value,source=catalog.value;
   if(!native||!saved||!source||saved.revision!==source.source_revision||JSON.stringify(saved.selection)!==JSON.stringify(item.ext.selection))return;
-  const ctx=view.dialogContext,tab=props.tab.id,workspace=props.tab.workspaceId;
+  const ctx=view.dialogContext,tab=props.tab.id,workspaceId=props.tab.workspaceId;
   const anchor=target.value==='pane'?paneId.value:(props.tab.nativeApp?.paneId ?? props.tab.focusedPaneId);
-  const current=()=>view.tabId===tab && view.workspaceId===workspace && catalog.value?.source_revision===saved.revision;
+  const current=()=>view.tabId===tab && view.workspaceId===workspaceId && catalog.value?.source_revision===saved.revision;
   try {
     native.apps.submit({kind:'add_view',tab_id:tab,pane_id:anchor,selection:saved.selection,view_id:item.def.id,target:target.value,placement:placement.value},current);
     if(view.dialogContext===ctx)close();
@@ -170,7 +180,7 @@ async function showWorker(id: string) {
       </p>
       <div class="view-picker-actions">
         <button data-assistant-action type="button" @click="close">キャンセル</button
-        ><button data-assistant-action type="submit" :disabled="perspectiveBusy || !selected || !selected.available || missingProject || !chosen || chosen.revision!==catalog?.source_revision">追加</button>
+        ><button data-assistant-action type="submit" :disabled="perspectiveBusy || !selected || !selected.available || missingProject || (selected.ext.scope === 'builtin' ? builtinRevision!==catalog?.source_revision : (!chosen || chosen.revision!==catalog?.source_revision))">追加</button>
       </div>
     </form>
   </dialog>

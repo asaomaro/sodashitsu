@@ -46,7 +46,7 @@ export function isScriptFormat(format: string): boolean {
  * 静的な形式は `<面の id>:<形式>`、スクリプトが動く形式は版も入れて `<面の id>:script-html:<rev>`（版が替わったら枠ごと作り直し、その版の中身を 1 回だけ送る）。
  * 置く側は、必ずこの関数で `:key` を作る。
  */
-export function frameKey(info: Pick<DisplayInfo, "id" | "format"> & { version: string }): string {
+export function frameKey(info: Pick<DisplayInfo, "id" | "format"> & { version?: string }): string {
   return isScriptFormat(info.format) ? `${info.id}:${info.format}:${info.version}` : `${info.id}:${info.format}`;
 }
 
@@ -54,6 +54,6 @@ export function frameKey(info: Pick<DisplayInfo, "id" | "format"> & { version: s
  * 置き場所つきの枠の鍵。置く側は、`:key` を必ずこれで作る（置き場所が替わったら枠を作り直す。枠〔iframe〕は DOM の中で動かさない）。
  * `slot`: `dock:right`・`dock:left`・`dock:top`・`dock:bottom`・`float`・`band:top`・`band:bottom`・`band:plain`（モバイルの帯）・`sheet`（モバイルの重ね表示）。
  */
-export function placedFrameKey(info: Pick<DisplayInfo, "id" | "format"> & { version: string }, slot: string): string {
+export function placedFrameKey(info: Pick<DisplayInfo, "id" | "format"> & { version?: string }, slot: string): string {
   return `${frameKey(info)}@${slot}`;
 }

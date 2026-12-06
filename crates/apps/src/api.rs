@@ -68,6 +68,20 @@ impl fmt::Debug for Selection {
 #[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ConfigChange {
+    CreateBuiltin {
+        workspace_id: Id,
+        label: String,
+    },
+    AddBuiltinView {
+        tab_id: Id,
+        pane_id: Id,
+        view_id: String,
+        placement: ViewPlacement,
+    },
+    MoveBuiltinView {
+        instance_id: Id,
+        placement: ViewPlacement,
+    },
     Create {
         workspace_id: Id,
         label: String,
@@ -107,6 +121,9 @@ pub enum ConfigChange {
 impl ConfigChange {
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::CreateBuiltin { .. } => "create_builtin",
+            Self::AddBuiltinView { .. } => "add_builtin_view",
+            Self::MoveBuiltinView { .. } => "move_builtin_view",
             Self::Create { .. } => "create",
             Self::SetPerspective { .. } => "set_perspective",
             Self::AddView { .. } => "add_view",
@@ -153,6 +170,40 @@ impl ConfigRequest {
         let mut c = object(map.remove("change").ok_or(Error::Invalid)?)?;
         let kind = text(c.remove("kind"))?;
         let change = match kind.as_str() {
+            "create_builtin" => {
+                keys(&c, &["workspace_id", "label"])?;
+                let label = text(c.remove("label"))?;
+                if label.len() > sodashitsu_domain::MAX_TEXT_BYTES || label.contains('\0') {
+                    return Err(Error::Invalid);
+                }
+                ConfigChange::CreateBuiltin {
+                    workspace_id: take_id(&mut c, "workspace_id")?,
+                    label,
+                }
+            }
+            "add_builtin_view" => {
+                keys(&c, &["tab_id", "pane_id", "view_id", "placement"])?;
+                let view_id = text(c.remove("view_id"))?;
+                if !matches!(
+                    view_id.as_str(),
+                    "files" | "file" | "git-graph" | "git-diff"
+                ) {
+                    return Err(Error::Invalid);
+                }
+                ConfigChange::AddBuiltinView {
+                    tab_id: take_id(&mut c, "tab_id")?,
+                    pane_id: take_id(&mut c, "pane_id")?,
+                    view_id,
+                    placement: placement(&mut c)?,
+                }
+            }
+            "move_builtin_view" => {
+                keys(&c, &["instance_id", "placement"])?;
+                ConfigChange::MoveBuiltinView {
+                    instance_id: take_id(&mut c, "instance_id")?,
+                    placement: placement(&mut c)?,
+                }
+            }
             "create" => {
                 keys(&c, &["workspace_id", "label", "selection"])?;
                 let label = text(c.remove("label"))?;

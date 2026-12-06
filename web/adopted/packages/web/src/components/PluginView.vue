@@ -11,6 +11,7 @@ import {primaryFace} from '../../../../../src/app-views';
 import {faceInfo} from '../display/faceInfo.js';
 import {useViewStore} from '../store/view.js';
 import DisplayScriptMark from "./DisplayScriptMark.vue";
+import WorkspaceView from "./WorkspaceView.vue";
 
 const props = defineProps<{ paneId: string; plugin?: PluginTab; mobile?:boolean }>();
 const native=inject(NativeCompositionKey,null),view=useViewStore();
@@ -33,6 +34,11 @@ const face=computed(()=>{
   if(!native||!workspace||!tab||!pane || pane.content.kind!=='app')return null;
   return primaryFace(native.apps.catalog.catalog,workspace.id,tab.id,pane,native.faceClient.views,props.mobile===true,useSettingsStore().displayScriptEnabled===true);
 });
+const builtin=computed(()=>{
+ void native?.workspaceRevision.value;
+ const document=native?.client.state,workspace=document?.snapshot.workspaces.find(w=>w.id===view.workspaceId),tab=workspace?.tabs.find(t=>t.id===view.tabId),pane=tab?.panes.find(p=>p.id===props.paneId);
+ return workspace?.project_dir&&tab?.app_perspective==='app'&&pane?.content.kind==='app'&&pane.content.binding.extension_key==='builtin:workspace' ? {workspace:workspace.id,tab:tab.id,id:pane.content.binding.id} : null;
+});
 const info=computed(()=>face.value?.entry ? faceInfo(face.value.entry.metadata) : null);
 function directCurrent():boolean {
   const entry=face.value?.entry, current=info.value;
@@ -46,14 +52,15 @@ const content = computed(() => info.value ? displays.contents.get(info.value.id)
 
 <template>
   <section ref="root" tabindex="-1" class="plugin-view" data-plugin-view :data-mobile-view="mobile || undefined" :data-plugin="appKey" :data-display-root="info?.id">
-    <header v-if="info" class="plugin-view-head" data-display-chrome>
+    <WorkspaceView v-if="builtin" :key="`${builtin.id}:${native?.workspaceEpoch.value ?? 0}`" :workspace-id="builtin.workspace" :tab-id="builtin.tab" :owner-id="builtin.id" kind="development" />
+    <header v-else-if="info" class="plugin-view-head" data-display-chrome>
       <span>{{ displayLabel(info) }}</span>
       <DisplayScriptMark :info="info" part="mark" :main="directCurrent()" />
       <DisplayScriptMark :info="info" part="button" :main="directCurrent()" />
       <DisplayScriptMark :info="info" part="end" :main="directCurrent()" />
     </header>
-    <DisplayFrame v-if="info" :key="info.id" :info="info" :content="content" main :direct-check="directCurrent" />
-    <div v-else class="plugin-view-empty" role="status">
+    <DisplayFrame v-if="info && !builtin" :key="info.id" :info="info" :content="content" main :direct-check="directCurrent" />
+    <div v-else-if="!builtin" class="plugin-view-empty" role="status">
       {{ face?.reason ?? 'アプリの情報を確認しています。' }}
     </div>
   </section>

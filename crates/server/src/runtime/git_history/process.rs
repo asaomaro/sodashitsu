@@ -461,6 +461,34 @@ fn configure_worktree(command: &mut Command, worktree: &Worktree<'_, '_>) -> Res
     Ok(())
 }
 
+pub(super) fn graph(
+    context: &Context,
+    directory: &ParentDir<'_>,
+    pathspec: Option<&Path>,
+    git: &Tool,
+) -> Result<Vec<u8>> {
+    run(context, directory, git, |command| {
+        command.args([
+            "log",
+            "--graph",
+            "--format=%H %s %d",
+            "--decorate",
+            "--all",
+            "--no-color",
+            "--no-show-signature",
+            "--no-notes",
+            "--no-patch",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--encoding=UTF-8",
+            "-n",
+            "150",
+            "--",
+        ]);
+        command.arg(pathspec.unwrap_or_else(|| Path::new(".")));
+    })
+}
+
 pub(super) fn log(
     context: &Context,
     directory: &ParentDir<'_>,

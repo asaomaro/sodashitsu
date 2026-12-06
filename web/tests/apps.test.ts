@@ -60,3 +60,11 @@ describe('current app values and finite native JSON',()=>{
   for(const patch of [{owner:'forged'},{target:{...value.target,run_id:'old'}},{operations:[...value.operations,...value.operations]},{operations:[{...value.operations[0],input_schema_json:'[]'}]},{operations:[{...value.operations[0],description:'bad\u202e'}]}])expect(()=>publicOperations({...value,...patch})).toThrow(ProtocolError);
  });
 });
+
+it('accepts only current strict builtin creation and view intents',()=>{
+ const create={kind:'create_builtin',workspace_id:W,label:'開発'};
+ const add={kind:'add_builtin_view',tab_id:T,pane_id:P,view_id:'files',placement:'left'};
+ const move={kind:'move_builtin_view',instance_id:V,placement:'right'};
+ for(const intent of [create,add,move])expect(appChange(intent)).toEqual(intent);
+ for(const intent of [{...create,selection:appSelectionFixture()},{...add,target:'pane'},{...add,view_id:'unknown'},{...move,placement:'diagonal'}])expect(()=>appChange(intent)).toThrow(ProtocolError);
+});
