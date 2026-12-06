@@ -1495,3 +1495,10 @@ Timeout:  15000ms
 ```
 - `workspace-busy-positive-v1` exit0/41.322秒、logSHAc90fa26f941c2d4fcf70fc4593153032d55feaafe1a1505e773e1f6b7fe5dac8。candidate型/buildと同じGUI、実save1回/ファイル本文/再読込有効/pageerror0成功。テスト先行→意図した修正適用であり、製品sourceを一時巻戻す変異は行っていない。
 - T5限定点検を完了。2round上限後のこの修正差分の独立再確認と全ACの検証証拠はfresh finalへ継承。T6機器/遠隔desktop、T7配布入口と全画像比較は未達として保持し、全体進捗率は据置き。
+
+### D86 接続管理の限定実績
+- `connections-web-v1` exit2/15.014秒、logSHAc2e69faaf823df52ad60a3636ae3b82749037656fe2df4b6b783b6f9e6d09407。既存MachineOperations6件は成功。candidateテストをdefault設定に渡したため新規3件は未実行として扱う。型検査のpending closure narrowエラーを専用settled関数へ直し、mutationの意味は変更しない。
+- `connections-web-v2` exit0/15.176秒、logSHA3ddb62dcbfc8b72804a6b8309c42a3160d2fd369a2bc0e2e329d53f49540905e。candidate設定で新規owner3件、型/build成功。読取の重複抑制と失効後の遅い応答、結果不明の同operation照会/再送なし、login終了時の破棄を確認。
+- `connections-browser-v1` exit0/4.662秒、logSHA8c734962c367a33936e2ad1d927daebaeec2fdc6ba3893050c8c9515a7ec764e。private `next-native-remote/connections/run-connections.py`と同check-connections.mjs。現行通常binary SHA4168f868b7ead3cdb00a22f288f780a765185c64be1a2ca2626b1faa2a5ea4ba、上記候補bundle。独立HOME/state/portの実A/B、system OpenSSH（私有-F configのみ付加）→実native bridgeで検証した。
+- 既存その他→外部接続の実UIから絶対B stateパス登録→受理済み202→別画面と往復→元operation照会→実online/peer一致、無効化→有効化→削除の4つの実mutation各1回を確認。実root logout→既存LoginView→再ログイン後に旧receiptが残らず、pageerror0・SSH/bridge終了まで成功。tokenはログに含めない。
+- 未達: remoteを選択した状態でのroot管理、失敗catalogの手動更新回復、全体の見た目比較、切替・同realm再接続/遠隔preview/desktop、T6全体taskcheck。限定checkpointでありT6チェック/進捗率を増加しない。

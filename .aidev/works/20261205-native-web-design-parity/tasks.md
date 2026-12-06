@@ -85,6 +85,7 @@
       対象: 監査表の TS `ConnectionsScreen`／`MachineSwitcher`、`WebPreview.vue::watch/disable/open/reset`、`RemoteDesktopWindow.vue`／`DesktopFiles.vue`、native `web/src/client.ts::Client`、`web/src/components/PreviewViewer.vue`。根拠は監査表の接続・遠隔3行。
       依存: T3
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4, AC-I5
+      接続管理の追加対象: 採用ConnectionsScreen/injection/native-main、candidate native-machinesと既存MachineClient/MachineOperations、rootのmachineMonitor。D86のroot login・実revision・receipt・catalog失効と遅い応答を限定単体/実SSH候補GUIで確認。原典のレイアウトを保ち、第三欄はnativeが要求する状態フォルダと明示する。
       検証: 機器/SSH と切替、実 helper の preview、遠隔 desktop の映像・操作・ファイル/clipboard を結ぶ。許可された接続先、offer/期限、失効、機器をまたぐ値・入力・フォーカスの隔離を確認し、権限・所有・接続の寿命を独立点検する。
 
 - [ ] T7: 配布入口を切り替え、重複を整理し、正式検証を準備する
@@ -168,3 +169,5 @@ T5 terminal mount追加対象（D83、依存D79/D82）: fixedframe protocol/brid
 T5 scriptリンク追加対象（D84）: 原典にあるtrusted HTTP(S) anchorの親委譲を現在の同Port/Frameへ接続。別タブ/opener無しとcurrent/engagement/activationの拒否を対象検証し、T5状態/権限点検に含める。
 
 T5接続完了（D83–D85）: 既存端末mountの実run/共有ACK・grid所有と再接続、実リンクのpopup/opener/Referer、配色/最大化の退行、実配信CSPを候補GUIで確認。独立点検の保存待機1件は修正前失敗/修正後同fixture成功で是正。修正差分の独立再確認をfresh finalへ継承。T6/T7と正式配布受入・全体進捗率は完了扱いしない。
+
+T6接続管理の中間実績（D86）: owner/既存MachineOperations9件とcandidate型/build、既存接続画面の実OpenSSH→native bridge→実Bへの登録/無効/有効/削除4操作、離脱後の同operation照会、実logout後receipt破棄を確認。機器切替・遠隔preview/desktopとT6全体点検は継続し、候補の限定実績として全体進捗率は据置き。

@@ -1,138 +1,49 @@
 <script setup lang="ts">
-import { inject, onMounted, onBeforeUnmount, ref } from "vue";
-import type { ManagedConnection, DelegationStatus, PairingRequest } from "@sodashitsu/protocol";
-import { ConnectionKey, LocalClientFactoryKey } from "../injection.js";
-const fallback = inject(ConnectionKey, null),
-  factory = inject(LocalClientFactoryKey, null);
-const local = factory?.(() => void refresh()),
-  conn = local ?? fallback;
-const connections = ref<ManagedConnection[]>([]),
-  delegations = ref<DelegationStatus[]>([]),
-  requests = ref<PairingRequest[]>([]);
-const error = ref(""),
-  busy = ref(false),
-  url = ref(""),
-  label = ref(""),
-  requestId = ref(""),
-  code = ref("");
-const showAdd = ref(false),
-  sshLabel = ref(""),
-  sshTarget = ref(""),
-  sshSession = ref("");
+import { computed, inject, onMounted, onBeforeUnmount, ref } from "vue";
+import type { MachineRow } from "../../../../../src/machine-model";
+import { NativeMachinesKey } from "../injection.js";
+const native = inject(NativeMachinesKey, null);
+const connections = computed(() => native?.catalog.value?.machines ?? []);
+const records = computed(() => native?.records.value ?? []);
+const error = computed(() => native?.error.value || (!native ? "外部接続の管理は利用できません。" : ""));
+const ready = computed(() => native?.ready.value ?? false);
+const showAdd = ref(false), sshLabel = ref(""), sshTarget = ref(""), sshSession = ref("");
 const delegationForm = ref<HTMLFieldSetElement | null>(null);
-function openDelegation() {
-  delegationForm.value?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-  delegationForm.value?.querySelector("input")?.focus();
-}
-async function addConnection() {
-  await run(async () => {
-    await conn!.request("machine.add", {
-      label: sshLabel.value.trim(),
-      target: sshTarget.value.trim(),
-      ...(sshSession.value.trim() ? { session: sshSession.value.trim() } : {}),
-    });
-    showAdd.value = false;
-    sshLabel.value = "";
-    sshTarget.value = "";
-    sshSession.value = "";
-  });
-}
-let dead = false,
-  loading = false,
-  timer: ReturnType<typeof setInterval> | undefined;
-async function refresh() {
-  if (!conn || loading) return;
-  loading = true;
-  try {
-    const [a, b, c] = await Promise.all([
-      conn.request("machine.connections", {}),
-      conn.request("machine.delegations", {}),
-      conn.request("machine.pairing_requests", {}),
-    ]);
-    if (!dead) {
-      connections.value = a.connections;
-      delegations.value = b.delegations;
-      requests.value = c.requests;
-      error.value = "";
-    }
-  } catch {
-    if (!dead)
-      error.value = "外部接続を取得できません。接続先サーバーの対応状況を確認してください。";
-  } finally {
-    loading = false;
+const url = ref(""), label = ref(""), requestId = ref(""), code = ref("");
+function request() {}
+function confirm() {}
+function openDelegation() { delegationForm.value?.scrollIntoView?.({ block: "start", behavior: "smooth" }); }
+function addConnection() {
+  if (native?.change({ kind: "add", label: sshLabel.value.trim(), target: sshTarget.value.trim(),
+    remote_state_dir: sshSession.value.trim() }, sshLabel.value.trim())) {
+    showAdd.value = false; sshLabel.value = ""; sshTarget.value = ""; sshSession.value = "";
   }
 }
-async function run(task: () => Promise<unknown>) {
-  if (busy.value) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    await task();
-    await refresh();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : "操作できません";
-  } finally {
-    busy.value = false;
-  }
+function manage(item: MachineRow, action: "enable" | "disable" | "remove") {
+  if (action === "remove" && !window.confirm(`「${item.label}」の接続登録を削除しますか？ 作業中のプロセスは停止しません。`)) return;
+  native?.change({ kind: action, machine_id: item.id }, item.label);
 }
-function manage(item: ManagedConnection, action: "enable" | "disable" | "remove") {
-  if (
-    action === "remove" &&
-    !window.confirm(`「${item.label}」の接続登録を削除しますか？ 作業中のプロセスは停止しません。`)
-  )
-    return;
-  void run(() => conn!.request("machine.manage", { id: item.id, action }));
-}
-async function request() {
-  await run(async () => {
-    const r = await conn!.request("machine.request_delegation", {
-      url: url.value,
-      label: label.value,
-    });
-    requestId.value = r.id;
-  });
-}
-async function confirm() {
-  await run(async () => {
-    await conn!.request("machine.confirm_delegation", { id: requestId.value, code: code.value });
-    requestId.value = "";
-    code.value = "";
-  });
-}
-onMounted(() => {
-  if (local) local.start();
-  else void refresh();
-  timer = setInterval(() => {
-    if (!busy.value) void refresh();
-  }, 5000);
-});
-onBeforeUnmount(() => {
-  dead = true;
-  if (timer) clearInterval(timer);
-  local?.stop();
-});
-const stateName = (state: string) =>
-  ({
-    online: "接続済み",
-    connecting: "接続待ち",
-    reconnecting: "再接続中",
-    attention: "要対応",
-    disabled: "無効",
-  })[state] ?? state;
-</script>
-<template>
+function refresh() { void native?.refresh(); }
+let timer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => { refresh(); timer = setInterval(refresh, 5000); });
+onBeforeUnmount(() => { if (timer) clearInterval(timer); });
+const stateName = (state: string) => ({ online: "接続済み", waiting: "接続待ち", connecting: "接続中",
+  backoff: "要対応", disabled: "無効", pausing: "停止中", paused: "停止", stopping: "停止中", stopped: "停止" } as Record<string, string>)[state] ?? state;
+const operationName = (kind: string) => ({add:'追加',replace:'接続設定の変更',rename:'名前の変更',enable:'有効化',disable:'無効化',reconnect:'再接続',remove:'削除'} as Record<string,string>)[kind] ?? kind;
+const operationState = (state: string) => ({accepted:'受付済み',checking:'確認中',saving:'保存中',publishing:'反映中',succeeded:'完了',failed:'失敗',cancelled:'取消済み',unknown:'結果不明'} as Record<string,string>)[state] ?? state;
+</script><template>
   <section class="connections-screen" aria-label="外部接続" @keydown.esc.stop>
     <header>
       <h1>外部接続</h1>
-      <button data-assistant-action :disabled="busy" @click="showAdd = !showAdd">外部Sodashitsuを追加</button>
-      <button data-assistant-action :disabled="busy" @click="openDelegation">操作を委譲する</button>
-      <button data-assistant-action :disabled="busy" @click="refresh">更新</button>
+      <button data-assistant-action :disabled="!ready" @click="showAdd = !showAdd">外部Sodashitsuを追加</button>
+      <button data-assistant-action :disabled="!ready" @click="openDelegation">操作を委譲する</button>
+      <button data-assistant-action :disabled="!native" @click="refresh">更新</button>
     </header>
     <p>
       このSodashitsuの外部接続を管理します。別のマシンを表示中でも、管理対象はこのサーバーです。
     </p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <fieldset v-if="showAdd" :disabled="busy">
+    <fieldset v-if="showAdd" :disabled="!ready">
       <legend>外部Sodashitsuを追加（SSH）</legend>
       <p>
         SSHで接続でき、相手側でSodashitsuが起動している必要があります。認証には設定済みのSSH鍵・ssh-agentを使います。
@@ -148,25 +59,27 @@ const stateName = (state: string) =>
             placeholder="user@host または SSH設定のHost名"
         /></label>
         <label
-          >相手のセッション名（省略可）<input
+          >接続先の状態フォルダ<input
             v-model="sshSession"
-            maxlength="128"
-            placeholder="default"
+            required
+            maxlength="4096"
+            placeholder="絶対パス"
         /></label>
         <button data-assistant-action>登録して接続</button>
         <button data-assistant-action type="button" @click="showAdd = false">キャンセル</button>
       </form>
       <p>登録後、接続状態を一覧に表示します。接続できない場合も登録は残ります。</p>
     </fieldset>
-    <fieldset :disabled="busy">
+    <fieldset :disabled="!ready">
       <legend>操作する接続</legend>
-      <p v-if="!connections.length">登録された接続はありません。</p>
+      <p v-if="!ready">接続先の一覧を確認しています。</p>
+      <p v-else-if="!connections.length">登録された接続はありません。</p>
       <article v-for="item in connections" :key="item.id" :data-connection-id="item.id">
         <strong>{{ item.label }}</strong
         ><span
-          >{{ item.transport === "ssh" ? "SSH" : "外向き接続" }} · {{ stateName(item.state) }}</span
+          >SSH · {{ stateName(item.status) }}</span
         >
-        <small>{{ item.transport === "ssh" ? item.target : "" }} {{ item.message }}</small>
+        <small>{{ item.target }} {{ item.error }}</small>
         <div>
           <button data-assistant-action @click="manage(item, item.enabled ? 'disable' : 'enable')">
             {{ item.enabled ? "無効化" : "有効化" }}</button
@@ -174,34 +87,26 @@ const stateName = (state: string) =>
         </div>
       </article>
     </fieldset>
-    <fieldset :disabled="busy">
+    <fieldset v-if="records.length">
+      <legend>操作の結果</legend>
+      <article v-for="item in records" :key="item.reference.operation_id">
+        <strong>{{ item.label }}</strong><span>{{ operationName(item.kind) }} · {{ item.action ? '応答待ち' : item.record ? operationState(item.record.status) : item.accepted === false ? "受付失敗" : "結果を確認してください" }}</span>
+        <small>{{ item.error }} {{ item.record?.error }} {{ item.reference.operation_id }}</small>
+        <button data-assistant-action :disabled="!!item.action || item.accepted === false" @click="native?.status(item.reference.operation_id)">状態を確認</button>
+        <button data-assistant-action :disabled="!!item.action || !item.record?.cancel_allowed || item.cancelAttempted" @click="native?.cancel(item.reference.operation_id)">取消</button>
+      </article>
+    </fieldset>
+    <fieldset disabled>
       <legend>操作を委譲している接続</legend>
-      <p v-if="!delegations.length">委譲中の接続はありません。</p>
-      <article v-for="item in delegations" :key="item.id">
-        <strong>{{ item.url }}</strong
-        ><span>{{ stateName(item.state) }} {{ item.message }}</span
-        ><button data-assistant-action @click="run(() => conn!.request('machine.stop_delegation', { id: item.id }))">
-          委譲を停止
-        </button>
-      </article>
+      <p>この機能は現在利用できません。</p>
     </fieldset>
-    <fieldset :disabled="busy">
-      <legend>承認待ちの申請（{{ requests.length }}）</legend>
-      <p v-if="!requests.length">申請はありません。</p>
-      <p v-else>
-        相手の名前は自己申告です。意図した申請と確認できた場合だけコードを伝えてください。
-      </p>
-      <article v-for="item in requests" :key="item.id">
-        <strong>{{ item.label }}</strong
-        ><span>{{ item.address }} · {{ new Date(item.expiresAt).toLocaleTimeString() }}まで</span
-        ><strong class="pairing-code">{{ item.code }}</strong
-        ><button data-assistant-action @click="run(() => conn!.request('machine.reject_pairing', { id: item.id }))">
-          申請を拒否
-        </button>
-      </article>
+    <fieldset disabled>
+      <legend>承認待ちの申請</legend>
+      <p>この機能は現在利用できません。</p>
     </fieldset>
-    <fieldset ref="delegationForm" :disabled="busy">
+    <fieldset ref="delegationForm" disabled>
       <legend>このPCの操作を委譲する</legend>
+      <p>この機能は現在利用できません。</p>
       <p>
         このセッション全体の操作を委譲します。操作する側のURLに申請し、相手側の「その他 →
         外部接続」に表示されるコードをここへ入力してください。

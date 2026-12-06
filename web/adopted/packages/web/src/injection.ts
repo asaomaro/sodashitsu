@@ -83,3 +83,5 @@ export const UsageInsightsPortKey:InjectionKey<(machineId:string,params:import('
 
 /** Native current-session owner. */
 export const NativeCompositionKey: InjectionKey<import('../../../../candidate/native-composition').NativeComposition> = Symbol('nativeComposition');
+/** Root-login machine management owner, independent of the selected machine. */
+export const NativeMachinesKey: InjectionKey<import('../../../../candidate/native-machines').NativeMachines> = Symbol('nativeMachines');

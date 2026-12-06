@@ -9,7 +9,9 @@ import {focusAssistantPanelView} from "./store/assistantPanelView.js";
 import { assistantPanelTarget, ordinaryAssistantUrl } from "./actions/assistantPanelLink.js";
 import { assistantPanelGuard } from "./actions/assistantPanelGuard.js";
 import { useViewerTabsStore } from "./store/viewerTabs.js";
-import { UsageInsightsPortKey, LocalClientFactoryKey } from "./injection.js";
+import { UsageInsightsPortKey, LocalClientFactoryKey, NativeMachinesKey } from "./injection.js";
+import { Client as NativeClient } from '../../../../src/client';
+import { createNativeMachines } from '../../../../candidate/native-machines';
 import { loadStatuslineSettings, TERMINAL_PALETTES, type SharedPrefs } from "@sodashitsu/protocol";
 import type { ITerminalOptions } from "@xterm/xterm";
 // xterm.js の必須の CSS（canvas の重ね方・入力用 textarea の隠し方）。無いと描画用の canvas が端末の下へ
@@ -144,6 +146,37 @@ let lastScriptNoticeAt = -Infinity;
 // 保存した SSH のマシン（20260927-multi-host-machines）。モバイルの 1 列の画面では使わない（手元のマシンだけ。今までどおり）。
 // 1 列かは窓の幅で変わる（`App.vue` と同じ media query）ので、変化を購読する。
 const machines = useMachinesStore(pinia);
+const nativeMachines = createNativeMachines();
+let rootMachineMonitor: NativeClient | null = null;
+function endMachineLogin(): void {
+  const monitor = rootMachineMonitor;
+  rootMachineMonitor = null;
+  monitor?.dispose();
+  nativeMachines.resetLogin();
+}
+function startMachineMonitor(): void {
+  if (rootMachineMonitor) return;
+  const monitor = new NativeClient({
+    machineMonitor: true,
+    machines: packet => {
+      if (rootMachineMonitor === monitor && packet.kind === 'catalog') nativeMachines.observe(packet.catalog);
+    },
+    machinesReset: () => { if (rootMachineMonitor === monitor) nativeMachines.observe(null); },
+    phase: phase => {
+      if (rootMachineMonitor !== monitor) return;
+      if (phase !== 'ready') nativeMachines.observe(null);
+      if (phase === 'auth_required') {
+        endMachineLogin();
+        connection.client.dispose();
+        view.onAuthRequired();
+      }
+    },
+    state: () => {}, status: () => {}, render: async () => false, notice: () => {},
+  });
+  rootMachineMonitor = monitor;
+  monitor.setMachineOverview(true);
+  void monitor.start();
+}
 const assistantPinnedMachine = (() => {
   try {
     const target = assistantPanelTarget(window.location.hash);
@@ -205,7 +238,7 @@ const sinkProxy: TerminalSinkPort = {
 const storeAdapter = new StoreAdapter({
   pinia,
   ...(assistantReplyTarget?{assistantTarget:assistantReplyTarget}:{}),
-  onAuthRequired: () => view.onAuthRequired(),
+  onAuthRequired: () => { endMachineLogin(); view.onAuthRequired(); },
   onConnectionState: (s) => view.onConnectionState(s),
   onPaneExited: (_paneId, exitCode) => view.toast(`pane を閉じました（終了コード ${exitCode}）`),
   // サーバの英語の固定文（`message`）は出さず、code から日本語の文言を引く（D107）。
@@ -249,6 +282,7 @@ watch(() => [view.workspaceId, view.tabId, view.focusedPaneId], () => { movement
 const connection = new NativeComposition(storeAdapter, () => view.focusedPaneId,
   () => ({ workspaceId: view.workspaceId, tabId: view.tabId, paneId: view.focusedPaneId }), () => movementSelectionRevision, () => machines.selectedId === LOCAL_MACHINE_ID);
 const conn: ConnectionPort = connection.port;
+connection.onOpened(startMachineMonitor);
 let summaryRevision: string | null = null;
 let summaryReady = false;
 let summaryVersion = 0;
@@ -1093,6 +1127,7 @@ const app = createApp(App);
 app.use(pinia);
 app.provide(ConnectionKey, conn);
 app.provide(NativeCompositionKey, connection);
+app.provide(NativeMachinesKey, nativeMachines);
 app.provide(UsageInsightsPortKey,(machineId,params,current)=>{
  if(machineId!==LOCAL_MACHINE_ID || machines.selectedId!==LOCAL_MACHINE_ID)
    return Promise.reject(new Error("machine unsupported"));

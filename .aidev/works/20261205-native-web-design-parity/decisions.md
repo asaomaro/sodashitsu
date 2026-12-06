@@ -317,3 +317,9 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 背景: T5独立点検で、保存の応答中に画面を隠すと現在世代が変わり、待機状態が残る実経路を確認した。
 - 決定: 応答の値・メッセージを反映できるかと、その要求が保持するUI待機を解除するかを分ける。後続要求の待機を旧完了で解除せず、受理済み保存と結果照会を維持する。
 - 検証: 同じ実ファイル操作fixtureを修正前に失敗させ、限定修正後に再実行する。T5を修正前に完了扱いせず、max2round後の修正独立再確認はfresh finalへ継承する。
+
+## D86: 機器管理は既存接続画面からrootのcurrent ownerへ接続する
+- 一次照合: rootが原典ConnectionsScreen/MachineSwitcher/MachineWiring、server machine methods・sshArgs/bridgeCommandと、native App.vue・MachineClient/Operations/Transport/Recovery・Clientの認可境界を直読した。Solは内部切替設計、Terraは限定実装案を担当する。
+- 決定: SSH追加/一覧/入切/削除と結果照会を既存画面でcurrent HTTP操作と同じroot loginのMachineOperationsへ結ぶ。受理済み操作は画面離脱で消さず、結果不明を再送しない。catalog監視はrootの固定monitorで行い、選択機器のtransportへ管理を流さない。
+- 入力差分: 原典の第三欄は任意session名、nativeは絶対remote_state_dirを必須にし固定soda bridgeのControl::Connectで送る。既存欄位置を保って状態フォルダと明示し、任意のdefaultパスや旧session形式への変換を加えない。これはnativeの既存選択契約への接続である。
+- 残: outbound委譲/pairingのnative owner、機器切替のrealm退役とdraft/receipt保持、viewer tabs・helper/preview、remote desktopとCDPを同じT6へ残す。未実装の委譲を空一覧・成功として表さない。T6のtaskcheckは利用操作の接続後にまとめる。
