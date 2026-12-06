@@ -591,13 +591,13 @@ export const useViewStore = defineStore("view", () => {
     if (stored) {
       const paneId = findTabFocusedPaneId(stored.workspaceId, stored.tabId);
       if (paneId !== null) {
-        setView(stored.workspaceId, stored.tabId);
+        restoreWorkView(stored.workspaceId, stored.tabId);
         focusedPaneId.value = paneId;
         return;
       }
     }
     if (serverFocus) {
-      setView(serverFocus.workspaceId, serverFocus.tabId);
+      restoreWorkView(serverFocus.workspaceId, serverFocus.tabId);
       focusedPaneId.value = serverFocus.paneId;
     }
   }
@@ -675,8 +675,15 @@ export const useViewStore = defineStore("view", () => {
   }
   function clearNormalView():void {workspaceId.value=null;tabId.value=null;focusedPaneId.value=null;}
   function setView(newWorkspaceId: string, newTabId: string): void {
+    applyWorkView(newWorkspaceId, newTabId, true);
+  }
+  // Re-establishing the backing terminal on hello is not a work-tab selection.
+  function restoreWorkView(newWorkspaceId: string, newTabId: string): void {
+    applyWorkView(newWorkspaceId, newTabId, false);
+  }
+  function applyWorkView(newWorkspaceId: string, newTabId: string, selectedByUser: boolean): void {
     if (useSessionStore().tabs.has(newTabId) && !useNormalSessionStore().tabs.has(newTabId)) return;
-    for (const listener of workSelectionListeners) listener(newWorkspaceId);
+    if (selectedByUser) for (const listener of workSelectionListeners) listener(newWorkspaceId);
     rememberCurrent();
     workspaceId.value = newWorkspaceId;
     tabId.value = newTabId;

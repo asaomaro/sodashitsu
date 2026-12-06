@@ -368,3 +368,8 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 背景: 実preview GUIで、共通useViewportMaximizeのsync watchがDOM更新の前にnextTickを予約し、popover属性が付く前のshowPopoverでNotSupportedErrorとなった。原典にも同じ処理がある。クラスによる見かけの拡大だけを最大化成功とは扱わない。
 - 決定: post flushで同じ接続済みsurface/manual属性/実open状態を確認して開閉する。WebPreviewの非同期focusはtoggle/Escape/非表示のintentと同じsurface/activeElementで照合する。新しいタイマーや表示managerを加えない。
 - 検証: 修正前bundleで実:popover-openの回帰試験を失敗させた後、この2ファイルだけを修正して型/buildし、同じGUI fixtureで最大化と元文書保持、以降のlocal/SSH preview操作まで成功させた。共通helperを使うDesktopCdpViewも静的照合し、実CDP対応と正式外観比較は後続に維持する。
+
+## D95: 再接続の表示復元を利用者の作業タブ選択と区別する
+- 背景: 実CLI/SSH lifecycle GUIで、再接続後に開いていた閲覧タブが解除された。原典にもあるapplySnapshot→restoreView→setView→onWorkSelectedが原因であり、物理ownerの退役とは別の表示上の不具合。
+- 決定: restoreView内部だけ通知なしの共通適用を使う。通常setViewは同workspace/tabでも従来どおりwork選択通知を出す。認証終了時のcatalog/選択クリア、接続更新時の旧preview許可・frame退役は維持する。選択を保存する新設定や再接続timerを作らない。
+- 検証: 実StoreAdapter＋Pinia viewer storeの試験を先に追加し、元sourceで再接続後activeがundefinedとなる失敗を確認。この1ファイルの修正後、同試験と既存store試験、型/buildを確認した。実SSH lifecycleの同fixtureで再接続後の新open・削除後の解放まで成功した。T6全体点検は全経路接続後、正式配布と全画素比較はT7/testのまま。

@@ -1559,3 +1559,21 @@ Call Log:
 - その後2ファイルだけにD94を適用。`preview-maximize-build-v1` exit0/13.102秒、logSHAa6a849b513c095d08627008ecd7a2857e46b9bf8067903513a52686856abea7e、candidate型/build成功。負対照のための製品source巻戻しはせず、試験先行→修正を適用した。
 - **同一fixture** `preview-maximize-positive-v1` exit0/29.029秒、logSHA0e7165cbca48f5e660b54da498d322caf68c2f1520b83aaa459174ca9dbae262。localと実OpenSSH先のhelperから実HTTP fetch/WS HMRを描画。2browserのcatalog共有と独立選択、原典改名dialog・左右移動と同期、work tab/最大化/並べ替え後の同じiframe文書marker、remote行の共有削除を確認。pageerror0。rootはlocal-retained.png/remote-app.pngを目視し、実アプリのfetch-ok/hmr-okを確認した。
 - sanitized events.jsonでhelper bind/startがroot WS、remote acceptが対応したchecked scope/physical WSの同viewerであることを確認。初回実機許可prompt自体、root再起動後catalog読戻し、CLI offerのhidden/失効/cleanupとpreview物理更新、workspace/画面/mobile横断、正式T6taskcheck/配布CSP/全画素比較は今回のGUIでは未完了のまま残す。
+
+### D93 CLI要求の非表示待機・物理更新の追加確認（継続中）
+- private `preview-lifecycle/check-lifecycle.mjs`は通常shellの実Bペイン内で実sodactlを起動する。CLI register/open/viewersは通常pane認証を使用し、画面の成否をfixture自身のWS受信だけで代替しない。binaryはD92、Web bundleはD94の正例と同一。sodactl SHA `6b65b409f81123416fc9e7b352a1f3c8e26608c642bf29134a35cdf730a5a1ea`。
+- `preview-lifecycle-browser-v1` exit1/28.380秒、logSHAca4f4d98c650f985b7334a59b775b8f735dec41a2d0730077dee94cde3a40044。実CLI openとアプリ表示は成功したが、別画面の下にあるpreviewへのCSS可視判定が誤りだった。rootは画像とAppの既存重層構成を照合。前面ConnectionsScreenと背面baseのinertを確認するfixtureへ訂正し、hidden中の非accept/CLI未完了確認は維持した。製品のレイアウト変更はしていない。
+- `preview-lifecycle-browser-v2` exit1/60.690秒、logSHA3f6f3fcc54c85d2e1402abde12874a433fa615b2751c17f9c48750c4a61892d9。実CLI要求のreadyをbrowserで確認し、別画面・別workspace中は未完了/acceptなし、戻った後だけview_openedと実アプリ表示になることを確認。同じiframe文書markerも保持。続く実SSH切断では旧iframeが撤去されたが、再接続で閲覧タブの選択が解除され端末表示に変わり、helper可視確認に失敗した。rootは失敗画像・wire・原典StoreAdapter/restoreView/setViewと閲覧選択callbackを照合。元Vueにもある復元時のwork選択通知が原因とみられるため、通常タブクリックの通知を保って修正する。後続のfresh CLI open/削除後unwatch/viewers空はこのrunでは未確認。
+
+### D95 再接続時の閲覧選択保持の回帰確認
+- `viewer-reconnect-negative-v1` exit1/2.454秒、logSHA0147860d91bd98029f7afb37aaa270f842a18a70b38474fab13f11e9f2ceb36d。試験だけを追加し、修正前sourceの実StoreAdapterとviewer storeで意図した失敗。生出力:
+```text
+FAIL native-viewer-reconnect.test.ts > keeps a viewer selected through snapshot reconnect but a work-tab selection still clears it
+AssertionError: expected undefined to be '20000000-0000-4000-8000-000000000004' // Object.is equality
+- Expected: "20000000-0000-4000-8000-000000000004"
++ Received: undefined
+native-viewer-reconnect.test.ts:23:74
+```
+- `viewer-reconnect-positive-v1` exit0/17.831秒、logSHA19b206ce4b3bfcac97eab4eed6d0ac2a95a7043763fa5395e42bfa8975d8d758。復元時の通知抑制だけを適用した後、同回帰1件＋既存viewer store6件、candidate型/build成功。通常setViewで解除・root終了で解除も確認。現在bundleはindex-CAfYoRY1.js、server binaryはD92から変更なし。
+- **同一GUI fixture** `preview-lifecycle-browser-v3` exit0/40.215秒、logSHAae5b99504a47bb04100acbeb9f927c5487a592c261420dee2d420cb243ee94c5。実CLIの初回open、別画面/別workspaceのready待機と復帰accept、同iframe文書保持、実SSH物理更新後の旧frame退役・閲覧選択保持・新helper/新CLI open、削除後の実unwatchとCLI viewers空を確認。wireには旧/新physicalの2pathとroot helper pathがあり、4acceptは意図した4openに対応。pageerror0。rootはscreen-hidden.pngの前面ConnectionsScreenを目視した。非表示時のready観測後の非acceptは当該有限区間の証拠であり、無期限待機や失効全ケースの受入にはしない。
+- 追加の環境読取のみ: 現WSL sessionではGio/Gstは存在するがGstVideo namespaceとPortal RemoteDesktop interfaceは存在しない。captureやOS入力許可の取得・依存インストールは行っていない。デスクトップsourceの実機成功とはせず、原典helper接続の対象試験と実機条件はT6残対応に維持する。

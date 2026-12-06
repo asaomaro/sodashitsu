@@ -176,3 +176,5 @@ T6接続管理の中間実績（D86）: owner/既存MachineOperations9件とcand
 T6切替の中間実績（D87–D90）: Client/realm/概要/投影/切替の対象試験とcandidate型/build、実SSH A/Bの同UUID端末往復・paint/入力分離・B選択中のroot管理画面・root logout/reloginを確認。実物理更新とdraft/保存、遠隔preview/desktop、T6全体点検・正式配布受入は継続。D91閲覧catalogのprotocol/Web対象試験成功だけで画面接続済みとは扱わない。
 
 T6追加実績（D90–D94）: 同scopeの実SSH物理更新・旧socket解放/新入力とlocal下書き往復、root共有viewer catalogの対象契約/所有試験、既存プレビュー画面の実local/SSH helper・HTTP/WS・2browser同期・改名/並替/同iframe文書保持を確認。原典のpopover時機の不具合は修正前GUI失敗/同fixture修正後成功で是正。previewのCLI/hidden/失効/再起動等の残代表、desktop/CDP/outbound producer、T6全体点検・正式配布は引き続き未完了。
+
+T6追加実績（D95）: 実Bペインのsodactl要求を既存previewへ表示し、別画面/別workspace中の待機と復帰時だけのaccept、物理再接続後のfresh helper/CLI open、削除後のunwatch/viewers空を確認。原典由来の再接続時閲覧選択喪失を修正前単体失敗/同試験と同GUI成功で修正。desktop/CDP/outbound・正式T6点検と配布受入は未完了のまま。
