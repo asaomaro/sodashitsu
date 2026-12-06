@@ -132,7 +132,7 @@ impl State {
         #[cfg(target_os = "linux")] mut live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
     ) -> Result<serde_json::Value> {
         super::super::preflight(&change.document).map_err(|_| Error::InvalidInput)?;
-        // A Change currently adds at most one pane. Allocate its run IDs before OS IO.
+        // Allocate terminal run IDs before any OS IO; app panes do not spawn.
         let terminals: Vec<_> = change
             .added
             .iter()
@@ -345,6 +345,7 @@ enum Protected<'a> {
         tab: Uuid,
         pane: Uuid,
         binding: &'a sodashitsu_domain::AppBinding,
+        perspective: Option<sodashitsu_domain::AppPerspective>,
     },
     View {
         scope: Scope<'a>,
@@ -370,6 +371,7 @@ fn protected(document: &SessionDocument) -> std::collections::BTreeMap<Uuid, Pro
                             tab: t.id,
                             pane: p.id,
                             binding,
+                            perspective: t.app_perspective,
                         },
                     );
                 }

@@ -64,3 +64,11 @@ it('projects current Codex turn metadata without treating launch type as current
   expect(item).toMatchObject({type:'launch-label',state:'unknown',startedAt:20});expect(item?.model).toBeUndefined();expect(item?.reasoningEffort).toBeUndefined();
   expect(projectSession(document,{...facts,subagents:new Map([['p',{instance:'other',snapshot}]])}).panes[0]?.agent?.subagents).toBeUndefined();
 });
+
+it('projects an app anchor separately while preserving the worker and view identities',async()=>{
+ const {projectSession}=await import('./native-projection');
+ const document:Document={schema_version:1,snapshot:{saved_ms:0,groups:[],focus:null,workspaces:[{id:'w',label:'w',cwd:'/tmp',project_dir:null,group_id:null,active_tab_id:'t',tabs:[{id:'t',label:'t',app_perspective:'app',focused_pane_id:'worker',zoomed_pane_id:'worker',layout:{kind:'split',id:'split',direction:'right',ratio:0.5,first:{kind:'pane',pane_id:'anchor'},second:{kind:'pane',pane_id:'worker'}},panes:[{id:'anchor',label:null,content:{kind:'app',binding:{id:'instance',extension_key:'user:test'}}},{id:'worker',label:null,content:{kind:'terminal',cwd:'/tmp',shell:'/bin/sh'}}],views:[{id:'view-id',extension_key:'user:test',view_id:'v',target:'pane',pane_id:'worker',placement:'right'}]}]}]}};
+ const result=projectSession(document,{host:null,serverVersion:null,scrollbackLines:null,statuses:new Map(),frames:new Map()});
+ expect(result.tabs[0]).toMatchObject({nativeApp:{paneId:'anchor',instanceId:'instance',perspective:'app'},layout:{type:'pane',paneId:'worker'},focusedPaneId:'worker',zoomedPaneId:'worker',views:[{id:'view-id',paneId:'worker'}]});
+ expect(result.panes.find(p=>p.id==='anchor')).toMatchObject({virtual:true});
+});

@@ -142,6 +142,16 @@ pub(crate) fn snapshot(s: &Snapshot) -> Result<()> {
                     }
                 }
             }
+            if tab.app_perspective.is_some()
+                && tab
+                    .panes
+                    .iter()
+                    .filter(|p| matches!(p.content, PaneContent::App { .. }))
+                    .count()
+                    != 1
+            {
+                return Err(Error::InvalidSession);
+            }
             if !panes.contains(&tab.focused_pane_id)
                 || tab.zoomed_pane_id.is_some_and(|id| !panes.contains(&id))
             {

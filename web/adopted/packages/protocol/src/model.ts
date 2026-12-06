@@ -93,6 +93,8 @@ export interface TabViewInstance {
 export type NativeTabView = "web-preview" | "desktop" | "vscode";
 
 export interface Tab {
+  /** Native app binding as observed in the saved document; not a catalogue grant. */
+  nativeApp?: {paneId:PaneId;instanceId:string;extensionKey:string;perspective:'app'|'terminal'};
   /** 標準のブラウザ用タブ。接続先はこのタブを所有するサーバー。 */
   nativeView?: NativeTabView;
   /** アプリのパースペクティブ。作業ペインと独立して維持する。 */

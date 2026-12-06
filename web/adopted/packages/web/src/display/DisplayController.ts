@@ -1,3 +1,4 @@
+import {ordinaryFaces,primaryFace,viewFace} from '../../../../../src/app-views';
 import type { NativeComposition } from '../../../../../candidate/native-composition';
 import type { DisplayMetadata } from '../../../../../src/displays';
 import type { useDisplayStore } from '../store/display.js';
@@ -69,7 +70,25 @@ export class DisplayController {
       this.opts.store.replaceAll([...this.opts.store.infos.values()].filter(face=>this.panes.includes(face.paneId)));
       return;
     }
-    this.opts.store.replaceAll(manager.views.map(view=>faceInfo(view.metadata)));
+    const doc=this.opts.composition.client.state, catalogue=this.opts.composition.apps.catalog.catalog;
+    const allowed=new Map<string,import('../../../../../src/display-client').DisplayView>();
+    const mainIds=new Set<string>();
+    if(doc)for(const workspace of doc.snapshot.workspaces)for(const tab of workspace.tabs)for(const pane of tab.panes){
+      if(!this.panes.includes(pane.id))continue;
+      for(const row of ordinaryFaces(catalogue,workspace.id,tab.id,pane,tab.views,manager.views))allowed.set(row.metadata.id,row);
+      if(pane.content.kind==='app'){
+        for(const narrow of [false,true]){
+          const face=primaryFace(catalogue,workspace.id,tab.id,pane,manager.views,narrow,useSettingsStore().displayScriptEnabled===true);
+          if(face.entry){allowed.set(face.entry.metadata.id,face.entry);mainIds.add(face.entry.metadata.id);}
+        }
+      }
+      for(const binding of tab.views.filter(v=>v.pane_id===pane.id)){
+        const face=viewFace(catalogue,workspace.id,tab.id,binding,manager.views,useSettingsStore().displayScriptEnabled===true);
+        if(face.entry)allowed.set(face.entry.metadata.id,face.entry);
+      }
+    }
+    this.opts.store.setMainFaceIds(mainIds);
+    this.opts.store.replaceAll([...allowed.values()].map(view=>faceInfo(view.metadata)));
   }
   view(id:string) {return this.opts.composition.faceClient.views.find(view=>view.metadata.id===id) ?? null;}
   ordinary(metadata:DisplayMetadata,collapsed:boolean,visible:boolean):void {

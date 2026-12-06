@@ -1,3 +1,4 @@
+import { NativeApps } from './native-apps';
 import { DisplayClient } from '../src/display-client';
 import type { NotificationZoom } from './native-notification-open';
 import { shallowRef } from 'vue';
@@ -27,6 +28,9 @@ import type { PaneStatus } from '../src/protocol';
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
   readonly client: Client;
+  readonly apps:NativeApps;
+  private appListeners=new Set<()=>void>();
+  onAppsChanged(listener:()=>void):()=>void {this.appListeners.add(listener);return ()=>this.appListeners.delete(listener);}
   readonly faceClient: DisplayClient;
   private faceListeners = new Set<() => void>();
   onFacesChanged(listener:()=>void):()=>void { this.faceListeners.add(listener);return ()=>this.faceListeners.delete(listener); }
@@ -102,9 +106,11 @@ export class NativeComposition {
       customPopupClosed: (launch,exit) => this.popupClosed?.(launch,exit),
     });
     this.faceClient = new DisplayClient(this.client,()=>{for(const listener of this.faceListeners)listener();});
+    this.apps=new NativeApps(this.client,local,()=>{for(const listener of this.appListeners)listener();});
     this.client.enableGraphLimitNotices();
     const movement = new NativePaneMovement(this.client, selection, revision);
-    this.port = nativeConnection(this.client, { active, local, frame: pane => this.frames.get(pane), movement,
+    this.port = nativeConnection(this.client, { active, local,
+      terminalVisible:()=>{const selected=selection(),tab=this.state?.snapshot.workspaces.find(w=>w.id===selected.workspaceId)?.tabs.find(t=>t.id===selected.tabId);return tab?.app_perspective!=='app';}, frame: pane => this.frames.get(pane), movement,
       organization: () => this.organization?.document === this.state ? this.organization.value : null,
       snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); this.viewSettled?.(); },
@@ -113,7 +119,7 @@ export class NativeComposition {
       onGraphEvent: event => this.graphEvent?.(event), onGraphGap: () => this.graphGap?.(),
       onFitSuppressed: async suppressed => { this.fitSuppressed = suppressed; await this.queueTheme(); },
       awaitTheme: () => this.awaitTheme() });
-    const management = new NativeManagement(this.client, selection, revision);
+    const management = new NativeManagement(this.client, selection, revision, this.apps);
     const removal = new NativeWorktreeRemoval(this.client, selection, revision);
     this.port.prepareWorktreeRemove = (workspaceId,path) => removal.prepare(workspaceId,path);
     this.port.commitWorktreeRemove = (preparation,force) => removal.commit(preparation,force);
@@ -422,11 +428,11 @@ export class NativeComposition {
   private phase(phase: Phase): void {
     if (phase !== 'ready' && this.wasReady) {
       this.wasReady = false; this.frames.clear(); this.subagents.clear(); this.reports.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
-      this.state = null; this.organization = null; this.appliedConnection = null;
+      this.apps.close();this.state = null; this.organization = null; this.appliedConnection = null;
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };
       for (const listener of this.closed) listener();
     }
-    if (phase === 'auth_required') {this.faceClient.operations.resetSession();this.store.onAuthRequired();}
+    if (phase === 'auth_required') {this.apps.reset();this.faceClient.operations.resetSession();this.store.onAuthRequired();}
     this.store.onConnectionState(phase === 'ready' ? 'open' : phase === 'connecting' ? 'connecting' :
       phase === 'reconnecting' ? 'reconnecting' : 'detached');
     if (phase === 'ready' && !this.wasReady) {

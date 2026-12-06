@@ -154,6 +154,56 @@ impl State {
             terminal: handle.map(|h| h.directory_probe()),
         })
     }
+    /// Resolve the app tab's real initial worker by the same bounded cwd and
+    /// shell policy used for ordinary terminal launches.
+    pub(super) async fn app_worker(
+        &self,
+        document: &sodashitsu_domain::SessionDocument,
+        workspace_id: uuid::Uuid,
+    ) -> Result<(String, String)> {
+        let workspace = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == workspace_id)
+            .ok_or(Error::NotFound)?;
+        let project_required = workspace.project_dir.is_some();
+        let path = workspace
+            .project_dir
+            .as_ref()
+            .unwrap_or(&workspace.cwd)
+            .clone();
+        let defaults = self.launch_defaults.clone();
+        let op = self
+            .graph_worktrees
+            .operations
+            .start(Duration::from_secs(2), move |context| {
+                Ok(resolve_cwd(
+                    &Cwd::Path { path },
+                    None,
+                    &defaults,
+                    context.deadline(),
+                    usable,
+                ))
+            })
+            .map_err(|_| Error::Busy)?;
+        let (cwd, used_fallback) = match op.wait().await {
+            Outcome::Finished(Ok(value)) => value,
+            _ => return Err(Error::Unavailable),
+        };
+        if project_required && used_fallback {
+            return Err(Error::Unavailable);
+        }
+        let cwd = cwd
+            .and_then(|p| p.to_str().map(str::to_owned))
+            .ok_or(Error::Unavailable)?;
+        let shell = self
+            .launch_defaults
+            .shell
+            .clone()
+            .ok_or(Error::Unavailable)?;
+        Ok((cwd, shell))
+    }
     pub(super) async fn terminal_launch(
         &mut self,
         request: Request,

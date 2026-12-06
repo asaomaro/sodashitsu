@@ -9,7 +9,7 @@ import {
   type AgentHeaderAction,
 } from "@sodashitsu/protocol";
 import { useConversationWindowStore } from "../store/conversationWindow.js";
-import { ConnectionKey } from "../injection.js";
+import { ConnectionKey, NativeCompositionKey } from "../injection.js";
 import type { NodeKey } from "@sodashitsu/protocol";
 import { paneMoveBlock, paneMoveBlockMessage } from "@sodashitsu/client-core";
 import { linksTouching, paneIdsOfTargets } from "./graph/closeLinks.js";
@@ -285,7 +285,18 @@ function forkItem(paneId: string, local: boolean): MenuItem[] {
 }
 
 const conversationWindow = useConversationWindowStore(),
-  connection = inject(ConnectionKey);
+  connection = inject(ConnectionKey),
+  native = inject(NativeCompositionKey,null);
+async function removeNativeView(tabId:string,instanceId:string):Promise<void> {
+  if(!native)return;
+  const workspace=session.tabs.get(tabId)?.workspaceId,connection=native.client.connectionId;
+  if(!workspace||!connection)return;
+  const raw=native.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===tabId)?.views.find(v=>v.id===instanceId);
+  if(!raw)return;const stamp=JSON.stringify(raw);
+  const current=()=>native.client.connectionId===connection && JSON.stringify(native.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===tabId)?.views.find(v=>v.id===instanceId))===stamp;
+  try {await native.apps.requireCatalog(workspace,current);native.apps.submit({kind:'remove_view',instance_id:instanceId},current);}
+  catch {view.toast('ビューを削除できませんでした');}
+}
 function agentAction(paneId: string, action: AgentHeaderAction) {
   if (action === "notes" || action === "todos") view.openDialogWithContext({ kind: "sessionTools", paneId, mode: action });
   else if (action === "messages" || action === "summary") conversationWindow.open(paneId, action);
@@ -377,7 +388,7 @@ const items = computed<MenuItem[]>(() => {
   if (target.kind === "display") return displayItems(target.id);
   if (target.kind === "tab") {
     return [
-      ...(session.tabs.get(target.tabId)?.views ?? []).map(v=>({label:`ビューを削除: ${v.viewId}`,run:()=>{void connection?.request("tab.remove_view",{tabId:target.tabId,viewInstanceId:v.id}).catch(()=>view.toast("ビューを削除できませんでした"));}})),
+      ...(session.tabs.get(target.tabId)?.views ?? []).map(v=>({label:`ビューを削除: ${v.viewId}`,run:()=>{void removeNativeView(target.tabId,v.id);}})),
       { label: "名前の変更", run: () => actions.renameTabById(target.tabId) },
       { label: "閉じる", run: () => actions.closeTabById(target.tabId) },
     ];

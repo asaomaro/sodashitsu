@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import {pluginMobileDisplay} from "../display/pluginDisplay.js";
 import { computed, inject, provide, ref } from "vue";
-import { DisplayHostKey } from "../injection.js";
-import {BUILTIN_WORKSPACE_KEY} from "@sodashitsu/protocol";
+import { DisplayHostKey, NativeCompositionKey } from "../injection.js";
 import type { PluginTab } from "@sodashitsu/protocol";
+import {useSettingsStore} from "../store/settings.js";
 import { useDisplayStore } from "../store/display.js";
-import { useExtensionsStore } from "../store/extensions.js";
 import { displayLabel } from "../display/displayLabel.js";
 import DisplayFrame from "./DisplaySurface.vue";
+import {primaryFace} from '../../../../../src/app-views';
+import {faceInfo} from '../display/faceInfo.js';
+import {useViewStore} from '../store/view.js';
 import DisplayScriptMark from "./DisplayScriptMark.vue";
 
-const props = defineProps<{ paneId: string; plugin: PluginTab; mobile?:boolean }>();
+const props = defineProps<{ paneId: string; plugin?: PluginTab; mobile?:boolean }>();
+const native=inject(NativeCompositionKey,null),view=useViewStore();
 const root = ref<HTMLElement | null>(null);
 const parentHost = inject(DisplayHostKey, null);
 // An app display has no visible terminal to return to. Refreshing a script
@@ -20,25 +22,31 @@ if (parentHost) {
   provide(DisplayHostKey, { ...parentHost, focusTerminal: focusApp, focusSelectedTerminal: focusApp });
 }
 const displays = useDisplayStore();
-const extensions = useExtensionsStore();
-const extension = computed(() => extensions.list?.extensions.find(e => e.key === props.plugin.extensionKey));
-const mobileDisplay=computed(()=>pluginMobileDisplay(props.plugin,extensions.list?.extensions));
-const displayName=computed(()=>props.mobile&&mobileDisplay.value?mobileDisplay.value:props.plugin.display);
-const info = computed(() => displays.panelsOf(props.paneId).find(d => d.name === displayName.value && d.source?.id === props.plugin.extensionKey.split(":").at(-1) && (props.plugin.extensionKey===BUILTIN_WORKSPACE_KEY?d.source?.type==='builtin':d.source?.scope === props.plugin.extensionKey.split(":")[0])));
+const appKey=computed(()=>{void native?.apps.revision.value;const pane=native?.client.state?.snapshot.workspaces.flatMap(w=>w.tabs).flatMap(t=>t.panes).find(p=>p.id===props.paneId);return pane?.content.kind==='app'?pane.content.binding.extension_key:undefined;});
+const face=computed(()=>{
+  void native?.apps.revision.value;void displays.infos;
+  const document=native?.client.state;
+  const workspace=document?.snapshot.workspaces.find(w=>w.id===view.workspaceId);
+  const tab=workspace?.tabs.find(t=>t.id===view.tabId);
+  const pane=tab?.panes.find(p=>p.id===props.paneId);
+  if(!native||!workspace||!tab||!pane || pane.content.kind!=='app')return null;
+  return primaryFace(native.apps.catalog.catalog,workspace.id,tab.id,pane,native.faceClient.views,props.mobile===true,useSettingsStore().displayScriptEnabled===true);
+});
+const info=computed(()=>face.value?.entry ? faceInfo(face.value.entry.metadata) : null);
 const content = computed(() => info.value ? displays.contents.get(info.value.id) : undefined);
 </script>
 
 <template>
-  <section ref="root" tabindex="-1" class="plugin-view" data-plugin-view :data-mobile-view="mobile || undefined" :data-plugin="plugin.extensionKey" :data-display-root="info?.id">
+  <section ref="root" tabindex="-1" class="plugin-view" data-plugin-view :data-mobile-view="mobile || undefined" :data-plugin="appKey" :data-display-root="info?.id">
     <header v-if="info" class="plugin-view-head" data-display-chrome>
       <span>{{ displayLabel(info) }}</span>
-      <DisplayScriptMark :info="info" part="mark" main />
-      <DisplayScriptMark :info="info" part="button" main />
-      <DisplayScriptMark :info="info" part="end" main />
+      <DisplayScriptMark :info="info" part="mark" />
+      <DisplayScriptMark :info="info" part="button" />
+      <DisplayScriptMark :info="info" part="end" />
     </header>
     <DisplayFrame v-if="info" :key="info.id" :info="info" :content="content" main />
     <div v-else class="plugin-view-empty" role="status">
-      {{ extension?.state === 'running' ? 'プラグインの画面を準備しています…' : 'プラグインが停止しています。設定の拡張一覧で有効にしてください。' }}
+      {{ face?.reason ?? 'アプリの情報を確認しています。' }}
     </div>
   </section>
 </template>

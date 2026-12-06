@@ -190,3 +190,16 @@ describe('native close preparation', () => {
   });
 
 });
+
+it('closes an app tab through one protected app operation and verifies the published document',async()=>{
+ const document=domain(),tab=document.snapshot.workspaces[0]!.tabs[0]!;
+ tab.app_perspective='app';tab.panes.push({id:'55555555-5555-4555-8555-555555555555',label:null,content:{kind:'app',binding:{id:'66666666-6666-4666-8666-666666666666',extension_key:'user:sample'}}});
+ const connection={id:W,current:()=>true},managementHttp=vi.fn();
+ const client={state:document,connectionId:W,transferConnection:()=>connection,managementHttp,refreshState:vi.fn(async()=>{document.snapshot.workspaces[0]!.tabs=[];})} as unknown as Client;
+ const submit=vi.fn((_change:unknown,_current:()=>boolean)=>W),wait=vi.fn(async()=>{}),catalog={catalog:{source_revision:1}};
+ const apps={requireCatalog:vi.fn(async()=>({source_revision:1})),catalog,submit,wait} as unknown as import('./native-apps').NativeApps;
+ const manager=new NativeManagement(client,()=>({workspaceId:W,tabId:T,paneId:P}),()=>0,apps);
+ const prepared=await manager.prepare('tab',T);await manager.commit(prepared,false);
+ expect(submit).toHaveBeenCalledOnce();expect(submit.mock.calls[0]![0]).toEqual({kind:'close_tab',tab_id:T});expect(wait).toHaveBeenCalledWith(W,expect.any(Function));
+ expect(managementHttp).not.toHaveBeenCalled();await expect(manager.commit(prepared,false)).rejects.toMatchObject({code:'target_changed'});
+});

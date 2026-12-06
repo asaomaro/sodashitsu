@@ -158,6 +158,7 @@ const layout = computed<LayoutResult | null>(() => {
     const all = displays.all.filter(
       (d) =>
         d.paneId === props.paneId &&
+        !displays.mainFaceIds.has(d.id) &&
         d.name !== pluginTab.value?.display &&
         d.name !== pluginMobileDisplay(pluginTab.value, extensions?.list?.extensions),
     );

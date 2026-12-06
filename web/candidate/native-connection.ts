@@ -20,6 +20,7 @@ import { agentStartLabel } from '@sodashitsu/protocol';
 
 export interface NativeViewFacts {
   active(): string | null;
+  terminalVisible?(): boolean;
   local?(): boolean;
   frame(pane: string): Snapshot | undefined;
   onReady?(): void;
@@ -342,14 +343,15 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const input = params as ParamsOf<'client.view'>;
       baseView = input;
       if (graphView) return {} as ResultOf<M>;
-      const panes = input.visible.map(item => item.paneId);
-      const selected = view.active();
+      const visible = view.terminalVisible?.() !== false;
+      const panes = visible ? input.visible.map(item => item.paneId) : [];
+      const selected = visible ? view.active() : null;
       const revision = ++viewRevision;
       viewing = client.view(panes, selected && panes.includes(selected) ? selected : null);
       await viewing;
       if (revision !== viewRevision) throw new OperationError('stale_connection');
       view.onReady?.();
-      if (!fitEnabled) return {} as ResultOf<M>;
+      if (!fitEnabled || !visible) return {} as ResultOf<M>;
       const connection = client.connectionId;
       await view.awaitTheme?.();
       if (!connection || connection !== client.connectionId) throw new OperationError('stale_connection');
@@ -364,7 +366,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
         if (revision !== viewRevision) throw new OperationError('stale_connection');
         const previous = graphResizes.get(item.paneId) ?? Promise.resolve();
         const resizing = previous.catch(() => {}).then(async () => {
-          if (graphView || revision !== viewRevision || connection !== client.connectionId || !client.canResize(item.paneId, status.run_id!)) return;
+          if (graphView || view.terminalVisible?.() === false || revision !== viewRevision || connection !== client.connectionId || !client.canResize(item.paneId, status.run_id!)) return;
           await client.resize(item.paneId, status.run_id!, ...size);
         });
         graphResizes.set(item.paneId, resizing);
@@ -648,6 +650,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
           if (retired) return false;
           const valid = connection !== null && connection === client.connectionId && scope === inputScope &&
             generation === client.appGeneration && run === client.statuses.get(pane)?.run_id && active === client.activePaneId &&
+            (inGraph || view?.terminalVisible?.() !== false) &&
             (typeof document === 'undefined' || !document.hidden) && graphView === inGraph &&
             (!inGraph || graphActive === pane && graphPanes.includes(pane));
           if (!valid) retired = true;

@@ -1497,7 +1497,7 @@ describe('current authenticated app API consumer',()=>{
    return Response.json(rawAppOperationFixture(domain,I),{status:path.endsWith('/change')||path.endsWith('/call')?202:200});
   });
   expect((await f.c.appCatalog(W)).workspace_id).toBe(W);
-  await f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'create',workspace_id:W,selection:appSelectionFixture()}});
+  await f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'create',workspace_id:W,label:'App',selection:appSelectionFixture()}});
   await f.c.appOperation(I,'config');
   expect((await f.c.appPublicOperations('user:app-example',I)).target.instance_id).toBe(I);
   await f.c.appMutate(I,{kind:'call',extension_key:'user:app-example',instance_id:I,operation:'echo',params_json:'{"max":18446744073709551615}'});

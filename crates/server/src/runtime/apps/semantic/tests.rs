@@ -128,7 +128,7 @@ impl Fixture {
             .catalog(&caller, &grant, workspace)
             .unwrap();
         let id = Id::new().unwrap();
-        let request=ConfigRequest::from_value(json!({"operation_id":id,"expected_revision":catalog["source_revision"],"change":{"kind":"create","workspace_id":workspace,"selection":catalog["candidates"][0]["selection"]}})).unwrap();
+        let request=ConfigRequest::from_value(json!({"operation_id":id,"expected_revision":catalog["source_revision"],"change":{"kind":"create","label":"App","workspace_id":workspace,"selection":catalog["candidates"][0]["selection"]}})).unwrap();
         server
             .shared
             .apps

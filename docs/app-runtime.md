@@ -21,7 +21,11 @@
 
 catalogはepoch、workspace_id、source_revision、candidates、instancesを返す。候補のselectionは実稼働runのextension_key／run_id／digest。未承認・停止中の登録を起動する機能ではない。永続bindingはdomainの唯一の状態で、実行中宣言を別台帳へ保存しない。
 
-change.kindはcreate、add_view、remove_view、move_view、set_project、close_pane、close_tab。expected_revisionは現在のcatalogのsource_revisionを用い、選択確定時に実接続・実run・宣言・対象を再確認する。競合時は現在値を読み直して利用者の意図を確定する。project_dirは絶対pathまたはnullで、set_projectでもfield省略を認めない。main appはPTYを生成しない。
+change.kindはcreate、set_perspective、add_view、remove_view、move_view、set_project、close_pane、close_tab。expected_revisionは現在のcatalogのsource_revisionを用い、選択確定時に実接続・実run・宣言・対象を再確認する。競合時は現在値を読み直して利用者の意図を確定する。project_dirは絶対pathまたはnullで、set_projectでもfield省略を認めない。
+
+createはworkspace_id、label、selectionを指定する。アプリ専用paneと、利用者が作業する通常の端末paneを同じ操作で作る。アプリpane自体にPTYは付けない。作業端末は指定されたproject_dirを優先し、なければワークスペースの作業フォルダから起動する。指定projectが利用不能な場合は作成を拒否する。結果のpane_idはアプリpane、作業端末は保存したタブのfocused_pane_idで識別する。
+
+set_perspectiveはtab_idとperspective（appまたはterminal）を指定する。作業端末を起動し直さず、作業focus・zoomと独立に表示モードを保存する。拡張が停止中でも切り替えられる。明示的なアプリ表示モードを持つタブで最後の作業端末を閉じると、アプリpaneとタブも閉じる。
 
 targetは全field必須のobject: kind（workspace／tab／pane／instance）、id、instance_id（未指定ならnull）。idとinstance_idは完全UUIDまたは4文字以上の正規の先頭部分。一意に定まらない対象は拒否する。呼出側にownerやrunを指定させず、現在bindingと実稼働登録から配送targetを作る。
 
@@ -32,6 +36,8 @@ targetは全field必須のobject: kind（workspace／tab／pane／instance）、
 call_id／operation_idは呼出側が生成するUUID。同じsession・同じID・同じintentの受付再確認では再配送せず、別intentは409。known結果入口は読み取り専用で、別sessionや別domainの結果を取得できない。通信断後に新しいIDで自動実行を繰り返さず、同じIDの結果を確認する。
 
 結果にはoperation_id、domain、status、effect、delivery、cleanup_incomplete、error、result_json、author_errorがある。statusはqueued／running／succeeded／rejected／uncertain。effectはnone／enqueued／applied／unknown。作者の失敗でもenqueue済みならeffect=enqueuedで、未実行を保証しない。保存後cleanup失敗や結果不明を成功・未実行に丸めない。
+
+構成結果のupdatedはtrueとfalseのどちらも返す。falseは指定した値がすでに選ばれており、値の変更が不要だったことを示す。
 
 全記録最大32、runの未終端8、session受付20件/秒、受付期限30秒、終端保持5分。未終端・実保存中は追い出さず、満杯では受付を拒否する。caller切断後も受付済み保存と回収を所有する。実stdin queueへ一度入ったかを作者完了と区別し、Full再試行では固定targetを再検査する。
 
@@ -61,6 +67,10 @@ KEYは現在登録のopaque key、PREFIXは正規UUIDの4文字以上の一意�
 複数instanceで409になった場合、CLIは現在stateをread-onlyで確認し、複数の候補があればcandidate_instance_idsを返します。これは後から読んだ現在値のヒントで、失敗した受付時点の対象や実行権限の保証ではありません。自動で対象を選び直さず、利用者が完全なinstance IDを指定します。localのplugin pack/install/list/enable/disable/removeとは別入口です。
 
 ## ブラウザの入口と統合確認
+
+既存Vueを採用する候補画面では、タブの［＋］→「タブの種類」からアプリを作り、［作業画面］／［アプリ画面］で切り替える。［＋作業ビュー］から追加し、表示のメニューで配置変更、タブのメニューで削除する。実アプリのbindingと現在の実行に一致する本文だけを出し、作業端末のDOMとプロセスは切替後も維持する。アプリが前面の間は背面端末への入力・サイズ変更を停止する。候補画面の通常配布への切替と正式な全体検証は `.aidev/works/20261205-native-web-design-parity/` で継続中。
+
+下記の「アプリ/ビュー」と統合試験の記録は、切替前の再構成画面についてのもの。候補画面の受入証拠と混同しない。
 
 ブラウザの「アプリ/ビュー」から現在の候補、明示的なプロジェクト、追加ビューの表示先/配置、instanceの公開操作を選び、確認後に一度だけ実行する。現在のmain名/mobile名と追加instanceのUUID由来の表示名に一致する面だけを描画し、通常パネルと重複して描画しない。停止中や未提供は理由を表示する。端末の起動はアプリの代わりにならない。
 

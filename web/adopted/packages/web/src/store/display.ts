@@ -1,12 +1,9 @@
 import type { DisplayInfo } from "../display/faceInfo.js";
 import {
-  BUILTIN_VIEWS,
-  BUILTIN_WORKSPACE_KEY,
   type TabViewInstance,
   type ParamsOf,
 } from "@sodashitsu/protocol";
 import { useSessionStore } from "./session.js";
-import { useExtensionsStore } from "./extensions.js";
 import { useViewStore } from "./view.js";
 import type { DisplayContent, DisplayDock, DisplayEdge } from "@sodashitsu/protocol";
 import { defineStore } from "pinia";
@@ -61,6 +58,8 @@ export interface PaneLayoutSnapshot {
  */
 export const useDisplayStore = defineStore("display", () => {
   const infos = ref(new Map<string, DisplayInfo>());
+  const mainFaceIds = ref(new Set<string>());
+  function setMainFaceIds(ids:Iterable<string>):void {mainFaceIds.value=new Set(ids);}
   const pendingReveals = new Map<
     string,
     { placement: TabViewInstance["placement"]; rect?: FaceRect; ready: boolean }
@@ -280,6 +279,8 @@ export const useDisplayStore = defineStore("display", () => {
   function setViewMover(mover: typeof viewMover) {
     viewMover = mover;
   }
+  let viewPlacements: ((info:DisplayInfo,tabId:string,instanceId:string)=>readonly TabViewInstance["placement"][]) | null = null;
+  function setViewPlacements(reader:typeof viewPlacements):void {viewPlacements=reader;}
   function registeredView(info: DisplayInfo) {
     const session = useSessionStore(),
       pane = session.panes.get(info.paneId),
@@ -288,18 +289,12 @@ export const useDisplayStore = defineStore("display", () => {
     return instance && tab ? { instance, tab } : null;
   }
   function allowedPlacementsOf(info: DisplayInfo): readonly TabViewInstance["placement"][] {
-    const v = registeredView(info)?.instance;
-    if (!v)
+    const registered = registeredView(info);
+    if (!registered)
       return info.kind === "band"
         ? ["band-top", "band-bottom"]
         : ["left", "right", "top", "bottom", "float"];
-    const def =
-      v.extensionKey === BUILTIN_WORKSPACE_KEY
-        ? BUILTIN_VIEWS.find((d) => d.id === v.viewId)
-        : useExtensionsStore()
-            .list?.extensions.find((e) => e.key === v.extensionKey)
-            ?.views?.find((d) => d.id === v.viewId);
-    return def?.placements ?? [v.placement];
+    return viewPlacements?.(info,registered.tab.id,registered.instance.id) ?? [];
   }
   function canPlace(info: DisplayInfo, placement: TabViewInstance["placement"]) {
     return allowedPlacementsOf(info).includes(placement);
@@ -548,6 +543,7 @@ export const useDisplayStore = defineStore("display", () => {
   /** 切断・マシンの切り替えで空にする。 */
   function clear(): void {
     pendingReveals.clear();
+    mainFaceIds.value=new Set();
     infos.value = new Map();
     contents.value = new Map();
     activePanel.value = new Map();
@@ -562,6 +558,8 @@ export const useDisplayStore = defineStore("display", () => {
 
   return {
     infos,
+    mainFaceIds,
+    setMainFaceIds,
     contents,
     activePanel,
     focusedDisplayId,
@@ -591,6 +589,7 @@ export const useDisplayStore = defineStore("display", () => {
     setDockDrag,
     effectiveOf,
     setViewMover,
+    setViewPlacements,
     allowedPlacementsOf,
     canPlace,
     setViewPlacement,

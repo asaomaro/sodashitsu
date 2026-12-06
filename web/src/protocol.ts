@@ -58,7 +58,7 @@ export type PaneContent = {kind:'terminal';cwd:string;shell:string} | {kind:'app
 export interface Pane { id: UUID; label: string | null; content:PaneContent }
 export interface ViewBinding { id:UUID;extension_key:string;view_id:string;target:'tab'|'pane';pane_id:UUID;placement:'left'|'right'|'top'|'bottom'|'float'|'band-top'|'band-bottom' }
 export function paneCaption(pane:Pane):string { return pane.label || (pane.content.kind==='terminal'?pane.content.shell:'アプリ'); }
-export interface Tab { id: UUID; label: string; focused_pane_id: UUID; zoomed_pane_id: UUID | null; layout: Layout; panes: Pane[]; views:ViewBinding[] }
+export interface Tab { app_perspective?:'app'|'terminal'; id: UUID; label: string; focused_pane_id: UUID; zoomed_pane_id: UUID | null; layout: Layout; panes: Pane[]; views:ViewBinding[] }
 export type Layout = { kind: 'pane'; pane_id: UUID } | { kind: 'split'; id: UUID; direction: 'right' | 'down'; ratio: number; first: Layout; second: Layout };
 export interface Workspace { id: UUID; label: string; cwd: string; project_dir:string|null; group_id: UUID | null; active_tab_id: UUID; tabs: Tab[] }
 export interface Document { schema_version: 1; ungrouped_before_group_id?: UUID | null; snapshot: { saved_ms: number; workspaces: Workspace[]; groups: { id: UUID; label: string; collapsed: boolean }[]; focus: { workspace_id: UUID; tab_id: UUID; pane_id: UUID } | null } }
@@ -338,12 +338,13 @@ export function document(value:unknown):Document {
   const workspaces=array(s.workspaces,64).map(value=>{
     const w=object(value,['id','label','cwd','project_dir','group_id','active_tab_id','tabs']);add(w.id);domainText(w.label,false);domainText(w.cwd,true);nullable(w.project_dir,value=>{const p=text(value,4096);if(!p.length||/[\u0000-\u001f\u007f-\u009f]/u.test(p)||!(/^(?:\/|[A-Za-z]:[\\/]|\\\\)/u.test(p)))fail();return p;});nullable(w.group_id,uuid);uuid(w.active_tab_id);
     const tabs=array(w.tabs,64).map(value=>{
-      const t=object(value,['id','label','focused_pane_id','zoomed_pane_id','layout','panes','views']);add(t.id);domainText(t.label,false);uuid(t.focused_pane_id);nullable(t.zoomed_pane_id,uuid);
+      const hasPerspective=!!value&&typeof value==='object'&&Object.hasOwn(value,'app_perspective');const t=object(value,['id','label','focused_pane_id','zoomed_pane_id','layout','panes','views',...(hasPerspective?['app_perspective']:[])]);if(hasPerspective)oneOf(t.app_perspective,['app','terminal']);add(t.id);domainText(t.label,false);uuid(t.focused_pane_id);nullable(t.zoomed_pane_id,uuid);
       const panes=array(t.panes,workspacePaneLimit).map(value=>{const p=object(value,['id','label','content']);add(p.id);nullable(p.label,v=>domainText(v,false));
         const c=p.content as ObjectValue;
         if(c?.kind==='terminal'){const v=object(c,['kind','cwd','shell']);domainText(v.cwd,true);domainText(v.shell,true);}
         else {const v=object(c,['kind','binding']);if(v.kind!=='app')fail();const b=object(v.binding,['id','extension_key']);add(b.id);key(b.extension_key);}
         if(++paneCount>workspacePaneLimit)fail();return p as unknown as Pane;});
+      if(hasPerspective&&panes.filter(p=>p.content.kind==='app').length!==1)fail();
       const views=array(t.views,8).map(value=>{const v=object(value,['id','extension_key','view_id','target','pane_id','placement']);add(v.id);key(v.extension_key);
         if(!/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(text(v.view_id,64)))fail();oneOf(v.target,['tab','pane']);const anchor=uuid(v.pane_id);
         if(!panes.some(p=>p.id===anchor)||++viewCount>64)fail();oneOf(v.placement,['left','right','top','bottom','float','band-top','band-bottom']);return v as unknown as ViewBinding;});

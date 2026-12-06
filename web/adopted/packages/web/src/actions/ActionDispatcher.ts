@@ -353,6 +353,30 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     this.view.openPaneInfo(paneId);
   }
 
+  private nativeApps: import('../../../../../candidate/native-apps').NativeApps | null = null;
+  setNativeApps(owner:import('../../../../../candidate/native-apps').NativeApps):void { this.nativeApps=owner; }
+  confirmNativeApp(label:string,selection:import('../../../../../src/apps').AppSelection,revision:number):void {
+    const ctx=this.view.dialogContext,owner=this.nativeApps;
+    if(ctx?.kind!=='newTab'||!owner)return;
+    const workspace=ctx.workspaceId,selected={workspace:this.view.workspaceId,tab:this.view.tabId,pane:this.view.focusedPaneId,screen:this.view.screen};
+    const unchanged=()=>this.machines.selectedId===LOCAL_MACHINE_ID && this.view.workspaceId===selected.workspace && this.view.tabId===selected.tab && this.view.focusedPaneId===selected.pane && this.view.screen===selected.screen;
+    const physical=owner.client.connectionId;
+    const after=()=>unchanged() && !this.view.modalOpen && physical!==null && owner.client.connectionId===physical;
+    const before=()=>unchanged() && owner.catalog.catalog?.workspace_id===workspace && owner.catalog.catalog.source_revision===revision;
+    try {
+      owner.submit({kind:'create',workspace_id:workspace,label:label.trim(),selection},before,(document,outcome)=>{
+        if(!('tab_id' in outcome))return;
+        const tab=document.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===outcome.tab_id);
+        const app=tab?.panes.find(p=>p.id===outcome.pane_id);
+        if(!tab || !app || app.content.kind!=='app' || app.content.binding.id!==outcome.instance_id || app.content.binding.extension_key!==selection.extension_key || tab.app_perspective!=='app')return;
+        const worker=tab.panes.find(p=>p.id===tab.focused_pane_id && p.content.kind==='terminal');
+        if(!worker || !after())return;
+        this.view.setView(workspace,tab.id);this.view.focusPane(worker.id);
+      },after);
+      if(this.view.dialogContext===ctx)this.view.closeDialog();
+    } catch {this.view.toast('アプリを作成できませんでした。候補を確認し直してください');}
+  }
+
   /** T23（`NameDialog`）が新規 tab の名前を確定したときに呼ぶ。 */
   confirmNewTab(label: string, plugin?: import("@sodashitsu/protocol").PluginTab, nativeView?: import("@sodashitsu/protocol").NativeTabView): void {
     const ctx = this.view.dialogContext;

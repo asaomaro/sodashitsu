@@ -12,6 +12,13 @@ pub enum AppEdit {
     Create {
         workspace_id: Uuid,
         extension_key: String,
+        label: String,
+        cwd: String,
+        shell: String,
+    },
+    SetPerspective {
+        tab_id: Uuid,
+        perspective: AppPerspective,
     },
     AddView {
         tab_id: Uuid,
@@ -54,6 +61,9 @@ impl SessionDocument {
             AppEdit::Create {
                 workspace_id,
                 extension_key,
+                label,
+                cwd,
+                shell,
             } => {
                 let w = s
                     .workspaces
@@ -63,6 +73,13 @@ impl SessionDocument {
                 let tab_id = new_id()?;
                 let pane_id = new_id()?;
                 let instance_id = new_id()?;
+                let worker_id = new_id()?;
+                let split_id = new_id()?;
+                let worker = Pane {
+                    id: worker_id,
+                    label: None,
+                    content: PaneContent::Terminal { cwd, shell },
+                };
                 let pane = Pane {
                     id: pane_id,
                     label: None,
@@ -75,21 +92,48 @@ impl SessionDocument {
                 };
                 s.workspaces[w].tabs.push(Tab {
                     id: tab_id,
-                    label: String::new(),
-                    focused_pane_id: pane_id,
+                    label,
+                    focused_pane_id: worker_id,
                     zoomed_pane_id: None,
-                    layout: Layout::Pane { pane_id },
-                    panes: vec![pane.clone()],
+                    layout: Layout::Split {
+                        id: split_id,
+                        direction: Direction::Right,
+                        ratio: 0.5,
+                        first: Box::new(Layout::Pane { pane_id: worker_id }),
+                        second: Box::new(Layout::Pane { pane_id }),
+                    },
+                    panes: vec![worker.clone(), pane.clone()],
                     views: vec![],
+                    app_perspective: Some(AppPerspective::App),
                 });
                 let t = s.workspaces[w].tabs.len() - 1;
-                set_focus(&mut s, w, t, pane_id);
+                set_focus(&mut s, w, t, worker_id);
                 added.push(pane);
+                added.push(worker);
                 EditOutcome::App {
                     tab_id,
                     pane_id,
                     instance_id,
                 }
+            }
+            AppEdit::SetPerspective {
+                tab_id,
+                perspective,
+            } => {
+                let (w, t) = tab_at(&s, tab_id)?;
+                let tab = &mut s.workspaces[w].tabs[t];
+                if tab
+                    .panes
+                    .iter()
+                    .filter(|p| matches!(p.content, PaneContent::App { .. }))
+                    .count()
+                    != 1
+                {
+                    return Err(EditError::InvalidInput);
+                }
+                let changed = tab.app_perspective != Some(perspective);
+                tab.app_perspective = Some(perspective);
+                EditOutcome::Updated { updated: changed }
             }
             AppEdit::AddView {
                 tab_id,

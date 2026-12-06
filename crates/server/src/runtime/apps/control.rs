@@ -105,7 +105,11 @@ enum Planned {
     App(AppEdit),
     Ordinary(Edit),
 }
-fn choice(document: &SessionDocument, change: &ConfigChange) -> Result<Choice> {
+fn choice(
+    document: &SessionDocument,
+    change: &ConfigChange,
+    worker: Option<(String, String)>,
+) -> Result<Choice> {
     let s = document.snapshot();
     let workspace = |id: Id| {
         s.workspaces
@@ -148,9 +152,11 @@ fn choice(document: &SessionDocument, change: &ConfigChange) -> Result<Choice> {
     let (w, anchor, selection, edit) = match change {
         ConfigChange::Create {
             workspace_id,
+            label,
             selection,
         } => {
             let w = workspace(*workspace_id)?;
+            let (cwd, shell) = worker.ok_or(Error::Unavailable)?;
             (
                 w,
                 w.tabs[0].panes[0].id,
@@ -158,6 +164,32 @@ fn choice(document: &SessionDocument, change: &ConfigChange) -> Result<Choice> {
                 Planned::App(AppEdit::Create {
                     workspace_id: w.id,
                     extension_key: selection.extension_key().as_str().into(),
+                    label: label.clone(),
+                    cwd,
+                    shell,
+                }),
+            )
+        }
+        ConfigChange::SetPerspective {
+            tab_id,
+            perspective,
+        } => {
+            let (w, t) = tab(*tab_id)?;
+            let mut apps = t
+                .panes
+                .iter()
+                .filter(|p| matches!(p.content, PaneContent::App { .. }));
+            let app = apps.next().ok_or(Error::NotFound)?;
+            if apps.next().is_some() {
+                return Err(Error::Conflict);
+            }
+            (
+                w,
+                app.id,
+                None,
+                Planned::App(AppEdit::SetPerspective {
+                    tab_id: t.id,
+                    perspective: *perspective,
                 }),
             )
         }
@@ -232,8 +264,16 @@ fn choice(document: &SessionDocument, change: &ConfigChange) -> Result<Choice> {
         }
         ConfigChange::ClosePane { pane_id } => {
             let (w, t, p) = pane(*pane_id)?;
+            let last_app_worker = t.app_perspective.is_some()
+                && p.content.terminal().is_some()
+                && t.panes
+                    .iter()
+                    .filter(|p| p.content.terminal().is_some())
+                    .count()
+                    == 1;
             if !matches!(p.content, PaneContent::App { .. })
                 && !t.views.iter().any(|v| v.pane_id == p.id)
+                && !last_app_worker
             {
                 return Err(Error::InvalidInput);
             }
@@ -354,6 +394,12 @@ fn check_view(
     Ok(())
 }
 impl AppJob {
+    pub(in crate::runtime) fn create_workspace(&self) -> Option<uuid::Uuid> {
+        match self.request.change() {
+            ConfigChange::Create { workspace_id, .. } => Some(workspace_id.as_uuid()),
+            _ => None,
+        }
+    }
     #[cfg(test)]
     pub(in crate::runtime) async fn before_select(&self) {
         let gate = self
@@ -371,12 +417,13 @@ impl AppJob {
         document: &Arc<SessionDocument>,
         revision: u64,
         now: u64,
+        worker: Option<(String, String)>,
     ) -> Result<Change> {
         let broker = self.broker.upgrade().ok_or(Error::Closed)?;
         if self.request.expected_revision().get() != revision {
             return Err(Error::Conflict);
         }
-        let choice = choice(document, self.request.change())?;
+        let choice = choice(document, self.request.change(), worker)?;
         let (generation, context) = {
             let state = broker.state.lock().map_err(|_| Error::Internal)?;
             (

@@ -174,6 +174,9 @@ impl Fixture {
                 AppEdit::Create {
                     workspace_id: workspace,
                     extension_key: contexts[0].app_declarations().key().into(),
+                    label: "App".into(),
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
                 },
                 1,
             )
@@ -442,6 +445,9 @@ async fn a_valid_binding_without_actual_script_allow_still_cannot_open() {
             AppEdit::Create {
                 workspace_id: current.snapshot().workspaces[0].id,
                 extension_key: context.app_declarations().key().into(),
+                label: "App".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
             },
             2,
         )

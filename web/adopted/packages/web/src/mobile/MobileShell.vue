@@ -11,15 +11,13 @@ import SystemFooter from "../components/SystemFooter.vue";
 import PaneStatusline from "../components/PaneStatusline.vue";
 import { useMachinesStore } from "../store/machines.js";
 import ScheduleView from "../schedule/ScheduleView.vue";
-import { pluginMobileDisplay } from "../display/pluginDisplay.js";
-import { useExtensionsStore } from "../store/extensions.js";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import PaneLayout from "../components/PaneLayout.vue";
 import NativeTabView from "../components/NativeTabView.vue";
 import PluginView from "../components/PluginView.vue";
 import TabViews from "../components/TabViews.vue";
 import TerminalPane from "../components/TerminalPane.vue";
-import { ConnectionKey, TerminalRegistryKey, ViewSyncKey } from "../injection.js";
+import { ConnectionKey, TerminalRegistryKey, ViewSyncKey, NativeCompositionKey } from "../injection.js";
 import { useNormalSessionStore } from "../store/normalSession.js";
 import { useViewStore } from "../store/view.js";
 import ThemeModeToggle from "../components/ThemeModeToggle.vue";
@@ -56,11 +54,11 @@ const viewers = useViewerTabsStore();
 const settings = useSettingsStore();
 const registry = inject(TerminalRegistryKey);
 const conn = inject(ConnectionKey);
+const native=inject(NativeCompositionKey,null);
 const viewSync = inject(ViewSyncKey);
 
 // 表示の面（20261007-soda-extensions）。帯はバーと pane の間に出し、パネルはバーのボタンから重ね表示（端末の横には出さない）。
 const displays = useDisplayStore();
-const extensions = useExtensionsStore();
 const showDisplaySheet = ref(false);
 // `prefix+i`（focus_display）は、モバイルでは重ね表示を開く（パネルの枠が端末の横に無いため）。
 onMounted(() => {
@@ -93,18 +91,21 @@ let touchScroll: TouchScroll | null = null;
 const previewTabs = computed(() => [...session.tabs.values()].filter(tab => tab.nativeView === "web-preview"));
 const currentTab = computed(() => (view.tabId ? session.tabs.get(view.tabId) : undefined));
 const appActive = computed(
-  () => !!viewers.active || !!currentTab.value?.nativeView || !!currentTab.value?.plugin && currentTab.value.perspective !== "terminal",
+  () => !!viewers.active || !!currentTab.value?.nativeView || currentTab.value?.nativeApp?.perspective === 'app',
 );
 const tabDisplayPane = computed(() => currentTab.value?.displayPaneId);
-const appMobileDisplay = computed(() =>
-  pluginMobileDisplay(currentTab.value?.plugin, extensions.list?.extensions),
-);
+const appNames=computed(()=>{
+  void native?.apps.revision.value;
+  const app=currentTab.value?.nativeApp;
+  const instance=native?.apps.catalog.catalog?.instances.find(i=>i.instance_id===app?.instanceId && i.workspace_id===view.workspaceId && i.tab_id===view.tabId && i.pane_id===app.paneId && i.extension_key===app.extensionKey && i.kind==='main' && i.active && !!i.run_id);
+  return [instance?.main?.display,instance?.main?.mobile_display,instance?.main?.terminal_display].filter((x):x is string=>!!x);
+});
 const tabPanelCount = computed(() =>
   tabDisplayPane.value
     ? displays
         .panelsOf(tabDisplayPane.value)
         .filter(
-          (d) => d.name !== currentTab.value?.plugin?.display && d.name !== appMobileDisplay.value,
+          (d) => !appNames.value.includes(d.name),
         ).length
     : 0,
 );
@@ -253,7 +254,7 @@ onBeforeUnmount(() => touchScroll?.dispose());
           :inert="appActive || undefined"
         >
           <template #pane="{ paneId }">
-            <TerminalPane :pane-id="paneId" />
+            <PluginView v-if="session.panes.get(paneId)?.virtual" :pane-id="paneId" mobile /><TerminalPane v-else :pane-id="paneId" />
           </template>
         </PaneLayout>
       </div>
@@ -261,7 +262,7 @@ onBeforeUnmount(() => touchScroll?.dispose());
       <NativeTabView v-if="!viewers.active && currentTab?.nativeView && currentTab.nativeView !== 'web-preview'" :key="currentTab.id" :tab="currentTab" class="mobile-app-view" />
       <NativeTabView v-for="tab in previewTabs" :key="tab.id" :tab="tab" class="mobile-app-view"
         :style="{ visibility: currentTab?.id === tab.id && !viewers.active ? 'visible' : 'hidden' }" :inert="currentTab?.id !== tab.id || !!viewers.active" />
-      <div v-if="!viewers.active && appActive && currentTab?.plugin && tabDisplayPane" class="mobile-app-view">
+      <div v-if="!viewers.active && appActive && currentTab?.nativeApp && tabDisplayPane" class="mobile-app-view">
         <PluginView :pane-id="tabDisplayPane" :plugin="currentTab.plugin" mobile />
       </div>
     </main>
@@ -275,7 +276,7 @@ onBeforeUnmount(() => touchScroll?.dispose());
       :pane-id="sheetPane || currentPaneId!"
       :exclude-names="
         sheetPane === tabDisplayPane
-          ? [currentTab?.plugin?.display, appMobileDisplay].filter((x): x is string => !!x)
+          ? appNames
           : []
       "
       @close="

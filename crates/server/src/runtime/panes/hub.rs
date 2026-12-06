@@ -2564,7 +2564,21 @@ impl State {
                 #[cfg(test)]
                 job.before_select().await;
                 let (expected, revision) = self.source.current_with_revision()?;
-                let report = match job.select(&expected, revision, now()?) {
+                #[cfg(target_os = "linux")]
+                let worker = if let Some(workspace_id) = job.create_workspace() {
+                    self.app_worker(&expected, workspace_id).await.map(Some)
+                } else {
+                    Ok(None)
+                };
+                #[cfg(not(target_os = "linux"))]
+                let worker: Result<Option<(String, String)>> = if job.create_workspace().is_some() {
+                    Err(Error::Unavailable)
+                } else {
+                    Ok(None)
+                };
+                let report = match worker
+                    .and_then(|worker| job.select(&expected, revision, now()?, worker))
+                {
                     Ok(change) => self.apply_change_report(expected, change).await,
                     Err(error) => super::AppReport {
                         result: Err(error),

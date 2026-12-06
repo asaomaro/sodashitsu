@@ -12,7 +12,8 @@ export interface Available<T> {declaration:T;available:boolean;reason:string|nul
 export interface AppCandidate {selection:AppSelection;extension_id:string;scope:'user'|'project';main:Available<MainDeclaration>|null;views:Available<ViewDeclaration>[]}
 export interface AppInstance {instance_id:UUID;workspace_id:UUID;tab_id:UUID;pane_id:UUID;kind:'main'|'view';extension_key:string;run_id:UUID|null;active:boolean;reason:string|null;display_name:string|null;main:MainDeclaration|null;view:ViewDeclaration|null}
 export interface AppCatalog {epoch:UUID;workspace_id:UUID;source_revision:number;candidates:AppCandidate[];instances:AppInstance[]}
-export type AppChange={kind:'create';workspace_id:UUID;selection:AppSelection}
+export type AppChange={kind:'create';workspace_id:UUID;label:string;selection:AppSelection}
+ |{kind:'set_perspective';tab_id:UUID;perspective:'app'|'terminal'}
  |{kind:'add_view';tab_id:UUID;pane_id:UUID;view_id:string;target:ViewTarget;placement:Placement;selection:AppSelection}
  |{kind:'remove_view';instance_id:UUID}|{kind:'move_view';instance_id:UUID;placement:Placement;selection:AppSelection}
  |{kind:'set_project';workspace_id:UUID;project_dir:string|null}|{kind:'close_pane';pane_id:UUID}|{kind:'close_tab';tab_id:UUID};
@@ -22,7 +23,7 @@ export interface AppOperation {operation_id:UUID;domain:AppDomain;status:'queued
 export interface CallTarget {workspace_id:UUID;tab_id:UUID;pane_id:UUID;instance_id:UUID;run_id:UUID;registration_version:UUID;extension_key:string}
 export interface PublicOperation {name:string;description:string;input_schema_json:string}
 export interface PublicOperations {target:CallTarget;operations:PublicOperation[]}
-export type AppOutcome={tab_id:UUID;pane_id:UUID;instance_id:UUID}|{instance_id:UUID}|{closed:true}|{updated:true};
+export type AppOutcome={tab_id:UUID;pane_id:UUID;instance_id:UUID}|{instance_id:UUID}|{closed:true}|{updated:boolean};
 export interface AppConfigResult {outcome:AppOutcome|null;published:boolean;source_revision:number|null}
 const fail=():never=>{throw new ProtocolError();};
 const bool=(v:unknown):boolean=>typeof v==='boolean'?v:fail();
@@ -100,9 +101,10 @@ export function projectDirectory(v:unknown):string|null{
  return nullable(v,v=>{const s=text(v,4096);if(cc.test(s)||!(/^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/.test(s)))fail();return s;});
 }
 export function appChange(v:unknown):AppChange{
- const kind=choice((v as {kind?:unknown}|null)?.kind,['create','add_view','remove_view','move_view','set_project','close_pane','close_tab']);
+ const kind=choice((v as {kind?:unknown}|null)?.kind,['create','set_perspective','add_view','remove_view','move_view','set_project','close_pane','close_tab']);
  switch(kind){
-  case 'create':{const o=object(v,['kind','workspace_id','selection']);return {kind,workspace_id:uuid(o.workspace_id),selection:appSelection(o.selection)};}
+  case 'create':{const o=object(v,['kind','workspace_id','label','selection']);const label=text(o.label,16384);if(label.includes('\0'))fail();return {kind,workspace_id:uuid(o.workspace_id),label,selection:appSelection(o.selection)};}
+  case 'set_perspective':{const o=object(v,['kind','tab_id','perspective']);return {kind,tab_id:uuid(o.tab_id),perspective:choice(o.perspective,['app','terminal'] as const)};}
   case 'add_view':{const o=object(v,['kind','tab_id','pane_id','view_id','target','placement','selection']);return {kind,tab_id:uuid(o.tab_id),pane_id:uuid(o.pane_id),view_id:identifier(o.view_id),target:choice(o.target,['tab','pane']),placement:choice(o.placement,placements),selection:appSelection(o.selection)};}
   case 'remove_view':{const o=object(v,['kind','instance_id']);return {kind,instance_id:uuid(o.instance_id)};}
   case 'move_view':{const o=object(v,['kind','instance_id','placement','selection']);return {kind,instance_id:uuid(o.instance_id),placement:choice(o.placement,placements),selection:appSelection(o.selection)};}
@@ -134,7 +136,7 @@ export function appConfigResult(raw:string):AppConfigResult{
   if(Object.hasOwn(value,'tab_id')){const c=object(value,['tab_id','pane_id','instance_id']);outcome={tab_id:uuid(c.tab_id),pane_id:uuid(c.pane_id),instance_id:uuid(c.instance_id)};}
   else if(Object.hasOwn(value,'instance_id')){const c=object(value,['instance_id']);outcome={instance_id:uuid(c.instance_id)};}
   else if(Object.hasOwn(value,'closed')){const c=object(value,['closed']);if(c.closed!==true)fail();outcome={closed:true};}
-  else {const c=object(value,['updated']);if(c.updated!==true)fail();outcome={updated:true};}
+  else {const c=object(value,['updated']);outcome={updated:bool(c.updated)};}
  }
  const result={outcome,published:bool(o.published),source_revision:nullable(o.source_revision,v=>integer(v,1,Number.MAX_SAFE_INTEGER))};
  if(result.published!==(result.source_revision!==null))fail();return result;

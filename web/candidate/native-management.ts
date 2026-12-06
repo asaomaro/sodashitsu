@@ -1,3 +1,4 @@
+import type { NativeApps } from './native-apps';
 import type { ClosePreparation } from '@sodashitsu/client-core';
 import { Client, OperationError } from '../src/client';
 import { integer, object, ProtocolError, text, uuid } from '../src/protocol';
@@ -41,13 +42,30 @@ function witness(value: unknown, focus: Focus): Record<string, unknown> {
 /** Close preparation is anchored to the requested target and the unchanged view. */
 export class NativeManagement {
   private records = new WeakMap<object, RecordValue>();
-  constructor(private readonly client: Client, private readonly selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null }, private readonly revision: () => number = () => 0) {}
+  private appRecords=new WeakMap<object,{public:ClosePreparation;current:()=>boolean;workspace:string;tab:string;pane:string|null;sourceRevision:number;sent:boolean}>();
+  constructor(private readonly client: Client, private readonly selection: () => { workspaceId: string | null; tabId: string | null; paneId: string | null }, private readonly revision: () => number = () => 0, private readonly apps?:NativeApps) {}
 
   async prepare(kind: Kind, id: string): Promise<ClosePreparation> {
     const connection = this.client.transferConnection(), currentDocument = this.client.state, revision = this.revision();
     if (!currentDocument) throw new OperationError('target_changed');
     const document = structuredClone(currentDocument);
-    const selection = { ...this.selection() }, target = closeTarget(document, kind, id);
+    const selection = { ...this.selection() };
+    const candidateWorkspace=document.snapshot.workspaces.find(w=>w.tabs.some(t=>kind==='tab'?t.id===id:kind==='pane'&&t.panes.some(p=>p.id===id)));
+    const candidateTab=candidateWorkspace?.tabs.find(t=>kind==='tab'?t.id===id:kind==='pane'&&t.panes.some(p=>p.id===id));
+    const candidatePane=kind==='pane'?candidateTab?.panes.find(p=>p.id===id):undefined;
+    const protectedTarget=candidateTab && (kind==='tab' ? candidateTab.views.length>0 || candidateTab.panes.some(p=>p.content.kind==='app') :
+      candidatePane && (candidatePane.content.kind==='app'||candidateTab.views.some(v=>v.pane_id===candidatePane.id)||
+        !!candidateTab.app_perspective && candidatePane.content.kind==='terminal' && candidateTab.panes.filter(p=>p.content.kind==='terminal').length===1));
+    if(protectedTarget && !this.apps)throw new OperationError('unavailable');
+    if(protectedTarget && candidateWorkspace && candidateTab && this.apps){
+      const current=()=>connection.current() && this.revision()===revision && equal(this.selection(),selection) && equal(this.client.state,document);
+      const catalog=await this.apps.requireCatalog(candidateWorkspace.id,current);
+      if(!current())throw new OperationError('target_changed');
+      const token={},prepared:ClosePreparation={kind,id,impact:kind==='tab'?'このタブとアプリ':'このペインと関連するアプリ',token};
+      this.appRecords.set(token,{public:prepared,current,workspace:candidateWorkspace.id,tab:candidateTab.id,pane:candidatePane?.id??null,sourceRevision:catalog.source_revision,sent:false});
+      return prepared;
+    }
+    const target = closeTarget(document, kind, id);
     const current = () => connection.current() && this.revision() === revision &&
       equal(this.selection(), selection) && equal(this.client.state, document);
     const observe = async (selected: string): Promise<Screen> => {
@@ -139,6 +157,19 @@ export class NativeManagement {
   }
 
   async commit(prepared: ClosePreparation, closeLinkedWorktrees: boolean): Promise<void> {
+    const app=this.appRecords.get(prepared.token);
+    if(app){
+      if(app.public!==prepared||app.sent||closeLinkedWorktrees||!app.current()||!this.apps || this.apps.catalog.catalog?.source_revision!==app.sourceRevision)throw new OperationError('target_changed');
+      app.sent=true;
+      const connection=this.client.connectionId;
+      const id=this.apps.submit(app.pane ? {kind:'close_pane',pane_id:app.pane} : {kind:'close_tab',tab_id:app.tab},app.current);
+      const owner=()=>!!connection&&this.client.connectionId===connection;
+      await this.apps.wait(id,owner);
+      try {await this.client.refreshState(owner);}catch{throw new OperationError('committed_state_unavailable');}
+      const tab=this.client.state?.snapshot.workspaces.find(w=>w.id===app.workspace)?.tabs.find(t=>t.id===app.tab);
+      if(app.pane ? tab?.panes.some(p=>p.id===app.pane) : !!tab)throw new OperationError('committed_state_unavailable');
+      return;
+    }
     const record = this.records.get(prepared.token);
     if (!record || record.public !== prepared || record.sent || !record.current() || closeLinkedWorktrees && !record.linked) throw new OperationError('target_changed');
     record.sent = true;

@@ -75,6 +75,7 @@
       拡張管理の追加対象: `extension-host/controller/{runtime,reconcile,actions}`・既存trust/ApprovalStore、serverの既存extensions/control/journalとHTTP、採用ExtensionSettings/ApprovalDialog/controller/store。D74とroot一次照合を参照。一覧では最小metadataだけを投影し、全文はcandidate取得時に読む。保存Record全体をロック下で条件照合する削除と受領済み操作の追跡を同じ管理導線へ接続する。パッケージは既存設定枠の後続接続とし、旧形式を導入しない。
       パッケージの追加対象: `extension-package/managed`の既存workerとCheckedSource/monitor、hostの既存登録binding/WriteTicketとserver管理queue/journal/HTTP、採用PluginPackages/設定/controller。D75に従い実FDと配置する同bytesのdigestを照合し、無効導入→明示有効化→project承認を分ける。配置と登録の保存結果、受領後の照会、元の承認取消導線を同じ利用単位で確認する。面数/view定義は表示面・アプリの接続範囲で補う。
       表示面の追加対象: 採用DisplayController/store/面配置とcurrent DisplayClient/FrameHost/DisplayOperations、native-composition/main。D76に従い実metadata/versionで通常面を接続し、原典main・perspective・埋め込みの未了を分ける。
+      アプリの追加対象: domainのapp作成/Tab保存、既存apps ConfigChange/Hub/terminal_launchと現在Web codec、採用NameDialog/TabViews/PluginView/TabWorkspace/mobile。D77に従い実workerと永続表示切替、lastworker閉鎖、typed catalog/receiptと実bindingを同じ利用単位で接続する。
       検証: 質問/成果物、通知/履歴、拡張承認/管理、表示面/アプリ、ファイル/Git を接続する。回答の単送信と隔離、表示した digest と確認待ち、frame/ack・permit、ファイルの版と結果照会を確認し、所有・権限と保存結果を独立点検する。
 
 - [ ] T6: 機器接続と遠隔 Web・desktop を既存導線へ接続する
@@ -150,3 +151,7 @@ T5質問の中間実績（D71）: 既存フォームからcurrent APIへ接続�
 T5通知の追加対象（D72）: 既存NotificationController/storeとToast/Bell/History/WorkSummary、native notifications/Client/inboxとcompositionへ接続。通常socketの全workspace通知、共有defer/resolved、要約需要、prepare/confirmの移動・描画所有を確認する。既存workspace専用経路と別件11WIPは保持する。
 
 T5通知の中間実績（D72/D73）: 原典のベル/トースト/履歴/案内/音とOS口を維持してcurrent inboxへ接続。46対象単体・候補/所有型/bundle、二browserの共有判断/削除後focus、要約off退役、共有zoom非変更、toastと履歴modalの別workspace移動→実run描画・自動focus・PTY入力を確認。送信済み判断の既知receiptを失う問題と、一時renderer/非active描画の不足を修正前の失敗・修正後成功で確認。拡張/表示面/ファイルGitと正式T5全体点検・配布は未了、全体受入率は据置き。
+
+T5アプリ継続の残確認: アプリ/追加viewを含むworkspace全体の閉鎖・関連worktree一括閉鎖は、通常topologyのprotected比較で拒否される。D77の保護closeはtab/paneのみのため、current閉鎖計画の権限/結果所有へ接続する必要があり未受入。main直操作/prefix、mount、標準file/Gitと合わせT5全体完了前に対応する。
+
+T5アプリの中間実績（D77/D78）: 実Appと独立workerの同時作成・永続perspective・lastworker閉鎖を実装。domain/apps192・server対象170・Web対象61単体とcandidate型/bundle、実Node SDK/既存NameDialog/TabViewsによる作成・worker継続・hidden入力resize防止・再接続・tabview維持/移動/削除・保護tab閉鎖を確認。原典7画面のCSS維持、normal画面の余分な結果行を抑えた。pending結果/canonical catalogの待機漏れと配置読取を実GUIで検出修正。上記workspace全体閉鎖、main direct/prefix/mount、標準file/Git、正式T5点検と配布の保留は維持する。

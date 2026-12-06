@@ -25,7 +25,7 @@ fn tab(doc: &SessionDocument) -> &Tab {
     &doc.snapshot().workspaces[0].tabs[0]
 }
 #[test]
-fn app_plan_creates_only_a_new_app_tab_and_never_a_fake_terminal() {
+fn app_plan_creates_one_app_and_one_real_worker_in_the_same_change() {
     let (doc, wid, tid, pid) = initial();
     let before = doc.to_json().unwrap();
     let change = doc
@@ -33,6 +33,9 @@ fn app_plan_creates_only_a_new_app_tab_and_never_a_fake_terminal() {
             AppEdit::Create {
                 workspace_id: wid,
                 extension_key: "opaque:key".into(),
+                label: "App".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
             },
             7,
         )
@@ -48,7 +51,7 @@ fn app_plan_creates_only_a_new_app_tab_and_never_a_fake_terminal() {
     assert_ne!(tab_id, tid);
     assert_ne!(pane_id, pid);
     assert_ne!(instance_id, pane_id);
-    assert_eq!(change.added.len(), 1);
+    assert_eq!(change.added.len(), 2);
     assert!(change.removed.is_empty());
     assert_eq!(change.added[0].content.terminal(), None);
     let PaneContent::App { binding } = &change.added[0].content else {
@@ -60,7 +63,19 @@ fn app_plan_creates_only_a_new_app_tab_and_never_a_fake_terminal() {
     assert_eq!(s.saved_ms, 7);
     assert_eq!(s.workspaces[0].tabs.len(), 2);
     assert_eq!(s.workspaces[0].active_tab_id, tab_id);
-    assert_eq!(s.focus.as_ref().unwrap().pane_id, pane_id);
+    let worker = change.added[1].id;
+    assert_eq!(
+        change.added[1].content.terminal(),
+        Some(("/tmp", "/bin/sh"))
+    );
+    assert_eq!(s.focus.as_ref().unwrap().pane_id, worker);
+    let app_tab = s.workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id == tab_id)
+        .unwrap();
+    assert_eq!(app_tab.label, "App");
+    assert_eq!(app_tab.app_perspective, Some(AppPerspective::App));
     assert_eq!(tab(&change.document), tab(&doc));
     assert_eq!(doc.to_json().unwrap(), before);
     assert_eq!(
@@ -213,10 +228,16 @@ fn invalid_or_cross_tab_targets_and_invalid_keys_do_not_modify_the_document() {
         AppEdit::Create {
             workspace_id: new_id().unwrap(),
             extension_key: "key".into(),
+            label: "App".into(),
+            cwd: "/tmp".into(),
+            shell: "/bin/sh".into(),
         },
         AppEdit::Create {
             workspace_id: wid,
             extension_key: String::new(),
+            label: "App".into(),
+            cwd: "/tmp".into(),
+            shell: "/bin/sh".into(),
         },
         AppEdit::AddView {
             tab_id: tid,
@@ -292,12 +313,15 @@ fn pure_plan_enforces_limits_before_returning_effects() {
         Err(EditError::Limit)
     ));
     assert_eq!(doc.to_json().unwrap(), before);
-    for _ in 1..MAX_PANES {
+    for _ in 0..((MAX_PANES - 1) / 2) {
         doc = doc
             .plan_app(
                 AppEdit::Create {
                     workspace_id: wid,
                     extension_key: "key".into(),
+                    label: "App".into(),
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
                 },
                 9,
             )
@@ -309,7 +333,10 @@ fn pure_plan_enforces_limits_before_returning_effects() {
         doc.plan_app(
             AppEdit::Create {
                 workspace_id: wid,
-                extension_key: "key".into()
+                extension_key: "key".into(),
+                label: "App".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
             },
             10
         ),
@@ -330,4 +357,156 @@ fn ordinary_wire_edits_cannot_bypass_app_admission() {
     ] {
         assert!(serde_json::from_value::<Edit>(v).is_err());
     }
+}
+
+#[test]
+fn app_perspective_roundtrip_preserves_work_focus_and_zoom_and_clears_on_close() {
+    let (doc, workspace_id, _, _) = initial();
+    let created = doc
+        .plan_app(
+            AppEdit::Create {
+                workspace_id,
+                extension_key: "user:app".into(),
+                label: "Named".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap();
+    let EditOutcome::App {
+        tab_id,
+        pane_id: app,
+        ..
+    } = created.outcome
+    else {
+        panic!("app")
+    };
+    let tab = created.document.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id == tab_id)
+        .unwrap();
+    let worker = tab.focused_pane_id;
+    let zoomed = created
+        .document
+        .plan(
+            Edit::ZoomPane {
+                pane_id: worker,
+                enabled: true,
+            },
+            2,
+        )
+        .unwrap();
+    let switched = zoomed
+        .document
+        .plan_app(
+            AppEdit::SetPerspective {
+                tab_id,
+                perspective: AppPerspective::Terminal,
+            },
+            3,
+        )
+        .unwrap();
+    assert!(switched.added.is_empty() && switched.removed.is_empty());
+    let tab = switched.document.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id == tab_id)
+        .unwrap();
+    assert_eq!(tab.focused_pane_id, worker);
+    assert_eq!(tab.zoomed_pane_id, Some(worker));
+    assert_eq!(tab.app_perspective, Some(AppPerspective::Terminal));
+    let reloaded = SessionDocument::parse(&switched.document.to_json().unwrap()).unwrap();
+    assert_eq!(reloaded, switched.document);
+    let closed = reloaded.plan(Edit::ClosePane { pane_id: app }, 4).unwrap();
+    let tab = closed.document.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id == tab_id)
+        .unwrap();
+    assert_eq!(tab.app_perspective, None);
+    assert_eq!(tab.focused_pane_id, worker);
+}
+
+#[test]
+fn perspective_requires_one_app_and_rejects_null_or_ambiguous_references() {
+    let (doc, workspace_id, _, _) = initial();
+    let ordinary = doc.to_json().unwrap();
+    assert!(SessionDocument::parse(&ordinary).is_ok());
+    let mut value: serde_json::Value = serde_json::from_slice(&ordinary).unwrap();
+    value["snapshot"]["workspaces"][0]["tabs"][0]["app_perspective"] = serde_json::json!("app");
+    assert!(SessionDocument::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+    value["snapshot"]["workspaces"][0]["tabs"][0]["app_perspective"] = serde_json::Value::Null;
+    assert!(SessionDocument::parse(&serde_json::to_vec(&value).unwrap()).is_err());
+    let created = doc
+        .plan_app(
+            AppEdit::Create {
+                workspace_id,
+                extension_key: "user:app".into(),
+                label: "A".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap();
+    let mut s = created.document.snapshot().clone();
+    let tab = s.workspaces[0].tabs.last_mut().unwrap();
+    let mut second = tab
+        .panes
+        .iter()
+        .find(|p| matches!(p.content, PaneContent::App { .. }))
+        .unwrap()
+        .clone();
+    second.id = new_id().unwrap();
+    if let PaneContent::App { binding } = &mut second.content {
+        binding.id = new_id().unwrap();
+    }
+    // The unique-app check rejects before needing a new layout leaf.
+    tab.panes.push(second);
+    assert!(SessionDocument::new(s).is_err());
+}
+
+#[test]
+fn closing_the_last_worker_of_an_app_perspective_closes_the_tab_and_anchor() {
+    let (doc, workspace_id, _, _) = initial();
+    let created = doc
+        .plan_app(
+            AppEdit::Create {
+                workspace_id,
+                extension_key: "user:app".into(),
+                label: "app".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap();
+    let EditOutcome::App {
+        tab_id,
+        pane_id: app,
+        ..
+    } = created.outcome
+    else {
+        panic!("app")
+    };
+    let tab = created.document.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id == tab_id)
+        .unwrap();
+    let worker = tab.focused_pane_id;
+    let closed = created
+        .document
+        .plan(Edit::ClosePane { pane_id: worker }, 2)
+        .unwrap();
+    assert!(closed.removed.contains(&app) && closed.removed.contains(&worker));
+    assert_eq!(closed.removed.len(), 2);
+    assert!(
+        !closed.document.snapshot().workspaces[0]
+            .tabs
+            .iter()
+            .any(|t| t.id == tab_id)
+    );
 }

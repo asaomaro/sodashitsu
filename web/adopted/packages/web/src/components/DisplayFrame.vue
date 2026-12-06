@@ -13,10 +13,10 @@ const entry=computed(()=>{void store.infos;return controller?.view(props.info.id
 const frame=ref<InstanceType<typeof NativeFrame>|null>(null),head=ref<HTMLElement>();
 const registration={focusInside:()=>frame.value?.focusInside(),engageFromButton:(event:Pick<MouseEvent,'detail'>)=>frame.value?.engage(event as MouseEvent),endEngage:()=>{frame.value?.end();host?.focusTerminal(props.info.paneId);}};
 const blocked=computed(()=>view.modalOpen || document.hidden);
-function sync(){controller?.ordinary(props.info.metadata,false,true);}
+function sync(){if(props.main)controller?.manager.releaseOrdinary(props.info.metadata);else controller?.ordinary(props.info.metadata,false,true);}
 onMounted(()=>{head.value=headFocusTarget(props.info.id) ?? undefined;sync();registerFrame(props.info.id,registration);});
 watch(()=>props.info.version,sync);
-onBeforeUnmount(()=>{unregisterFrame(props.info.id,registration);controller?.ordinary(props.info.metadata,false,false);});
+onBeforeUnmount(()=>{unregisterFrame(props.info.id,registration);props.main ? controller?.manager.visibility(props.info.metadata,false) : controller?.ordinary(props.info.metadata,false,false);});
 function escape(){host?.focusTerminal(props.info.paneId);}
 function engaged(value:boolean){
  if(value)store.setFocused(props.info.id);

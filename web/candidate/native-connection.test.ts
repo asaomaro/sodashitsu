@@ -195,3 +195,13 @@ describe('native candidate connection', () => {
     expect(worktree.mock.calls[1]?.[0]).toEqual({op:'create',workspace_id:W,branch:'topic',expected_revision:'r1'});
   });
 });
+
+it('retains the worker DOM owner while app perspective removes terminal input and resize authority',async()=>{
+ const input=vi.fn((_pane:string,_bytes:Uint8Array,_current?:()=>boolean)=>{}),show=vi.fn(async()=>{}),resize=vi.fn(async()=>{});let terminal=true;
+ const client={view:show,input,resize,connectionId:'c',appGeneration:1,activePaneId:'worker',statuses:new Map([['worker',{status:'running',run_id:'run'}]]),canResize:()=>true} as unknown as Client;
+ const port=nativeConnection(client,{active:()=> 'worker',terminalVisible:()=>terminal,frame:()=>undefined});
+ const visible={workspaceId:'w',tabId:'t',visible:[{paneId:'worker',cols:80,rows:24,pixelWidth:800,pixelHeight:480}]};
+ await port.request('client.view',visible);port.sendInput('worker','x');const previous=input.mock.calls[0]![2] as ()=>boolean;expect(previous()).toBe(true);
+ terminal=false;await port.request('client.view',visible);expect(show).toHaveBeenLastCalledWith([],null);expect(previous()).toBe(false);
+ port.sendInput('worker','y');expect(input).toHaveBeenCalledTimes(1);expect(resize).not.toHaveBeenCalled();
+});

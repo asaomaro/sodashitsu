@@ -177,6 +177,9 @@ impl Fixture {
                         AppEdit::Create {
                             workspace_id: workspace,
                             extension_key: "user:fixture".into(),
+                            label: "App".into(),
+                            cwd: "/tmp".into(),
+                            shell: "/bin/sh".into(),
                         },
                         document.snapshot().saved_ms + 1,
                     )

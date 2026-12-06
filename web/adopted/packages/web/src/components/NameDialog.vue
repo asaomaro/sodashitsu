@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import {BUILTIN_WORKSPACE_KEY,BUILTIN_DEVELOPMENT_DISPLAY} from "@sodashitsu/protocol";
+import {BUILTIN_WORKSPACE_KEY} from "@sodashitsu/protocol";
 import { computed, inject, nextTick, ref, watch } from "vue";
-import { ActionDispatcherKey } from "../injection.js";
+import { ActionDispatcherKey, NativeCompositionKey } from "../injection.js";
 import { useSessionStore } from "../store/session.js";
-import { useExtensionsStore } from "../store/extensions.js";
 import { useViewStore } from "../store/view.js";
 
 /**
@@ -29,13 +28,12 @@ const dialogEl = ref<HTMLDialogElement | null>(null);
 const inputEl = ref<HTMLInputElement | null>(null);
 const value = ref("");
 const pluginKey = ref("");
-const extensions = useExtensionsStore();
-const plugins = computed(() => {
-  const ctx = view.dialogContext;
-  if (ctx?.kind !== "newTab") return [];
-  const ws = session.workspaces.get(ctx.workspaceId);
-  return (extensions.list?.extensions ?? []).filter(e => e.tabView && e.state === "running" && (e.scope === "user" || (e.workspaceIds ? e.workspaceIds.includes(ctx.workspaceId) : e.root === (ws?.projectDir ?? ws?.cwd))));
-});
+const native=inject(NativeCompositionKey,null);
+const captured=ref<{selection:import("../../../../../src/apps").AppSelection;revision:number}|null>(null);
+const catalog=computed(()=>{void native?.apps.revision.value;const ctx=view.dialogContext;const c=native?.apps.catalog.catalog;return ctx?.kind==='newTab'&&c?.workspace_id===ctx.workspaceId?c:null;});
+const plugins=computed(()=>catalog.value?.candidates.filter(c=>c.main!==null) ?? []);
+const selectionStale=computed(()=>{if(!pluginKey.value)return false;const c=catalog.value,saved=captured.value,item=plugins.value.find(v=>v.selection.extension_key===pluginKey.value);return !c||!saved||!item?.main?.available||c.source_revision!==saved.revision||JSON.stringify(item.selection)!==JSON.stringify(saved.selection);});
+watch(pluginKey,key=>{const c=plugins.value.find(v=>v.selection.extension_key===key),catalogue=catalog.value;captured.value=c && catalogue ? {selection:{...c.selection},revision:catalogue.source_revision}:null;});
 const projectDir = computed(() => { const ctx = view.dialogContext; return ctx?.kind === "newTab" ? session.workspaces.get(ctx.workspaceId)?.projectDir : undefined; });
 /** 開いたときのプリフィル値（newTab の「変更なし」判定用。D75）。 */
 let openedWithValue = "";
@@ -98,12 +96,12 @@ const confirm = (): void => {
   if (ctx.kind === "newTab") {
     const trimmed = value.value.trim();
     // プリフィルから変更していなければ、送信対象を空文字にして「送らない」判定へ合流させる（D75）。
-    const ext = plugins.value.find(e => e.key === pluginKey.value);
-    if(pluginKey.value===BUILTIN_WORKSPACE_KEY){if(projectDir.value)actions.confirmNewTab(trimmed===openedWithValue.trim()?"開発":value.value,{extensionKey:BUILTIN_WORKSPACE_KEY,display:BUILTIN_DEVELOPMENT_DISPLAY});return;}
-    if (pluginKey.value && (!ext || (ext.tabView?.requiresProject !== false && !projectDir.value))) return;
-    const plugin = ext?.tabView ? { extensionKey: ext.key, display: ext.tabView.display } : undefined;
-    const label = trimmed === openedWithValue.trim() ? (ext?.tabView?.title ?? "") : value.value;
-    if (plugin) actions.confirmNewTab(label, plugin); else actions.confirmNewTab(label);
+    if(pluginKey.value) {
+      const ext=plugins.value.find(e=>e.selection.extension_key===pluginKey.value),saved=captured.value,c=catalog.value;
+      if(!ext?.main?.available || !saved || !c || c.source_revision!==saved.revision || JSON.stringify(ext.selection)!==JSON.stringify(saved.selection))return;
+      const label=trimmed===openedWithValue.trim()?ext.main.declaration.title:value.value;
+      actions.confirmNativeApp(label,saved.selection,saved.revision);
+    } else actions.confirmNewTab(value.value);
   } else if (ctx.kind === "projectFolder") actions.confirmProjectFolder(value.value);
   else if (ctx.kind === "renamePane") actions.confirmRenamePane(value.value);
   else if (ctx.kind === "renameTab") actions.confirmRenameTab(value.value);
@@ -148,10 +146,11 @@ function onNativeCancel(ev: Event): void {
         <span>タブの種類</span>
         <select v-model="pluginKey" aria-label="タブの種類">
           <option value="">ターミナル</option>
-          <option :value="BUILTIN_WORKSPACE_KEY" :disabled="!projectDir">開発（標準）</option>
-          <option v-for="ext in plugins" :key="ext.key" :value="ext.key" :disabled="!projectDir && ext.tabView?.requiresProject !== false">{{ ext.tabView?.title }}（{{ ext.scope === 'user' ? 'ユーザー' : 'PJ' }}）</option>
+          <option :value="BUILTIN_WORKSPACE_KEY" disabled>開発（標準・未接続）</option>
+          <option v-for="ext in plugins" :key="ext.selection.extension_key" :value="ext.selection.extension_key" :disabled="!ext.main?.available">{{ ext.main?.declaration.title }}（{{ ext.scope === 'user' ? 'ユーザー' : 'PJ' }}）</option>
         </select>
       </label>
+      <p v-if="view.dialogContext?.kind === 'newTab' && selectionStale" role="status">アプリの候補が変わりました。もう一度選択してください。</p>
       <p v-if="view.dialogContext?.kind === 'newTab'" class="name-dialog-hint name-dialog-project">
         <template v-if="projectDir"><span>PJフォルダ</span><span class="name-dialog-path">{{ projectDir }}</span></template>
         <template v-else>プラグインを使うには、spaces のメニューでPJフォルダを設定してください。</template>
@@ -161,7 +160,7 @@ function onNativeCancel(ev: Event): void {
       <p v-if="workspaceHint" id="name-dialog-hint" class="name-dialog-hint">{{ workspaceHint }}</p>
       <div class="name-dialog-actions">
         <button data-assistant-action type="button" @click="cancel">キャンセル</button>
-        <button data-assistant-action type="submit">OK</button>
+        <button data-assistant-action type="submit" :disabled="view.dialogContext?.kind==='newTab' && (selectionStale || !!pluginKey && native?.apps.perspectiveChanging)">OK</button>
       </div>
     </form>
   </dialog>

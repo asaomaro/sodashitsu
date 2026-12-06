@@ -1173,3 +1173,98 @@ Received: inactive
 最終の軽微な整理としてframe keyのversionを必須にして空の代用を除き、承認説明の未実装な全画面通知の断言を現在値の読取へ訂正。型の再確認を行い、文言だけで全ブラウザ試験を再実行しない。T5全体の残範囲と正式検証の保留は上記どおり維持する。
 
 `display-final-types-v1` は型再確認成功、exit0/11.787秒、ログSHA `c8edde07758e7e1a79b53976d931f0f8d602a0666bbecf69bdb74a64a993f039`。
+
+
+## T5継続：アプリタブの作業端末・表示モード（D77、検証中）
+
+基準HEAD `d3ae6a62`（D76をコミットしoriginへpush済み）。原典との差に合わせCreateへ実workerを追加し、表示モードとlastworker閉鎖を同じcurrent保存・認可へ接続した。別作成APIや互換処理を作らない。Vueへのアプリ接続・サーバーruntimeはこれから検証する。
+
+- `app-domain-v1` はdomainのtask試験1件で旧pane配列位置の期待が失敗（exit101/31.165秒、SHA `db2b1b0bf3f6c8085fd536d65e8e02d3a5aace2f3b24cde359d6870db50f8c6f`）。新worker追加で先頭がAppとは限らなくなり、元の試験がApp anchor自体を選べていなかった。実App paneを内容で選び、元binding/focusと新規taskの実IDで検証するよう試験を訂正した。製品コードの修正はしていない。
+- `app-domain-v2`: domain/appsの184単体・統合と8compile-fail doctest、計192件成功。exit0/5.378秒、SHA `6151b6f63ddaf366989ac2da748343e91096dbcc663e691bb60633a1b4fb1c46`。作成2pane・Appは無PTY・workfocus/zoom保持と保存再読込・optional/null/unique app検証・最後のworker閉鎖を含む。
+- `app-web-contract-v1`: apps9件・protocol47件・既存AppOperations14件と候補Vue型成功。exit0/33.975秒、SHA `4232ffe29a6ee5e117254f8b32c5d3aa9b03ac11dac0c48c75dffa46c521bb57`。新しいset_perspectiveのowner結果分岐と既存画面接続はまだ後続であり、基礎codecだけで全体成功とはしない。
+- no-op Updated:falseを拒否する既存decoderの修正について、`app-noop-negative-v1`でその分岐だけ旧実装へ戻し、同じ試験の実失敗を確認。wrapper exit0/0.860秒、Vitest exit1、SHA `cc9c42e4eeb7a65262e6fee90000a627f8038d0ba475847a024c66793c99148c`。bytes/mode復元済み、source SHA `f75757df0c53aa5f311f19380c77e7ac8f3cdc152ec2a330112b4cf913d500cd`。raw failure:
+
+```text
+FAIL tests/apps.test.ts > current app values and finite native JSON > keeps unsettled configuration IO unknown until a real result/error arrives
+Error: invalid current protocol
+❯ appConfigResult src/apps.ts:139:63
+❯ tests/apps.test.ts:53:10
+Test Files 1 failed (1)
+Tests 1 failed | 8 skipped (9)
+negative_test_exit 1
+```
+
+復元後`app-noop-positive-v1`は同じ1件成功（8件は選択外）、exit0/0.651秒、SHA `79284e62d7a7217b36d18af1974e3efc170564627d4c9968c041abf8cdc5baeb`。全9件の成功は上記contract-v1を参照し重複加算しない。server metadataは実行中、runtime/実作成・再起動・既存Vue操作・T5独立点検は未了。
+
+`app-backend-check-v1`: `cargo check --release --locked -p sodashitsu-server --tests`成功、exit0/76.806秒、ログSHA `ae00d28ce624cfd4e44ee9c1d06ef8552ae50a6a870a5b409aa4a5fcabaa4340`。runtime実行結果は別途記録する。
+
+- `app-runtime-v1`: server release binary buildとapps55・artifacts23・tasks28・tasks hub60、計166件成功。exit0/753.662秒、ログSHA `2ef6499d3b1f7000ac28bb05b6c22e1f9d2c8624a880741d0c5abfd010878f48`。このbinaryのSHAは `e9525ea54f418630bf0720a88bd2106ad0bdf1464b7d5e42bfd18482d4c10d45`。途中のpanesフィルタはmodule名にhubが欠け0件だったため成功件数へ含めない。
+- `app-hub-v1`: 正しい `runtime::panes::hub::app_tests` で4件成功。exit0/0.502秒、ログSHA `a3947ebfa42be8ef65e0c5b4ea12ccb2af3e1cc2b83fefb9995cbe5a504ce3ae`。App自身はPTYなし、独立worker起動、現在IDでの通常復元/閉鎖、viewのreanchorを確認。server対象合計170固有件。既存Vueの実操作は後続。
+
+`app-web-v1`: AppOperations16・app views5・候補projection5/management11/connection13/display controller3、計53件成功。ただし後続型検査は2件失敗（exit2/16.837秒、ログSHA `d427ddaba08209a43f9c5f160856f0d52e4ba23e19f1ee050a00764cdc88179e`）。ContextMenuの既存agentAction用ConnectionKeyを保持し、TabViewsのunion targetsをsomeで検査するよう訂正した。bundle/GUIはまだ未実行。
+
+```text
+ContextMenu.vue(304,10): error TS2304: Cannot find name 'connection'.
+TabViews.vue(27,111): error TS2345: Argument of type '"tab" | "pane"' is not assignable to parameter of type '"tab"'.
+```
+
+- `app-web-v2`: root型修正後のcandidate型/bundle成功、exit0/16.628秒、SHA `260c7cf55b72ec8583c24d407ec3c38ae9710de6f8ddb07e5385adf97eea81e5`。
+- `app-browser-v1`: 作成保存成功後、mainが通常パネルへ出てmain領域が空で失敗。exit1/25.076秒、SHA `f0c9898a04dc2ffb0fe4d8b020395631179eac55a4437322e33a533851dccc20`。rootが画像と実DOMを確認。検証済main ID集合を通常配置から除外するFIXを適用し、tab anchorは作業表示でも購読する。desktop/mobile両mainもexact joinする。
+- `app-web-v3`: NativeApps owner4件とdisplay controller4件、型/bundle成功、exit0/16.887秒、SHA `3d0455e12e3ca3b98d90e95d3c3d95ac277f774dcb2235a460e59e0e2be103d8`。dialog閉鎖後の受付、同session再接続は既存ID読取のみ、auth resetとreadback中選択変更の退役を確認。前53件と重複3を除きWeb対象58固有件。
+- `app-browser-v2`: main本文/実ボタン、worker PID/run/切替/可視resizeまで通過後、canvas描画をDOM文字で読んだfixtureが失敗。exit1/26.236秒、SHA `49f82293d9e34850b5af670c5e3da859e2f293d1e817f3284a2cea713220d7af`。既存candidate試験と同じbrowser受信terminal_rows＋paint後pane_ack、画像の観測へfixtureを修正した。製品の文字表示不良とは扱わない。
+- `app-browser-v3`: worker実入出力・同DOM/run/PID保持、app前面で入力/resizeなしまで成功後、素早い再切替で古いcatalog revisionを送ってconflict拒否。exit1/21.720秒、SHA `cec768df66f5da3c853a7fe00ee541575b485e00215ce7d4fee53c2458574d3c`。terminal切替の実結果source_revision6に対し、次app切替はcatalog5を使用していた。無条件再送せず、受理済み操作のreceipt/readbackとcanonical catalogが揃うまで切替を待機させる修正を行う。
+
+```text
+ExpectError: expect(locator).toBeVisible() failed
+Locator: locator('.plugin-view:visible').locator('iframe').contentFrame().getByText('SDK app count 2', { exact: true })
+/api/v1/apps/operation: status=rejected, effect=none, error=conflict
+```
+
+NameDialog/TabViews/PluginView/TabWorkspace/PaneFrame/ContextMenu/MobileShellのstyle bytesは固定原典と一致（root比較）。画素一致は未判定。これらの途中失敗を成功やT5全体完了に含めない。
+
+`app-web-v4`: NativeApps5件と型/bundle成功、exit0/17.639秒、SHA `c2a8e02f6e285cb4209fb1dbfa0d399daebf056c234687f48bcaaa1277a12c48`。source revisionを共有する他のpending構成操作も切替待機へ含めた。
+
+`app-perspective-negative-v1`: 待機フラグを修正前相当のfalseへ戻すと、同じowner試験で実失敗。wrapper exit0/12.962秒、Vitest1、SHA `e5282756ee10c4a1767de6364da23fced5bb295f993c178a15a35fd88f3a5f9a`。source bytes/mode復元SHA `29a1fac77c98d81aabded576ceb2fea09ba01dc06350c0b6b208a1a05a44bf6e`。この失敗後にfixtureの未解放deferredでafterEachもtimeoutしたため、試験finallyで解放する訂正を加えた。狙ったraw assertionは次のとおり。
+
+```text
+FAIL native-apps.test.ts > holds perspective controls through write, readback and current catalogue refresh
+AssertionError: expected false to be true // Object.is equality
+❯ native-apps.test.ts:57:38
+negative_test_exit 1
+```
+
+`app-browser-v4`: 切替待機・worker保持・非表示入力/resizeなし・物理再接続・追加view本文まで通過し、配置メニュー項目不足で失敗。exit1/55.533秒、SHA `8ea61a88725b823cfab60354f659746949dbac19ad55e26684809305099b0d20`。rootがstoreの許可配置が旧ExtensionStore.viewsを読んでおり、current AppCatalogと接続していない原因を確認。単一catalogの実binding/instance/run/現在宣言へ接続する。raw failure:
+
+```text
+locator.click: Timeout 30000ms exceeded.
+waiting for getByRole('menuitem', { name: '左に置く', exact: true })
+```
+
+`app-standard-types-v1`: 通常tsconfigの確認はexit2/14.300秒、ログSHA `48b330b69aac8dac4bcb3ece5f69c6a78f3482bb35d40e4f6d2db2ac21d204ef`。通常設定にはadopted packageのaliasがなく、既存のsrc共有利用・候補型の解決に失敗。別件WIP WorkspaceOrganizationと既存ExtensionManagerの型エラー、ES2022の既存findLast試験も報告された。今回のcandidate型成功と区別し、通常配布設定の整備はT7で行う。無関係WIPを修正して成功に見せない。既存apps UI/integration試験はD77の実worker付き作成とApp単体閉鎖後worker維持へ期待を更新したが、通常配布での再実行は未了。
+
+`app-web-v5`: owner5・配置読取1・store1とcandidate型/bundle成功、exit0/19.809秒、SHA `adf184d7f6cffa88eb8a0a6aa11dd4454ae12c5385e33f7d5e83e4bcf7ba293e`。復元後の同owner正例を含む。対象Webは既存重複を除き61固有単体。
+
+`app-browser-v5`: tab追加viewが作業表示でも残りmainだけ消えること、戻したmain、配置メニュー表示を確認後、perspective受理中にmoveを続けて古いrevision9を送信し失敗。exit1/48.417秒、SHA `a59ca5c8de7e9b9e0339b1351f109fec6da0cd8636c0d255213a8053cb4cf131`。同じ構成revisionを進める操作はpending解決とcatalog再取得まで重ねず、既存ownerのsubmitをbusyで止め、配置選択肢も待機中は出さない。保護closeのcatalog取得はpending後の値を待つ。未決/失敗結果の確認口は維持し、正常終了の履歴は通常画面に余分な行を残さない。
+
+```text
+Expected: "left"
+Received: "right"
+/api/v1/apps/operation: move_view status=rejected, effect=none, error=conflict
+```
+
+`app-web-v6`: owner5件とcandidate型/bundle成功、exit0/14.622秒、SHA `4ec9c551de1d3bb1df119b906e3062a8bbd5614f4e88fd262bf6d11baa8bb7c5`。既存pending中の別構成操作をbusyで止める正例を含む。
+
+`app-browser-v6`: pending中の追加viewボタンがまだ押せ、未送信busyになったところで失敗（views期待1、実0）。exit1/39.315秒、SHA `e5f55419c0dbe11b173a2f1b0954910417c2d2d60f8df8ae39f691dd3cc9ca47`。実mutationは送られておらず、成功には数えない。NameDialogのapp確定、TabViewsの追加にも既存pending/再読取と候補版を同じ待機条件として接続し、getterをVueのrevisionへ反応させた。
+
+```text
+Expected: 1
+Received: 0
+```
+
+### D77：既存アプリ画面への限定接続確認完了
+
+- `app-web-v7`: 最終のNameDialog/TabViews待機条件とreactive getterを含むcandidate型/bundle成功。exit0/21.310秒、SHA `7b3b6348033d6da48242e3cd4b373f19f947727dc35b59cd6dfa030c41781b1e`。対象61固有単体の根拠は先行v1/v3/v4/v5/v6を参照し重複加算しない。
+- `app-browser-v7`: 実Node SDK authorと通常認証・実HTTP/WSで成功。exit0/48.521秒、SHA `b0e738b3a2b3959c5b29a2a7d071306de420dade3f79cca67a1da4e33b7aadcf`、pageerror0。NameDialogから実ラベルと一回の操作UUIDでApp＋worker作成、iframe内increment、作業表示と実PTY入出力/paint、同DOM/run/正のPID保持、app表示中の実iframe入力でworker送信0・viewport変更でresize0、物理socket再接続後のmain復帰、tab追加view本文と作業表示中の維持/main非表示、元メニューによる右→左移動・実binding更新、削除、実ConfirmDialogから保護closeの同UUID receiptと両pane回収を確認。fixtureは`.git/aidev-notification-fixtures/next-native-app-gui/check-apps.mjs`。binary SHAはapp-runtime-v1参照。
+- rootが `/tmp/soda-workspace-organization-app-browser-v7-9cgf5_yy/tmp/soda-app-browser-GsrMmh/{worker-visible,app-with-view}.png` を目視し、端末の実sentinelとアプリ/追加viewの配置を確認。canvasの文字はbrowser受信terminal_rowsとpaint後pane_ack、画面画像を合わせて観測。raw author HTMLの内側themeは未接続であり、全画素一致は主張しない。
+
+この区切りは候補VueとLinuxの限定確認。GUIサーバー再起動によるperspective復元、main script direct/prefix、terminal/CDP mount、appを含むworkspace全体閉鎖、標準file/Git、正式T5 taskcheck/通常配布切替/別worktree smoke/fresh最終reviewは未了。旧固定台帳へ加算せず、T5を未完のまま継続する。

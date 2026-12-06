@@ -149,6 +149,11 @@ it('accounts for pending and retained row payloads and releases them on clear or
 describe('current native app and view document',()=>{
  function app(){const d=domain(),w=d.snapshot.workspaces[0]!,t=w.tabs[0]!;w.project_dir='/project';t.panes[0]!.content={kind:'app',binding:{id:R,extension_key:'opaque:app'}};t.views=[{id:C,extension_key:'opaque:view',view_id:'side',target:'tab',pane_id:P,placement:'float'}];return d;}
  it('accepts the current app/project/view shape with stable identity',()=>{const d=app();expect(document(d)).toEqual(d);expect(document(domain())).toEqual(domain());});
+ it('validates the optional current app perspective against a unique app',()=>{
+  for(const value of ['app','terminal'] as const){const d=app();d.snapshot.workspaces[0]!.tabs[0]!.app_perspective=value;expect(document(d)).toEqual(d);}
+  for(const value of [null,'unknown']){const d=app() as any;d.snapshot.workspaces[0].tabs[0].app_perspective=value;expect(()=>document(d)).toThrow(ProtocolError);}
+  const ordinary=domain();ordinary.snapshot.workspaces[0]!.tabs[0]!.app_perspective='app';expect(()=>document(ordinary)).toThrow(ProtocolError);
+ });
  it('requires new fields and rejects old or mixed pane shapes',()=>{
   for(const field of ['project_dir','content','views','binding']){const d=app() as unknown as any,w=d.snapshot.workspaces[0],t=w.tabs[0],p=t.panes[0];delete (field==='project_dir'?w:field==='views'?t:field==='content'?p:p.content)[field];expect(()=>document(d)).toThrow(ProtocolError);}
   const d=app() as unknown as any;d.snapshot.workspaces[0].tabs[0].panes[0]={id:P,label:null,cwd:'/tmp',shell:'/bin/sh'};expect(()=>document(d)).toThrow(ProtocolError);

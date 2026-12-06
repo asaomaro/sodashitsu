@@ -21,11 +21,20 @@ export function projectLayout(layout: Layout): LayoutNode {
     a: projectLayout(layout.first), b: projectLayout(layout.second) };
 }
 
+/** Remove the app anchor from work layout without changing any saved split or UUID. */
+export function workLayout(layout:Layout,appPane:string):LayoutNode|null {
+  if(layout.kind==='pane')return layout.pane_id===appPane ? null : projectLayout(layout);
+  const a=workLayout(layout.first,appPane),b=workLayout(layout.second,appPane);
+  if(!a)return b;if(!b)return a;
+  return {type:'split',id:layout.id,dir:layout.direction,ratio:layout.ratio,a,b};
+}
+
 export function projectNativeState(document: Document): NativeProjection {
   const tabs: NativeProjection['tabs'] = [], panes: NativeProjection['panes'] = [];
   for (const workspace of document.snapshot.workspaces) {
     for (const tab of workspace.tabs) {
-      tabs.push({ workspaceId: workspace.id, tab, layout: projectLayout(tab.layout) });
+      const app=tab.app_perspective ? tab.panes.find(p=>p.content.kind==='app') : undefined;
+      tabs.push({ workspaceId: workspace.id, tab, layout: app ? (workLayout(tab.layout,app.id) ?? projectLayout(tab.layout)) : projectLayout(tab.layout) });
       for (const pane of tab.panes) panes.push({ tabId: tab.id, pane });
     }
   }
@@ -88,11 +97,17 @@ export function projectSession(document: Document, facts: NativeFacts): SessionS
     layout: { top, groups, ungrouped },
     focus: native.focus && { workspaceId: native.focus.workspace_id, tabId: native.focus.tab_id, paneId: native.focus.pane_id },
     tabs: native.tabs.map(({ workspaceId, tab, layout }) => ({ id: tab.id, workspaceId, label: tab.label,
-      layout, focusedPaneId: tab.focused_pane_id, zoomedPaneId: tab.zoomed_pane_id, sizeOwnerClientId: null })),
+      layout, focusedPaneId: tab.focused_pane_id, zoomedPaneId: tab.zoomed_pane_id, sizeOwnerClientId: null,
+      ...(()=>{const pane=tab.app_perspective ? tab.panes.find(p=>p.content.kind==='app') : undefined;
+        if(!pane || pane.content.kind!=='app' || !tab.app_perspective)return {};
+        return {nativeApp:{paneId:pane.id,instanceId:pane.content.binding.id,extensionKey:pane.content.binding.extension_key,perspective:tab.app_perspective},displayPaneId:pane.id};})(),
+      views:tab.views.map(v=>({id:v.id,extensionKey:v.extension_key,viewId:v.view_id,display:v.id.replaceAll('-',''),paneId:v.pane_id,target:v.target,placement:v.placement})),
+    })),
     panes: native.panes.map(({ tabId, pane }) => {
       const status = facts.statuses.get(pane.id), observed = facts.frames.get(pane.id);
       const frame = status?.status === 'running' && status.run_id === observed?.header.run_id ? observed : undefined;
       return { id: pane.id, tabId, label: pane.label,
+        ...(pane.content.kind==='app' ? {virtual:true as const} : {}),
         cwd: pane.content.kind === 'terminal' ? pane.content.cwd : null,
         shell: pane.content.kind === 'terminal' ? pane.content.shell : null,
         cols: frame?.header.cols ?? null, rows: frame?.header.rows ?? null,

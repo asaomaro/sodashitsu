@@ -1,3 +1,4 @@
+import { nativeViewPlacements } from '../../../../candidate/native-app-placements';
 import { DisplayFocus,displayFocusKey } from '../../../../src/display-focus';
 import { notificationZoomFor } from '../../../../candidate/native-notification-open';
 import { notificationZoomRetainsFocus, openNativeNotification } from '../../../../candidate/native-notification-open';
@@ -422,7 +423,7 @@ const extensionController = new ExtensionController({
   toast: (message) => view.toast(message),
 });
 
-watch(() => view.authRequiredCount, () => {extensionController.resetForSession();displayController.resetForMachineSwitch();}, { flush: 'sync' });
+watch(() => view.authRequiredCount, () => {extensionController.resetForSession();displayController.resetForMachineSwitch();connection.apps.reset();}, { flush: 'sync' });
 
 // 表示の面（20261007-soda-extensions）。接続のたびに `display.subscribe` して名乗り、全 pane の面の見出しを受け取る（下の `onOpened`）。
 const displayController = new DisplayController({
@@ -432,21 +433,59 @@ const displayController = new DisplayController({
   toast: (message) => view.toast(message),
 });
 
+useDisplayStore(pinia).setViewPlacements((info,tabId,instanceId)=>{
+  void connection.apps.revision.value;
+  return connection.apps.perspectiveChanging ? [] : nativeViewPlacements(connection.apps.catalog.catalog,connection.client.state,info.metadata,tabId,instanceId);
+});
+useDisplayStore(pinia).setViewMover(async move=>{
+  const workspace=view.workspaceId,tabId=view.tabId,tab=connection.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===tabId);
+  const binding=tab?.views.find(v=>v.id===move.viewInstanceId),catalog=connection.apps.catalog.catalog;
+  const candidate=catalog?.candidates.find(c=>c.selection.extension_key===binding?.extension_key);
+  const decl=candidate?.views.find(v=>v.declaration.id===binding?.view_id);
+  if(!workspace||tabId!==move.tabId||!binding||!catalog||catalog.workspace_id!==workspace||!candidate||!decl?.available||!decl.declaration.placements.includes(move.placement))throw Error('stale');
+  const stamp=JSON.stringify(binding),connectionId=connection.client.connectionId,selectedPane=view.focusedPaneId,screen=view.screen;
+  const current=()=>machines.selectedId===LOCAL_MACHINE_ID && view.workspaceId===workspace && view.tabId===tabId && connection.client.connectionId===connectionId && JSON.stringify(connection.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===tabId)?.views.find(v=>v.id===binding.id))===stamp;
+  const id=connection.apps.submit({kind:'move_view',instance_id:binding.id,placement:move.placement,selection:candidate.selection},current);
+  await connection.apps.wait(id,()=>connectionId!==null&&connection.client.connectionId===connectionId);
+  await connection.client.refreshState(()=>connectionId!==null&&connection.client.connectionId===connectionId);
+  const actual=connection.client.state?.snapshot.workspaces.find(w=>w.id===workspace)?.tabs.find(t=>t.id===tabId)?.views.find(v=>v.id===binding.id);
+  if(!actual || actual.placement!==move.placement || view.workspaceId!==workspace || view.tabId!==tabId || view.focusedPaneId!==selectedPane || view.screen!==screen || view.modalOpen)throw Error('not current');
+});
+connection.onAppsChanged(()=>displayController.sync());
 const syncDisplayPanes=()=>{
   const tab=view.tabId ? session.tabs.get(view.tabId) : undefined;
   const zoom=tab ? notificationZoomFor(tab,connection.notificationZoom.value,connection.client.connectionId) : null;
-  const panes=tab && !tab.nativeView && (!tab.plugin || tab.perspective==='terminal') && view.screen==='base' && !document.hidden
-    ? [...session.panes.values()].filter(p=>p.tabId===tab.id && !p.virtual && (!zoom || p.id===zoom)).map(p=>p.id) : [];
+  const visible=tab && !tab.nativeView && view.screen==='base' && !document.hidden;
+  const app=visible && tab.nativeApp?.perspective==='app';
+  const panes=visible && !app ? [...session.panes.values()].filter(p=>p.tabId===tab.id && (!p.virtual || !tab.nativeApp) && (!zoom || p.id===zoom)).map(p=>p.id) : [];
+  if(visible && tab.nativeApp)panes.push(tab.nativeApp.paneId);
+  if(visible)for(const binding of tab.views ?? [])if(binding.paneId===tab.nativeApp?.paneId || (!app && panes.includes(binding.paneId)))panes.push(binding.paneId);
   displayController.setPanes(panes);
 };
 watch(()=>[view.tabId,view.screen,view.connectionState,machines.selectedId,connection.notificationZoom.value,
-  [...session.tabs.values()].map(t=>[t.id,t.zoomedPaneId,t.nativeView,t.plugin,t.perspective]),[...session.panes.values()].map(p=>[p.id,p.tabId,p.virtual])],syncDisplayPanes,{deep:true,immediate:true});
+  [...session.tabs.values()].map(t=>[t.id,t.zoomedPaneId,t.nativeView,t.nativeApp,t.views]),[...session.panes.values()].map(p=>[p.id,p.tabId,p.virtual])],syncDisplayPanes,{deep:true,immediate:true});
 document.addEventListener('visibilitychange',syncDisplayPanes);
+
+const terminalPerspective=()=>view.graphVisible || (view.tabId ? session.tabs.get(view.tabId)?.nativeApp?.perspective !== 'app' : true);
+const syncAppDemand=()=>{
+ const dialog=view.dialogContext;
+ const closeTarget=dialog?.kind==='confirmClose'?dialog.targets[0]:undefined;
+ const closeTab=closeTarget?.type==='tab'?session.tabs.get(closeTarget.id):closeTarget?.type==='pane'?session.tabs.get(session.panes.get(closeTarget.id)?.tabId ?? ''):undefined;
+ const workspace=dialog?.kind==='newTab'?dialog.workspaceId:closeTab?.workspaceId ?? view.workspaceId;
+ const tab=view.tabId ? session.tabs.get(view.tabId) : undefined;
+ const hasApp=!!tab && [...session.panes.values()].some(p=>p.tabId===tab.id && p.virtual);
+ const needed=dialog?.kind==='newTab'||dialog?.kind==='addView'||dialog?.kind==='confirmClose' && !!closeTab && (!!closeTab.nativeApp || !!closeTab.views?.length)||!!tab?.nativeApp||!!tab?.views?.length||hasApp;
+ connection.apps.view(workspace,needed && machines.selectedId===LOCAL_MACHINE_ID && view.connectionState==='open' && !document.hidden);
+ displayController.sync();
+};
+watch(()=>[view.dialogContext,view.workspaceId,view.tabId,view.connectionState,machines.selectedId,
+ [...session.tabs.values()].map(t=>[t.id,t.nativeApp,t.views])],syncAppDemand,{deep:true,immediate:true});
+document.addEventListener('visibilitychange',syncAppDemand);
 
 // クリップボードの画像の貼り付け（20260927-clipboard-image-paste。herdr の remote_image_paste）。入力は関所を通し、送っている間のキーを溜める。
 // `registry` は下で作る（呼ばれるのは pane を acquire した後）。
 const imagePaster = new NativeImageInput(connection.client, () => registry, inputGate, pane => connection.painted(pane),
-  pane => machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open' && !view.modalOpen && view.focusedPaneId === pane);
+  pane => machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open' && terminalPerspective() && !view.modalOpen && view.focusedPaneId === pane);
 connection.onNotice(code => {
   const message = droppedFileMessage(code) ?? ({ clipboard_image_limit:'画像は16 MiBまで貼り付けられます。',clipboard_image_invalid:'画像の形式を確認してください。',clipboard_image_busy:'別の画像を貼り付けています。',clipboard_image_failed:'画像の保存を確認できませんでした。',input_discarded:'入力先が変わったため未送信の入力を破棄しました。' } as Record<string,string>)[code];
   if (message) view.toast(message);
@@ -458,7 +497,7 @@ document.addEventListener('focusout', event => { if ((event.target as HTMLElemen
 // 端末のファイルのリンクとドロップ。ブラウザ版はローカルのファイルに触れないので、サーバ越しに開く・受け取る・送る（`term/FileTransfer.ts`）。
 // `machines` は下で作る（呼ばれるのはクリック・ドロップのとき）。
 const fileTransfer: NativeFileInput = new NativeFileInput(connection.client, (): TerminalRegistry => registry, inputGate, pane => connection.painted(pane),
-  pane => machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open' && !view.modalOpen && view.focusedPaneId === pane,
+  pane => machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open' && terminalPerspective() && !view.modalOpen && view.focusedPaneId === pane,
   () => settings.fileLocality, () => viewSync.refresh(), message => view.toast(message));
 connection.onViewSettled(() => fileTransfer.viewSettled());
 watch(() => [view.focusedPaneId, view.workspaceId, view.tabId, view.modalOpen, view.connectionState, machines.selectedId], () => {
@@ -501,7 +540,7 @@ const registry: TerminalRegistry = new TerminalRegistry({
 });
 registryBox.current = registry;
 keyboardInputBox.current = new NativeKeyboardInput(connection.client, () => registry, pane => connection.painted(pane),
-  pane => view.connectionState === 'open' && !document.hidden && !view.modalOpen && view.focusedPaneId === pane && machines.selectedId === LOCAL_MACHINE_ID && (!view.graphVisible || graphTerminalBox.current?.ownsAttachment(pane) === true));
+  pane => view.connectionState === 'open' && terminalPerspective() && !document.hidden && !view.modalOpen && view.focusedPaneId === pane && machines.selectedId === LOCAL_MACHINE_ID && (!view.graphVisible || graphTerminalBox.current?.ownsAttachment(pane) === true));
 keys.setTerminalPassHandler((event,term,pane) => keyboardInputBox.current?.key(event,term,pane) ?? null);
 keys.setTerminalActionGuard((paneId, term) => {
   const epoch = connection.client.appGeneration, connectionId = connection.client.connectionId;
@@ -589,7 +628,7 @@ keyboardLockController.start();
 
 const viewSync = new ViewSync({ conn, registry, getScrollbackLines });
 connection.onFirstPaint(() => viewSync.refresh());
-watch(() => view.focusedPaneId, () => viewSync.refresh(), { flush: 'post' });
+watch(() => [view.focusedPaneId,view.tabId,view.tabId ? session.tabs.get(view.tabId)?.nativeApp?.perspective : null], () => viewSync.refresh(), { flush: 'post' });
 // 新しい接続の `client.hello` が通るたび（初回・自動の再接続・503 等からの再試行・再ログイン・「再接続」ボタン）に、表示と
 // 購読を張り直す（D107）。サーバは接続ごとに新しい clientId を振り、前の接続の購読・表示・fit を引き継がない。
 connection.onOpened(() => viewSync.onConnectionOpened());
@@ -828,7 +867,7 @@ const machineSwitcher = new MachineSwitcher({
     fileTransfer.resetForMachineSwitch(); // ファイルのドロップ・ダウンロードも同じ
     extensionController.resetForMachineSwitch(); // 前のマシンの拡張の一覧を捨てる。次の接続の extension.list が取り直す
     graphTerminal.resetForMachineSwitch(); // 前のマシンの pane を窓に残さない（pane の id が重なる）
-    displayController.resetForMachineSwitch(); // 前のマシンの表示の面を捨てる（pane の id が重なる）。次の接続の display.subscribe が取り直す
+    connection.apps.reset();displayController.resetForMachineSwitch(); // 前のマシンの表示の面を捨てる（pane の id が重なる）。次の接続の display.subscribe が取り直す
   },
   nextTick: () => nextTick(),
   disposeTerminals: () => registry.disposeAll(),
@@ -1088,6 +1127,7 @@ const displayHost: DisplayHost = {
 };
 app.provide(DisplayHostKey, displayHost);
 actionDispatcher.setDisplayHost(displayHost);
+actionDispatcher.setNativeApps(connection.apps);
 actionDispatcher.setDisplayDismiss(pane=>displayController.dismiss({paneId:pane}));
 // 押してもフォーカスを取らない部品・覆いを押したとき、操作中の枠から端末へフォーカスを移す（`DisplayFrame` の『枠の外を押した』より先に走る。モバイルでは働かない）。
 installKeepFocusRelease(displayHost, () => useDisplayStore(pinia).sheetAvailable);

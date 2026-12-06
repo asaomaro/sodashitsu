@@ -252,3 +252,20 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: 同じT5で既存Vueの配置・たたみ・トレイ・浮いた窓・モバイルの画面とCSSを使う。唯一のcurrent Client/DisplayClientと固定FrameHostが本文取得・target/instance・フレーム・ACKを所有し、旧get/subscribe/iframeを併設しない。画面用の局所型は実在するmetadataだけを表し、rev/bytes/updatedAtを捏造しない。旧幅設定の引継ぎfallbackは採らない。
 - 検証範囲: 初めに通常panel/band/floatの本文・版更新・操作・たたみと焦点、current script設定と隔離を確認する。ACKは同期metadata適用/port enqueueの確認であり、子のpaint完了と呼ばない。表示確認は実iframeの本文/DOM/画像で行う。別のpaint ACK基盤は新設しない。
 - 未了の区別: 原典mainアプリの直操作/prefix、作業画面との永続切替、埋め込みterminal/CDPにはnative側の不足がある。通常面の限定接続だけでアプリやT5全体を完了としない。再構成版の試験期待を維持する目的で二重APIを増やさず、原典の利用操作と既存native公開用途を一次照合して最小変更を決める。拡張面数は現在runへのjoinだけを公開し、取得不能を0にしない。view定義は現在app catalogを再用する。
+
+
+## D77: アプリ作成を原典の作業端末付きタブへ合わせ、表示モードだけを保存する
+
+- 背景: rootが原典SessionServiceのcreateTab/setTabPerspectiveとSessionModelのclosePane/closeTab、NameDialog/TabViews/TabWorkspace/PluginView、現AppEdit/ConfigChange/control/Hub/topology/terminal_launchとWeb codecを直接照合した。再構成版のアプリ作成はタブ全体が無PTYで、原典の独立作業端末と永続表示切替を欠く。旧受入の目的はアプリpane自体へダミーPTYを作らないことであり、実利用する作業端末を禁じるものではない。
+- 決定: 既存Createへlabelを渡し、実App paneと普通のworkerを同じChangeで保存・起動する。App pane自身は無PTY、元の結果pane_idは実App anchor、作業focusはworkerとする。別CreateWorkbench/旧形式/互換APIを温存しない。projectDir優先で既存cwd/shell解決を使い、指定projectが利用不能なら別の場所へ黙って落とさない。元のsource revision/grant/declarationを準備後に再確認し、既存spawn rollback・保存結果・journalを使う。
+- 表示と閉鎖: 現Tabのoptional enum app_perspectiveだけを保存し、存在時は実App paneが一つであることを検証する。専用main IDの別保存は不要。表示切替は既存apps.changeのset_perspectiveで、workerのrun/DOM/focus/zoomを維持し、新規spawnを行わない。停止中authorでも作業画面へ戻れる。原典どおり明示app perspectiveの最後のworker閉鎖はタブとanchorも一緒に回収し、普通のtopologyから保護を迂回させない。field無しは現行の普通tab/app paneの意味であり、初回変換は行わない。
+- Vue接続: 現AppClient/AppOperations/AppViewsを原典の作成・切替・追加view・閉鎖へ結び、native bindingの実instance/run/配置を射影する。catalog前に架空display名やextension情報を作らない。表示用work layoutからapp anchorを除くがnative保存のUUIDやlayoutは再採番しない。アプリが前面のとき背面workerへ入力/resizeを流さず、未決結果をdialog寿命で捨てない。main direct/prefix/mount等の残接続は別に検証する。
+- 検証: domain/appsとcurrent Web codecを先に確認し、server metadata・対象runtimeをまとめて実行する。再構成テストのno-PTY期待は『App paneは無PTY＋worker一つ』へ訂正する。既存UpdatedのfalseをWebが拒む不具合は専用の修正前失敗と修正後成功を確認する。利用単位としてT5を継続し、基盤だけで完了チェックしない。
+
+
+## D78: アプリ構成操作は結果と現在カタログが揃ってから次を受け付ける
+
+- 背景: D77実GUIで、作業表示への保存直後の再切替・配置変更が旧catalog revisionで送られconflictになった。登録済viewの配置メニューも旧ExtensionStore.viewsへ依存して欠けていた。
+- 決定: 唯一のNativeApps/AppOperationsで受理済み操作とcanonical読取を所有する。pending構成操作へ別操作を重ねずbusyとし、切替・作成・追加のボタンと配置選択肢を同じ待機条件へ接続する。dialog閉鎖は取消ではなく、同session再接続は同IDの読取だけを再開する。currentカタログのbinding/instance/run/候補宣言から許可配置を読み、拡張一覧へ全catalogを複製しない。
+- 理由: 保存結果を待たずにrevisionを推測したり、自動で新IDを再送したりしない。既存の有限ownerと2秒のcatalog観測を再用し、新queue/journalを作らない。正常結果の履歴は通常画面へ余分な行を残さず、失敗/不明を確認する導線を維持する。
+- 影響: 同じT5内のD77候補接続。対象単体・修正前失敗・実GUI成功を記録済み。main直操作やworkspace全体閉鎖など未了の範囲はT5に残し、通常配布の型設定/古い重複UI整理はT7へ保持する。

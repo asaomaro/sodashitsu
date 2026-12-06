@@ -661,7 +661,16 @@ impl SessionDocument {
             }
             Edit::ClosePane { pane_id } => {
                 let (w, t, p) = pane_at(&s, pane_id)?;
-                if s.workspaces[w].tabs[t].panes.len() == 1 {
+                let tab = &s.workspaces[w].tabs[t];
+                let last_app_worker = tab.app_perspective.is_some()
+                    && tab.panes[p].content.terminal().is_some()
+                    && tab
+                        .panes
+                        .iter()
+                        .filter(|p| p.content.terminal().is_some())
+                        .count()
+                        == 1;
+                if tab.panes.len() == 1 || last_app_worker {
                     removed = remove_tab(&mut s, w, t);
                 } else {
                     let tab = &mut s.workspaces[w].tabs[t];
@@ -828,6 +837,7 @@ impl SessionDocument {
                         layout: Layout::Pane { pane_id: source },
                         panes: vec![pane],
                         views: vec![],
+                        app_perspective: None,
                     });
                     reserved_id
                 };
@@ -865,6 +875,22 @@ impl SessionDocument {
                     s.workspaces[w].tabs[t].zoomed_pane_id = Some(pane_id);
                 } else if s.workspaces[w].tabs[t].zoomed_pane_id == Some(pane_id) {
                     s.workspaces[w].tabs[t].zoomed_pane_id = None;
+                }
+            }
+        }
+        // Topology may remove or move the original app. Never silently retarget
+        // the persisted perspective to another application.
+        for workspace in &mut s.workspaces {
+            for tab in &mut workspace.tabs {
+                if tab.app_perspective.is_some()
+                    && tab
+                        .panes
+                        .iter()
+                        .filter(|p| matches!(p.content, PaneContent::App { .. }))
+                        .count()
+                        != 1
+                {
+                    tab.app_perspective = None;
                 }
             }
         }

@@ -22,8 +22,8 @@ describe('current app values and finite native JSON',()=>{
   expect(()=>appJSON('[1,2]',65536,1,4096)).toThrow(ProtocolError);expect(()=>appJSON('[1,2]',65536,8,2)).toThrow(ProtocolError);
   expect(appJSON('{}'+ ' '.repeat(65534),65536)).toEqual({});expect(()=>appJSON('{}'+' '.repeat(65535),65536)).toThrow(ProtocolError);
  });
- it('preserves all seven current configuration changes with required nullable project',()=>{
-  const selection=appSelectionFixture();for(const change of [{kind:'create',workspace_id:W,selection},{kind:'add_view',tab_id:T,pane_id:P,view_id:'details',target:'tab',placement:'band-top',selection},{kind:'remove_view',instance_id:V},{kind:'move_view',instance_id:V,placement:'float',selection},{kind:'set_project',workspace_id:W,project_dir:null},{kind:'close_pane',pane_id:P},{kind:'close_tab',tab_id:T}])expect(appChange(change)).toEqual(change);
+ it('preserves current configuration changes with required nullable project',()=>{
+  const selection=appSelectionFixture();for(const change of [{kind:'create',workspace_id:W,label:'App',selection},{kind:'add_view',tab_id:T,pane_id:P,view_id:'details',target:'tab',placement:'band-top',selection},{kind:'set_perspective',tab_id:T,perspective:'terminal'},{kind:'remove_view',instance_id:V},{kind:'move_view',instance_id:V,placement:'float',selection},{kind:'set_project',workspace_id:W,project_dir:null},{kind:'close_pane',pane_id:P},{kind:'close_tab',tab_id:T}])expect(appChange(change)).toEqual(change);
   expect(projectDirectory('/private/project')).toBe('/private/project');expect(projectDirectory('C:\\project')).toBe('C:\\project');expect(projectDirectory('\\\\host\\share')).toBe('\\\\host\\share');
   for(const v of ['relative','', '/x\n', 'x'.repeat(4097)])expect(()=>projectDirectory(v)).toThrow(ProtocolError);
   expect(()=>appChange({kind:'set_project',workspace_id:W})).toThrow(ProtocolError);expect(()=>appChange({kind:'remove_view',instance_id:V,owner:'forged'})).toThrow(ProtocolError);
@@ -50,6 +50,7 @@ describe('current app values and finite native JSON',()=>{
   const raw=rawAppOperationFixture();const pending=appOperation({...raw,status:'uncertain',effect:'unknown',delivery:'unknown'},'config');expect(appOperationSettled(pending)).toBe(false);
   const result_json=JSON.stringify({outcome:null,published:true,source_revision:2});
   const settled=appOperation({...raw,status:'uncertain',effect:'applied',delivery:'unknown',cleanup_incomplete:true,error:'persistence_failed',result_json},'config');expect(appOperationSettled(settled)).toBe(true);
+  expect(appConfigResult('{"outcome":{"updated":false},"published":true,"source_revision":2}').outcome).toEqual({updated:false});
   const made=JSON.stringify({outcome:{tab_id:T,pane_id:P,instance_id:I},published:true,source_revision:2});expect(appConfigResult(made).outcome).toEqual({tab_id:T,pane_id:P,instance_id:I});
   expect(()=>appConfigResult('{"outcome":null,"published":true,"source_revision":null}')).toThrow(ProtocolError);
   expect(()=>appOperation({...raw,status:'running',effect:'enqueued',delivery:'enqueued'},'config')).toThrow(ProtocolError);

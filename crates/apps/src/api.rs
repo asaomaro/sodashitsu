@@ -2,7 +2,7 @@
 use crate::{Error, ExtensionKey, Id, OperationName, Result, Selector, limits, types::*};
 use serde::Serialize;
 use serde_json::{Map, Value};
-use sodashitsu_domain::{ViewPlacement, ViewTarget};
+use sodashitsu_domain::{AppPerspective, ViewPlacement, ViewTarget};
 use sodashitsu_protocol::json as native;
 use std::fmt;
 
@@ -70,7 +70,12 @@ impl fmt::Debug for Selection {
 pub enum ConfigChange {
     Create {
         workspace_id: Id,
+        label: String,
         selection: Selection,
+    },
+    SetPerspective {
+        tab_id: Id,
+        perspective: AppPerspective,
     },
     AddView {
         tab_id: Id,
@@ -103,6 +108,7 @@ impl ConfigChange {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Create { .. } => "create",
+            Self::SetPerspective { .. } => "set_perspective",
             Self::AddView { .. } => "add_view",
             Self::RemoveView { .. } => "remove_view",
             Self::MoveView { .. } => "move_view",
@@ -148,10 +154,25 @@ impl ConfigRequest {
         let kind = text(c.remove("kind"))?;
         let change = match kind.as_str() {
             "create" => {
-                keys(&c, &["workspace_id", "selection"])?;
+                keys(&c, &["workspace_id", "label", "selection"])?;
+                let label = text(c.remove("label"))?;
+                if label.len() > sodashitsu_domain::MAX_TEXT_BYTES || label.contains('\0') {
+                    return Err(Error::Invalid);
+                }
                 ConfigChange::Create {
                     workspace_id: take_id(&mut c, "workspace_id")?,
+                    label,
                     selection: Selection::from_value(c.remove("selection").ok_or(Error::Invalid)?)?,
+                }
+            }
+            "set_perspective" => {
+                keys(&c, &["tab_id", "perspective"])?;
+                ConfigChange::SetPerspective {
+                    tab_id: take_id(&mut c, "tab_id")?,
+                    perspective: serde_json::from_value(
+                        c.remove("perspective").ok_or(Error::Invalid)?,
+                    )
+                    .map_err(|_| Error::Invalid)?,
                 }
             }
             "add_view" => {
