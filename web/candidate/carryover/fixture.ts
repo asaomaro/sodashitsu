@@ -9,7 +9,7 @@ import { useViewStore } from '../../adopted/packages/web/src/store/view';
 import { createDockDrag } from '../../adopted/packages/web/src/display/dockDrag';
 
 const pinia = createPinia(); setActivePinia(pinia);
-const tools = useWorkspaceToolsStore(); const conversation = useConversationWindowStore(); const view = useViewStore();
+const tools = useWorkspaceToolsStore().forRealm({kind:'local'}); const conversation = useConversationWindowStore(); const view = useViewStore();
 const selectionKey = JSON.stringify(['tab', undefined]);
 tools.forTab(selectionKey);
 const selection = tools.forTab(selectionKey);

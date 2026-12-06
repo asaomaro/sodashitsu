@@ -22,7 +22,9 @@ const native = inject(NativeCompositionKey)!;
 const client = native.client;
 const session = useSessionStore(),
   tools = useWorkspaceToolsStore();
-const selection = computed(() => tools.forTab(JSON.stringify([props.tabId, props.targetPaneId])));
+const realm = native.workspaceRealm();
+const realmTools = tools.forRealm(realm);
+const selection = computed(() => realmTools.forTab(JSON.stringify([props.tabId, props.targetPaneId])));
 const mobileSection = ref("files"),
   pathInput = ref("");
 const roots = ref<NonNullable<WorkspaceToolsResult["entries"]>>([]),
@@ -58,10 +60,10 @@ let loadedProject:string|null=null;
 const editorRevision=ref(0);
 let mounted=true;
 let editorOwner:import('../../../../../src/file-operations').FileOperations|null=null;
-const editorLease=native.workspaceEditor(props.workspaceId,props.tabId,props.ownerId ?? '',props.kind,()=>{
-  if(loadedPath.value && loadedProject && text.value!==loaded.value)tools.drafts[JSON.stringify([props.workspaceId,loadedProject,loadedPath.value])]={text:text.value,loaded:loaded.value,version:version.value};
+const editorLease=native.workspaceEditor(realm,props.workspaceId,props.tabId,props.ownerId ?? '',props.kind,()=>{
+  if(loadedPath.value && loadedProject && text.value!==loaded.value)realmTools.drafts[JSON.stringify([props.workspaceId,loadedProject,loadedPath.value])]={text:text.value,loaded:loaded.value,version:version.value};
   const d=editorOwner?.document;
-  if(d?.dirty && !(loadedPath.value===d.read.path && loadedProject===d.scope.project_dir && text.value!==loaded.value))tools.drafts[JSON.stringify([props.workspaceId,d.scope.project_dir,d.read.path])]={text:d.draft,loaded:d.read.text,version:d.read.version};
+  if(d?.dirty && !(loadedPath.value===d.read.path && loadedProject===d.scope.project_dir && text.value!==loaded.value))realmTools.drafts[JSON.stringify([props.workspaceId,d.scope.project_dir,d.read.path])]={text:d.draft,loaded:d.read.text,version:d.read.version};
   editorRevision.value++;
 });
 const editor=editorLease.owner;editorOwner=editor;
@@ -69,7 +71,7 @@ const editorStatus=computed(()=>{void editorRevision.value;return editor.result;
 const editorCanCheck=computed(()=>{void editorRevision.value;return editor.canCheck;});
 const editorWritable=computed(()=>{void editorRevision.value;const d=editor.document;return !!d?.read.writable&&!d.stale&&!editor.locked&&!d.attempted&&!d.external;});
 if(editor.document && editor.document.scope.workspace_id===props.workspaceId && editor.document.scope.project_dir===session.workspaces.get(props.workspaceId)?.projectDir){
- const d=editor.document,draft=tools.drafts[JSON.stringify([props.workspaceId,d.scope.project_dir,d.read.path])];
+ const d=editor.document,draft=realmTools.drafts[JSON.stringify([props.workspaceId,d.scope.project_dir,d.read.path])];
  loadedProject=d.scope.project_dir;text.value=draft?.text??d.draft;loaded.value=draft?.loaded??d.read.text;version.value=draft?.version??d.read.version;loadedPath.value=d.read.path;pathInput.value=d.read.path;editing.value=text.value!==loaded.value;
  if(draft && (draft.version!==d.read.version || draft.loaded!==d.read.text)){error.value='ファイルが変更されました。未保存の入力を保持しています';editor.clearDocument();}
  else if(draft && !editor.locked && d.draft!==draft.text)editor.edit(draft.text);
@@ -103,7 +105,7 @@ async function checkSave(){
 function forgetSave(){
  if(editor.busy||editor.result?.phase!=='unknown'||!window.confirm('結果が不明な保存の追跡を終了し、ファイルを読み直します。未保存の入力は保持します。よろしいですか？'))return;
  const old=editor.document,result=editor.result;
- if(old?.dirty)tools.drafts[JSON.stringify([props.workspaceId,old.scope.project_dir,old.read.path])]={text:loadedPath.value===old.read.path&&loadedProject===old.scope.project_dir?text.value:old.draft,loaded:old.read.text,version:old.read.version};
+ if(old?.dirty)realmTools.drafts[JSON.stringify([props.workspaceId,old.scope.project_dir,old.read.path])]={text:loadedPath.value===old.read.path&&loadedProject===old.scope.project_dir?text.value:old.draft,loaded:old.read.text,version:old.read.version};
  try{
   editor.forgetResult();editor.clearDocument();message.value='結果の追跡を終了しました。保存は再送されません';
   if(result && result.project===session.workspaces.get(props.workspaceId)?.projectDir){
@@ -138,14 +140,14 @@ function rememberDraft() {
   if (!loadedPath.value || !loadedProject) return;
   const key = draftKey(loadedPath.value);
   if (text.value !== loaded.value)
-    tools.drafts[key] = { text: text.value, loaded: loaded.value, version: version.value };
-  else delete tools.drafts[key];
+    realmTools.drafts[key] = { text: text.value, loaded: loaded.value, version: version.value };
+  else delete realmTools.drafts[key];
   const document=editor.document;
   if(!saveInFlight && !editor.locked && !editor.opening && document?.read.path===loadedPath.value && document.scope.workspace_id===props.workspaceId && document.scope.project_dir===loadedProject && document.read.version===version.value && document.read.text===loaded.value && document.draft!==text.value)editor.edit(text.value);
 }
 watch([text, loaded, version, loadedPath], rememberDraft);
 function beforeUnload(e: BeforeUnloadEvent) {
-  if (Object.keys(tools.drafts).length) {
+  if (tools.hasDrafts()) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -154,7 +156,7 @@ window.addEventListener("beforeunload", beforeUnload);
 onBeforeUnmount(() => {
   rememberDraft();
   mounted=false;generation++;document.removeEventListener('visibilitychange',onPageVisibility);visibility?.disconnect();visibility=null;
-  for(const cancel of cancelReads)cancel();cancelReads.clear();stopObserve();editorLease.release();
+  for(const cancel of cancelReads)cancel();cancelReads.clear();stopObserve();editorLease.release();realmTools.release();
   window.removeEventListener("beforeunload", beforeUnload);
 });
 const dirty = computed(() => text.value !== loaded.value);
@@ -299,13 +301,13 @@ async function read(path: string, force = false) {
       message.value = "読み込み中に編集された入力を保持しました";
       return;
     }
-    if (discard) delete tools.drafts[draftKey(oldPath)];
+    if (discard) delete realmTools.drafts[draftKey(oldPath)];
     text.value = loaded.value = r.text ?? "";
     version.value = r.version ?? "";
     loadedPath.value = path;
     loadedProject=session.workspaces.get(props.workspaceId)?.projectDir ?? null;
     pathInput.value = path;
-    const draft = tools.drafts[draftKey(path)];
+    const draft = realmTools.drafts[draftKey(path)];
     if (draft && !force) {
       if(draft.version!==r.version || draft.loaded!==r.text){text.value=draft.text;loaded.value=draft.loaded;version.value=draft.version;editing.value=true;error.value='ファイルが変更されました。未保存の入力を保持しています';editor.sync(null,editorLease.generation());return;}
       text.value = draft.text;
@@ -315,7 +317,7 @@ async function read(path: string, force = false) {
       message.value = "未保存の編集を復元しました";
     } else {
       editing.value = false;
-      delete tools.drafts[draftKey(path)];
+      delete realmTools.drafts[draftKey(path)];
     }
     if(editor.document && text.value!==editor.document.draft)editor.edit(text.value);
     await nextTick();
@@ -337,8 +339,8 @@ async function save() {
     const document=editor.document!;
     const key=JSON.stringify([props.workspaceId,document.scope.project_dir,document.read.path]);
     const captured={text:saving,loaded:loaded.value,version:version.value};
-    tools.drafts[key]=captured;
-    editorLease.trackDraft(tools.drafts,key,document.read.document_id,captured);
+    realmTools.drafts[key]=captured;
+    editorLease.trackDraft(realmTools.drafts,key,document.read.document_id,captured);
     await editor.save();
     if(!current())return;const result=editor.result;
     if(result?.phase==='known'&&result.receipt?.state==='saved'){
@@ -377,7 +379,7 @@ watch(
   [() => props.workspaceId, () => props.kind, () => session.workspaces.get(props.workspaceId)?.projectDir],
   (values, previous) => {
     generation++;
-    if(previous?.length && loadedPath.value && text.value!==loaded.value)tools.drafts[draftKey(loadedPath.value)]={text:text.value,loaded:loaded.value,version:version.value};
+    if(previous?.length && loadedPath.value && text.value!==loaded.value)realmTools.drafts[draftKey(loadedPath.value)]={text:text.value,loaded:loaded.value,version:version.value};
     roots.value = [];
     children.value = {};
     history.value = "";

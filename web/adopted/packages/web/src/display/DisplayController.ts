@@ -28,20 +28,23 @@ export class DisplayController {
     this.panes=[...new Set(panes)].slice(0,64);
     this.update();
   }
+  private active():boolean {return this.opts.active() && this.opts.composition.client.localManagementConnection()();}
   private update():void {
-    const enabled=this.opts.active();
+    const enabled=this.active();
     if(!enabled){this.opts.composition.faceClient.reset();this.opts.store.clear();return;}
     this.opts.composition.faceClient.view(this.panes,
       {panel:true,band:true,actions:true,script_html:true,collapse:true});
   }
-  onOpened():void {this.update();if(this.opts.active())void this.readPreferences(()=>this.opts.active());}
+  onOpened():void {this.update();if(this.active())void this.readPreferences(()=>this.active());}
   onClosed():void {this.invalidatePreferences();this.opts.composition.faceClient.reset();this.opts.store.clear();}
-  resetForMachineSwitch():void {this.sessionGeneration++;this.settingsOperations.clear();this.manager.operations.resetSession();this.invalidatePreferences();this.opts.composition.faceClient.reset();this.opts.store.clear();}
+  resetForMachineSwitch():void {this.sessionGeneration++;this.settingsOperations.clear();this.panes=[];this.invalidatePreferences();this.opts.composition.faceClient.reset();this.opts.store.clear();}
+  /** Root-login retirement drops private receipts; ordinary realm changes only pause them. */
+  resetForSession():void {this.resetForMachineSwitch();this.manager.operations.resetSession();}
   /** Retire pending reads and confirmations without hiding the last observed policy. */
   retirePreferenceRead():void {this.preferenceGeneration++;this.preference=null;}
   invalidatePreferences():void {this.retirePreferenceRead();useSettingsStore().setDisplayScriptEnabled(null);}
   async readPreferences(current:()=>boolean):Promise<void> {
-    this.retirePreferenceRead();if(!this.opts.active() || !current())return;
+    this.retirePreferenceRead();if(!this.active() || !current())return;
     const generation=this.preferenceGeneration, client=this.opts.composition.client, owner=client.localManagementConnection();
     if(!owner())return;
     try {const value=await client.displayPreferences();if(generation===this.preferenceGeneration && owner() && current()) {this.preference=value;useSettingsStore().setDisplayScriptEnabled(value.script_html_enabled);}}
@@ -53,7 +56,7 @@ export class DisplayController {
     if(!value || value.version!==expected.version || this.preferenceGeneration!==expected.generation || !owner() || !current()){this.opts.toast('設定または接続が変わりました。読み直してください');return;}
     const version=value.version;this.invalidatePreferences();
     const id=crypto.randomUUID(), session=this.sessionGeneration;
-    try {this.settingsOperations.set(id,()=>session===this.sessionGeneration && this.opts.active());this.manager.operations.submit(id,{kind:'settings',version,script_html_enabled:enabled});}
+    try {this.settingsOperations.set(id,()=>session===this.sessionGeneration && this.active());this.manager.operations.submit(id,{kind:'settings',version,script_html_enabled:enabled});}
     catch {this.settingsOperations.delete(id);this.opts.toast('表示設定を保存できませんでした');return;}
     this.opts.toast('表示設定の保存を要求しました。結果が不明な場合は再読み込みしてください');
   }
@@ -65,7 +68,7 @@ export class DisplayController {
       if(operation.record?.status==='succeeded') void this.readPreferences(current);
       else this.opts.toast('表示設定の結果を確認してください');
     }
-    if(!this.opts.active())return;
+    if(!this.active())return;
     const manager=this.opts.composition.faceClient;
     const doc=this.opts.composition.client.state, catalogue=this.opts.composition.apps.catalog.catalog;
     const allowed=new Map<string,import('../../../../../src/display-client').DisplayView>();
@@ -104,7 +107,7 @@ export class DisplayController {
     const bindings=doc?.snapshot.workspaces.flatMap(w=>w.tabs.flatMap(t=>t.views.filter(v=>v.extension_key==='builtin:workspace'&&('id' in selector ? v.id===selector.id : v.pane_id===selector.paneId)).map(v=>({workspace:w.id,tab:t.id,binding:v}))))??[];
     for(const item of bindings){
       const connection=composition.client.connectionId,stamp=JSON.stringify(item.binding);
-      const current=()=>this.opts.active()&&connection!==null&&composition.client.connectionId===connection&&JSON.stringify(composition.client.state?.snapshot.workspaces.find(w=>w.id===item.workspace)?.tabs.find(t=>t.id===item.tab)?.views.find(v=>v.id===item.binding.id))===stamp;
+      const current=()=>this.active()&&connection!==null&&composition.client.connectionId===connection&&JSON.stringify(composition.client.state?.snapshot.workspaces.find(w=>w.id===item.workspace)?.tabs.find(t=>t.id===item.tab)?.views.find(v=>v.id===item.binding.id))===stamp;
       void composition.apps.requireCatalog(item.workspace,current).then(()=>{if(current())composition.apps.submit({kind:'remove_view',instance_id:item.binding.id},current);}).catch(()=>this.opts.toast('ビューを閉じられませんでした'));
     }
     const targets=this.opts.composition.faceClient.views.filter(view=>'id' in selector ? view.metadata.id===selector.id : view.metadata.pane_id===selector.paneId);

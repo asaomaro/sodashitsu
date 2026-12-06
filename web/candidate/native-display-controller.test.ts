@@ -14,7 +14,7 @@ const metadata=displayMetadata({pane_id:pane,id,version,name:'sample',owner:{sco
 it('keeps a visible face during subscription renewal and prunes it only after an actual empty metadata packet',()=>{
   setActivePinia(createPinia());const store=useDisplayStore();let changed=()=>{};
   const manager={metadataReady:true,views:[{metadata}],view:vi.fn(),reset:vi.fn(),operations:{views:[],resetSession:vi.fn()}};
-  const composition={faceClient:manager,onFacesChanged:(f:()=>void)=>{changed=f;},apps:{catalog:{catalog:null}},client:{state:{snapshot:{workspaces:[{id:'w',tabs:[{id:'t',panes:[{id:pane,content:{kind:'terminal'}}],views:[]}] }]}}}} as unknown as NativeComposition;
+  const composition={faceClient:manager,onFacesChanged:(f:()=>void)=>{changed=f;},apps:{catalog:{catalog:null}},client:{localManagementConnection:()=>()=>true,state:{snapshot:{workspaces:[{id:'w',tabs:[{id:'t',panes:[{id:pane,content:{kind:'terminal'}}],views:[]}] }]}}}} as unknown as NativeComposition;
   const c=new DisplayController({composition,store,active:()=>true,toast:vi.fn()});
   c.setPanes([pane]);changed();expect(store.infos.get(id)?.version).toBe(version);
   manager.metadataReady=false;manager.views=[];changed();expect(store.infos.has(id)).toBe(true);
@@ -62,8 +62,28 @@ it('projects both current main variants and the tab view while marking mains as 
  const desktop=row(app.main!.display),mobile=row(app.main!.mobile_display!),view=row(binding.display_name!);
  const manager={metadataReady:true,views:[desktop,mobile,view],view:vi.fn(),reset:vi.fn(),operations:{views:[],resetSession:vi.fn()}};
  const doc={snapshot:{workspaces:[{id:W,tabs:[{id:T,panes:[{id:P,content:{kind:'app',binding:{id:app.instance_id,extension_key:app.extension_key}}}],views:[{id:binding.instance_id,extension_key:binding.extension_key,view_id:binding.view!.id,target:'tab',pane_id:P,placement:'right'}]}]}]}};
- const composition={faceClient:manager,onFacesChanged:(f:()=>void)=>{changed=f;},apps:{catalog:{catalog}},client:{state:doc}} as unknown as NativeComposition;
+ const composition={faceClient:manager,onFacesChanged:(f:()=>void)=>{changed=f;},apps:{catalog:{catalog}},client:{localManagementConnection:()=>()=>true,state:doc}} as unknown as NativeComposition;
  const c=new DisplayController({composition,store,active:()=>true,toast:vi.fn()});c.setPanes([P]);changed();
  expect(store.infos.has(desktop.metadata.id)).toBe(true);expect(store.infos.has(mobile.metadata.id)).toBe(true);expect(store.infos.has(view.metadata.id)).toBe(true);
  expect([...store.mainFaceIds].sort()).toEqual([desktop.metadata.id,mobile.metadata.id].sort());expect(store.mainFaceIds.has(view.metadata.id)).toBe(false);
+});
+
+it('pauses display receipts on a realm switch and clears them only on root session retirement',async()=>{
+ let count=0;const f=policyFixture(async()=>policy(++count>1));
+ await f.controller.readPreferences(()=>true);f.controller.setScript(true,f.controller.captureScript()!,()=>true);
+ const operation=f.operations.submit.mock.calls[0]![0];
+ f.controller.resetForMachineSwitch();expect(f.operations.resetSession).not.toHaveBeenCalled();
+ f.operations.views=[{id:operation,sending:false,reading:false,needsTracking:false,record:{status:'succeeded'}}];
+ f.deactivate();f.changed();await tick();expect(count).toBe(1);
+ f.controller.resetForSession();expect(f.operations.resetSession).toHaveBeenCalledTimes(1);
+});
+
+it('does not reopen the root display subscription while the selected realm is remote',()=>{
+ setActivePinia(createPinia());const store=useDisplayStore(),operations={views:[],resetSession:vi.fn()};
+ const manager={metadataReady:false,views:[],view:vi.fn(),reset:vi.fn(),operations};
+ let local=false;
+ const composition={faceClient:manager,onFacesChanged:()=>{},client:{localManagementConnection:()=>()=>local}} as unknown as NativeComposition;
+ const controller=new DisplayController({composition,store,active:()=>true,toast:vi.fn()});
+ controller.setPanes([P]);controller.onOpened();expect(manager.view).not.toHaveBeenCalled();
+ local=true;controller.setPanes([P]);expect(manager.view).toHaveBeenCalledTimes(1);
 });

@@ -1,3 +1,4 @@
+import type { MachineCatalog as NativeCatalog, MachinePacket, MachineRow, MachineWorkspace } from '../../../../../src/machine-model';
 import type {
   AgentInfo,
   MachineStatus,
@@ -45,6 +46,17 @@ export function summaryPaneName(paneId: string, p: SummaryPane): string {
   return p.label || p.agent?.name || p.agent?.label || p.title || `pane ${shortId(paneId)}`;
 }
 
+/** Native summaries expose workspace labels and counts, not tabs, panes or agents. */
+export interface NativeWorkspaceRows {
+  runtimeId: string;
+  profile: string;
+  connection: string;
+  peer: string;
+  workspaces: readonly MachineWorkspace[];
+  truncated: boolean;
+  current: boolean;
+}
+
 export interface MachineSection {
   id: string;
   label: string;
@@ -59,6 +71,53 @@ export const useMachinesStore = defineStore("machines", () => {
   const selectedId = ref<string>(LOCAL_MACHINE_ID);
   const summaries = ref<Record<string, MachineSummary>>({});
   const collapsed = ref<Record<string, boolean>>({});
+  const nativeMode = ref(false);
+  const nativeCatalog = ref<NativeCatalog | null>(null);
+  const nativeRows = ref<Record<string, NativeWorkspaceRows>>({});
+
+  function statusFor(row: MachineRow): MachineStatus {
+    const state: MachineStatus["state"] = row.status === "online" ? "online"
+      : row.status === "connecting" || row.status === "waiting" ? "connecting"
+      : row.status === "backoff" ? "reconnecting" : "attention";
+    return { id: row.id, label: row.label, state, message: row.error ?? (state === "attention" ? row.status : null) };
+  }
+  function sameNative(row: MachineRow | undefined, runtime: string, value: NativeWorkspaceRows): boolean {
+    return !!row && row.enabled && row.status === "online" && value.runtimeId === runtime &&
+      value.profile === row.profile_generation && value.connection === row.connection_id && value.peer === row.peer_instance_id;
+  }
+  /** Caller must admit packets only from the currently authoritative root subscription generation. */
+  function observeNative(packet: MachinePacket): void {
+    nativeMode.value = true;
+    if (packet.kind === "catalog") {
+      const catalog = packet.catalog;
+      nativeCatalog.value = catalog;
+      if (!catalog) {
+        machines.value = machines.value.map(m => ({...m, state: "reconnecting" as const}));
+        for (const row of Object.values(nativeRows.value)) row.current = false;
+        return;
+      }
+      const list = catalog.machines.filter(row => row.enabled);
+      setMachines(list.map(statusFor));
+      for (const [id, rows] of Object.entries(nativeRows.value)) {
+        const row = list.find(value => value.id === id);
+        if (!sameNative(row, catalog.runtime_id, rows)) delete nativeRows.value[id];
+      }
+      return;
+    }
+    const catalog = nativeCatalog.value;
+    const row = catalog?.machines.find(value => value.id === packet.machine_id);
+    if (!catalog || !row || !row.enabled || row.status !== "online" || !row.connection_id || !row.peer_instance_id ||
+        row.profile_generation !== packet.profile_generation || row.connection_id !== packet.connection_id || row.peer_instance_id !== packet.peer_instance_id) return;
+    nativeRows.value[packet.machine_id] = {
+      runtimeId: catalog.runtime_id, profile: packet.profile_generation, connection: packet.connection_id,
+      peer: packet.peer_instance_id, workspaces: packet.summary.workspaces.map(w => ({...w})),
+      truncated: packet.summary.truncated, current: true,
+    };
+  }
+  /** Root login retirement clears private observations; monitor loss uses a null catalog packet. */
+  function clearNative(): void {
+    nativeMode.value = false; nativeCatalog.value = null; nativeRows.value = {}; machines.value = [];
+  }
 
   /** 有効なマシンが 1 台以上あるか（無ければサイドバーは今までのまま）。 */
   const hasMachines = computed(() => machines.value.length > 0);
@@ -78,6 +137,10 @@ export const useMachinesStore = defineStore("machines", () => {
    */
   function isSelectable(id: string): boolean {
     if (id === selectedId.value) return true;
+    if (nativeMode.value && id !== LOCAL_MACHINE_ID) {
+      const catalog = nativeCatalog.value, rows = nativeRows.value[id];
+      return !!catalog && !!rows?.current && sameNative(catalog.machines.find(row => row.id === id), catalog.runtime_id, rows);
+    }
     const connected = summaries.value[id]?.connected === true;
     if (id === LOCAL_MACHINE_ID) return connected;
     return statusOf(id)?.state === "online" && connected;
@@ -188,6 +251,7 @@ export const useMachinesStore = defineStore("machines", () => {
 
   return {
     machines,
+    nativeMode, nativeCatalog, nativeRows, observeNative, clearNative,
     selectedId,
     summaries,
     collapsed,

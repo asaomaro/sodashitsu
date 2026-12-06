@@ -31,6 +31,7 @@ export interface NativeViewFacts {
   onGraphEvent?(event:ServerEvent):void;
   onGraphGap?():void;
   awaitTheme?(): Promise<void>;
+  beforeLogin?(): Promise<void>;
   snapshot?(): SessionSnapshot | null;
   organization?(): OrganizationItems | null;
   movement?: NativePaneMovement;
@@ -48,10 +49,12 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   setGraphView(enabled: boolean, panes: string[], active: string | null): Promise<void>;
   paintGraphPane(pane: string, current: () => boolean): Promise<string>;
   resizeGraphPane(pane: string, run: string, size: {cols:number;rows:number;pixelWidth:number;pixelHeight:number}, current: () => boolean): Promise<void>;
+  retireRealm():void;
   startGraph():void;
   stopGraph():void;
   startGraphAgent(pane:string,kind:string,name:string,current:()=>boolean):Promise<void>;
 } {
+  let realm = 0;
   let starting: Promise<void> | null = null;
   let viewing: Promise<void> = Promise.resolve();
   let viewRevision = 0;
@@ -72,7 +75,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     for(const [pane,owner] of graphGrids)if(!keep.has(pane)||owner.connection!==client.connectionId){owner.lease.close();graphGrids.delete(pane);}
   }
   async function setGraphView(enabled: boolean, panes: string[], active: string | null): Promise<void> {
-    const unique = [...new Set(panes)];
+    const owner = realm, unique = [...new Set(panes)];
     if (unique.length > 3 || active !== null && !unique.includes(active)) throw new OperationError('invalid_input');
     if (graphConnection === client.connectionId && graphView === enabled && graphActive === active && unique.length === graphPanes.length && unique.every((id, i) => id === graphPanes[i])) return viewing;
     clearGraphGrids(enabled?new Set(unique):new Set());
@@ -82,12 +85,16 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     if (!enabled && baseView) { await request('client.view', baseView); return; }
     viewing = client.view(enabled ? unique : [], enabled ? active : null);
     await viewing;
+    if (owner !== realm) throw new OperationError('stale_connection');
     if (revision !== viewRevision) await viewing;
   }
   async function paintGraphPane(pane: string, current: () => boolean): Promise<string> {
+    const owner = realm;
     await viewing;
-    if (!graphView || !graphPanes.includes(pane) || !current()) throw new OperationError('stale_connection');
-    return client.paintGraphPane(pane, () => graphView && graphPanes.includes(pane) && current());
+    if (owner !== realm || !graphView || !graphPanes.includes(pane) || !current()) throw new OperationError('stale_connection');
+    const result = await client.paintGraphPane(pane, () => owner === realm && graphView && graphPanes.includes(pane) && current());
+    if (owner !== realm) throw new OperationError('stale_connection');
+    return result;
   }
   async function resizeGraphPane(pane: string, run: string, size: {cols:number;rows:number;pixelWidth:number;pixelHeight:number}, current: () => boolean): Promise<void> {
     if (!graphView || !graphPanes.includes(pane) || !current() || !client.canResize(pane,run)) return;
@@ -112,16 +119,16 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   const popupConnections = new Map<string, string>();
   const serialized = new Map<string, Promise<unknown>>();
   function serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const connection = client.connectionId;
+    const connection = client.connectionId, owner = realm;
     if (!connection) return Promise.reject(new OperationError('stale_connection'));
     const scopedKey = `${connection}:${key}`;
     const run = () => {
-      if (client.connectionId !== connection) throw new OperationError('stale_connection');
+      if (owner !== realm || client.connectionId !== connection) throw new OperationError('stale_connection');
       return operation();
     };
     const previous = serialized.get(scopedKey);
     const result = previous ? previous.then(run, error => {
-      if (client.connectionId !== connection) throw new OperationError('stale_connection');
+      if (owner !== realm || client.connectionId !== connection) throw new OperationError('stale_connection');
       throw error;
     }) : run();
     serialized.set(scopedKey, result);
@@ -286,13 +293,18 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     if (method === 'schedule.remove') { await schedules.remove((params as ParamsOf<'schedule.remove'>).id); return {} as ResultOf<M>; }
     if (method === 'schedule.run') return await schedules.run((params as ParamsOf<'schedule.run'>).id) as ResultOf<M>;
     if (method === 'command.list' || method === 'command.reload') {
-      customCatalog = await client.customCatalog(method === 'command.reload');
-      return { commands: customCatalog.commands, problem: customCatalog.problem } as ResultOf<M>;
+      const owner = realm, catalog = await client.customCatalog(method === 'command.reload');
+      if (owner !== realm) throw new OperationError('stale_connection');
+      customCatalog = catalog;
+      return { commands: catalog.commands, problem: catalog.problem } as ResultOf<M>;
     }
     if (method === 'command.popup_close') {
       const launch = (params as ParamsOf<'command.popup_close'>).popupId;
       if (!client.connectionId || popupConnections.get(launch) !== client.connectionId) throw new OperationError('stale_connection');
-      await client.closeCustomPopup(launch); popupConnections.delete(launch); return {} as ResultOf<M>;
+      const owner = realm, connection = client.connectionId;
+      await client.closeCustomPopup(launch);
+      if (owner !== realm) throw new OperationError('outcome_unknown');
+      if (popupConnections.get(launch) === connection) popupConnections.delete(launch); return {} as ResultOf<M>;
     }
     if (method === 'command.run') {
       const input = params as ParamsOf<'command.run'>, catalog = customCatalog;
@@ -302,21 +314,22 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const popup = definition.type === 'popup' && input.launchId && input.cols && input.rows
         ? { launch_id:input.launchId,cols:input.cols,rows:input.rows } : undefined;
       if (definition.type === 'popup' && !popup) throw new OperationError('invalid_input');
-      const connection = client.connectionId;
+      const connection = client.connectionId, owner = realm;
       if (!connection) throw new OperationError('stale_connection');
       if (popup) {
         for (const [id, owner] of popupConnections) if (owner !== connection) popupConnections.delete(id);
         popupConnections.set(popup.launch_id,connection);
       }
       const result = await client.runCustom(input.commandId,catalog.revision,input.paneId,popup);
-      if (connection !== client.connectionId) throw new OperationError('outcome_unknown');
+      if (owner !== realm || connection !== client.connectionId) throw new OperationError('outcome_unknown');
       if (result.kind === 'shell') return {type:'shell'} as ResultOf<M>;
       if (result.kind === 'pane_finished') return {type:'pane_finished'} as ResultOf<M>;
       if (result.kind === 'popup') {
         if (result.launch_id !== popup?.launch_id) throw new OperationError('outcome_unknown');
         return {type:'popup',popupId:result.pane_id,runId:result.run_id,launchId:result.launch_id,cols:result.cols,rows:result.rows} as ResultOf<M>;
       }
-      await client.refreshState(() => client.connectionId === connection);
+      await client.refreshState(() => owner === realm && client.connectionId === connection);
+      if (owner !== realm) throw new OperationError('committed_state_unavailable');
       const pane = view?.snapshot?.()?.panes.find(item => item.id === result.pane_id && item.tabId === result.tab_id);
       if (!pane) throw new OperationError('committed_state_unavailable');
       return {type:'pane',pane} as ResultOf<M>;
@@ -340,11 +353,11 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return { path:created.path } as ResultOf<M>;
     }
     if (method === 'client.fit') {
-      const enabled = (params as ParamsOf<'client.fit'>).enabled;
+      const owner = realm, enabled = (params as ParamsOf<'client.fit'>).enabled;
       if (fitEnabled !== enabled) {
         fitEnabled = enabled;
         await view?.onFitSuppressed?.(!enabled);
-        if (enabled && fitEnabled) view?.onFitChanged?.();
+        if (owner === realm && enabled && fitEnabled) view?.onFitChanged?.();
       }
       return {} as ResultOf<M>;
     }
@@ -620,6 +633,13 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     throw new Error(`Not connected to native operation: ${method}`);
   }
   return {
+    retireRealm() {
+      realm++; viewRevision++; inputScope++; inputOwner = null;
+      clearGraphGrids(); graph.stop(); schedules.close();
+      graphView = false; graphPanes = []; graphActive = null; graphConnection = null;
+      baseView = null; customCatalog = null; popupConnections.clear(); serialized.clear(); graphResizes.clear();
+      fitEnabled = true; viewing = Promise.resolve(); starting = null;
+    },
     startGraphAgent: (pane,kind,name,current)=>startNativeAgent(client,pane,kind,name,current),
     startGraph:()=>graph.start(),
     stopGraph:()=>{clearGraphGrids();graph.stop();},
@@ -630,6 +650,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     attachCustomPopup: (pane,run,current,render) => client.attachCustomPopup(pane,run,current,render),
     async login(token, method): Promise<LoginResult> {
       try {
+        await view?.beforeLogin?.();
         await client.authenticate(token, method);
         return { ok: true };
       } catch (error) {
@@ -644,7 +665,9 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     },
     connect() {
       if (starting) return;
-      starting = client.start().catch(error => client.report(error)).finally(() => { starting = null; });
+      const owner = realm;
+      const task = client.start().catch(error => {if (owner === realm) client.report(error);}).finally(() => { if (starting === task) starting = null; });
+      starting = task;
     },
     logout: () => client.logout(),
     request,

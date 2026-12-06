@@ -1502,3 +1502,22 @@ Timeout:  15000ms
 - `connections-browser-v1` exit0/4.662秒、logSHA8c734962c367a33936e2ad1d927daebaeec2fdc6ba3893050c8c9515a7ec764e。private `next-native-remote/connections/run-connections.py`と同check-connections.mjs。現行通常binary SHA4168f868b7ead3cdb00a22f288f780a765185c64be1a2ca2626b1faa2a5ea4ba、上記候補bundle。独立HOME/state/portの実A/B、system OpenSSH（私有-F configのみ付加）→実native bridgeで検証した。
 - 既存その他→外部接続の実UIから絶対B stateパス登録→受理済み202→別画面と往復→元operation照会→実online/peer一致、無効化→有効化→削除の4つの実mutation各1回を確認。実root logout→既存LoginView→再ログイン後に旧receiptが残らず、pageerror0・SSH/bridge終了まで成功。tokenはログに含めない。
 - 未達: remoteを選択した状態でのroot管理、失敗catalogの手動更新回復、全体の見た目比較、切替・同realm再接続/遠隔preview/desktop、T6全体taskcheck。限定checkpointでありT6チェック/進捗率を増加しない。
+
+### D87 Client接続先の退役（UI切替結合前）
+- `machine-transport-web-v1` exit1/6.121秒、logSHA631a7f65da0a168ada7fc0db650d5cbf5ca6af9d1e4008af0af88e9d907d1838。Client/scope対象242件中241成功。新remote fixtureのmicrotask待ちだけではreadyにならず、未設定finishを呼ぶセットアップ失敗と未処理unavailable1件。製品guardは変更せず、実ready観測を待つfixtureへ訂正。
+- `machine-transport-web-v2` exit0/15.961秒、logSHA8e023e0e21ddbff339bdc07ce2ec9b6567ceae369ffbe3b2f7d0f4d0f45252e3。訂正した該当1件とcandidate型成功。他241件を重複実行せず、同じ製品差分に対する対象242件の成功を確認した。
+- 新規試験は旧local読取と受理済み書込のlocal→remote→local失効、remote遅延読取と禁止APIのroot非転送、通常再接続の表示保持と明示退役の表示破棄、http成功直後のcaller継続/旧login/logoutの退役を確認。新APIはまだ画面から未接続であり、実機器切替の受入は未了。
+
+### D88/D89 ownerと投影の限定検証（画面切替結合前）
+- `machine-editor-realms-v1` exit2/15.265秒、logSHA5864f762f3e6b048d43bc890065e750a68e1cc0ebd127cd3579d8c1d041a56d6。editor既存+新規8、bucket2件は成功。型検査で古いcarryover試験fixtureのstore利用3箇所が残っていたため、fixtureもlocalの捕捉バケットへ変更した。旧APIを本体に残すaliasは加えない。
+- `machine-editor-overview-v2` exit0/16.233秒、logSHAed1ba45f5c5769eb1e39614429cfe70d58330cced580c8794e67cf696ab5598d。overview4件と型/build成功。editorの成功10件は重複実行しない。実scope照合、監視失効後のfresh summary、root退役、原典full summaryのassistant除外を確認。
+- `machine-projection-reset-v1` exit0/18.032秒、logSHA6fdbd68a18d3339293c41ad87a23a8cddd77f840b8d93dd0ea62a63aea8fb53d。nativeConnection16＋DisplayController6件、candidate型成功。旧graph paint/fit/connect/catalog/base viewと、機器切替でreceiptを保持/root終了だけ破棄・remoteでroot表示購読を再開しないことを確認。
+- いずれもT6の内部接続差分。実A→B→local、物理接続更新、root logout中のhandoffと実下書き/保存の組合せは同じT6の残として保持し、限定単体だけで機器切替全体を完了扱いしない。
+
+### D90 既存Vueの機器切替と実SSHの限定接続
+- `machine-extension-reset-v1`: 拡張の切替pause/receipt保持、root終了時の破棄、remoteでの不明操作の再送禁止6件成功。exit0/1.799秒、logSHA74649ee33c4ee55bcfe422fbe5aa66e62973af2009092f705e574b5b3ddee319。
+- `machine-integration-web-v1`: MachineSwitcher7、checked route8、phase1の計16件、candidate型/build成功。exit0/15.828秒、logSHA4dacc0c66c0d49986966810c3183a2a202825e5c221a293b097706dba679e22e。同一選択による旧準備の失効、handoff直列化とnextTick失敗、実scope照合/物理更新/再選択、root認証待ちと投影phaseを限定検証した。
+- 実GUI用private `next-native-remote/gui/{check-machine-switch.mjs,machine_web_gui_fixture.py}`。binaryはD83/D84記録のSHA4168f868…、bundleは上記buildで製品変更なし。実A/Bとsystem OpenSSH→native bridge、隔離HOME/state/portのみを使用した。
+- fixture調整の失敗も保存した。browser-v1/v2は起動前失敗（1.452/.547秒）、v3は既に稼働中のBを再startした409（.599秒）。v4/v5は復元後停止しているAと存在しないxterm DOM selector（45.940/42.333秒）、v6はAだけを起動して実描画/ACKまで到達したが通常端末にはないa11y treeを待った（42.271秒）。製品修正はなく、試験の起動条件とcanvas観測を訂正した。各runの生receipt/logはprivate local-work-inspection-primary/machine-switch-browser-vNにある。
+- `machine-switch-browser-v7` exit0/28.034秒、logSHA2404f34cfd8390b21e60bcd5c9f36ef385853f839fcb0b9e7deebf38c24d0c3f。A→B→A→B→root logout/LoginView→A再loginを既存UIから操作。同じpane UUIDの実browser受信rowsと各段階のpaint後ACK、可視xterm canvas、入力wireの実宛先と反対側への非送信を確認した。通常canvasのためa11y DOMの文字を代替にしない。rootはrun-v7/remote.pngとpaint-8-A.pngを目視し、各INLINE_A/B_READY・LIVE_RECEIVED_A/Bの画面表示を確認。pageerror0。
+- B選択中にもrootの接続管理画面を表示できた。B選択中の管理mutation、物理接続更新と実draft/保存の組合せ、preview/desktopは未検証として残す。T6全体taskcheckと正式workゲートは未実施、完了率は据置き。

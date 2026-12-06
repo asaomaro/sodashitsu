@@ -12,6 +12,11 @@ import { useViewerTabsStore } from "./store/viewerTabs.js";
 import { UsageInsightsPortKey, LocalClientFactoryKey, NativeMachinesKey } from "./injection.js";
 import { Client as NativeClient } from '../../../../src/client';
 import { createNativeMachines } from '../../../../candidate/native-machines';
+import { NativeMachineSwitch } from '../../../../candidate/native-machine-switch';
+import { nativeConnection } from '../../../../candidate/native-connection';
+import { projectSession } from '../../../../candidate/native-projection';
+import { MachineClient } from '../../../../src/machine-client';
+import { coversProtection, type WorkspaceProtection } from '../../../../src/machine-leave';
 import { loadStatuslineSettings, TERMINAL_PALETTES, type SharedPrefs } from "@sodashitsu/protocol";
 import type { ITerminalOptions } from "@xterm/xterm";
 // xterm.js の必須の CSS（canvas の重ね方・入力用 textarea の隠し方）。無いと描画用の canvas が端末の下へ
@@ -27,7 +32,7 @@ import "./styles/terminalAppearance.css";
 import "./styles/terminalFonts.css";
 import { loadTerminalFonts } from "./term/terminalFonts.js";
 import { createPinia } from "pinia";
-import { createApp, nextTick, ref, toRef, watch, watchEffect } from "vue";
+import { createApp, nextTick, ref, watch, watchEffect } from "vue";
 import App from "./App.vue";
 import { ActionDispatcher } from "./actions/ActionDispatcher.js";
 import { installKeepFocusRelease } from "./display/displayOps.js";
@@ -52,18 +57,15 @@ import {
 } from "./injection.js";
 import { focusPaneIfShown, workPaneForDisplay } from "./actions/paneFocus.js";
 import { MachineSwitcher } from "./actions/MachineSwitcher.js";
-import { MachineWiring } from "./actions/MachineWiring.js";
 import { isAllowedOnNonBaseScreen } from "./keys/graphScreenKeys.js";
 import { isAllowedInTerminalWindow } from "./keys/graphTerminalKeys.js";
 import { mobileViewportQuery, trackMediaQuery } from "./mobile/detect.js";
-import { MachineSummaryClient } from "@sodashitsu/client-core";
-import { LOCAL_MACHINE_ID, wsUrlFor } from "@sodashitsu/client-core";
+import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
 import { useMachinesStore } from "./store/machines.js";
 import { useGraphStore } from "./store/graph.js";
 import {
   acceptsMainGraphEvent,
   createGraphPort,
-  reloadsOnMainOpened,
 } from "./store/graphRouting.js";
 import { KeyInputController } from "./keys/KeyInputController.js";
 import { KeyboardLockController } from "./keys/KeyboardLockController.js";
@@ -103,6 +105,7 @@ import { NativeUsage } from "../../../../candidate/native-usage";
 import { useNotificationsStore } from "./store/notifications.js";
 import { sweepMarkSeen, useSeenStore } from "./store/seen.js";
 import { useSessionStore } from "./store/session.js";
+import { useWorkspaceToolsStore } from "./store/workspaceTools.js";
 import { useOnboardingStore } from "./store/onboarding.js";
 import { useSettingsStore } from "./store/settings.js";
 import { useViewStore, onPrefsWritten, replaceSharedPrefs } from "./store/view.js";
@@ -148,34 +151,52 @@ let lastScriptNoticeAt = -Infinity;
 const machines = useMachinesStore(pinia);
 const nativeMachines = createNativeMachines();
 let rootMachineMonitor: NativeClient | null = null;
+let rootGraphPort: ReturnType<typeof nativeConnection> | null = null;
+let rootAuthGeneration=0, rootEnding=false;
+let rootHandoff:Promise<void>=Promise.resolve();
+const routeBox:{current?:NativeMachineSwitch}={};
 function endMachineLogin(): void {
-  const monitor = rootMachineMonitor;
-  rootMachineMonitor = null;
-  monitor?.dispose();
-  nativeMachines.resetLogin();
+  if(rootEnding)return;
+  rootEnding=true;rootAuthGeneration++;
+  machineSwitcherBox.current?.invalidate();routeBox.current?.clear();
+  const monitor=rootMachineMonitor;rootMachineMonitor=null;rootGraphPort?.stopGraph();rootGraphPort=null;monitor?.dispose();
+  nativeMachines.resetLogin();machines.clearNative();
+  rootHandoff=(async()=>{
+    await machineSwitcherBox.current?.settled();
+    const token=connection.retireMachineTarget();connection.port.retireRealm();
+    machines.select(LOCAL_MACHINE_ID);view.setMachineScope(LOCAL_MACHINE_ID);
+    seen.setScope(LOCAL_MACHINE_ID);useNotificationsStore(pinia).setHistoryScope(LOCAL_MACHINE_ID);
+    view.forgetStoredView();notifications.resetForMachineSwitch();storeAdapter.resetBaseline();session.clear();
+    view.resetForMachineSwitch();keys.setMode('terminal');imagePaster.resetForMachineSwitch();
+    askController.resetForMachineSwitch();fileTransfer.resetForMachineSwitch();extensionController.resetForMachineSwitch();
+    graphTerminal.resetForMachineSwitch();displayController.resetForMachineSwitch();delete terminalOptions.windowsPty;
+    try {await nextTick();} finally {
+      registry.disposeAll();connection.client.installTarget(token,{kind:'local'});
+      connection.activateWorkspaceRealm({kind:'local'});
+    }
+  })();
 }
 function startMachineMonitor(): void {
   if (rootMachineMonitor) return;
   const monitor = new NativeClient({
-    machineMonitor: true,
     machines: packet => {
-      if (rootMachineMonitor === monitor && packet.kind === 'catalog') nativeMachines.observe(packet.catalog);
+      if(rootMachineMonitor!==monitor)return;
+      machines.observeNative(packet);
+      if(packet.kind==='catalog'){nativeMachines.observe(packet.catalog);routeBox.current?.observe(packet.catalog);}
     },
-    machinesReset: () => { if (rootMachineMonitor === monitor) nativeMachines.observe(null); },
+    machinesReset: () => {if(rootMachineMonitor===monitor){machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);}},
     phase: phase => {
-      if (rootMachineMonitor !== monitor) return;
-      if (phase !== 'ready') nativeMachines.observe(null);
-      if (phase === 'auth_required') {
-        endMachineLogin();
-        connection.client.dispose();
-        view.onAuthRequired();
-      }
+      if(rootMachineMonitor!==monitor)return;
+      if(phase!=='ready'){machines.setSummaryConnected(LOCAL_MACHINE_ID,false);machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);}
+      if(phase==='ready' && view.graphVisible)rootGraphPort?.startGraph();
+      if(phase==='auth_required'){endMachineLogin();view.onAuthRequired();}
     },
-    state: () => {}, status: () => {}, render: async () => false, notice: () => {},
+    state: document => {if(rootMachineMonitor===monitor)machines.applySummarySnapshot(LOCAL_MACHINE_ID,projectSession(document,{host:null,serverVersion:null,scrollbackLines:null,statuses:monitor.statuses,frames:new Map()}));},
+    status: () => {}, render: async () => false, notice: () => {},
   });
-  rootMachineMonitor = monitor;
-  monitor.setMachineOverview(true);
-  void monitor.start();
+  rootMachineMonitor=monitor;
+  rootGraphPort=nativeConnection(monitor,{active:()=>null,frame:()=>undefined,onGraphEvent:event=>graph.applyEvent(event),onGraphGap:()=>{if(graph.runsLoaded)void graph.loadHistory();}});
+  monitor.setMachineOverview(true);void monitor.start();
 }
 const assistantPinnedMachine = (() => {
   try {
@@ -213,7 +234,6 @@ const mobileViewport = trackMediaQuery(mobileViewportQuery());
 useOnboardingStore(pinia);
 
 const httpOrigin = ""; // 同一オリジン配信（vite dev は /api・/ws を proxy する。vite.config.ts）
-const wsUrl = `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws`;
 
 // `Connection` は `sink: TerminalSinkPort` を要求するが、`TerminalRegistry` は `conn: ConnectionPort` を
 // 要求する——どちらを先に作っても他方が無い。`TerminalSinkPort` は 3 メソッドだけなので、こちらを
@@ -225,7 +245,6 @@ const registryBox: { current?: TerminalRegistry } = {};
 const graphTerminalBox: { current?: GraphTerminalController } = {};
 /** マシンの切り替え（20260927-multi-host-machines）。`Connection.onOpened` の配線より後に作るので、既存の箱と同じ流儀で繋ぐ。 */
 const machineSwitcherBox: { current?: MachineSwitcher } = {};
-const machineWiringBox: { current?: MachineWiring } = {};
 /** 通知（20260920-agent-notifications）。`StoreAdapter` より後に作るので、既存の箱と同じ流儀で繋ぐ。 */
 const notificationsBox: { current?: NotificationController } = {};
 const sinkProxy: TerminalSinkPort = {
@@ -256,7 +275,7 @@ const storeAdapter = new StoreAdapter({
   // 利用状況の差分（20261010-agent-usage PR3）。ダッシュボードが見えている間（`agent.usage_watch` で頼んだ間）だけ届く。
   onUsageChanged: (data) => useUsageStore(pinia).applyChanged(data),
   // 画面の接続がローカルを向いているときだけ、手元の `soda serve` の一覧（リモートを向いていればそのマシンの登録簿なので捨てる）。
-  onMachinesChanged: (list) => machineWiringBox.current?.onMainMachinesChanged(list),
+
   // 共有の設定（20260927-cli-mode）。`prefsSync` はこの後で作るので、遅延で参照する。
   onPrefsChanged: (data) => {
     // 「スクリプトが動く表示」が無効 → 有効に変わったら、つながっている画面に知らせる。自分の画面で変えたときは、手元の値がもう真なので出ない。
@@ -282,7 +301,10 @@ watch(() => [view.workspaceId, view.tabId, view.focusedPaneId], () => { movement
 const connection = new NativeComposition(storeAdapter, () => view.focusedPaneId,
   () => ({ workspaceId: view.workspaceId, tabId: view.tabId, paneId: view.focusedPaneId }), () => movementSelectionRevision, () => machines.selectedId === LOCAL_MACHINE_ID);
 const conn: ConnectionPort = connection.port;
+connection.setBeforeRootLogin(async()=>{await rootHandoff;routeBox.current?.reset();rootEnding=false;});
+connection.setRemoteAuthExpired(()=>queueMicrotask(()=>routeBox.current?.scopeExpired()));
 connection.onOpened(startMachineMonitor);
+connection.onOpened(() => connection.activateWorkspaceRealm(connection.workspaceRealm()));
 let summaryRevision: string | null = null;
 let summaryReady = false;
 let summaryVersion = 0;
@@ -308,7 +330,7 @@ async function readNativeSummary() {
   const current = connection.client.localManagementConnection(); const version = summaryVersion;
   try { const snapshot = await connection.client.readSummarySettings(current); if (current() && version === summaryVersion) applyNativeSummary(snapshot); } catch { if (current()) summaryReady = false; }
 }
-connection.onOpened(() => { summaryReady = false; void readNativeSummary(); });
+connection.onOpened(() => { summaryReady = false; if(machines.selectedId===LOCAL_MACHINE_ID)void readNativeSummary(); });
 connection.onClosed(() => { summaryReady = false; summaryVersion++; summaryWriting = false; notificationsBox.current?.summarySettings(undefined, false); });
 connection.onSummarySettingsChanged(applyNativeSummary);
 async function writeNativeSummary() {
@@ -347,7 +369,7 @@ const webPreferences = new WebPreferencesController(connection.client, (values, 
   if (!preview) applyPrefsToStores(pinia, confirmed);
 }, message => view.toast(message));
 onPrefsWritten(patch => webPreferences.write(patch));
-connection.onOpened(() => webPreferences.open());
+connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID) webPreferences.open();});
 connection.onClosed(() => webPreferences.close());
 connection.onPreferencesChanged(() => webPreferences.changed());
 connection.onCustomCommandsChanged(catalog => useCommandsStore(pinia).setCatalog(catalog));
@@ -360,7 +382,7 @@ session.setNativeSizePermission(tabId => {
 
 /**
  * 連携のグラフの口（20260927-agent-graph の design「別のマシンを見ている間も、グラフは手元のサーバのもの」）。画面の接続がローカルを向いていればそれ、
- * 別のマシンを向いていればローカルの軽い接続（`MachineWiring` が張る。作るのはこのファイルの `MachineSummaryClient` なので型を戻してよい）。
+ * 別のマシンを向いていれば、独立したルート接続のグラフを使う。
  */
 const graph = useGraphStore(pinia);
 graph.useNativeLimitAuthority();
@@ -372,8 +394,7 @@ graph.bind(
   createGraphPort({
     selectedId: () => machines.selectedId,
     main: conn,
-    localSummary: () =>
-      machineWiringBox.current?.summaryClient(LOCAL_MACHINE_ID) as MachineSummaryClient | undefined,
+    localSummary: () => rootGraphPort ?? undefined,
   }),
 );
 // 接続のたびに取り直す（切れている間の変化を取りこぼさない）。上限の知らせ（AC11）のため、画面を開いていなくても持つ。
@@ -382,11 +403,11 @@ connection.onGraphGap(() => { if (graph.runsLoaded && acceptsMainGraphEvent(mach
 const graphDocumentVisible=ref(document.visibilityState==='visible');
 document.addEventListener('visibilitychange',()=>{graphDocumentVisible.value=document.visibilityState==='visible';});
 watch(() => [view.graphVisible,view.connectionState,machines.selectedId,graphDocumentVisible.value],()=>{
-  connection.port.stopGraph();
+  connection.port.stopGraph();rootGraphPort?.stopGraph();
   graph.retire();
   if(view.graphVisible && view.connectionState==='open' && machines.selectedId===LOCAL_MACHINE_ID && graphDocumentVisible.value) {
     connection.port.startGraph();void graph.load();
-  }
+  } else if(view.graphVisible && machines.selectedId!==LOCAL_MACHINE_ID && graphDocumentVisible.value) {rootGraphPort?.startGraph();void graph.load();}
 },{immediate:true});
 // 端末への入力は全てこの関所を通す（xterm.js の `onData`・`KeyInputController` の直接の送信）。分割・新しい tab・
 // 新しい workspace の応答を待つ間の入力を溜め、新しい pane へ流す（D99）。
@@ -458,8 +479,7 @@ const extensionController = new ExtensionController({
   toast: (message) => view.toast(message),
 });
 
-watch(() => view.authRequiredCount, () => {extensionController.resetForSession();displayController.resetForMachineSwitch();connection.apps.reset();connection.resetWorkspaceEditors();}, { flush: 'sync' });
-watch(() => machines.selectedId, () => connection.resetWorkspaceEditors(), {flush:'sync'});
+watch(() => view.authRequiredCount, () => {extensionController.resetForSession();displayController.resetForSession();connection.apps.reset();connection.resetWorkspaceEditors();useWorkspaceToolsStore(pinia).reset();}, { flush: 'sync' });
 
 // 表示の面（20261007-soda-extensions）。接続のたびに `display.subscribe` して名乗り、全 pane の面の見出しを受け取る（下の `onOpened`）。
 const displayController = new DisplayController({
@@ -728,21 +748,20 @@ connection.onClosed(() => graphTerminal.onDisconnected());
 // 起動の直後の `start()` は接続より前で送れないので、接続の直後に今のテーマを届ける経路はここだけ（接続中の変化は `apply` が送る）。
 connection.onOpened(() => themeController.resend());
 // 質問を出せる画面として名乗り、待っている質問を受け取る（接続ごと。再読み込み・再接続・マシンの切り替えの出し直し）。
-connection.onOpened(() => askController.onOpened());
-connection.onOpened(() => displayController.onOpened());
-connection.onOpened(() => extensionController.onOpened());
+connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID) askController.onOpened();});
+connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID) displayController.onOpened();});
+connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID) extensionController.onOpened();});
 connection.onClosed(() => askController.onClosed());
 connection.onClosed(() => displayController.onClosed());
 connection.onClosed(() => extensionController.onClosed());
 // この接続から見たサーバ（同じマシンか・ファイルを開く手段があるか）は接続ごとに聞き直す（マシンを切り替えた後の接続も同じ）。
-connection.onOpened(() => fileTransfer.onOpened());
+connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID) fileTransfer.onOpened();});
 // 名前付き session の数（サイドバーの session の入口。20260926-named-session-ui）。`actionDispatcher` は下で作るので、呼ぶ時点で読む。
-connection.onOpened(() => void actionDispatcherBox.current?.refreshServerSessions());
+connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID) void actionDispatcherBox.current?.refreshServerSessions();});
 // 保存した SSH のマシン（20260927-multi-host-machines）: 切り替えの直後の `workspace.focus`、ローカルを向いているときのマシンの一覧。
 connection.onOpened(() => machineSwitcherBox.current?.onOpened());
-connection.onOpened(() => machineWiringBox.current?.onMainOpened());
 // 独自コマンドの一覧（20260927-custom-command-keys。サーバ全体の設定）。接続ごとに取り直す（切れている間の読み直しを取りこぼさない）。
-connection.onOpened(() => void actionDispatcherBox.current?.refreshCommands());
+connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID) void actionDispatcherBox.current?.refreshCommands();});
 // 閉じてから次の hello が通るまでは、`client.view`・`pane.subscribe` を送らない（D107）。
 connection.onClosed(() => viewSync.onConnectionClosed());
 // 通知（20260920-agent-notifications）。`registry`（表示中の pane を引く）より後、
@@ -842,7 +861,7 @@ const notifications = new NotificationController({
 connection.onNotificationPacket(packet => notifications.onPacket(packet));
 connection.onPaneStatus((pane, status) => notifications.paneStatus(pane, status));
 connection.onConversationSourceChanged(id => notifications.sourceChanged(id));
-connection.onOpened(() => notifications.onOpened());
+connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID)notifications.onOpened();});
 connection.onClosed(() => { connection.notificationZoom.value = null; notifications.onClosed(); });
 // 利用者がトーストを消したのを拾う唯一の観測点（`sticky` は自動消去に掛からない）。
 watch(
@@ -895,87 +914,69 @@ function focusWorkspaceHere(workspaceId: string): void {
   void conn.request("workspace.focus", { workspaceId }).catch(() => undefined);
 }
 
+const route = new NativeMachineSwitch(new MachineClient(),LOCAL_MACHINE_ID,
+  () => { void connection.client.start().catch(error=>connection.client.report(error)); },
+  () => { void machineSwitcherBox.current?.switchTo(LOCAL_MACHINE_ID,undefined,{force:true}); },
+  message => view.toast(message));
+routeBox.current=route;
+const approvals=new WeakMap<object,WorkspaceProtection>();
+const origins=new WeakMap<object,{id:string;auth:number}>();
 const machineSwitcher = new MachineSwitcher({
-  selectedId: () => machines.selectedId,
-  selectMachine: (id) => machines.select(id),
-  isSelectable: (id) => machines.isSelectable(id),
-  setViewScope: (id) => view.setMachineScope(id),
-  // 応答せずに閉じた知らせの履歴もマシンごと（20261005-notify-bell。pane・エージェントの id がマシンをまたいで衝突するため）。
-  setSeenScope: (id) => {
-    seen.setScope(id);
-    useNotificationsStore(pinia).setHistoryScope(id);
+  selectedId:()=>machines.selectedId,
+  readyHere:id=>route.ready(id) && connection.client.phase==='ready',
+  isSelectable:id=>id===LOCAL_MACHINE_ID ? !!rootMachineMonitor && rootMachineMonitor.phase==='ready' : machines.isSelectable(id),
+  prepare:async(id,signal,current)=>{
+    const origin=machines.selectedId,auth=rootAuthGeneration;
+    const target=await route.prepare(id,signal,current);
+    origins.set(target,{id:origin,auth});return target;
   },
-  rememberView: (workspaceId, tabId) => view.rememberView(workspaceId, tabId),
-  forgetStoredView: () => view.forgetStoredView(),
-  focusWorkspaceHere,
-  resetNotifications: () => notifications.resetForMachineSwitch(),
-  resetBaseline: () => storeAdapter.resetBaseline(),
-  clearSession: () => session.clear(),
-  // 表示・ダイアログ等を捨て、キーの受け方（navigate・copy・resize・dialog）も端末へ戻す（view だけではキーの側のモードが残る）。
-  resetView: () => {
-    view.resetForMachineSwitch();
-    keys.setMode("terminal");
-    imagePaster.resetForMachineSwitch(); // 前のマシンの pane へ始めた画像の貼り付けを、次のマシンの同じ id の pane へ届けない
-    askController.resetForMachineSwitch(); // 前のマシンの質問を捨てる（pane の id が重なる）。次の接続の ask.subscribe が取り直す
-    fileTransfer.resetForMachineSwitch(); // ファイルのドロップ・ダウンロードも同じ
-    extensionController.resetForMachineSwitch(); // 前のマシンの拡張の一覧を捨てる。次の接続の extension.list が取り直す
-    graphTerminal.resetForMachineSwitch(); // 前のマシンの pane を窓に残さない（pane の id が重なる）
-    connection.apps.reset();displayController.resetForMachineSwitch(); // 前のマシンの表示の面を捨てる（pane の id が重なる）。次の接続の display.subscribe が取り直す
+  valid:(id,target)=>{
+    const origin=origins.get(target),approved=approvals.get(target);
+    return !rootEnding && !!origin && (origin.id===machines.selectedId||id===machines.selectedId) && origin.auth===rootAuthGeneration && route.valid(id,target)
+      && (!approved || coversProtection(approved,connection.workspaceProtection()));
   },
-  nextTick: () => nextTick(),
-  disposeTerminals: () => registry.disposeAll(),
-  retarget: () => { throw new Error("Native machine switching is not connected yet"); },
-  wsUrlFor: (id) => wsUrlFor(wsUrl, id),
-  requestWorkspaceFocus: (workspaceId) =>
-    void conn.request("workspace.focus", { workspaceId }).catch(() => undefined),
-  requestPaneFocus: (paneId) =>
-    void focusPaneIfShown(
-      {
-        paneTab: (id) => session.panes.get(id)?.tabId,
-        shownTab: () => view.tabId,
-        focus: (id) => {
-          view.focusPane(id);
-          void conn.request("pane.focus", { paneId: id }).catch(() => undefined);
-        },
-      },
-      paneId,
-    ),
+  approve:async(_id,target,current)=>{
+    const protection=connection.workspaceProtection();
+    if(!protection.canSwitch){view.toast('実行中の操作を確認してから切り替えてください。');return false;}
+    if((protection.draft||protection.operations.length||useWorkspaceToolsStore(pinia).hasDrafts()) &&
+       !window.confirm('未保存の入力や処理中の操作を保持したまま接続先を切り替えますか？'))return false;
+    if(!current())return false;approvals.set(target,protection);return true;
+  },
+  report:()=>view.toast('接続先を確認できません。更新してからやり直してください。'),
+  selectMachine:id=>machines.select(id),setViewScope:id=>view.setMachineScope(id),
+  setSeenScope:id=>{seen.setScope(id);useNotificationsStore(pinia).setHistoryScope(id);},
+  rememberView:(workspaceId,tabId)=>view.rememberView(workspaceId,tabId),forgetStoredView:()=>view.forgetStoredView(),focusWorkspaceHere,
+  resetNotifications:()=>notifications.resetForMachineSwitch(),resetBaseline:()=>storeAdapter.resetBaseline(),clearSession:()=>session.clear(),
+  resetView:()=>{
+    view.resetForMachineSwitch();keys.setMode('terminal');imagePaster.resetForMachineSwitch();askController.resetForMachineSwitch();
+    fileTransfer.resetForMachineSwitch();extensionController.resetForMachineSwitch();graphTerminal.resetForMachineSwitch();
+    connection.apps.close();displayController.resetForMachineSwitch();delete terminalOptions.windowsPty;
+  },
+  retire:()=>{const token=connection.retireMachineTarget();connection.port.retireRealm();return token;},
+  nextTick:()=>nextTick(),disposeTerminals:()=>registry.disposeAll(),
+  install:(token,target)=>{
+    connection.client.installTarget(token,target.kind==='local'?{kind:'local'}:{kind:'machine',transport:target.transport});
+    route.installed(target);
+    connection.activateWorkspaceRealm(target.kind==='local'?{kind:'local'}:{kind:'machine',scopeId:target.scope.scope_id});
+  },
+  start:()=>{void connection.client.start().catch(error=>connection.client.report(error));},
+  focusOnReady:(target,current)=>{
+    const doc=connection.client.state, workspace=doc?.snapshot.workspaces.find(w=>w.id===target.workspaceId);
+    const tab=workspace?.tabs.find(t=>t.id===(target.tabId??workspace.active_tab_id));
+    const pane=tab?.panes.find(p=>p.id===(target.paneId??tab.focused_pane_id));
+    if(!workspace||!tab||!pane||!current())return;
+    void connection.client.edit({op:'focus_pane',pane_id:pane.id}).then(async()=>{
+      if(!current())return;await connection.client.refreshState(current);
+      if(!current()||connection.client.state?.snapshot.focus?.pane_id!==pane.id)return;
+      view.setView(workspace.id,tab.id);view.focusPane(pane.id);
+    }).catch(error=>{if(current())connection.client.report(error);});
+  },
 });
 machineSwitcherBox.current = machineSwitcher;
-
-/** 保存した SSH のマシンの配線（判断は `MachineWiring`。ここは呼ぶだけ）。 */
-const machineWiring = new MachineWiring({
-  machines,
-  switcher: machineSwitcher,
-  requestMainList: () => conn.request("machine.list", {}),
-  createSummaryClient: () => { throw new Error("Native machine summaries are not connected yet"); },
-  baseWsUrl: wsUrl,
-  mobileViewport,
-  pinnedMachine: assistantPinnedMachine,
-  onLocalPairing: (e) => storeAdapter.applyEvent(e),
-  onLocalGraphEvent: (e) => graph.applyEvent(e),
-  onLocalOpened: () => void graph.load(),
-  graphOpen: toRef(view, "graphVisible"),
-});
-machineWiringBox.current = machineWiring;
-watch(
-  [
-    () => machines.selectedId,
-    () => machines.machines.map((m) => m.id).join("\n"),
-    mobileViewport,
-    () => view.graphVisible,
-  ],
-  () => machineWiring.reconcileSummaryClients(),
-);
-// 窓の幅が 1 列の画面かを、画面の状態（`view.screen`・1 列のグラフのダイアログ）へ伝える。1 列になったら基本画面へ戻る（D13）。
-watch(mobileViewport, (mobile) => view.setMobileViewport(mobile), { immediate: true });
-// 1 列の画面になったらローカルへ戻り一覧を空にする（サイドバーにマシンの見出しが無く戻れなくなるため）。広げたら一覧を読み直す。
-watch(mobileViewport, (mobile) => machineWiring.onMobileChanged(mobile));
-// 1 列の画面でも連携のグラフ画面を開いている間は、別のマシンのノードの状態を出すため一覧と軽い接続を保つ（統合レビュー R1）。
-watch(
-  () => view.graphVisible,
-  (open) => machineWiring.onGraphOpenChanged(open),
-);
+watch(mobileViewport, mobile=>{
+  view.setMobileViewport(mobile);
+  if(mobile && !assistantPinnedMachine && machines.selectedId!==LOCAL_MACHINE_ID)void machineSwitcher.switchTo(LOCAL_MACHINE_ID,undefined,{force:true});
+},{immediate:true});
 // デスクトップのグラフの画面が出ている間は、グラフの面の外にフォーカスがあるときの prefix の 2 打目を、グラフの画面で意味のあるものだけに絞る（見えない基本画面を変えない。D52）。
 keys.setDomKeyFilter((decision) => assistantView === "reply"
   ? decision.kind !== "action" || (["copy", "exitMode", "pasteImage"].includes(decision.action.type) || decision.action.type === "enterMode" && decision.action.mode === "copy")

@@ -693,7 +693,7 @@ const spacesToggleEl = ref<HTMLElement | null>(null);
 const agentsToggleEl = ref<HTMLElement | null>(null);
 /** 畳んだ見出しの件数。spaces は選んでいるマシンの workspace の数、agents は一覧に出ているエージェントの数。 */
 const spacesCount = computed(() =>
-  machines.selectedId === LOCAL_MACHINE_ID ? session.workspaces.size : (machines.summaries[machines.selectedId]?.workspaces.length ?? 0),
+  session.workspaces.size,
 );
 /** 入力待ち・承認待ち（どちらも `blocked`）のエージェントが 1 つでもあるか。畳んだ agents の見出しに印を出す。 */
 const agentsBlocked = computed(() => agents.value.some((a) => a.state === "blocked"));

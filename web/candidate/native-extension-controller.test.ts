@@ -73,3 +73,43 @@ it('settles one accepted package install after the review closes by reading the 
   expect([...store.operationResults.values()][0]).toMatchObject({operation_id:id,artifact:{state:'complete'}});
   controller.resetForSession();
 });
+
+it('pauses an accepted root operation during a machine switch and resumes the same receipt without replay', async()=>{
+ const store=makeStore(createPinia()),digest='a'.repeat(64),key='project:item';let active=true;
+ let resolveOld!:(value:unknown)=>void;
+ const oldPoll=new Promise(resolve=>{resolveOld=resolve;});
+ const write=vi.fn(async(id:string,_target:unknown,intent:unknown,_current:()=>boolean,sent:()=>void)=>{
+  sent();return {operation_id:id,write_id:null,key,digest,change:intent,status:'queued',changed:null,error:null,effect:'none',cleanup_incomplete:false};
+ });
+ const receipt=(id:string)=>({operation_id:id,write_id:'write',key,digest,change:{kind:'approve'},status:'succeeded',changed:true,error:null,effect:'replaced',cleanup_incomplete:false});
+ const read=vi.fn().mockReturnValueOnce(oldPoll).mockImplementation(async(id:string)=>receipt(id));
+ const client={localManagementConnection:()=>()=>active,extensions:()=>new Promise(()=>{}),changeExtension:write,extensionOperation:read} as unknown as Client;
+ const controller=new ExtensionController({client,store,active:()=>active,toast:vi.fn()});controller.onOpened();
+ const result=controller.approve(key,digest);await vi.waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+ const id=write.mock.calls[0]![0];active=false;controller.resetForMachineSwitch();controller.onOpened();
+ expect(store.busy.has(key)).toBe(true);expect(read).toHaveBeenCalledTimes(1);
+ resolveOld(receipt(id));await Promise.resolve();await Promise.resolve();
+ expect(store.operationResults.size).toBe(0);
+ active=true;controller.onOpened();expect(await result).toBe('done');
+ expect(read).toHaveBeenCalledTimes(2);expect(read).toHaveBeenLastCalledWith(id);expect(write).toHaveBeenCalledTimes(1);
+ expect(store.operationResults.get(id)).toMatchObject({status:'succeeded'});
+ controller.resetForSession();expect(store.operationResults.size).toBe(0);
+});
+
+it('retains an unknown operation id across a switch and checks it only on explicit retry at root',async()=>{
+ const store=makeStore(createPinia()),digest='a'.repeat(64),key='project:item';let active=true;
+ const write=vi.fn(async(id:string,_target:unknown,intent:unknown,_current:()=>boolean,sent:()=>void)=>{
+  sent();return {operation_id:id,write_id:null,key,digest,change:intent,status:'queued',changed:null,error:null,effect:'none',cleanup_incomplete:false};
+ });
+ const read=vi.fn().mockRejectedValueOnce(new OperationError('not_found')).mockImplementation(async(id:string)=>({operation_id:id,write_id:'write',key,digest,change:{kind:'approve'},status:'succeeded',changed:true,error:null,effect:'replaced',cleanup_incomplete:false}));
+ const client={localManagementConnection:()=>()=>active,extensions:()=>new Promise(()=>{}),changeExtension:write,extensionOperation:read} as unknown as Client;
+ const controller=new ExtensionController({client,store,active:()=>active,toast:vi.fn()});controller.onOpened();
+ expect(await controller.approve(key,digest)).toBe('skipped');const id=write.mock.calls[0]![0];
+ expect(store.operationUnknown.get(key)).toBe(id);
+ active=false;controller.resetForMachineSwitch();controller.onOpened();await controller.retryOperation(key);
+ expect(read).toHaveBeenCalledTimes(1);expect(store.operationUnknown.get(key)).toBe(id);
+ active=true;controller.onOpened();expect(read).toHaveBeenCalledTimes(1);
+ await controller.retryOperation(key);await vi.waitFor(()=>expect(store.operationResults.has(id)).toBe(true));
+ expect(read).toHaveBeenLastCalledWith(id);expect(write).toHaveBeenCalledTimes(1);
+ controller.resetForSession();expect(store.operationUnknown.size).toBe(0);expect(store.operationResults.size).toBe(0);
+});

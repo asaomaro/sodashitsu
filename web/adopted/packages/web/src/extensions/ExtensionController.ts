@@ -70,7 +70,8 @@ export class ExtensionController {
       else this.opts.store.setBusy(job.key, true);
     }
   }
-  resetForMachineSwitch(): void { this.resetForSession(); }
+  /** Pause root-owned receipts across visible realm changes; never replay them. */
+  resetForMachineSwitch(): void { this.onClosed(); }
   resetForSession(): void {
     this.sessionGeneration++;
     this.onClosed();
@@ -217,7 +218,7 @@ export class ExtensionController {
   }
   async retryOperation(key: string, current: () => boolean = () => true): Promise<void> {
     const job = this.jobs.get(key);
-    if (!job || !job.unknown || !this.connected || !current()) return;
+    if (!job || !job.unknown || !this.connected || this.opts.active?.() === false || !this.opts.client.localManagementConnection()() || !current()) return;
     job.unknown = false;
     job.deadline = Date.now() + 30000;
     this.opts.store.setUnknown(key, null);

@@ -1,3 +1,4 @@
+import type { MachineTransport } from './machine-scope';
 import { packageCandidates, packageReceipt, type PackageCandidate, type PackageReceipt, type PackageTarget } from './extension-packages';
 import { usageReportParams, usageReportReply, type NativeReportRequest } from './usage-report';
 import type { UsageReport } from '@sodashitsu/protocol';
@@ -348,9 +349,32 @@ export class Client {
   private machinePending = false;
   private machineRetry: ReturnType<typeof setTimeout> | null = null;
   private machineRetries = 0;
-  private readonly env: Environment;
+  private env: Environment;
+  private readonly rootEnvironment: Environment;
+  private targetTransport: MachineTransport | null = null;
+  private realmGeneration = 0;
+  private retiring: object | null = null;
   constructor(private readonly hooks: Hooks, env?: Environment, private readonly terminalTarget?: DesktopAgentTarget) {
     this.env = env ?? defaultEnvironment();
+    this.rootEnvironment = this.env;
+  }
+  /** Synchronously retire the visible realm before any reactive selection changes. */
+  retireTarget(): object {
+    if (this.hooks.machineMonitor || this.terminalTarget || this.rootEnvironment.binding || this.retiring)
+      throw new OperationError('invalid_request');
+    const token = {}; this.retiring = token; this.realmGeneration++;
+    this.stopped = true; this.clear('outcome_unknown');
+    this.visible.clear(); this.active = null; this.viewRevision++; this.statuses.clear();
+    this.state = null; this.targetTransport?.dispose(); this.targetTransport = null;
+    this.phaseTo('offline');
+    return token;
+  }
+  /** Install only the destination authorized by the matching retirement commit. */
+  installTarget(token: object, target: {kind:'local'} | {kind:'machine'; transport:MachineTransport}): void {
+    if (this.retiring !== token) throw new OperationError('stale_connection');
+    this.env = target.kind === 'local' ? this.rootEnvironment : target.transport.environment;
+    this.targetTransport = target.kind === 'machine' ? target.transport : null;
+    this.retiring = null;
   }
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
   async terminalTheme(theme: TerminalTheme): Promise<void> {
@@ -414,18 +438,24 @@ export class Client {
     this.clearMachineRetry();
     if (hadMachineSubscription) this.hooks.machinesReset?.();
   }
-  dispose(): void { this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('offline'); }
+  dispose(): void { this.stopped = true; this.realmGeneration++; this.retiring = null; this.clear('outcome_unknown'); this.targetTransport?.dispose(); this.targetTransport = null; this.phaseTo('offline'); }
   async start(): Promise<void> {
+    if (this.retiring) throw new OperationError('stale_connection');
     this.stopped = false; this.attempt = 0; this.clear('outcome_unknown');
     this.phaseTo('connecting'); await this.open(this.epoch);
   }
   async login(token: string): Promise<void> {
+    const realm = this.realmGeneration, env = this.env;
     await this.authenticate(token);
+    if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
     await this.start();
   }
   /** Authenticate without opening a socket, for callers that own the connect step. */
   async authenticate(token: string, method: 'token' | 'otp' | 'totp' = 'token'): Promise<void> {
-    const result = object(await this.http('/api/v1/login', { method: 'POST', body: JSON.stringify(method === 'token' ? { token } : { token, method }), headers: { 'Content-Type': 'application/json' } }, undefined, { loginStatus: true }), ['authenticated']);
+    const realm = this.realmGeneration, env = this.env;
+    const raw = await this.http('/api/v1/login', { method: 'POST', body: JSON.stringify(method === 'token' ? { token } : { token, method }), headers: { 'Content-Type': 'application/json' } }, undefined, { loginStatus: true });
+    if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
+    const result = object(raw, ['authenticated']);
     if (result.authenticated !== true) throw new ProtocolError();
   }
   async browserContext(): Promise<BrowserContext> {
@@ -469,7 +499,10 @@ export class Client {
   }
   async logout(): Promise<void> {
     // A failed logout must not claim that the server revoked its cookie.
-    const result = object(await this.http('/api/v1/logout', { method: 'POST' }), ['authenticated']);
+    const realm = this.realmGeneration, env = this.env;
+    const raw = await this.http('/api/v1/logout', { method: 'POST' });
+    if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
+    const result = object(raw, ['authenticated']);
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
@@ -477,19 +510,19 @@ export class Client {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), observation.timeout ?? 12000);
     const mutating=Boolean(init.method)&&!observation.readOnly;
     const uncertain = mutating ? 'outcome_unknown' : 'unavailable';
-    const binding = this.env.binding?.(), epoch = this.epoch;
+    const env = this.env, realm = this.realmGeneration, binding = env.binding?.(), epoch = this.epoch;
     const checkBinding = () => {
-      if (this.env.binding && (epoch !== this.epoch || binding !== this.env.binding())) {
+      if (realm !== this.realmGeneration || env !== this.env || (env.binding && (epoch !== this.epoch || binding !== env.binding()))) {
         throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
       }
     };
     let finished = false;
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
-      const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      const response = await env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
       if (!response.ok && observation.loginStatus) { await response.body?.cancel().catch(() => {}); checkBinding(); throw new LoginHttpError(response.status, response.headers.get('retry-after')); }
       if (observation.expectedStatus === 204 && response.status === 204) { checkBinding(); return undefined; }
-      const scopedFailure = !response.ok && this.env.binding !== undefined;
+      const scopedFailure = !response.ok && env.binding !== undefined;
       const jsonResponse = response.headers.get('content-type')?.split(';')[0] === 'application/json';
       if (!response.ok && !observation.error && (!scopedFailure || !jsonResponse)) {
         await response.body?.cancel().catch(() => {});
@@ -522,19 +555,21 @@ export class Client {
       return observation.parse ? observation.parse(raw,maximum) : parseJSON(raw, maximum);
     } catch (error) {
       checkBinding();
-      if (mutating && this.env.binding && error instanceof ProtocolError) throw new OperationError('outcome_unknown');
+      if (mutating && env.binding && error instanceof ProtocolError) throw new OperationError('outcome_unknown');
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
       throw new OperationError(uncertain);
     } finally { finished = true; clearTimeout(timer); }
   }
   private async open(epoch: number): Promise<void> {
+    const env = this.env, realm = this.realmGeneration;
     try {
       const auth = object(await this.http('/api/v1/session'), ['authenticated']);
       if (auth.authenticated !== true) throw new ProtocolError();
-      if (epoch !== this.epoch || this.stopped) return;
-      const binding = this.env.binding?.();
-      const socket = this.env.socket(); this.socket = socket;
-      const connection = () => epoch === this.epoch && this.socket === socket && binding !== null && binding === this.env.binding?.();
+      if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env || this.stopped) return;
+      const binding = env.binding?.();
+      if (binding === null) throw new OperationError('stale_connection');
+      const socket = env.socket(); this.socket = socket;
+      const connection = () => epoch === this.epoch && realm === this.realmGeneration && env === this.env && this.socket === socket && binding !== null && binding === env.binding?.();
       this.renderConnection = connection;
       let chain = Promise.resolve(), queuedBytes = 0, queuedFrames = 0;
       this.welcomeTimer = setTimeout(() => this.lost(epoch), 5000);
@@ -1043,7 +1078,8 @@ export class Client {
 
   async scheduleHttp(path: string, init: RequestInit, current: () => boolean, maximum: number, status: number,
     disposed?: Promise<void>): Promise<unknown> {
-    if (!current()) throw new OperationError('stale_connection');
+    const realm = this.realmGeneration, env = this.env, isCurrent = () => realm === this.realmGeneration && env === this.env && current();
+    if (!isCurrent()) throw new OperationError('stale_connection');
     const mutating = init.method !== undefined && init.method !== 'GET';
     let retire!: () => void;
     const retired = new Promise<void>(resolve => { retire = resolve; });
@@ -1063,10 +1099,10 @@ export class Client {
         }),
         cancellation.then(() => { throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection'); }),
       ]);
-      if (!current()) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
+      if (!isCurrent()) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
       return value;
     } catch (error) {
-      if (!current() || mutating && error instanceof ProtocolError) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
+      if (!isCurrent() || mutating && error instanceof ProtocolError) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
       throw error;
     } finally {
       this.scheduleRetire.delete(retire);
@@ -1750,6 +1786,7 @@ export class Client {
   }
   /** Mount visible components first. Completion includes the requested active pane's first paint. */
   async view(panes: UUID[], active: UUID | null): Promise<void> {
+    if (this.retiring) throw new OperationError('stale_connection');
     if (panes.length > 64 || new Set(panes).size !== panes.length) throw new OperationError('observation_limit');
     for (const pane of panes) uuid(pane);
     if (active !== null && !panes.includes(uuid(active))) throw new OperationError('invalid_input');
@@ -2020,15 +2057,15 @@ export class Client {
   /** Capture the picker target before opening native UI; reconnects and reattachments invalidate it. */
   terminalFiles(pane: UUID, run: UUID): TerminalFilePort | null {
     const entry = this.entries.get(pane), connection = this.connection, epoch = this.epoch;
-    const binding = this.env.binding?.(), workspace = this.clipboardWorkspace(pane);
+    const env = this.env, realm = this.realmGeneration, binding = env.binding?.(), workspace = this.clipboardWorkspace(pane);
     if (!connection || binding === null || !workspace || this.phase !== 'ready' || this.active !== pane ||
         !entry?.painted || entry.draining || entry.status?.status !== 'running' || entry.status.run_id !== run) return null;
     const remote = binding !== undefined;
-    const sameConnection = () => this.epoch === epoch && this.connection === connection && this.phase === 'ready' &&
-      this.env.binding?.() === binding;
+    const sameConnection = () => this.epoch === epoch && this.realmGeneration === realm && this.env === env && this.connection === connection && this.phase === 'ready' &&
+      env.binding?.() === binding;
     const current = () => sameConnection() && this.active === pane && this.entries.get(pane) === entry && entry.painted &&
       !entry.draining && entry.status?.status === 'running' && entry.status.run_id === run && this.clipboardWorkspace(pane) === workspace;
-    const supported = () => !remote || !!binding && this.env.terminalFileSupported?.(binding) === true;
+    const supported = () => !remote || !!binding && env.terminalFileSupported?.(binding) === true;
     const target = { workspace_id: workspace, pane_id: pane, run_id: run };
     const request = async <T>(action: string, body: unknown, expected: number, decode: (raw: string) => T,
       options: { signal?: AbortSignal; oldOwner?: boolean; latePrepare?: boolean } = {}): Promise<T> => {
@@ -2042,7 +2079,7 @@ export class Client {
       options.signal?.addEventListener('abort', abort, { once: true });
       if (options.signal?.aborted) controller.abort();
       try {
-        const response = await this.env.fetch(`/api/v1/terminal-files/${action}`, { method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
+        const response = await env.fetch(`/api/v1/terminal-files/${action}`, { method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
           headers: { 'content-type':'application/json', 'soda-connection-id':connection }, body:encoded, signal:controller.signal });
         if (!sameConnection()) { await response.body?.cancel().catch(() => {}); throw new TerminalFileError('outcome_unknown'); }
         if (!response.headers.get('content-type')?.startsWith('application/json')) throw new ProtocolError();
@@ -2078,7 +2115,7 @@ export class Client {
       open: (id, locality) => { if (remote) return Promise.reject(new TerminalFileError('unsupported')); uuid(id); return request('open',{target,action_id:id,locality},202,raw => parseAction(raw,id,true) as OpenResult); },
       status: id => { uuid(id); return request('status',{target,action_id:id},200,raw => parseAction(raw,id,false,remote) as ActionResult); },
       cancel: id => { uuid(id); return request('cancel',{target,action_id:id},200,raw => parseAction(raw,id,false,remote) as ActionResult,{oldOwner:true}); },
-      downloadUrl: id => { uuid(id); if (!current()) throw new TerminalFileError('stale_connection'); if (!supported()) throw new TerminalFileError('unsupported'); return remote ? this.env.terminalFileDownloadUrl!(binding,id) : `/api/v1/terminal-files/download/${id}`; },
+      downloadUrl: id => { uuid(id); if (!current()) throw new TerminalFileError('stale_connection'); if (!supported()) throw new TerminalFileError('unsupported'); return remote ? env.terminalFileDownloadUrl!(binding,id) : `/api/v1/terminal-files/download/${id}`; },
     };
   }
 
@@ -2749,20 +2786,20 @@ export class Client {
   /** Exactly two actual read/cancel owners, shared across all panes and connection generations. */
   async displayContent(input: DisplayTarget, cancelled?: Promise<void>): Promise<string> {
     this.requireReady();
-    const target = displayTarget(input), epoch = this.epoch, connection = this.connection!;
+    const target = displayTarget(input), epoch = this.epoch, realm = this.realmGeneration, env = this.env, connection = this.connection!;
     if (this.displayReads.size >= 2) throw new OperationError('busy');
     const controller = new AbortController(); this.displayReads.add(controller);
     const timer = setTimeout(() => controller.abort(), 12000);
     let finished = false, reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
-      const response = await this.env.fetch('/api/v1/displays/content', {
+      const response = await env.fetch('/api/v1/displays/content', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection },
         body: JSON.stringify(target), credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
       });
       reader = response.body?.getReader();
       if (!response.ok) throw httpError(response.status, false);
-      if (epoch !== this.epoch || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
+      if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
       const h = response.headers, bytes = h.get('Soda-Display-Bytes');
       if (!reader || h.get('Content-Type') !== 'text/plain; charset=utf-8' || h.get('X-Content-Type-Options') !== 'nosniff'
         || h.get('Cache-Control') !== 'no-store' || uuid(h.get('Soda-Display-Id')) !== target.id
@@ -2772,7 +2809,7 @@ export class Client {
       const decoder = new TextDecoder('utf-8', { fatal: true }); let raw = '', size = 0;
       for (;;) {
         const { done, value } = await reader.read();
-        if (epoch !== this.epoch || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
+        if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
         if (done) break;
         size += value.byteLength;
         if (size > expected || size > 2 * 1024 * 1024) throw new ProtocolError();
@@ -2782,6 +2819,7 @@ export class Client {
       if (size !== expected) throw new ProtocolError();
       return raw;
     } catch (error) {
+      if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env) throw new OperationError('stale_connection');
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
       throw new OperationError('unavailable');
     } finally {
@@ -3489,28 +3527,30 @@ export class Client {
   }
 
   async organizationAvailable(current: () => boolean): Promise<boolean> {
+    const realm = this.realmGeneration, env = this.env;
     if (!current()) return false;
-    try { await this.http('/api/v1/workspace-organization', {}, undefined, {expectedStatus:204,readOnly:true}); return current(); }
+    try { await this.http('/api/v1/workspace-organization', {}, undefined, {expectedStatus:204,readOnly:true}); return realm === this.realmGeneration && env === this.env && current(); }
     catch { return false; }
   }
   async organizationItems(document: Document, current: () => boolean): Promise<OrganizationItems> {
-    const connection = this.connection;
+    const connection = this.connection, realm = this.realmGeneration, env = this.env;
     if (!connection || !current()) throw new OperationError('stale_connection');
     const value = await this.http('/api/v1/workspace-organization/items', { headers: { 'Soda-Connection-Id': connection } }, undefined,
       { expectedStatus: 200, maximum: 4 * 1024 * 1024, readOnly: true });
-    if (!current() || connection !== this.connection) throw new OperationError('stale_connection');
+    if (!current() || realm !== this.realmGeneration || env !== this.env || connection !== this.connection) throw new OperationError('stale_connection');
     return organizationItems(value, document);
   }
   async organize(request: OrganizationRequest, current: () => boolean): Promise<'changed'|'unchanged'> {
-    const body = organizationBody(request);
-    if (!current()) throw new OperationError('stale_connection');
+    const body = organizationBody(request), realm = this.realmGeneration, env = this.env;
+    const isCurrent = () => realm === this.realmGeneration && env === this.env && current();
+    if (!isCurrent()) throw new OperationError('stale_connection');
     try {
       const value = await this.http('/api/v1/workspace-organization', {method:'POST',headers:{'Content-Type':'application/json',...(this.connection ? {'Soda-Connection-Id':this.connection} : {})},body}, undefined,
         {expectedStatus:200,maximum:4096,errorMaximum:4096,error:(status,raw)=>{let code:string|null=null;try{const value=parseJSON(raw,4096);code=organizationRejection(status,value);if(!code && [401,403,413,429].includes(status)){const e=object(object(value,['error']).error,['code']);if(e.code===serviceErrors[status])code=httpError(status,true).code;}}catch{}return new OperationError(code??'outcome_unknown');}});
-      if (!current()) throw new OperationError('outcome_unknown');
+      if (!isCurrent()) throw new OperationError('outcome_unknown');
       return organizationSuccess(value,request);
     } catch(error) {
-      if (!current() || error instanceof ProtocolError) throw new OperationError('outcome_unknown');
+      if (!isCurrent() || error instanceof ProtocolError) throw new OperationError('outcome_unknown');
       throw error;
     }
   }
@@ -3558,12 +3598,12 @@ export class Client {
     path: string, init: RequestInit, expectedStatus: number, decode: (value: unknown) => T,
     checkLocal = false,
   ): Promise<T> {
-    const epoch = this.epoch;
-    const scoped = this.env.binding !== undefined;
+    const epoch = this.epoch, realm = this.realmGeneration, env = this.env;
+    const scoped = env.binding !== undefined;
     const result = await this.http(path, init, undefined, scoped ? { expectedStatus, parse: machineJSON } : {});
     // A result from a previous view or unusable acknowledgement cannot prove
     // whether the current connection's mutation was applied.
-    if ((scoped || checkLocal) && (epoch !== this.epoch || this.phase !== 'ready')) {
+    if (realm !== this.realmGeneration || env !== this.env || ((scoped || checkLocal) && (epoch !== this.epoch || this.phase !== 'ready'))) {
       throw new OperationError('outcome_unknown');
     }
     try {
@@ -3581,9 +3621,11 @@ export class Client {
   }
   async startPane(pane: UUID): Promise<void> {
     this.requireReady(); uuid(pane);
+    const realm = this.realmGeneration, env = this.env;
     await this.workspaceMutation(`/api/v1/panes/${pane}/start`, { method: 'POST' }, 200, value => {
       if (object(value, ['started']).started !== true) throw new ProtocolError();
     });
+    if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
     await this.refreshPane(pane);
   }
   private fence(pane: UUID, run?: UUID): { path: string; headers: Record<string,string>; epoch: number } {
@@ -3598,11 +3640,11 @@ export class Client {
       !!entry && !entry.draining && entry.painted && entry.status?.status === 'running' && entry.status.run_id === run;
   }
   async stopPane(pane: UUID): Promise<void> {
-    const fence = this.fence(pane);
+    const fence = this.fence(pane), scoped = this.env.binding !== undefined;
     await this.workspaceMutation(`${fence.path}/stop`, { method: 'POST', headers: fence.headers }, 200, value => {
       const result = object(value, ['stopped', 'exit']);
       if (result.stopped !== true) throw new ProtocolError();
-      if (this.env.binding) {
+      if (scoped) {
         const exit = exitReport(result.exit);
         if (!exit.leader_reaped || !exit.io_drained || exit.timed_out || exit.group_signal_error) throw new ProtocolError();
       }

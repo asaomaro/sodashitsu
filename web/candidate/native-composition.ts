@@ -8,8 +8,8 @@ import type { SubagentSnapshot } from '../src/agent-subagents';
 import { displayReceiptDeadline, sameDisplayFacts, type DisplayRow, type DisplayTarget } from '../src/agent-display';
 import type { StoreAdapter } from '../adopted/packages/web/src/store/StoreAdapter';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
-import { Client, type Phase } from '../src/client';
-import type { Document, Snapshot } from '../src/protocol';
+import { Client, OperationError, type Phase } from '../src/client';
+import { uuid, type Document, type Snapshot } from '../src/protocol';
 import type { HostPalette, RGB } from '../src/protocol';
 import { TERMINAL_PALETTES, THEME_APPEARANCE, type TerminalPalette, type ThemeName } from '@sodashitsu/protocol';
 import { nativeConnection } from './native-connection';
@@ -19,7 +19,10 @@ import { EmbeddedGridLease, EmbeddedNativeRenderer, type EmbeddedTerminalPort } 
 import { resizeForFrame } from './native-resize';
 import type { DisplayMetadata } from '../src/displays';
 import { NativeManagement } from './native-management';
-import {FileOperations} from '../src/file-operations';
+import {FileOperations, type FileWriteTransport} from '../src/file-operations';
+import {fileTerminal} from '../src/files';
+import {appOperationSettled} from '../src/apps';
+import type {WorkspaceProtection, PendingOperation} from '../src/machine-leave';
 import { NativePaneMovement } from './native-pane-movement';
 import { NativeWorktreeRemoval } from './native-worktree-removal';
 import type { OrganizationItems } from '../src/organization-items';
@@ -29,18 +32,44 @@ import type { GraphLimitNotice } from '../src/graph-limit-notice';
 import type { NotificationPacket } from '../src/notifications';
 import type { PaneStatus } from '../src/protocol';
 
+export type WorkspaceRealm = Readonly<{kind:'local'} | {kind:'machine'; scopeId:string}>;
+const realmKey = (realm:WorkspaceRealm):string => realm.kind==='local' ? 'local' : `scope/${uuid(realm.scopeId)}`;
 type WorkspaceDraft = {text:string;loaded:string;version:string};
 type DraftTracking = {drafts:Record<string,WorkspaceDraft>;key:string;document:string;captured:WorkspaceDraft};
-type WorkspaceEditorOwner = {owner:FileOperations;listeners:Set<()=>void>;workspace:string;tab:string;id:string;identity:string|null;lastIdentity:string|null;generation:number;tracking:DraftTracking|null};
+type WorkspaceEditorOwner = {realm:string;owner:FileOperations;listeners:Set<()=>void>;workspace:string;tab:string;id:string;identity:string|null;lastIdentity:string|null;generation:number;tracking:DraftTracking|null};
 /** Owns the current native connection and the lifetime of its UI projection. */
 export class NativeComposition {
   readonly client: Client;
   readonly workspaceEpoch=shallowRef(0);
   readonly workspaceRevision=shallowRef(0);
+  private remoteAuthExpired:()=>void=()=>{};
+  setRemoteAuthExpired(callback:()=>void):void {this.remoteAuthExpired=callback;}
+  private beforeRootLogin:()=>Promise<void>=async()=>{};
+  setBeforeRootLogin(callback:()=>Promise<void>):void {this.beforeRootLogin=callback;}
   private workspaceLocalCheck:()=>boolean=()=>false;
   workspaceLocal():boolean{return this.workspaceLocalCheck();}
   private workspaceObservers=new Set<(document:Document|null)=>void>();
   private workspaceEditors=new Map<string,WorkspaceEditorOwner>();
+  private activeWorkspaceRealm:WorkspaceRealm = Object.freeze({kind:'local'});
+  private workspaceRealmActive = true;
+  workspaceRealm():WorkspaceRealm { return this.activeWorkspaceRealm; }
+  /** Retire before changing selected ID or clearing the projected session. */
+  retireWorkspaceRealm():void {
+    this.workspaceEpoch.value++;
+    this.workspaceRealmActive = false;
+    this.observeWorkspaceEditors(null);
+    for(const observer of this.workspaceObservers)observer(null);
+  }
+  /** Activate the checked scope identity before mounting the destination views. */
+  activateWorkspaceRealm(realm:WorkspaceRealm):void {
+    const next=realmKey(realm); // reject invalid scope IDs before changing owner
+    if(next!==realmKey(this.activeWorkspaceRealm)) {
+      if(this.workspaceRealmActive)throw new Error('workspace-realm-not-retired');
+      if(this.state)throw new Error('workspace-realm-state-not-cleared');
+    }
+    this.activeWorkspaceRealm = realm.kind==='local' ? Object.freeze({kind:'local'}) : Object.freeze({kind:'machine',scopeId:realm.scopeId});
+    this.workspaceRealmActive = true;
+  }
   observeWorkspace(listener:(document:Document|null)=>void):()=>void {this.workspaceObservers.add(listener);return ()=>this.workspaceObservers.delete(listener);}
   private workspaceIdentity(document:Document|null,workspace:string,tabId:string,id:string):string|null {
     const w=document?.snapshot.workspaces.find(w=>w.id===workspace),tab=w?.tabs.find(t=>t.id===tabId);
@@ -52,6 +81,7 @@ export class NativeComposition {
   }
   private observeWorkspaceEditors(document:Document|null):void {
     for(const item of this.workspaceEditors.values()){
+      if(item.realm!==realmKey(this.activeWorkspaceRealm))continue;
       const identity=this.workspaceIdentity(document,item.workspace,item.tab,item.id);
       if(identity!==item.identity){
         // A transport pause alone does not change the owner. An actual published
@@ -64,8 +94,10 @@ export class NativeComposition {
       }
     }
   }
-  workspaceEditor(workspace:string,tab:string,id:string,kind:string,listener:()=>void):{owner:FileOperations;generation:()=>number;trackDraft:(drafts:Record<string,WorkspaceDraft>,key:string,document:string,captured:WorkspaceDraft)=>void;release:()=>void} {
-    const key=JSON.stringify([workspace,tab,id,kind]);let item=this.workspaceEditors.get(key);
+  workspaceEditor(realm:WorkspaceRealm,workspace:string,tab:string,id:string,kind:string,listener:()=>void):{owner:FileOperations;generation:()=>number;trackDraft:(drafts:Record<string,WorkspaceDraft>,key:string,document:string,captured:WorkspaceDraft)=>void;release:()=>void} {
+    const realmId=realmKey(realm);
+    if(!this.workspaceRealmActive || realmId!==realmKey(this.activeWorkspaceRealm))throw new Error('stale-workspace-realm');
+    const key=JSON.stringify([realmId,workspace,tab,id,kind]);let item=this.workspaceEditors.get(key);
     if(!item){
       if(this.workspaceEditors.size>=64)for(const [oldKey,old] of this.workspaceEditors){
         const result=old.owner.result;
@@ -75,7 +107,16 @@ export class NativeComposition {
       const listeners=new Set<()=>void>();
       let created:WorkspaceEditorOwner;
       let owner:FileOperations;
-      owner=new FileOperations(this.client,()=>{
+      const composition=this, client=this.client;
+      const active=()=>composition.workspaceRealmActive && realmId===realmKey(composition.activeWorkspaceRealm);
+      const transport:FileWriteTransport={
+        get phase(){return active()?client.phase:'offline';},
+        get filesGeneration(){return client.filesGeneration;},
+        fileSave(document,text){if(!active())throw new OperationError('stale_connection');return client.fileSave(document,text);},
+        fileStatus(document,cancelled){if(!active())throw new OperationError('stale_connection');return client.fileStatus(document,cancelled);},
+        fileRead(scope,path,cancelled){if(!active())throw new OperationError('stale_connection');return client.fileRead(scope,path,cancelled);},
+      };
+      owner=new FileOperations(transport,()=>{
         for(const notify of [...listeners])notify();
         const tracked=created.tracking,result=owner.result;
         if(tracked && result && result.document_id===tracked.document && result.phase==='known' && result.receipt?.state==='saved'){
@@ -83,13 +124,13 @@ export class NativeComposition {
           if(current && current.text===expected.text && current.loaded===expected.loaded && current.version===expected.version)delete tracked.drafts[tracked.key];
           created.tracking=null;
         }
-      });
-      created={owner,listeners,workspace,tab,id,identity:this.workspaceIdentity(this.state,workspace,tab,id),lastIdentity:this.workspaceIdentity(this.state,workspace,tab,id),generation:1,tracking:null};item=created;this.workspaceEditors.set(key,item);
+      },realm.kind!=='local');
+      created={realm:realmId,owner,listeners,workspace,tab,id,identity:this.workspaceIdentity(this.state,workspace,tab,id),lastIdentity:this.workspaceIdentity(this.state,workspace,tab,id),generation:1,tracking:null};item=created;this.workspaceEditors.set(key,item);
     }
     item.listeners.add(listener);const owned=item;
     return {owner:owned.owner,generation:()=>owned.generation,trackDraft:(drafts,key,document,captured)=>{owned.tracking={drafts,key,document,captured:{...captured}};},release:()=>owned.listeners.delete(listener)};
   }
-  resetWorkspaceEditors():void {this.workspaceEpoch.value++;for(const item of this.workspaceEditors.values())void item.owner.dispose();this.workspaceEditors.clear();}
+  resetWorkspaceEditors():void {this.workspaceEpoch.value++;for(const item of this.workspaceEditors.values())void item.owner.dispose();this.workspaceEditors.clear();this.workspaceRealmActive=false;}
   readonly apps:NativeApps;
   private appListeners=new Set<()=>void>();
   onAppsChanged(listener:()=>void):()=>void {this.appListeners.add(listener);return ()=>this.appListeners.delete(listener);}
@@ -183,7 +224,7 @@ export class NativeComposition {
       captureDisplaySeen: pane => this.captureDisplaySeen(pane),
       onGraphEvent: event => this.graphEvent?.(event), onGraphGap: () => this.graphGap?.(),
       onFitSuppressed: async suppressed => { this.fitSuppressed = suppressed; await this.queueTheme(); },
-      awaitTheme: () => this.awaitTheme() });
+      awaitTheme: () => this.awaitTheme(), beforeLogin:()=>this.beforeRootLogin() });
     const management = new NativeManagement(this.client, selection, revision, this.apps);
     const removal = new NativeWorktreeRemoval(this.client, selection, revision);
     this.port.prepareWorktreeRemove = (workspaceId,path) => removal.prepare(workspaceId,path);
@@ -193,6 +234,34 @@ export class NativeComposition {
     this.port.prepareMovement = intent => movement.prepare(intent);
     this.port.commitMovement = preparation => movement.commit(preparation);
     this.port.cancelMovement = preparation => movement.cancel(preparation);
+  }
+
+  workspaceProtection():WorkspaceProtection {
+    const operations:PendingOperation[]=[];
+    let draft=false,canSwitch=true;
+    for(const item of this.workspaceEditors.values()) {
+      if(item.realm!==realmKey(this.activeWorkspaceRealm))continue;
+      const owner=item.owner, result=owner.result;
+      draft ||= !!owner.document?.dirty;
+      canSwitch &&= !owner.busy;
+      if(result && (result.phase==='sent'||result.phase==='unknown'||result.phase==='known'&&result.receipt&&(!fileTerminal(result.receipt.state)||result.receipt.state==='unknown')))operations.push({kind:'file',id:result.document_id});
+    }
+    for(const value of this.apps.operations.views)
+      if(value.sending||value.uncertain||value.attempted&&value.record&&!appOperationSettled(value.record))operations.push({kind:'app',id:value.id});
+    for(const value of this.faceClient.operations.views)if(value.needsTracking)operations.push({kind:'display',id:value.id});
+    return {canSwitch,draft,operations};
+  }
+
+  /** Cross-realm retirement, including the already-offline path. */
+  retireMachineTarget():object {
+    this.retireWorkspaceRealm();
+    const token=this.client.retireTarget();
+    this.state=null;this.organization=null;this.appliedConnection=null;
+    this.frames.clear();this.subagents.clear();this.reports.clear();this.reportWatches.clear();
+    this.displayRows.clear();this.displayDeadlines.clear();this.displayReceipts.clear();
+    this.displayWatchId=null;this.displayGeneration++;clearTimeout(this.displayExpiry);this.bridge?.reset();
+    this.facts={host:null,serverVersion:null,scrollbackLines:null};this.apps.close();
+    return token;
   }
 
   /** The display attachment supplies current/visibility; the document supplies both workspace anchors. */
@@ -538,7 +607,10 @@ export class NativeComposition {
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };
       for (const listener of this.closed) listener();
     }
-    if (phase === 'auth_required') {this.apps.reset();this.faceClient.operations.resetSession();this.store.onAuthRequired();}
+    if (phase === 'auth_required') {
+      if(this.workspaceLocal()){this.apps.reset();this.faceClient.operations.resetSession();this.store.onAuthRequired();}
+      else {this.store.onConnectionState('reconnecting');this.remoteAuthExpired();return;}
+    }
     this.store.onConnectionState(phase === 'ready' ? 'open' : phase === 'connecting' ? 'connecting' :
       phase === 'reconnecting' ? 'reconnecting' : 'detached');
     if (phase === 'ready' && !this.wasReady) {
@@ -552,7 +624,7 @@ export class NativeComposition {
           throw error;
         }
       }
-      void this.client.browserContext().then(context => { if (connection !== this.client.connectionId || !this.wasReady) return; this.updateContext({
+      if (this.workspaceLocal()) void this.client.browserContext().then(context => { if (connection !== this.client.connectionId || !this.wasReady) return; this.updateContext({
         serverVersion: context.server_version,
         host: { os: context.host.os, hostname: context.host.hostname, windowsBuild: null },
         scrollbackLines: context.terminal.default_scrollback_lines,

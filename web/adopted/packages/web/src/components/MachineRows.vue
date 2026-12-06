@@ -4,7 +4,7 @@ import { computed, inject } from "vue";
 import { MachineSwitcherKey } from "../injection.js";
 import { useNormalMachinesStore } from "../store/normalMachines.js";
 import { aggregate, displayStateFor, useSeenStore } from "../store/seen.js";
-import { stateLabel } from "@sodashitsu/client-core";
+import { LOCAL_MACHINE_ID, stateLabel } from "@sodashitsu/client-core";
 import StateIcon from "./StateIcon.vue";
 
 /**
@@ -19,16 +19,21 @@ const switcher = inject(MachineSwitcherKey, undefined);
 
 const summary = computed(() => machines.summaries[props.machineId]);
 const selectable = computed(() => machines.isSelectable(props.machineId));
-const rows = computed(() =>
-  (summary.value?.workspaces ?? []).map((ws) => {
+const native = computed(() => machines.nativeMode && props.machineId !== LOCAL_MACHINE_ID ? machines.nativeRows[props.machineId] : undefined);
+const nativeSelected = computed(() => machines.nativeMode && props.machineId !== LOCAL_MACHINE_ID);
+const rows = computed(() => {
+  if (nativeSelected.value) return (native.value?.workspaces ?? []).map(ws => ({
+    id:ws.workspace_id, label:ws.label, truncated:ws.label_truncated, tabId:undefined as string | undefined, state:"unknown" as DisplayState,
+  }));
+  return (summary.value?.workspaces ?? []).map((ws) => {
     const states = machines
       .agentsInWorkspace(props.machineId, ws.id)
       .map((a) =>
         displayStateFor(a, seen.getSeenSeqIn(props.machineId, a.instanceId, a.serverSeenSeq)),
       );
-    return { ws, state: aggregate(states) as DisplayState | null };
-  }),
-);
+    return { id:ws.id, label:ws.label, truncated:false, tabId:ws.activeTabId as string | undefined, state: aggregate(states) as DisplayState | null };
+  });
+});
 
 /** 行の読み上げの名前（中身の状態の印の名前を上書きするので、状態をここに含める）。 */
 function rowName(label: string, state: DisplayState | null): string {
@@ -38,9 +43,9 @@ function rowName(label: string, state: DisplayState | null): string {
     .join("・");
 }
 
-function onSelect(workspaceId: string, tabId: string): void {
+function onSelect(workspaceId: string, tabId?: string): void {
   if (!selectable.value) return;
-  void switcher?.switchTo(props.machineId, { workspaceId, tabId });
+  void switcher?.switchTo(props.machineId, { workspaceId, ...(tabId ? {tabId} : {}) });
 }
 
 function onButtonKeydown(ev: KeyboardEvent): void {
@@ -56,23 +61,24 @@ function onButtonKeydown(ev: KeyboardEvent): void {
     :class="{ 'machine-rows-dim': !selectable, 'machine-rows-compact': compact }"
     :data-machine-rows="machineId"
   >
-    <div v-if="!summary?.everConnected" class="machine-rows-empty">
+    <div v-if="nativeSelected ? !native : !summary?.everConnected" class="machine-rows-empty">
       {{ compact ? "…" : "未接続" }}
     </div>
     <button
-      v-for="{ ws, state } in rows"
-      :key="ws.id"
+      v-for="{ id, label, truncated, tabId, state } in rows"
+      :key="id"
       type="button"
       class="machine-row"
       :aria-disabled="selectable ? undefined : 'true'"
-      :data-machine-workspace="ws.id"
-      :aria-label="rowName(ws.label, state)"
-      @click="onSelect(ws.id, ws.activeTabId)"
+      :data-machine-workspace="id"
+      :aria-label="rowName(truncated ? `${label}（名前は一部）` : label, state)"
+      @click="onSelect(id, tabId)"
       @keydown="onButtonKeydown"
     >
       <StateIcon class="sidebar-state-icon" :state="state" />
-      <span v-if="!compact" class="machine-row-label">{{ ws.label }}</span>
+      <span v-if="!compact" class="machine-row-label">{{ label }}<template v-if="truncated">…</template></span>
     </button>
+    <div v-if="native?.truncated && !compact" class="machine-rows-empty">一部のみ表示</div>
   </div>
 </template>
 

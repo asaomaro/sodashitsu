@@ -208,3 +208,44 @@ it('retains the worker DOM owner while app perspective removes terminal input an
  terminal=false;await port.request('client.view',visible);expect(show).toHaveBeenLastCalledWith([],null);expect(previous()).toBe(false);
  port.sendInput('worker','y');expect(input).toHaveBeenCalledTimes(1);expect(resize).not.toHaveBeenCalled();
 });
+
+it('retires an old graph paint even when the same pane becomes current in the next realm',async()=>{
+ let finish!:()=>void;
+ const pending=new Promise<void>(resolve=>{finish=resolve;});
+ const show=vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+ const paint=vi.fn(async()=> 'painted');
+ const client={view:show,paintGraphPane:paint,connectionId:'same'} as unknown as Client;
+ const port=nativeConnection(client);
+ const oldView=port.setGraphView(true,['pane'],'pane');
+ const oldPaint=port.paintGraphPane('pane',()=>true);
+ port.retireRealm();await port.setGraphView(true,['pane'],'pane');
+ finish();await expect(oldView).rejects.toMatchObject({code:'stale_connection'});
+ await expect(oldPaint).rejects.toMatchObject({code:'stale_connection'});expect(paint).not.toHaveBeenCalled();
+ expect(await port.paintGraphPane('pane',()=>true)).toBe('painted');
+});
+
+it('does not let old fit or connect completions operate on a new realm',async()=>{
+ let finishFit!:()=>void;const fitPending=new Promise<void>(resolve=>{finishFit=resolve;});
+ const fits=vi.fn(),suppressed=vi.fn().mockResolvedValueOnce(undefined).mockReturnValueOnce(fitPending);
+ const starts:(()=>void)[]=[];const start=vi.fn(()=>new Promise<void>(resolve=>starts.push(resolve)));
+ const port=nativeConnection({start,report:vi.fn()} as unknown as Client,{active:()=>null,frame:()=>undefined,onFitSuppressed:suppressed,onFitChanged:fits});
+ await port.request('client.fit',{enabled:false});
+ const old=port.request('client.fit',{enabled:true});
+ port.connect();port.retireRealm();port.connect();
+ starts[0]!();await Promise.resolve();await Promise.resolve();port.connect();expect(start).toHaveBeenCalledTimes(2);
+ finishFit();await old;expect(fits).not.toHaveBeenCalled();
+ starts[1]!();
+});
+
+it('does not restore an old base view or accept a late custom catalogue after retirement',async()=>{
+ let finish!:(v:unknown)=>void;const catalogue=new Promise(resolve=>{finish=resolve;});
+ const show=vi.fn(async()=>{}),customCatalog=vi.fn(()=>catalogue);
+ const client={view:show,customCatalog,connectionId:'same',statuses:new Map(),canResize:()=>false} as unknown as Client;
+ const port=nativeConnection(client,{active:()=>null,frame:()=>undefined});
+ await port.request('client.view',{workspaceId:'w',tabId:'t',visible:[]});
+ await port.setGraphView(true,['pane'],'pane');
+ const old=port.request('command.list',{});port.retireRealm();
+ finish({commands:[],problem:null,revision:'old'});await expect(old).rejects.toMatchObject({code:'stale_connection'});
+ await port.setGraphView(false,[],null);
+ expect(show).toHaveBeenLastCalledWith([],null);
+});

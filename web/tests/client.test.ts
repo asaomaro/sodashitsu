@@ -3687,3 +3687,88 @@ it('shares the initial status and subscription between simultaneous embedded mou
   expect(socket.sent.filter(row=>row.method==='pane_ack')).toHaveLength(1);
   one.release();two.release();
 });
+
+it('fences old local reads and accepted writes even after returning to the same root environment', async () => {
+  const {MachineTransport}=await import('../src/machine-scope');
+  const {machineScope}=await import('../src/machine-model');
+  const f=fixture(); await f.selected();
+  let finishRead!:(v:Response)=>void,finishWrite!:(v:Response)=>void;
+  f.setHttp((path)=>new Promise(resolve=>{if(path.endsWith('/login'))finishWrite=resolve;else finishRead=resolve;}));
+  const read=f.c.fileScope(W); const write=f.c.authenticate('test');
+  const scope=machineScope({scope_id:W,runtime_id:T,machine_id:P,profile_generation:R,connection_id:C,peer_instance_id:FD,capabilities:['workspace-v1','terminal-v1','files-read-v1']});
+  const transport=new MachineTransport(scope,vi.fn<typeof fetch>(),()=>new FakeSocket());
+  const first=f.c.retireTarget(); expect(f.sockets[0]!.closed).toBe(true);
+  expect(f.c.state).toBeNull(); expect(f.c.connectionId).toBeNull();
+  f.c.installTarget(first,{kind:'machine',transport});
+  const second=f.c.retireTarget(); f.c.installTarget(second,{kind:'local'});
+  finishRead(Response.json(fileScopeFixture())); finishWrite(Response.json({authenticated:true}));
+  await expect(read).rejects.toMatchObject({code:'stale_connection'});
+  await expect(write).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(()=>f.c.input(P,new Uint8Array([65]))).toThrow();
+});
+
+it('does not let late remote results or unsupported requests borrow the root transport', async () => {
+  const {MachineTransport}=await import('../src/machine-scope');
+  const {machineScope}=await import('../src/machine-model');
+  const f=fixture();
+  let finish!:(value:Response)=>void;
+  const remoteFetch=vi.fn<typeof fetch>().mockImplementation((path)=>String(path).endsWith('/api/v1/session') ? Promise.resolve(Response.json({authenticated:true})) : new Promise(resolve=>{finish=resolve;}));
+  const scope=machineScope({scope_id:W,runtime_id:T,machine_id:P,profile_generation:R,connection_id:C,peer_instance_id:FD,capabilities:['workspace-v1','terminal-v1','files-read-v1']});
+  const socket=new FakeSocket();
+  socket.handler=value=>queueMicrotask(()=>socket.reply(value.id,value.method==='state_read'?domain():{pong:true}));
+  const transport=new MachineTransport(scope,remoteFetch,()=>socket);
+  f.c.installTarget(f.c.retireTarget(),{kind:'machine',transport});
+  await f.c.start(); socket.frame({event:'welcome',connection_id:C}); await tick();
+  await vi.waitFor(()=>expect({phase:f.c.phase,notices:f.notices,sent:socket.sent}).toMatchObject({phase:'ready'}));
+  const old=f.c.fileScope(W);
+  await expect(f.c.authenticate('test')).rejects.toMatchObject({code:'unsupported'});
+  expect(f.fetches).toHaveLength(0);
+  f.c.installTarget(f.c.retireTarget(),{kind:'local'});
+  finish(Response.json(fileScopeFixture()));
+  await expect(old).rejects.toMatchObject({code:'stale_connection'});
+  expect(f.fetches).toHaveLength(0);
+});
+
+it('retains view intent over same-realm reconnect but retires it on explicit target change', async () => {
+  const f=fixture(); await f.selected();
+  const old=f.sockets[0]!; old.drop(); await tick();
+  const next=f.sockets.at(-1)!; expect(next).not.toBe(old);
+  next.frame({event:'welcome',connection_id:C}); await tick();
+  expect(next.sent.some(s=>s.method==='pane_subscribe')).toBe(true);
+  const token=f.c.retireTarget(); f.c.installTarget(token,{kind:'local'});
+  await f.c.start(); const fresh=f.sockets.at(-1)!;
+  fresh.frame({event:'welcome',connection_id:C}); await tick();
+  expect(fresh.sent.some(s=>s.method==='pane_subscribe')).toBe(false);
+});
+
+it('fences the continuation after HTTP settles before pane start can refresh the next realm', async () => {
+  const f=fixture(); await f.selected();
+  f.setHttp(()=>Response.json({started:true}));
+  const before=f.fetches.filter(x=>x.path.endsWith('/status')).length;
+  const access=f.c as unknown as {http:(...args:unknown[])=>Promise<unknown>};
+  const original=access.http.bind(f.c);
+  access.http=async (...args)=>{
+    const result=await original(...args);
+    f.c.installTarget(f.c.retireTarget(),{kind:'local'});
+    return result;
+  };
+  await expect(f.c.startPane(P)).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(f.fetches.filter(x=>x.path.endsWith('/status'))).toHaveLength(before);
+  expect(f.c.phase).toBe('offline');
+});
+
+it('does not open or retire the replacement realm after an old login or logout response', async () => {
+  for(const action of ['login','logout'] as const){
+    const f=fixture(); await f.ready();
+    f.setHttp(()=>Response.json({authenticated:action==='login'}));
+    const access=f.c as unknown as {http:(...args:unknown[])=>Promise<unknown>};
+    const original=access.http.bind(f.c);
+    access.http=async (...args)=>{
+      const result=await original(...args);
+      f.c.installTarget(f.c.retireTarget(),{kind:'local'});
+      return result;
+    };
+    await expect(action==='login'?f.c.login('test'):f.c.logout()).rejects.toMatchObject({code:'outcome_unknown'});
+    expect(f.c.phase).toBe('offline');expect(f.sockets).toHaveLength(1);
+  }
+});

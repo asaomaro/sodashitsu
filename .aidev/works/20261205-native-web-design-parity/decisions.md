@@ -323,3 +323,25 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 決定: SSH追加/一覧/入切/削除と結果照会を既存画面でcurrent HTTP操作と同じroot loginのMachineOperationsへ結ぶ。受理済み操作は画面離脱で消さず、結果不明を再送しない。catalog監視はrootの固定monitorで行い、選択機器のtransportへ管理を流さない。
 - 入力差分: 原典の第三欄は任意session名、nativeは絶対remote_state_dirを必須にし固定soda bridgeのControl::Connectで送る。既存欄位置を保って状態フォルダと明示し、任意のdefaultパスや旧session形式への変換を加えない。これはnativeの既存選択契約への接続である。
 - 残: outbound委譲/pairingのnative owner、機器切替のrealm退役とdraft/receipt保持、viewer tabs・helper/preview、remote desktopとCDPを同じT6へ残す。未実装の委譲を空一覧・成功として表さない。T6のtaskcheckは利用操作の接続後にまとめる。
+
+## D87: 機器切替の接続先退役とHTTP完了を別世代で所有する
+- 決定: 既存Clientの同一instanceを保ち、明示retireTarget→旧UI破棄→checked targetのinstallTarget→startの順に結ぶ。通常の同realm再接続の表示意図保持は維持し、別realmでは旧state/visible/active/input/socketを同期退役させる。
+- 根拠: rootがClientのhttp/open/制御queueと呼出側、MachineTransport/Recoveryと原典Switcherを照合。env.bindingの有無を動的proxyへ隠さず、各HTTP・直接file/display読取でenvとrealm世代を捕捉する。local→remote→localでも古いlocal結果を新しいtargetへ適用しない。
+- 補足: httpから返った直後のcaller継続にも世代を確認し、旧start後の新targetへのrefresh、旧login/logoutの新targetへのstart/認証画面変更を防ぐ。受付後のmutationは結果不明を維持し再送しない。
+- 影響: UI切替・editor/draft/receipt・root monitorとの結合はT6内で継続。新APIの限定単体成功だけを機器切替全体の完成としない。
+
+## D88: 下書きと保存結果は実realmに固定し、root login終了で破棄する
+- 決定: 既存workspaceToolsの下書き・選択をlocal/checked scope UUIDごとの捕捉バケットへ分離。アンマウント時の書込みも捕捉したバケットへ行い、FileOperationsは同realmのownerを再利用する。別scopeは別owner、同scopeの物理接続更新は同ownerとして再読取を要求する。
+- 所有: editor64枠の共通上限を維持し、バケットも64上限。使用中/未保存バケットを追い出さず、参照解放済みで下書きのないものだけ回収する。root login終了はmapを切り離し、古い部品の後続書込みを次loginへ載せない。
+- 連携: Clientを退役する前にeditor realmを退役し、旧投影stateを消してから新realmを有効化する。別realmの有効化を旧stateが残る場合は拒否。受理済みの保存・不明結果はownerに保持して自動再送しない。
+
+## D89: root機器概要と選択機器の投影を分け、切替は表示だけ退役する
+- 決定: 未選択機器の行にはnative summaryの実workspace UUID/labelだけを使う。tab/pane/agentを件数から合成しない。root runtime/profile/physical/peer一致と現在のroot購読からのpacketだけを採り、監視断では選択不可、root login終了では破棄する。原典のnormalMachinesによるassistant除外はfull観測に維持する。
+- 画面: 原典MachineRows/Sidebarのtemplate/styleを再用。tabが観測されていない行はworkspaceだけを渡し、新接続の実snapshotからtab/paneを解決する。選択機器の件数は表示中の実sessionを使う。
+- 退役: nativeConnectionの旧view/input/graph/fit/custom/popup/serial世代を破棄する。DisplayControllerは機器切替でroot operationをpauseして保持し、root login終了のresetForSessionだけで消去する。未対応のremote APIをrootへ暗黙転送しない。
+
+## D90: 既存サイドバーの機器切替をchecked transportへ結合する
+- 決定: 原典MachineSwitcherの操作導線に、準備済みlocal/checked scopeとtransportを直接渡す。切替要求の世代、不可逆handoffの直列化、旧editor/表示/入力の退役、Vueのunmount、端末registry破棄、target install/startの順を明示する。準備失敗では元の接続を維持し、退役後の失敗は停止したtargetとして扱う。
+- 所有: root固定normal接続からcatalog/summaryだけを観測し、未選択機器の概要を保持する。選択scopeの物理接続更新は同realmのRecoveryへ渡し、scope失効は自動的に別scopeへ読み替えない。実snapshotで選択先paneを解決して一回だけfocusする。
+- 認証: root logoutは進行中handoffの完了を待って全login ownerを破棄し、local targetを再設置する。次のloginもこの完了を待つ。remote単独の認証失効ではroot LoginViewへ戻さず、接続先の再選択とlocal復帰を残す。拡張・表示の受理済み結果は機器切替では保持し、root終了でのみ破棄する。
+- 検証範囲: 実OpenSSH/bridgeと既存Vueで、同UUIDのA/B端末の往復、画面描画後のACK、入力の接続先分離、B選択中のroot接続管理画面、root logout/reloginを確認する。物理更新・実下書きとの組合せ、preview/desktopなどはT6の残であり、T6全体の完了や進捗増加とは扱わない。
