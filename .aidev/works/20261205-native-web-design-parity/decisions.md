@@ -345,3 +345,26 @@ Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/S
 - 所有: root固定normal接続からcatalog/summaryだけを観測し、未選択機器の概要を保持する。選択scopeの物理接続更新は同realmのRecoveryへ渡し、scope失効は自動的に別scopeへ読み替えない。実snapshotで選択先paneを解決して一回だけfocusする。
 - 認証: root logoutは進行中handoffの完了を待って全login ownerを破棄し、local targetを再設置する。次のloginもこの完了を待つ。remote単独の認証失効ではroot LoginViewへ戻さず、接続先の再選択とlocal復帰を残す。拡張・表示の受理済み結果は機器切替では保持し、root終了でのみ破棄する。
 - 検証範囲: 実OpenSSH/bridgeと既存Vueで、同UUIDのA/B端末の往復、画面描画後のACK、入力の接続先分離、B選択中のroot接続管理画面、root logout/reloginを確認する。物理更新・実下書きとの組合せ、preview/desktopなどはT6の残であり、T6全体の完了や進捗増加とは扱わない。
+
+## D91: 閲覧タブはroot共有設定のcurrent fieldとして保存する
+- 一次照合: 原典のviewerTabs protocol/store/server methods、WebPreviewとnative PreviewViewer/Client/共有設定ownerをroot直読。原典の閲覧タブは接続先workspaceの実体ではなく操作元サーバーの共有設定であり、その責務を維持する。
+- 決定: 現在のWebPreferences Values/Patch/CASにviewerTabsを追加する。原典の5項目と3種類を維持し、nativeのcanonical UUID・128件・重複拒否・label120 UTF-16と制御文字拒否をRust/Webの両方で検証する。既存256KiB/depth12/nodes4096の予算とCAS保存を再用する。作成/改名のtrimは原典の操作側に接続する。
+- 範囲: desktop/vscodeという保存上の種類は、その表示・転送機能の実装済みを意味しない。旧viewer_tabs RPC・初回変換・localStorageの独立保存を加えず、既存Vue storeと現preview ownerの接続を同じT6で継続する。
+
+## D92: 閲覧タブの変更は一つのroot設定writerで確定し、遅い完了で焦点を奪わない
+- 決定: 現WebPreferencesControllerの同一CAS writerへ用途専用のcatalog観測/変更を追加。通常設定のcoalescingとID指定の閲覧タブ変更を直列化し、保存済みの応答だけを一覧へ反映する。競合/不明では現在値を読み直すだけでmutationを再送しない。不明createをreadbackから自動成功へ変える扱いは加えず、現在の一覧で確認できるようにする。
+- 所有: controllerは選択画面のClientから独立したroot normal monitorへ結び、UI機器切替でcloseしない。root終了はcatalog/選択/未完了呼出を退役する。一時的なroot監視断は確認済み行を保持し、変更を不可にする。閲覧catalogはboot用localStorageの共有設定キャッシュへ入れない。
+- 焦点: storeと既存ViewerTabBarはmachine/workspace/選択/root ownerの世代を捕捉し、A→B→Aでも旧完了から再選択・focusしない。close後の復帰は同じpane/選択で、元のactiveElementまたはその撤去後のbodyに限る。バーのCSSや画面配置は変えない。
+- 一次点検: 保存結果のobject key順はRustのJSON出力とJavaScriptの作成順で異なり得るため、5項目を明示比較する。原典のtrimと配列順を保ち、名前順/種類から別tabを推測しない。
+
+## D93: 既存Webプレビューの画面と現行preview ownerを直接結ぶ
+- 決定: native PreviewViewerの許可/helper/offer/bootstrap/navigation/readiness/visible accept/cleanupを単一composableへ抽出し、採用WebPreviewの原典template/styleから利用する。接続待ち・失敗時も同じ画面を使い、旧preview RPC brokerや別の管理画面を作らない。原典の初回可視化からの許可、web/5173、入力保持と登録して開くを維持する。
+- 権限: targetは実Documentの同workspace terminalと専用status読取で取得したrunへ固定する。remote helperだけroot normal接続のchecked physical scopeを捕捉し、bind後にtargetへ一回渡す。root/target/機器失効を同期通知し、単なる非reactive current()のwatchだけには依存しない。別paneの観測変化で有効なframeを退役させない。
+- DOM: 元の閲覧レイヤーへ直接mountし、駐車先とのTeleport/target registryは除去する。バーの並びとは別に描画レイヤーを安定したID順で保持し、tab/workspace/画面/最大化でiframeを再挿入しない。mobile shell自体の交換では元ownerを解放する。実文書markerによる保持確認は後続GUIで行う。
+- 既存機能: Rust WSのRegistration.replaceは既に実装・対象試験があり、Clientの明示引数だけを接続する。新Rust置換処理は作らない。CLI由来offerのcleanupとbrowser由来prepareを区別したまま、更新はfresh prepare/navigation、別タブは検証済みgateway originを使い単回bootstrap ticketを再利用しない。
+- 残: desktop/CDP/outboundのnative producerは別に実装が必要。現在の保存可能な種類をもって接続済みとせず、未接続の作成ボタンは理由付きで無効にする。原典OS helper・CDP補助と現machine muxの再用を調査し、独自SSH/RDPスタックを追加しない。
+
+## D94: 既存Vueの最大化はpopover属性の反映後に実行する
+- 背景: 実preview GUIで、共通useViewportMaximizeのsync watchがDOM更新の前にnextTickを予約し、popover属性が付く前のshowPopoverでNotSupportedErrorとなった。原典にも同じ処理がある。クラスによる見かけの拡大だけを最大化成功とは扱わない。
+- 決定: post flushで同じ接続済みsurface/manual属性/実open状態を確認して開閉する。WebPreviewの非同期focusはtoggle/Escape/非表示のintentと同じsurface/activeElementで照合する。新しいタイマーや表示managerを加えない。
+- 検証: 修正前bundleで実:popover-openの回帰試験を失敗させた後、この2ファイルだけを修正して型/buildし、同じGUI fixtureで最大化と元文書保持、以降のlocal/SSH preview操作まで成功させた。共通helperを使うDesktopCdpViewも静的照合し、実CDP対応と正式外観比較は後続に維持する。

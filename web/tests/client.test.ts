@@ -1919,6 +1919,56 @@ describe('current preview application and navigation', () => {
     expires_at_ms: Date.now() + 60_000 });
   const live = () => true;
 
+  it('reads a matching running pane through the captured scoped HTTP route and rejects malformed or wrong-pane status', async () => {
+    const { MachineTransport } = await import('../src/machine-scope');
+    const { machineScope } = await import('../src/machine-model');
+    const f=fixture(),socket=new FakeSocket();
+    const status={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
+    let result:unknown=status;
+    const fetcher=vi.fn<typeof fetch>().mockImplementation(async path=>Response.json(String(path).endsWith('/session')?{authenticated:true}:result));
+    const scope=machineScope({scope_id:W,runtime_id:T,machine_id:P,profile_generation:R,connection_id:C,peer_instance_id:FD,capabilities:['workspace-v1','terminal-v1']});
+    socket.handler=request=>queueMicrotask(()=>socket.reply(request.id,request.method==='state_read'?domain():{pong:true}));
+    f.c.installTarget(f.c.retireTarget(),{kind:'machine',transport:new MachineTransport(scope,fetcher,()=>socket)});
+    await f.c.start();socket.frame({event:'welcome',connection_id:C});await vi.waitFor(()=>expect(f.c.phase).toBe('ready'));
+    const owner=f.c.previewConnection(f.c.appGeneration);
+    await expect(f.c.previewPaneStatus(owner,P,live)).resolves.toEqual(status);
+    const call=fetcher.mock.calls.find(([path])=>String(path).endsWith(`/panes/${P}/status`));
+    expect(call?.[0]).toBe(`/api/v1/machine-channels/${W}/api/v1/panes/${P}/status`);
+    expect(new Headers(call?.[1]?.headers).get('Soda-Machine-Connection-Id')).toBe(C);
+    expect(f.fetches).toHaveLength(0);
+    result={...status,run_id:'not-a-uuid'};
+    await expect(f.c.previewPaneStatus(owner,P,live)).rejects.toBeInstanceOf(ProtocolError);
+    result={...status,pane_id:W};
+    await expect(f.c.previewPaneStatus(owner,P,live)).rejects.toBeInstanceOf(ProtocolError);
+  });
+
+  it('rejects delayed status after view retirement or owner change without using root fetch', async () => {
+    const { MachineTransport } = await import('../src/machine-scope');
+    const { machineScope } = await import('../src/machine-model');
+    const f=fixture(),socket=new FakeSocket();let finish!:(response:Response)=>void;
+    const fetcher=vi.fn<typeof fetch>().mockImplementation(path=>String(path).endsWith('/session')?Promise.resolve(Response.json({authenticated:true})):new Promise(resolve=>{finish=resolve;}));
+    const scope=machineScope({scope_id:W,runtime_id:T,machine_id:P,profile_generation:R,connection_id:C,peer_instance_id:FD,capabilities:['workspace-v1','terminal-v1']});
+    socket.handler=request=>queueMicrotask(()=>socket.reply(request.id,request.method==='state_read'?domain():{pong:true}));
+    f.c.installTarget(f.c.retireTarget(),{kind:'machine',transport:new MachineTransport(scope,fetcher,()=>socket)});
+    await f.c.start();socket.frame({event:'welcome',connection_id:C});await vi.waitFor(()=>expect(f.c.phase).toBe('ready'));
+    const owner=f.c.previewConnection(f.c.appGeneration),status={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
+    let visible=true;const abandoned=f.c.previewPaneStatus(owner,P,()=>visible);visible=false;finish(Response.json(status));
+    await expect(abandoned).rejects.toMatchObject({code:'stale_view'});
+    const old=f.c.previewPaneStatus(owner,P,live);f.c.installTarget(f.c.retireTarget(),{kind:'local'});finish(Response.json(status));
+    await expect(old).rejects.toMatchObject({code:'stale_connection'});
+    expect(f.fetches).toHaveLength(0);
+  });
+
+  it('sends replace only for an explicit replacement registration', async () => {
+    const f=fixture(true);await f.ready();const owner=f.c.previewConnection(f.c.appGeneration),socket=f.sockets[0]!;
+    socket.handler=request=>socket.reply(request.id,{app});
+    await f.c.registerPreviewApp(owner,target,app.name,app.port,live);
+    await f.c.registerPreviewApp(owner,target,app.name,app.port,live,true);
+    expect(socket.sent.filter(request=>request.method==='preview_register').map(request=>request.params)).toEqual([
+      {...target,name:app.name,port:app.port}, {...target,name:app.name,port:app.port,replace:true},
+    ]);
+  });
+
   it('uses the current target, candidate generation and exact view for opening', async () => {
     const f = fixture(true);
     await f.ready();

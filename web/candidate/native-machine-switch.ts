@@ -53,6 +53,16 @@ export class NativeMachineSwitch {
     this.scopeRetry=stamp;this.active.suspend();
     if(this.needsRestore())void this.recovery.request();
   }
+  /** Capture only a currently validated physical connection; no inferred identity. */
+  capturePreviewRemote():{machine_id:string;scope_id:string;connection_id:string;current:()=>boolean}|undefined {
+    const transport=this.active, connection=transport?.connection;
+    if(!transport||!connection||this.closed)return;
+    const identity=transport.identity;
+    const current=()=>!this.closed&&this.active===transport&&transport.connection===connection&&
+      this.matches({...identity,connection_id:connection});
+    if(!current())return;
+    return {machine_id:identity.machine_id,scope_id:identity.scope_id,connection_id:connection,current};
+  }
   private needsRestore():boolean {
     const t=this.active, c=this.catalog, row=t&&this.row(t.identity.machine_id);
     return !this.requiresReselect&&!!t&&!!c&&!!row&&row.enabled&&row.status==='online'&&!t.connection&&c.runtime_id===t.identity.runtime_id &&

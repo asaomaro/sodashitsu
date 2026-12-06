@@ -17,35 +17,45 @@ const machineLabel = computed(
 const icons = { "web-preview": "▣", desktop: "▤", vscode: "⌘" };
 async function select(id: string) {
   tabs.select(id);
+  const current=tabs.captureContext();
   menu.value = false;
   await nextTick();
-  document.querySelector<HTMLElement>(`[data-viewer-tab="${id}"]`)?.focus();
+  if(current() && tabs.active?.id===id)document.querySelector<HTMLElement>(`[data-viewer-tab="${id}"]`)?.focus();
 }
 async function create(kind: ViewerTab["kind"]) {
-  if (!view.workspaceId) return;
+  const workspace=view.workspaceId,machine=machines.selectedId;
+  if (!workspace || !tabs.available || kind!=="web-preview") return;
+  const originalScope=tabs.captureScope();
   try {
-    const tab = await tabs.create({
-      kind,
-      label: VIEWER_LABELS[kind],
-      workspaceId: view.workspaceId,
-      machineId: machines.selectedId,
-    });
-    await select(tab.id);
+    const tab = await tabs.create({ kind, label: VIEWER_LABELS[kind], workspaceId:workspace, machineId:machine });
+    if(!originalScope()||machines.selectedId!==machine||view.workspaceId!==workspace||tabs.active?.id!==tab.id)return;
+    const current=tabs.captureContext();
+    menu.value = false;
+    await nextTick();
+    if(originalScope() && current() && machines.selectedId===machine && view.workspaceId===workspace && tabs.active?.id===tab.id)
+      document.querySelector<HTMLElement>(`[data-viewer-tab="${tab.id}"]`)?.focus();
   } catch {
     view.toast("閲覧タブを作成できません。操作元の接続とサーバーの対応状況を確認してください。");
   }
   menu.value = false;
 }
+function move(id:string,targetId:string) {
+  if(tabs.available)void tabs.move(id,targetId).catch(() => view.toast("閲覧タブを移動できません"));
+}
 function drop(targetId: string) {
-  if (dragged.value)
-    void tabs.move(dragged.value, targetId).catch(() => view.toast("閲覧タブを移動できません"));
+  if (dragged.value) move(dragged.value,targetId);
   dragged.value = undefined;
 }
 async function close(id: string) {
+  if(!tabs.available)return;
+  const current=tabs.captureContext(), machine=machines.selectedId, workspace=view.workspaceId,
+    pane=view.focusedPaneId, active=tabs.active?.id, focused=document.activeElement;
   try {
     await tabs.remove(id);
     await nextTick();
-    if (!tabs.active && view.focusedPaneId) registry?.focus(view.focusedPaneId);
+    if(current() && machine===machines.selectedId && workspace===view.workspaceId && pane && pane===view.focusedPaneId &&
+      active===id && !tabs.active && (document.activeElement===focused ||
+        focused && !focused.isConnected && document.activeElement===document.body))registry?.focus(pane);
   } catch {
     view.toast("閲覧タブを閉じられません");
   }
@@ -59,7 +69,7 @@ async function close(id: string) {
         :key="tab.id"
         class="viewer-item"
         :class="{ active: tabs.active?.id === tab.id }"
-        draggable="true"
+        :draggable="tabs.available"
         @contextmenu.prevent="menu = true"
         @dragstart="dragged = tab.id"
         @dragend="dragged = undefined"
@@ -81,6 +91,7 @@ async function close(id: string) {
         <button
           type="button"
           class="viewer-close"
+          :disabled="!tabs.available"
           :aria-label="`${tab.label}の閲覧タブを閉じる`"
           @click="close(tab.id)"
         >
@@ -108,6 +119,7 @@ async function close(id: string) {
           <button
             role="menuitem"
             :aria-label="`${tab.label}の閲覧タブを閉じる`"
+            :disabled="!tabs.available"
             @click="close(tab.id)"
           >
             閉じる
@@ -115,21 +127,22 @@ async function close(id: string) {
           <button
             role="menuitem"
             :aria-label="`${tab.label}を左へ`"
-            :disabled="index === 0"
-            @click="tabs.move(tab.id, tabs.visible[index - 1]!.id)"
+            :disabled="!tabs.available || index === 0"
+            @click="move(tab.id, tabs.visible[index - 1]!.id)"
           >
             ←
           </button>
           <button
             role="menuitem"
             :aria-label="`${tab.label}を右へ`"
-            :disabled="index === tabs.visible.length - 1"
-            @click="tabs.move(tab.id, tabs.visible[index + 1]!.id)"
+            :disabled="!tabs.available || index === tabs.visible.length - 1"
+            @click="move(tab.id, tabs.visible[index + 1]!.id)"
           >
             →
           </button>
           <button
             role="menuitem"
+            :disabled="!tabs.available"
             @click="
               view.openDialogWithContext({
                 kind: 'renameTab',
@@ -146,7 +159,8 @@ async function close(id: string) {
           v-for="(label, kind) in VIEWER_LABELS"
           :key="kind"
           role="menuitem"
-          :disabled="!view.workspaceId"
+          :disabled="!view.workspaceId || !tabs.available || kind !== 'web-preview'"
+          :title="kind !== 'web-preview' ? 'このビューはまだ接続されていません' : !tabs.available ? '操作元の共有設定に接続されていません' : undefined"
           @click="create(kind)"
         >
           ＋ {{ label }}

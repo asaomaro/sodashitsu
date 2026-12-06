@@ -86,6 +86,7 @@
       依存: T3
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4, AC-I5
       接続管理の追加対象: 採用ConnectionsScreen/injection/native-main、candidate native-machinesと既存MachineClient/MachineOperations、rootのmachineMonitor。D86のroot login・実revision・receipt・catalog失効と遅い応答を限定単体/実SSH候補GUIで確認。原典のレイアウトを保ち、第三欄はnativeが要求する状態フォルダと明示する。
+      切替/previewの追加対象: 既存MachineSwitcher/machines/Sidebar、Client退役・editor realm・native-machine-switchとroot normal observer、既存viewerTabs/WebPreviewと現PreviewViewer/共有WebPreferences。D87–D91のroot所有・checked scope・受理済み結果保持とcatalog保存を同じT6で接続する。desktop/vscodeのcatalog種類だけを表示機能の完成と数えない。
       検証: 機器/SSH と切替、実 helper の preview、遠隔 desktop の映像・操作・ファイル/clipboard を結ぶ。許可された接続先、offer/期限、失効、機器をまたぐ値・入力・フォーカスの隔離を確認し、権限・所有・接続の寿命を独立点検する。
 
 - [ ] T7: 配布入口を切り替え、重複を整理し、正式検証を準備する
@@ -171,3 +172,7 @@ T5 scriptリンク追加対象（D84）: 原典にあるtrusted HTTP(S) anchor�
 T5接続完了（D83–D85）: 既存端末mountの実run/共有ACK・grid所有と再接続、実リンクのpopup/opener/Referer、配色/最大化の退行、実配信CSPを候補GUIで確認。独立点検の保存待機1件は修正前失敗/修正後同fixture成功で是正。修正差分の独立再確認をfresh finalへ継承。T6/T7と正式配布受入・全体進捗率は完了扱いしない。
 
 T6接続管理の中間実績（D86）: owner/既存MachineOperations9件とcandidate型/build、既存接続画面の実OpenSSH→native bridge→実Bへの登録/無効/有効/削除4操作、離脱後の同operation照会、実logout後receipt破棄を確認。機器切替・遠隔preview/desktopとT6全体点検は継続し、候補の限定実績として全体進捗率は据置き。
+
+T6切替の中間実績（D87–D90）: Client/realm/概要/投影/切替の対象試験とcandidate型/build、実SSH A/Bの同UUID端末往復・paint/入力分離・B選択中のroot管理画面・root logout/reloginを確認。実物理更新とdraft/保存、遠隔preview/desktop、T6全体点検・正式配布受入は継続。D91閲覧catalogのprotocol/Web対象試験成功だけで画面接続済みとは扱わない。
+
+T6追加実績（D90–D94）: 同scopeの実SSH物理更新・旧socket解放/新入力とlocal下書き往復、root共有viewer catalogの対象契約/所有試験、既存プレビュー画面の実local/SSH helper・HTTP/WS・2browser同期・改名/並替/同iframe文書保持を確認。原典のpopover時機の不具合は修正前GUI失敗/同fixture修正後成功で是正。previewのCLI/hidden/失効/再起動等の残代表、desktop/CDP/outbound producer、T6全体点検・正式配布は引き続き未完了。

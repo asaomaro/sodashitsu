@@ -21,7 +21,7 @@ const machines = useMachinesStore();
 const view = useViewStore();
 const settings = useSettingsStore();
 
-const previewTabs = computed(() => [...session.tabs.values()].filter(tab => tab.nativeView === "web-preview"));
+const previewTabs = computed(() => [...session.tabs.values()].filter(tab => tab.nativeView === "web-preview").sort((a,b)=>a.id.localeCompare(b.id)));
 const currentTab = computed(() => (view.tabId ? session.tabs.get(view.tabId) : undefined));
 </script>
 
@@ -43,7 +43,7 @@ const currentTab = computed(() => (view.tabId ? session.tabs.get(view.tabId) : u
       />
       <NativeTabView v-for="tab in previewTabs" :key="tab.id" :tab="tab" class="native-preview-layer"
         :style="{ visibility: currentTab?.id === tab.id && !viewers.active ? 'visible' : 'hidden' }" :inert="currentTab?.id !== tab.id || !!viewers.active" />
-      <ViewerTabView v-for="tab in viewers.tabs.filter(t => t.machineId === machines.selectedId && (t.kind === 'web-preview' || t.id === viewers.active?.id))" :key="tab.id" :tab="tab" class="native-preview-layer"
+      <ViewerTabView v-for="tab in viewers.tabs.filter(t => t.machineId === machines.selectedId && (t.kind === 'web-preview' || t.id === viewers.active?.id)).sort((a,b)=>a.id.localeCompare(b.id))" :key="tab.id" :tab="tab" class="native-preview-layer"
         :style="{ visibility: viewers.active?.id === tab.id ? 'visible' : 'hidden' }" :inert="viewers.active?.id !== tab.id" />
     </div>
   </div>

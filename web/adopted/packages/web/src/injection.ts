@@ -85,3 +85,5 @@ export const UsageInsightsPortKey:InjectionKey<(machineId:string,params:import('
 export const NativeCompositionKey: InjectionKey<import('../../../../candidate/native-composition').NativeComposition> = Symbol('nativeComposition');
 /** Root-login machine management owner, independent of the selected machine. */
 export const NativeMachinesKey: InjectionKey<import('../../../../candidate/native-machines').NativeMachines> = Symbol('nativeMachines');
+/** Native preview target and root helper authority, scoped to this login. */
+export const NativePreviewKey: InjectionKey<import('../../../../candidate/native-preview-port').NativePreviewPort> = Symbol('nativePreview');

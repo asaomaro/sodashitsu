@@ -4,8 +4,11 @@ export const WEB_FIELDS = ['theme','themeLight','themeDark','themeAuto','buttonT
   'statusSymbols','keyboardLockInFullscreen','viewTitleVisible','paneAgentNameVisible','paneOuterBorders','paneGaps',
   'tabBarAlways','paneFrameThickness','paneBorders','tabBarPosition','tabBarRight','tabBarRightSeparator','keys',
   'sidebarRows','workspaceSort','agentSort','ungroupedCollapsed','collapsedAutoGroups','scrollback','newCwdPolicy',
-  'newCwdPath','displayPanelInitial','displayPanelDock','displayBandEdge','notify','notifyHintPending','notifyHintDone','onboarding'] as const;
+  'newCwdPath','displayPanelInitial','displayPanelDock','displayBandEdge','notify','notifyHintPending','notifyHintDone','onboarding','viewerTabs'] as const;
 export type WebField = typeof WEB_FIELDS[number];
+export interface ViewerTabPreference {
+  id:string; machineId:string; workspaceId:string; kind:'web-preview'|'desktop'|'vscode'; label:string;
+}
 export interface WebValues {
   theme?: string; themeLight?: string; themeDark?: string; themeAuto?: boolean; buttonTheme?: string; uiStyle?: string;
   themeOverrides?: Record<string, unknown>; statusSymbols?: boolean; keyboardLockInFullscreen?: boolean;
@@ -15,7 +18,7 @@ export interface WebValues {
   workspaceSort?: string; agentSort?: string; ungroupedCollapsed?: boolean; collapsedAutoGroups?: string[];
   scrollback?: 'auto' | number; newCwdPolicy?: string; newCwdPath?: string; displayPanelInitial?: string;
   displayPanelDock?: string; displayBandEdge?: string; notify?: Record<string, boolean>;
-  notifyHintPending?: boolean; notifyHintDone?: boolean; onboarding?: false;
+  notifyHintPending?: boolean; notifyHintDone?: boolean; onboarding?: false; viewerTabs?: ViewerTabPreference[];
 }
 export interface WebPreferences { revision: string | null; values: WebValues }
 export interface WebPatch { expected_revision: string | null; set: WebValues; reset: WebField[] }
@@ -33,9 +36,25 @@ function bounded(value: unknown, depth = 0, count = { value: 0 }): boolean {
   if (Array.isArray(value)) return value.every(item => bounded(item, depth + 1, count));
   return typeof value === 'object' && Object.values(value as Record<string, unknown>).every(item => bounded(item, depth + 1, count));
 }
+function validViewerTabs(value:unknown):boolean {
+  if(!Array.isArray(value)||value.length>128)return false;
+  const ids=new Set<string>();
+  try {
+    for(const item of value){
+      const row=object(item,['id','machineId','workspaceId','kind','label']);
+      const id=uuid(row.id);uuid(row.workspaceId);if(row.machineId!=='local')uuid(row.machineId);
+      if(ids.has(id))return false;ids.add(id);
+      if(row.kind!=='web-preview'&&row.kind!=='desktop'&&row.kind!=='vscode')return false;
+      if(typeof row.label!=='string'||row.label.length>120||!row.label.trim()||/[\u0000-\u001f\u007f-\u009f]/u.test(row.label)||
+        [...row.label].some(c=>{const n=c.codePointAt(0)!;return n>=0xd800&&n<=0xdfff;}))return false;
+    }
+    return true;
+  } catch {return false;}
+}
 function validValue(key: string, value: unknown): boolean {
   if (booleans.has(key)) return typeof value === 'boolean';
   if (strings.has(key)) return typeof value === 'string';
+  if (key === 'viewerTabs') return validViewerTabs(value);
   if (key === 'onboarding') return value === false;
   if (key === 'scrollback') return value === 'auto' || Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 10000;
   if (key === 'tabBarRight') return Array.isArray(value);

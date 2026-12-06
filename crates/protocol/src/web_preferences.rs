@@ -53,6 +53,7 @@ pub enum Field {
     NotifyHintPending,
     NotifyHintDone,
     Onboarding,
+    ViewerTabs,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -371,6 +372,50 @@ fn rows(v: &Value, area: &str) -> bool {
             })
     })
 }
+fn viewer_uuid(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| Uuid::parse_str(s).is_ok_and(|id| !id.is_nil() && id.to_string() == s))
+}
+// ECMAScript String.trim whitespace; keep the browser and Rust validators equal.
+fn js_trim_space(c: char) -> bool {
+    matches!(c, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{00a0}' | '\u{1680}' |
+        '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' |
+        '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+fn viewer_tabs(v: &Value) -> bool {
+    v.as_array().is_some_and(|rows| {
+        let mut ids = BTreeSet::new();
+        rows.len() <= 128
+            && rows.iter().all(|row| {
+                let Some(m) = object(row, &["id", "machineId", "workspaceId", "kind", "label"])
+                else {
+                    return false;
+                };
+                if m.len() != 5 {
+                    return false;
+                }
+                let Some(id) = m
+                    .get("id")
+                    .filter(|id| viewer_uuid(id))
+                    .and_then(Value::as_str)
+                else {
+                    return false;
+                };
+                ids.insert(id)
+                    && m.get("workspaceId").is_some_and(viewer_uuid)
+                    && m.get("machineId")
+                        .is_some_and(|id| id.as_str() == Some("local") || viewer_uuid(id))
+                    && m.get("kind")
+                        .is_some_and(|kind| one(kind, &["web-preview", "desktop", "vscode"]))
+                    && m.get("label").and_then(Value::as_str).is_some_and(|label| {
+                        label.encode_utf16().count() <= 120
+                            && label.chars().any(|c| !js_trim_space(c))
+                            && !label.chars().any(char::is_control)
+                    })
+            })
+    })
+}
 fn valid_field(f: Field, v: &Value) -> bool {
     use Field::*;
     match f {
@@ -410,6 +455,7 @@ fn valid_field(f: Field, v: &Value) -> bool {
         | NotifyHintPending
         | NotifyHintDone => v.is_boolean(),
         Onboarding => v == &Value::Bool(false),
+        ViewerTabs => viewer_tabs(v),
         ButtonTheme => one(v, &["none", "actions", "features"]),
         UiStyle => one(v, &["classic", "modern"]),
         PaneFrameThickness => one(v, &["thin", "default", "thick"]),
@@ -501,6 +547,51 @@ mod tests {
         }
         assert!(serde_json::from_value::<Values>(json!({"theme": null})).is_err());
         assert!(serde_json::from_value::<Values>(json!({"unknown": true})).is_err());
+    }
+    fn viewer_row(n: usize) -> Value {
+        json!({"id":format!("10000000-0000-4000-8000-{n:012x}"),
+            "machineId":"local", "workspaceId":"20000000-0000-4000-8000-000000000001",
+            "kind":"web-preview", "label":"preview"})
+    }
+    #[test]
+    fn viewer_catalog_is_exact_bounded_and_uses_canonical_ids() {
+        let valid = |v: Value| serde_json::from_value::<Values>(json!({"viewerTabs":v})).is_ok();
+        assert!(valid(json!([])));
+        assert!(valid(Value::Array((1..=128).map(viewer_row).collect())));
+        assert!(!valid(Value::Array((1..=129).map(viewer_row).collect())));
+        assert!(!valid(json!([viewer_row(1), viewer_row(1)])));
+        for field in ["id", "machineId", "workspaceId", "kind", "label"] {
+            let mut missing = viewer_row(1);
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(!valid(json!([missing])));
+        }
+        let mut extra = viewer_row(1);
+        extra["extra"] = json!(true);
+        assert!(!valid(json!([extra])));
+        for (field, value) in [
+            ("id", json!("00000000-0000-0000-0000-000000000000")),
+            ("workspaceId", json!("20000000-0000-4000-8000-00000000000A")),
+            ("machineId", json!("elsewhere")),
+            ("kind", json!("unknown")),
+            ("label", json!(" \u{feff}\t")),
+            ("label", json!("bad\u{0085}label")),
+            ("label", json!("😀".repeat(61))),
+        ] {
+            let mut row = viewer_row(1);
+            row[field] = value;
+            assert!(!valid(json!([row])));
+        }
+        let mut row = viewer_row(1);
+        row["label"] = json!("😀".repeat(60));
+        row["machineId"] = json!("30000000-0000-4000-8000-000000000003");
+        for kind in ["web-preview", "desktop", "vscode"] {
+            row["kind"] = json!(kind);
+            assert!(valid(json!([row.clone()])));
+        }
+        let patch =
+            Patch::parse(json!({"expected_revision":null,"set":{"viewerTabs":[row]},"reset":[]}))
+                .unwrap();
+        assert!(patch.apply(&Values::default()).unwrap().valid());
     }
     #[test]
     fn json_entry_rejects_duplicates_and_budget() {

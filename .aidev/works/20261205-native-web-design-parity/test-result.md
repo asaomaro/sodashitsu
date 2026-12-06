@@ -1521,3 +1521,41 @@ Timeout:  15000ms
 - fixture調整の失敗も保存した。browser-v1/v2は起動前失敗（1.452/.547秒）、v3は既に稼働中のBを再startした409（.599秒）。v4/v5は復元後停止しているAと存在しないxterm DOM selector（45.940/42.333秒）、v6はAだけを起動して実描画/ACKまで到達したが通常端末にはないa11y treeを待った（42.271秒）。製品修正はなく、試験の起動条件とcanvas観測を訂正した。各runの生receipt/logはprivate local-work-inspection-primary/machine-switch-browser-vNにある。
 - `machine-switch-browser-v7` exit0/28.034秒、logSHA2404f34cfd8390b21e60bcd5c9f36ef385853f839fcb0b9e7deebf38c24d0c3f。A→B→A→B→root logout/LoginView→A再loginを既存UIから操作。同じpane UUIDの実browser受信rowsと各段階のpaint後ACK、可視xterm canvas、入力wireの実宛先と反対側への非送信を確認した。通常canvasのためa11y DOMの文字を代替にしない。rootはrun-v7/remote.pngとpaint-8-A.pngを目視し、各INLINE_A/B_READY・LIVE_RECEIVED_A/Bの画面表示を確認。pageerror0。
 - B選択中にもrootの接続管理画面を表示できた。B選択中の管理mutation、物理接続更新と実draft/保存の組合せ、preview/desktopは未検証として残す。T6全体taskcheckと正式workゲートは未実施、完了率は据置き。
+
+### D90 物理接続更新と実下書きの追加確認
+- private `next-native-remote/recovery-draft/check-recovery-draft.mjs`は同じ実A/B/SSH fixtureと上記bundle/binaryを再用。既存UIでfile view追加→実draft.txtを開いて未保存編集→確認付きB切替→fixtureが所有するSSHだけを切断→再接続→local復帰を操作する。
+- `machine-recovery-draft-browser-v1` exit1/50.833秒、logSHAf42ed4a807dd18e5f43bf6d731ef942c93f2629b24e98cba40eeb8d65ae03507。物理更新と新接続上の実入力/ACKは成功したが、local復帰時にも表示される未保存確認へfixtureが応答せず、Playwright既定の取消でBに残った。rootは失敗画像と同scope/new connectionの実応答を確認。製品修正なし、復帰時の確認にも明示応答するようfixtureを訂正した。
+- `machine-recovery-draft-browser-v2` exit0/27.724秒、logSHA7f07c1e4cd758e12791491860b34413e394723cea94e6290013be97800a37c13。scope/runtime/machine/profile/peerを維持した物理接続IDの更新、旧socketのclose、更新後の新pathの実rows/paint ACK/入力、旧pathへの入力なしを確認。初回と復旧のopen計2回を1.5秒の安定観測まで確認し、無期限の再試行抑止の証拠とは区別する。
+- localへ戻った既存file viewの未保存本文とdirty印が復元され、保存HTTP0回、fixture cleanupでA/B実ファイル不変、pageerror0。rootはrun-v2/rebound-input-B.pngとlocal-draft-restored.pngを目視。遅延受理済みsaveとの同時切替や新peerのscope失効は今回のGUI範囲に含めない。
+
+### D91 閲覧タブ設定の契約検証（画面結合前）
+- `viewer-catalog-v1` exit0/22.872秒、logSHAb80975577cb2406d6e8207feb941755b6ec66d5976a842348cf7f505e4ffbbbd。Web共有設定4件とcandidate型は成功。Rustはjson feature指定を漏らしたため対象0件であり成功数には数えない。
+- `viewer-catalog-v2` exit0/19.580秒、logSHA6b1f97c2b7b905cbda1a69cfd7d4f8b5fffdc12f42a44b80f544d82910b3ee5f。json feature付きrelease/lockedのprotocol共有設定4件と変更ファイルのformat検査成功。上限/重複/不足・余分なkey/UUID/制御文字/UTF-16境界/3種類と既存patch適用を確認。Webの成功を繰り返さない。server binaryはまだ更新しておらず、このfieldの実HTTP保存と画面操作は後続で検証する。
+
+### D92 閲覧タブのroot設定owner（実画面結合の途中）
+- `viewer-owner-web-v1` exit1/3.014秒、logSHAb88ff5311316e7c6673c95a688c67051a63847aa9350bd621b08aa7325afe592。13件中12成功、直列化の新規fixtureだけが失敗。2番目のmock応答も即完了したため3番目の正当な保存まで進み、途中のcall数2という期待が誤りだった。2番目も明示完了するdeferredへ変更し、実際の同時送信の非発生と次revisionを確認する。
+- `viewer-owner-web-v2` exit0/12.851秒、logSHA87c9d0357ac1a5fe14af53060c10989c2da3e4e37a4e9c0ac22f6ff81ef5eef6。訂正した該当1件とcandidate型成功。他12件を繰り返さず、同一製品差分で13件の成功を確認。保存済み5field比較・CAS競合/不明の非再送・root終了後の遅い結果・元のtrim/確定選択・scopeのABA/監視失効/下書きと独立した一覧保持を検査した。
+- `viewer-catalog-binary-v1` exit0/180.219秒、logSHAaecfcb8a21c9d46b9b65742026d6ea599c4565cd2e2ba0dd7d550d81cc4c68f8。release/locked通常server build成功。新binary SHA `fc64ac836cc39699989e1786409a55357246093208f0c7592a28270bd1a3adb8`。D91のfieldを含み、以後の実previewとcatalog検証はこのbinを使用する。候補Web bundleはまだD90であり、実HTTP/UIの確認を済ませたとはしない。
+
+### D93 既存Webプレビューと現ownerの接続（実GUI検証中）
+- rootが原典WebPreview/閲覧store/server methodsとnative PreviewViewer/Client/machine scopeを一次照合し、Terraの共有owner/採用画面/専用port差分を全読して適用。CLI offerのcleanup区分、原典フォームの既定値と入力保持、個別paneとroot全体の退役、更新中の選択、接続待ちの元レイアウトを適用前の点検で揃えた。mainのroot helper結線と退役通知もrootで行った。
+- `preview-integration-web-v1` exit0/20.616秒、logSHA55115b0d8e6151960a85d006f22e2abf607bb22038119c4fbf558b7c29461920。port7＋route9、candidate型/build成功。購読が無い実pane status、古いstatus reply、実scope/physical捕捉、別paneを保持した個別退役とforceの全退役を確認。
+- `preview-integration-web-v2` exit0/17.567秒、logSHA7d295df79969626cdbaefda284ff088f0b9b040531fbd02be518d4fa2141aa89。不要旧helper RPC除去と未接続desktop/vscodeの作成拒否の追加1件、型/build成功。原典バーの左右移動失敗はtoastへ渡し、root不通時は変更を無効とした。保存済み他種類の行は消去しない。
+- `preview-client-web-v1` exit0/17.459秒、logSHA7539662eb3b8c069fd26ff98666ae09d7d0b39ad9e1a3116fcb7b1e88015ce30。既存previewの3describe、追加3件を含む23件と型/build成功。実MachineTransportのscoped HTTP URL/header、root非転送、statusのrun/pane厳密検証、遅延応答のview/realm失効、明示replaceだけの送信を確認。wrong paneは既存status APIと同じProtocolErrorへ統一した。全面Client試験を繰り返さない。
+- 実GUIはprivate `preview-gui/check-preview.mjs`、D92のbinaryと上記最終候補bundle。browserは実server URLを使い、静的候補ファイルだけを差し替える。実API/WS/preview gatewayは変換せず、Origin/Hostを維持する。通常配布のCSP/static入口の正式受入はT7に残す。
+
+### D93/D94 実helper・閲覧タブ・最大化の確認
+- GUIの起動条件失敗を記録する。`preview-browser-v1` exit1/16.702秒、logSHA50fb64be3e460631772027bf69b269421aed973de2ab992412307e5cc873e731はprivate fixtureが未導入wsをrequireした起動失敗。追加依存を入れず、既存Playwrightに同梱されるwsServerを使うよう訂正。fixtureの残存processがないことを確認した。
+- `preview-browser-v2` exit1/25.376秒、logSHAcb67496c6b34f8313a7f75381af8b957c79694c9f627d5c21f410a8f23b17f16、v3 exit1/32.150秒、logSHA578a5e070a7ae8f8680cb587c3cb82ebaf2562a3665ed96d038fa9534cd1359e。合成static応答のaddress-space分類により、実management WSがnet::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKSになった。診断で特定し、通常案内しているサイト単位のlocal-network-access権限を試験browserで明示許可した。製品認証・許可判定と起動flagは緩めない。
+- `preview-browser-v4` exit1/53.820秒、logSHAe7919a457f29a2614525340583c72d5471df9bf317d2772691aabdb835651ca8。local実helper、実アプリのfetch/HMR、文書markerのwork tab/rename/reorder保持まで成功。remote workspaceのfocus切替完了より早く追加したfixtureで別workspaceのタブを作り、意図した画面の可視待ちが失敗。実paneの可視化を待つ条件へ訂正。同時に最大化の実console例外を発見し、D94回帰として分離した。
+- `preview-maximize-negative-v1` exit1/26.068秒、logSHA8d5d0bf102c13611d9c1a86fa5f3eabdc2439c54ec3e9d9823a43bfd4df40f3c。修正前の通常candidate bundleで実ボタンを押し、実surfaceの:popover-openで意図した失敗。生出力:
+```text
+Error: Error: expect(received).toBe(expected) // Object.is equality
+Expected: true
+Received: false
+Call Log:
+- Timeout 5000ms exceeded while waiting on the predicate
+```
+- その後2ファイルだけにD94を適用。`preview-maximize-build-v1` exit0/13.102秒、logSHAa6a849b513c095d08627008ecd7a2857e46b9bf8067903513a52686856abea7e、candidate型/build成功。負対照のための製品source巻戻しはせず、試験先行→修正を適用した。
+- **同一fixture** `preview-maximize-positive-v1` exit0/29.029秒、logSHA0e7165cbca48f5e660b54da498d322caf68c2f1520b83aaa459174ca9dbae262。localと実OpenSSH先のhelperから実HTTP fetch/WS HMRを描画。2browserのcatalog共有と独立選択、原典改名dialog・左右移動と同期、work tab/最大化/並べ替え後の同じiframe文書marker、remote行の共有削除を確認。pageerror0。rootはlocal-retained.png/remote-app.pngを目視し、実アプリのfetch-ok/hmr-okを確認した。
+- sanitized events.jsonでhelper bind/startがroot WS、remote acceptが対応したchecked scope/physical WSの同viewerであることを確認。初回実機許可prompt自体、root再起動後catalog読戻し、CLI offerのhidden/失効/cleanupとpreview物理更新、workspace/画面/mobile横断、正式T6taskcheck/配布CSP/全画素比較は今回のGUIでは未完了のまま残す。

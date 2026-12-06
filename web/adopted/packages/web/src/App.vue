@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import AssistantResponse from "./components/AssistantResponse.vue";
-import NativePreviewHost from "./components/NativePreviewHost.vue";
 import DesktopMonitorPage from "./components/DesktopMonitorPage.vue";
 import DesktopCompanionPage from "./components/DesktopCompanionPage.vue";
 import SystemFooter from "./components/SystemFooter.vue";
@@ -74,7 +73,6 @@ const paneGapPx = computed(() => `${paneGapPxFor(settings.uiStyle, settings.pane
 
 <template>
   <WorkAgentRequests v-if="!assistantResponse && !view.authRequired && !desktopCompanion && !desktopMonitor && view.connectionState === 'open'" />
-  <NativePreviewHost v-if="!assistantResponse && !view.authRequired && !desktopCompanion && !desktopMonitor && view.connectionState !== 'detached'" />
   <LoginView v-if="view.authRequired" />
   <DesktopMonitorPage v-else-if="desktopMonitor" />
   <DesktopCompanionPage v-else-if="desktopCompanion" />

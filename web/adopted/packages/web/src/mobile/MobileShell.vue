@@ -88,7 +88,7 @@ const paneContainer = ref<HTMLElement | null>(null);
 const paneLayout = ref<{ commitView: () => void } | null>(null);
 let touchScroll: TouchScroll | null = null;
 
-const previewTabs = computed(() => [...session.tabs.values()].filter(tab => tab.nativeView === "web-preview"));
+const previewTabs = computed(() => [...session.tabs.values()].filter(tab => tab.nativeView === "web-preview").sort((a,b)=>a.id.localeCompare(b.id)));
 const currentTab = computed(() => (view.tabId ? session.tabs.get(view.tabId) : undefined));
 const appActive = computed(
   () => !!viewers.active || !!currentTab.value?.nativeView || currentTab.value?.nativeApp?.perspective === 'app',
@@ -258,7 +258,7 @@ onBeforeUnmount(() => touchScroll?.dispose());
           </template>
         </PaneLayout>
       </div>
-      <ViewerTabView v-for="tab in viewers.tabs.filter(t => t.machineId === machines.selectedId && (t.kind === 'web-preview' || t.id === viewers.active?.id))" :key="tab.id" :tab="tab" class="mobile-app-view" :style="{ visibility: viewers.active?.id === tab.id ? 'visible' : 'hidden' }" :inert="viewers.active?.id !== tab.id" />
+      <ViewerTabView v-for="tab in viewers.tabs.filter(t => t.machineId === machines.selectedId && (t.kind === 'web-preview' || t.id === viewers.active?.id)).sort((a,b)=>a.id.localeCompare(b.id))" :key="tab.id" :tab="tab" class="mobile-app-view" :style="{ visibility: viewers.active?.id === tab.id ? 'visible' : 'hidden' }" :inert="viewers.active?.id !== tab.id" />
       <NativeTabView v-if="!viewers.active && currentTab?.nativeView && currentTab.nativeView !== 'web-preview'" :key="currentTab.id" :tab="currentTab" class="mobile-app-view" />
       <NativeTabView v-for="tab in previewTabs" :key="tab.id" :tab="tab" class="mobile-app-view"
         :style="{ visibility: currentTab?.id === tab.id && !viewers.active ? 'visible' : 'hidden' }" :inert="currentTab?.id !== tab.id || !!viewers.active" />

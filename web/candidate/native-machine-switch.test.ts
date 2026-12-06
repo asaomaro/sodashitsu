@@ -63,3 +63,10 @@ it('forces local when root runtime identity changes',()=>{
  const f=fixture();f.route.observe({...catalog(connB),runtime_id:another});
  expect(f.force).toHaveBeenCalledOnce();expect(f.transport.connection).toBeNull();expect(f.open).not.toHaveBeenCalled();
 });
+
+it('captures only the actual live physical remote binding and retires it on rotation',()=>{
+ const f=fixture(),captured=f.route.capturePreviewRemote();expect(captured).toBeDefined();
+ expect(captured?.machine_id).toBe(machine);expect(captured?.scope_id).toBe(scopeId);expect(captured?.connection_id).toBe(connA);expect(captured?.current()).toBe(true);
+ f.open.mockReturnValue(new Promise(()=>{}));f.route.observe(catalog(connB));
+ expect(captured?.current()).toBe(false);expect(f.route.capturePreviewRemote()).toBeUndefined();
+});

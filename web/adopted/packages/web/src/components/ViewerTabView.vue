@@ -3,13 +3,14 @@ import { computed } from "vue";
 import type { ViewerTab } from "@sodashitsu/protocol";
 import { useMachinesStore } from "../store/machines.js";
 import { useViewerTabsStore } from "../store/viewerTabs.js";
-import { useNativePreviewsStore } from "../store/nativePreviews.js";
+import NativeWebPreviewMount from "./NativeWebPreviewMount.vue";
+import { useViewStore } from "../store/view.js";
 import RemoteDesktopWindow from "./RemoteDesktopWindow.vue";
 import DesktopCdpView from "./DesktopCdpView.vue";
 const props = defineProps<{ tab: ViewerTab }>();
 const machines = useMachinesStore(),
   tabs = useViewerTabsStore(),
-  previews = useNativePreviewsStore();
+  view = useViewStore();
 const label = computed(
   () => machines.sections.find((m) => m.id === props.tab.machineId)?.label ?? props.tab.machineId,
 );
@@ -23,11 +24,7 @@ const label = computed(
     @keydown.stop
     @keyup.stop
   >
-    <div
-      v-if="tab.kind === 'web-preview'"
-      :ref="(el) => previews.target(tab.id, el as HTMLElement | null)"
-      class="preview-target"
-    />
+    <NativeWebPreviewMount v-if="tab.kind === 'web-preview'" :tab-id="tab.id" :workspace-id="tab.workspaceId" fallback-pane-id="" :active="tabs.active?.id === tab.id && view.screen === 'base' && view.workspaceId === tab.workspaceId" />
     <RemoteDesktopWindow :key="tab.machineId"
       v-else-if="tab.kind === 'desktop'"
       embedded

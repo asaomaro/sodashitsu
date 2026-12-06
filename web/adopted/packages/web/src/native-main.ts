@@ -13,6 +13,7 @@ import { UsageInsightsPortKey, LocalClientFactoryKey, NativeMachinesKey } from "
 import { Client as NativeClient } from '../../../../src/client';
 import { createNativeMachines } from '../../../../candidate/native-machines';
 import { NativeMachineSwitch } from '../../../../candidate/native-machine-switch';
+import { createNativePreviewPort, type NativePreviewPort } from '../../../../candidate/native-preview-port';
 import { nativeConnection } from '../../../../candidate/native-connection';
 import { projectSession } from '../../../../candidate/native-projection';
 import { MachineClient } from '../../../../src/machine-client';
@@ -40,7 +41,7 @@ import { installEngageGuard } from "./display/engageGuard.js";
 import {
   ActionDispatcherKey,
   AskControllerKey,
-  ConnectionKey, NativeCompositionKey,
+  ConnectionKey, NativeCompositionKey, NativePreviewKey,
   ExtensionControllerKey,
   DisplayControllerKey,
   DisplayHostKey,
@@ -151,14 +152,18 @@ let lastScriptNoticeAt = -Infinity;
 const machines = useMachinesStore(pinia);
 const nativeMachines = createNativeMachines();
 let rootMachineMonitor: NativeClient | null = null;
+let rootWebPreferences: WebPreferencesController | null = null;
 let rootGraphPort: ReturnType<typeof nativeConnection> | null = null;
 let rootAuthGeneration=0, rootEnding=false;
 let rootHandoff:Promise<void>=Promise.resolve();
 const routeBox:{current?:NativeMachineSwitch}={};
+const previewPortBox:{current?:NativePreviewPort}={};
 function endMachineLogin(): void {
   if(rootEnding)return;
   rootEnding=true;rootAuthGeneration++;
+  previewPortBox.current?.refresh(true);
   machineSwitcherBox.current?.invalidate();routeBox.current?.clear();
+  viewerTabs.bindCatalog(undefined);rootWebPreferences?.close();rootWebPreferences=null;
   const monitor=rootMachineMonitor;rootMachineMonitor=null;rootGraphPort?.stopGraph();rootGraphPort=null;monitor?.dispose();
   nativeMachines.resetLogin();machines.clearNative();
   rootHandoff=(async()=>{
@@ -182,19 +187,30 @@ function startMachineMonitor(): void {
     machines: packet => {
       if(rootMachineMonitor!==monitor)return;
       machines.observeNative(packet);
-      if(packet.kind==='catalog'){nativeMachines.observe(packet.catalog);routeBox.current?.observe(packet.catalog);}
+      if(packet.kind==='catalog'){nativeMachines.observe(packet.catalog);routeBox.current?.observe(packet.catalog);previewPortBox.current?.refresh();}
     },
-    machinesReset: () => {if(rootMachineMonitor===monitor){machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);}},
+    machinesReset: () => {if(rootMachineMonitor===monitor){machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);previewPortBox.current?.refresh();}},
     phase: phase => {
       if(rootMachineMonitor!==monitor)return;
-      if(phase!=='ready'){machines.setSummaryConnected(LOCAL_MACHINE_ID,false);machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);}
+      if(machines.selectedId!==LOCAL_MACHINE_ID)previewPortBox.current?.refresh(true);
+      if(phase!=='ready'){rootWebPreferences?.close();machines.setSummaryConnected(LOCAL_MACHINE_ID,false);machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);}
+      if(phase==='ready')rootWebPreferences?.open();
       if(phase==='ready' && view.graphVisible)rootGraphPort?.startGraph();
       if(phase==='auth_required'){endMachineLogin();view.onAuthRequired();}
     },
     state: document => {if(rootMachineMonitor===monitor)machines.applySummarySnapshot(LOCAL_MACHINE_ID,projectSession(document,{host:null,serverVersion:null,scrollbackLines:null,statuses:monitor.statuses,frames:new Map()}));},
+    webPreferencesChanged:()=>{if(rootMachineMonitor===monitor)rootWebPreferences?.changed();},
     status: () => {}, render: async () => false, notice: () => {},
   });
   rootMachineMonitor=monitor;
+  rootWebPreferences=new WebPreferencesController(monitor,(values,preview)=>{
+    if(rootMachineMonitor!==monitor)return;
+    const {viewerTabs:_viewerTabs,...shared}=values;
+    const confirmed=replaceSharedPrefs(shared);
+    themeController.writeBoot();
+    if(!preview)applyPrefsToStores(pinia,confirmed);
+  },message=>{if(rootMachineMonitor===monitor)view.toast(message);});
+  viewerTabs.bindCatalog(rootWebPreferences.viewerCatalog);
   rootGraphPort=nativeConnection(monitor,{active:()=>null,frame:()=>undefined,onGraphEvent:event=>graph.applyEvent(event),onGraphGap:()=>{if(graph.runsLoaded)void graph.loadHistory();}});
   monitor.setMachineOverview(true);void monitor.start();
 }
@@ -363,15 +379,10 @@ settings.bindSummaryWriter(value => { summaryDraft = value; void writeNativeSumm
 watch(() => [view.workspaceId, view.tabId, view.connectionState], () => connection.syncReportedPanes(), { flush: 'post' });
 document.addEventListener('visibilitychange', () => { connection.syncReportedPanes(); connection.refreshAgentDisplay(); });
 
-const webPreferences = new WebPreferencesController(connection.client, (values, preview) => {
-  const confirmed = replaceSharedPrefs({ ...values });
-  themeController.writeBoot();
-  if (!preview) applyPrefsToStores(pinia, confirmed);
-}, message => view.toast(message));
-onPrefsWritten(patch => webPreferences.write(patch));
-connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID) webPreferences.open();});
-connection.onClosed(() => webPreferences.close());
-connection.onPreferencesChanged(() => webPreferences.changed());
+onPrefsWritten(patch => {
+  if(rootWebPreferences)rootWebPreferences.write(patch);
+  else view.toast('共有設定を保存できません。接続を確認してください');
+});
 connection.onCustomCommandsChanged(catalog => useCommandsStore(pinia).setCatalog(catalog));
 connection.onCustomPopupClosed((launch, exit) => useCommandsStore(pinia).notePopupClosed(launch, exit ?? undefined));
 session.setNativeSizePermission(tabId => {
@@ -892,7 +903,6 @@ notificationsBox.current = notifications;
 setInterval(() => useNotificationsStore(pinia).pruneExpiredHistory(), 30_000);
 
 const viewerTabs = useViewerTabsStore(pinia);
-viewerTabs.connect({ request: async () => { throw new Error("Native viewer tabs are not connected yet"); } });
 
 const actionDispatcher = new ActionDispatcher({
   conn,
@@ -919,6 +929,23 @@ const route = new NativeMachineSwitch(new MachineClient(),LOCAL_MACHINE_ID,
   () => { void machineSwitcherBox.current?.switchTo(LOCAL_MACHINE_ID,undefined,{force:true}); },
   message => view.toast(message));
 routeBox.current=route;
+const previewPort=createNativePreviewPort(connection.client,ref(0),(viewId,targetCurrent)=>{
+  const local=machines.selectedId===LOCAL_MACHINE_ID;
+  const helper=local?connection.client:rootMachineMonitor,helperId=helper?.connectionId;
+  if(!helper||!helperId||helper.phase!=='ready')return;
+  const remote=local?undefined:route.capturePreviewRemote();
+  if(!local&&!remote)return;
+  const current=()=>!rootEnding && targetCurrent() && helper.connectionId===helperId && helper.phase==='ready' &&
+    (local?machines.selectedId===LOCAL_MACHINE_ID:rootMachineMonitor===helper&&!!remote?.current());
+  if(!current())return;
+  return {connection:helper.previewConnection(helper.filesGeneration),current,
+    ...(remote?{remote:{machine_id:remote.machine_id,scope_id:remote.scope_id,connection_id:remote.connection_id,view_id:viewId}}:{})};
+});
+previewPortBox.current=previewPort;
+connection.onOpened(()=>previewPort.refresh(true));
+connection.onClosed(()=>previewPort.refresh(true));
+connection.observeWorkspace(()=>previewPort.refresh());
+connection.onPaneStatus(()=>previewPort.refresh());
 const approvals=new WeakMap<object,WorkspaceProtection>();
 const origins=new WeakMap<object,{id:string;auth:number}>();
 const machineSwitcher = new MachineSwitcher({
@@ -952,7 +979,7 @@ const machineSwitcher = new MachineSwitcher({
     fileTransfer.resetForMachineSwitch();extensionController.resetForMachineSwitch();graphTerminal.resetForMachineSwitch();
     connection.apps.close();displayController.resetForMachineSwitch();delete terminalOptions.windowsPty;
   },
-  retire:()=>{const token=connection.retireMachineTarget();connection.port.retireRealm();return token;},
+  retire:()=>{previewPort.refresh(true);const token=connection.retireMachineTarget();connection.port.retireRealm();return token;},
   nextTick:()=>nextTick(),disposeTerminals:()=>registry.disposeAll(),
   install:(token,target)=>{
     connection.client.installTarget(token,target.kind==='local'?{kind:'local'}:{kind:'machine',transport:target.transport});
@@ -1128,6 +1155,7 @@ const app = createApp(App);
 app.use(pinia);
 app.provide(ConnectionKey, conn);
 app.provide(NativeCompositionKey, connection);
+app.provide(NativePreviewKey,previewPort);
 app.provide(NativeMachinesKey, nativeMachines);
 app.provide(UsageInsightsPortKey,(machineId,params,current)=>{
  if(machineId!==LOCAL_MACHINE_ID || machines.selectedId!==LOCAL_MACHINE_ID)

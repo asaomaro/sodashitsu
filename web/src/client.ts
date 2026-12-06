@@ -2620,6 +2620,17 @@ export class Client {
     return { client: this, epoch, binding };
   }
 
+  /** A preview may outlive terminal subscriptions, so read its real run directly. */
+  async previewPaneStatus(connection:PreviewConnection,pane:UUID,current:()=>boolean):Promise<PaneStatus> {
+    this.assertPreviewConnection(connection);
+    if(!current())throw new OperationError('stale_view');
+    const status=paneStatus(await this.http(`/api/v1/panes/${uuid(pane)}/status`,{},undefined,{readOnly:true}));
+    this.assertPreviewConnection(connection);
+    if(!current())throw new OperationError('stale_view');
+    if(status.pane_id!==pane)throw new ProtocolError();
+    return status;
+  }
+
   private assertPreviewConnection(connection: PreviewConnection): void {
     if (connection.client !== this || connection.epoch !== this.epoch || connection.binding !== this.env.binding?.()) {
       throw new OperationError('stale_connection');
@@ -2684,10 +2695,10 @@ export class Client {
   }
 
   registerPreviewApp(connection: PreviewConnection, target: PreviewTarget, input: string,
-    port: number, current: () => boolean): Promise<PreviewApp> {
+    port: number, current: () => boolean, replace = false): Promise<PreviewApp> {
     const scope = previewTarget(target), name = previewName(input.trim());
     const portNumber = integer(port, 1, 65535);
-    return this.previewControl(connection, 'preview_register', { ...scope, name, port: portNumber },
+    return this.previewControl(connection, 'preview_register', { ...scope, name, port: portNumber, ...(replace ? {replace:true} : {}) },
       value => {
         const app = previewRegistered(value, scope);
         if (app.name !== name || app.port !== portNumber) throw new ProtocolError();
