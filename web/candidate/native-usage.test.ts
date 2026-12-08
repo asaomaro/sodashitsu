@@ -56,3 +56,5 @@ it('serializes pane and account reads on the same physical owner',async()=>{
  owner.setDemand(['p'],true,true);expect(readAccounts).not.toHaveBeenCalled();finish(reading);for(let i=0;i<8;i++)await Promise.resolve();
  await vi.advanceTimersByTimeAsync(1000);expect(readAccounts).toHaveBeenCalledTimes(1);expect(replaceAccounts).toHaveBeenCalledTimes(1);owner.close();
 });
+
+it('projects AGY provenance without Copilot context or credits',()=>{const value={...reading,scanning:false,updates_stopped:false,usage:{...reading.usage,engine:'agy',basis:'transcript',context:null}} as UsageReading;expect(nativeUsage(value)).toMatchObject({kind:'agy',source:'agy-transcript'});expect(nativeUsage(value)?.contextTokens).toBeUndefined();expect(nativeUsage(value)?.credits).toBeUndefined();});

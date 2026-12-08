@@ -1172,6 +1172,16 @@ impl State {
             let slot = self.slots.get(&pane)?;
             let run = slot.run_id.filter(|run| slot.active_run(*run))?;
             let mut result = super::graph::Run::from_report(run, &slot.report);
+            if result.agent == Some("agy")
+                && !slot.report_origin.as_ref().is_some_and(|origin| {
+                    slot.handle
+                        .as_ref()
+                        .is_some_and(|handle| origin.is_foreground(&handle.directory_probe()))
+                })
+            {
+                result.agent = None;
+                result.subagents = None;
+            }
             if let Some(row) = self.agents.names.active_run(pane, run)
                 && current.snapshot().workspaces.iter().any(|w| {
                     w.id == row.target.workspace_id
@@ -4189,10 +4199,29 @@ impl State {
                 }
             }
             pane_invocation::Operation::AgentReport(event) => {
+                // A new provider's start must be tied to its actual foreground
+                // process before it can retire or replace any current report.
+                let agy_origin = if matches!(&event, agent_report::Event::AgyStart { .. }) {
+                    let Some(origin) = report_origin.as_ref().filter(|origin| {
+                        slot.handle
+                            .as_ref()
+                            .is_some_and(|handle| origin.is_foreground(&handle.directory_probe()))
+                    }) else {
+                        return Reply::Rejected(Failure::StalePane);
+                    };
+                    Some(origin.clone())
+                } else {
+                    None
+                };
+                let agy_process_changed = agy_origin.as_ref().is_some_and(|origin| {
+                    slot.report_origin
+                        .as_ref()
+                        .is_some_and(|previous| !origin.same_process(previous))
+                });
                 if let Some(gate) = pending_summary {
                     gate.close();
                 }
-                let changes_parent = slot.report.changes_parent(&event);
+                let changes_parent = slot.report.changes_parent(&event) || agy_process_changed;
                 let is_start = matches!(event, agent_report::Event::Start { .. });
                 let turn = match &event {
                     agent_report::Event::CodexTurn {
@@ -4426,6 +4455,10 @@ impl State {
                                 })
                             })
                         });
+                    }
+                    if let Some(origin) = agy_origin {
+                        // AGY has no Codex completion or turn authority.
+                        slot.report_origin = Some(origin);
                     }
                     slot.prompt_session_changed |= replaces_session;
                     if clears_waiting {
@@ -4873,6 +4906,20 @@ impl State {
             } => (*engine, session.clone()),
             _ => return Err(Failure::NotFound),
         };
+        let agy_origin = if engine == agent_report::ReportedEngine::Agy {
+            let origin = slot.report_origin.clone().ok_or(Failure::StalePane)?;
+            let probe = slot
+                .handle
+                .as_ref()
+                .ok_or(Failure::StalePane)?
+                .directory_probe();
+            if !origin.is_foreground(&probe) {
+                return Err(Failure::StalePane);
+            }
+            Some((origin, probe))
+        } else {
+            None
+        };
         let generation = slot
             .report_generation
             .get_or_insert_with(ReportGeneration::default);
@@ -4889,6 +4936,7 @@ impl State {
             epoch,
             run,
             generation: Arc::downgrade(&generation.gate),
+            agy_origin,
         };
         proof.publish(|| ()).ok_or(Failure::StalePane)?;
         Ok(proof)
@@ -4997,8 +5045,46 @@ impl State {
                 .get_mut(&request.pane_id())
                 .filter(|slot| slot.active_run(request.run_id()))
                 .ok_or(Failure::Changed)?;
+            // Retire the observed AGY generation on positive foreground-loss
+            // evidence so the next source watch can wait on an unreported pane.
+            // An inconclusive process probe does not erase a valid report.
+            if matches!(
+                slot.report.parent(),
+                agent_report::State::Reported {
+                    engine: agent_report::ReportedEngine::Agy,
+                    ..
+                }
+            ) && slot.report_origin.as_ref().is_none_or(|origin| {
+                slot.handle.as_ref().is_none_or(|handle| {
+                    matches!(
+                        origin.foreground_status(&handle.directory_probe()),
+                        Ok(false)
+                    )
+                })
+            }) {
+                slot.clear_report();
+            }
             Ok(match job.kind {
-                ReportKind::Parent => ReportSnapshot::Parent(slot.report.parent().clone()),
+                ReportKind::Parent => {
+                    let agy = matches!(
+                        slot.report.parent(),
+                        sodashitsu_protocol::agent_report::State::Reported {
+                            engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy,
+                            ..
+                        }
+                    );
+                    let foreground = !agy
+                        || slot.report_origin.as_ref().is_some_and(|origin| {
+                            slot.handle.as_ref().is_some_and(|handle| {
+                                origin.is_foreground(&handle.directory_probe())
+                            })
+                        });
+                    ReportSnapshot::Parent(if agy && !foreground {
+                        sodashitsu_protocol::agent_report::State::Unreported
+                    } else {
+                        slot.report.parent().clone()
+                    })
+                }
                 ReportKind::Subagents => {
                     let revision = if matches!(
                         slot.report.parent(),

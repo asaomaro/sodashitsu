@@ -777,6 +777,10 @@ pub(super) struct SessionToolsProof {
     epoch: u64,
     run: BindingRun,
     generation: std::sync::Weak<super::lifecycle::RunSendGate>,
+    agy_origin: Option<(
+        std::sync::Arc<super::pane_invocation::ReportOrigin>,
+        sodashitsu_pty::ObservationProbe,
+    )>,
 }
 #[cfg(target_os = "linux")]
 impl SessionToolsProof {
@@ -795,7 +799,18 @@ impl SessionToolsProof {
                 }
                 let generation = self.generation.upgrade()?;
                 let _run = self.run.lock_current()?;
-                generation.while_open(effect)
+                generation
+                    .while_open(|| {
+                        if self
+                            .agy_origin
+                            .as_ref()
+                            .is_some_and(|(origin, probe)| !origin.is_foreground(probe))
+                        {
+                            return None;
+                        }
+                        Some(effect())
+                    })
+                    .flatten()
             })
             .ok()
             .flatten()

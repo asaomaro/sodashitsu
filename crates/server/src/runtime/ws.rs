@@ -253,6 +253,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     AgentIntegrationsStatus,
     #[cfg(target_os = "linux")]
+    AgentHookChange,
+    #[cfg(target_os = "linux")]
     AgentStatuslineInstall,
     #[cfg(target_os = "linux")]
     AgentStatuslineUninstall,
@@ -2058,6 +2060,7 @@ pub(super) async fn run(
                     Method::PaneInput => ORDINARY_INPUT_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::AgentIntegrationsStatus
+                    | Method::AgentHookChange
                     | Method::AgentStatuslineInstall
                     | Method::AgentStatuslineUninstall => {
                         sodashitsu_protocol::agent_integrations::REQUEST_BYTES
@@ -2414,6 +2417,7 @@ pub(super) async fn run(
                 if matches!(
                     request.method,
                     Method::AgentIntegrationsStatus
+                        | Method::AgentHookChange
                         | Method::AgentStatuslineInstall
                         | Method::AgentStatuslineUninstall
                         | Method::GraphLinksGet

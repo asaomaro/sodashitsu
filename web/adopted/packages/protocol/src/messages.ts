@@ -1152,6 +1152,7 @@ export interface AgentIntegrationStatusResult {
   /** herdr の `resume_agents_on_restore` に相当（design D3）。 */
   autoResumeEnabled: boolean | null;
   hooksMutable?: boolean;
+  mutableHooks?: AgentIntegrationKind[];
   agents: Record<AgentIntegrationKind, AgentIntegrationStatus>;
   /** Claude Code のステータスラインの包み。古いサーバには無い。 */
   statusLine?: StatusLineWrapStatus;

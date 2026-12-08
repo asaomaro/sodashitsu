@@ -1,6 +1,6 @@
 # 現在のペインの利用状況
 
-LinuxのRustサーバーで、通常ログインのCookieを使う `POST /api/v1/agents/usage` から、現在のClaude Code・Codex・GitHub Copilot CLIの会話で観測できた利用量を取得できます。リクエストは `Content-Type: application/json` と現行のワークスペース、ペイン、runの完全なIDを使います。
+LinuxのRustサーバーで、通常ログインのCookieを使う `POST /api/v1/agents/usage` から、現在のClaude Code・Codex・GitHub Copilot CLI・Antigravity CLIの会話で観測できた利用量を取得できます。リクエストは `Content-Type: application/json` と現行のワークスペース、ペイン、runの完全なIDを使います。
 
 ```json
 {"workspace_id":"0452ef55-ed70-4f22-9fd7-0c2b457f8f2e","pane_id":"b968dff2-ec10-4c20-8e91-ae553a22111c","run_id":"34ea47d7-caad-4239-b464-c906359ef450"}
@@ -24,6 +24,8 @@ Claude Codeは `basis: "transcript"` で、読み取った記録の応答IDを�
 Codexは `basis: "cumulative"` で、最も新しい有効な `total_token_usage` を返します。通常入力からキャッシュ分を差し引き、出力内の推論は別欄で示します。記録にある直近の文脈トークンと窓の上限を使える場合は `context` で返します。
 
 GitHub Copilot CLIは `basis: "transcript"` で、完結した `session.usage_record` の呼出しを合計します。通常入力からキャッシュ読み書きを差し引き、推論は独立した欄で返します。 `context` は直近の呼出しの入力トークンと窓、 `updated_at` は有効な記録の最新時刻を表すUnixミリ秒です。AICは正の累計を `credits` に、プレミアム回数は最後に記録された値を `premium_requests` に返します。どちらもペインの会話に記録された値です。
+
+Antigravity CLIは `basis: "transcript"` で、完結した `PLANNER_RESPONSE` の `DONE` 行を `step_index` と `created_at` の組で重複なく合計します。入力値はキャッシュ分を引かず、そのまま入力・出力・キャッシュ読み込みを合計します。記録のない数値を0として補わず、実際の0は表示します。文脈使用率・料金・利用枠は推定しません。
 
 ## 記録の場所と上限
 
@@ -77,3 +79,5 @@ Claude Codeはステータスラインから実際に報告された5時間・�
 概要で取得に成功した期間・条件、現在の作業の限定された会話抜粋・未完了ToDo・保存済み要約を資料にします。選択したアカウントの記録USDは期間指定のない累計です。資料量には上限があり、一部取得・未取得・古い要約を区別します。作業の引用と一致しない評価は未評価とし、記録の不足を0点として扱いません。これは作業成果を独立検証する機能ではありません。
 
 生成にはモデルの利用が発生します。作業中の会話を再開せず、専用の新規セッションを使います。会話要約と共通の実行枠2件、分析生成は同時1件です。画面から離れた場合は取消を要求しますが、受理済み処理の終了確認まで枠を保持します。接続が失われ生成結果が不明になった場合、自動再送は行いません。生成した資料・本文を数値索引へ保存しません。結果は既存カードとテキストで表示し、同じスナップショットをHTMLに保存できます。
+
+AGYはHOMEの `.gemini/antigravity-cli/brain/<会話UUID>/.system_generated/logs/transcript.jsonl` を固定の対象にします。4MiBずつ、走査全体512MiBまで読み、Copilotと同じ先頭・読取り点の検証と追記前提を使います。中間の任意書換えと追記を同時に行う場合の制約も同じです。重複識別は10万件までで、安全な数値範囲を超える行や上限では既に確認した値を保ち、`updates_stopped` と `partial` を返します。現在の会話の表示に対応し、AGYのアカウント枠・期間分析への対応は含みません。

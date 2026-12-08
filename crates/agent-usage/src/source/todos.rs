@@ -120,6 +120,7 @@ pub(super) fn snapshot(
     partial: &mut bool,
 ) -> Option<Option<Vec<TodoItem>>> {
     match engine {
+        ReportedEngine::Agy => None,
         ReportedEngine::Core(Engine::Claude) => {
             if row.get("isSidechain").and_then(Value::as_bool) == Some(true) {
                 return None;

@@ -3639,19 +3639,22 @@ it('requests a strict account snapshot and discards a retired connection receipt
 
 it('uses strict native statusline requests and preserves an ambiguous mutation outcome', async () => {
   const f = fixture(); await f.ready(); const socket = f.sockets.at(-1)!;
-  const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'}},status_line:'none'};
+  const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'},agy:{cli:'detected',hook:'installed'}},status_line:'none'};
   socket.handler = value => queueMicrotask(() => {
     if (value.method === 'agent_integrations_status') socket.reply(value.id,status);
     else if (value.method === 'agent_statusline_install') socket.reply(value.id,{outcome:'partial'});
     else if (value.method === 'agent_statusline_uninstall') socket.reply(value.id,{outcome:'fabricated'});
+    else if (value.method === 'agent_hook_change') socket.reply(value.id,{outcome:'committed'});
   });
   const current = f.c.localManagementConnection();
   expect(await f.c.readIntegrations(current)).toEqual(status);
   expect(await f.c.changeStatusline('install',current)).toBe('partial');
   await expect(f.c.changeStatusline('uninstall',current)).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(await f.c.changeAgentHook('install',current)).toBe('committed');
   const sent = socket.sent.filter(x => x.method.startsWith('agent_'));
   expect(sent.map(x => [x.method,x.params])).toEqual([
     ['agent_integrations_status',{}],['agent_statusline_install',{}],['agent_statusline_uninstall',{}],
+    ['agent_hook_change',{kind:'agy',action:'install'}],
   ]);
 });
 

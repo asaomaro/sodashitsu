@@ -2006,3 +2006,36 @@ D111 pending許可表示の回帰負対照:
   ```
 - `desktop-clipboard-pending-positive-v1`: 同じ短縮driver/通常binaryと元の正例bundle、exit0/18.406秒、log `e202f98a86102c919ee3acaedb009c487805a446cbdc4e04f49fb1effbbf6a94`。応答待ちのまま「解除」表示へ変わることを確認。全ガードの変異試験は追加しない。
 - D111は20paths（製品/試験19、利用手順1）と工程記録の限定checkpoint。T6全体taskcheck・実OS Portal、正式配布/別worktree smoke・全画像比較/cross/fresh final、T4のprovider残差は未了。受入率82.7%/完全受入67.2%は据置き。
+
+
+## D112: AGYの既存設定・会話・数値・履歴の接続（検証中）
+
+対象HEADはD111の`2b8aa1d2`上のD112差分。既存VueのSettings・会話窓・PaneInfo/Dashboard・PastSessionsと、現在の認証済みpane報告、固定の記録パス、既存pool/owner/CAS/固定argvを使用する。原典照合はroot、実装案と内部点検はTerra medium、上流案はSol medium。単体の成功を実AGYベンダー/モデル実行や全体受入としない。
+
+- `agy-short-v1`: exit2/132.818秒、log `b1e78cadc04d472ebeba753e73446e61475d928974d501b228c6b5f94954e269`。protocol2、数値/body/history/cache/record再検査5、resume argv1、Web6files38件は成功。Vue型検査はNativeFactsの種類集合にAGYが欠けて失敗し、現在報告の型を追加した。
+- `agy-metadata-v1`: exit101/82.302秒、log `e327d51ce4670247c73e9e890a6c9efd833c6d2ce3d46ab910cdb84a30a0b72f`。新しい設定変更関数の可視性不足1件を修正。
+- `agy-metadata-v2`: exit0/97.002秒、log `6c5ec83d6920f1aa97f457224da554ea59bfd3180ff76fe6dddd5854665ad9b0`。server/CLIの`--tests`と採用Vue型検査が成功。
+- `agy-web-v1`: exit0/5.436秒、log `03fd3bb62aae14c5734743dd3b1dc267df0593c193ee77424a14da4ed680bbce`。既存native連携clientの対象1件と候補Vite buildが成功。
+- `agy-protocol-target-v1`: exit0/0.041秒、log `70badadc1284c134b040eb9fe63444e43dbd3996d6b7d8b0030176753b648c97`。short-v1の保存済み同protocol試験binaryで、厳密な4種類statusとAGY限定mutationの2件を確認。後のprotocol差分はunused mut除去/整形のみの時点で実行。
+- `agy-runtime-v1`: exit254/204.572秒、log `ff16c6db40ebc8ea7913c350cd0f759827036dd75f941c61868ea3550f055b93`。AGY報告が既存の3種限定graph decoderへ届く漏れをrootが発見し、試験開始前に所有cargoを中断した。新しい通常binary/実行試験の成功記録ではない。cargo/rustc終了を確認後に修正。
+- `agy-graph-check-v1`: exit0/158.673秒、log `ec1949df39bb40ed3f7da14ad73c6369c0c84c31fbb3581aaaff9f1b56a2f1e2`。protocol graph5件、server/CLI `--tests`、Web observation14件、Vue型検査、候補Vite buildが成功。AGYを含むgraph全体を拒否しないことと、AGYの子数を許可しないことを確認。候補の不変snapshotは`.git/aidev-notification-fixtures/next-t4-agy/candidate-dist-v2`、entryは`index-CBE88s_R.js`。
+
+独立点検の反映: 購読中だけのAGY前面失効確認、Hub再読時の世代退役/未報告購読への復帰、Webノートrenameの最終前面検査、自己paneノートの保持済み証明でも最終前面検査、graph単独読取の古いAGY抑止、TUIの予約一覧でAGY行を受理し対応対象はClaude/Codexのまま、固定子dir操作での設定準備を追加。新規で未公開の接続を検証しており、全ガードの変異試験は一律追加しない。最終実PTY/保存操作・CLI/TUI試験・GUIは後記する。
+
+- `agy-final-metadata-v1`: exit0/86.217秒、log `41b400098727701d117d1b0a160cc6f87953b2151da46f8105671fea68d6de41`。自己pane証明・graph表示・TUI予約・CLI fixture/helpを含むserver/CLI/TUIの`--tests`が成功。
+- `agy-runtime-v2`のserver libtestフェーズ: release build 11分39秒後、AGY対象6件が1.28秒で成功。実copied AGY foregroundからA→B、通常テストpeerの偽AGY拒否と前報告保持、終了後の保持済み自己pane証明の拒否（Hub再読前）、graphのAGY非表示、source changedとsource:nullへの再購読を確認。設定は無関係項目保持/繰返し/無効化保持/不明項目拒否/実中間symlinkで外側dirを作らない/未導入解除でdirを作らない。保存した同test binaryは`next-t4-agy/bin/server-tests-agy-v1`、SHA `a4ff4ff4add78e5c72684f4bd8a575b799403c4663b2a2c2350136c25f19c917`。バッチは通常server/CLI/TUI buildを続行中。
+- `agy-common-lifecycle-v1`: exit101/3.668秒、log `b70d215dece682faa66c6ebe656c3b75f527684e19c626e6d35bbf9f5e9a5061`。同binaryの共通session_tools_transportは5件中4件成功。1件はCopilotに対する古い`source:null`期待値で失敗。
+- `agy-common-baseline-v1`: D111保存済みtest binary（前節のSHA `a4b95d13...`）の同じ1件でもexit101/0.296秒、log `007b4db6e7844db5216016109657a7c22d3c0f12bc62b030f0be4e7dabf9a292`。同一assertで同じ実値だったためD112退行ではない。生出力の該当部:
+  ```text
+  assertion `left == right` failed
+    left: Object {"kind": String("copilot"), "session_id": String("f273b50f-f048-4947-81e0-68c86d4f239d")}
+   right: Null
+  ```
+  原因は既存試験91行の`Copilot is not a Core source`という古い期待値。現在のsource watchは既にCopilotを表示する。試験期待値の更新と実行は次の同T4バッチにまとめ、D112でサーバー全体を再compileする理由にしない。既存失敗を全件成功とは記録しない。
+- `agy-core-watch-v1`: 同じD112 test binaryで既存Coreの会話購読の共存・再登録・解除の1件がexit0/0.698秒、log `e9f112ed5f6a9f3c894a65321c228353ff33d539e5fc25ccf5958b86c2ff1698`。上のバッチは最初の失敗で止まったため、この1件は別途実行した。
+
+- `agy-runtime-v2`全バッチ: exit0/1455.658秒、log `6373800c3e44274b55d3e5c06fe121b4505ddee4f04c146cc4dc72c6d7398812`。上記server6件に加え、通常server build、CLI hook7件、通常CLI build、CLI AGY2件（hookの再確認とgraph decoder）、CLI integrations2件、TUI AGY行を含む予約一覧1件が成功。同じ候補の通常serverは`next-t4-agy/bin/soda-agy-v1` SHA `c2942c63a6723244d9c11f809677360f2b50798525f9cc045f5618f0d5f6a34d`、CLIは`bin/sodactl-agy-v1` SHA `7d27dd856d238dc8ccfee035c534f45b9e793adacbda3007f851bfa30829f11e`。既存release target/jobs2を再利用し、debug/新target/検証専用flagsは追加していない。
+- `agy-gui-v1`: 上記の通常server/CLIと不変candidate-dist-v2でexit0/15.716秒、log `b8a161fc7a82806396696b676024f806e776cac560fdb73108f7ef29cd1da9d8`。隔離HOME/state/loopbackで既存SettingsのAGY導入→実設定の固定entry1件と無関係JSON保持→実paneのcopied Python executable名agyが実際に導入されたコマンドを実CLIで起動→既存会話窓の利用者/応答DOM→PaneInfoの150（入力100/出力20/cache30、価格とcontext未取得）→既存履歴のAGY選択/検索行→解除/無関係JSON保持、pageerror0とowned cleanupが成功。GUIの合否はブラウザDOM/受信・送信フレームに基づき、独自クライアントの受信を表示確認の代用にしていない。rootが`/tmp/soda-workspace-organization-agy-gui-v1-s674a49y/tmp/soda-agy-gui-isBJ0q/usage.png`を確認。実AGY提供元のモデル呼出しや実アカウントは使っていない。履歴の実resumeはこのGUIでは実行せず、同FD/記録の再照合と固定argvの対象試験で確認した範囲を保つ。
+- D112は既存画面の限定接続checkpoint。T4全provider/全能力、T6実OS/全体taskcheck、T7配布切替・別worktree smoke・全画像比較/cross/fresh finalは未了。既知の旧Copilot試験期待値も次T4バッチに残す。受入率82.7%/完全67.2%は据置き。
+
+- fresh Terra mediumの独立contextによるD112限定checkpointレビューは追加指摘0（`next-t4-agy/final-review-v1.md`）。T4全体taskcheck、cross、work最終reviewの承認に代用しない。strict/coverage13/13/progress/diff/scoped rustfmt確認済み。

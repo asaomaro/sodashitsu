@@ -841,12 +841,16 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   }
 
   /** 導入・解除の結果（`agent_integration.changed` で最新状態が自動的に届く。ここで store は更新しない）。 */
-  installAgentIntegration(kind: AgentIntegrationKind): Promise<AgentIntegrationInstallResult> {
-    return this.conn.request("agent_integration.install", { kind });
+  async installAgentIntegration(kind: AgentIntegrationKind): Promise<AgentIntegrationInstallResult> {
+    ++this.agentIntegrationRevision;
+    try { return await this.conn.request("agent_integration.install", { kind }); }
+    finally { await this.refreshAgentIntegrationStatus(); }
   }
 
-  uninstallAgentIntegration(kind: AgentIntegrationKind): Promise<AgentIntegrationInstallResult> {
-    return this.conn.request("agent_integration.uninstall", { kind });
+  async uninstallAgentIntegration(kind: AgentIntegrationKind): Promise<AgentIntegrationInstallResult> {
+    ++this.agentIntegrationRevision;
+    try { return await this.conn.request("agent_integration.uninstall", { kind }); }
+    finally { await this.refreshAgentIntegrationStatus(); }
   }
 
   /** Claude Code のステータスラインの包み（20261010-agent-usage の PR2。フックの導入とは別。押したときだけ書き換える）。 */

@@ -36,10 +36,11 @@ describe('native candidate connection', () => {
   });
 
   it('projects actual integrations and reports partial or unknown mutations', async () => {
-    const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'}},status_line:'none'} as const;
+    const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'},agy:{cli:'detected',hook:'installed'}},status_line:'none'} as const;
     const changeStatusline = vi.fn().mockResolvedValueOnce('partial').mockResolvedValueOnce('outcome_unknown');
+    const changeAgentHook = vi.fn().mockResolvedValue('committed');
     const client = { localManagementConnection: () => () => true,
-      readIntegrations: vi.fn(async () => status), changeStatusline } as unknown as Client;
+      readIntegrations: vi.fn(async () => status), changeStatusline, changeAgentHook } as unknown as Client;
     const port = nativeConnection(client);
     const projected = await port.request('agent_integration.status', {});
     expect(projected.agents.codex.installed).toBeNull();
@@ -49,6 +50,10 @@ describe('native candidate connection', () => {
     expect((await port.request('agent_integration.statusline_uninstall', {})).message).toContain('不明');
     await expect(port.request('agent_integration.statusline_install', {kind:'agy'})).rejects.toThrow();
     expect(changeStatusline).toHaveBeenCalledTimes(2);
+    expect((await port.request('agent_integration.install', {kind:'agy'})).ok).toBe(true);
+    expect(changeAgentHook).toHaveBeenCalledTimes(1);
+    await expect(port.request('agent_integration.install', {kind:'claude'})).rejects.toThrow();
+    expect(changeAgentHook).toHaveBeenCalledTimes(1);
   });
 
   it('authenticates without starting and starts once for concurrent connect calls', async () => {

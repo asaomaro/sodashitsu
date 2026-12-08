@@ -11,7 +11,7 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     if args.len() != 4 || args[2] != "--engine" {
         return Err(Failure::input(
-            "expected sodactl agent report-hook --engine claude|codex|copilot",
+            "expected sodactl agent report-hook --engine claude|codex|copilot|agy",
         ));
     }
     let engine = args[3]
@@ -36,8 +36,8 @@ mod linux {
     };
     use sodashitsu_protocol::{
         agent_report::{
-            ClaudeTurnActivity, CodexTurnActivity, CopilotSessionId, Engine, Event, InputActivity,
-            SessionId, Source, TurnId,
+            AgySessionId, ClaudeTurnActivity, CodexTurnActivity, CopilotSessionId, Engine, Event,
+            InputActivity, SessionId, Source, TurnId,
         },
         json::{Limits, parse},
         pane_invocation::Operation,
@@ -116,6 +116,24 @@ mod linux {
         )
         .ok()?;
         let object = value.as_object()?;
+        if engine == ReportedEngine::Agy {
+            let id = object.get("conversationId")?.as_str()?;
+            for key in ["session_id", "sessionId"] {
+                if let Some(other) = object.get(key) {
+                    if other.as_str() != Some(id) {
+                        return None;
+                    }
+                }
+            }
+            if let Some(name) = object.get("hook_event_name") {
+                if name.as_str()? != "SessionStart" {
+                    return None;
+                }
+            }
+            return Some(Event::AgyStart {
+                session: AgySessionId::parse(id)?,
+            });
+        }
         let ReportedEngine::Core(engine) = engine else {
             let snake = object.get("session_id");
             let camel = object.get("sessionId");
@@ -223,7 +241,7 @@ mod linux {
 
     fn read_hook(fd: BorrowedFd<'_>, engine: ReportedEngine, deadline: Instant) -> Option<Event> {
         let limit = match engine {
-            ReportedEngine::Copilot => INPUT_BYTES,
+            ReportedEngine::Copilot | ReportedEngine::Agy => INPUT_BYTES,
             ReportedEngine::Core(_) => STOP_INPUT_BYTES,
         };
         let input = read_input(fd, deadline, limit)?;
@@ -249,6 +267,30 @@ mod linux {
     mod tests {
         use super::*;
         use nix::unistd::{pipe, write};
+
+        #[test]
+        fn agy_hook_only_reports_official_conversation_id_and_rejects_conflicts() {
+            let id = "f273b50f-f048-4947-81e0-68c86d4f239d";
+            let parse = |v: serde_json::Value| {
+                parse_hook(
+                    &serde_json::to_vec(&v).unwrap(),
+                    ReportedEngine::Agy,
+                    INPUT_BYTES,
+                )
+            };
+            assert!(
+                matches!(parse(serde_json::json!({"conversationId":id,"cwd":"private"})), Some(Event::AgyStart { session }) if session.as_str()==id)
+            );
+            assert!(parse(serde_json::json!({"session_id":id})).is_none());
+            assert!(parse(serde_json::json!({"conversationId":id,"sessionId":"other"})).is_none());
+            assert!(
+                parse(serde_json::json!({"conversationId":id,"hook_event_name":"Stop"})).is_none()
+            );
+            assert!(
+                parse(serde_json::json!({"conversationId":"00000000-0000-0000-0000-000000000000"}))
+                    .is_none()
+            );
+        }
 
         fn nonblocking(fd: BorrowedFd<'_>) -> bool {
             let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", fd.as_raw_fd())).unwrap();

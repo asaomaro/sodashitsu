@@ -41,3 +41,5 @@ describe('current conversation pages', () => {
     expect(() => conversationPage({...page(),messages:large}, source, cursor)).toThrow();
   });
 });
+
+it('validates AGY identity for current conversation',()=>{const id='f273b50f-f048-4947-81e0-68c86d4f239d';expect(conversationIdentity({kind:'agy',session_id:id})).toEqual({kind:'agy',session_id:id});expect(()=>conversationIdentity({kind:'agy',session_id:'bad'})).toThrow();expect(()=>conversationIdentity({kind:'agy',session_id:'00000000-0000-0000-0000-000000000000'})).toThrow();});

@@ -46,6 +46,7 @@ fn table(status: &Status) -> String {
         ("claude", &status.agents.claude),
         ("codex", &status.agents.codex),
         ("copilot", &status.agents.copilot),
+        ("agy", &status.agents.agy),
     ] {
         let cli = match agent.cli {
             CliStatus::Detected => "あり",

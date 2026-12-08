@@ -206,16 +206,18 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
-    if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall') {
+    if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall' || method === 'agent_integration.install' || method === 'agent_integration.uninstall') {
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       const owner = client.localManagementConnection();
       const current = () => owner() && (!view?.local || view.local());
       if (!current()) throw new OperationError('stale_connection');
       if (method === 'agent_integration.status') return projectStatus(await client.readIntegrations(current)) as ResultOf<M>;
+      const hooks = method === 'agent_integration.install' || method === 'agent_integration.uninstall';
       const input = params as ParamsOf<'agent_integration.statusline_install'>;
-      if (input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
+      if (hooks ? input.kind !== 'agy' : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
       try {
-        const result = await client.changeStatusline(method === 'agent_integration.statusline_install' ? 'install' : 'uninstall', current);
+        const action = method === 'agent_integration.statusline_install' || method === 'agent_integration.install' ? 'install' : 'uninstall';
+        const result = hooks ? await client.changeAgentHook(action, current) : await client.changeStatusline(action, current);
         if (result === 'outcome_unknown') return {ok:false, message:'変更結果は不明です。状態を確認してください。'} as ResultOf<M>;
         if (result === 'partial') return {ok:false, message:'一部の操作が完了しました。状態を確認してください。'} as ResultOf<M>;
         return {ok:true, message:result === 'unchanged' ? '変更はありませんでした。' : null} as ResultOf<M>;

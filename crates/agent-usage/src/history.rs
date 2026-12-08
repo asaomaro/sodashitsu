@@ -1,6 +1,6 @@
 //! Extract the visible heading and directory from a bounded record prefix.
 use crate::{
-    conversation::{copilot_message_text, message_text, text_at_limit},
+    conversation::{agy_message_text, copilot_message_text, message_text, text_at_limit},
     parse_line,
 };
 use sodashitsu_protocol::{
@@ -38,6 +38,7 @@ pub fn header(engine: ReportedEngine, session: &SessionId, prefix: &[u8]) -> Hea
             && let Some((Role::User, text)) = (match engine {
                 ReportedEngine::Core(core) => message_text(&row, core),
                 ReportedEngine::Copilot => copilot_message_text(&row),
+                ReportedEngine::Agy => agy_message_text(&row),
             })
         {
             title = Some(heading(&text));

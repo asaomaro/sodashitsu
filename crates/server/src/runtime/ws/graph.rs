@@ -149,7 +149,7 @@ pub(super) fn start(
 ) -> Result<Pending, (u32, Error)> {
     if matches!(
         request.method,
-        Method::AgentStatuslineInstall | Method::AgentStatuslineUninstall
+        Method::AgentStatuslineInstall | Method::AgentStatuslineUninstall | Method::AgentHookChange
     ) {
         return start_statusline_mutation(request, shared, lease, occupied);
     }
@@ -688,30 +688,56 @@ fn start_statusline_mutation(
     if occupied {
         return Err((id, Error::Busy));
     }
-    if request
-        .params
-        .as_ref()
-        .and_then(Value::as_object)
-        .is_none_or(|v| !v.is_empty())
-    {
-        return Err((id, Error::InvalidInput));
-    }
+    let hook = if matches!(request.method, Method::AgentHookChange) {
+        Some(
+            serde_json::from_value::<sodashitsu_protocol::agent_integrations::HookChange>(
+                request.params.clone().ok_or((id, Error::InvalidInput))?,
+            )
+            .map_err(|_| (id, Error::InvalidInput))?,
+        )
+    } else {
+        if request
+            .params
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_none_or(|v| !v.is_empty())
+        {
+            return Err((id, Error::InvalidInput));
+        }
+        None
+    };
     let grant = lease.grant(&shared.auth).map_err(|e| (id, e))?;
     if !grant.normal_session() {
         return Err((id, Error::Unauthorized));
     }
     let service = &shared.agent_integrations;
-    let paths = service.statusline_paths().ok_or((id, Error::Unavailable))?;
+    let paths = service.statusline_paths();
+    let agy_path = service.agy_path();
+    if hook.is_some() && agy_path.is_none() || hook.is_none() && paths.is_none() {
+        return Err((id, Error::Unavailable));
+    }
     let pool = service.pool.clone();
     let operation_grant = grant.clone();
     let install = matches!(request.method, Method::AgentStatuslineInstall);
     let receipt = service
         .statusline_owner
         .start(async move {
-            if install {
-                statusline_workflow::install(pool, paths, operation_grant).await
+            if let Some(hook) = hook {
+                let install = matches!(
+                    hook.action,
+                    sodashitsu_protocol::agent_integrations::HookAction::Install
+                );
+                super::super::agent_integrations::agy_hooks::change(
+                    pool,
+                    agy_path.unwrap(),
+                    operation_grant,
+                    install,
+                )
+                .await
+            } else if install {
+                statusline_workflow::install(pool, paths.unwrap(), operation_grant).await
             } else {
-                statusline_workflow::uninstall(pool, paths, operation_grant).await
+                statusline_workflow::uninstall(pool, paths.unwrap(), operation_grant).await
             }
         })
         .map_err(|_| (id, Error::Busy))?;

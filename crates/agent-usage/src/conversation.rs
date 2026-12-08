@@ -114,6 +114,22 @@ pub(crate) fn copilot_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)
     Some((role, Cow::Borrowed(text)))
 }
 
+pub(crate) fn agy_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
+    let role = match value["type"].as_str()? {
+        "USER_INPUT" => Role::User,
+        "PLANNER_RESPONSE" => Role::Assistant,
+        _ => return None,
+    };
+    let text = value["content"].as_str()?;
+    if text
+        .trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
+        .is_empty()
+    {
+        return None;
+    }
+    Some((role, Cow::Borrowed(text)))
+}
+
 pub(crate) fn record(
     value: &Value,
     engine: ReportedEngine,
@@ -123,10 +139,17 @@ pub(crate) fn record(
     let (role, text) = match engine {
         ReportedEngine::Core(engine) => message_text(value, engine)?,
         ReportedEngine::Copilot => copilot_message_text(value)?,
+        ReportedEngine::Agy => agy_message_text(value)?,
     };
     let (text, shortened) = text_at_limit(&text, TEXT_UNITS);
-    let at = value["timestamp"]
+    let at_value = if engine == ReportedEngine::Agy {
+        &value["created_at"]
+    } else {
+        &value["timestamp"]
+    };
+    let at = at_value
         .as_str()
+        .filter(|value| engine != ReportedEngine::Agy || value.chars().count() <= 100)
         .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned());
     Some((
         Message {

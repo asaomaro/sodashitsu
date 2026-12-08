@@ -69,3 +69,12 @@ fn copilot_title_uses_parent_message_and_no_invented_nested_cwd() {
     assert_eq!(result.title, "real title");
     assert_eq!(result.cwd, None);
 }
+
+#[test]
+fn agy_title_and_cwd_use_raw_provider_rows() {
+    let id = SessionId::parse("11111111-1111-4111-8111-111111111111").unwrap();
+    let row = json!({"type":"USER_INPUT","created_at":"2026-10-15T12:00:00Z","content":"依頼  次","cwd":"/fixture"});
+    let result = header(ReportedEngine::Agy, &id, row.to_string().as_bytes());
+    assert_eq!(result.title, "依頼 次");
+    assert_eq!(result.cwd.as_deref(), Some("/fixture"));
+}

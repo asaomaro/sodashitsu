@@ -1,7 +1,8 @@
 //! Kernel-authenticated local connections to a particular running pane.
 use super::{Error, Result, Shared, lifecycle::Status};
 use sodashitsu_protocol::{
-    agent_report::{Engine, Event},
+    agent_kind::AgentKind,
+    agent_report::Event,
     pane_invocation::{Failure, LINE_BYTES, Operation, Reply, Request, socket_name},
 };
 use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, sync::Arc, time::Duration};
@@ -105,7 +106,7 @@ pub(super) struct ReportOrigin {
 }
 
 impl ReportOrigin {
-    fn capture(peer: u32, engine: Engine, deadline: std::time::Instant) -> Option<Arc<Self>> {
+    fn capture(peer: u32, engine: AgentKind, deadline: std::time::Instant) -> Option<Arc<Self>> {
         let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
         let observed = sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?;
         Some(Arc::new(Self {
@@ -374,10 +375,11 @@ async fn connection(
                     Operation::AgentReport(Event::CodexTurn { .. } | Event::ClaudeTurn { .. })
                 );
                 let engine = match &authenticated.request.operation {
-                    Operation::AgentReport(Event::Start { engine, .. }) => Some(*engine),
-                    Operation::AgentReport(Event::CodexTurn { .. }) => Some(Engine::Codex),
-                    Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(Engine::Claude),
-                    Operation::AgentUsageReport(_) => Some(Engine::Claude),
+                    Operation::AgentReport(Event::Start { engine, .. }) => Some((*engine).into()),
+                    Operation::AgentReport(Event::AgyStart { .. }) => Some(AgentKind::Agy),
+                    Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),
+                    Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(AgentKind::Claude),
+                    Operation::AgentUsageReport(_) => Some(AgentKind::Claude),
                     _ => None,
                 };
                 let _initial = if let Some(engine) = engine
@@ -394,12 +396,12 @@ async fn connection(
                                 bounded_turn_proof(deadline, permit, move |proof_deadline| {
                                     let legacy =
                                         ReportOrigin::capture(peer, engine, proof_deadline);
-                                    let completion = if legacy.is_none() && engine == Engine::Codex
-                                    {
-                                        ReportOrigin::capture_completion(peer, proof_deadline)
-                                    } else {
-                                        None
-                                    };
+                                    let completion =
+                                        if legacy.is_none() && engine == AgentKind::Codex {
+                                            ReportOrigin::capture_completion(peer, proof_deadline)
+                                        } else {
+                                            None
+                                        };
                                     Some((legacy, completion))
                                 })
                                 .await;
@@ -420,7 +422,7 @@ async fn connection(
                         else {
                             return;
                         };
-                        if origin.is_none() && engine == Engine::Codex {
+                        if origin.is_none() && engine == AgentKind::Codex {
                             if let Ok(extra) = turn_proofs.clone().try_acquire_owned() {
                                 authenticated.completion_origin =
                                     bounded_turn_proof(deadline, extra, move |limit| {

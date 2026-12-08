@@ -116,6 +116,25 @@ impl CopilotUsage {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct AgyUsage {
+    pub model: Option<Model>,
+    pub tokens: Tokens,
+    pub updated_at: Option<i64>,
+}
+impl AgyUsage {
+    fn valid(&self) -> bool {
+        self.tokens.valid()
+            && self
+                .updated_at
+                .is_none_or(|time| time.unsigned_abs() <= MAX_TOKENS)
+    }
+    fn wire(self) -> Value {
+        json!({"engine":"agy","basis":"transcript","model":self.model.as_ref().map(Model::as_str),
+            "tokens":self.tokens.wire(),"breakdown":null,"context":null,"updated_at":self.updated_at})
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum Usage {
     Transcript {
         model: Option<Model>,
@@ -204,6 +223,11 @@ pub enum State {
         scanning: bool,
         updates_stopped: bool,
     },
+    Agy {
+        usage: Option<AgyUsage>,
+        scanning: bool,
+        updates_stopped: bool,
+    },
     Unreported,
     Unavailable,
     NotRecorded,
@@ -251,6 +275,18 @@ impl Reading {
                     None => ("not_recorded", Value::Null),
                 }
             }
+            State::Agy {
+                usage,
+                scanning,
+                updates_stopped,
+            } => {
+                progress = Some((scanning, updates_stopped));
+                match usage {
+                    Some(value) if value.valid() => ("recorded", value.wire()),
+                    Some(_) => return Err(wire::Error::InvalidJson),
+                    None => ("not_recorded", Value::Null),
+                }
+            }
             State::Unreported => ("unreported", Value::Null),
             State::Unavailable => ("unavailable", Value::Null),
             State::NotRecorded => ("not_recorded", Value::Null),
@@ -280,6 +316,28 @@ fn encode(value: &Value, max_depth: usize) -> Result<String, wire::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn agy_recorded_usage_has_no_context_or_credit() {
+        let reading = Reading {
+            state: State::Agy {
+                usage: Some(AgyUsage {
+                    model: None,
+                    tokens: Tokens::default(),
+                    updated_at: None,
+                }),
+                scanning: false,
+                updates_stopped: false,
+            },
+            partial: false,
+        };
+        let id = Uuid::from_u128(1);
+        let value: Value = serde_json::from_str(&reading.encode(id, id, id).unwrap()).unwrap();
+        assert_eq!(value["usage"]["engine"], "agy");
+        assert_eq!(value["usage"]["basis"], "transcript");
+        assert!(value["usage"]["breakdown"].is_null());
+        assert!(value["usage"]["context"].is_null());
+        assert!(value["usage"].get("credits").is_none());
+    }
 
     #[test]
     fn pane_usage_payload_carries_only_current_ids_and_numeric_summary() {

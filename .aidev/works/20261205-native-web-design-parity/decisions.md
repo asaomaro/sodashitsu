@@ -496,3 +496,14 @@ D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証�
 - 実装判断: レビュー済みprivate v3のdeadline/旧waiter退役修正を採用し、root点検で見つけたpending許可の非reactive変数をref化する限定v4も独立点検後に取り込む。sourceやgrantの検査を外す変更は行わない。
 
 - 利用手順: 既存`docs/desktop-sharing.md`の未接続一覧と初期許可の説明を同期し、テキスト取得/送信/同期の手順・上限と実OS受入未了を記載する。製品コードの追加範囲は19pathsのまま。
+
+## D112: Antigravity CLIの既存連携設定・会話・履歴再開と記録利用量を一つの利用経路で接続する
+- 背景: 固定TSのConversationKind/headerActionsFor・PastSessions・SessionStart・ExtraAgentRecords/extraEventsをrootが一次照合。AGYの一般会話/履歴は実コードに存在し、古い説明文の「未対応」だけを採用判断に使わない。現在のnativeは種類の検出まで対応し、報告/記録/履歴の対象はClaude/Codex/Copilotのみ。
+- 決定: 同じT4で、AGY一行の既存連携設定、認証済みSessionStart、現在本文・同記録の数値、既存履歴から固定argvでの再開を結ぶ。Core Engineは2種のまま、ReportedEngine/AgyStartとAGY固有UUID・記録locator/数値射影を追加。固定brain/<UUID>/.system_generated/logs/transcript.jsonl、同FDと現在run/report/前面を照合し、JSONLの完全行・既存ページ/探索/型/枠の上限を使う。
+- 設定と所有: 既存SettingsのAGY行だけを有効にし、他providerの未実装ボタンを一括解放しない。固定HOMEのnamed SessionStartを既存owned operation pool/serial owner/単一rename CASで導入・解除し、他の設定と利用者の無効化を保つ。結果不明時は状態再取得し、書込を再送しない。新しい汎用installer/broker/画面・旧設定やwire互換は作らない。
+- 検証: 上流Sol mediumのprivate t4-agy-design-v1とrootの原典メモを基に、実装/試験準備はTerra mediumのprivate提案、rootが読解・反映・実行する。短いprotocol/source/CLI/Web対象と独立点検後に重いbuildをまとめ、既存Settings/履歴/usageの隔離GUI・実PTYで利用操作を完結させる。制御CLI/記録の成功を実AGY provider/modelの成功としない。
+- 範囲: AGYのstatusline/枠・期間分析・子・fork/転送・自動要約/実行モデル、環境消去のあるMuse等は今回の接続と別の既存残差として保つ。本文の既存手動要約入力やメモの共通参照は必要な範囲で結び、対応していない能力を新しい種類だけで有効にしない。正式T4/T6/T7の受入と進捗加点は保留する。
+
+- D112の実装点検: AGYの読取scopeだけでは前面喪失をWebへ通知できないため、購読中に限る1秒確認を既存report_endedへ追加。確定喪失時は次のHub読取で報告世代を退役し、未報告の購読へ戻す。セッション所有ノートのrename直前も前面を再検査する。観測失敗では消さない。全paneの常時監視は増設しない。
+- D112の設定保存: 再帰mkdirによる中間symlinkへの書込準備を避け、HOMEを起点に固定`.gemini/config`を既存の子dir操作で開く。独立再点検の「同じ最終config inodeを同じ最終pathへ戻しつつ祖先だけ交換するケース」は、異なる書込先への効果が示されず、既存の最終dir inode/name・内容CAS・認証publicationを保つ制約として記録し、全祖先identityの新基盤には広げない。初期の中間symlinkを拒否する試験は残す。
+- D112の原典確認: https://antigravity.google/docs/hooks/ を2026-12-09にrootが直読し、名前空間の無効化は`enabled:false`と確認。無関係項目を保持し、無効化した利用者の選択を導入時に変更しない。

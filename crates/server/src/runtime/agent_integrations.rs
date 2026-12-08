@@ -1,3 +1,4 @@
+pub(super) mod agy_hooks;
 mod statusline_command;
 mod statusline_edit;
 pub(super) mod statusline_owner;
@@ -25,7 +26,7 @@ use std::{
 #[derive(Clone)]
 pub(super) struct RootSources {
     pub(super) path: Option<OsString>,
-    pub(super) files: [Option<PathBuf>; 3],
+    pub(super) files: [Option<PathBuf>; 4],
 }
 impl RootSources {
     fn valid(path: &Path) -> bool {
@@ -65,6 +66,7 @@ impl RootSources {
                     ".copilot",
                     "hooks/soda-agent-report.json",
                 ),
+                home.as_deref().map(|p| p.join(".gemini/config/hooks.json")),
             ],
         }
     }
@@ -86,6 +88,9 @@ impl Service {
             #[cfg(test)]
             override_sources: Default::default(),
         }
+    }
+    pub(super) fn agy_path(&self) -> Option<PathBuf> {
+        self.sources().files[3].clone()
     }
     pub(super) fn statusline_paths(&self) -> Option<statusline_workflow::Paths> {
         paths_for(&self.sources())
@@ -364,7 +369,11 @@ fn hook(ctx: &Context, path: &Option<PathBuf>, kind: usize) -> HookStatus {
         Ok(v) => v,
         Err(_) => return HookStatus::Unknown,
     };
-    classify(&value, kind)
+    if kind == 3 {
+        agy_hooks::classify(&value)
+    } else {
+        classify(&value, kind)
+    }
 }
 fn paths_for(sources: &RootSources) -> Option<statusline_workflow::Paths> {
     let settings = sources.files[0].clone()?;
@@ -386,6 +395,7 @@ pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::
         claude: one(0, "claude"),
         codex: one(1, "codex"),
         copilot: one(2, "copilot"),
+        agy: one(3, "agy"),
     };
     let status_line = paths_for(sources).map_or(
         sodashitsu_protocol::statusline_wrap::State::Invalid,
@@ -489,6 +499,7 @@ mod tests {
                 Some(config.clone()),
                 Some(link.clone()),
                 Some(dir.join("missing")),
+                None,
             ],
         };
         let pool = OperationPool::new();
@@ -567,7 +578,7 @@ mod tests {
         std::fs::write(&duplicate, b"{\"hooks\":{},\"hooks\":{}}").unwrap();
         let sources = RootSources {
             path: Some(root.path().as_os_str().to_owned()),
-            files: [Some(large), Some(directory), Some(duplicate)],
+            files: [Some(large), Some(directory), Some(duplicate), None],
         };
         let result = OperationPool::new()
             .start(std::time::Duration::from_secs(2), move |ctx| {

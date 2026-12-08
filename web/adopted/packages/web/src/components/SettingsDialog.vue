@@ -1768,7 +1768,7 @@ function onNativeCancel(ev: Event): void {
               v-if="agentIntegrations.status?.agents[k.value]?.needsUpdate"
               type="button"
               class="settings-btn agent-integration-update"
-              :disabled="agentIntegrationBusy === k.value || agentIntegrations.status?.hooksMutable === false"
+              :disabled="agentIntegrationBusy === k.value || (agentIntegrations.status?.hooksMutable === false && !agentIntegrations.status?.mutableHooks?.includes(k.value))"
               :aria-label="`${k.label} のフックを更新する`"
               @click="updateAgentIntegration(k.value)"
             >
@@ -1777,7 +1777,7 @@ function onNativeCancel(ev: Event): void {
             <button data-assistant-action
               type="button"
               class="settings-btn"
-              :disabled="!agentIntegrations.status || agentIntegrations.status.hooksMutable === false || agentIntegrations.status.agents[k.value]?.installed == null || agentIntegrationBusy === k.value"
+              :disabled="!agentIntegrations.status || (agentIntegrations.status.hooksMutable === false && !agentIntegrations.status.mutableHooks?.includes(k.value)) || agentIntegrations.status.agents[k.value]?.installed == null || agentIntegrationBusy === k.value"
               @click="
                 toggleAgentIntegration(
                   k.value,

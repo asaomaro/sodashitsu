@@ -1,6 +1,6 @@
 //! Discover history using the same verified directories and files as live reads.
 use super::{
-    Metadata, ParentDir, Record, Search, Sources, claude, codex, copilot, record_metadata,
+    Metadata, ParentDir, Record, Search, Sources, agy, claude, codex, copilot, record_metadata,
 };
 use crate::{codex_session_matches, history};
 use sodashitsu_persist::{Error, Kind, Result, Stage, file::Identity, operation::Context};
@@ -107,6 +107,13 @@ impl Sources {
         candidates.extend(self.copilot_candidates(context, &mut copilot_search)?);
         search.partial |= copilot_search.partial;
         search.changed |= copilot_search.changed;
+        let mut agy_search = Search {
+            cutoff: search.cutoff,
+            ..Search::default()
+        };
+        candidates.extend(self.agy_candidates(context, &mut agy_search)?);
+        search.partial |= agy_search.partial;
+        search.changed |= agy_search.changed;
         Ok(candidates)
     }
 
@@ -181,6 +188,55 @@ impl Sources {
         Ok(candidates)
     }
 
+    fn agy_candidates(&self, context: &Context, search: &mut Search) -> Result<Vec<Candidate>> {
+        let mut candidates = Vec::new();
+        let Some(root_path) = self.agy.as_deref() else {
+            return Ok(candidates);
+        };
+        let Some(root) = search.root(context, root_path)? else {
+            return Ok(candidates);
+        };
+        let names = search.names(context, &root)?;
+        for name in names.iter().rev() {
+            if !search.within_cutoff() {
+                break;
+            }
+            let Some(id) = name.to_str().and_then(|v| {
+                ReportedEngine::Agy.parse_session(v)?;
+                ResumeSessionId::parse(v)
+            }) else {
+                continue;
+            };
+            if candidates.len() == 300 {
+                search.partial = true;
+                break;
+            }
+            let Some(session) = search.child(context, &root, Path::new(name))? else {
+                continue;
+            };
+            let Some(system) = search.child(context, &session, Path::new(".system_generated"))?
+            else {
+                continue;
+            };
+            let Some(parent) = search.child(context, &system, Path::new("logs"))? else {
+                continue;
+            };
+            let file = Path::new("transcript.jsonl");
+            let Some(metadata) = record_metadata(context, search, &parent, file)? else {
+                continue;
+            };
+            candidates.push(Candidate {
+                parent: parent.path().to_owned(),
+                directory: parent.identity(),
+                name: file.as_os_str().to_owned(),
+                metadata,
+                engine: ReportedEngine::Agy,
+                id,
+            });
+        }
+        Ok(candidates)
+    }
+
     pub fn resume_record(
         &self,
         context: &Context,
@@ -192,6 +248,30 @@ impl Sources {
             return Ok(None);
         }
         let mut search = history_search();
+        if engine == ReportedEngine::Agy {
+            let found = agy::visit(
+                context,
+                &mut search,
+                self.agy.as_deref(),
+                id.as_session_id(),
+                super::FILE_BYTES,
+                |search, record| {
+                    if !record.still_named(context, search)? {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
+                    Ok(Some(ResumeRecord {
+                        parent: record.parent.path().to_owned(),
+                        directory: record.parent.identity(),
+                        name: record.name.as_os_str().to_owned(),
+                        metadata: record.file.metadata(),
+                    }))
+                },
+            )?;
+            if found.is_none() && search.changed {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+            }
+            return Ok(found);
+        }
         if engine == ReportedEngine::Copilot {
             let found = copilot::visit(
                 context,
@@ -231,7 +311,7 @@ impl Sources {
         let bytes = match engine {
             ReportedEngine::Core(Engine::Claude) => 0,
             ReportedEngine::Core(Engine::Codex) => codex::HEADER_BYTES as usize,
-            ReportedEngine::Copilot => unreachable!(),
+            ReportedEngine::Copilot | ReportedEngine::Agy => unreachable!(),
         };
         for candidate in candidates.into_iter().take(HEADERS) {
             if candidate

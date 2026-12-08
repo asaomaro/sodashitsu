@@ -227,9 +227,29 @@ impl BindingScope {
         let Some(generation) = self.generation.upgrade() else {
             return;
         };
+        let agy = matches!(
+            &self.report,
+            State::Reported {
+                engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy,
+                ..
+            }
+        );
         tokio::select! {
             _ = self.run.ended() => {},
             _ = generation.ended() => {},
+            _ = async {
+                if !agy { return std::future::pending::<()>().await; }
+                loop {
+                    match self.report_origin.as_ref() {
+                        Some((origin, probe)) => match origin.foreground_status(probe) {
+                            Ok(false) => return,
+                            Ok(true) | Err(_) => {},
+                        },
+                        None => return,
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+            } => {},
         }
     }
 
@@ -242,6 +262,7 @@ impl BindingScope {
         self.target.with_current(|| {
             connection
                 .publish_with_attachment(actor, || {
+                    self.check_agy_origin()?;
                     let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
                     let _run = self.run.lock_current().ok_or(Failure::Changed)?;
                     generation.while_open(send).ok_or(Failure::Changed)?
@@ -284,6 +305,7 @@ impl BindingScope {
     ) -> Result<T> {
         self.target.with_current(|| {
             auth.with_current_session_owner(verifier, || {
+                self.check_agy_origin()?;
                 let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
                 let _run = self.run.lock_current().ok_or(Failure::Changed)?;
                 generation.while_open(send).ok_or(Failure::Changed)?
@@ -338,6 +360,7 @@ impl BindingScope {
 
     pub(in crate::runtime) fn check_live_report(&self) -> Result<&State> {
         self.check_live_run()?;
+        self.check_agy_origin()?;
         if self
             .generation
             .upgrade()
@@ -346,6 +369,20 @@ impl BindingScope {
             return Err(Failure::Changed);
         }
         Ok(&self.report)
+    }
+
+    fn check_agy_origin(&self) -> Result<()> {
+        if matches!(
+            &self.report,
+            State::Reported {
+                engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy,
+                ..
+            }
+        ) && !self.matches_reported_foreground()
+        {
+            return Err(Failure::Changed);
+        }
+        Ok(())
     }
 
     pub(in crate::runtime) fn workspace_epoch(&self) -> u64 {

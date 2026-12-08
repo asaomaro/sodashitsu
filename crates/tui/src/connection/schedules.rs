@@ -129,7 +129,7 @@ fn graph_targets(raw: &str) -> Result<Targets, Error> {
                     let _ = sub.count_incomplete;
                 }
                 if let Some(engine) = pane.agent {
-                    if !matches!(engine.as_str(), "claude" | "codex" | "copilot") {
+                    if !matches!(engine.as_str(), "claude" | "codex" | "copilot" | "agy") {
                         return Err(Error::Protocol);
                     }
                     if matches!(engine.as_str(), "claude" | "codex") {
@@ -532,6 +532,19 @@ fn parse_time_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agy_graph_row_does_not_hide_supported_schedule_targets() {
+        let raw = json!({"workspaces":[{"workspace_id":"11111111-1111-4111-8111-111111111111","label":"w","group_id":null,"tabs":[{"tab_id":"22222222-2222-4222-8222-222222222222","label":"t","panes":[{"pane_id":"33333333-3333-4333-8333-333333333333","label":null,"kind":"terminal","run_id":"44444444-4444-4444-8444-444444444444","agent":"agy","subagents":null},{"pane_id":"55555555-5555-4555-8555-555555555555","label":null,"kind":"terminal","run_id":"66666666-6666-4666-8666-666666666666","agent":"claude","subagents":null}]}]}]});
+        let targets = graph_targets(&raw.to_string()).unwrap();
+        assert_eq!(targets.workspaces.len(), 1);
+        assert_eq!(targets.agents.len(), 1);
+        assert_eq!(targets.agents[0].engine.as_deref(), Some("claude"));
+        let mut invalid = raw;
+        invalid["workspaces"][0]["tabs"][0]["panes"][0]["subagents"] =
+            json!({"count":0,"count_incomplete":false});
+        assert!(graph_targets(&invalid.to_string()).is_err());
+    }
 
     #[test]
     fn timestamps_preserve_original_and_resolve_offsets_and_dst() {

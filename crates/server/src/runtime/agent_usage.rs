@@ -131,6 +131,7 @@ impl Broker {
             |sources, context, engine, session| match engine {
                 ReportedEngine::Core(engine) => sources.read(context, engine, session),
                 ReportedEngine::Copilot => sources.read_copilot(context, session),
+                ReportedEngine::Agy => sources.read_agy(context, session),
             },
         )
         .await

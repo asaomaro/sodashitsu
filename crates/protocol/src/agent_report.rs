@@ -39,6 +39,7 @@ impl Engine {
 pub enum ReportedEngine {
     Core(Engine),
     Copilot,
+    Agy,
 }
 
 impl From<Engine> for ReportedEngine {
@@ -51,6 +52,7 @@ impl ReportedEngine {
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "copilot" => Some(Self::Copilot),
+            "agy" => Some(Self::Agy),
             name => Engine::parse(name).map(Self::Core),
         }
     }
@@ -59,6 +61,7 @@ impl ReportedEngine {
         match self {
             Self::Core(engine) => engine.as_str(),
             Self::Copilot => "copilot",
+            Self::Agy => "agy",
         }
     }
 
@@ -66,6 +69,7 @@ impl ReportedEngine {
         match self {
             Self::Core(_) => SessionId::parse(id),
             Self::Copilot => CopilotSessionId::parse(id).map(|session| session.0),
+            Self::Agy => AgySessionId::parse(id).map(|session| session.0),
         }
     }
 }
@@ -125,6 +129,19 @@ impl CopilotSessionId {
             .then(|| Self(SessionId(id.to_owned())))
     }
 
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct AgySessionId(SessionId);
+impl AgySessionId {
+    pub fn parse(id: &str) -> Option<Self> {
+        let uuid = Uuid::parse_str(id).ok()?;
+        (!uuid.is_nil() && uuid.to_string().eq_ignore_ascii_case(id))
+            .then(|| Self(SessionId(id.to_owned())))
+    }
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
@@ -229,6 +246,9 @@ pub enum Event {
     CopilotStart {
         session: CopilotSessionId,
     },
+    AgyStart {
+        session: AgySessionId,
+    },
     End {
         engine: Engine,
         session: SessionId,
@@ -265,9 +285,15 @@ impl Event {
             {
                 return None;
             }
-            return Some(Self::CopilotStart {
-                session: CopilotSessionId::parse(id)?,
-            });
+            return match engine {
+                ReportedEngine::Copilot => Some(Self::CopilotStart {
+                    session: CopilotSessionId::parse(id)?,
+                }),
+                ReportedEngine::Agy => Some(Self::AgyStart {
+                    session: AgySessionId::parse(id)?,
+                }),
+                ReportedEngine::Core(_) => None,
+            };
         };
         let session = SessionId::parse(id)?;
         match name {
@@ -317,6 +343,9 @@ impl Event {
             Self::CopilotStart { session } => json!({
                 "type":"start", "engine":"copilot",
                 "session_id":session.as_str(), "source":"startup",
+            }),
+            Self::AgyStart { session } => json!({
+                "type":"start", "engine":"agy", "session_id":session.as_str(), "source":"startup",
             }),
             Self::End { engine, session } => json!({
                 "type":"end", "engine":engine.as_str(), "session_id":session.as_str(),
@@ -391,6 +420,13 @@ impl State {
                     source: Source::Startup,
                 };
             }
+            Event::AgyStart { session } => {
+                *self = Self::Reported {
+                    engine: ReportedEngine::Agy,
+                    session: session.0,
+                    source: Source::Startup,
+                };
+            }
             Event::End { engine, session } => {
                 if self.matches(ReportedEngine::Core(engine), &session) {
                     *self = Self::Ended;
@@ -448,6 +484,7 @@ impl Reports {
             Event::CopilotStart { session } => {
                 !self.parent.matches(ReportedEngine::Copilot, &session.0)
             }
+            Event::AgyStart { session } => !self.parent.matches(ReportedEngine::Agy, &session.0),
             Event::End { engine, session } => {
                 self.parent.matches(ReportedEngine::Core(*engine), session)
             }
@@ -657,6 +694,18 @@ impl Reports {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn agy_start_roundtrip_and_reject_invalid_sessions() {
+        let id = "f273b50f-f048-4947-81e0-68c86d4f239d";
+        let input = json!({"type":"start","engine":"agy","session_id":id,"source":"startup"});
+        let event = Event::parse(&input).unwrap();
+        assert!(matches!(&event, Event::AgyStart { session } if session.as_str()==id));
+        assert_eq!(event.encode(), input);
+        let reports = Reports::default();
+        assert!(reports.changes_parent(&event));
+        assert!(AgySessionId::parse("00000000-0000-0000-0000-000000000000").is_none());
+        assert!(AgySessionId::parse("not-a-uuid").is_none());
+    }
 
     #[test]
     fn claude_turn_wire_is_closed_and_submit_clears_waiting() {

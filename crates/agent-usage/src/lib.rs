@@ -2,6 +2,8 @@
 #[cfg(target_os = "linux")]
 pub mod account_cost;
 #[cfg(target_os = "linux")]
+mod agy;
+#[cfg(target_os = "linux")]
 pub mod child_usage;
 mod claude;
 mod codex;

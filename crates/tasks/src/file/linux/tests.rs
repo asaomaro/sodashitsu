@@ -515,3 +515,23 @@ fn interactive_uses_fixed_executable_and_revalidates_it() {
         ));
     }
 }
+
+#[test]
+fn agy_resume_uses_fixed_conversation_argument() {
+    use sodashitsu_protocol::{agent_history::ResumeSessionId, agent_report::ReportedEngine};
+    let fixture = Fixture::new();
+    let id = "12345678-1234-4234-8234-123456789abc";
+    let launch = InitialLaunch::resume(
+        &fixture.0,
+        ReportedEngine::Agy,
+        &ResumeSessionId::parse(id).unwrap(),
+        &fixture.path(),
+        &cancel(),
+    )
+    .unwrap();
+    assert_eq!(launch.program().file_name().unwrap(), "agy");
+    assert_eq!(
+        launch.args(),
+        &[OsString::from("--conversation"), OsString::from(id)]
+    );
+}

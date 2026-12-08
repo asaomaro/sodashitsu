@@ -9,7 +9,7 @@ export function nativeUsage(r:UsageReading):AgentUsage|null {
   const u=r.usage;if(r.status!=='recorded'||!u)return null;
   const context=u.context;
   return {paneId:r.pane_id,kind:u.engine,model:u.model,tokens:{basis:u.basis,...counts(u.tokens)},
-    source:u.engine==='claude'?'transcript':u.engine==='codex'?'rollout':'copilot-events',
+    source:u.engine==='claude'?'transcript':u.engine==='codex'?'rollout':u.engine==='copilot'?'copilot-events':'agy-transcript',
     ...(u.updated_at===null?{}:{updatedAt:u.updated_at}),partial:r.partial,
     ...(r.scanning===undefined?{}:{scanning:r.scanning,updatesStopped:r.updates_stopped}),
     ...(u.breakdown?{breakdown:{main:counts(u.breakdown.main),subagents:{...counts(u.breakdown.subagents),...(u.breakdown.subagents.files===null?{}:{files:u.breakdown.subagents.files})}}}:{}),

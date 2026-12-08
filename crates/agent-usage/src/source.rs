@@ -1,5 +1,7 @@
 //! Find an authorized conversation's records below server-selected roots.
 mod account_cost;
+mod agy;
+mod agy_usage;
 mod insights;
 pub use account_cost::{AccountCostObservation, AccountCostScan};
 mod child_transcript;
@@ -61,6 +63,8 @@ pub struct Sources {
     claude: Vec<PathBuf>,
     codex: Option<PathBuf>,
     copilot: Option<PathBuf>,
+    agy: Option<PathBuf>,
+    agy_usage: agy_usage::Cache,
     copilot_usage: copilot_usage::Cache,
     claude_project_name: Option<OsString>,
     invalid_claude_root: bool,
@@ -119,6 +123,9 @@ impl Sources {
         let copilot = home
             .as_ref()
             .map(|path| path.join(".copilot/session-state"));
+        let agy = home
+            .as_ref()
+            .map(|path| path.join(".gemini/antigravity-cli/brain"));
         let codex = codex_home
             .filter(|path| path.is_absolute())
             .or_else(|| home.map(|path| path.join(".codex")))
@@ -128,6 +135,8 @@ impl Sources {
             codex,
             copilot,
             copilot_usage: copilot_usage::Cache::default(),
+            agy,
+            agy_usage: agy_usage::Cache::default(),
             claude_project_name: None,
             invalid_claude_root,
             invalid_codex_root,

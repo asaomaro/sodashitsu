@@ -93,6 +93,7 @@ pub(super) enum Agent {
     Claude,
     Codex,
     Copilot,
+    Agy,
 }
 
 impl Agent {
@@ -101,6 +102,7 @@ impl Agent {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Copilot => "copilot",
+            Self::Agy => "agy",
         }
     }
 }
@@ -472,6 +474,15 @@ impl History {
 mod named_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn agy_projection_accepts_report_but_not_subagent_count() {
+        let mut value = json!({"workspaces":[{"workspace_id":"11111111-1111-4111-8111-111111111111","label":"w","group_id":null,"tabs":[{"tab_id":"22222222-2222-4222-8222-222222222222","label":"t","panes":[{"pane_id":"33333333-3333-4333-8333-333333333333","label":null,"kind":"terminal","run_id":"44444444-4444-4444-8444-444444444444","agent":"agy","subagents":null}]}]}]});
+        assert!(Projection::decode(value.clone()).is_some());
+        value["workspaces"][0]["tabs"][0]["panes"][0]["subagents"] =
+            json!({"count":0,"count_incomplete":false});
+        assert!(Projection::decode(value).is_none());
+    }
 
     #[test]
     fn named_projection_requires_current_distinct_identity_and_bounded_metadata() {

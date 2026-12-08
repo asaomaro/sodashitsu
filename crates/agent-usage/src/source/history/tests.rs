@@ -348,3 +348,51 @@ async fn copilot_candidates_are_bounded_and_mark_partial() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn agy_transcript_uses_exact_uuid_path_for_conversation_history_and_resume() {
+    let home = Temporary::new();
+    let id = "11111111-1111-4111-8111-111111111111";
+    let directory = home
+        .0
+        .join(".gemini/antigravity-cli/brain")
+        .join(id)
+        .join(".system_generated/logs");
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("transcript.jsonl");
+    let user = json!({"type":"USER_INPUT","created_at":"2026-10-15T12:00:00Z","content":"依頼  次","cwd":"/fixture"});
+    let assistant = json!({"type":"PLANNER_RESPONSE","status":"DONE","step_index":1,"created_at":"2026-10-15T12:00:01Z","content":"応答","input_tokens":100,"output_tokens":20,"cache_read_tokens":30});
+    fs::write(&path, format!("{user}\n{assistant}\n")).unwrap();
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let session = ReportedEngine::Agy.parse_session(id).unwrap();
+        let page = sources.conversation(context, ReportedEngine::Agy, &session, None)?.unwrap();
+        assert_eq!(page.messages.len(), 2);
+        assert_eq!(page.messages[0].text, "依頼  次");
+        assert_eq!(page.messages[1].text, "応答");
+        let counts = |reading: sodashitsu_protocol::agent_usage::Reading| {
+            let sodashitsu_protocol::agent_usage::State::Agy { usage: Some(usage), .. } = reading.state else { panic!("missing AGY usage") };
+            (usage.tokens.input, usage.tokens.output, usage.tokens.cache_read, usage.tokens.total)
+        };
+        assert_eq!(counts(sources.read_agy(context, &session)?), (100, 20, 30, 150));
+        use std::io::Write;
+        let mut append = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let next = json!({"type":"PLANNER_RESPONSE","status":"DONE","step_index":2,"created_at":"2026-10-15T12:00:02Z","input_tokens":3,"output_tokens":4,"cache_read_tokens":5});
+        writeln!(append, "{assistant}\n{next}").unwrap();
+        drop(append);
+        assert_eq!(counts(sources.read_agy(context, &session)?), (103, 24, 35, 162));
+        assert_eq!(counts(sources.read_agy(context, &session)?), (103, 24, 35, 162));
+        fs::write(&path, format!("{user}\n{next}\n")).unwrap();
+        assert_eq!(counts(sources.read_agy(context, &session)?), (3, 4, 5, 12));
+        let catalogue = sources.catalogue(context)?;
+        let entry = catalogue.sessions.iter().find(|s| s.engine == ReportedEngine::Agy).unwrap();
+        assert_eq!(entry.session_id.as_str(), id);
+        assert_eq!(entry.title, "依頼 次");
+        assert_eq!(entry.cwd.as_deref(), Some("/fixture"));
+        let record = sources.resume_record(context, ReportedEngine::Agy, &ResumeSessionId::parse(id).unwrap())?.unwrap();
+        assert!(record.verify_current().is_ok());
+        fs::rename(&path, directory.join("old.jsonl")).unwrap();
+        assert!(record.verify_current().is_err());
+        Ok(())
+    }).await;
+}

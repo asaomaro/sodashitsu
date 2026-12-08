@@ -1,6 +1,6 @@
 # 会話とサブエージェントの報告
 
-Linuxで操舵室のペインから起動したClaude Code、Codex、GitHub Copilot CLIは、公式の開始フックで会話IDを操舵室へ報告できます。Claude CodeとCodexは終了も報告します。Claude Codeは、現在の会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間は、通常ログインのHTTPからその実行の報告を確認できます。
+Linuxで操舵室のペインから起動したClaude Code、Codex、GitHub Copilot CLI、Antigravity CLIは、公式の開始フックで会話IDを操舵室へ報告できます。Claude CodeとCodexは終了も報告します。Claude Codeは、現在の会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間は、通常ログインのHTTPからその実行の報告を確認できます。
 
 ## ペインの前面にいるエージェントを確認する
 
@@ -155,6 +155,20 @@ Claude Codeは下の親フック、Codexは既存の完了確認を使い、同�
 }
 ```
 
+### Antigravity CLI（AGY）
+
+採用Vueの候補画面で、設定の「エージェント連携」のAntigravity CLIから導入・解除できます。同じLinuxサーバーへの通常接続が対象です。サーバーのHOMEにある `~/.gemini/config/hooks.json` の `sodashitsu.SessionStart` に次の項目を登録します。ペインのPATHでは同じ配布物の `sodactl` を使ってください。
+
+```json
+{"sodashitsu":{"SessionStart":[{"type":"command","command":"sodactl agent report-hook --engine agy"}]}}
+```
+
+無関係な名前空間・イベント・項目は保持し、解除はこの項目だけを取り除きます。`sodashitsu.enabled` が `false` の場合は無効のまま保持し、導入を拒否します。既にある項目の解除は可能です。「導入済み」は登録の存在を示し、フックの実際の発火を保証しません。不明な同名コマンドや重複、読めない設定を推測して修復しません。設定は256KiBまでです。[AGYのフック仕様](https://antigravity.google/docs/hooks/)
+
+開始フックの `conversationId` にUUIDが必要です。報告元の祖先にいる実際のAGYプロセスとペインの前面を確認して受理します。終了・前面の喪失を確認すると現在の報告を退役し、以後は新しい開始報告が必要です。画面の会話購読中は約1秒ごとにこの失効を確認します。判定できない一時的な観測失敗だけでは報告を消しません。
+
+会話と履歴は `~/.gemini/antigravity-cli/brain/<会話UUID>/.system_generated/logs/transcript.jsonl` の `USER_INPUT` と `PLANNER_RESPONSE` を読みます。履歴からの再開は固定の `agy --conversation <会話UUID>` です。記録は読み取り専用です。AGYのターン終了による自動要約、利用枠・ステータスライン・期間分析・forkは別の対応範囲です。
+
 ### GitHub Copilot CLI
 
 `$COPILOT_HOME/hooks/soda-agent-report.json` に開始フックを登録します。`COPILOT_HOME` を設定していない場合は `~/.copilot/hooks/soda-agent-report.json` です。次はLinuxの例です。
@@ -204,13 +218,13 @@ Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約
 
 フックはLinuxの標準入力パイプと `/proc/self/fd` を使い、標準入力からソケットまで500msで処理を打ち切ります。入力は通常32KiBまで、Claude Codeの `SubagentStop`・親の `Stop` とCodexの `Stop` は128KiBまでです。正規のフックコマンドは処理結果にかかわらず無出力・終了0で、会話や画面へメッセージを書きません。フックへの一般ログイン情報は不要です。
 
-報告は現在のペインから届いた情報です。同じOSアカウントで認証材を読めるプログラムも同じrunの情報を送れるため、エンジンの身元や、前面で動いていて操作を受け付けられるかを独立に確かめる仕組みではありません。異なる会話の遅い終了は現在の報告を変えません。同じ会話IDを再利用した場合はサーバーで報告を確定した順になります。
+報告は現在のペインから届いた情報で、同じOSアカウントで認証材を読めるプログラムも同じrunの情報を送れます。AGYの開始では実際の前面にいるAGY祖先も照合し、確認できない報告で現在の会話を置き換えません。これは提供元のプログラムの真正性や、入力を受け付けられる状態を保証するものではありません。異なる会話の遅い終了は現在の報告を変えません。同じ会話IDを再利用した場合はサーバーで報告を確定した順になります。
 
 `./scripts/smoke --subagent-reports` は公式形式を実CLIへ入力し、親と子の報告、二つの実ペイン、実Rustサーバー、通常ログイン、実ブリッジ、再起動を検証します。Claude CodeとCodexの実アカウントを使ったフック発火や、画面上の表示は未検証です。
 
 ### 現在の会話の本文を読む
 
-通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。種類は `claude`、`codex`、`copilot` です。記録はペインを動かしているサーバーで読みます。
+通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。種類は `claude`、`codex`、`copilot`、`agy` です。記録はペインを動かしているサーバーで読みます。
 
 Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT_HOME`、またはサーバーの `$HOME/.copilot` を使います。その下の `session-state/<会話UUID>/events.jsonl` の開始イベントを照合し、現在の主会話の発言を読みます。 `COPILOT_HOME` を使うときは、Copilot CLIとサーバーに同じ場所を設定してください。 同じ記録を使うトークン、AICとプレミアム回数の取得方法は [現在のペインの利用状況](agent-usage.md) にあります。
 
@@ -222,7 +236,7 @@ Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT
 
 ### 過去の会話を探して再開する
 
-通常ログインの `/api/v1/ws` または現在選択中のSSH接続先で `agent_sessions` を呼びます。 `params` の `kind` に `claude` または `codex`、`query` に見出し、作業フォルダー、会話IDなどの一部、`limit` に1〜200を指定できます。すべて省略でき、件数の既定は100です。
+通常ログインの `/api/v1/ws` または現在選択中のSSH接続先で `agent_sessions` を呼びます。 `params` の `kind` に `claude`、`codex`、`copilot`、`agy`、`query` に見出し、作業フォルダー、会話IDなどの一部、`limit` に1〜200を指定できます。すべて省略でき、件数の既定は100です。
 
 結果の `sessions` は更新時刻の新しい順です。各行に `kind`、`session_id`、`title`、`cwd`、Unixミリ秒の `updated_at` があります。 `cwd` は記録に無い場合に `null` です。見出しは最初の利用者発言を150 UTF-16単位まで表示し、発言を取得できない場合はIDの先頭8文字を返します。検索は大文字と小文字を区別しません。最新の候補300件までの先頭を参照し、件数・探索・WebSocketの応答枠で省略があるときは `partial` を返します。読み込んだ一覧を最大5秒再利用します。
 
@@ -291,6 +305,8 @@ sodactl agent integrations --url "$SODA_URL"
 sodactl agent integrations --url "$SODA_URL" --json
 ```
 
-`--json` は `agents` の下に `claude`、`codex`、`copilot` を返します。`cli` は `detected`（あり）、`not_detected`（なし）、`unknown`（不明）、`hook` は `installed`（導入済み）、`needs_update`（更新が必要）、`not_installed`（未導入）、`unknown`（不明）です。不明の行があっても確認自体は成功します。
+`--json` は `agents` の下に `claude`、`codex`、`copilot`、`agy` を返します。`cli` は `detected`（あり）、`not_detected`（なし）、`unknown`（不明）、`hook` は `installed`（導入済み）、`needs_update`（更新が必要）、`not_installed`（未導入）、`unknown`（不明）です。不明の行があっても確認自体は成功します。
 
 CLI はサーバー起動時の PATH で静的に探します。フックはサーバーが参照するユーザー設定、Claude の `CLAUDE_CONFIG_DIR/settings.json`、Codex の `CODEX_HOME/hooks.json`、Copilot の `COPILOT_HOME/hooks/soda-agent-report.json` を調べます。各変数が未設定または空の場合は HOME の `.claude`、`.codex`、`.copilot` を使います。設定や更新は上記の各エージェントの手動手順に従ってください。個別ペインの PATH、プロジェクトや管理者の設定、信頼承認、実際の発火や報告の認証・到達は確認しません。
+
+AGYの静的確認は同じHOMEの `.gemini/config/hooks.json` を読みます。候補の設定画面の導入・解除では、この固定ファイルを現在の内容と照合して書き換えます。変更の結果が不明な場合は状態を読み直してください。通常配布への切替と全体受入は検証中です。

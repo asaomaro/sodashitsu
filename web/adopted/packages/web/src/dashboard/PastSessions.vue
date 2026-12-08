@@ -17,14 +17,14 @@ const searching = computed(() => { revision.value; return history?.searching ?? 
 const partial = computed(() => { revision.value; return history?.partial ?? false; });
 const error = computed(() => { revision.value; return history?.error ?? ""; });
 const loaded = computed(() => { revision.value; return history?.loaded ?? false; });
-const unsupported = computed(() => !!kind.value && kind.value !== 'claude' && kind.value !== 'codex' && kind.value !== 'copilot');
+const unsupported = computed(() => !!kind.value && kind.value !== 'claude' && kind.value !== 'codex' && kind.value !== 'copilot' && kind.value !== 'agy');
 let generation = 0;
 const visible = () => view.screen === 'history' && pageVisible.value && machines.selectedId === LOCAL_MACHINE_ID && view.connectionState === 'open';
 function load() {
   if (!history || !native || !visible()) return;
   if (unsupported.value) { history.invalidate(); return; }
   const ownerGeneration = generation, connection = native.client.localManagementConnection();
-  history.search({ query: query.value, limit: 100, ...(kind.value === 'claude' || kind.value === 'codex' || kind.value === 'copilot' ? { kind: kind.value } : {}) },
+  history.search({ query: query.value, limit: 100, ...(kind.value === 'claude' || kind.value === 'codex' || kind.value === 'copilot' || kind.value === 'agy' ? { kind: kind.value } : {}) },
     () => generation === ownerGeneration && visible() && connection());
 }
 function owner(): HistoryOwner | null {

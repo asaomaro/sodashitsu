@@ -892,3 +892,189 @@ async fn actual_agent_usage_rejects_a_scope_from_another_runtime() {
     other.finish().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agy_start_requires_actual_foreground_and_retires_on_exit() {
+    use sodashitsu_protocol::agent_report::AgySessionId;
+    use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+    const A: &str = "11111111-1111-4111-8111-111111111111";
+    const B: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::with_shell().await;
+    let shared = f.server.shared.clone();
+    let secret = f.secret();
+    let target = f.target();
+    let (address, mut claim) = child_scope(&f.server, &secret, f.pane).await;
+    claim.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(COPILOT_A).unwrap(),
+    });
+    assert_eq!(
+        invoke(&address, &claim).await,
+        Reply::ReportAccepted(claim.target)
+    );
+    let prior = inspect(&f, target).await;
+    assert_eq!(prior["agent"]["engine"], "copilot");
+    claim.operation = Invocation::AgentReport(Event::AgyStart {
+        session: AgySessionId::parse(A).unwrap(),
+    });
+    // A valid capability from the test process is not foreground AGY proof.
+    assert!(matches!(invoke(&address, &claim).await, Reply::Rejected(_)));
+    assert_eq!(inspect(&f, target).await, prior);
+
+    let (_, mut second) = child_scope(&f.server, &secret, f.pane).await;
+    second.operation = Invocation::AgentReport(Event::AgyStart {
+        session: AgySessionId::parse(B).unwrap(),
+    });
+    let actor = f.root.join("agy");
+    fs::copy("/usr/bin/python3", &actor).unwrap();
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("agy-report.py");
+    fs::write(&script, r#"import os,pathlib,socket,sys,time
+first,second,ready,trigger,changed,stop=sys.argv[1:]
+def send(path):
+ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+  peer.connect('\0'+os.environ['SODA_PANE_SOCKET']); peer.sendall(pathlib.Path(path).read_bytes()); return peer.makefile('rb').readline()
+pathlib.Path(ready).write_bytes(send(first))
+while not pathlib.Path(trigger).exists(): time.sleep(.01)
+pathlib.Path(changed).write_bytes(send(second))
+while not pathlib.Path(stop).exists(): time.sleep(.01)
+"#).unwrap();
+    let first_path = f.root.join("agy-claim-a");
+    let second_path = f.root.join("agy-claim-b");
+    let ready = f.root.join("agy-ready");
+    let trigger = f.root.join("agy-trigger");
+    let changed = f.root.join("agy-changed");
+    let stop = f.root.join("agy-stop");
+    fs::write(&first_path, claim.encode()).unwrap();
+    fs::write(&second_path, second.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {} {} {} {} {}\n",
+        actor.display(),
+        script.display(),
+        first_path.display(),
+        second_path.display(),
+        ready.display(),
+        trigger.display(),
+        changed.display(),
+        stop.display()
+    );
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let result = shared
+        .panes
+        .call(
+            secret,
+            Operation::Input(
+                f.pane,
+                f.run,
+                lease.grant(&shared.auth).unwrap(),
+                command.as_bytes().to_vec(),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["accepted_bytes"], command.len());
+    let wait_file = |path: std::path::PathBuf| async move {
+        tokio::time::timeout(Duration::from_secs(7), async {
+            while !path.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        Reply::parse(&fs::read(path).unwrap()).unwrap()
+    };
+    assert_eq!(wait_file(ready).await, Reply::ReportAccepted(claim.target));
+    let current = inspect(&f, target).await;
+    assert_eq!(current["agent"]["engine"], "agy");
+    assert_eq!(current["agent"]["session_id"], A);
+    fs::write(trigger, b"").unwrap();
+    assert_eq!(
+        wait_file(changed).await,
+        Reply::ReportAccepted(second.target)
+    );
+    let current = inspect(&f, target).await;
+    assert_eq!(current["agent"]["engine"], "agy");
+    assert_eq!(current["agent"]["session_id"], B);
+    let mut watch = pane_question_ws::Socket::open(&f, &f.cookie).await;
+    let subscription = Uuid::new_v4();
+    let watched = watch
+        .call(
+            "agent_conversation_source_watch",
+            Some(json!({
+                "workspace_id": f.workspace, "pane_id": f.pane, "run_id": f.run,
+                "subscription_id": subscription,
+            })),
+        )
+        .await;
+    assert_eq!(
+        watched["result"]["source"],
+        json!({"kind":"agy", "session_id": B})
+    );
+    let (_, mut notes_request) = child_scope(&f.server, &f.secret(), f.pane).await;
+    notes_request.operation = Invocation::AgentSessionNotes;
+    let authenticated = crate::runtime::pane_invocation::Authenticated::for_test(
+        notes_request,
+        tokio::time::Instant::now() + Duration::from_secs(10),
+    );
+    let held = shared
+        .panes
+        .session_tools_proof(authenticated)
+        .await
+        .unwrap();
+    assert_eq!(held.publish(|| ()), Some(()));
+    fs::write(stop, b"").unwrap();
+    assert_eq!(
+        watch.value().await,
+        json!({
+            "event":"agent_conversation_source_changed", "subscription_id":subscription,
+        })
+    );
+    // No report read or rebind has cleared the slot yet.
+    assert_eq!(held.publish(|| ()), None);
+    let graph = watch.call("graph_screen_read", None).await;
+    let graph_pane = graph["result"]["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pane| pane["pane_id"] == json!(f.pane))
+        .unwrap();
+    assert!(graph_pane["agent"].is_null());
+    // Rebind before inspect: work binding must retire the old report and
+    // subscribe to the unreported pane for the next SessionStart.
+    let next = Uuid::new_v4();
+    let rebound = watch
+        .call(
+            "agent_conversation_source_watch",
+            Some(json!({
+                "workspace_id": f.workspace, "pane_id": f.pane, "run_id": f.run,
+                "subscription_id": next,
+            })),
+        )
+        .await;
+    assert_eq!(
+        rebound["result"],
+        json!({"subscription_id":next,"source":null})
+    );
+    tokio::time::timeout(Duration::from_secs(7), async {
+        loop {
+            if inspect(&f, target).await["status"] == "unreported" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // Pane/run remains live: only the foreground actor ended.
+    let status = shared
+        .panes
+        .call(f.secret(), Operation::Status(f.pane))
+        .await
+        .unwrap();
+    assert_eq!(status["run_id"], f.run.to_string());
+    drop(lease);
+    drop(shared);
+    f.finish().await;
+}
