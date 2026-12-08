@@ -522,3 +522,13 @@ D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証�
 - D113の実機確認: 隔離HOME/XDG/PTY上のインストール済みMuse 1.4.25-R9361.1をローカルecho providerで実行し、SessionStartの4項目消去と、同session/tty・別pgrpのhook shell起動を確認した（muse-vendor-probe-v1、exit0）。同pgrp限定案では実機に届かないため、Muse専用のbounded祖先確認へ修正する。他providerの認証条件は変更しない。
 
 - D113の制約: 実vendorで確認したMuse group leaderだけを専用祖先確認の候補とする。hookから同UID/session/ttyの実親鎖を既存deadline/depth内で開き、最初の認識済/曖昧providerで止まる。Muse以外/内側非leaderは拒否し、出生・実行体を再検査する。CLIとserverで同じselectorを使い、Hubの実前面照合を維持する。履歴cwdは照合済み現行metadataのみから取得する。
+
+
+## D114: 既存AGY/MuseのToDoを会話の作業継続へ接続し、共通手動要約を実経路で確認する
+- 背景: D113を91d9ae27でcommit/push後、root一次照合の固定TS AgentTodos.ts全148行/試験全82行/UsageWorkContext.test.ts全43行でAGY tool_calls・Muse direct todo_snapshot_updatedと別stream排除を確認。nativeは両providerをNoneとし、記録のないものも空としていた。
+- 決定: 同じT4内で既存Source::todos/分析用report_excerptへselected SessionIdを渡し、既存normalize/partial/同FD・source/run/publicationの制御を再利用する。AGYは現行PLANNER_RESPONSEの4つのToDo tool名とobject/string args、Museはschema1/exact session/runtime.session/run/eventを読む。未確認record.factの推測分岐は作らない。最新の認識済み不正snapshotで古い一覧を復活させず、snapshot不在はunsupported、明示空は既知0にする。新しい画面/reader基盤や旧形式は作らない。
+- 検証: ToDoの形状/最新不正/空/foreign stream/不在と同じ分析入力を対象試験でまとめ、既存Vueの再読込で実RPCと表示を照合する。共通の手動要約は新規実装せず、既存fake CLI runnerで入力/cached/source切替を同じ利用単位で確認し、実際の接続不足が出た部分だけ直す。変更するagent-usageの対象試験後に通常serverだけをbuildし、未変更のserver全lib/TUI/他OSを再試験しない。独立checkpoint点検/差分再点検を維持し、正式T4/cross/final/受入率は別に保持する。
+
+- D114独立点検の訂正: 同一snapshot内の同IDに不正な後続値がある場合も、先行値を残さない。既存の数字/string/fallback/100byte境界を共通化し、両providerだけで最後のraw rowを確定する。有効な他IDはpartialで保持し、Core/Copilotのnormalize方針は変えない。これは新しいprovider接続内での小さい改善で、推測で別reader/互換基盤を足すものではない。分析用report_excerptへの影響であり、手動要約inputはmessagesのみ。
+
+- D114のID裁定: 最終checkpointで提案された明示ID/位置fallbackの別namespace化は採用しない。rootが直読した固定TSは`String(r.id ?? i).slice(0,100)`の同じID空間でMapへ後勝ち格納しており、数字/string/fallback/切詰め後衝突を同じIDとして扱う現方針に一致する。新しい出力IDを発明する要件はなく、有効な後続値への更新はpartialにしない。既存規則のまま不正な後続値だけ旧値を失効させる。指摘は仕様裁定で解決し、他の未解決実害はない。

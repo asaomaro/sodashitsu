@@ -27,6 +27,12 @@ const search = ref(""),
   error = ref(""),
   busy = ref(false),
   baseline = ref(JSON.stringify(["", "", "", ""]));
+const todoReasonText: Record<'no_record'|'unsupported'|'unreadable'|'limited', string> = {
+  no_record: 'このセッションの記録が見つかりません。',
+  unsupported: 'このCLIの記録からToDo一覧を取得できません。端末側のタスク表示を確認してください。',
+  unreadable: 'このセッションの記録を読み取れません。',
+  limited: '記録の制限によりToDo一覧を取得できません。',
+};
 const draft = () => JSON.stringify([title.value, body.value, tags.value, group.value]);
 const dirty = computed(() => baseline.value !== draft());
 const groups = computed(() =>
@@ -116,7 +122,7 @@ async function load(force = false) {
       select(r.notes.find((n) => n.id === selected.value) ?? r.notes[0] ?? null, true);
     } else {
       const r = await native.client.readSessionTodos(owner.pane, owner.source, owner.valid);
-      if (g === generation) todos.value = { kind:r.source.kind, sessionId:r.source.session_id, items:r.items, partial:r.partial, ...(r.reason ? {unavailableReason:r.reason} : {}) };
+      if (g === generation) todos.value = { kind:r.source.kind, sessionId:r.source.session_id, items:r.items, partial:r.partial, ...(r.reason ? {unavailableReason:todoReasonText[r.reason]} : {}) };
     }
   } catch {
     if (g === generation)

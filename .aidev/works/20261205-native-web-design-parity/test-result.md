@@ -2054,3 +2054,26 @@ D111 pending許可表示の回帰負対照:
 - `muse-gui-v1`（私有driver gui-v2/check-muse.mjs）: 実通常server/CLI・認証socket・PTY・採用Vueで、既存設定からMuse導入→全4環境を消し別pgrpでnative hook→現在のuser/assistant本文→PaneInfoの入力70/出力20/cache30/合計120と料金/文脈の欠測→履歴の種類/検索/metadata cwd→初回actor終了→既存『別ペインで再開』一回→新pane/runと正確な`muse resume UUID`・cwdの単一実起動記録/DOM選択/current ACK→解除/他設定保持/JSエラー0/cleanup、PASS。exit0、19.792s、log SHA256 bce645b755d8afbec7a1842acbeca5eb74ccad57e991d44ae9d17a1fe78e3709。rootは`/tmp/soda-workspace-organization-muse-gui-v1-c8_h1pbr/tmp/soda-muse-gui-REuawz/usage.png`とresult/resume-logを閲覧。
 - GUIはコピーしたPythonをMuseとして使う制御actor/fixture記録。実vendor/modelの会話・再開の成功とは主張しない。実vendor echoによるフック方式の確認とは証拠を分ける。新UI/旧設定readerは追加せず、正式T4/taskcheck・T6/T7・通常埋込配布/別worktree smoke/cross/fresh final・main mergeは未了。
 - `muse-environment-v1`: PTYの固定4項目parserの欠落/重複/空/非UTF8/末尾欠落/不正field/64KiB超拒否の対象1件PASS。exit0、9.124s、log SHA256 d758c2595337de6470751124b0e532dfc1b7f9672499a3f961a26f25edb12397。fresh checkpoint final-review-v1は指摘0、後続runtime/GUI結果の限定範囲も記録。
+
+
+### D114 AGY/Muse ToDoと共通手動要約（検証継続中）
+- 対象HEAD91d9ae27上の所有差分。固定TS AgentTodos/UsageWorkContextをroot一次照合し、既存Source::todosと分析用report_excerptのselected session/現行snapshotを接続。手動要約の入力は既存messages経路であり、分析用ToDo抜粋とは別。
+- 独立checkpointで同IDの後続不正行が古い値を残す点を1件検出。`provider-tools-negative-v1`は修正前の新helperと回帰試験で実行し、狙った2件FAIL（同時に4件PASS）、exit101、28.083s、log SHA256 0250ae0c0dc9848450874c16bdbe23ee4d18e45e3a23b7655b990da65c5f29ff。元の有効項目を復活させないため、同じID正規化で最後のraw rowを選び、不正な置換でも旧値を落とす。修正差分の独立再点検は追加指摘0。
+
+```text
+---- source::report_excerpt::tests::analysis_excerpt_drops_invalid_last_duplicate_for_each_provider stdout ----
+assertion `left == right` failed
+  left: 2
+ right: 1
+---- source::todos::tests::provider_duplicate_invalid_latest_does_not_restore_prior_value stdout ----
+assertion `left == right` failed
+  left: 2
+ right: 1
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 181 filtered out
+```
+- `provider-tools-short-v1`: 修正適用後、ToDo11件＋分析excerpt6件PASS（負対照の2件も同じ対象内で成功）。exit0、30.354s、log SHA256 8208f4b8b28c73e4f0e6f71a3b99e79ead828e3b4291a26b98eda380dd1ddbba。保存test binary `next-t4-provider-tools/bin/agent-usage-tests-tools-v1` SHA256 c696b9f923c71809081afe50cbfa246586e058146507892c465e62a308b97482。
+- `provider-tools-web-v1`: Vue型検査＋Vite候補build/immutable assets保存PASS。exit0、14.240s、log SHA256 61e0ab8a9f0b1ef7439152c6b23e05f4bb92e4c3800d4903c86e1284b60d514c。entry index-BUWUmnM-.js。SessionToolsWindowは既存loadのreason→日本語表だけを追加。
+- fresh checkpointでの明示ID/位置IDのnamespace分離提案は、原典の同じString ID/Map後勝ち規則をroot一次照合し、仕様裁定として非採用・解決。追加の未解決実害はなし。正式T4/taskcheck/cross/finalを代用しない。通常serverとGUIは後続で確認する。
+- `provider-tools-runtime-v1`: 変更するagent-usageの対象試験後に通常serverだけをrelease/locked buildし、immutable `next-t4-provider-tools/bin/soda-tools-v1` を保存。exit0、363.184s、log SHA256 06e0f14ec845b36748024fd593f00ebabbb6d7d5c660eeb3210ffb2c87e9011f、binary SHA256 f6386f1a27fbbf571b3dd504a4a8ab061c7393516bd394f33e0ca2b8d8fb3e04。未変更のCLIはD113の保存binaryを使い、server全lib/TUIは再buildしない。
+- `provider-tools-gui-v1`（私有driver gui-v3/check-tools.mjs）: 新通常server/immutable候補Vue・D113CLIで、既存Muse設定→認証済み制御actor→同じ会話のToDo明示空/完了項目/foreign stream無視/正規空/snapshot不在のunsupportedと日本語表示・0/0非表示を、各追記後の実再読込RPC/応答とDOMで確認。既存fake Claude runnerによる手動要約のuser/assistant入力・結果保存・窓再表示時のcache/追加生成0→同actorの別UUID報告→旧結果退役→新sourceだけの生成2回目、設定解除/他設定保持/JS0/cleanupもPASS。exit0、18.792s、log SHA256 76d9dcf4427de5016a103384db7fc0f190c5cfb63f8cb977f19caca5cc75262d。rootは`/tmp/soda-workspace-organization-provider-tools-gui-v1-235dnynq/tmp/soda-muse-gui-SxYGHq/{todos,unsupported,summary}.png`の3枚とresult.jsonを閲覧。
+- GUIは制御Python actorとfake summary CLIによる実Rust/実Vueの確認で、実vendor/modelの成功ではない。AGY branchは対象domain/file/分析抜粋試験、共有UIはMuse代表で確認。要約入力・cache・source退役は共通実装が動き、新規の要約実装は追加しなかった。正式T4/taskcheck・T6/T7・全体配布/smoke/cross/fresh finalの受入は未了。

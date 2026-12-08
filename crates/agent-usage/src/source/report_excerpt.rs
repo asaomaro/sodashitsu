@@ -101,7 +101,7 @@ fn project(
             partial = true;
             continue;
         };
-        if let Some(found) = todos::snapshot(&row, engine, &mut partial) {
+        if let Some(found) = todos::snapshot(&row, engine, session, &mut partial) {
             latest = Some(found);
         }
         if let Some((message, previous_truncation)) = record(&row, engine, session, 0) {
@@ -225,6 +225,90 @@ mod tests {
         assert!(result.todos.is_empty());
         assert_eq!(result.messages[0].text.encode_utf16().count(), 800);
     }
+    #[test]
+    fn muse_excerpt_uses_only_current_stream_unfinished_todos() {
+        let id = "01991b28-c400-7000-8000-000000000001";
+        let session = ReportedEngine::Muse.parse_session(id).unwrap();
+        let todo = |stream: &str, items: serde_json::Value| {
+            json!({"schema_version":1,"payload_schema_version":1,
+                "stream":{"kind":"session","id":stream},"payload_type":"runtime.session",
+                "payload":{"kind":"run","event":{"kind":"todo_snapshot_updated","items":items}}})
+            .to_string()
+                + "\n"
+        };
+        let input = todo(
+            id,
+            json!([
+            {"id":"a","text":"keep","status":"pending"},
+            {"id":"b","text":"finished","status":"completed"},
+            {"id":"c","text":"working","status":"inProgress"}]),
+        ) + &todo(
+            "01991b28-c400-7000-8000-000000000002",
+            json!([
+                {"text":"foreign newer","status":"pending"}]),
+        );
+        let result = project(ReportedEngine::Muse, &session, 0, true, input.as_bytes());
+        assert!(!result.partial);
+        assert_eq!(result.todos.len(), 2);
+        assert_eq!(result.todos[0].text, "keep");
+        assert_eq!(result.todos[0].status, TodoStatus::Pending);
+        assert_eq!(result.todos[1].text, "working");
+        assert_eq!(result.todos[1].status, TodoStatus::InProgress);
+    }
+
+    #[test]
+    fn agy_excerpt_uses_tool_calls_and_never_restores_old_after_empty_or_invalid() {
+        let session = ReportedEngine::Agy
+            .parse_session("11111111-1111-4111-8111-111111111111")
+            .unwrap();
+        let row = |args: serde_json::Value| {
+            json!({"type":"PLANNER_RESPONSE",
+            "tool_calls":[{"name":"update_plan","args":args}]})
+            .to_string()
+                + "\n"
+        };
+        let old = row(json!({"plan":[{"step":"old","status":"pending"},
+            {"step":"done","status":"completed"}]}));
+        let previous = project(ReportedEngine::Agy, &session, 0, true, old.as_bytes());
+        assert_eq!(previous.todos.len(), 1);
+        assert_eq!(previous.todos[0].text, "old");
+        let empty = project(
+            ReportedEngine::Agy,
+            &session,
+            0,
+            true,
+            (old.clone() + &row(json!({"plan":[]}))).as_bytes(),
+        );
+        assert!(!empty.partial && empty.todos.is_empty());
+        let invalid = project(
+            ReportedEngine::Agy,
+            &session,
+            0,
+            true,
+            (old + &row(json!("{bad}"))).as_bytes(),
+        );
+        assert!(invalid.partial && invalid.todos.is_empty());
+    }
+
+    #[test]
+    fn analysis_excerpt_drops_invalid_last_duplicate_for_each_provider() {
+        let session = ReportedEngine::Muse
+            .parse_session("01991b28-c400-7000-8000-000000000001")
+            .unwrap();
+        let rows = json!([{"id":"x","text":"obsolete","status":"pending"},
+            {"id":"keep","text":"current","status":"pending"},
+            {"id":"x","text":"invalid latest","status":"unknown"}]);
+        let agy = json!({"type":"PLANNER_RESPONSE","tool_calls":[{"name":"write_todos","args":{"items":rows}}]});
+        let muse = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":session.as_str()},"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"todo_snapshot_updated","items":rows}}});
+        for (row, engine) in [(agy, ReportedEngine::Agy), (muse, ReportedEngine::Muse)] {
+            let input = row.to_string() + "\n";
+            let excerpt = project(engine, &session, 0, true, input.as_bytes());
+            assert!(excerpt.partial);
+            assert_eq!(excerpt.todos.len(), 1);
+            assert_eq!(excerpt.todos[0].text, "current");
+        }
+    }
+
     #[test]
     fn copilot_messages_and_todos_use_existing_projection() {
         let session = SessionId::parse("example").unwrap();

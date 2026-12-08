@@ -223,3 +223,7 @@ D112の限定検証: AGY設定→実前面からの開始報告→既存会話/�
 D113のT4追加対象: `protocol/agent_report,agent_usage,agent_integrations,graph`、`pty/linux/observation,observation/proc`と既存classifier、`sodactl/agent_hook,pane_invocation,agent_integrations,graph_reads`、`agent-usage`の固定Muse locator/body/history/数値cache、`tasks::InitialLaunch::resume`、serverの既存報告/前面/publication/graph/settings/usage経路、採用Vueとnative projection/codec/Client、TUI予約の種類集合、および対象試験。環境消去時のMuse設定→正規報告→既存会話/数値/履歴/固定再開→解除を一つの利用単位にし、同じT4で検証する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4, AC-I5。正式チェックは全体残差とともに継続。
 
 - D113限定チェックポイント: Museの既存連携設定・認証SessionStart・現在本文/記録数値・履歴の実一回再開とcwdを、通常binary/採用Vueの隔離GUIで接続確認。環境消去・別pgrpは専用祖先確認で対応し、境界の対象試験/独立checkpointレビューを記録。ToDo/子/fork/runner・期間/枠と正式T4受入は残す。T4のチェックと進捗加点は変更しない。
+
+D114のT4追加対象: `agent-usage/src/source/{todos,report_excerpt}.rs`と既存対象試験、採用SessionToolsWindow/ConversationWindowと既存native adapterの利用操作確認。AGY/MuseのToDo表示・再読込・最新不正/空/別streamと、同じ現会話の手動要約入力/cache/source退役をまとめて完結する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。新work・技術層別の細分taskは作らず、既存Source/ownerと原典の処理を再用する。
+
+D114限定実績: AGY/Muse ToDo・分析抜粋の対象17件、同ID不正置換の修正前2FAIL→適用後PASSと独立差分点検、候補VueのToDo/取得不能理由と共通手動要約/cache/source退役の隔離GUIを確認。新しい要約実装・画面を追加せず既存の共通経路を利用。正式T4全体のチェックは引き続き未完。

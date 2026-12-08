@@ -40,6 +40,22 @@ fn bounded(s: &str, max: usize, partial: &mut bool) -> String {
     }
     s[..end].to_owned()
 }
+fn item_id(row: &Value, fallback: &str, partial: &mut bool) -> Option<String> {
+    let id = match row.get("id") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        None => fallback.to_owned(),
+        _ => {
+            *partial = true;
+            return None;
+        }
+    };
+    if id.is_empty() {
+        *partial = true;
+        return None;
+    }
+    Some(bounded(&id, 100, partial))
+}
 fn item(
     row: &Value,
     fallback: &str,
@@ -62,19 +78,7 @@ fn item(
         *partial = true;
         return None;
     };
-    let id = match row.get("id") {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Number(n)) => n.to_string(),
-        None => fallback.to_owned(),
-        _ => {
-            *partial = true;
-            return None;
-        }
-    };
-    if id.is_empty() {
-        *partial = true;
-        return None;
-    }
+    let id = item_id(row, fallback, partial)?;
     let description = if description_allowed {
         match row.get("description") {
             Some(Value::String(s)) => Some(bounded(s, 4000, partial)),
@@ -88,7 +92,7 @@ fn item(
         None
     };
     Some(TodoItem {
-        id: bounded(&id, 100, partial),
+        id,
         text: bounded(text, 4000, partial),
         status,
         description,
@@ -113,14 +117,94 @@ fn normalize(rows: &Value, partial: &mut bool) -> Option<Vec<TodoItem>> {
     }
     Some(items)
 }
+// Provider snapshots retain the last row for each normalized ID, including an
+// invalid replacement. Normalization and output limits remain shared.
+fn provider_normalize(rows: &Value, partial: &mut bool) -> Option<Vec<TodoItem>> {
+    let Some(rows) = rows.as_array() else {
+        *partial = true;
+        return None;
+    };
+    if rows.len() > 500 {
+        *partial = true;
+    }
+    let mut slots: Vec<(String, Option<TodoItem>)> = Vec::new();
+    for (i, row) in rows.iter().take(500).enumerate() {
+        let fallback = i.to_string();
+        let Some(id) = item_id(row, &fallback, partial) else {
+            continue;
+        };
+        let value = item(row, &fallback, false, partial);
+        if let Some(index) = slots.iter().position(|(previous, _)| *previous == id) {
+            slots[index].1 = value;
+        } else {
+            slots.push((id, value));
+        }
+    }
+    let result: Vec<TodoItem> = slots.into_iter().filter_map(|(_, item)| item).collect();
+    if !rows.is_empty() && result.is_empty() {
+        return None;
+    }
+    Some(result)
+}
+
 // Outer None means unrelated; Some(None) is a recognizable but invalid snapshot.
 pub(super) fn snapshot(
     row: &Value,
     engine: ReportedEngine,
+    session: &SessionId,
     partial: &mut bool,
 ) -> Option<Option<Vec<TodoItem>>> {
     match engine {
-        ReportedEngine::Agy | ReportedEngine::Muse => None,
+        ReportedEngine::Agy => {
+            if row["type"] != "PLANNER_RESPONSE" {
+                return None;
+            }
+            let tools = row.get("tool_calls")?.as_array()?;
+            let mut found = None;
+            for tool in tools {
+                if !matches!(
+                    tool["name"].as_str(),
+                    Some("TodoWrite" | "write_todos" | "update_todo" | "update_plan")
+                ) {
+                    continue;
+                }
+                let args = match tool.get("args") {
+                    Some(Value::String(s)) => serde_json::from_str::<Value>(s).ok(),
+                    Some(value) => Some(value.clone()),
+                    None => None,
+                };
+                found = Some(match args {
+                    Some(args) => provider_normalize(
+                        args.get("todos")
+                            .filter(|v| !v.is_null())
+                            .or_else(|| args.get("plan").filter(|v| !v.is_null()))
+                            .or_else(|| args.get("items"))
+                            .unwrap_or(&Value::Null),
+                        partial,
+                    ),
+                    None => {
+                        *partial = true;
+                        None
+                    }
+                });
+            }
+            found
+        }
+        ReportedEngine::Muse => {
+            if !crate::conversation::muse_matches(row, session) {
+                return None;
+            }
+            let payload = &row["payload"];
+            let event = if row["payload_type"] == "runtime.session" && payload["kind"] == "run" {
+                &payload["event"]
+            } else {
+                return None;
+            };
+            if event["kind"] != "todo_snapshot_updated" {
+                return None;
+            }
+            Some(provider_normalize(&event["items"], partial))
+        }
         ReportedEngine::Core(Engine::Claude) => {
             if row.get("isSidechain").and_then(Value::as_bool) == Some(true) {
                 return None;
@@ -263,7 +347,7 @@ impl Sources {
                             partial = true;
                             continue;
                         };
-                        if let Some(snapshot) = snapshot(&row, engine, &mut partial) {
+                        if let Some(snapshot) = snapshot(&row, engine, session, &mut partial) {
                             found = Some(snapshot);
                             break;
                         }
@@ -289,7 +373,11 @@ impl Sources {
                     None if offset != 0 || partial || search.partial => {
                         unavailable(TodoReason::Limited, true)
                     }
-                    None if engine == ReportedEngine::Copilot => {
+                    None if matches!(
+                        engine,
+                        ReportedEngine::Copilot | ReportedEngine::Agy | ReportedEngine::Muse
+                    ) =>
+                    {
                         unavailable(TodoReason::Unsupported, false)
                     }
                     None => available(Vec::new(), false),
@@ -435,28 +523,83 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn provider_duplicate_invalid_latest_does_not_restore_prior_value() {
+        let session = ReportedEngine::Muse
+            .parse_session("01991b28-c400-7000-8000-000000000001")
+            .unwrap();
+        let rows = json!([
+            {"id":"x","text":"obsolete","status":"pending"},
+            {"id":"keep","text":"current","status":"inProgress"},
+            {"id":"x","text":"invalid latest","status":"unknown"}
+        ]);
+        let agy = json!({"type":"PLANNER_RESPONSE","tool_calls":[{"name":"TodoWrite","args":{"todos":rows}}]});
+        let muse = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":session.as_str()},"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"todo_snapshot_updated","items":rows}}});
+        for (row, engine) in [(agy, ReportedEngine::Agy), (muse, ReportedEngine::Muse)] {
+            let mut partial = false;
+            let items = snapshot(&row, engine, &session, &mut partial)
+                .unwrap()
+                .unwrap();
+            assert!(partial);
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].text, "current");
+        }
+        let all_bad = json!([{"id":"x","text":"old","status":"pending"},{"id":"x","text":"bad","status":"invalid"}]);
+        let mut partial = false;
+        assert!(provider_normalize(&all_bad, &mut partial).is_none());
+        assert!(partial);
+        // Numeric/string IDs and different long IDs can normalize to the same ID.
+        for (first, last) in [
+            (json!(7), json!("7")),
+            (
+                json!("a".repeat(100) + "first"),
+                json!("a".repeat(100) + "last"),
+            ),
+        ] {
+            let rows = json!([{"id":first,"text":"old","status":"pending"}, {"id":last,"text":"bad","status":"invalid"}]);
+            let mut partial = false;
+            assert!(provider_normalize(&rows, &mut partial).is_none());
+            assert!(partial);
+        }
+    }
+
+    #[test]
     fn recognizes_current_snapshots_and_empty() {
         let mut partial = false;
         let claude = json!({"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[]}}]}});
         assert!(
-            snapshot(&claude, ReportedEngine::Core(Engine::Claude), &mut partial)
-                .unwrap()
-                .unwrap()
-                .is_empty()
+            snapshot(
+                &claude,
+                ReportedEngine::Core(Engine::Claude),
+                &SessionId::parse("session").unwrap(),
+                &mut partial
+            )
+            .unwrap()
+            .unwrap()
+            .is_empty()
         );
         let codex = json!({"type":"response_item","payload":{"type":"function_call","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"check\",\"status\":\"completed\"}]}"}});
         assert_eq!(
-            snapshot(&codex, ReportedEngine::Core(Engine::Codex), &mut partial)
-                .unwrap()
-                .unwrap()[0]
+            snapshot(
+                &codex,
+                ReportedEngine::Core(Engine::Codex),
+                &SessionId::parse("session").unwrap(),
+                &mut partial
+            )
+            .unwrap()
+            .unwrap()[0]
                 .text,
             "check"
         );
         let copilot = json!({"type":"tool.execution_start","data":{"toolName":"write_todos","arguments":{"items":[{"text":"work","status":"pending"}]}}});
         assert_eq!(
-            snapshot(&copilot, ReportedEngine::Copilot, &mut partial)
-                .unwrap()
-                .unwrap()[0]
+            snapshot(
+                &copilot,
+                ReportedEngine::Copilot,
+                &SessionId::parse("session").unwrap(),
+                &mut partial
+            )
+            .unwrap()
+            .unwrap()[0]
                 .text,
             "work"
         );
@@ -466,11 +609,59 @@ mod tests {
     fn ignores_children_and_marks_invalid_snapshot() {
         let mut partial = false;
         let child = json!({"agentId":"child","type":"tool.execution_start","data":{"toolName":"write_todos","arguments":{"items":[]}}});
-        assert!(snapshot(&child, ReportedEngine::Copilot, &mut partial).is_none());
+        assert!(
+            snapshot(
+                &child,
+                ReportedEngine::Copilot,
+                &SessionId::parse("session").unwrap(),
+                &mut partial
+            )
+            .is_none()
+        );
         let child = json!({"isSidechain":true,"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[]}}]}});
-        assert!(snapshot(&child, ReportedEngine::Core(Engine::Claude), &mut partial).is_none());
+        assert!(
+            snapshot(
+                &child,
+                ReportedEngine::Core(Engine::Claude),
+                &SessionId::parse("session").unwrap(),
+                &mut partial
+            )
+            .is_none()
+        );
         assert!(normalize(&json!([{"content":"bad","status":"unknown"}]), &mut partial).is_none());
         assert!(partial);
+    }
+
+    #[test]
+    fn provider_todos_scope_snapshot_and_invalid_newer() {
+        let session = SessionId::parse("0191d3b6-9a39-7c48-8d9a-5f15a3d2ac00").unwrap();
+        let mut partial = false;
+        let agy = json!({"type":"PLANNER_RESPONSE","tool_calls":[{"name":"TodoWrite","args":{"todos":[{"id":"x","text":"old","status":"pending"},{"id":"x","text":"new","status":"inProgress"}]}}]});
+        let items = snapshot(&agy, ReportedEngine::Agy, &session, &mut partial)
+            .unwrap()
+            .unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].text, "new");
+        let mut bad = agy.clone();
+        bad["tool_calls"][0]["args"] = json!("{bad}");
+        assert!(
+            snapshot(&bad, ReportedEngine::Agy, &session, &mut partial)
+                .unwrap()
+                .is_none()
+        );
+        assert!(partial);
+        let mut muse = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":session.as_str()},"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"todo_snapshot_updated","items":[]}}});
+        assert!(
+            snapshot(&muse, ReportedEngine::Muse, &session, &mut partial)
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
+        muse["stream"]["id"] = json!("other");
+        assert!(snapshot(&muse, ReportedEngine::Muse, &session, &mut partial).is_none());
+        muse["stream"]["id"] = json!(session.as_str());
+        muse["schema_version"] = json!(2);
+        assert!(snapshot(&muse, ReportedEngine::Muse, &session, &mut partial).is_none());
     }
 
     #[test]
@@ -563,6 +754,60 @@ mod file_tests {
             assert!(result.partial);
             assert_eq!(result.items.len(), 1);
             assert_eq!(result.items[0].text, "new");
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn provider_records_use_latest_validated_snapshot_and_exact_muse_stream() {
+        let home = Temporary::new();
+        let agy_id = "11111111-1111-4111-8111-111111111111";
+        let agy_dir = home
+            .0
+            .join(".gemini/antigravity-cli/brain")
+            .join(agy_id)
+            .join(".system_generated/logs");
+        fs::create_dir_all(&agy_dir).unwrap();
+        let agy_path = agy_dir.join("transcript.jsonl");
+        let old = json!({"type":"PLANNER_RESPONSE","tool_calls":[{"name":"TodoWrite","args":{"todos":[{"text":"old","status":"pending"}]}}]});
+        let invalid =
+            json!({"type":"PLANNER_RESPONSE","tool_calls":[{"name":"update_plan","args":"{bad}"}]});
+        fs::write(&agy_path, format!("{old}\n{invalid}\n")).unwrap();
+        let muse_id = "01991b28-c400-7000-8000-000000000001";
+        let date = super::super::muse::dates(muse_id).unwrap().remove(0);
+        let muse_dir = home
+            .0
+            .join(".local/share/muse/sessions")
+            .join(date)
+            .join(muse_id);
+        fs::create_dir_all(&muse_dir).unwrap();
+        let muse_path = muse_dir.join("session.jsonl");
+        let muse = |stream: &str, items: Value| json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":stream},"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"todo_snapshot_updated","items":items}}});
+        fs::write(
+            &muse_path,
+            format!(
+                "{}\n{}\n",
+                muse(muse_id, json!([])),
+                muse("other", json!([{"text":"foreign","status":"pending"}]))
+            ),
+        )
+        .unwrap();
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        run(move |context| {
+            let agy = ReportedEngine::Agy.parse_session(agy_id).unwrap();
+            let muse = ReportedEngine::Muse.parse_session(muse_id).unwrap();
+            let invalid = roots.todos(context, ReportedEngine::Agy, &agy)?;
+            assert_eq!(invalid.state, TodoState::Unavailable);
+            assert_eq!(invalid.reason, Some(TodoReason::Limited));
+            assert!(invalid.partial && invalid.items.is_empty());
+            let empty = roots.todos(context, ReportedEngine::Muse, &muse)?;
+            assert_eq!(empty.state, TodoState::Available);
+            assert!(empty.items.is_empty());
+            fs::write(&agy_path, "{}\n").unwrap();
+            let absent = roots.todos(context, ReportedEngine::Agy, &agy)?;
+            assert_eq!(absent.state, TodoState::Unavailable);
+            assert_eq!(absent.reason, Some(TodoReason::Unsupported));
             Ok(())
         })
         .await;
