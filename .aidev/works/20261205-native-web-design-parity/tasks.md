@@ -49,6 +49,7 @@
       中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。共有設定の保存/通知/CASと現在選択対象のpane/tab/workspace閉鎖を追加で実接続検証。項目単位のグループ作成/所属/並べ替え、実Git本体/linkedのatomic所属、ペインD&D、mobile追加キー/実入力/fit/desktop復帰を候補で追加検証。非表示対象/関連worktree一括、OTP/TOTP/追加ログイン設定とworktree専用一覧/既存・新規branch作成も実接続検証。worktree削除・関連一括/非選択閉鎖、端末画像/ファイル・入力モード、設定復帰後IMEとPTYテーマ問い合わせも実接続検証。独自commands 3種と外観/キー設定の残代表を追加で実接続検証。正式T3taskcheck R1/R2の指摘3件を修正し負対照/正例を確認。R2修正の独立再確認はround上限を維持してfresh finalへ継承。T3は隔離Linux候補の限定完了であり、配布入口/正式別worktree smoke/全画素と実機の範囲はT7/testへ継承する。
 
 - [ ] T4: エージェントと作業管理を既存画面へ接続する
+      D106追加対象: `crates/server/src/runtime/machines/graph_proof.rs`、`panes/graph_jobs.rs`、`panes/graph_delivery/`、`crates/domain/src/graph_links.rs`、採用`LinkPanel.vue`、現行`NativeGraph`と関連試験。通常TriggerのB↔C・同B別paneを既存予約/履歴で検証し、重要境界は独立点検する。
       対象: TS `packages/web/src/screens/screens.ts::SCREENS` と監査表の `ConversationWindow.vue::load/show/cached/generate`、`SessionToolsWindow.vue::dirty/save/sessionKey`、`ScheduleView.vue::refresh/save/run/remove`。関連する native の入口は `web/src/components/WorkspaceSession.vue::template` と監査表の機能別処理。
       依存: T3
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4
@@ -189,3 +190,6 @@ T4追加実績（D96）: Copilot現在会話から既存要約画面の生成/�
 T6 CDP候補の追加実績（D99–D101）: 原典DesktopCdpViewと外部companionを専用Rust lane/current hash registryへ接続。実Chromium/実SSHで招待・登録、B一覧から接続、画素、閲覧時の非入力、明示操作・日本語DOM・fit・停止・再接続・解除と正常終了を候補で確認。停止時の共有mux退役通知競合と、初回status失敗時のlease保持を負対照で再現し修正。protocol1件・Web21件/型/build・server一意34件を確認し、実VSCode/Windows/WSL自動起動、T6全体taskcheck・正式配布受入を完了とはしない。全体進捗率は据置き。
 
 T4遠隔グラフの中間実績（D102–D104/デバッグD1）: 既存GraphCanvasからA所有のBノード登録/配置保存、done・blocked各両方向の実PTY1回、停止中の非送信、物理再接続後の非再送と新規送信、Bのpane消失後の同機器rekeyと線/位置保持を通常binで確認。新capabilityのWeb受入漏れを負対照付きで修正し、B workspaceの実選択DOMとA所有graph保持も確認。正式T4全体点検/T7埋込配布・全画素比較、両側remoteの線/remote監督・承認代理等は未了。候補確認のためT4チェックと全体受入率は据置き。
+
+## T4 D106 限定接続チェックポイント
+両遠隔の通常Trigger（別B/C、同B別pane）を既存GraphAgent/Tail/予約/履歴へ接続し、84domain/24Web/22serverと採用Vueの実SSH client・PTYで確認した。再接続baseline・新規completion、無関係pane非入力、既存A↔Bの退行確認を含む。T4全体は未完了のまま、remote監督・承認代理と全体点検を継続する。詳細はtest-result D106。

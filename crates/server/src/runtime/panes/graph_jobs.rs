@@ -987,7 +987,7 @@ mod tests {
 
 pub(super) struct MixedFlight {
     intent: Intent,
-    scope: Arc<crate::runtime::panes::graph_delivery::mixed_authority::MixedWrite>,
+    scope: Arc<crate::runtime::panes::graph_delivery::remote_pair::RemoteScope>,
     local_source: bool,
     waiting: Waiting,
     lines: Vec<String>,
@@ -1009,6 +1009,55 @@ impl State {
                 Some(DeliveryKind::Completion | DeliveryKind::ApprovalTrigger)
             ) {
                 return None;
+            }
+            use crate::runtime::panes::graph_delivery::remote_pair::{
+                RemotePairWrite, RemoteScope,
+            };
+            if let (
+                Endpoint::Remote {
+                    machine_id: from_machine,
+                    pane_id: from_pane,
+                },
+                Endpoint::Remote {
+                    machine_id: to_machine,
+                    pane_id: to_pane,
+                },
+            ) = (candidate.link.from, candidate.link.to)
+            {
+                let from = self.graph_remote_proofs.get(&candidate.link.from)?.clone();
+                let to = self.graph_remote_proofs.get(&candidate.link.to)?.clone();
+                let from_run = from.run();
+                let to_run = to.run();
+                if from.machine() != from_machine
+                    || to.machine() != to_machine
+                    || from_run.pane_id != from_pane
+                    || to_run.pane_id != to_pane
+                    || from_run.run_id != candidate.source.run_id
+                    || from_run.agent_id != candidate.source.agent_id
+                    || to_run.run_id != candidate.target.run_id
+                    || to_run.agent_id != candidate.target.agent_id
+                {
+                    return None;
+                }
+                let cause = match candidate.cause {
+                    sodashitsu_domain::graph_links::trigger::Cause::Completed(n) => {
+                        sodashitsu_protocol::graph_agent::Cause::Completed(n)
+                    }
+                    sodashitsu_domain::graph_links::trigger::Cause::Approval(n) => {
+                        sodashitsu_protocol::graph_agent::Cause::Blocked(n)
+                    }
+                };
+                let pair = RemotePairWrite::new(
+                    self.clients.clone(),
+                    intent.gate.clone(),
+                    from,
+                    to,
+                    now + PREPARE_LIFETIME,
+                    cause,
+                );
+                let scope = Arc::new(RemoteScope::Pair(pair));
+                scope.with_current(|| ())?;
+                return Some((scope, false));
             }
             let (local, local_actor, local_cause, remote, local_source) =
                 match (candidate.link.from, candidate.link.to) {
@@ -1046,7 +1095,7 @@ impl State {
                 now + PREPARE_LIFETIME,
                 local_source,
             )
-            .map(|scope| (scope, local_source))
+            .map(|scope| (Arc::new(RemoteScope::Mixed(scope)), local_source))
         })();
         if let Some((scope, local_source)) = target {
             self.graph_flight = Some(ActiveFlight::Mixed(MixedFlight {
@@ -1107,9 +1156,12 @@ impl State {
             .delivery(flight.intent.candidate)
             .and_then(|link| link.delivery_output_lines())
             .ok_or(Error::Conflict)?;
+        if flight.scope.is_pair() && flight.have_lines {
+            return self.mixed_barrier(false);
+        }
         if flight.local_source || flight.have_lines {
-            let selection = flight
-                .scope
+            let mixed = flight.scope.mixed().ok_or(Error::Conflict)?;
+            let selection = mixed
                 .local
                 .graph_selection()
                 .ok_or(Error::Conflict)?
@@ -1118,14 +1170,14 @@ impl State {
                 .agents
                 .bind_graph_delivery_proof(
                     selection,
-                    flight.scope.local_actor.agent_id,
+                    mixed.local_actor.agent_id,
                     Some(if flight.local_source {
                         flight.intent.from_kind
                     } else {
                         flight.intent.to_kind
                     }),
-                    flight.scope.local_cause,
-                    flight.scope.deadline,
+                    mixed.local_cause,
+                    flight.scope.deadline(),
                 )
                 .map_err(observation_error)?;
             let owner = self
@@ -1140,7 +1192,7 @@ impl State {
                 admission,
                 reply: ObservationReply::Caller(reply),
             });
-            let deadline = flight.scope.deadline;
+            let deadline = flight.scope.deadline();
             Ok(Box::pin(async move {
                 Progress::MixedObserved(proof, wait_for_actor(receive, deadline).await)
             }))
@@ -1154,7 +1206,7 @@ impl State {
                 }
             };
             let receive = crate::runtime::panes::graph_delivery::remote_lane::submit_tail(
-                flight.scope.remote.link(),
+                flight.scope.source().link(),
                 flight.scope.clone(),
                 1,
                 cause,
@@ -1211,12 +1263,16 @@ impl State {
         let next = match progress {
             Progress::MixedRetry => self.mixed_prepare(&flight),
             Progress::MixedObserved(proof, reply) => {
+                let Some(mixed) = flight.scope.mixed() else {
+                    self.finish_mixed(flight, InputWrite::Unwritten);
+                    return;
+                };
                 let agent = reply
                     .map_err(observation_error)
                     .and_then(|reply| reply.agent().ok_or(Error::Conflict));
                 match agent {
                     Ok(agent)
-                        if agent.id() == flight.scope.local_actor.agent_id
+                        if agent.id() == mixed.local_actor.agent_id
                             && agent.kind()
                                 == if flight.local_source {
                                     flight.intent.from_kind
@@ -1248,7 +1304,7 @@ impl State {
                                     .and_then(|link| link.delivery_output_lines())
                                     .ok_or(Error::Conflict)?;
                                 let receive = owner.request_mixed_graph_tail(
-                                    flight.scope.clone(),
+                                    mixed.clone(),
                                     lines,
                                     flight.intent.from_kind,
                                     proof,
@@ -1269,10 +1325,9 @@ impl State {
                 }
             }
             Progress::MixedLocalTail(Ok(material)) => {
-                if !flight
-                    .scope
-                    .set_source_material(material.pinned, material.output)
-                {
+                if !flight.scope.mixed().is_some_and(|scope| {
+                    scope.set_source_material(material.pinned, material.output)
+                }) {
                     Err(Error::Conflict)
                 } else {
                     flight.lines = material.lines;
@@ -1294,7 +1349,7 @@ impl State {
                 flight.waiting = waiting;
                 self.graph_flight = Some(ActiveFlight::Mixed(flight));
             }
-            Err(Error::Busy) if Instant::now() + agents::RUN_INTERVAL < flight.scope.deadline => {
+            Err(Error::Busy) if Instant::now() + agents::RUN_INTERVAL < flight.scope.deadline() => {
                 flight.waiting = Box::pin(async {
                     tokio::time::sleep(agents::RUN_INTERVAL).await;
                     Progress::MixedRetry
@@ -1358,7 +1413,7 @@ impl State {
                         if flight.scope.commit_reservation(reservation)
                             && flight.scope.write_if_current(|| ()).is_some()
                         {
-                            waiting = if flight.local_source {
+                            waiting = if flight.local_source || flight.scope.is_pair() {
                                 self.send_mixed_remote(&flight, text).ok()
                             } else {
                                 self.send_mixed_local(&flight, text).ok()
@@ -1388,7 +1443,7 @@ impl State {
 
     fn send_mixed_remote(&self, flight: &MixedFlight, text: String) -> Result<Waiting> {
         let receive = crate::runtime::panes::graph_delivery::remote_lane::submit(
-            flight.scope.remote.link(),
+            flight.scope.destination().link(),
             flight.scope.clone(),
             1,
             text,
@@ -1433,7 +1488,7 @@ impl State {
         slot.active_prompt = Some(Arc::downgrade(&current));
         owner.input_tracked(PromptInput {
             scope: PromptAuthority::MixedGraph {
-                scope: flight.scope.clone(),
+                scope: flight.scope.mixed().ok_or(Error::Conflict)?.clone(),
                 proof: flight.destination_proof.clone().ok_or(Error::Conflict)?,
                 text: Arc::from(text),
             },
@@ -1446,7 +1501,7 @@ impl State {
             }),
             bytes,
             verify: Box::pin(std::future::ready(Ok(()))),
-            deadline: flight.scope.deadline,
+            deadline: flight.scope.deadline(),
             reply,
         });
         Ok(Box::pin(async move {

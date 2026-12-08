@@ -123,14 +123,20 @@ it('never republishes an old agent after a hard identity invalidation',async()=>
  expect(published.mock.calls.some(([v])=>v?.machines?.[0]?.panes?.[0]?.agent?.id===other)).toBe(false);graph.stop();
 });
 
-it('rejects remote-to-remote triggers before sending while keeping one-remote directions',async()=>{
+it('sends remote-pair triggers with both scoped endpoints and rejects remote supervision and approval',async()=>{
  let rev=1;const patch=vi.fn(async (_current:()=>boolean,value?:{operations:unknown[]},sent?:()=>void)=>{if(value){sent?.();rev++;}return {revision:rev,paused:false,links:[],remote_nodes:[]};});
  const client={localManagementConnection:()=>()=>true,graphLinkSettings:patch,localGraphArrangement:async()=>({revision:rev,positions:new Map()}),localGraphForkOrigins:async()=>({revision:rev,origins:[]})} as unknown as Client;
  const graph=new NativeGraph(client,()=>{},()=>{});await graph.read();
- for(const to of [`${machine}:${other}`,`${other}:${pane}`] as const) await expect(graph.update(1,[{op:'add_link',kind:'trigger',from:`${machine}:${pane}`,to}])).rejects.toMatchObject({code:'unavailable'});
- expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(0);
- await graph.update(1,[{op:'add_link',kind:'trigger',from:`local:${other}`,to:`${machine}:${pane}`}]);
- await graph.update(2,[{op:'add_link',kind:'trigger',from:`${machine}:${pane}`,to:`local:${other}`}]);
+ const from=`${machine}:${pane}` as const;
+ for(const [to,on] of [[`${machine}:${other}`,'done'],[`${other}:${pane}`,'blocked']] as const) {
+  await graph.update(rev,[{op:'add_link',kind:'trigger',from,to,trigger:{on,prompt:'go',output:null,whenBusy:'wait'}}]);
+ }
+ const calls=patch.mock.calls.filter(row=>row[1]);
+ expect(calls).toHaveLength(2);
+ expect(calls[0]![1]).toMatchObject({operations:[{op:'add',from:{machine_id:machine,pane_id:pane},to:{machine_id:machine,pane_id:other},rule:{kind:'trigger',on:'done'}}]});
+ expect(calls[1]![1]).toMatchObject({operations:[{op:'add',from:{machine_id:machine,pane_id:pane},to:{machine_id:other,pane_id:pane},rule:{kind:'trigger',on:'blocked'}}]});
+ for(const kind of ['supervise','approval'] as const) for(const [source,to] of [[from,`${other}:${pane}`],[`local:${other}`,from],[from,`local:${other}`]] as const)
+  await expect(graph.update(rev,[{op:'add_link',kind,from:source,to}])).rejects.toMatchObject({code:'unavailable'});
  expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(2);
 });
 

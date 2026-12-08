@@ -295,11 +295,9 @@ enum Kind {
     Approval,
 }
 
-// Current delivery supports local/local and one-remote trigger links only.
-// Remove this restriction when remote-to-remote delivery has its own authority.
 fn supported_endpoints(kind: Kind, from: Endpoint, to: Endpoint) -> bool {
     let (from_local, to_local) = (from.local().is_some(), to.local().is_some());
-    (from_local || to_local) && (kind == Kind::Trigger || (from_local && to_local))
+    kind == Kind::Trigger || (from_local && to_local)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

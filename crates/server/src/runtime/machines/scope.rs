@@ -42,6 +42,9 @@ impl Epoch {
             current: watch::channel(true).0,
         })
     }
+    pub fn same_epoch(&self, other: &Self) -> bool {
+        self.current.same_channel(&other.current)
+    }
     pub fn machine(&self) -> Uuid {
         self.machine
     }

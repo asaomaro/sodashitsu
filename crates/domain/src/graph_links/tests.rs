@@ -2290,7 +2290,7 @@ fn catalog_requirements_cover_each_add_and_rekey_without_blocking_offline_edits(
 }
 
 #[test]
-fn remote_to_remote_is_rejected_atomically_and_as_persisted_state() {
+fn remote_pair_triggers_roundtrip_and_reject_invalid_endpoints_and_rules() {
     let terms = terminals();
     let a = Endpoint::Remote {
         machine_id: id(71),
@@ -2300,42 +2300,69 @@ fn remote_to_remote_is_rejected_atomically_and_as_persisted_state() {
         machine_id: id(71),
         pane_id: id(73),
     };
+    // The same pane UUID on another machine denotes a different endpoint.
     let other_machine = Endpoint::Remote {
+        machine_id: id(74),
+        pane_id: id(72),
+    };
+    let unregistered = Endpoint::Remote {
         machine_id: id(74),
         pane_id: id(75),
     };
-    let live = HashSet::from([a, same_machine, other_machine]);
+    let live = HashSet::from([a, same_machine, other_machine, unregistered]);
     let nodes =
         [a, same_machine, other_machine].map(|key| json!({"op":"add_node","key":key,"x":1,"y":2}));
     let (doc, bytes) = Document::default()
         .apply_for_graph(patch(0, &nodes), &terms, &terms, &live)
         .unwrap();
     for to in [same_machine, other_machine] {
-        let request = patch(
-            doc.revision(),
-            &[
-                json!({"op":"pause_all","paused":true}),
-                json!({"op":"add","from":a,"to":to,"rule":trigger("go",None),"limit":10}),
-            ],
-        );
+        for on in ["done", "blocked"] {
+            let mut rule = trigger("go", None);
+            rule["on"] = json!(on);
+            let op = json!({"op":"add","from":a,"to":to,"rule":rule,"limit":10});
+            let (valid, encoded) = doc
+                .apply_for_graph(patch(doc.revision(), &[op.clone()]), &terms, &terms, &live)
+                .unwrap();
+            assert_eq!(Document::parse(&encoded), Ok(valid.clone()));
+            assert_eq!(
+                valid.apply_for_graph(patch(valid.revision(), &[op]), &terms, &terms, &live),
+                Err(Error::Invalid)
+            );
+        }
+    }
+    for (from, to, rule) in [
+        (a, a, trigger("go", None)),
+        (a, unregistered, trigger("go", None)),
+        (a, same_machine, json!({"kind":"supervise"})),
+        (a, other_machine, approval(2)),
+        (Endpoint::Local(id(1)), a, json!({"kind":"supervise"})),
+        (a, Endpoint::Local(id(1)), approval(2)),
+    ] {
+        let op = json!({"op":"add","from":from,"to":to,"rule":rule,"limit":10});
         assert_eq!(
-            doc.apply_for_graph(request, &terms, &terms, &live),
+            doc.apply_for_graph(
+                patch(
+                    doc.revision(),
+                    &[json!({"op":"pause_all","paused":true}), op,]
+                ),
+                &terms,
+                &terms,
+                &live
+            ),
             Err(Error::Invalid)
         );
         assert_eq!(doc.encode().unwrap(), bytes);
     }
-    // The supported local/local and one-remote directions remain valid.
-    let (valid, valid_bytes) = doc.apply_for_graph(patch(doc.revision(), &[
-        add(id(1), id(2), trigger("local",None)),
-        json!({"op":"add","from":id(1),"to":a,"rule":trigger("to remote",None),"limit":10}),
-        json!({"op":"add","from":a,"to":id(1),"rule":trigger("from remote",None),"limit":10}),
+    let (valid, encoded) = doc.apply_for_graph(patch(doc.revision(), &[
+        json!({"op":"add","from":a,"to":other_machine,"rule":trigger("go",None),"limit":10}),
     ]), &terms, &terms, &live).unwrap();
-    assert_eq!(Document::parse(&valid_bytes), Ok(valid));
-    let mut raw: Value = serde_json::from_slice(&valid_bytes).unwrap();
-    raw["links"][0]["from"] = serde_json::to_value(a).unwrap();
-    raw["links"][0]["to"] = serde_json::to_value(other_machine).unwrap();
-    assert_eq!(
-        Document::parse(&serde_json::to_vec(&raw).unwrap()),
-        Err(Error::Invalid)
-    );
+    let mut raw: Value = serde_json::from_slice(&encoded).unwrap();
+    for rule in [json!({"kind":"supervise"}), approval(2)] {
+        raw["links"][0]["rule"] = rule;
+        assert_eq!(
+            Document::parse(&serde_json::to_vec(&raw).unwrap()),
+            Err(Error::Invalid)
+        );
+    }
+    assert_eq!(Document::parse(&encoded), Ok(valid));
 }

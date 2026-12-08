@@ -448,3 +448,10 @@ D102追加境界: 現段階のmixed配送はlocal同士/片側remoteに限る。
 - 背景: 実入力・停止・再接続・rekeyの成功後に画像を確認し、Bへの切替が失敗しているのに旧fixtureの最終assertが通る不足を発見した。Rustの現行CAPABILITIESはgraph-agent-v1を含む13件だったが、WebのmachineScopeは12件までの一覧で有効なopen応答を拒否していた。
 - 決定: Webの既知値へ現行のgraph-agent-v1だけを追加する。MachineClient.openの現行全13件の回帰テストを旧modelで失敗させ、未知値・重複・必須capabilityの検査を維持する。一般的に未知のcapabilityを受け入れる処理や旧形式の読取りは追加しない。
 - 検証: Bの選択はクリックだけで成功とせず、実workspace行のaria-currentと選択前の仮行の消失を待つ。停止/再接続/rekeyと同じ通常binaryで、Bの実選択後にもA所有のgraphを保持することを確認する。
+
+## D106: 同じT4内で通常トリガの両遠隔端点を接続する
+
+- 背景: D102〜D105のA↔B利用経路は候補で確認済みだが、既存機能のB↔Cと同じB内の別paneは未接続である。
+- 決定: 既存EndpointとGraphAgentのTail/Deliver、予約・返金・履歴を共有し、両remote proofを固定するscopeを加える。同じmachineの共有laneは一度だけロックし、異なるmachineはUUID順に同時検証する。Tailの認証済み応答を一度記録してから予約・送信し、Aが設定と回数を所有する。
+- 理由 / 代替案: 固定TSのAgentPort/RemoteAgentPortとGraphEngineの両port選択、tail後のgeneration/link再確認に沿う。ローカルTargetの捏造、別の予約状態機械、BとCの直接接続、Tail後の新規live leaseは追加しない。遠隔を含む監督・承認代理は引き続き未対応として拒否する。
+- 影響: T4の既存未完了範囲を継続する。domain/採用LinkPanel/NativeGraphの両遠隔Trigger制限と対応試験、serverのgraph_proof/graph_jobs/graph_deliveryを変更対象とする。独立点検と限定A/B/C・同B別paneの実PTY確認を行う。fixtureのSSH受け口はParamiko、製品側クライアントはOpenSSHであり、sshd検証とは区別する。T4全体・正式配布と進捗率は未完了のまま。

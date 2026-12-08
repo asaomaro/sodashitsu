@@ -42,6 +42,60 @@ impl RemoteProof {
             expires,
         })
     }
+    pub fn machine(&self) -> Uuid {
+        self.epoch.machine()
+    }
+    /// Hold both lifetimes through a single physical poll. Same-machine proofs
+    /// share the observer lane and cannot be acquired by nested with_current.
+    pub fn with_pair<T>(&self, other: &Self, publish: impl FnOnce() -> T) -> Option<T> {
+        if self.machine() != other.machine() {
+            let (first, second) = if self.machine() < other.machine() {
+                (self, other)
+            } else {
+                (other, self)
+            };
+            return first
+                .with_current(|| {
+                    second
+                        .with_current(|| {
+                            if Instant::now() >= first.expires || Instant::now() >= second.expires {
+                                None
+                            } else {
+                                Some(publish())
+                            }
+                        })
+                        .flatten()
+                })
+                .flatten();
+        }
+        if self.identity() != other.identity()
+            || !self.epoch.same_epoch(&other.epoch)
+            || !self.link.same_link(&other.link)
+            || !Arc::ptr_eq(&self.lane, &other.lane)
+        {
+            return None;
+        }
+        self.epoch.while_current(|| {
+            self.link.while_open(|| {
+                let lane = self.lane.lock().ok()?;
+                let first = self.sample_life.lock().ok()?;
+                let second = if Arc::ptr_eq(&self.sample_life, &other.sample_life) {
+                    None
+                } else {
+                    Some(other.sample_life.lock().ok()?)
+                };
+                if !*lane
+                    || !*first
+                    || second.as_ref().is_some_and(|guard| !**guard)
+                    || Instant::now() >= self.expires
+                    || Instant::now() >= other.expires
+                {
+                    return None;
+                }
+                Some(publish())
+            })
+        })
+    }
     pub fn matches_link(&self, link: &link::Handle) -> bool {
         self.link.info().connection == link.info().connection
             && self.link.info().peer == link.info().peer

@@ -1,5 +1,5 @@
 //! One delivery on one immutable graph-agent mux channel. No mutation replay.
-use super::mixed_authority::MixedWrite;
+use super::remote_pair::RemoteScope;
 use crate::runtime::bridge::mux::{PhysicalWrite, SendFence};
 use crate::runtime::machines::link;
 use sodashitsu_machines::control::{ChannelKind, GRAPH_AGENT_CAPABILITY, Role};
@@ -22,7 +22,7 @@ pub(in crate::runtime::panes) enum Receipt {
 /// A second delivery always creates a new channel and fence.
 pub(in crate::runtime::panes) fn submit(
     link: link::Handle,
-    proof: Arc<MixedWrite>,
+    proof: Arc<RemoteScope>,
     request_id: u64,
     text: String,
 ) -> oneshot::Receiver<Receipt> {
@@ -36,11 +36,11 @@ pub(in crate::runtime::panes) fn submit(
 
 async fn deliver(
     link: link::Handle,
-    proof: Arc<MixedWrite>,
+    proof: Arc<RemoteScope>,
     request_id: u64,
     text: String,
 ) -> Receipt {
-    if !proof.remote.matches_link(&link)
+    if !proof.destination().matches_link(&link)
         || !link
             .info()
             .capabilities
@@ -52,7 +52,7 @@ async fn deliver(
     }
     let request = Request::Deliver {
         request_id,
-        run: proof.remote.run(),
+        run: proof.destination().run(),
         text,
     };
     let Ok(bytes) = serde_json::to_vec(&request) else {
@@ -131,7 +131,7 @@ async fn deliver(
 /// One bounded read-only source tail, separately fenced and never replayed.
 pub(super) async fn tail(
     link: link::Handle,
-    proof: Arc<MixedWrite>,
+    proof: Arc<RemoteScope>,
     request_id: u64,
     cause: sodashitsu_protocol::graph_agent::Cause,
     lines: u16,
@@ -139,15 +139,15 @@ pub(super) async fn tail(
     use crate::runtime::Error;
     let _permit = tokio::time::timeout(
         Duration::from_secs(5),
-        proof.remote.tail_lock().acquire_owned(),
+        proof.source().tail_lock().acquire_owned(),
     )
     .await
     .map_err(|_| Error::Unavailable)?
     .map_err(|_| Error::Closed)?;
-    if !proof.remote.matches_link(&link) || proof.with_current(|| ()).is_none() {
+    if !proof.source().matches_link(&link) || proof.with_current(|| ()).is_none() {
         return Err(Error::Conflict);
     }
-    let run = proof.remote.run();
+    let run = proof.source().run();
     let request = Request::Tail {
         request_id,
         run,
@@ -205,7 +205,7 @@ pub(super) async fn tail(
                 && found.run_id == run.run_id
                 && found.agent_id == run.agent_id
                 && actual_cause == cause
-                && proof.with_current(|| ()).is_some() =>
+                && proof.accept_tail(cause) =>
             {
                 Ok(text.split('\n').map(str::to_owned).collect())
             }
@@ -221,7 +221,7 @@ pub(super) async fn tail(
 
 pub(in crate::runtime::panes) fn submit_tail(
     link: link::Handle,
-    proof: Arc<MixedWrite>,
+    proof: Arc<RemoteScope>,
     request_id: u64,
     cause: sodashitsu_protocol::graph_agent::Cause,
     lines: u16,

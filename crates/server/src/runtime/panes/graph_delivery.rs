@@ -22,6 +22,7 @@ use uuid::Uuid;
 mod authority;
 pub(super) mod mixed_authority;
 pub(super) mod remote_lane;
+pub(super) mod remote_pair;
 mod supervision;
 pub(in crate::runtime) use authority::{GraphEndpoint, GraphWrite, SupervisionWrite};
 

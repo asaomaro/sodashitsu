@@ -1806,3 +1806,21 @@ Serialized Error: { code: 'machine_unavailable', reference: null }
 - **`remote-graph-lifecycle-browser-v7`: exit0/73.885秒**、ログSHA `5377c1bf1b17dbe1e2456e5d9d0a3795bd48cc2b0a84a516e30bd3049ef72161`。同通常binaryと上記bundleで全既出経路に加え、Bの実workspace行aria-current・仮行消失・machine open成功と、B選択後のA所有graph/rekey後の線2本・配置保持を確認。JSエラーなし、正常終了/子reap/fixtureファイル不変のcleanupも成功。実SSH/PTYに対して認識用fake Codex画面を使用し、実Codex CLIの提供者全体試験とは区別する。
 
 実行コマンド/exit/elapsedとログは `.git/aidev-notification-fixtures/local-work-inspection-primary/<label>.{json,log}`。GUI最終成果物は `next-native-t4/remote-graph/gui/run-lifecycle-v7/`、再現に使う私有fixtureは `machine-selection-diagnose-v1/check.mjs` と `gui/machine_graph_fixture_v4.py`。候補bundleを経路置換しており、T7の埋込配布smoke/全画素比較と正式T4全体点検は未了。B↔Cの両側remote、remote監督/承認代理も残り、全体進捗82.7%/完全67.2%は据置き。
+
+### D106 両遠隔Triggerの接続（検証中）
+
+- `remote-pair-short-v1`: exit0/30.429秒、domain graph_links **84件**、candidate graph **24件**、vue-tsc成功。通常Triggerの同machine別pane/別machine、done/blocked、保存読込、同pane UUIDの名前空間、自己/重複/未登録とremote監督・承認代理拒否を確認。ログSHA `0e9a153d91dcab6a47b5fa92eda9f00590f5c6ff8385a01ae9e180ed6b7b21ca`。別の単体panel用4ファイル基盤は適用せず、既存の実GUIへ集約する。
+- server `remote-pair-typecheck-v1`: exit0/69.504秒。独立backend限定点検で、二つ目のmachineのlock待ち中に一つ目のproofが期限切れになる場合を1件指摘。両lock内のpublish直前で両expiryを再確認し、実thread/mutex競合で期限超過する試験を追加した。新機能開発中のguard精密化であり、全guardの変異・全量再試験を追加しない。
+- 修正後 `remote-pair-typecheck-v2`: exit0/63.968秒、ログSHA `fa787a106b5e26121ffe68b0d369874e9b8c6fba7a24cd63059978586372db6b`。domain/Web限定独立点検0件、backend修正差分再点検0件。これらはT4全体のtaskcheck/fresh finalの代わりではない。
+- `remote-pair-fixture-startup-v1`: exit0/17.094秒、保存済み旧候補binaryでA/B/C・4実PTYの起動/終了と新driver構文を確認。これは新規配送の成功証拠ではない。ログSHA `3e4e3a436910dbaca165f0383af7290babc4d25d51b413bb0bcdbf41c0dd57fc`。SSHはOpenSSH client/Paramiko endpoint、agentはPython模擬Codexである。
+- 通常新候補buildと限定unit、認証済みTail/Deliverの実GUI、既存A↔B経路は継続中。T4・正式配布・全体進捗率は未更新。
+
+D106追加実測:
+- `remote-pair-positive-v1`: exit0/579.707秒。通常soda、server限定**22件**、candidate bundle成功。source freezeのまま一度実行。新しいsample共有laneの外側thread期限、異機器のlock待ち後のexpiry、Tail一回受理・予約前拒否・実予約後許可/ルール失効拒否、既存graph delivery/observer loss/GraphAgent role/channelを確認。ログSHA `5e2fdd9f12a65302bc05ab90e723638ca552b641dcd1bebc3eaef4256f725cf6`。
+- 保存した通常binary `bin/soda-remote-pair-positive-v1` SHA `7773a23236ba3b3875bb05af0bafdf49aa17677825ebacf3c564103fb6684f75`、test binary `bin/server-tests-remote-pair-positive-v1` SHA `10ed078710b556e850a4d0e82229e2ddad14f8b5656b5dcbb06ce65a8a06ed4a`。candidate entry `index-CJ5WRvgR.js`。
+- `remote-pair-regression-ab-v1`: exit0/77.760秒、ログSHA `229257ec38903a152f63ed1b03113385b4844ce597f2edaf553f7aa13ac3aec8`。同新binary/bundleで従来A↔B done/blocked、pause/再接続baseline/新規blocked、rekey/機器切替とA所有を再確認。
+- `remote-pair-gui-v2`: exit1/55.546秒。登録後の全remote nodeがCodex/状態不明となり、配送前に停止。rootが画像とdetect.rs206–218を照合し、fixtureのidle出力markerがprompt+2（footerの下）で正規のcomposer条件を壊していたと特定。製品変更せず、private v3でmarkerをprompt-1へ移し、Tail3行（marker/composer/footer）の期待値を明示して再実行中。JS/cleanup失敗なし。
+
+- GUI v3ではB→C出力転送、C→B blocked、同B→Bの実入力と成功イベントまで確認。上限到達したB→Cに追加completionが発生すると正規のskipped/limit履歴も残るため、全履歴件数=成功回数というfixture期待値が誤りだった。v4はsent件数/本文とusedを一致させ、追加履歴はused==limit時のskipped/limitだけ許可する。製品変更・再buildなし。
+- 最終 `remote-pair-gui-v4`: **exit0/69.702秒**、ログSHA `79b5842812ecb75b9c6480104a2fc662c8d3d4886c67373f45ebfdcf02ea90e6`。採用Vueから3ノード登録・3線作成、B→C done+3行の実Tail（marker/composer/footer）、C→B blocked、同B1→B2 doneを確認。B再接続後6秒は実入力不変、次の新規completionでB2へ一度追加、計4sentをブラウザ受信で確認。PTYは期待するbracketed paste+Enterの全bytesに一致、無関係pane0、Aのusedと履歴一致、B/Cの保存graphは空。画像・JSエラー0・通常終了cleanupを確認。これはGraphAgent認証済み実通信と同一lane二端点の利用証拠であり、実Codex provider/sshd/正式埋込配布の受入ではない。
+- scoped点検はdomain/Web0、backend1→修正再点検0、fixture静的0。T4全体taskcheck/cross/fresh finalは継続。次はremote監督・承認代理、T6残差・T7正式配布であり、全体進捗率は据置。
