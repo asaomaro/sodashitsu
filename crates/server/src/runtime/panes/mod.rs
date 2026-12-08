@@ -777,7 +777,7 @@ pub(super) struct SessionToolsProof {
     epoch: u64,
     run: BindingRun,
     generation: std::sync::Weak<super::lifecycle::RunSendGate>,
-    agy_origin: Option<(
+    provider_origin: Option<(
         std::sync::Arc<super::pane_invocation::ReportOrigin>,
         sodashitsu_pty::ObservationProbe,
     )>,
@@ -802,7 +802,7 @@ impl SessionToolsProof {
                 generation
                     .while_open(|| {
                         if self
-                            .agy_origin
+                            .provider_origin
                             .as_ref()
                             .is_some_and(|(origin, probe)| !origin.is_foreground(probe))
                         {

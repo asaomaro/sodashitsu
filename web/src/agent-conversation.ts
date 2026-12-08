@@ -1,7 +1,7 @@
 import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
 import { reportIdentity } from './session-tools';
 
-export type ConversationKind = 'claude' | 'codex' | 'copilot' | 'agy';
+export type ConversationKind = 'claude' | 'codex' | 'copilot' | 'agy' | 'muse';
 export interface ConversationSource { kind: ConversationKind; session_id: string }
 export interface ConversationTarget { workspace_id: UUID; pane_id: UUID; run_id: UUID }
 export interface ConversationCursor { offset: number; revision: string }

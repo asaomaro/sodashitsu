@@ -43,3 +43,5 @@ describe('current conversation pages', () => {
 });
 
 it('validates AGY identity for current conversation',()=>{const id='f273b50f-f048-4947-81e0-68c86d4f239d';expect(conversationIdentity({kind:'agy',session_id:id})).toEqual({kind:'agy',session_id:id});expect(()=>conversationIdentity({kind:'agy',session_id:'bad'})).toThrow();expect(()=>conversationIdentity({kind:'agy',session_id:'00000000-0000-0000-0000-000000000000'})).toThrow();});
+
+it('validates Muse UUIDv7 current conversation identity',()=>{const id='0194a84a-2940-7af2-8c9c-b12c8b7a1234';expect(conversationIdentity({kind:'muse',session_id:id}).session_id).toBe(id);for(const bad of ['00000000-0000-0000-0000-000000000000','f273b50f-f048-4947-81e0-68c86d4f239d','bad'])expect(()=>conversationIdentity({kind:'muse',session_id:bad})).toThrow();});

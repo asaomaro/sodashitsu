@@ -1,6 +1,6 @@
 # 現在のペインの利用状況
 
-LinuxのRustサーバーで、通常ログインのCookieを使う `POST /api/v1/agents/usage` から、現在のClaude Code・Codex・GitHub Copilot CLI・Antigravity CLIの会話で観測できた利用量を取得できます。リクエストは `Content-Type: application/json` と現行のワークスペース、ペイン、runの完全なIDを使います。
+LinuxのRustサーバーで、通常ログインのCookieを使う `POST /api/v1/agents/usage` から、現在のClaude Code・Codex・GitHub Copilot CLI・Antigravity CLI・Muse Codeの会話で観測できた利用量を取得できます。リクエストは `Content-Type: application/json` と現行のワークスペース、ペイン、runの完全なIDを使います。
 
 ```json
 {"workspace_id":"0452ef55-ed70-4f22-9fd7-0c2b457f8f2e","pane_id":"b968dff2-ec10-4c20-8e91-ae553a22111c","run_id":"34ea47d7-caad-4239-b464-c906359ef450"}
@@ -81,3 +81,6 @@ Claude Codeはステータスラインから実際に報告された5時間・�
 生成にはモデルの利用が発生します。作業中の会話を再開せず、専用の新規セッションを使います。会話要約と共通の実行枠2件、分析生成は同時1件です。画面から離れた場合は取消を要求しますが、受理済み処理の終了確認まで枠を保持します。接続が失われ生成結果が不明になった場合、自動再送は行いません。生成した資料・本文を数値索引へ保存しません。結果は既存カードとテキストで表示し、同じスナップショットをHTMLに保存できます。
 
 AGYはHOMEの `.gemini/antigravity-cli/brain/<会話UUID>/.system_generated/logs/transcript.jsonl` を固定の対象にします。4MiBずつ、走査全体512MiBまで読み、Copilotと同じ先頭・読取り点の検証と追記前提を使います。中間の任意書換えと追記を同時に行う場合の制約も同じです。重複識別は10万件までで、安全な数値範囲を超える行や上限では既に確認した値を保ち、`updates_stopped` と `partial` を返します。現在の会話の表示に対応し、AGYのアカウント枠・期間分析への対応は含みません。
+
+
+Muse Codeは `basis: "transcript"` で、同じ会話の現行session streamにある `goal_usage_attribution` のreported provider tokensだけを `usage_id` で重複なく合計します。通常入力は入力からキャッシュを引き、出力・キャッシュを別欄に出します。時刻は記録のmicrosecondsからUnixミリ秒へ変換し、文脈使用率・料金・利用枠を推定しません。上記のMuse固定記録を4MiBずつ、走査全体512MiB・重複10万件まで読み、Copilotと同じ先頭・読取り点検証、追記前提と更新停止の扱いを使います。現在会話の数値だけが対象で、期間分析やアカウント枠への対応は含みません。

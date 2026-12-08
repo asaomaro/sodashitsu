@@ -227,10 +227,11 @@ impl BindingScope {
         let Some(generation) = self.generation.upgrade() else {
             return;
         };
-        let agy = matches!(
+        let requires_origin = matches!(
             &self.report,
             State::Reported {
-                engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy,
+                engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Muse,
                 ..
             }
         );
@@ -238,7 +239,7 @@ impl BindingScope {
             _ = self.run.ended() => {},
             _ = generation.ended() => {},
             _ = async {
-                if !agy { return std::future::pending::<()>().await; }
+                if !requires_origin { return std::future::pending::<()>().await; }
                 loop {
                     match self.report_origin.as_ref() {
                         Some((origin, probe)) => match origin.foreground_status(probe) {
@@ -262,7 +263,7 @@ impl BindingScope {
         self.target.with_current(|| {
             connection
                 .publish_with_attachment(actor, || {
-                    self.check_agy_origin()?;
+                    self.check_provider_origin()?;
                     let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
                     let _run = self.run.lock_current().ok_or(Failure::Changed)?;
                     generation.while_open(send).ok_or(Failure::Changed)?
@@ -305,7 +306,7 @@ impl BindingScope {
     ) -> Result<T> {
         self.target.with_current(|| {
             auth.with_current_session_owner(verifier, || {
-                self.check_agy_origin()?;
+                self.check_provider_origin()?;
                 let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
                 let _run = self.run.lock_current().ok_or(Failure::Changed)?;
                 generation.while_open(send).ok_or(Failure::Changed)?
@@ -360,7 +361,7 @@ impl BindingScope {
 
     pub(in crate::runtime) fn check_live_report(&self) -> Result<&State> {
         self.check_live_run()?;
-        self.check_agy_origin()?;
+        self.check_provider_origin()?;
         if self
             .generation
             .upgrade()
@@ -371,11 +372,12 @@ impl BindingScope {
         Ok(&self.report)
     }
 
-    fn check_agy_origin(&self) -> Result<()> {
+    fn check_provider_origin(&self) -> Result<()> {
         if matches!(
             &self.report,
             State::Reported {
-                engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy,
+                engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Muse,
                 ..
             }
         ) && !self.matches_reported_foreground()

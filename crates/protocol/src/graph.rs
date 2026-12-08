@@ -82,6 +82,7 @@ pub enum Agent {
     Codex,
     Copilot,
     Agy,
+    Muse,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -213,6 +214,14 @@ impl GraphScreen {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+    #[test]
+    fn muse_graph_screen_rejects_subagents() {
+        let mut value = json!({"revision":0,"paused":false,"panes":[{"workspace_id":Uuid::from_u128(1),"tab_id":Uuid::from_u128(2),"pane_id":Uuid::from_u128(3),"kind":"terminal","run_id":Uuid::from_u128(4),"agent":"muse","subagents":null}],"links":[],"origins":[]});
+        assert!(GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).is_some());
+        value["panes"][0]["subagents"] = json!({"count":0,"count_incomplete":false});
+        assert!(GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).is_none());
+    }
+
     #[test]
     fn agy_graph_screen_accepts_report_but_not_subagent_count() {
         let mut value = json!({"revision":0,"paused":false,"panes":[{"workspace_id":Uuid::from_u128(1),"tab_id":Uuid::from_u128(2),"pane_id":Uuid::from_u128(3),"kind":"terminal","run_id":Uuid::from_u128(4),"agent":"agy","subagents":null}],"links":[],"origins":[]});

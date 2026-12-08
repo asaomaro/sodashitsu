@@ -87,6 +87,35 @@ fn content(dir: impl AsFd, name: &str, budget: &mut Budget<'_>) -> Result<Vec<u8
     }
     Ok(output)
 }
+fn parse_pane_environment(bytes: &[u8]) -> Result<[std::ffi::OsString; 4]> {
+    const LIMIT: usize = 64 * 1024;
+    const KEYS: [&[u8]; 4] = [
+        b"SODA_PANE_SOCKET",
+        b"SODA_PANE_ID",
+        b"SODA_PANE_RUN_ID",
+        b"SODA_PANE_CAPABILITY",
+    ];
+    if bytes.len() > LIMIT || bytes.last() != Some(&0) {
+        return Err(E::Limit);
+    }
+    let mut values: [Option<std::ffi::OsString>; 4] = Default::default();
+    for field in bytes.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+        let Some(eq) = field.iter().position(|b| *b == b'=') else {
+            return Err(E::Unavailable);
+        };
+        if let Some(i) = KEYS.iter().position(|key| *key == &field[..eq]) {
+            if values[i].is_some() || eq + 1 == field.len() {
+                return Err(E::Unavailable);
+            }
+            let text = std::str::from_utf8(&field[eq + 1..]).map_err(|_| E::Unavailable)?;
+            values[i] = Some(std::ffi::OsString::from(text));
+        }
+    }
+    let [Some(a), Some(b), Some(c), Some(d)] = values else {
+        return Err(E::Unavailable);
+    };
+    Ok([a, b, c, d])
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Stat {
     pub pid: u32,
@@ -232,6 +261,42 @@ impl Process {
         }
         Ok(())
     }
+    pub fn pane_environment(&self, budget: &mut Budget<'_>) -> Result<[std::ffi::OsString; 4]> {
+        const LIMIT: usize = 64 * 1024;
+        let uid = rustix::process::geteuid().as_raw();
+        let same_uid = || {
+            fs::fstat(&self.dir)
+                .map(|s| s.st_uid == uid)
+                .unwrap_or(false)
+        };
+        if !same_uid() {
+            return Err(E::Changed);
+        }
+        self.check(budget)?;
+        let fd = openat(&self.dir, "environ", false)?;
+        let mut bytes = Vec::new();
+        std::fs::File::from(fd)
+            .take((LIMIT + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|_| E::Unavailable)?;
+        budget.charge(bytes.len())?;
+        let values = parse_pane_environment(&bytes)?;
+        self.check(budget)?;
+        if !same_uid() {
+            return Err(E::Changed);
+        }
+        Ok(values)
+    }
+
+    pub fn check_same_uid(&self, budget: &mut Budget<'_>) -> Result<()> {
+        self.check(budget)?;
+        let owner = fs::fstat(&self.dir).map_err(|_| E::Unavailable)?.st_uid;
+        if owner != rustix::process::geteuid().as_raw() {
+            return Err(E::Changed);
+        }
+        budget.check()
+    }
+
     pub fn check_executable(&self) -> Result<()> {
         // The pinned proc directory continues to name this birth, even if the PID is reused.
         let stat = fs::statat(&self.dir, "exe", AtFlags::empty()).map_err(|_| E::Unavailable)?;
@@ -430,6 +495,32 @@ pub(super) struct Names {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fixed_environment_rejects_missing_duplicate_empty_and_malformed() {
+        let good = b"UNRELATED=x\0SODA_PANE_SOCKET=s\0SODA_PANE_ID=p\0SODA_PANE_RUN_ID=r\0SODA_PANE_CAPABILITY=c\0";
+        let result = parse_pane_environment(good).unwrap();
+        assert_eq!(
+            result.map(|v| v.into_string().unwrap()),
+            ["s", "p", "r", "c"]
+        );
+        assert!(parse_pane_environment(&good[..good.len() - 1]).is_err());
+        assert!(parse_pane_environment(b"SODA_PANE_SOCKET=s\0").is_err());
+        let mut duplicate = good.to_vec();
+        duplicate.extend_from_slice(b"SODA_PANE_ID=q\0");
+        assert!(parse_pane_environment(&duplicate).is_err());
+        let empty =
+            b"SODA_PANE_SOCKET=\0SODA_PANE_ID=p\0SODA_PANE_RUN_ID=r\0SODA_PANE_CAPABILITY=c\0";
+        assert!(parse_pane_environment(empty).is_err());
+        let invalid =
+            b"SODA_PANE_SOCKET=\xff\0SODA_PANE_ID=p\0SODA_PANE_RUN_ID=r\0SODA_PANE_CAPABILITY=c\0";
+        assert!(parse_pane_environment(invalid).is_err());
+        let mut oversized = good.to_vec();
+        oversized.resize(64 * 1024 + 1, 0);
+        assert!(parse_pane_environment(&oversized).is_err());
+        let mut malformed = good.to_vec();
+        malformed.extend_from_slice(b"badfield\0");
+        assert!(parse_pane_environment(&malformed).is_err());
+    }
     #[test]
     fn cooperative_budget_is_global_capped_and_checks_actual_close() {
         let closed = AtomicBool::new(false);

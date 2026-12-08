@@ -3,6 +3,8 @@ mod account_cost;
 mod agy;
 mod agy_usage;
 mod insights;
+mod muse;
+mod muse_usage;
 pub use account_cost::{AccountCostObservation, AccountCostScan};
 mod child_transcript;
 mod child_usage;
@@ -64,6 +66,8 @@ pub struct Sources {
     codex: Option<PathBuf>,
     copilot: Option<PathBuf>,
     agy: Option<PathBuf>,
+    muse: Option<PathBuf>,
+    muse_usage: muse_usage::Cache,
     agy_usage: agy_usage::Cache,
     copilot_usage: copilot_usage::Cache,
     claude_project_name: Option<OsString>,
@@ -93,6 +97,10 @@ impl Sources {
             env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
             env::var_os("CODEX_HOME").map(PathBuf::from),
         );
+        if let Some(data) = env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+            let data = PathBuf::from(data);
+            sources.muse = data.is_absolute().then(|| data.join("muse/sessions"));
+        }
         sources.claude_project_name = env::var_os("CLAUDE_CODE_PROJECT_DIR_NAME");
         if let Some(home) = env::var_os("COPILOT_HOME").filter(|path| !path.is_empty()) {
             let home = PathBuf::from(home);
@@ -126,6 +134,9 @@ impl Sources {
         let agy = home
             .as_ref()
             .map(|path| path.join(".gemini/antigravity-cli/brain"));
+        let muse = home
+            .as_ref()
+            .map(|path| path.join(".local/share/muse/sessions"));
         let codex = codex_home
             .filter(|path| path.is_absolute())
             .or_else(|| home.map(|path| path.join(".codex")))
@@ -137,6 +148,8 @@ impl Sources {
             copilot_usage: copilot_usage::Cache::default(),
             agy,
             agy_usage: agy_usage::Cache::default(),
+            muse,
+            muse_usage: muse_usage::Cache::default(),
             claude_project_name: None,
             invalid_claude_root,
             invalid_codex_root,

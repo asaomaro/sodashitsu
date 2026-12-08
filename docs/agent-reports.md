@@ -1,6 +1,6 @@
 # 会話とサブエージェントの報告
 
-Linuxで操舵室のペインから起動したClaude Code、Codex、GitHub Copilot CLI、Antigravity CLIは、公式の開始フックで会話IDを操舵室へ報告できます。Claude CodeとCodexは終了も報告します。Claude Codeは、現在の会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間は、通常ログインのHTTPからその実行の報告を確認できます。
+Linuxで操舵室のペインから起動したClaude Code、Codex、GitHub Copilot CLI、Antigravity CLI、Muse Codeは、公式の開始フックで会話IDを操舵室へ報告できます。Claude CodeとCodexは終了も報告します。Claude Codeは、現在の会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間は、通常ログインのHTTPからその実行の報告を確認できます。
 
 ## ペインの前面にいるエージェントを確認する
 
@@ -169,6 +169,20 @@ Claude Codeは下の親フック、Codexは既存の完了確認を使い、同�
 
 会話と履歴は `~/.gemini/antigravity-cli/brain/<会話UUID>/.system_generated/logs/transcript.jsonl` の `USER_INPUT` と `PLANNER_RESPONSE` を読みます。履歴からの再開は固定の `agy --conversation <会話UUID>` です。記録は読み取り専用です。AGYのターン終了による自動要約、利用枠・ステータスライン・期間分析・forkは別の対応範囲です。
 
+### Muse Code
+
+採用Vueの候補画面で、設定の「エージェント連携」のMuse Codeから導入・解除できます。同じLinuxサーバーへの通常接続が対象です。サーバー起動時の絶対パスの `XDG_CONFIG_HOME/muse/settings.json`、未設定または空なら `~/.config/muse/settings.json` に次の開始フックを登録します。
+
+```json
+{"schema_version":1,"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"sodactl agent report-hook --engine muse","timeout":5}]}]}}
+```
+
+既存のモデル・管理フック・他イベントを保持し、解除はこのコマンドだけを取り除きます。未対応schema、重複や異なる同名コマンドは推測して修復しません。設定は256KiBまでです。結果が不明な場合は状態を読み直し、自動再送しません。「導入済み」は登録の存在で、発火の確認とは別です。[Museのフック仕様](https://meta-models.github.io/muse-code-sdk/next/guides/extend/hooks/)
+
+Museはフックの環境を制限するため、操舵室のsocket・pane・run・capabilityがすべて欠落した開始報告だけ、同じユーザー・端末・sessionの実親プロセスから必要な4項目を読みます。最初の認識済みエージェントがMuseで、そのプロセスがジョブのリーダーの場合に限定します。部分的な環境は補わず、サーバーが実際の前面と現在runを確認して受理します。別プロセスグループのフックに対応しますが、別sessionのフックや内側の非leader Museは対応しません。
+
+現在の会話IDは公式SessionStartのUUIDv7を使います。終了・前面喪失後の報告退役はAGYと同じです。会話・履歴は `XDG_DATA_HOME/muse/sessions/YYYY/MM/DD/<UUID>/session.jsonl`、未設定または空なら `~/.local/share/muse/sessions/…` を使います。UUIDの日付と前後1日の固定候補を調べ、重複した記録を選びません。履歴の作業フォルダーは同じ会話の現行metadata、再開は固定の `muse resume <UUID>` です。記録は読み取り専用で、Museの自動要約・fork・期間分析・利用枠には対応しません。
+
 ### GitHub Copilot CLI
 
 `$COPILOT_HOME/hooks/soda-agent-report.json` に開始フックを登録します。`COPILOT_HOME` を設定していない場合は `~/.copilot/hooks/soda-agent-report.json` です。次はLinuxの例です。
@@ -305,7 +319,7 @@ sodactl agent integrations --url "$SODA_URL"
 sodactl agent integrations --url "$SODA_URL" --json
 ```
 
-`--json` は `agents` の下に `claude`、`codex`、`copilot`、`agy` を返します。`cli` は `detected`（あり）、`not_detected`（なし）、`unknown`（不明）、`hook` は `installed`（導入済み）、`needs_update`（更新が必要）、`not_installed`（未導入）、`unknown`（不明）です。不明の行があっても確認自体は成功します。
+`--json` は `agents` の下に `claude`、`codex`、`copilot`、`agy`、`muse` を返します。`cli` は `detected`（あり）、`not_detected`（なし）、`unknown`（不明）、`hook` は `installed`（導入済み）、`needs_update`（更新が必要）、`not_installed`（未導入）、`unknown`（不明）です。不明の行があっても確認自体は成功します。
 
 CLI はサーバー起動時の PATH で静的に探します。フックはサーバーが参照するユーザー設定、Claude の `CLAUDE_CONFIG_DIR/settings.json`、Codex の `CODEX_HOME/hooks.json`、Copilot の `COPILOT_HOME/hooks/soda-agent-report.json` を調べます。各変数が未設定または空の場合は HOME の `.claude`、`.codex`、`.copilot` を使います。設定や更新は上記の各エージェントの手動手順に従ってください。個別ペインの PATH、プロジェクトや管理者の設定、信頼承認、実際の発火や報告の認証・到達は確認しません。
 

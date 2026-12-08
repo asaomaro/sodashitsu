@@ -20,6 +20,8 @@ pub mod history;
 #[cfg(target_os = "linux")]
 pub mod insights;
 #[cfg(target_os = "linux")]
+mod muse;
+#[cfg(target_os = "linux")]
 mod source;
 pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};

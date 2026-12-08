@@ -78,3 +78,31 @@ fn agy_title_and_cwd_use_raw_provider_rows() {
     assert_eq!(result.title, "依頼 次");
     assert_eq!(result.cwd.as_deref(), Some("/fixture"));
 }
+
+#[test]
+fn muse_cwd_only_uses_matching_current_metadata() {
+    let id = ReportedEngine::Muse
+        .parse_session("01991b28-c400-7000-8000-000000000001")
+        .unwrap();
+    let mut row = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id.as_str()},"payload_type":"runtime.session.metadata","payload":{"kind":"metadata","record":{"workspace_root":"/fixture"}}});
+    let valid = row.to_string();
+    row["stream"]["id"] = json!("01991b28-c400-7000-8000-000000000002");
+    row["payload"]["record"]["workspace_root"] = json!("/wrong-session");
+    let wrong = row.to_string();
+    row["stream"]["id"] = json!(id.as_str());
+    row["payload_schema_version"] = json!(2);
+    let unknown = row.to_string();
+    let generic = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id.as_str()},"cwd":"/legacy","type":"session_meta","payload":{"cwd":"/legacy-nested"}}).to_string();
+    let prefix = format!("{wrong}\n{unknown}\n{generic}\n{valid}\n");
+    assert_eq!(
+        header(ReportedEngine::Muse, &id, prefix.as_bytes())
+            .cwd
+            .as_deref(),
+        Some("/fixture")
+    );
+    let prefix = format!("{wrong}\n{unknown}\n{generic}\n");
+    assert_eq!(
+        header(ReportedEngine::Muse, &id, prefix.as_bytes()).cwd,
+        None
+    );
+}

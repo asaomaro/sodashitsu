@@ -713,7 +713,12 @@ fn start_statusline_mutation(
     let service = &shared.agent_integrations;
     let paths = service.statusline_paths();
     let agy_path = service.agy_path();
-    if hook.is_some() && agy_path.is_none() || hook.is_none() && paths.is_none() {
+    let muse_anchor = service.muse_anchor();
+    if hook.as_ref().is_some_and(|h| match h.kind {
+        sodashitsu_protocol::agent_integrations::HookKind::Agy => agy_path.is_none(),
+        sodashitsu_protocol::agent_integrations::HookKind::Muse => muse_anchor.is_none(),
+    }) || hook.is_none() && paths.is_none()
+    {
         return Err((id, Error::Unavailable));
     }
     let pool = service.pool.clone();
@@ -727,13 +732,26 @@ fn start_statusline_mutation(
                     hook.action,
                     sodashitsu_protocol::agent_integrations::HookAction::Install
                 );
-                super::super::agent_integrations::agy_hooks::change(
-                    pool,
-                    agy_path.unwrap(),
-                    operation_grant,
-                    install,
-                )
-                .await
+                match hook.kind {
+                    sodashitsu_protocol::agent_integrations::HookKind::Agy => {
+                        super::super::agent_integrations::agy_hooks::change(
+                            pool,
+                            agy_path.unwrap(),
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                    sodashitsu_protocol::agent_integrations::HookKind::Muse => {
+                        super::super::agent_integrations::muse_hooks::change(
+                            pool,
+                            muse_anchor.unwrap(),
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                }
             } else if install {
                 statusline_workflow::install(pool, paths.unwrap(), operation_grant).await
             } else {

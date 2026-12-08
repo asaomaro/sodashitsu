@@ -535,3 +535,23 @@ fn agy_resume_uses_fixed_conversation_argument() {
         &[OsString::from("--conversation"), OsString::from(id)]
     );
 }
+
+#[test]
+fn muse_resume_uses_literal_uuid_v7() {
+    use sodashitsu_protocol::{agent_history::ResumeSessionId, agent_report::ReportedEngine};
+    let fixture = Fixture::new();
+    let id = "01991b28-c400-7000-8000-000000000001";
+    let launch = InitialLaunch::resume(
+        &fixture.0,
+        ReportedEngine::Muse,
+        &ResumeSessionId::parse(id).unwrap(),
+        &fixture.path(),
+        &cancel(),
+    )
+    .unwrap();
+    assert_eq!(launch.program().file_name().unwrap(), "muse");
+    assert_eq!(
+        launch.args(),
+        &[OsString::from("resume"), OsString::from(id)]
+    );
+}

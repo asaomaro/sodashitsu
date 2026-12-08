@@ -1,4 +1,4 @@
-use super::{BoundedFile, FILE_BYTES, Record, Search, Sources, agy, claude, codex, copilot};
+use super::{BoundedFile, FILE_BYTES, Record, Search, Sources, agy, claude, codex, copilot, muse};
 use crate::conversation;
 use sha2::{Digest, Sha256};
 use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
@@ -160,6 +160,14 @@ impl Sources {
                 &mut search,
                 self.codex.as_deref(),
                 session.as_str(),
+                maximum,
+                read,
+            )?,
+            ReportedEngine::Muse => muse::visit(
+                context,
+                &mut search,
+                self.muse.as_deref(),
+                session,
                 maximum,
                 read,
             )?,

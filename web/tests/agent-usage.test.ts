@@ -10,3 +10,5 @@ describe('native usage',()=>{
 });
 
 it('requires AGY transcript progress with null context and no credits',()=>{const usage={...base.usage,engine:'agy',breakdown:null,context:null};const value={...base,scanning:true,updates_stopped:false,usage};expect(agentUsage(value,target).usage?.engine).toBe('agy');for(const bad of [{...value,usage:{...usage,context:{tokens:1,window:null}}},{...value,usage:{...usage,credits:{unit:'aic',amount:1}}},{...base,usage}])expect(()=>agentUsage(bad,target)).toThrow();});
+
+it('validates Muse transcript without context or credits',()=>{const usage={...base.usage,engine:'muse',breakdown:null,context:null};const value={...base,scanning:true,updates_stopped:false,usage};expect(agentUsage(value,target).usage?.engine).toBe('muse');for(const bad of [{...value,usage:{...usage,context:{tokens:1,window:null}}},{...value,usage:{...usage,credits:{unit:'aic',amount:1}}},{...base,usage}])expect(()=>agentUsage(bad,target)).toThrow();});

@@ -11,7 +11,7 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     if args.len() != 4 || args[2] != "--engine" {
         return Err(Failure::input(
-            "expected sodactl agent report-hook --engine claude|codex|copilot|agy",
+            "expected sodactl agent report-hook --engine claude|codex|copilot|agy|muse",
         ));
     }
     let engine = args[3]
@@ -37,7 +37,7 @@ mod linux {
     use sodashitsu_protocol::{
         agent_report::{
             AgySessionId, ClaudeTurnActivity, CodexTurnActivity, CopilotSessionId, Engine, Event,
-            InputActivity, SessionId, Source, TurnId,
+            InputActivity, MuseSessionId, SessionId, Source, TurnId,
         },
         json::{Limits, parse},
         pane_invocation::Operation,
@@ -116,6 +116,14 @@ mod linux {
         )
         .ok()?;
         let object = value.as_object()?;
+        if engine == ReportedEngine::Muse {
+            if object.get("hook_event_name")?.as_str()? != "SessionStart" {
+                return None;
+            }
+            let session = MuseSessionId::parse(object.get("session_id")?.as_str()?)?;
+            let source = Source::parse(object.get("source")?.as_str()?)?;
+            return Some(Event::MuseStart { session, source });
+        }
         if engine == ReportedEngine::Agy {
             let id = object.get("conversationId")?.as_str()?;
             for key in ["session_id", "sessionId"] {
@@ -241,22 +249,79 @@ mod linux {
 
     fn read_hook(fd: BorrowedFd<'_>, engine: ReportedEngine, deadline: Instant) -> Option<Event> {
         let limit = match engine {
-            ReportedEngine::Copilot | ReportedEngine::Agy => INPUT_BYTES,
+            ReportedEngine::Copilot | ReportedEngine::Agy | ReportedEngine::Muse => INPUT_BYTES,
             ReportedEngine::Core(_) => STOP_INPUT_BYTES,
         };
         let input = read_input(fd, deadline, limit)?;
         parse_hook(&input, engine, limit)
     }
 
+    fn environment_route(present: [bool; 4], muse_start: bool) -> u8 {
+        if present.iter().all(|v| *v) {
+            1
+        } else if present.iter().all(|v| !*v) && muse_start {
+            2
+        } else {
+            0
+        }
+    }
+
     pub(super) fn report(engine: ReportedEngine) {
         let deadline = Instant::now() + DEADLINE;
-        let Some((address, mut request)) = pane_invocation::linux::scope() else {
-            return;
+        // Preserve the existing non-Muse early scope check.
+        let normal_scope = if engine == ReportedEngine::Muse {
+            None
+        } else {
+            match pane_invocation::linux::scope() {
+                Some(scope) => Some(scope),
+                None => return,
+            }
         };
         let Some(input) = nonblocking_pipe(io::stdin().as_fd()) else {
             return;
         };
         let Some(event) = read_hook(input.as_fd(), engine, deadline) else {
+            return;
+        };
+        if let Event::MuseStart { session, .. } = &event {
+            // Vendor-provided values are checked only if present; they never
+            // supply identity or a missing pane credential.
+            if let Some(id) = std::env::var_os("MUSE_SESSION_ID") {
+                if id
+                    .to_str()
+                    .and_then(MuseSessionId::parse)
+                    .is_none_or(|v| v != *session)
+                {
+                    return;
+                }
+            }
+            if let Some(id) = std::env::var_os("MUSE_THREAD_ID") {
+                if id
+                    .to_str()
+                    .and_then(MuseSessionId::parse)
+                    .is_none_or(|v| v != *session)
+                {
+                    return;
+                }
+            }
+        }
+        use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
+        let present = [SOCKET_ENV, PANE_ENV, RUN_ENV, CAPABILITY_ENV]
+            .map(|key| std::env::var_os(key).is_some());
+        let scope = if engine != ReportedEngine::Muse {
+            normal_scope
+        } else if environment_route(present, matches!(event, Event::MuseStart { .. })) == 1 {
+            pane_invocation::linux::scope()
+        } else if environment_route(present, matches!(event, Event::MuseStart { .. })) == 2 {
+            sodashitsu_agent_observation::muse_reporter(std::process::id(), deadline)
+                .and_then(|p| p.pane_environment(deadline).ok())
+                .and_then(|v| {
+                    pane_invocation::linux::scope_values(v.socket, v.pane, v.run, v.capability)
+                })
+        } else {
+            None
+        };
+        let Some((address, mut request)) = scope else {
             return;
         };
         request.operation = Operation::AgentReport(event);
@@ -267,6 +332,50 @@ mod linux {
     mod tests {
         use super::*;
         use nix::unistd::{pipe, write};
+
+        #[test]
+        fn muse_hook_and_environment_route_are_strict() {
+            let id = "0191d3b6-9a39-7c48-8d9a-5f15a3d2ac00";
+            let parse = |value: serde_json::Value| {
+                parse_hook(
+                    value.to_string().as_bytes(),
+                    ReportedEngine::Muse,
+                    INPUT_BYTES,
+                )
+            };
+            assert!(matches!(
+                parse(
+                    serde_json::json!({"session_id":id,"source":"startup","hook_event_name":"SessionStart"})
+                ),
+                Some(Event::MuseStart { .. })
+            ));
+            assert!(parse(serde_json::json!({"session_id":"f273b50f-f048-4947-81e0-68c86d4f239d","source":"startup","hook_event_name":"SessionStart"})).is_none());
+            assert!(
+                parse(
+                    serde_json::json!({"session_id":id,"source":"startup","hook_event_name":"Stop"})
+                )
+                .is_none()
+            );
+            assert!(matches!(
+                parse(
+                    serde_json::json!({"session_id":id,"source":"resume","hook_event_name":"SessionStart"})
+                ),
+                Some(Event::MuseStart {
+                    source: Source::Resume,
+                    ..
+                })
+            ));
+            assert!(parse(serde_json::json!({"session_id":id})).is_none());
+            assert_eq!(environment_route([true; 4], true), 1);
+            assert_eq!(environment_route([false; 4], true), 2);
+            assert_eq!(environment_route([false; 4], false), 0);
+            for mask in 1..15 {
+                let present = std::array::from_fn(|i| mask & (1 << i) != 0);
+                assert_eq!(environment_route(present, true), 0);
+            }
+            assert!(parse(serde_json::json!({"session_id":id,"source":"invalid","hook_event_name":"SessionStart"})).is_none());
+            assert!(parse(serde_json::json!({"session_id":id,"source":"startup"})).is_none());
+        }
 
         #[test]
         fn agy_hook_only_reports_official_conversation_id_and_rejects_conflicts() {

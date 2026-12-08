@@ -130,6 +130,57 @@ pub(crate) fn agy_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
     Some((role, Cow::Borrowed(text)))
 }
 
+pub(crate) fn muse_matches(value: &Value, session: &SessionId) -> bool {
+    value["schema_version"] == 1
+        && value["payload_schema_version"] == 1
+        && value["stream"]["kind"] == "session"
+        && value["stream"]["id"].as_str() == Some(session.as_str())
+}
+pub(crate) fn muse_message_text<'a>(
+    value: &'a Value,
+    session: &SessionId,
+) -> Option<(Role, Cow<'a, str>)> {
+    if !muse_matches(value, session) {
+        return None;
+    }
+    let payload = &value["payload"];
+    let (role, text) = match value["payload_type"].as_str()? {
+        "runtime.user_intent.accepted"
+            if payload["surface"] == "main"
+                && payload["semantic_kind"]["kind"] == "chat"
+                && payload["source_session_id"].as_str() == Some(session.as_str()) =>
+        {
+            let mut parts = Vec::new();
+            for message in payload["model_messages"].as_array()?.iter().take(8) {
+                for block in message["content"].as_array().into_iter().flatten().take(16) {
+                    if block["kind"] == "text" {
+                        if let Some(text) = block["text"].as_str() {
+                            parts.push(text);
+                        }
+                    }
+                }
+            }
+            (Role::User, Cow::Owned(parts.join("\n")))
+        }
+        "runtime.session"
+            if payload["kind"] == "run"
+                && payload["event"]["kind"] == "assistant_message_committed" =>
+        {
+            (
+                Role::Assistant,
+                Cow::Borrowed(payload["event"]["text"].as_str()?),
+            )
+        }
+        _ => return None,
+    };
+    if text
+        .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .is_empty()
+    {
+        return None;
+    }
+    Some((role, text))
+}
 pub(crate) fn record(
     value: &Value,
     engine: ReportedEngine,
@@ -140,6 +191,7 @@ pub(crate) fn record(
         ReportedEngine::Core(engine) => message_text(value, engine)?,
         ReportedEngine::Copilot => copilot_message_text(value)?,
         ReportedEngine::Agy => agy_message_text(value)?,
+        ReportedEngine::Muse => muse_message_text(value, session)?,
     };
     let (text, shortened) = text_at_limit(&text, TEXT_UNITS);
     let at_value = if engine == ReportedEngine::Agy {
@@ -147,10 +199,18 @@ pub(crate) fn record(
     } else {
         &value["timestamp"]
     };
-    let at = at_value
-        .as_str()
-        .filter(|value| engine != ReportedEngine::Agy || value.chars().count() <= 100)
-        .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned());
+    let at = if engine == ReportedEngine::Muse {
+        value["recorded_at"]
+            .as_i64()
+            .filter(|n| n.unsigned_abs() <= sodashitsu_protocol::agent_usage::MAX_TOKENS)
+            .and_then(|n| jiff::Timestamp::from_millisecond(n.div_euclid(1000)).ok())
+            .map(|t| t.to_string())
+    } else {
+        at_value
+            .as_str()
+            .filter(|value| engine != ReportedEngine::Agy || value.chars().count() <= 100)
+            .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned())
+    };
     Some((
         Message {
             id: format!("{}:{}:{position}", engine.as_str(), session.as_str()),

@@ -129,7 +129,10 @@ fn graph_targets(raw: &str) -> Result<Targets, Error> {
                     let _ = sub.count_incomplete;
                 }
                 if let Some(engine) = pane.agent {
-                    if !matches!(engine.as_str(), "claude" | "codex" | "copilot" | "agy") {
+                    if !matches!(
+                        engine.as_str(),
+                        "claude" | "codex" | "copilot" | "agy" | "muse"
+                    ) {
                         return Err(Error::Protocol);
                     }
                     if matches!(engine.as_str(), "claude" | "codex") {

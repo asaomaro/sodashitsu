@@ -29,3 +29,5 @@ it('validates Copilot session IDs against their kind without changing the spelli
 });
 
 it('validates AGY history and resume session identity',async()=>{const {historyResumeParams}=await import('../src/agent-history');const row={kind:'agy',session_id:'f273b50f-f048-4947-81e0-68c86d4f239d',title:'test',cwd:null,updated_at:1} as const;expect(historyCatalogue({sessions:[row],partial:false}).sessions).toEqual([row]);expect(historyQuery({kind:'agy'}).kind).toBe('agy');expect(historyResumeParams({workspace_id:W,pane_id:P,run_id:R},row).session_id).toBe(row.session_id);expect(()=>historyCatalogue({sessions:[{...row,session_id:'bad'}],partial:false})).toThrow();});
+
+it('requires UUIDv7 for Muse history',()=>{const row={kind:'muse',session_id:'0194a84a-2940-7af2-8c9c-b12c8b7a1234',title:'Muse',cwd:null,updated_at:1};expect(historyCatalogue({sessions:[row],partial:false}).sessions[0]).toEqual(row);expect(historyQuery({kind:'muse'}).kind).toBe('muse');expect(()=>historyCatalogue({sessions:[{...row,session_id:'f273b50f-f048-4947-81e0-68c86d4f239d'}],partial:false})).toThrow();});

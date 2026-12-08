@@ -273,3 +273,15 @@ fn notification_suffix_limits_and_reports_missing_lines() {
     );
     assert!(excerpt.partial && excerpt.earlier_omitted);
 }
+
+#[test]
+fn muse_uses_only_matching_session_stream_rows() {
+    let id = SessionId::parse("01991b28-c400-7000-8000-000000000001").unwrap();
+    let mut value = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id.as_str()},"recorded_at":1792000000000000i64,"payload_type":"runtime.user_intent.accepted","payload":{"surface":"main","semantic_kind":{"kind":"chat"},"source_session_id":id.as_str(),"model_messages":[{"content":[{"kind":"text","text":"依頼"}]}]}});
+    assert_eq!(muse_message_text(&value, &id).unwrap().1, "依頼");
+    value["stream"]["id"] = json!("01991b28-c400-7000-8000-000000000002");
+    assert!(muse_message_text(&value, &id).is_none());
+    value["stream"]["id"] = json!(id.as_str());
+    value["payload_schema_version"] = json!(2);
+    assert!(muse_message_text(&value, &id).is_none());
+}

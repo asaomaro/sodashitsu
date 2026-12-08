@@ -58,3 +58,5 @@ it('serializes pane and account reads on the same physical owner',async()=>{
 });
 
 it('projects AGY provenance without Copilot context or credits',()=>{const value={...reading,scanning:false,updates_stopped:false,usage:{...reading.usage,engine:'agy',basis:'transcript',context:null}} as UsageReading;expect(nativeUsage(value)).toMatchObject({kind:'agy',source:'agy-transcript'});expect(nativeUsage(value)?.contextTokens).toBeUndefined();expect(nativeUsage(value)?.credits).toBeUndefined();});
+
+it('projects Muse source without credits or context',()=>{const v={...reading,scanning:false,updates_stopped:false,usage:{...reading.usage,engine:'muse',basis:'transcript',context:null}} as UsageReading;expect(nativeUsage(v)).toMatchObject({kind:'muse',source:'muse-events'});expect(nativeUsage(v)?.contextTokens).toBeUndefined();expect(nativeUsage(v)?.credits).toBeUndefined();});

@@ -132,6 +132,7 @@ impl Broker {
                 ReportedEngine::Core(engine) => sources.read(context, engine, session),
                 ReportedEngine::Copilot => sources.read_copilot(context, session),
                 ReportedEngine::Agy => sources.read_agy(context, session),
+                ReportedEngine::Muse => sources.read_muse(context, session),
             },
         )
         .await

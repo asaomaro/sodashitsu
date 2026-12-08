@@ -1,7 +1,7 @@
 import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
 import { forkPane, type ForkPane } from './agent-fork';
 
-export type HistoryEngine = 'claude' | 'codex' | 'copilot' | 'agy';
+export type HistoryEngine = 'claude' | 'codex' | 'copilot' | 'agy' | 'muse';
 export interface HistorySession {
   kind: HistoryEngine;
   session_id: string;
@@ -14,13 +14,14 @@ export interface HistoryChild extends ForkPane { tab_id: UUID }
 export interface HistoryQuery { kind?: HistoryEngine; query?: string; limit?: number }
 
 function engine(value: unknown): HistoryEngine {
-  if (value !== 'claude' && value !== 'codex' && value !== 'copilot' && value !== 'agy') throw new ProtocolError();
+  if (value !== 'claude' && value !== 'codex' && value !== 'copilot' && value !== 'agy' && value !== 'muse') throw new ProtocolError();
   return value;
 }
 function sessionId(value: unknown, kind: HistoryEngine): string {
   const id = text(value, 128);
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/.test(id)) throw new ProtocolError();
   if ((kind === 'copilot' || kind === 'agy') && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(id))) throw new ProtocolError();
+  if (kind === 'muse' && !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) throw new ProtocolError();
   return id;
 }
 export function historySession(value: unknown): HistorySession {

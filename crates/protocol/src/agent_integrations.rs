@@ -8,6 +8,7 @@ pub const CHANGE_METHOD: &str = "agent_hook_change";
 #[serde(rename_all = "snake_case")]
 pub enum HookKind {
     Agy,
+    Muse,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +53,7 @@ pub struct Agents {
     pub codex: AgentStatus,
     pub copilot: AgentStatus,
     pub agy: AgentStatus,
+    pub muse: AgentStatus,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,9 +67,11 @@ mod tests {
     use super::*;
     #[test]
     fn strict_hook_change() {
-        for action in ["install", "uninstall"] {
-            let good = serde_json::json!({"kind":"agy", "action":action});
-            assert!(serde_json::from_value::<HookChange>(good).is_ok());
+        for kind in ["agy", "muse"] {
+            for action in ["install", "uninstall"] {
+                let good = serde_json::json!({"kind":kind, "action":action});
+                assert!(serde_json::from_value::<HookChange>(good).is_ok());
+            }
         }
         for bad in [
             serde_json::json!({"kind":"claude", "action":"install"}),
@@ -81,7 +85,7 @@ mod tests {
     }
     #[test]
     fn strict_status() {
-        let good = r#"{"agents":{"claude":{"cli":"detected","hook":"installed"},"codex":{"cli":"not_detected","hook":"needs_update"},"copilot":{"cli":"unknown","hook":"not_installed"},"agy":{"cli":"detected","hook":"not_installed"}},"status_line":"none"}"#;
+        let good = r#"{"agents":{"claude":{"cli":"detected","hook":"installed"},"codex":{"cli":"not_detected","hook":"needs_update"},"copilot":{"cli":"unknown","hook":"not_installed"},"agy":{"cli":"detected","hook":"not_installed"},"muse":{"cli":"unknown","hook":"not_installed"}},"status_line":"none"}"#;
         assert!(serde_json::from_str::<Status>(good).is_ok());
         for bad in [
             good.replace("detected", "maybe"),

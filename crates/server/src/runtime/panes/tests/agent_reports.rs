@@ -895,10 +895,41 @@ async fn actual_agent_usage_rejects_a_scope_from_another_runtime() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn agy_start_requires_actual_foreground_and_retires_on_exit() {
-    use sodashitsu_protocol::agent_report::AgySessionId;
+    provider_start_requires_actual_foreground_and_retires_on_exit(
+        "agy",
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn muse_start_requires_actual_foreground_and_retires_on_exit() {
+    provider_start_requires_actual_foreground_and_retires_on_exit(
+        "muse",
+        "01991c52-9c00-7000-8000-000000000001",
+        "01991c52-9c00-7000-8000-000000000002",
+    )
+    .await;
+}
+
+async fn provider_start_requires_actual_foreground_and_retires_on_exit(
+    kind: &str,
+    a: &str,
+    b: &str,
+) {
+    use sodashitsu_protocol::agent_report::{AgySessionId, MuseSessionId, Source};
     use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
-    const A: &str = "11111111-1111-4111-8111-111111111111";
-    const B: &str = "22222222-2222-4222-8222-222222222222";
+    let event = |id| match kind {
+        "agy" => Event::AgyStart {
+            session: AgySessionId::parse(id).unwrap(),
+        },
+        "muse" => Event::MuseStart {
+            session: MuseSessionId::parse(id).unwrap(),
+            source: Source::Startup,
+        },
+        _ => unreachable!(),
+    };
     let f = AgentHttpFixture::with_shell().await;
     let shared = f.server.shared.clone();
     let secret = f.secret();
@@ -913,18 +944,14 @@ async fn agy_start_requires_actual_foreground_and_retires_on_exit() {
     );
     let prior = inspect(&f, target).await;
     assert_eq!(prior["agent"]["engine"], "copilot");
-    claim.operation = Invocation::AgentReport(Event::AgyStart {
-        session: AgySessionId::parse(A).unwrap(),
-    });
-    // A valid capability from the test process is not foreground AGY proof.
+    claim.operation = Invocation::AgentReport(event(a));
+    // A valid capability from the test process is not foreground provider proof.
     assert!(matches!(invoke(&address, &claim).await, Reply::Rejected(_)));
     assert_eq!(inspect(&f, target).await, prior);
 
     let (_, mut second) = child_scope(&f.server, &secret, f.pane).await;
-    second.operation = Invocation::AgentReport(Event::AgyStart {
-        session: AgySessionId::parse(B).unwrap(),
-    });
-    let actor = f.root.join("agy");
+    second.operation = Invocation::AgentReport(event(b));
+    let actor = f.root.join(kind);
     fs::copy("/usr/bin/python3", &actor).unwrap();
     fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
     let script = f.root.join("agy-report.py");
@@ -987,16 +1014,16 @@ while not pathlib.Path(stop).exists(): time.sleep(.01)
     };
     assert_eq!(wait_file(ready).await, Reply::ReportAccepted(claim.target));
     let current = inspect(&f, target).await;
-    assert_eq!(current["agent"]["engine"], "agy");
-    assert_eq!(current["agent"]["session_id"], A);
+    assert_eq!(current["agent"]["engine"], kind);
+    assert_eq!(current["agent"]["session_id"], a);
     fs::write(trigger, b"").unwrap();
     assert_eq!(
         wait_file(changed).await,
         Reply::ReportAccepted(second.target)
     );
     let current = inspect(&f, target).await;
-    assert_eq!(current["agent"]["engine"], "agy");
-    assert_eq!(current["agent"]["session_id"], B);
+    assert_eq!(current["agent"]["engine"], kind);
+    assert_eq!(current["agent"]["session_id"], b);
     let mut watch = pane_question_ws::Socket::open(&f, &f.cookie).await;
     let subscription = Uuid::new_v4();
     let watched = watch
@@ -1010,7 +1037,7 @@ while not pathlib.Path(stop).exists(): time.sleep(.01)
         .await;
     assert_eq!(
         watched["result"]["source"],
-        json!({"kind":"agy", "session_id": B})
+        json!({"kind":kind, "session_id": b})
     );
     let (_, mut notes_request) = child_scope(&f.server, &f.secret(), f.pane).await;
     notes_request.operation = Invocation::AgentSessionNotes;

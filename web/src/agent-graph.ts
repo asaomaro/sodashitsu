@@ -12,7 +12,7 @@ export interface GraphPane {
   label: string | null;
   kind: 'terminal' | 'app';
   run_id: UUID | null;
-  agent: 'claude' | 'codex' | 'copilot' | 'agy' | null;
+  agent: 'claude' | 'codex' | 'copilot' | 'agy' | 'muse' | null;
   subagents: { count: number; count_incomplete: boolean } | null;
   named_agent?: { id: UUID; kind: AgentKind; name: string; expires_at: number; fresh_for_ms: number; deadline: number };
 }
@@ -71,7 +71,7 @@ export function localGraph(value: unknown, started = performance.now()): GraphWo
             const row = object(rawPane, hasName ? ['pane_id', 'label', 'kind', 'run_id', 'agent', 'subagents', 'named_agent'] : ['pane_id', 'label', 'kind', 'run_id', 'agent', 'subagents']);
             const { kind, agent } = row;
             if (kind !== 'terminal' && kind !== 'app') throw new ProtocolError();
-            if (agent !== null && agent !== 'claude' && agent !== 'codex' && agent !== 'copilot' && agent !== 'agy') throw new ProtocolError();
+            if (agent !== null && agent !== 'claude' && agent !== 'codex' && agent !== 'copilot' && agent !== 'agy' && agent !== 'muse') throw new ProtocolError();
             const run = row.run_id === null ? null : uuid(row.run_id);
             if ((kind === 'app' && run !== null) || (run === null && (agent !== null || row.subagents !== null))) {
               throw new ProtocolError();

@@ -88,7 +88,10 @@ async fn tools_watch_has_one_slot_and_preserves_summary_watch_and_all_report_kin
     let summary_reply = socket
         .call("agent_conversation_source_watch", Some(request(summary)))
         .await;
-    assert_eq!(summary_reply["result"]["source"], Value::Null); // Copilot is not a Core source.
+    assert_eq!(
+        summary_reply["result"]["source"],
+        json!({"kind":"copilot", "session_id":COPILOT_A})
+    );
     assert_eq!(
         socket
             .call("agent_session_tools_watch", Some(request(summary)))

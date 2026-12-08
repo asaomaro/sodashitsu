@@ -27,6 +27,19 @@ pub fn reporting_process(
     }
 }
 
+/// Restricted to Muse SessionStart. The agent must be the foreground job's
+/// group leader; nested providers and ambiguous identities are refused.
+#[cfg(target_os = "linux")]
+pub fn muse_reporter(
+    peer: u32,
+    deadline: std::time::Instant,
+) -> Option<sodashitsu_pty::ProcessObservation> {
+    let ancestors =
+        sodashitsu_pty::muse_reporter_ancestry(peer, deadline, process::agent_boundary).ok()?;
+    let observed = process::nearest_muse(ancestors)?;
+    (observed.pid() == observed.process_group()).then_some(observed)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Invalid,
@@ -49,3 +62,79 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(test)]
 mod test_support;
+
+#[cfg(all(test, target_os = "linux"))]
+mod muse_process_tests {
+    use super::*;
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+
+    #[tokio::test]
+    async fn muse_ancestry_is_bounded_to_first_provider_and_same_tty() {
+        let dir = std::env::temp_dir().join(format!("soda-muse-observe-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let muse = dir.join("muse");
+        let claude = dir.join("claude");
+        fs::copy("/usr/bin/python3", &muse).unwrap();
+        fs::copy("/usr/bin/python3", &claude).unwrap();
+        // The parent is the PTY session and group leader; the hook is in a
+        // separate group and deliberately has no inherited pane environment.
+        let parent = r#"import signal,subprocess,sys,time
+def stop(signum,frame): raise SystemExit(0)
+signal.signal(signal.SIGTERM,stop)
+child = None
+try:
+ child = subprocess.Popen(['/usr/bin/python3','-c','import time;time.sleep(15)'], env={}, process_group=(-1 if len(sys.argv)>1 and sys.argv[1]=='new-session' else 0), start_new_session=(len(sys.argv)>1 and sys.argv[1]=='new-session'))
+ print(child.pid,flush=True)
+ time.sleep(15)
+finally:
+ if child is not None:
+  if child.poll() is None: child.kill()
+  child.wait()
+"#;
+        let (mut pty, peer) = crate::test_support::muse_fixture(&muse, parent, vec![]).await;
+        let found = muse_reporter(peer, Instant::now() + Duration::from_secs(2)).unwrap();
+        assert_eq!(found.pid(), found.process_group());
+        let vars = found
+            .pane_environment(Instant::now() + Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(vars.socket, "fixture-socket");
+        assert_eq!(vars.pane, "fixture-pane");
+        assert_eq!(vars.run, "fixture-run");
+        assert_eq!(vars.capability, "fixture-cap");
+        crate::test_support::stop_muse_fixture(&mut pty).await;
+        let (mut pty, peer) = crate::test_support::muse_fixture(&claude, parent, vec![]).await;
+        assert!(muse_reporter(peer, Instant::now() + Duration::from_secs(2)).is_none());
+        crate::test_support::stop_muse_fixture(&mut pty).await;
+        let (mut pty, peer) =
+            crate::test_support::muse_fixture(&muse, parent, vec!["new-session".into()]).await;
+        assert!(muse_reporter(peer, Instant::now() + Duration::from_secs(2)).is_none());
+        crate::test_support::stop_muse_fixture(&mut pty).await;
+        // The inner Muse shares the root job group and is not its leader.
+        let outer = r#"import signal,subprocess,sys,time
+def stop(signum,frame): raise SystemExit(0)
+signal.signal(signal.SIGTERM,stop)
+child = None
+try:
+ child=subprocess.Popen([sys.argv[1],'-c',sys.argv[2]],env={})
+ child.wait()
+finally:
+ if child is not None:
+  try: child.wait(timeout=0.1)
+  except subprocess.TimeoutExpired:
+   child.kill()
+   child.wait()
+"#;
+        let (mut pty, peer) = crate::test_support::muse_fixture(
+            std::path::Path::new("/usr/bin/python3"),
+            outer,
+            vec![muse.into_os_string(), parent.into()],
+        )
+        .await;
+        assert!(muse_reporter(peer, Instant::now() + Duration::from_secs(2)).is_none());
+        crate::test_support::stop_muse_fixture(&mut pty).await;
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

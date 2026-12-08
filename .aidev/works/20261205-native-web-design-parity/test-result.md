@@ -2039,3 +2039,18 @@ D111 pending許可表示の回帰負対照:
 - D112は既存画面の限定接続checkpoint。T4全provider/全能力、T6実OS/全体taskcheck、T7配布切替・別worktree smoke・全画像比較/cross/fresh finalは未了。既知の旧Copilot試験期待値も次T4バッチに残す。受入率82.7%/完全67.2%は据置き。
 
 - fresh Terra mediumの独立contextによるD112限定checkpointレビューは追加指摘0（`next-t4-agy/final-review-v1.md`）。T4全体taskcheck、cross、work最終reviewの承認に代用しない。strict/coverage13/13/progress/diff/scoped rustfmt確認済み。
+
+
+### D113 Muse 限定接続（実装・検証継続中）
+- 対象HEAD ce8ee70a 上の所有差分。既存Vueの設定・会話・履歴・利用状況へ接続中で、正式T4の受入/進捗加点は未了。元11の無関係WIPは除外。
+- `muse-vendor-probe-v1`: インストール済みMuse 1.4.25-R9361.1を私有HOME/XDG/PTYのecho providerで起動。SessionStart/source startup、4つのSODA変数消去、同session/tty・別pgrpのshellからのフックを実測。exit0、1.755s、log SHA256 88b6fb5c9bf84f71b9a9111583c007ba3cb18c3063c7c81560081119def87947。通常の同pgrp限定案をMuse専用祖先確認へ変更する根拠。実server/モデルの受入証拠にはしない。
+- 同じ私有vendorのsession.jsonlをrootが直読し、ユーザー・確定応答・reported provider usageの実shapeを照合。履歴cwdはruntime.session.metadataのrecord.workspace_rootであり、一般cwdを読む案を訂正。旧形式のfallbackは追加しない。
+- `muse-short-v1`: release/lockedのprotocol3件、agent-usage5件、tasks1件とWeb296件、Vue型検査PASS。exit0、144.230s、log SHA256 8f4326433142674ca1d996bb7247edbf5ccf279cc0db3c0129d418b383873efa。後続の祖先・履歴修正は別途再検証中。
+- Terra独立checkpoint静的点検internal-review-v1、祖先/履歴/共通実PTYテスト追加後のfix-review-v1は指摘0。正式taskcheck/cross/fresh finalとは別。
+- `muse-metadata-v1`: 別pgrp/異なるprovider/別session/内側非leaderを実PTYで確認する1件と履歴修正後のagent-usage6件、server/CLI/TUIの--tests型検査PASS。exit0、160.314s、log SHA256 808c93bced2bba33a1c619ccdb7b9e2e6eda9185aeb9f9b1fb3c4a64d14cfafd。
+- `muse-web-v1`: Vite配布候補buildと私有immutable assets保存PASS。exit0、3.051s、log SHA256 b8b69d051661cd071468b5124fb4493dc24917f3ed39ced480153a06150d0fe5。entry index-tjHRt2nX.js。実server/CLIとのGUIは新しい通常binaryの完成後に実施する。
+- `muse-runtime-v1`: release/locked・jobs2でserver Muse4件（固定設定3件＋実PTYの前面・A→B・偽peer拒否・終了失効・保持中self-pane proofとgraph/source watch退役）、同一保存binaryで共通Tools5件とAGY1件PASS。通常server/CLI build、CLI hook8件、Muse graph射影1件、integration CLI2件PASS。Muse名の後段filterはhook1件を重複実行しており、unique合計へ重ねて数えない。exit0、1352.685s、log SHA256 b7e9a08f27ec9c01bea8c927878642bf395c0691e532837649594b448eae7f36。Copilotの旧null期待は現行source値へ訂正し、この同じbinaryの共通5件で成功。D112の修正前/D111 baseline両FAILは前節に保存済み。
+- immutable成果物（いずれも`.git/aidev-notification-fixtures/next-t4-muse/bin/`）: `server-tests-muse-v1` SHA256 0c5828cd77cc4ab0ef39151bfede506380d158a4f34fa5582b9b88c0b13fd508、`soda-muse-v1` SHA256 7eedf091d9f8ee8e455ec3a631a4776f98903e8bc3bde0703a386d9e05ebe664、`sodactl-muse-v1` SHA256 a117e69b54869827b46a6cae6fbd79fb05d1b49b3c3e830f86f33331f188e600。通常候補assetsは上記candidate-dist-v1。
+- `muse-gui-v1`（私有driver gui-v2/check-muse.mjs）: 実通常server/CLI・認証socket・PTY・採用Vueで、既存設定からMuse導入→全4環境を消し別pgrpでnative hook→現在のuser/assistant本文→PaneInfoの入力70/出力20/cache30/合計120と料金/文脈の欠測→履歴の種類/検索/metadata cwd→初回actor終了→既存『別ペインで再開』一回→新pane/runと正確な`muse resume UUID`・cwdの単一実起動記録/DOM選択/current ACK→解除/他設定保持/JSエラー0/cleanup、PASS。exit0、19.792s、log SHA256 bce645b755d8afbec7a1842acbeca5eb74ccad57e991d44ae9d17a1fe78e3709。rootは`/tmp/soda-workspace-organization-muse-gui-v1-c8_h1pbr/tmp/soda-muse-gui-REuawz/usage.png`とresult/resume-logを閲覧。
+- GUIはコピーしたPythonをMuseとして使う制御actor/fixture記録。実vendor/modelの会話・再開の成功とは主張しない。実vendor echoによるフック方式の確認とは証拠を分ける。新UI/旧設定readerは追加せず、正式T4/taskcheck・T6/T7・通常埋込配布/別worktree smoke/cross/fresh final・main mergeは未了。
+- `muse-environment-v1`: PTYの固定4項目parserの欠落/重複/空/非UTF8/末尾欠落/不正field/64KiB超拒否の対象1件PASS。exit0、9.124s、log SHA256 d758c2595337de6470751124b0e532dfc1b7f9672499a3f961a26f25edb12397。fresh checkpoint final-review-v1は指摘0、後続runtime/GUI結果の限定範囲も記録。

@@ -68,16 +68,30 @@ pub(super) mod linux {
     }
 
     pub(crate) fn scope() -> Option<(tokio::net::unix::SocketAddr, Request)> {
-        let name = env::var(SOCKET_ENV).ok()?;
+        scope_values(
+            env::var_os(SOCKET_ENV)?,
+            env::var_os(PANE_ENV)?,
+            env::var_os(RUN_ENV)?,
+            env::var_os(CAPABILITY_ENV)?,
+        )
+    }
+
+    pub(crate) fn scope_values(
+        socket: std::ffi::OsString,
+        pane: std::ffi::OsString,
+        run: std::ffi::OsString,
+        capability: std::ffi::OsString,
+    ) -> Option<(tokio::net::unix::SocketAddr, Request)> {
+        let name = socket.into_string().ok()?;
         if !valid_socket_name(&name) {
             return None;
         }
         let address = SocketAddr::from_abstract_name(name).ok()?.into();
         let target = Target {
-            pane_id: parse_id(&env::var(PANE_ENV).ok()?)?,
-            run_id: parse_id(&env::var(RUN_ENV).ok()?)?,
+            pane_id: parse_id(&pane.into_string().ok()?)?,
+            run_id: parse_id(&run.into_string().ok()?)?,
         };
-        let capability = Capability::parse(&env::var(CAPABILITY_ENV).ok()?)?;
+        let capability = Capability::parse(&capability.into_string().ok()?)?;
         Some((address, Request::status(target, capability)))
     }
 

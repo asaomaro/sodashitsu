@@ -396,3 +396,148 @@ async fn agy_transcript_uses_exact_uuid_path_for_conversation_history_and_resume
         Ok(())
     }).await;
 }
+
+#[tokio::test]
+async fn muse_same_record_body_history_usage_and_ambiguous_or_replaced_path() {
+    use std::io::Write;
+    let home = Temporary::new();
+    let id = "01991b28-c400-7000-8000-000000000001";
+    let dates = super::muse::dates(id).unwrap();
+    assert_eq!(dates.len(), 3);
+    let root = home.0.join(".local/share/muse/sessions");
+    let dir = root.join(&dates[0]).join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("session.jsonl");
+    let user = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id},"recorded_at":1792000000000000i64,"payload_type":"runtime.user_intent.accepted","payload":{"surface":"main","semantic_kind":{"kind":"chat"},"source_session_id":id,"model_messages":[{"content":[{"kind":"text","text":"依頼"}]}]}});
+    let metadata = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id},"recorded_at":1792000000000000i64,"payload_type":"runtime.session.metadata","payload":{"kind":"metadata","record":{"workspace_root":"/fixture"}}});
+    let usage = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id},"recorded_at":1792000000000000i64,"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"goal_usage_attribution","record":{"schema_version":1,"usage_family":"provider","usage_id":"one","quantity":{"reported":true,"unit":"tokens","input_tokens":100,"output_tokens":20,"cached_tokens":30}}}}});
+    let answer = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id},"recorded_at":1792000000000000i64,"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"assistant_message_committed","text":"応答"}}});
+    fs::write(&path, format!("{metadata}\n{user}\n{answer}\n{usage}\n")).unwrap();
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let session = ReportedEngine::Muse.parse_session(id).unwrap();
+        let page = sources
+            .conversation(context, ReportedEngine::Muse, &session, None)?
+            .unwrap();
+        assert_eq!(page.messages.len(), 2);
+        assert_eq!(page.messages[0].text, "依頼");
+        assert_eq!(page.messages[1].text, "応答");
+        let counts = |reading: sodashitsu_protocol::agent_usage::Reading| {
+            let sodashitsu_protocol::agent_usage::State::Muse {
+                usage: Some(usage), ..
+            } = reading.state
+            else {
+                panic!("missing muse usage")
+            };
+            (
+                usage.tokens.input,
+                usage.tokens.output,
+                usage.tokens.cache_read,
+                usage.tokens.total,
+            )
+        };
+        assert_eq!(
+            counts(sources.read_muse(context, &session)?),
+            (70, 20, 30, 120)
+        );
+        let catalog = sources.catalogue(context)?;
+        let item = catalog
+            .sessions
+            .iter()
+            .find(|x| x.engine == ReportedEngine::Muse)
+            .unwrap();
+        assert_eq!(item.title, "依頼");
+        assert_eq!(item.cwd.as_deref(), Some("/fixture"));
+        let record = sources
+            .resume_record(
+                context,
+                ReportedEngine::Muse,
+                &ResumeSessionId::parse(id).unwrap(),
+            )?
+            .unwrap();
+        let mut next = usage.clone();
+        next["payload"]["event"]["record"]["usage_id"] = json!("two");
+        let mut append = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(append, "{usage}\n{next}").unwrap();
+        drop(append);
+        assert_eq!(
+            counts(sources.read_muse(context, &session)?),
+            (140, 40, 60, 240)
+        );
+        fs::write(&path, format!("{user}\n{next}\n")).unwrap();
+        assert_eq!(
+            counts(sources.read_muse(context, &session)?),
+            (70, 20, 30, 120)
+        );
+        assert!(record.verify_current().is_err());
+        let other = root.join(&dates[1]).join(id);
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("session.jsonl"), format!("{user}\n")).unwrap();
+        assert!(
+            sources
+                .conversation(context, ReportedEngine::Muse, &session, None)?
+                .is_none()
+        );
+        assert!(
+            sources
+                .resume_record(
+                    context,
+                    ReportedEngine::Muse,
+                    &ResumeSessionId::parse(id).unwrap()
+                )?
+                .is_none()
+        );
+        let catalog = sources.catalogue(context)?;
+        assert!(
+            catalog
+                .sessions
+                .iter()
+                .all(|x| x.engine != ReportedEngine::Muse)
+        );
+        fs::remove_file(other.join("session.jsonl")).unwrap();
+        fs::rename(&path, dir.join("old.jsonl")).unwrap();
+        assert!(record.verify_current().is_err());
+        let current = sources.resume_record(
+            context,
+            ReportedEngine::Muse,
+            &ResumeSessionId::parse(id).unwrap(),
+        )?;
+        assert!(current.is_none());
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn muse_symlinked_root_does_not_expose_external_record() {
+    let home = Temporary::new();
+    let id = "01991c52-9c00-7000-8000-000000000001";
+    let external = home.0.join("external");
+    let dir = external.join("2025/09/06").join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let row = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id},"payload_type":"runtime.user_intent.accepted","payload":{"surface":"main","semantic_kind":{"kind":"chat"},"source_session_id":id,"model_messages":[{"content":[{"kind":"text","text":"outside"}]}]}});
+    fs::write(dir.join("session.jsonl"), format!("{row}\n")).unwrap();
+    let parent = home.0.join(".local/share/muse");
+    fs::create_dir_all(&parent).unwrap();
+    symlink(&external, parent.join("sessions")).unwrap();
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let session = ReportedEngine::Muse.parse_session(id).unwrap();
+        assert!(
+            sources
+                .conversation(context, ReportedEngine::Muse, &session, None)?
+                .is_none()
+        );
+        assert!(
+            sources
+                .resume_record(
+                    context,
+                    ReportedEngine::Muse,
+                    &ResumeSessionId::parse(id).unwrap()
+                )?
+                .is_none()
+        );
+        Ok(())
+    })
+    .await;
+}

@@ -1011,12 +1011,12 @@ export class Client {
       throw error;
     }
   }
-  async changeAgentHook(action: 'install' | 'uninstall', current: () => boolean) {
+  async changeAgentHook(kind: 'agy' | 'muse', action: 'install' | 'uninstall', current: () => boolean) {
     if (!current()) throw new OperationError('stale_connection');
     let sent = false;
     try {
       const raw = await this.request('agent_hook_change',
-        {kind:'agy',action}, undefined, current, 30_000, undefined, undefined, () => { sent = true; });
+        {kind,action}, undefined, current, 30_000, undefined, undefined, () => { sent = true; });
       if (!current()) throw new OperationError('outcome_unknown');
       try { return decodeMutation(raw); } catch { throw new OperationError('outcome_unknown'); }
     } catch (error) {

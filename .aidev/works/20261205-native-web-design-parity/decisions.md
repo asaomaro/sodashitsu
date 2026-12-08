@@ -507,3 +507,18 @@ D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証�
 - D112の実装点検: AGYの読取scopeだけでは前面喪失をWebへ通知できないため、購読中に限る1秒確認を既存report_endedへ追加。確定喪失時は次のHub読取で報告世代を退役し、未報告の購読へ戻す。セッション所有ノートのrename直前も前面を再検査する。観測失敗では消さない。全paneの常時監視は増設しない。
 - D112の設定保存: 再帰mkdirによる中間symlinkへの書込準備を避け、HOMEを起点に固定`.gemini/config`を既存の子dir操作で開く。独立再点検の「同じ最終config inodeを同じ最終pathへ戻しつつ祖先だけ交換するケース」は、異なる書込先への効果が示されず、既存の最終dir inode/name・内容CAS・認証publicationを保つ制約として記録し、全祖先identityの新基盤には広げない。初期の中間symlinkを拒否する試験は残す。
 - D112の原典確認: https://antigravity.google/docs/hooks/ を2026-12-09にrootが直読し、名前空間の無効化は`enabled:false`と確認。無関係項目を保持し、無効化した利用者の選択を導入時に変更しない。
+
+
+## D113: Museの既存設定・会話・記録利用量・履歴を同じT4で接続する
+
+- 背景: D112を`ce8ee70a`でcommit/push後、rootが固定TSのMuse installer・hook・ExtraAgentRecords・extraEventsと、公式hooks/payload文書を直読。既存VueのMuse行と履歴/会話窓を利用できる。一般pane認証には現在のsocket/pane/run/capabilityの4項目が必要だが、Museはフックの環境を消す。
+- 決定: 通常のscopeとCore Engine2種を維持し、MuseのSessionStartだけ、4項目が全欠落した場合に、同UID・出生・実行体・同端末/sessionの実親鎖を確認し、最初の認識済みproviderがMuseかつgroup leaderの場合に固定4項目を64KiB以内で取得する。部分環境/空値/不正値を混ぜず、候補を順に試さない。通常pane.sockのrun/capability/peerとサーバーの実前面照合、同targetのACKを維持する。他providerの同pgrp限定経路は変更しない。生環境を公開・記録・保存しない。通常proc4KiB上限は変更しない。
+- 現行入力: 公式の`hook_event_name:SessionStart`、UUIDv7の`session_id`、`source`（startup/resume/clear/compact/fork）を使い、Sourceを保持する。vendorのMUSE_SESSION_ID/MUSE_THREAD_IDがある場合はpayloadとの矛盾を拒否する。公式ではtop-levelで両者が同値。旧aliasや別の認証入口は作らない。
+- 記録と数値: XDG_DATA_HOMEまたはHOME/.local/shareのmuse/sessions/YYYY/MM/DD/UUID/session.jsonl。UUIDv7のUTC日付と前後1日の固定3候補を使い、重複は不採用。行のschema_version/payload_schema_version1・session stream・exact IDを本文/履歴/数値で照合する。main userと確定assistantだけを既存本文へ接続し、goal_usage_attributionのreported provider tokensだけをusage_idで重複なく数える。cached<=input、通常入力はinput-cached、出力とcacheを別欄、recorded_atは整数microsecondsからmsへ。MSP live context・価格/枠・期間分析・子・fork/runnerは別の既存残差に保つ。
+- 設定とUI: XDG_CONFIG_HOMEまたはHOME/.configのmuse/settings.json、JSONのschema_version1とhooks.SessionStartのnested command/timeout5を使用。既存owned pool/serial owner/単一file CASで自身の項目だけを導入解除し、model/managed hooks/他項目を保持。設定済みrootをanchorとし、固定のmuse childを既存の子dir操作で扱う。AGYとMuseだけを既存mutableHooksへ追加する。graph/CLI/TUI予約の種類集合も同時に点検し、Core限定操作は広げない。
+- 検証と進行: 上流Sol medium案をrootが読解し、Terra mediumの私有提案を実物確認後に直列採用する。小さいprotocol/PTY/Source/CLI/Webと内部点検で修正をまとめ、重いserver buildは一括。既存GUIと実PTYで環境消去時の開始から表示/履歴/解除を確認する。旧Copilot source watch期待値も同じT4検証で更新する。新しいworkや細分taskは増やさない。正式T4/T6/T7の受入/加点は未了。
+- 一次確認: https://meta-models.github.io/muse-code-sdk/next/guides/extend/hooks/ と https://meta-models.github.io/muse-code-sdk/next/guides/plugins/reference/hook-events/ を2026-12-09にroot直読。環境の制限、schema_version、SessionStartの入力とsourceを確認した。実vendorの動作成功とは区別する。
+
+- D113の実機確認: 隔離HOME/XDG/PTY上のインストール済みMuse 1.4.25-R9361.1をローカルecho providerで実行し、SessionStartの4項目消去と、同session/tty・別pgrpのhook shell起動を確認した（muse-vendor-probe-v1、exit0）。同pgrp限定案では実機に届かないため、Muse専用のbounded祖先確認へ修正する。他providerの認証条件は変更しない。
+
+- D113の制約: 実vendorで確認したMuse group leaderだけを専用祖先確認の候補とする。hookから同UID/session/ttyの実親鎖を既存deadline/depth内で開き、最初の認識済/曖昧providerで止まる。Muse以外/内側非leaderは拒否し、出生・実行体を再検査する。CLIとserverで同じselectorを使い、Hubの実前面照合を維持する。履歴cwdは照合済み現行metadataのみから取得する。

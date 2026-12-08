@@ -1,4 +1,5 @@
 pub(super) mod agy_hooks;
+pub(super) mod muse_hooks;
 mod statusline_command;
 mod statusline_edit;
 pub(super) mod statusline_owner;
@@ -26,7 +27,8 @@ use std::{
 #[derive(Clone)]
 pub(super) struct RootSources {
     pub(super) path: Option<OsString>,
-    pub(super) files: [Option<PathBuf>; 4],
+    pub(super) muse_anchor: Option<(PathBuf, bool)>,
+    pub(super) files: [Option<PathBuf>; 5],
 }
 impl RootSources {
     fn valid(path: &Path) -> bool {
@@ -50,8 +52,23 @@ impl RootSources {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|p| Self::valid(p));
+        let muse_anchor = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            Some(value) => {
+                let path = PathBuf::from(value);
+                Self::valid(&path).then_some((path, false))
+            }
+            None => home.clone().map(|path| (path, true)),
+        };
+        let muse_file = muse_anchor.as_ref().map(|(anchor, default)| {
+            if *default {
+                anchor.join(".config/muse/settings.json")
+            } else {
+                anchor.join("muse/settings.json")
+            }
+        });
         Self {
             path: std::env::var_os("PATH"),
+            muse_anchor,
             files: [
                 Self::config(
                     "CLAUDE_CONFIG_DIR",
@@ -67,6 +84,7 @@ impl RootSources {
                     "hooks/soda-agent-report.json",
                 ),
                 home.as_deref().map(|p| p.join(".gemini/config/hooks.json")),
+                muse_file,
             ],
         }
     }
@@ -91,6 +109,9 @@ impl Service {
     }
     pub(super) fn agy_path(&self) -> Option<PathBuf> {
         self.sources().files[3].clone()
+    }
+    pub(super) fn muse_anchor(&self) -> Option<(PathBuf, bool)> {
+        self.sources().muse_anchor.clone()
     }
     pub(super) fn statusline_paths(&self) -> Option<statusline_workflow::Paths> {
         paths_for(&self.sources())
@@ -371,6 +392,8 @@ fn hook(ctx: &Context, path: &Option<PathBuf>, kind: usize) -> HookStatus {
     };
     if kind == 3 {
         agy_hooks::classify(&value)
+    } else if kind == 4 {
+        muse_hooks::classify(&value)
     } else {
         classify(&value, kind)
     }
@@ -396,6 +419,7 @@ pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::
         codex: one(1, "codex"),
         copilot: one(2, "copilot"),
         agy: one(3, "agy"),
+        muse: one(4, "muse"),
     };
     let status_line = paths_for(sources).map_or(
         sodashitsu_protocol::statusline_wrap::State::Invalid,
@@ -495,10 +519,12 @@ mod tests {
         symlink(&config, &link).unwrap();
         let sources = RootSources {
             path: Some(dir.as_os_str().to_owned()),
+            muse_anchor: None,
             files: [
                 Some(config.clone()),
                 Some(link.clone()),
                 Some(dir.join("missing")),
+                None,
                 None,
             ],
         };
@@ -578,7 +604,8 @@ mod tests {
         std::fs::write(&duplicate, b"{\"hooks\":{},\"hooks\":{}}").unwrap();
         let sources = RootSources {
             path: Some(root.path().as_os_str().to_owned()),
-            files: [Some(large), Some(directory), Some(duplicate), None],
+            muse_anchor: None,
+            files: [Some(large), Some(directory), Some(duplicate), None, None],
         };
         let result = OperationPool::new()
             .start(std::time::Duration::from_secs(2), move |ctx| {

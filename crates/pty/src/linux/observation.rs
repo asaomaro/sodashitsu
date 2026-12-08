@@ -322,6 +322,50 @@ pub fn reporter_ancestry(peer: u32, deadline: Instant) -> Result<Vec<ProcessObse
     Ok(ancestors)
 }
 
+/// Muse hooks can be launched in a different process group. Walk only the
+/// actual parent chain in the peer's session and controlling terminal, stopping
+/// as soon as the classifier reports any agent or ambiguous identity. This
+/// function reads no environment and is not used by other providers.
+pub fn muse_reporter_ancestry(
+    peer: u32,
+    deadline: Instant,
+    mut is_agent_boundary: impl FnMut(&ProcessObservation) -> bool,
+) -> Result<Vec<ProcessObservation>> {
+    let closed = AtomicBool::new(false);
+    let mut budget = proc::Budget::new(deadline, &closed);
+    let mut process = Arc::new(proc::Process::open(peer, &mut budget)?);
+    let peer = process.stat;
+    let mut ancestors = Vec::new();
+    loop {
+        if !peer.same_terminal(&process.stat) {
+            return Err(E::Changed);
+        }
+        process.check_same_uid(&mut budget)?;
+        let names = process.names(&mut budget)?;
+        let observed = ProcessObservation {
+            process: process.clone(),
+            names,
+            image: None,
+        };
+        let boundary = is_agent_boundary(&observed);
+        ancestors.push(observed);
+        if boundary {
+            break;
+        }
+        if ancestors.len() >= proc::DEPTH_LIMIT
+            || process.stat.pid == peer.session
+            || process.stat.ppid == 0
+        {
+            return Err(E::Limit);
+        }
+        process = Arc::new(proc::Process::open(process.stat.ppid, &mut budget)?);
+    }
+    for member in &ancestors {
+        member.process.check_same_uid(&mut budget)?;
+    }
+    Ok(ancestors)
+}
+
 fn completion_report_arguments(args: &[Vec<u8>]) -> bool {
     args.len() == 5
         && args[1..]
@@ -523,6 +567,13 @@ impl ProcessImage {
     }
 }
 
+pub struct PaneEnvironment {
+    pub socket: std::ffi::OsString,
+    pub pane: std::ffi::OsString,
+    pub run: std::ffi::OsString,
+    pub capability: std::ffi::OsString,
+}
+
 pub struct ProcessObservation {
     process: Arc<proc::Process>,
     names: proc::Names,
@@ -557,6 +608,19 @@ impl ProcessObservation {
     }
     pub fn process_group(&self) -> u32 {
         self.process.stat.pgrp
+    }
+    /// Returns only the four fixed pane credentials, never the raw environment.
+    pub fn pane_environment(&self, deadline: Instant) -> Result<PaneEnvironment> {
+        let closed = AtomicBool::new(false);
+        let [socket, pane, run, capability] = self
+            .process
+            .pane_environment(&mut proc::Budget::new(deadline, &closed))?;
+        Ok(PaneEnvironment {
+            socket,
+            pane,
+            run,
+            capability,
+        })
     }
     pub fn pin_process(&self, deadline: Instant) -> Result<std::os::fd::OwnedFd> {
         use rustix::process::{Pid, PidfdFlags, pidfd_open};

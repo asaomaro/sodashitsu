@@ -326,6 +326,7 @@ mod linux {
                 ReportedEngine::Core(Engine::Codex) => AgentKind::Codex,
                 ReportedEngine::Copilot => AgentKind::Copilot,
                 ReportedEngine::Agy => AgentKind::Agy,
+                ReportedEngine::Muse => AgentKind::Muse,
             };
             let mut launch = Self::interactive(root, kind, search_path, cancel)?;
             let id = OsString::from(session.as_str());
@@ -334,6 +335,7 @@ mod linux {
                     vec!["--resume".into(), id]
                 }
                 ReportedEngine::Agy => vec!["--conversation".into(), id],
+                ReportedEngine::Muse => vec!["resume".into(), id],
                 ReportedEngine::Core(Engine::Codex) => vec![
                     "resume".into(),
                     id,

@@ -3001,6 +3001,7 @@ dependencies = [
  "sodashitsu-persist",
  "sodashitsu-preview-helper",
  "sodashitsu-protocol",
+ "sodashitsu-pty",
  "sodashitsu-tasks",
  "sodashitsu-work-inspection",
  "sodashitsu-workspace-files",

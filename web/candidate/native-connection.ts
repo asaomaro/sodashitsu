@@ -213,11 +213,11 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       if (!current()) throw new OperationError('stale_connection');
       if (method === 'agent_integration.status') return projectStatus(await client.readIntegrations(current)) as ResultOf<M>;
       const hooks = method === 'agent_integration.install' || method === 'agent_integration.uninstall';
-      const input = params as ParamsOf<'agent_integration.statusline_install'>;
-      if (hooks ? input.kind !== 'agy' : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
+      const input = params as { kind?: string };
+      if (hooks ? input.kind !== 'agy' && input.kind !== 'muse' : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
       try {
         const action = method === 'agent_integration.statusline_install' || method === 'agent_integration.install' ? 'install' : 'uninstall';
-        const result = hooks ? await client.changeAgentHook(action, current) : await client.changeStatusline(action, current);
+        const result = hooks ? await client.changeAgentHook(input.kind as 'agy'|'muse', action, current) : await client.changeStatusline(action, current);
         if (result === 'outcome_unknown') return {ok:false, message:'変更結果は不明です。状態を確認してください。'} as ResultOf<M>;
         if (result === 'partial') return {ok:false, message:'一部の操作が完了しました。状態を確認してください。'} as ResultOf<M>;
         return {ok:true, message:result === 'unchanged' ? '変更はありませんでした。' : null} as ResultOf<M>;

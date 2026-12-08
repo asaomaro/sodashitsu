@@ -1,6 +1,7 @@
 //! Discover history using the same verified directories and files as live reads.
 use super::{
-    Metadata, ParentDir, Record, Search, Sources, agy, claude, codex, copilot, record_metadata,
+    Metadata, ParentDir, Record, Search, Sources, agy, claude, codex, copilot, muse,
+    record_metadata,
 };
 use crate::{codex_session_matches, history};
 use sodashitsu_persist::{Error, Kind, Result, Stage, file::Identity, operation::Context};
@@ -114,6 +115,13 @@ impl Sources {
         candidates.extend(self.agy_candidates(context, &mut agy_search)?);
         search.partial |= agy_search.partial;
         search.changed |= agy_search.changed;
+        let mut muse_search = Search {
+            cutoff: search.cutoff,
+            ..Search::default()
+        };
+        candidates.extend(self.muse_candidates(context, &mut muse_search)?);
+        search.partial |= muse_search.partial;
+        search.changed |= muse_search.changed;
         Ok(candidates)
     }
 
@@ -237,6 +245,65 @@ impl Sources {
         Ok(candidates)
     }
 
+    fn muse_candidates(&self, context: &Context, search: &mut Search) -> Result<Vec<Candidate>> {
+        let mut candidates = Vec::new();
+        codex::days(
+            context,
+            search,
+            self.muse.as_deref(),
+            |search, day, names| {
+                for name in names.iter().rev() {
+                    if !search.within_cutoff() {
+                        break;
+                    }
+                    let Some(id) = name.to_str().and_then(|v| {
+                        ReportedEngine::Muse.parse_session(v)?;
+                        ResumeSessionId::parse(v)
+                    }) else {
+                        continue;
+                    };
+                    let Some(dates) = muse::dates(id.as_str()) else {
+                        continue;
+                    };
+                    if !dates.iter().any(|date| day.path().ends_with(date)) {
+                        continue;
+                    }
+                    if candidates.len() >= 300 {
+                        search.partial = true;
+                        return Ok(Some(()));
+                    }
+                    let Some(dir) = search.child(context, day, Path::new(name))? else {
+                        continue;
+                    };
+                    let file = Path::new("session.jsonl");
+                    let Some(metadata) = record_metadata(context, search, &dir, file)? else {
+                        continue;
+                    };
+                    candidates.push(Candidate {
+                        parent: dir.path().to_owned(),
+                        directory: dir.identity(),
+                        name: file.as_os_str().to_owned(),
+                        metadata,
+                        engine: ReportedEngine::Muse,
+                        id,
+                    });
+                }
+                Ok(None)
+            },
+        )?;
+        let mut counts = std::collections::BTreeMap::new();
+        for candidate in &candidates {
+            *counts
+                .entry(candidate.id.as_str().to_owned())
+                .or_insert(0usize) += 1;
+        }
+        if counts.values().any(|count| *count > 1) {
+            search.partial = true;
+        }
+        candidates.retain(|candidate| counts[candidate.id.as_str()] == 1);
+        Ok(candidates)
+    }
+
     pub fn resume_record(
         &self,
         context: &Context,
@@ -248,6 +315,40 @@ impl Sources {
             return Ok(None);
         }
         let mut search = history_search();
+        if engine == ReportedEngine::Muse {
+            let found = muse::visit(
+                context,
+                &mut search,
+                self.muse.as_deref(),
+                id.as_session_id(),
+                super::FILE_BYTES,
+                |search, record| {
+                    let n = record.file.metadata().len.min(history::HEADER_BYTES as u64) as usize;
+                    let prefix = record.file.read_window_stable(context, 0, n)?;
+                    let valid = prefix
+                        .split_inclusive(|b| *b == b'\n')
+                        .filter_map(|line| line.strip_suffix(b"\n"))
+                        .filter_map(crate::parse_line)
+                        .any(|row| crate::conversation::muse_matches(&row, id.as_session_id()));
+                    if !record.still_named(context, search)? {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
+                    if !valid {
+                        return Ok(None);
+                    }
+                    Ok(Some(ResumeRecord {
+                        parent: record.parent.path().to_owned(),
+                        directory: record.parent.identity(),
+                        name: record.name.as_os_str().to_owned(),
+                        metadata: record.file.metadata(),
+                    }))
+                },
+            )?;
+            if found.is_none() && search.changed {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+            }
+            return Ok(found);
+        }
         if engine == ReportedEngine::Agy {
             let found = agy::visit(
                 context,
@@ -311,7 +412,7 @@ impl Sources {
         let bytes = match engine {
             ReportedEngine::Core(Engine::Claude) => 0,
             ReportedEngine::Core(Engine::Codex) => codex::HEADER_BYTES as usize,
-            ReportedEngine::Copilot | ReportedEngine::Agy => unreachable!(),
+            ReportedEngine::Copilot | ReportedEngine::Agy | ReportedEngine::Muse => unreachable!(),
         };
         for candidate in candidates.into_iter().take(HEADERS) {
             if candidate
@@ -426,6 +527,16 @@ impl Candidate {
                 search.partial = true;
                 return Ok(None);
             }
+        }
+        if self.engine == ReportedEngine::Muse
+            && !prefix
+                .split_inclusive(|b| *b == b'\n')
+                .filter_map(|line| line.strip_suffix(b"\n"))
+                .filter_map(crate::parse_line)
+                .any(|row| crate::conversation::muse_matches(&row, self.id.as_session_id()))
+        {
+            search.partial = true;
+            return Ok(None);
         }
         if self.engine == ReportedEngine::Copilot
             && !copilot::header_matches(&prefix, self.id.as_session_id())

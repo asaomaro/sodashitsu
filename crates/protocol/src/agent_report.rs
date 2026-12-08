@@ -40,6 +40,7 @@ pub enum ReportedEngine {
     Core(Engine),
     Copilot,
     Agy,
+    Muse,
 }
 
 impl From<Engine> for ReportedEngine {
@@ -53,6 +54,7 @@ impl ReportedEngine {
         match name {
             "copilot" => Some(Self::Copilot),
             "agy" => Some(Self::Agy),
+            "muse" => Some(Self::Muse),
             name => Engine::parse(name).map(Self::Core),
         }
     }
@@ -62,6 +64,7 @@ impl ReportedEngine {
             Self::Core(engine) => engine.as_str(),
             Self::Copilot => "copilot",
             Self::Agy => "agy",
+            Self::Muse => "muse",
         }
     }
 
@@ -70,6 +73,7 @@ impl ReportedEngine {
             Self::Core(_) => SessionId::parse(id),
             Self::Copilot => CopilotSessionId::parse(id).map(|session| session.0),
             Self::Agy => AgySessionId::parse(id).map(|session| session.0),
+            Self::Muse => MuseSessionId::parse(id).map(|session| session.0),
         }
     }
 }
@@ -141,6 +145,21 @@ impl AgySessionId {
         let uuid = Uuid::parse_str(id).ok()?;
         (!uuid.is_nil() && uuid.to_string().eq_ignore_ascii_case(id))
             .then(|| Self(SessionId(id.to_owned())))
+    }
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct MuseSessionId(SessionId);
+impl MuseSessionId {
+    pub fn parse(id: &str) -> Option<Self> {
+        let uuid = Uuid::parse_str(id).ok()?;
+        (uuid.get_version_num() == 7
+            && uuid.get_variant() == uuid::Variant::RFC4122
+            && uuid.to_string().eq_ignore_ascii_case(id))
+        .then(|| Self(SessionId(id.to_owned())))
     }
     pub fn as_str(&self) -> &str {
         self.0.as_str()
@@ -249,6 +268,10 @@ pub enum Event {
     AgyStart {
         session: AgySessionId,
     },
+    MuseStart {
+        session: MuseSessionId,
+        source: Source,
+    },
     End {
         engine: Engine,
         session: SessionId,
@@ -281,8 +304,11 @@ impl Event {
         let id = fields.get("session_id")?.as_str()?;
         let name = fields.get("type")?.as_str()?;
         let ReportedEngine::Core(engine) = engine else {
-            if name != "start" || fields.len() != 4 || fields.get("source")?.as_str()? != "startup"
-            {
+            if name != "start" || fields.len() != 4 {
+                return None;
+            }
+            let source = Source::parse(fields.get("source")?.as_str()?)?;
+            if engine != ReportedEngine::Muse && source != Source::Startup {
                 return None;
             }
             return match engine {
@@ -291,6 +317,10 @@ impl Event {
                 }),
                 ReportedEngine::Agy => Some(Self::AgyStart {
                     session: AgySessionId::parse(id)?,
+                }),
+                ReportedEngine::Muse => Some(Self::MuseStart {
+                    session: MuseSessionId::parse(id)?,
+                    source,
                 }),
                 ReportedEngine::Core(_) => None,
             };
@@ -346,6 +376,9 @@ impl Event {
             }),
             Self::AgyStart { session } => json!({
                 "type":"start", "engine":"agy", "session_id":session.as_str(), "source":"startup",
+            }),
+            Self::MuseStart { session, source } => json!({
+                "type":"start", "engine":"muse", "session_id":session.as_str(), "source":source.as_str(),
             }),
             Self::End { engine, session } => json!({
                 "type":"end", "engine":engine.as_str(), "session_id":session.as_str(),
@@ -427,6 +460,13 @@ impl State {
                     source: Source::Startup,
                 };
             }
+            Event::MuseStart { session, source } => {
+                *self = Self::Reported {
+                    engine: ReportedEngine::Muse,
+                    session: session.0,
+                    source,
+                };
+            }
             Event::End { engine, session } => {
                 if self.matches(ReportedEngine::Core(engine), &session) {
                     *self = Self::Ended;
@@ -485,6 +525,9 @@ impl Reports {
                 !self.parent.matches(ReportedEngine::Copilot, &session.0)
             }
             Event::AgyStart { session } => !self.parent.matches(ReportedEngine::Agy, &session.0),
+            Event::MuseStart { session, .. } => {
+                !self.parent.matches(ReportedEngine::Muse, &session.0)
+            }
             Event::End { engine, session } => {
                 self.parent.matches(ReportedEngine::Core(*engine), session)
             }
@@ -694,6 +737,21 @@ impl Reports {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn muse_session_requires_canonical_uuid_v7() {
+        let id = "0191d3b6-9a39-7c48-8d9a-5f15a3d2ac00";
+        assert!(MuseSessionId::parse(id).is_some());
+        assert!(MuseSessionId::parse("f273b50f-f048-4947-81e0-68c86d4f239d").is_none());
+        assert!(MuseSessionId::parse("0191d3b69a397c488d9a5f15a3d2ac00").is_none());
+        let event = json!({"type":"start","engine":"muse","session_id":id,"source":"startup"});
+        assert!(matches!(
+            Event::parse(&event),
+            Some(Event::MuseStart { .. })
+        ));
+        let mut extra = event;
+        extra["other"] = json!(1);
+        assert!(Event::parse(&extra).is_none());
+    }
     #[test]
     fn agy_start_roundtrip_and_reject_invalid_sessions() {
         let id = "f273b50f-f048-4947-81e0-68c86d4f239d";

@@ -107,8 +107,12 @@ pub(super) struct ReportOrigin {
 
 impl ReportOrigin {
     fn capture(peer: u32, engine: AgentKind, deadline: std::time::Instant) -> Option<Arc<Self>> {
-        let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
-        let observed = sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?;
+        let observed = if engine == AgentKind::Muse {
+            sodashitsu_agent_observation::muse_reporter(peer, deadline)?
+        } else {
+            let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
+            sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?
+        };
         Some(Arc::new(Self {
             group: observed.process_group(),
             agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
@@ -377,6 +381,7 @@ async fn connection(
                 let engine = match &authenticated.request.operation {
                     Operation::AgentReport(Event::Start { engine, .. }) => Some((*engine).into()),
                     Operation::AgentReport(Event::AgyStart { .. }) => Some(AgentKind::Agy),
+                    Operation::AgentReport(Event::MuseStart { .. }) => Some(AgentKind::Muse),
                     Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),
                     Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(AgentKind::Claude),
                     Operation::AgentUsageReport(_) => Some(AgentKind::Claude),
