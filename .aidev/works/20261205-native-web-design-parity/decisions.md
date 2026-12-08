@@ -487,3 +487,12 @@ D102追加境界: 現段階のmixed配送はlocal同士/片側remoteに限る。
 D110候補検証への遷移: protocolとserver lib/libtestの型検査を通過し、全遠隔・混成のhandlerが揃ったため、未コミットの隔離候補でdomain/Vueのdelegate入口を開いて実利用を検証する。本文・既存formと警告を流用し、endpoint登録・UUID・自己/重複を維持。入口とcapabilityだけを先にコミット/配布しない。実通信・一byte・切断/衝突/枠と正式T4の未検証は残し、対象短検査・独立点検後に通常build/限定server/GUIを同じsourceでまとめ、不要な二度のLTOを避ける。
 
 D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証拠にBindingScope経由で初回GraphDeliveryProofの4秒期限が残っていた。元のrequest/workspace epoch/content/GraphSelection/BindingRunを保つ既存read-only Graph targetのコピーだけを別に保持し、初回の配送/読み取りscopeは変更しない。元proofが現行な間に限定変換し、旧pinやdeadlineは延長しない。各返答のfresh proof/pin、同image・元screen/manual/round・grant/actor/lane・input gateと物理pollの検査を維持する。独立限定点検0件とroot一次照合後に適用し、同じ6.2秒の修正前失敗/修正後通常GUIで確認する。既存APIの認可を広げる別fallbackは作らない。
+
+## D111: 遠隔デスクトップの既存テキストclipboardを現在のRust sourceへ接続する
+- 背景: T6の既存設定とRemoteDesktopWindowにはテキストの取得/送信/明示許可/同期の導線がある。通常Rustのpolicyと専用source/workerには未接続。原典と既存PortalTextClipboardをrootが一次照合し、上流Sol mediumのclipboard-plan-v3と独立点検を経た限定案を使う。
+- 決定: 通常policyへdefault-off allowClipboardを追加し、更新APIはboolean3項目を厳密に要求。実helper Readyとsource policyの積を能力とし、clipboard grantは入力controlから分け、writeは入力許可も要求する。既存WS/mux/worker/stdinだけでread/write/cancelと世代付きoffを通し、pendingは一件、元1秒deadlineと単調helper IDで旧結果/再送を排除する。最大8192 UTF-16/専用50176bytes、他command/JPEGの上限は維持。旧形式/互換読取/別brokerは追加しない。
+- 理由: source/lease/ChildGroupと既存Python Portal Clipboardを再利用し、初回移行とは無関係な通常設定の追加既定値だけを扱う。原典の既存Vue配置と同期ボタンを保ち、停止中のOS書込撤回を保証と表示しない。
+- 検証: protocol・Session/helper/LineWriter/Workerの対象試験、既存Web対象/typeと候補GUIを先行し、重い通常buildは修正をまとめる。UIの旧on/off/onと同期開始待ち/不正結果を確認し、サーバー/helper順序・実OS Portal証拠とは分ける。実Portal/GstVideo/他OS、rich/files/audio/agentの残差を受入済みにしない。正式T6 taskcheckは利用単位の接続後へまとめる。
+- 実装判断: レビュー済みprivate v3のdeadline/旧waiter退役修正を採用し、root点検で見つけたpending許可の非reactive変数をref化する限定v4も独立点検後に取り込む。sourceやgrantの検査を外す変更は行わない。
+
+- 利用手順: 既存`docs/desktop-sharing.md`の未接続一覧と初期許可の説明を同期し、テキスト取得/送信/同期の手順・上限と実OS受入未了を記載する。製品コードの追加範囲は19pathsのまま。

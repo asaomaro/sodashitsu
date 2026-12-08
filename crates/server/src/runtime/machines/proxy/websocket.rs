@@ -423,7 +423,7 @@ async fn exchange(
         request
     };
     let browser_input_bytes = if lane == Lane::Desktop {
-        sodashitsu_protocol::desktop_view::CONTROL_BYTES
+        sodashitsu_protocol::desktop_view::CLIPBOARD_BYTES
     } else if lane == Lane::Cdp {
         sodashitsu_protocol::desktop_cdp::VIEWER_BYTES
     } else {
@@ -582,7 +582,11 @@ async fn exchange(
                 RemoteMessage::Text(text)
                     if lane == Lane::Terminal
                         || lane == Lane::Desktop
-                            && text.len() <= sodashitsu_protocol::desktop_view::CONTROL_BYTES
+                            && (text.len() <= sodashitsu_protocol::desktop_view::CONTROL_BYTES
+                                || sodashitsu_protocol::desktop_view::ClipboardResult::parse(
+                                    text.as_bytes(),
+                                )
+                                .is_ok())
                         || lane == Lane::Cdp
                             && text.len() <= sodashitsu_protocol::desktop_cdp::WS_BYTES =>
                 {

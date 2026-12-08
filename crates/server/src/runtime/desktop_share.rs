@@ -1,4 +1,4 @@
-//! One admitted desktop source. No endpoint, clipboard, file or media lane.
+//! One admitted desktop source with a bounded text clipboard lane.
 mod frame;
 mod framer;
 mod helper;
@@ -156,8 +156,8 @@ pub(super) async fn websocket(
         .protocols(["soda.v1"])
         .read_buffer_size(4096)
         .write_buffer_size(0)
-        .max_message_size(desktop_view::CONTROL_BYTES)
-        .max_frame_size(desktop_view::CONTROL_BYTES)
+        .max_message_size(desktop_view::CLIPBOARD_BYTES)
+        .max_frame_size(desktop_view::CLIPBOARD_BYTES)
         .max_write_buffer_size(maximum + 8192);
     if upgrade.selected_protocol().map(|p| p.as_bytes()) != Some(b"soda.v1") {
         return fail(StatusCode::BAD_REQUEST);
@@ -284,6 +284,7 @@ async fn run(
     if !worker.send(worker::HelperCommand::Configure {
         options: options.clone(),
         allow_input: snapshot.policy.allow_input,
+        allow_clipboard: snapshot.policy.allow_clipboard,
     }) {
         return;
     }
@@ -293,7 +294,15 @@ async fn run(
     let mut tick = tokio::time::interval(Duration::from_millis(200));
     let result = loop {
         tokio::select! {
-            _=tick.tick()=>if gate.publish(||()).is_none(){break Err(())},
+            _=tick.tick()=>{
+                if gate.publish(||()).is_none(){break Err(())}
+                if let Some(pending) = state.clipboard_pending() {
+                    if let Some(expired) = state.clipboard_expire(pending.helper_id, pending.generation, std::time::Instant::now()) {
+                        worker.clipboard_retire(expired.helper_id, expired.generation);
+                        if send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"clipboard_result","id":expired.browser_id,"ok":false}).to_string().into())).await.is_err(){break Err(())}
+                    }
+                }
+            },
             _=&mut worker.drained=>break Err(()),
             next=read(&mut socket,&gate,bridged)=>{
                 let Some(Ok(Message::Text(text)))=next else{break Err(())};
@@ -303,6 +312,33 @@ async fn run(
                     ViewerMessage::Input{seq,input}=>state.input(seq).is_ok()&&worker.send(worker::HelperCommand::Input{seq,input}),
                     ViewerMessage::Control{enabled:true}=>match state.control(true){Ok(seq)=>worker.send(worker::HelperCommand::Control{seq,enabled:true}),Err(_)=>false},
                     ViewerMessage::Control{enabled:false}|ViewerMessage::Release=>match state.release(){Ok(Some(seq))=>worker.release(seq),Ok(None)=>true,Err(_)=>false},
+                    ViewerMessage::ClipboardGrant{enabled}=>{
+                        match state.clipboard_grant(enabled) {
+                            Ok((generation, granted)) => {
+                                let queued = worker.clipboard_grant(generation, granted);
+                                if queued && send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"clipboard_state","enabled":granted}).to_string().into())).await.is_ok() { true } else { false }
+                            }, Err(_)=>false,
+                        }
+                    },
+                    ViewerMessage::Clipboard{id,operation,text}=>{
+                        if operation == desktop_view::ClipboardOperation::Cancel {
+                            if let Some(pending) = state.clipboard_pending().filter(|pending| pending.browser_id == id) {
+                                state.clipboard_cancel(id); worker.clipboard_retire(pending.helper_id, pending.generation);
+                            }
+                            true
+                        } else {
+                            let now = std::time::Instant::now();
+                            let deadline = now + Duration::from_secs(1);
+                            let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().and_then(|d| u64::try_from(d.as_millis()).ok()).and_then(|n| n.checked_add(1000)).filter(|n| *n <= desktop_view::MAX_SAFE);
+                            match wall {
+                                Some(expires) => match state.clipboard_begin(id, operation, deadline) {
+                                    Ok(pending) => worker.clipboard_operation(pending.helper_id, pending.generation, expires, operation, text, deadline),
+                                    Err(_) => send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"clipboard_result","id":id,"ok":false}).to_string().into())).await.is_ok(),
+                                },
+                                None => send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"clipboard_result","id":id,"ok":false}).to_string().into())).await.is_ok(),
+                            }
+                        }
+                    },
                     ViewerMessage::Stop=>break Ok(()),ViewerMessage::Start{..}=>false,
                 };
                 if !queued{break Err(())}
@@ -315,13 +351,22 @@ async fn run(
                     worker::Event::Sent(_,_)=>{},
                     worker::Event::Discarded(worker::CommandKind::Input(seq))=>if state.discard_input(seq).is_err(){break Err(())},
                     worker::Event::Discarded(worker::CommandKind::Control(seq))=>if state.discard_control(seq).is_err(){break Err(())},
+                    worker::Event::Discarded(worker::CommandKind::Clipboard(id))=>{
+                        if let Some(expected) = state.clipboard_pending().filter(|pending| pending.helper_id == id) {
+                            if let Some(pending) = state.clipboard_discard_helper(id, expected.generation) {
+                                worker.clipboard_retire(id, pending.generation);
+                                if send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"clipboard_result","id":pending.browser_id,"ok":false}).to_string().into())).await.is_err(){break Err(())}
+                            }
+                        }
+                    },
+                    worker::Event::Discarded(worker::CommandKind::ClipboardControl(_))=>{},
                     worker::Event::Discarded(_)=>break Err(()),
                     worker::Event::Line(line)=>{
-                        let Ok(message)=helper::parse(&line,options.width,expected,snapshot.policy.allow_input) else{break Err(())};
+                        let Ok(message)=helper::parse(&line,options.width,expected,snapshot.policy.allow_input,snapshot.policy.allow_clipboard) else{break Err(())};
                         let outgoing=match message {
-                            helper::Message::Ready{title,width,height,allow_input,capabilities,extended_input}=>{
-                                if state.ready(snapshot.policy.allow_input,allow_input).is_err(){break Err(())}
-                                Some(Message::Text(serde_json::json!({"type":"ready","title":title,"width":width,"height":height,"backend":"linux-portal","allowInput":allow_input,"allowClipboard":false,"inputCapabilities":capabilities,"extendedInput":extended_input}).to_string().into()))
+                            helper::Message::Ready{title,width,height,allow_input,allow_clipboard,capabilities,extended_input}=>{
+                                if state.ready(snapshot.policy.allow_input,allow_input).is_err() || state.clipboard_ready(snapshot.policy.allow_clipboard,allow_clipboard).is_err(){break Err(())}
+                                Some(Message::Text(serde_json::json!({"type":"ready","title":title,"width":width,"height":height,"backend":"linux-portal","allowInput":allow_input,"allowClipboard":allow_clipboard,"inputCapabilities":capabilities,"extendedInput":extended_input}).to_string().into()))
                             },
                             helper::Message::Frame{seq,packet}=>{
                                 if state.frame(seq).is_err(){break Err(())}expected=match expected.checked_add(1){Some(v)=>v,None=>break Err(())};Some(Message::Binary(packet.into()))
@@ -336,6 +381,25 @@ async fn run(
                             helper::Message::InputAck(seq)=>{
                                 if state.input_ack(seq).is_err(){break Err(())}
                                 Some(Message::Text(serde_json::json!({"type":"input_ack","seq":seq}).to_string().into()))
+                            },
+                            helper::Message::ClipboardResult(mut result)=>{
+                                let received_at = std::time::Instant::now();
+                                let matching = state.clipboard_pending().filter(|pending| pending.helper_id == result.id);
+                                if let Some(pending) = matching {
+                                    worker.clipboard_retire(result.id, pending.generation);
+                                    if let Some(expired) = state.clipboard_expire(result.id, pending.generation, received_at) {
+                                        if send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"clipboard_result","id":expired.browser_id,"ok":false}).to_string().into())).await.is_err(){break Err(())}
+                                    }
+                                }
+                                if let Some(pending) = state.clipboard_take(result.id, received_at) {
+                                    let shape_ok = if pending.operation == desktop_view::ClipboardOperation::Read { !result.ok || result.text.is_some() } else { result.text.is_none() };
+                                    if !shape_ok { break Err(()) }
+                                    result.id = pending.browser_id;
+                                    let text = match serde_json::to_string(&result) { Ok(text)=>text, Err(_)=>break Err(()) };
+                                    let time = pending.deadline.saturating_duration_since(std::time::Instant::now()).min(Duration::from_secs(5));
+                                    if !matches!(tokio::time::timeout(time, send(&mut socket,&gate,bridged,Message::Text(text.into()))).await, Ok(Ok(()))){break Err(())}
+                                }
+                                None
                             },
                             helper::Message::Idle=>None,helper::Message::Failure=>break Err(()),
                         };

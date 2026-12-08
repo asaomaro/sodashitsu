@@ -41,9 +41,19 @@ impl<W: Write> LineWriter<W> {
         deadline: Instant,
         mut poll: impl FnMut(&mut W, &[u8]) -> Option<io::Result<usize>>,
     ) -> Outcome {
+        self.send_with_limit(line, deadline, MAX_LINE, &mut poll)
+    }
+    /// Only a previously validated clipboard write may use the larger limit.
+    pub fn send_with_limit(
+        &mut self,
+        line: &[u8],
+        deadline: Instant,
+        limit: usize,
+        mut poll: impl FnMut(&mut W, &[u8]) -> Option<io::Result<usize>>,
+    ) -> Outcome {
         if self.poisoned
             || line.is_empty()
-            || line.len() > MAX_LINE
+            || line.len() > limit
             || line.last() != Some(&b'\n')
             || line[..line.len() - 1].contains(&b'\n')
         {
@@ -97,6 +107,39 @@ impl<W: Write> LineWriter<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clipboard_line_uses_explicit_budget_and_partial_revocation_poison() {
+        let line = [vec![b'x'; 20_000], vec![b'\n']].concat();
+        let mut normal = LineWriter::new(Vec::<u8>::new());
+        assert_eq!(
+            normal.send(
+                &line,
+                Instant::now() + Duration::from_secs(1),
+                |out, bytes| Some(out.write(bytes))
+            ),
+            Outcome::Rejected
+        );
+        let mut clip = LineWriter::new(Vec::<u8>::new());
+        let mut polls = 0;
+        assert_eq!(
+            clip.send_with_limit(
+                &line,
+                Instant::now() + Duration::from_secs(1),
+                sodashitsu_protocol::desktop_view::CLIPBOARD_BYTES,
+                |out, bytes| {
+                    polls += 1;
+                    if polls == 1 {
+                        Some(out.write(&bytes[..3]))
+                    } else {
+                        None
+                    }
+                }
+            ),
+            Outcome::Unknown
+        );
+        assert!(clip.poisoned());
+        assert!(!clip.cleanup(Cleanup::Stop, Instant::now() + Duration::from_secs(1)));
+    }
     #[test]
     fn revoked_partial_input_is_unknown_and_cannot_be_followed_by_cleanup() {
         let mut writer = LineWriter::new(Vec::<u8>::new());

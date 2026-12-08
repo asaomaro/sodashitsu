@@ -211,3 +211,7 @@ D110期限の追加対象: `runtime/agents/binding.rs`と`panes/work_binding.rs`
 D110通常GUIの中間実績: lease保持・物理callback重複ロック・初回proof期限の誤保持を修正し、通常v4で4経路連続（遠隔間/同遠隔/ローカル→遠隔/遠隔→ローカル）の一回返答とduplicate拒否・他対象非入力・履歴/回数を確認。Commit後6.2秒待機も成功し、別source画面変更では一回CLIを拒否して0byte。realm/recipient実終了の2件と形式的なT4全体点検、配布受入は未了のまま。全体受入率は据置き。
 
 T4 Codex自動要約の追加実績: 既存Settings→Codex形式の実PTY hook/私有rollout→ブラウザなしの同turn完了→隔離Claude runner1回→再接続後の既存cache表示と重複Stop0回を通常候補で確認。新実装なし、実Codex provider/要約実行モデル全体と区別する。以前の「Codexから自動生成までの実ブラウザ未了」の一代表を補い、T4全体点検・他残差は継続。
+
+T4グラフ窓の追加代表: 通信順を保った実フレームのFIFO遅延を、A窓→base/B tab明示選択の間に挟み、続く新B begin/ACK・自然focus・独立した実出力とB入力、ACK後の旧A入力/HTTP resize0を通常候補で確認。順序を入れ替える不正な試験と、保留したcontrol返答を解放前に待つ試験は失敗記録として区別する。製品変更なし。document.visibility hiddenや別物理接続の全組合せを受入済みとはしない。
+
+D111のT6追加対象: protocol desktop_view、server desktop_share/{session,worker,helper,line_writer,frame}とrun/専用relay/proxy、採用DesktopSettings/RemoteDesktopWindowとnative-desktop-port/Client/desktop-settings、対応する既存試験と利用手順`docs/desktop-sharing.md`（20paths）。既存source CAS/物理fence/ChildGroupのままdefault-off設定、明示許可、テキストread/write/cancel・offを結線し、元期限・世代と8192 UTF-16上限、UI同期の古いawait退役を確認する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4, AC-I5。正式T6 taskcheck/実Portal/他残差は継続。

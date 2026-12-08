@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const CONTROL_BYTES: usize = 16 * 1024;
+pub const CLIPBOARD_BYTES: usize = 8192 * 6 + 1024;
+pub const CLIPBOARD_UTF16: usize = 8192;
 pub const HELPER_LINE_BYTES: usize = 3 * 1024 * 1024;
 pub const JPEG_BYTES: usize = 2 * 1024 * 1024;
 pub const HEADER_BYTES: usize = 2048;
@@ -184,12 +186,41 @@ pub enum ViewerMessage {
     Ack {
         seq: u64,
     },
+    #[serde(rename = "clipboard_grant")]
+    ClipboardGrant {
+        enabled: bool,
+    },
+    Clipboard {
+        id: u64,
+        operation: ClipboardOperation,
+        #[serde(default)]
+        text: Option<String>,
+    },
     Release,
     Stop,
 }
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardOperation {
+    Read,
+    Write,
+    Cancel,
+}
+fn clipboard_text(text: &str) -> bool {
+    text.encode_utf16().count() <= CLIPBOARD_UTF16
+}
+
 impl ViewerMessage {
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
-        let value = json::parse(bytes, LIMITS)?;
+        let value = json::parse(
+            bytes,
+            Limits {
+                input_bytes: CLIPBOARD_BYTES,
+                output_bytes: CLIPBOARD_BYTES,
+                ..LIMITS
+            },
+        )?;
+        let has_text = value.get("text").is_some();
         let message: Self = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
         let seq_ok = |n: u64| n > 0 && n <= MAX_SAFE;
         let valid = match &message {
@@ -202,14 +233,71 @@ impl ViewerMessage {
                         .is_ok_and(|id| !id.is_nil() && id.to_string() == *machine_id))
                     && options.valid()
             }
-            Self::Control { .. } | Self::Release | Self::Stop => true,
+            Self::Control { .. } | Self::Release | Self::Stop | Self::ClipboardGrant { .. } => true,
+            Self::Clipboard {
+                id,
+                operation,
+                text,
+            } => {
+                seq_ok(*id)
+                    && match operation {
+                        ClipboardOperation::Write => text.as_deref().is_some_and(clipboard_text),
+                        ClipboardOperation::Read | ClipboardOperation::Cancel => !has_text,
+                    }
+            }
             Self::Ack { seq } => seq_ok(*seq),
             Self::Input { seq, input } => seq_ok(*seq) && input.valid(),
         };
-        if !valid {
+        let long_allowed = matches!(
+            &message,
+            Self::Clipboard {
+                operation: ClipboardOperation::Write,
+                ..
+            }
+        );
+        if !valid || (bytes.len() > CONTROL_BYTES && !long_allowed) {
             return Err(Error::InvalidJson);
         }
         Ok(message)
+    }
+}
+
+/// Strict clipboard result envelope shared by helper and remote proxy.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ClipboardResult {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: u64,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+impl ClipboardResult {
+    pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
+        let value = json::parse(
+            bytes,
+            Limits {
+                input_bytes: CLIPBOARD_BYTES,
+                output_bytes: CLIPBOARD_BYTES,
+                ..LIMITS
+            },
+        )?;
+        let has_text = value.get("text").is_some();
+        let result: Self = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
+        if result.kind != "clipboard_result"
+            || result.id == 0
+            || result.id > MAX_SAFE
+            || (has_text && result.text.is_none())
+            || (result.text.is_some() && !result.ok)
+            || result
+                .text
+                .as_deref()
+                .is_some_and(|text| !clipboard_text(text))
+        {
+            return Err(Error::InvalidJson);
+        }
+        Ok(result)
     }
 }
 
@@ -271,6 +359,54 @@ impl FrameInfo {
 mod tests {
     use super::*;
     #[test]
+    fn clipboard_wire_has_independent_limit_and_strict_shape() {
+        for value in [
+            r#"{"type":"clipboard_grant","enabled":true}"#,
+            r#"{"type":"clipboard","id":1,"operation":"read"}"#,
+            r#"{"type":"clipboard","id":1,"operation":"cancel"}"#,
+            r#"{"type":"clipboard","id":1,"operation":"write","text":""}"#,
+        ] {
+            assert!(ViewerMessage::parse(value.as_bytes()).is_ok());
+        }
+        for value in [
+            r#"{"type":"clipboard","id":0,"operation":"read"}"#,
+            r#"{"type":"clipboard","id":1,"operation":"read","text":null}"#,
+            r#"{"type":"clipboard","id":1,"operation":"write"}"#,
+            r#"{"type":"clipboard","id":1,"operation":"write","text":"\ud800"}"#,
+        ] {
+            assert!(ViewerMessage::parse(value.as_bytes()).is_err());
+        }
+        let encode = |text: String| {
+            serde_json::to_vec(
+                &serde_json::json!({"type":"clipboard","id":1,"operation":"write","text":text}),
+            )
+            .unwrap()
+        };
+        assert!(ViewerMessage::parse(&encode("😀".repeat(4096))).is_ok());
+        assert!(ViewerMessage::parse(&encode(format!("{}x", "😀".repeat(4096)))).is_err());
+        assert!(ViewerMessage::parse(&encode("\u{0001}".repeat(8192))).is_ok());
+        assert!(
+            ClipboardResult::parse(br#"{"type":"clipboard_result","id":1,"ok":false,"text":"x"}"#)
+                .is_err()
+        );
+        assert!(
+            ClipboardResult::parse(br#"{"type":"clipboard_result","id":1,"ok":true,"text":null}"#)
+                .is_err()
+        );
+        assert!(
+            ViewerMessage::parse(br#"{"type":"clipboard","id":1,"id":2,"operation":"read"}"#)
+                .is_err()
+        );
+        let disk: Policy = serde_json::from_str(r#"{"enabled":true,"allowInput":false}"#).unwrap();
+        assert!(!disk.allow_clipboard);
+        assert!(
+            serde_json::from_str::<SetPolicy>(
+                r#"{"expected_revision":null,"policy":{"enabled":true,"allowInput":false}}"#
+            )
+            .is_err()
+        );
+    }
+    #[test]
     fn strict_controls() {
         assert!(ViewerMessage::parse(br#"{"type":"start","machineId":"local","options":{"width":1280,"fps":10,"quality":65}}"#).is_ok());
         assert!(ViewerMessage::parse(br#"{"type":"control","enabled":true}"#).is_ok());
@@ -292,6 +428,8 @@ pub struct Policy {
     pub enabled: bool,
     #[serde(rename = "allowInput")]
     pub allow_input: bool,
+    #[serde(rename = "allowClipboard", default)]
+    pub allow_clipboard: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -303,5 +441,23 @@ pub struct SettingsSnapshot {
 #[serde(deny_unknown_fields)]
 pub struct SetPolicy {
     pub expected_revision: Option<Uuid>,
+    #[serde(deserialize_with = "required_policy")]
     pub policy: Policy,
+}
+fn required_policy<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Policy, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct UpdatedPolicy {
+        enabled: bool,
+        #[serde(rename = "allowInput")]
+        allow_input: bool,
+        #[serde(rename = "allowClipboard")]
+        allow_clipboard: bool,
+    }
+    let value = UpdatedPolicy::deserialize(deserializer)?;
+    Ok(Policy {
+        enabled: value.enabled,
+        allow_input: value.allow_input,
+        allow_clipboard: value.allow_clipboard,
+    })
 }

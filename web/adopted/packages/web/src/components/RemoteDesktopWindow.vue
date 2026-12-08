@@ -247,19 +247,25 @@ let richClient:DesktopRichClipboardClient|undefined,richSocket:WebSocket|undefin
 const clipboardGranted = ref(false),
   clipboardText = ref(""),
   clipboardSync = ref(false),
+  clipStartPending = ref(false),
   clipboardNotice = ref("");
 let receiver: DesktopMediaReceiver | undefined,
   qualityController: ImageQualityController | undefined,
   sourceCanvas = document.createElement("canvas"),
   clipSeq = 0,
   clipBusy = false,
+  clipIntent = 0,
+  clipSyncGeneration = 0,
   lastClipboard = "";
+const clipGrants: {intent:number; enabled:boolean}[] = [];
+const clipWanted = ref(false);
 const clipWaits = new Map<
   number,
   {
     resolve(value: string | undefined): void;
     reject(error: Error): void;
     timer: ReturnType<typeof setTimeout>;
+    operation: "read" | "write";
   }
 >();
 function cancelRichFromUi(){windowElement.value?.focus({preventScroll:true});clipboardSync.value=false;cancelRichTransfer();}
@@ -269,6 +275,7 @@ function resetRichClipboard(){
   richClipboard.value=richPipeReady.value=false;if(richSyncMode.value)clipboardSync.value=false;richSyncMode.value=false;lastRichLocal=lastRichRemote="";
 }
 function clearClipboard() {
+  clipIntent++; clipSyncGeneration++; clipBusy=false; clipWanted.value=false; clipStartPending.value=false;
   cancelRichTransfer();lastRichLocal=lastRichRemote="";
   clipboardSync.value = false;
   clipboardGranted.value = false;
@@ -290,22 +297,25 @@ function clipboard(operation: "read" | "write", text?: string): Promise<string |
         send({type:"clipboard",id,operation:"cancel"});
         reject(new Error("クリップボードの応答がありません"));
       }, 2000);
-    clipWaits.set(id, { resolve, reject, timer });
-    send({
+    clipWaits.set(id, { resolve, reject, timer, operation });
+    if (!send({
       type: "clipboard",
       id,
       operation,
       ...(operation === "write" ? { text: text ?? "" } : {}),
-    });
+    })) { clearTimeout(timer); clipWaits.delete(id); reject(new Error("送信できません")); }
   });
 }
 async function transferClipboard(operation: "read" | "write") {
+  const version=epoch,intent=clipIntent,owner=ws;
+  const current=()=>version===epoch&&intent===clipIntent&&owner===ws&&clipboardGranted.value;
   try {
     const value = await clipboard(operation, clipboardText.value);
+    if(!current())return;
     if (operation === "read") clipboardText.value = value ?? "";
     clipboardNotice.value = operation === "read" ? "共有元から取得しました" : "共有元へ送りました";
   } catch (e) {
-    clipboardNotice.value = e instanceof Error ? e.message : "転送できません";
+    if(current())clipboardNotice.value = e instanceof Error ? e.message : "転送できません";
   }
 }
 const richActive=(owner:DesktopRichClipboardClient,version:number,request:number)=>!dead&&version===epoch&&request===richSeq&&owner===richClient&&clipboardGranted.value&&richClipboard.value&&richPipeReady.value&&document.hasFocus()&&!document.hidden;
@@ -334,53 +344,60 @@ async function syncClipboard() {
   if(richSyncMode.value){await syncRichClipboard();return;}
   if (!clipboardSync.value || clipBusy || !document.hasFocus() || document.hidden) return;
   clipBusy = true;
-  const version = epoch;
+  const version = epoch, intent=clipIntent, generation=clipSyncGeneration, owner=ws;
+  const current=()=>version===epoch&&intent===clipIntent&&generation===clipSyncGeneration&&owner===ws&&clipboardGranted.value&&clipboardSync.value&&document.hasFocus()&&!document.hidden;
   try {
     const local = await navigator.clipboard.readText();
-    if (version !== epoch || !clipboardSync.value) return;
+    if (!current()) return;
     if (local.length > DESKTOP_CLIPBOARD_LIMIT) throw new Error("クリップボードは8192文字までです");
     if (local !== lastClipboard) {
       await clipboard("write", local);
-      if (version !== epoch || !clipboardSync.value) return;
+      if (!current()) return;
       lastClipboard = local;
       clipboardText.value = local;
     } else {
       const remote = (await clipboard("read")) ?? "";
-      if (version !== epoch || !clipboardSync.value) return;
+      if (!current()) return;
       if (remote !== lastClipboard) {
         await navigator.clipboard.writeText(remote);
-        if (version === epoch && clipboardSync.value) {
+        if (current()) {
           lastClipboard = remote;
           clipboardText.value = remote;
         }
       }
     }
   } catch (e) {
-    if (version === epoch) {
-      clipboardSync.value = false;
+    if (current()) {
+      clipboardSync.value = false; clipStartPending.value=false; clipSyncGeneration++; clipBusy=false;
       clipboardNotice.value =
         e instanceof Error ? e.message : "ブラウザのクリップボード権限を確認してください";
     }
   } finally {
-    clipBusy = false;
+    if(generation===clipSyncGeneration)clipBusy = false;
   }
 }
 async function toggleClipboardSync() {
-  if (clipboardSync.value) {
-    clipboardSync.value = false;cancelRichTransfer();
+  if (clipboardSync.value || clipStartPending.value) {
+    clipboardSync.value = false;clipStartPending.value=false;clipSyncGeneration++;clipBusy=false;cancelRichTransfer();
     return;
   }
   if(richBusy.value||clipBusy)return;
   if(richSyncMode.value&&(!richClipboard.value||!richPipeReady.value||!richClient))richSyncMode.value=false;
+  const version=epoch,intent=clipIntent,ownerSocket=ws,generation=++clipSyncGeneration;
+  const current=()=>version===epoch&&intent===clipIntent&&ownerSocket===ws&&generation===clipSyncGeneration&&clipboardGranted.value&&!document.hidden&&document.hasFocus();
+  clipStartPending.value=true;
   try {
     if(richSyncMode.value){const version=epoch,owner=richClient,request=++richSeq;if(!owner)throw Error("画像・書式の転送経路がありません");const local=await readRichClipboard();if(!richActive(owner,version,request))return;lastRichLocal=await richHash(local);lastRichRemote="";if(!richActive(owner,version,request))return;clipboardSync.value=true;await syncRichClipboard();return;}
-    lastClipboard = await navigator.clipboard.readText();
-    if (!clipboardGranted.value) return;
+    const initial = await navigator.clipboard.readText();
+    if (!current()) return;
+    lastClipboard = initial;
     clipboardSync.value = true;
     await syncClipboard();
   } catch {
-    clipboardNotice.value =
+    if(current())clipboardNotice.value =
       "ブラウザのクリップボード読み取りを許可してください。HTTPSまたはlocalhostが必要です。";
+  } finally {
+    if(generation===clipSyncGeneration)clipStartPending.value=false;
   }
 }
 const codecLabel=(codec:DesktopNativeCodec|undefined)=>codec==="hevc"?"HEVC":codec==="av1"?"AV1":codec==="h264-444"?"H.264 4:4:4":"H.264";
@@ -465,16 +482,25 @@ function grantAgentAccess(){
 }
 function revokeAgentAccess(){endpointAgentBusy.value=false;send(endpointEncrypted.value&&endpointAgentAvailable.value?{type:"agent_endpoint_grant",enabled:false}:{type:"agent_grant",enabled:false});}
 function refreshAgentPeers(){if(!endpointAgentAvailable.value)return;windowElement.value?.focus({preventScroll:true});endpointAgentBusy.value=true;endpointAgentNotice.value="";send({type:"agent_endpoint_peers"});}
-function send(value: unknown) {
+function send(value: unknown): boolean {
   const message=value as {type?:unknown;enabled?:unknown}|null;
-  if(!message || !["start","control","input","ack","release","stop"].includes(String(message.type)) || !desktopLease?.current())return;
-  if(endpointEncrypted.value&&message?.type==="control"&&message.enabled===true&&(endpointAgentBusy.value||agentExpires.value))revokeAgentAccess();
-  const controlMessage=message?.type==="control"&&typeof message.enabled==="boolean";
+  if(!message || !["start","control","input","ack","release","stop","clipboard_grant","clipboard"].includes(String(message.type)) || !desktopLease?.current())return false;
+  if(endpointEncrypted.value&&message.type==="control"&&message.enabled===true&&(endpointAgentBusy.value||agentExpires.value))revokeAgentAccess();
+  const controlMessage=message.type==="control"&&typeof message.enabled==="boolean";
   if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 16384){
     if(controlMessage){controlPending=message.enabled===true;controlCancelled=!controlPending;}
-    try{ws.send(JSON.stringify(value));}catch(error){if(!controlMessage)throw error;controlPending=false;controlCancelled=true;ws.close();}
-  }else if(controlMessage){controlPending=false;controlCancelled=true;ws?.close();}
+    try{ws.send(JSON.stringify(value));return true;}catch{if(controlMessage){controlPending=false;controlCancelled=true;}ws.close();return false;}
+  }
+  if(controlMessage){controlPending=false;controlCancelled=true;ws?.close();}
+  return false;
 }
+function setClipboardGrant(enabled:boolean) {
+  if(!enabled)clearClipboard();
+  const intent=++clipIntent;
+  if(send({type:"clipboard_grant",enabled})) { clipWanted.value=enabled; clipGrants.push({intent,enabled}); }
+  else if(!enabled)ws?.close();
+}
+
 function releaseInputs() {
   nativeTransfer.value?.interrupt();
   inputSender.clear();
@@ -487,10 +513,7 @@ function relinquish() {
   nativeTransfer.value?.interrupt();
   inputSender.clear();
   escapePress.reset(); mouseButtons.reset(); modifiers.reset();
-  if (clipboardGranted.value) {
-    send({ type: "clipboard_grant", enabled: false });
-    clearClipboard();
-  }
+  if (clipboardGranted.value || clipWanted.value) setClipboardGrant(false);
   if (control.value||controlPending) send({ type: "control", enabled: false });
   control.value = false;
   cursorRenderer?.clearPrediction();
@@ -506,8 +529,8 @@ function stop(preserveCapabilities=false) {
   signinOffer.value=undefined;signinSession.value=false;
   epoch++;
   cursorRenderer?.stop();cursorRenderer=undefined;separateCursor.value=false;
-  if (clipboardGranted.value) send({ type: "clipboard_grant", enabled: false });
-  clearClipboard();
+  if (clipboardGranted.value || clipWanted.value) setClipboardGrant(false);
+  clearClipboard(); clipGrants.length=0;
   receiver?.stop();
   receiver = undefined;
   mediaState.value = "images";
@@ -690,9 +713,11 @@ function connect(automatic = false) {
         send({ type: "ack", seq: frame.info.seq });
       } else {
         const m = JSON.parse(String(event.data));
-        if(!m || !["ready","control","input_ack","error"].includes(m.type))throw Error("未対応のデスクトップ応答です");
+        if(!m || !["ready","control","input_ack","error","clipboard_state","clipboard_result"].includes(m.type))throw Error("未対応のデスクトップ応答です");
         const keys=Object.keys(m);
-        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard"].includes(key)) || m.backend!=="linux-portal" || m.allowClipboard===true))throw Error("未対応のデスクトップ機能です");
+        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard"].includes(key)) || m.backend!=="linux-portal" || typeof m.allowClipboard!=="boolean"))throw Error("未対応のデスクトップ機能です");
+        if(m.type==="clipboard_state" && (keys.length!==2 || typeof m.enabled!=="boolean"))throw Error("クリップボード状態が不正です");
+        if(m.type==="clipboard_result" && (keys.some(key=>!["type","id","ok","text"].includes(key)) || !Number.isSafeInteger(m.id) || m.id<=0 || typeof m.ok!=="boolean" || ("text" in m && (typeof m.text!=="string" || !m.ok || m.text.length>DESKTOP_CLIPBOARD_LIMIT))))throw Error("クリップボード応答が不正です");
         if(m.type==="control" && (keys.length!==2 || typeof m.enabled!=="boolean"))throw Error("操作状態が不正です");
         if(m.type==="input_ack" && (keys.length!==2 || !Number.isSafeInteger(m.seq) || m.seq<=0))throw Error("入力応答が不正です");
         if(m.type==="error" && (keys.length!==2 || typeof m.message!=="string" || m.message.length>1024))throw Error("エラー応答が不正です");
@@ -894,12 +919,19 @@ function connect(automatic = false) {
         } else if (m.type === "media_unavailable")
           mediaNotice.value = "接続先のメディア補助画面と共有許可を確認してください";
         else if (m.type === "clipboard_state") {
-          clipboardGranted.value = m.enabled === true;
-          if (!clipboardGranted.value) clearClipboard();
+          const grant=clipGrants.shift();
+          if(!grant)throw Error("クリップボード状態が不正です");
+          if(grant.intent===clipIntent && grant.enabled===clipWanted.value) {
+            clipboardGranted.value = grant.enabled && m.enabled === true;
+            if (!clipboardGranted.value) clearClipboard();
+          }
         } else if (m.type === "clipboard_result") {
           const result = DesktopClipboardResult.parse(m),
             wait = clipWaits.get(result.id);
           if (wait) {
+            // Keep the waiter owned until validation succeeds: stop() will
+            // reject it if malformed input closes this socket.
+            if(result.ok && ((wait.operation==="read" && typeof result.text!=="string") || (wait.operation==="write" && result.text!==undefined)))throw Error("クリップボード応答が不正です");
             clipWaits.delete(result.id);
             clearTimeout(wait.timer);
             if (result.ok) wait.resolve(result.text);
@@ -1422,8 +1454,8 @@ onBeforeUnmount(() => {
         <p>
           PC全体のクリップボードを扱います。8192文字まで。同期はこの窓が前面の間だけ動き、同時変更時はAを優先します。
         </p>
-        <button data-assistant-action @click="send({ type: 'clipboard_grant', enabled: !clipboardGranted })">
-          {{ clipboardGranted ? "クリップボード共有を解除" : "クリップボード共有を許可" }}
+        <button data-assistant-action @click="setClipboardGrant(!(clipboardGranted || clipWanted))">
+          {{ clipboardGranted || clipWanted ? "クリップボード共有を解除" : "クリップボード共有を許可" }}
         </button>
         <textarea
           v-model="clipboardText"
@@ -1436,8 +1468,8 @@ onBeforeUnmount(() => {
         ><button data-assistant-action :disabled="!clipboardGranted || !allowed" @click="transferClipboard('write')">
           共有元へ送信
         </button>
-        <button data-assistant-action :disabled="!clipboardGranted||(!clipboardSync&&richBusy)" @click="toggleClipboardSync">
-          {{ clipboardSync ? "自動同期を停止" : "双方向の自動同期を開始" }}
+        <button data-assistant-action :disabled="!clipboardGranted||(!clipboardSync&&!clipStartPending&&richBusy)" @click="toggleClipboardSync">
+          {{ clipboardSync || clipStartPending ? "自動同期を停止" : "双方向の自動同期を開始" }}
         </button>
         <div v-if="richClipboard" data-rich-clipboard>
           <p>PNG画像とHTMLの表・書式を転送します。画像2MiB、テキスト/HTML/RTF各512KiB、全体4MiBまで。RTFの貼り付けはブラウザの対応に従います。</p>

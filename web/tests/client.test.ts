@@ -2225,7 +2225,7 @@ describe('notification requests on the management socket', () => {
 });
 
 describe('native desktop settings',()=>{
- const snapshot={revision:null,policy:{enabled:false,allowInput:false},canConfigure:false,supported:true,nativePlatform:'linux-portal'};
+ const snapshot={revision:null,policy:{enabled:false,allowInput:false,allowClipboard:false},canConfigure:false,supported:true,nativePlatform:'linux-portal'};
  it('uses strict server authority and rejects malformed metadata and oversized responses',async()=>{
   const f=fixture();await f.ready();f.setHttp(()=>Response.json(snapshot));
   await expect(f.c.getDesktopSettings()).resolves.toEqual(snapshot);
@@ -2235,9 +2235,9 @@ describe('native desktop settings',()=>{
  it('reports a lost or malformed accepted write as unknown and does not retry',async()=>{
   const f=fixture();await f.ready();let count=0;
   f.setHttp(()=>{count++;return Response.json({...snapshot,canConfigure:'invalid'});});
-  await expect(f.c.setDesktopSettings(null,{enabled:true,allowInput:false})).rejects.toMatchObject({code:'outcome_unknown'});expect(count).toBe(1);
+  await expect(f.c.setDesktopSettings(null,{enabled:true,allowInput:false,allowClipboard:false})).rejects.toMatchObject({code:'outcome_unknown'});expect(count).toBe(1);
   f.setHttp(()=>{count++;throw Error('network');});
-  await expect(f.c.setDesktopSettings(null,{enabled:false,allowInput:false})).rejects.toMatchObject({code:'outcome_unknown'});expect(count).toBe(2);
+  await expect(f.c.setDesktopSettings(null,{enabled:false,allowInput:false,allowClipboard:false})).rejects.toMatchObject({code:'outcome_unknown'});expect(count).toBe(2);
  });
 });
 

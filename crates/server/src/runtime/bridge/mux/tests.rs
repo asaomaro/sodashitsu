@@ -1119,6 +1119,7 @@ async fn desktop_source_retirement_discards_queued_bytes_before_real_mux_write()
         policy: Policy {
             enabled: true,
             allow_input: true,
+            allow_clipboard: false,
         },
     };
     let (_policy, observed) = tokio::sync::watch::channel(snapshot.clone());

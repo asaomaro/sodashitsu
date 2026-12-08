@@ -62,7 +62,7 @@ mod tests {
     #[test]
     fn existing_jpeg_reaches_browser_packet_with_exact_header_and_bytes() {
         let Message::Frame { seq, packet } =
-            helper::parse(&line(JPEG, 1, 1, 1), 1280, 1, false).unwrap()
+            helper::parse(&line(JPEG, 1, 1, 1), 1280, 1, false, false).unwrap()
         else {
             panic!("expected frame")
         };
@@ -78,26 +78,28 @@ mod tests {
     }
     #[test]
     fn mismatched_dimensions_non_jpeg_invalid_base64_and_sequence_are_rejected() {
-        assert!(helper::parse(&line(JPEG, 1, 2, 1), 1280, 1, false).is_err());
-        assert!(helper::parse(&line(JPEG, 1, 1, 2), 1280, 1, false).is_err());
-        assert!(helper::parse(&line(PNG, 1, 1, 1), 1280, 1, false).is_err());
-        assert!(helper::parse(&line("%%%", 1, 1, 1), 1280, 1, false).is_err());
-        assert!(helper::parse(&line(JPEG, 2, 1, 1), 1280, 1, false).is_err());
-        assert!(helper::parse(&line(JPEG, 1, 1, 1), 0, 1, false).is_err());
+        assert!(helper::parse(&line(JPEG, 1, 2, 1), 1280, 1, false, false).is_err());
+        assert!(helper::parse(&line(JPEG, 1, 1, 2), 1280, 1, false, false).is_err());
+        assert!(helper::parse(&line(PNG, 1, 1, 1), 1280, 1, false, false).is_err());
+        assert!(helper::parse(&line("%%%", 1, 1, 1), 1280, 1, false, false).is_err());
+        assert!(helper::parse(&line(JPEG, 2, 1, 1), 1280, 1, false, false).is_err());
+        assert!(helper::parse(&line(JPEG, 1, 1, 1), 0, 1, false, false).is_err());
     }
     #[test]
     fn bounds_and_strict_frame_schema_remain_enforced() {
         let encoded_too_large = "A".repeat(((JPEG_BYTES + 2) / 3) * 4 + 4);
-        assert!(helper::parse(&line(&encoded_too_large, 1, 1, 1), 1280, 1, false).is_err());
-        assert!(helper::parse(&vec![b' '; HELPER_LINE_BYTES + 1], 1280, 1, false).is_err());
+        assert!(helper::parse(&line(&encoded_too_large, 1, 1, 1), 1280, 1, false, false).is_err());
+        assert!(helper::parse(&vec![b' '; HELPER_LINE_BYTES + 1], 1280, 1, false, false).is_err());
         let mut extra: serde_json::Value = serde_json::from_slice(&line(JPEG, 1, 1, 1)).unwrap();
         extra["info"]["unexpected"] = serde_json::json!(true);
-        assert!(helper::parse(&serde_json::to_vec(&extra).unwrap(), 1280, 1, false).is_err());
+        assert!(
+            helper::parse(&serde_json::to_vec(&extra).unwrap(), 1280, 1, false, false).is_err()
+        );
         let duplicate = String::from_utf8(line(JPEG, 1, 1, 1)).unwrap().replacen(
             "\"type\":\"frame\"",
             "\"type\":\"frame\",\"type\":\"frame\"",
             1,
         );
-        assert!(helper::parse(duplicate.as_bytes(), 1280, 1, false).is_err());
+        assert!(helper::parse(duplicate.as_bytes(), 1280, 1, false, false).is_err());
     }
 }

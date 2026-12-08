@@ -10,7 +10,9 @@ use crate::runtime::{
 };
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use serde::Serialize;
-use sodashitsu_protocol::desktop_view::{Input, MAX_SAFE, Options, SettingsSnapshot};
+use sodashitsu_protocol::desktop_view::{
+    CLIPBOARD_BYTES, ClipboardOperation, Input, MAX_SAFE, Options, SettingsSnapshot,
+};
 use std::{
     collections::VecDeque,
     fs::OpenOptions,
@@ -147,6 +149,8 @@ pub(super) enum CommandKind {
     Control(u64),
     Input(u64),
     Ack(u64),
+    ClipboardControl(u64),
+    Clipboard(u64),
 }
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -155,6 +159,22 @@ pub(super) enum HelperCommand {
         options: Options,
         #[serde(rename = "allowInput")]
         allow_input: bool,
+        #[serde(rename = "allowClipboard")]
+        allow_clipboard: bool,
+    },
+    #[serde(rename = "clipboard_control")]
+    ClipboardControl {
+        enabled: bool,
+        generation: u64,
+    },
+    Clipboard {
+        id: u64,
+        generation: u64,
+        #[serde(rename = "expiresAt")]
+        expires_at: u64,
+        operation: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
     },
     Control {
         seq: u64,
@@ -179,6 +199,29 @@ impl HelperCommand {
                 Some(CommandKind::Input(*seq))
             }
             Self::Ack { seq } if *seq > 0 && *seq <= MAX_SAFE => Some(CommandKind::Ack(*seq)),
+            Self::ClipboardControl { generation, .. }
+                if *generation > 0 && *generation <= MAX_SAFE =>
+            {
+                Some(CommandKind::ClipboardControl(*generation))
+            }
+            Self::Clipboard {
+                id,
+                generation,
+                operation,
+                text,
+                ..
+            } if *id > 0
+                && *id <= MAX_SAFE
+                && *generation > 0
+                && *generation <= MAX_SAFE
+                && ((operation == "read" && text.is_none())
+                    || (operation == "write"
+                        && text
+                            .as_ref()
+                            .is_some_and(|s| s.encode_utf16().count() <= 8192))) =>
+            {
+                Some(CommandKind::Clipboard(*id))
+            }
             _ => None,
         }
     }
@@ -187,6 +230,7 @@ struct Queued {
     line: Vec<u8>,
     kind: CommandKind,
     input_generation: Option<u64>,
+    clipboard: Option<(u64, Option<u64>, Instant)>,
 }
 pub(super) enum Event {
     Line(Vec<u8>),
@@ -236,8 +280,16 @@ pub(super) struct Worker {
     stop: Arc<AtomicBool>,
     gate: SourceGate,
     input_generation: Arc<Mutex<u64>>,
+    clipboard: Arc<Mutex<ClipboardGate>>,
+    clipboard_off: Arc<Mutex<Option<Queued>>>,
     pub output: async_mpsc::Receiver<Event>,
     pub drained: oneshot::Receiver<bool>,
+}
+#[derive(Default)]
+struct ClipboardGate {
+    generation: u64,
+    enabled: bool,
+    pending: Option<u64>,
 }
 impl Worker {
     /// Lines are already strict typed helper commands, never raw browser input.
@@ -281,6 +333,7 @@ impl Worker {
                 line,
                 kind,
                 input_generation,
+                clipboard: None,
             })
             .is_err()
         {
@@ -319,6 +372,7 @@ impl Worker {
                 line,
                 kind,
                 input_generation: Some(next),
+                clipboard: None,
             })
             .is_err()
         {
@@ -328,6 +382,137 @@ impl Worker {
             return false;
         }
         true
+    }
+    /// Grant updates and pending retirement serialize with every physical poll.
+    pub fn clipboard_grant(&self, generation: u64, enabled: bool) -> bool {
+        let mut state = match self.clipboard.lock() {
+            Ok(value) => value,
+            Err(_) => return false,
+        };
+        if generation <= state.generation
+            || generation > MAX_SAFE
+            || self.stop.load(Ordering::Acquire)
+        {
+            return false;
+        }
+        state.generation = generation;
+        state.enabled = enabled;
+        state.pending = None;
+        let command = HelperCommand::ClipboardControl {
+            enabled,
+            generation,
+        };
+        let mut line = match serde_json::to_vec(&command) {
+            Ok(value) => value,
+            Err(_) => return false,
+        };
+        line.push(b'\n');
+        let item = Queued {
+            line,
+            kind: CommandKind::ClipboardControl(generation),
+            input_generation: None,
+            clipboard: Some((generation, None, Instant::now() + Duration::from_secs(1))),
+        };
+        if enabled {
+            let n = item.line.len();
+            if self
+                .queued
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+                    used.checked_add(n).filter(|v| *v <= QUEUE_BYTES)
+                })
+                .is_err()
+            {
+                state.enabled = false;
+                return false;
+            }
+            if self.input.try_send(item).is_err() {
+                self.queued.fetch_sub(n, Ordering::AcqRel);
+                state.enabled = false;
+                return false;
+            }
+        } else {
+            let Ok(mut off) = self.clipboard_off.lock() else {
+                return false;
+            };
+            *off = Some(item);
+        }
+        true
+    }
+    pub fn clipboard_operation(
+        &self,
+        id: u64,
+        generation: u64,
+        expires_at: u64,
+        operation: ClipboardOperation,
+        text: Option<String>,
+        deadline: Instant,
+    ) -> bool {
+        let mut state = match self.clipboard.lock() {
+            Ok(value) => value,
+            Err(_) => return false,
+        };
+        if !state.enabled
+            || state.generation != generation
+            || state.pending.is_some()
+            || Instant::now() >= deadline
+        {
+            return false;
+        }
+        let operation = match operation {
+            ClipboardOperation::Read => "read",
+            ClipboardOperation::Write => "write",
+            ClipboardOperation::Cancel => return false,
+        };
+        let command = HelperCommand::Clipboard {
+            id,
+            generation,
+            expires_at,
+            operation: operation.into(),
+            text,
+        };
+        let Some(kind) = command.kind() else {
+            return false;
+        };
+        let Ok(mut line) = serde_json::to_vec(&command) else {
+            return false;
+        };
+        line.push(b'\n');
+        if line.len() > CLIPBOARD_BYTES || self.stop.load(Ordering::Acquire) {
+            return false;
+        }
+        let n = line.len();
+        if self
+            .queued
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+                used.checked_add(n).filter(|v| *v <= QUEUE_BYTES)
+            })
+            .is_err()
+        {
+            return false;
+        }
+        state.pending = Some(id);
+        if self
+            .input
+            .try_send(Queued {
+                line,
+                kind,
+                input_generation: None,
+                clipboard: Some((generation, Some(id), deadline)),
+            })
+            .is_err()
+        {
+            self.queued.fetch_sub(n, Ordering::AcqRel);
+            state.pending = None;
+            return false;
+        }
+        true
+    }
+    pub fn clipboard_retire(&self, id: u64, generation: u64) {
+        if let Ok(mut state) = self.clipboard.lock() {
+            if state.generation == generation && state.pending == Some(id) {
+                state.pending = None;
+            }
+        }
     }
     pub fn stop(&self) {
         self.gate.retire();
@@ -389,6 +574,10 @@ pub(super) fn start(permit: OwnedSemaphorePermit, gate: SourceGate) -> Worker {
     let (priority, urgent) = mpsc::sync_channel::<Queued>(1);
     let input_generation = Arc::new(Mutex::new(0u64));
     let worker_generation = input_generation.clone();
+    let clipboard = Arc::new(Mutex::new(ClipboardGate::default()));
+    let clipboard_off = Arc::new(Mutex::new(None));
+    let worker_clipboard = clipboard.clone();
+    let worker_off = clipboard_off.clone();
     let (output, events) = async_mpsc::channel(8);
     let (done, drained) = oneshot::channel();
     let queued = Arc::new(AtomicUsize::new(0));
@@ -403,6 +592,8 @@ pub(super) fn start(permit: OwnedSemaphorePermit, gate: SourceGate) -> Worker {
             receive,
             urgent,
             worker_generation,
+            worker_clipboard,
+            worker_off,
             used,
             stopped,
             output,
@@ -418,6 +609,8 @@ pub(super) fn start(permit: OwnedSemaphorePermit, gate: SourceGate) -> Worker {
         stop,
         gate,
         input_generation,
+        clipboard,
+        clipboard_off,
         output: events,
         drained,
     }
@@ -426,6 +619,8 @@ fn run(
     receive: mpsc::Receiver<Queued>,
     urgent: mpsc::Receiver<Queued>,
     input_generation: Arc<Mutex<u64>>,
+    clipboard: Arc<Mutex<ClipboardGate>>,
+    clipboard_off: Arc<Mutex<Option<Queued>>>,
     queued: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     output: async_mpsc::Sender<Event>,
@@ -435,7 +630,11 @@ fn run(
     write_asset(dir.path(), "linux-portal-helper.py", PORTAL)?;
     write_asset(dir.path(), "linux-native-video.py", VIDEO)?;
     write_asset(dir.path(), "linux-native-audio.py", AUDIO)?;
-    let child = command(dir.path()).spawn()?;
+    let mut launch = command(dir.path());
+    if gate.admitted.policy.allow_clipboard {
+        launch.arg("--allow-clipboard");
+    }
+    let child = launch.spawn()?;
     let mut group = ChildGroup::new(child);
     let result = (|| {
         let stdin = group
@@ -468,24 +667,41 @@ fn run(
                 failure = true;
                 break;
             }
-            let (mut progress, read_stdout, next, priority) =
+            let off = clipboard_off.lock().ok().and_then(|mut value| value.take());
+            let (mut progress, read_stdout, next, priority) = if let Some(item) = off {
+                match flush_one(&output, &mut pending) {
+                    Ok(progress) => (progress, pending.is_empty(), Ok(item), true),
+                    Err(()) => {
+                        failure = true;
+                        break;
+                    }
+                }
+            } else {
                 match next_turn(&output, &mut pending, &urgent, &receive) {
                     Ok(turn) => turn,
                     Err(()) => {
                         failure = true;
                         break;
                     }
-                };
+                }
+            };
             match next {
                 Ok(item) => {
                     progress = true;
                     if !priority {
                         queued.fetch_sub(item.line.len(), Ordering::AcqRel);
                     }
-                    let result = writer.send(
-                        &item.line,
-                        Instant::now() + Duration::from_secs(1),
-                        |pipe, bytes| {
+                    let deadline = item
+                        .clipboard
+                        .map(|v| v.2)
+                        .unwrap_or_else(|| Instant::now() + Duration::from_secs(1));
+                    let limit = if matches!(item.kind, CommandKind::Clipboard(_)) {
+                        CLIPBOARD_BYTES
+                    } else {
+                        16 * 1024
+                    };
+                    let result =
+                        writer.send_with_limit(&item.line, deadline, limit, |pipe, bytes| {
                             gate.publish(|| {
                                 let generation = input_generation.lock().ok()?;
                                 if item
@@ -494,15 +710,50 @@ fn run(
                                 {
                                     return None;
                                 }
+                                if let Some((expected, id, deadline)) = item.clipboard {
+                                    let clip = clipboard.lock().ok()?;
+                                    if clip.generation != expected
+                                        || Instant::now() >= deadline
+                                        || id.is_some_and(|id| {
+                                            !clip.enabled || clip.pending != Some(id)
+                                        })
+                                    {
+                                        return None;
+                                    }
+                                    return Some(pipe.write(bytes));
+                                }
                                 Some(pipe.write(bytes))
                             })
                             .flatten()
-                        },
-                    );
+                        });
                     let stale = item.input_generation.is_some_and(|value| {
                         input_generation.lock().map(|g| value != *g).unwrap_or(true)
                     });
-                    if result == Outcome::Rejected && stale && !writer.poisoned() {
+                    let clipboard_stale =
+                        item.clipboard.is_some_and(|(generation, id, deadline)| {
+                            clipboard
+                                .lock()
+                                .map(|clip| {
+                                    clip.generation != generation
+                                        || Instant::now() >= deadline
+                                        || id.is_some_and(|id| {
+                                            !clip.enabled || clip.pending != Some(id)
+                                        })
+                                })
+                                .unwrap_or(true)
+                        });
+                    let unsafe_off = matches!(item.kind, CommandKind::ClipboardControl(_))
+                        && item.clipboard.is_some_and(|(generation, _, _)| {
+                            clipboard
+                                .lock()
+                                .map(|clip| clip.generation == generation && !clip.enabled)
+                                .unwrap_or(true)
+                        });
+                    if result == Outcome::Rejected
+                        && (stale || clipboard_stale)
+                        && !unsafe_off
+                        && !writer.poisoned()
+                    {
                         pending.push_back(Event::Discarded(item.kind));
                     } else {
                         pending.push_back(Event::Sent(item.kind, result));
@@ -667,7 +918,8 @@ mod output_tests {
                     .try_send(Queued {
                         line: vec![],
                         kind: CommandKind::Input(seq),
-                        input_generation: Some(0)
+                        input_generation: Some(0),
+                        clipboard: None,
                     })
                     .is_ok()
             );
@@ -717,7 +969,8 @@ mod output_tests {
                 .try_send(Queued {
                     line: vec![],
                     kind: CommandKind::Control(9),
-                    input_generation: Some(1)
+                    input_generation: Some(1),
+                    clipboard: None,
                 })
                 .is_ok()
         );
@@ -733,6 +986,106 @@ mod output_tests {
                 ..
             })
         ));
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn clipboard_enable_and_operation_share_fifo_and_latest_off_supersedes() {
+        use crate::runtime::http::AgentHttpFixture;
+        use sodashitsu_protocol::desktop_view::{Policy, SetPolicy};
+
+        let fixture = AgentHttpFixture::new().await;
+        let shared = &fixture.server.shared;
+        let lease = shared
+            .clients
+            .register(&shared.auth, fixture.secret())
+            .unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        let store = &shared.desktop_settings;
+        let initial = store.get(&grant).unwrap();
+        let current = store
+            .change(
+                grant.clone(),
+                SetPolicy {
+                    expected_revision: initial.revision,
+                    policy: Policy {
+                        enabled: true,
+                        allow_input: true,
+                        allow_clipboard: true,
+                    },
+                },
+                true,
+            )
+            .unwrap()
+            .await
+            .unwrap()
+            .unwrap();
+        let gate = SourceGate::new(
+            grant,
+            None,
+            store.observe_current(),
+            current,
+            store.observe_availability(),
+            store.observe_source_generation(),
+        )
+        .unwrap();
+        let (input, receive) = mpsc::sync_channel(8);
+        let (priority, _urgent) = mpsc::sync_channel(1);
+        let (_output_tx, output) = async_mpsc::channel(8);
+        let (_drained_tx, drained) = oneshot::channel();
+        let worker = Worker {
+            input,
+            priority,
+            queued: Arc::new(AtomicUsize::new(0)),
+            stop: Arc::new(AtomicBool::new(false)),
+            gate,
+            input_generation: Arc::new(Mutex::new(0)),
+            clipboard: Arc::new(Mutex::new(ClipboardGate::default())),
+            clipboard_off: Arc::new(Mutex::new(None)),
+            output,
+            drained,
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        assert!(worker.clipboard_grant(1, true));
+        assert!(worker.clipboard_operation(
+            1,
+            1,
+            12345,
+            ClipboardOperation::Write,
+            Some("fixture text".into()),
+            deadline
+        ));
+        let first = receive.try_recv().unwrap();
+        let second = receive.try_recv().unwrap();
+        assert!(matches!(first.kind, CommandKind::ClipboardControl(1)));
+        assert!(matches!(second.kind, CommandKind::Clipboard(1)));
+        let first_value: serde_json::Value = serde_json::from_slice(&first.line).unwrap();
+        let second_value: serde_json::Value = serde_json::from_slice(&second.line).unwrap();
+        assert_eq!(
+            first_value,
+            serde_json::json!({"type":"clipboard_control","enabled":true,"generation":1})
+        );
+        assert_eq!(
+            second_value,
+            serde_json::json!({"type":"clipboard","id":1,"generation":1,"expiresAt":12345,"operation":"write","text":"fixture text"})
+        );
+
+        assert!(worker.clipboard_grant(2, false));
+        assert!(worker.clipboard_grant(3, true));
+        assert!(worker.clipboard_grant(4, false));
+        let off = worker.clipboard_off.lock().unwrap().take().unwrap();
+        let off_value: serde_json::Value = serde_json::from_slice(&off.line).unwrap();
+        assert_eq!(
+            off_value,
+            serde_json::json!({"type":"clipboard_control","enabled":false,"generation":4})
+        );
+        let state = worker.clipboard.lock().unwrap();
+        assert_eq!(state.generation, 4);
+        assert!(!state.enabled && state.pending.is_none());
+        assert_ne!(first.clipboard.unwrap().0, state.generation);
+        assert_ne!(second.clipboard.unwrap().0, state.generation);
+        drop(state);
+        drop(worker);
+        drop(lease);
+        fixture.finish().await;
     }
     #[tokio::test]
     async fn closed_observer_is_not_treated_as_temporary_backpressure() {

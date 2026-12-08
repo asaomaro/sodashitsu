@@ -29,7 +29,7 @@ export function createNativeDesktopPort(opts:{selected:()=>string;root:()=>{clie
   let root=opts.root();if(!root||opts.selected()!=='local'||!root.current())throw new OperationError('stale_connection');
   if(method==='POST'){
    if(revision!==null)uuid(revision);
-   if(!policy || typeof policy.enabled!=='boolean'||typeof policy.allowInput!=='boolean'||Object.keys(policy).length!==2)throw new OperationError('invalid_input');
+   if(!policy || typeof policy.enabled!=='boolean'||typeof policy.allowInput!=='boolean'||typeof policy.allowClipboard!=='boolean'||Object.keys(policy).length!==3)throw new OperationError('invalid_input');
    generation++;for(const lease of [...leases])lease.release();stamp.value++;
    root=opts.root();if(!root||opts.selected()!=='local'||!root.current())throw new OperationError('stale_connection');
   }

@@ -74,6 +74,7 @@ pub(super) enum Message {
         width: u32,
         height: u32,
         allow_input: bool,
+        allow_clipboard: bool,
         capabilities: Capabilities,
         extended_input: bool,
     },
@@ -86,6 +87,7 @@ pub(super) enum Message {
         enabled: bool,
     },
     InputAck(u64),
+    ClipboardResult(sodashitsu_protocol::desktop_view::ClipboardResult),
     Idle,
     Failure,
 }
@@ -97,6 +99,7 @@ pub(super) fn parse(
     profile_width: u16,
     expected_frame: u64,
     policy_input: bool,
+    policy_clipboard: bool,
 ) -> Result<Message, ()> {
     let value = json::parse(
         line,
@@ -121,7 +124,7 @@ pub(super) fn parse(
                 || v.width > 32768
                 || v.height == 0
                 || v.height > 32768
-                || v.allow_clipboard
+                || v.allow_clipboard && !policy_clipboard
                 || v.allow_input && !policy_input
                 || c.keys.len() > 256
                 || c.keys
@@ -137,9 +140,15 @@ pub(super) fn parse(
                 width: v.width,
                 height: v.height,
                 allow_input: v.allow_input,
+                allow_clipboard: v.allow_clipboard,
                 capabilities: v.input_capabilities,
                 extended_input: v.extended_input,
             })
+        }
+        "clipboard_result" => {
+            let result =
+                sodashitsu_protocol::desktop_view::ClipboardResult::parse(line).map_err(|_| ())?;
+            Ok(Message::ClipboardResult(result))
         }
         "frame" => {
             let (seq, packet) = frame::packet(value, profile_width, expected_frame)?;
@@ -199,10 +208,42 @@ pub(super) fn parse(
 mod tests {
     use super::*;
     #[test]
+    fn clipboard_capability_requires_policy_and_results_are_closed() {
+        let ready = br#"{"type":"ready","title":"Linux / Portal","width":1280,"height":720,"backend":"linux-portal","allowInput":false,"allowClipboard":true,"inputCapabilities":{"keys":[],"text":false,"pointerButtons":[],"wheel":false},"extendedInput":true}"#;
+        assert!(parse(ready, 1280, 1, false, false).is_err());
+        assert!(matches!(
+            parse(ready, 1280, 1, false, true),
+            Ok(Message::Ready {
+                allow_clipboard: true,
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(
+                br#"{"type":"clipboard_result","id":1,"ok":true,"text":"hello"}"#,
+                1280,
+                1,
+                false,
+                true
+            ),
+            Ok(Message::ClipboardResult(_))
+        ));
+        assert!(
+            parse(
+                br#"{"type":"clipboard_result","id":1,"ok":false,"text":"no"}"#,
+                1280,
+                1,
+                false,
+                true
+            )
+            .is_err()
+        );
+    }
+    #[test]
     fn portal_ready_accepts_gst_video_marker_without_exposing_regions() {
         let ready = br#"{"type":"ready","title":"Linux / Portal","width":1920,"height":1080,"backend":"linux-portal","allowInput":false,"allowClipboard":false,"inputCapabilities":{"keys":[],"text":false,"pointerButtons":[],"wheel":false},"extendedInput":true,"agentRegions":true}"#;
         assert!(matches!(
-            parse(ready, 1280, 1, false),
+            parse(ready, 1280, 1, false, false),
             Ok(Message::Ready {
                 allow_input: false,
                 ..

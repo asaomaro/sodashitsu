@@ -8,7 +8,7 @@ import type {UUID} from "../../../../../src/protocol";
 import {OperationError} from "../../../../../src/client";
 const props=withDefaults(defineProps<{active?:boolean}>(),{active:true});
 const port=inject(NativeDesktopKey,undefined),machines=useMachinesStore();
-const capabilities={clipboard:false,monitors:false,virtual:false,resize:false,protected:false,microphone:false,audio:false,files:false,endpoint:false} as const;
+const capabilities={monitors:false,virtual:false,resize:false,protected:false,microphone:false,audio:false,files:false,endpoint:false} as const;
 const state=ref<DesktopSettingsResult>(),revision=ref<UUID|null>(null);
 const draft=ref<DesktopPermissions>({enabled:false,allowInput:false,allowClipboard:false,allowDisplayResize:false});
 const busy=ref(false),message=ref("");let generation=0;
@@ -19,7 +19,7 @@ watch([()=>props.active,()=>machines.selectedId],async ([active,machine])=>{
  try{
   const result=await port.getSettings();if(current!==generation)return;
   revision.value=result.revision;
-  draft.value={...result.policy,allowClipboard:false,allowDisplayResize:false};
+  draft.value={...result.policy,allowDisplayResize:false};
   state.value={permissions:draft.value,supported:result.supported,canConfigure:result.canConfigure,nativePlatform:result.nativePlatform,
    setupMessage:"OSの共有許可と利用可能な画面は接続時に確認します。"};
  }catch{if(current===generation)message.value="デスクトップ共有の設定を取得できません。";}
@@ -30,15 +30,15 @@ async function save(){
  if(busy.value||!state.value?.canConfigure||!port||machines.selectedId!=="local")return;
  busy.value=true;const current=generation;message.value="";
  try{
-  const result=await port.setSettings(revision.value,{enabled:draft.value.enabled,allowInput:draft.value.allowInput});
+  const result=await port.setSettings(revision.value,{enabled:draft.value.enabled,allowInput:draft.value.allowInput,allowClipboard:draft.value.allowClipboard});
   if(current!==generation)return;revision.value=result.revision;
-  draft.value={...result.policy,allowClipboard:false,allowDisplayResize:false};
+  draft.value={...result.policy,allowDisplayResize:false};
   state.value={...state.value,permissions:draft.value,canConfigure:result.canConfigure,supported:result.supported,nativePlatform:result.nativePlatform};
   message.value="保存しました。共有中の場合はいったん停止します。再接続すると新しい許可が反映されます。";
  }catch(error){if(current===generation){
   if(error instanceof OperationError && error.code==='outcome_unknown'){
    message.value="保存結果を確認できません。設定を読み直します。";
-   try{const result=await port.getSettings();if(current===generation){revision.value=result.revision;draft.value={...result.policy,allowClipboard:false,allowDisplayResize:false};state.value={...state.value!,permissions:draft.value,canConfigure:result.canConfigure,supported:result.supported,nativePlatform:result.nativePlatform};}}catch{/* Keep outcome unknown; never replay the write. */}
+   try{const result=await port.getSettings();if(current===generation){revision.value=result.revision;draft.value={...result.policy,allowDisplayResize:false};state.value={...state.value!,permissions:draft.value,canConfigure:result.canConfigure,supported:result.supported,nativePlatform:result.nativePlatform};}}catch{/* Keep outcome unknown; never replay the write. */}
   }else message.value="保存できませんでした。共有するPCのlocalhost画面で設定を確認してください。";
  }}
  finally{busy.value=false;}
@@ -67,7 +67,7 @@ async function save(){
       <label
         ><input v-model="draft.allowInput" type="checkbox" />マウス・キーボードの操作を許可</label
       >
-      <label><input title="この接続では利用できません" :disabled="!capabilities.clipboard" v-model="draft.allowClipboard" type="checkbox" />クリップボードを許可</label>
+      <label><input :title="!state?.supported || state?.nativePlatform!=='linux-portal' ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || state?.nativePlatform!=='linux-portal'" v-model="draft.allowClipboard" type="checkbox" />クリップボードを許可</label>
       <label><input title="この接続では利用できません" :disabled="!capabilities.monitors" v-model="draft.allowMonitors" type="checkbox" />{{state?.nativePlatform?"OSで許可したモニターの一覧・切替を許可":"全モニターの共有と切替を許可"}}</label>
       <label v-if="state?.nativePlatform==='linux-portal'"><input title="この接続では利用できません" :disabled="!capabilities.virtual" v-model="draft.allowVirtualDisplay" type="checkbox" />OS Portalによる一時仮想画面の作成を許可</label>
       <p v-if="state?.nativePlatform==='linux-portal'&&draft.allowVirtualDisplay">VIRTUAL sourceに対応するPortalが必要です。OSの選択・許可画面で承認した仮想画面だけを共有し、通常画面へ代替しません。</p>

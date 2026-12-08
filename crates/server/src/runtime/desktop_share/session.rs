@@ -1,6 +1,7 @@
 //! One live native source/viewer state; source permit stays owned until drained.
+use sodashitsu_protocol::desktop_view::ClipboardOperation;
 use sodashitsu_protocol::desktop_view::MAX_SAFE;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Instant};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Starting,
@@ -20,6 +21,20 @@ pub(super) struct Session {
     control_request: Option<(u64, bool)>,
     control_seq: u64,
     retired_control: u64,
+    clipboard_capable: bool,
+    clipboard_granted: bool,
+    clipboard_generation: u64,
+    clipboard_last_browser: u64,
+    clipboard_last_helper: u64,
+    clipboard_pending: Option<ClipboardPending>,
+}
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ClipboardPending {
+    pub browser_id: u64,
+    pub helper_id: u64,
+    pub generation: u64,
+    pub operation: ClipboardOperation,
+    pub deadline: Instant,
 }
 impl Session {
     pub fn new() -> Self {
@@ -34,6 +49,12 @@ impl Session {
             control_request: None,
             control_seq: 0,
             retired_control: 0,
+            clipboard_capable: false,
+            clipboard_granted: false,
+            clipboard_generation: 0,
+            clipboard_last_browser: 0,
+            clipboard_last_helper: 0,
+            clipboard_pending: None,
         }
     }
     pub fn ready(
@@ -47,6 +68,122 @@ impl Session {
         self.allow_input = policy_allows_input && source_allows_input;
         self.phase = Phase::Viewing;
         Ok(())
+    }
+    pub fn clipboard_ready(&mut self, policy: bool, source: bool) -> Result<(), ()> {
+        if self.phase != Phase::Viewing || source && !policy {
+            return Err(());
+        }
+        self.clipboard_capable = policy && source;
+        Ok(())
+    }
+    /// Called for every grant message. Off retires pending synchronously.
+    pub fn clipboard_grant(&mut self, enabled: bool) -> Result<(u64, bool), ()> {
+        if !matches!(self.phase, Phase::Viewing | Phase::Controlling) {
+            return Err(());
+        }
+        let generation = self
+            .clipboard_generation
+            .checked_add(1)
+            .filter(|v| *v <= MAX_SAFE)
+            .ok_or(())?;
+        self.clipboard_generation = generation;
+        self.clipboard_granted = enabled && self.clipboard_capable;
+        self.clipboard_pending = None;
+        Ok((generation, self.clipboard_granted))
+    }
+    pub fn clipboard_begin(
+        &mut self,
+        id: u64,
+        operation: ClipboardOperation,
+        deadline: Instant,
+    ) -> Result<ClipboardPending, ()> {
+        if id <= self.clipboard_last_browser
+            || id > MAX_SAFE
+            || operation == ClipboardOperation::Cancel
+        {
+            return Err(());
+        }
+        self.clipboard_last_browser = id;
+        if !self.clipboard_granted
+            || self.clipboard_pending.is_some()
+            || operation == ClipboardOperation::Write && !self.allow_input
+            || deadline <= Instant::now()
+        {
+            return Err(());
+        }
+        let helper_id = self
+            .clipboard_last_helper
+            .checked_add(1)
+            .filter(|v| *v <= MAX_SAFE)
+            .ok_or(())?;
+        self.clipboard_last_helper = helper_id;
+        let pending = ClipboardPending {
+            browser_id: id,
+            helper_id,
+            generation: self.clipboard_generation,
+            operation,
+            deadline,
+        };
+        self.clipboard_pending = Some(pending);
+        Ok(pending)
+    }
+    pub fn clipboard_cancel(&mut self, id: u64) -> bool {
+        if self.clipboard_pending.is_some_and(|pending| {
+            pending.browser_id == id && pending.generation == self.clipboard_generation
+        }) {
+            self.clipboard_pending = None;
+            true
+        } else {
+            false
+        }
+    }
+    pub fn clipboard_pending(&self) -> Option<ClipboardPending> {
+        self.clipboard_pending
+    }
+    pub fn clipboard_discard_helper(
+        &mut self,
+        helper_id: u64,
+        generation: u64,
+    ) -> Option<ClipboardPending> {
+        if self
+            .clipboard_pending
+            .is_some_and(|p| p.helper_id == helper_id && p.generation == generation)
+        {
+            self.clipboard_pending.take()
+        } else {
+            None
+        }
+    }
+    /// Expire only the exact operation observed by the caller. An old timer or
+    /// helper result must never retire a later grant or transaction.
+    pub fn clipboard_expire(
+        &mut self,
+        helper_id: u64,
+        generation: u64,
+        now: Instant,
+    ) -> Option<ClipboardPending> {
+        let pending = self.clipboard_pending?;
+        if pending.helper_id != helper_id
+            || pending.generation != generation
+            || now < pending.deadline
+        {
+            return None;
+        }
+        self.clipboard_pending.take()
+    }
+    pub fn clipboard_take(&mut self, helper_id: u64, now: Instant) -> Option<ClipboardPending> {
+        let pending = self.clipboard_pending?;
+        if !self.clipboard_granted
+            || pending.generation != self.clipboard_generation
+            || pending.helper_id != helper_id
+        {
+            return None;
+        }
+        if now >= pending.deadline {
+            self.clipboard_pending.take();
+            return None;
+        }
+        self.clipboard_pending.take()
     }
     pub fn frame(&mut self, seq: u64) -> Result<(), ()> {
         if !matches!(self.phase, Phase::Viewing | Phase::Controlling)
@@ -164,6 +301,8 @@ impl Session {
         if self.phase != Phase::Drained {
             self.phase = Phase::Closing;
             self.control_request = None;
+            self.clipboard_granted = false;
+            self.clipboard_pending = None;
         }
     }
     /// Caller passes true only after real child wait + stdout/stderr/stdin joins.
@@ -178,6 +317,97 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clipboard_read_is_independent_of_control_and_old_operations_are_retired() {
+        use std::time::Duration;
+        let mut s = Session::new();
+        s.ready(false, false).unwrap();
+        s.clipboard_ready(true, true).unwrap();
+        let (generation, enabled) = s.clipboard_grant(true).unwrap();
+        assert!(enabled);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        assert!(
+            s.clipboard_begin(1, ClipboardOperation::Write, deadline)
+                .is_err()
+        );
+        let pending = s
+            .clipboard_begin(2, ClipboardOperation::Read, deadline)
+            .unwrap();
+        assert_eq!(pending.generation, generation);
+        assert!(s.clipboard_cancel(2));
+        assert!(
+            s.clipboard_take(pending.helper_id, Instant::now())
+                .is_none()
+        );
+        let newer = s
+            .clipboard_begin(3, ClipboardOperation::Read, deadline)
+            .unwrap();
+        assert!(newer.helper_id > pending.helper_id);
+        s.clipboard_grant(false).unwrap();
+        s.clipboard_grant(true).unwrap();
+        assert!(s.clipboard_take(newer.helper_id, Instant::now()).is_none());
+        assert!(
+            s.clipboard_begin(3, ClipboardOperation::Read, deadline)
+                .is_err()
+        );
+        let expiring = s
+            .clipboard_begin(4, ClipboardOperation::Read, deadline)
+            .unwrap();
+        assert!(
+            s.clipboard_expire(expiring.helper_id, expiring.generation + 1, deadline)
+                .is_none()
+        );
+        assert!(
+            s.clipboard_expire(expiring.helper_id, expiring.generation, deadline)
+                .is_some()
+        );
+        let fresh_deadline = Instant::now() + Duration::from_secs(1);
+        let next = s
+            .clipboard_begin(5, ClipboardOperation::Read, fresh_deadline)
+            .unwrap();
+        assert!(
+            s.clipboard_expire(expiring.helper_id, expiring.generation, deadline)
+                .is_none()
+        );
+        assert!(s.clipboard_take(expiring.helper_id, deadline).is_none());
+        assert_eq!(s.clipboard_pending().unwrap().helper_id, next.helper_id);
+        assert!(s.clipboard_take(next.helper_id, fresh_deadline).is_none());
+        assert!(s.clipboard_pending().is_none());
+        assert!(
+            s.clipboard_begin(6, ClipboardOperation::Read, fresh_deadline)
+                .is_ok()
+        );
+        s.close();
+        assert!(
+            s.clipboard_begin(7, ClipboardOperation::Read, fresh_deadline)
+                .is_err()
+        );
+    }
+    #[test]
+    fn clipboard_result_deadline_has_a_single_decision_boundary() {
+        use std::time::Duration;
+        for delta in [-1i64, 0, 1] {
+            let mut session = Session::new();
+            session.ready(true, true).unwrap();
+            session.clipboard_ready(true, true).unwrap();
+            session.clipboard_grant(true).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(1);
+            let pending = session
+                .clipboard_begin(1, ClipboardOperation::Read, deadline)
+                .unwrap();
+            let received_at = if delta < 0 {
+                deadline - Duration::from_nanos(1)
+            } else {
+                deadline + Duration::from_nanos(delta as u64)
+            };
+            let expired =
+                session.clipboard_expire(pending.helper_id, pending.generation, received_at);
+            let accepted = session.clipboard_take(pending.helper_id, received_at);
+            assert_eq!(expired.is_some(), delta >= 0);
+            assert_eq!(accepted.is_some(), delta < 0);
+            assert!(session.clipboard_pending().is_none());
+        }
+    }
     #[test]
     fn control_requires_matching_paint_and_source_ack() {
         let mut s = Session::new();

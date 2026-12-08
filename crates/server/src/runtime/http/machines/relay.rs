@@ -351,8 +351,8 @@ async fn desktop(
             .protocols([proxy::PROTOCOL])
             .read_buffer_size(4096)
             .write_buffer_size(0)
-            .max_message_size(sodashitsu_protocol::desktop_view::CONTROL_BYTES)
-            .max_frame_size(sodashitsu_protocol::desktop_view::CONTROL_BYTES)
+            .max_message_size(sodashitsu_protocol::desktop_view::CLIPBOARD_BYTES)
+            .max_frame_size(sodashitsu_protocol::desktop_view::CLIPBOARD_BYTES)
             .max_write_buffer_size(maximum + 8192);
         if upgrade.selected_protocol().map(|v| v.as_bytes()) != Some(proxy::PROTOCOL.as_bytes()) {
             return Err(Error::InvalidInput);

@@ -483,7 +483,7 @@ export class Client {
     const generation=this.machineOperatorGeneration;
     if(generation===null)throw new OperationError('stale_connection');
     if(revision!==null)uuid(revision);
-    if(typeof policy.enabled!=='boolean'||typeof policy.allowInput!=='boolean'||Object.keys(policy).length!==2)throw new OperationError('invalid_input');
+    if(typeof policy.enabled!=='boolean'||typeof policy.allowInput!=='boolean'||typeof policy.allowClipboard!=='boolean'||Object.keys(policy).length!==3)throw new OperationError('invalid_input');
     let raw:unknown;
     try {raw=await this.http('/api/v1/desktop-settings',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:revision,policy})},undefined,{maximum:4096,expectedStatus:200});}
     catch(error){if(error instanceof ProtocolError)throw new OperationError('outcome_unknown');throw error;}

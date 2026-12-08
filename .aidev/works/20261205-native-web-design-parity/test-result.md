@@ -1972,3 +1972,37 @@ D110 接続終了2件の最終通常test確認:
 
 - `graph-terminal-hidden-browser-v2`: exit1/15.48秒、log `840a291dd7c8fa68b62b6305be62ac8de24e53e8c21144792d5d6b0f463d6eae`。新B begin/ACK後に旧Aだけを解放するとB current/focusがなくなり、入力/resize0・pageerror0。rootがClientのordered consumer、unknown entry拒否とunsubscribe ACK後のentry削除を直読。fixtureが同一WebSocketでAだけ保留し、後続unsubscribe ACK/B beginを先行させていたため、実通信では不可能な順序を作る。検査を緩めずFIFOを保った試験に修正する。
 - `graph-terminal-hidden-browser-v3`: FIFO保留版はexit1/21.982秒、log `556fa2ce3df3356ba3c395017c5026474c303a97638d39e5e13061415afba7bc`。保留中のA unsubscribe送信待ちで失敗。先行input/control返答も保留するため、後続controlの送信を解放前条件にするfixtureは循環待ちを作る。Bの実DOM選択とA窓退役の後にFIFOを解放し、その後新B begin/ACKを観測する代表へ訂正中。どちらもhidden/遅延の受入には数えない。
+
+- `graph-terminal-hidden-browser-v4`: FIFOと循環待ちだけを修正した通常v4/不変snapshot、exit0/15.404秒、log `e5ceed94e93d21cf708abf2b69ec3b430b0c84e45ac3fd66647d20abdb1f5312`。実旧A terminal rows/commitを含む受信を順序どおり保留し、A窓退役→B tab/DOMの明示選択後に一度解放。新B begin/同run-sequence ACK、保持したfocus/current、分割printfによる独立した完全出力とB input、B ACK後A input/HTTP resize0、pageerror0/正常cleanupを確認。rootがprivate v1全体とv2–v5差分を読解・Node構文成功後に実行。旧Aだけの順序入替は不正protocol、保留返信前の後続control待ちはfixture自身の循環待ちで、製品変更は不要だった。document.visibility変更/実別物理接続/全interleavingの証拠とはしない。
+
+D111 テキストclipboardの限定検証（継続中）:
+- `desktop-clipboard-short-v1`: exit0/144.965秒、log `b3ae2665f02cdcebdf951d1bca6b80d0b7292e9cba3eee5a4a504c9638d3b60d`。protocol desktop_view、native desktop port、Client native desktop settings、candidate vue-tsc、server lib/libtest型検査が成功。
+- 既存Worker enqueueと既存AgentHttpFixture/SourceGateを使う最小試験を追加。enable→writeの同一FIFOとwire、off→on→offで最後のoff保持・旧pending失効を確認する。実stdin poll/raceの結合実証ではない。`desktop-clipboard-worker-check-v1`: exit0/68.715秒、log `320e8e68a4aab480b49343f9fc650dfe0a135b6b9b3ded2a133f0f66ea76bedc`、追加後型検査成功。独立Terra mediumによるD111限定静的点検で追加指摘0（正式T6全体taskcheckとは別）。
+- `desktop-clipboard-portal-v1`: exit0/0.296秒、log `35768e73ceb6e44f2a2e6b613f7c35c4c49df96aff754200004bd39c06b36bc2`。原典Clipboardクラスの既存9試験を現在の固定helperへ向けて成功。D-Busはfixture、実owned pipeを使い、取消・OS/human grant・UTF8/上限・write入力許可を確認。実OS Portal/画面/クリップボードサービスに接続した証拠ではない。
+- `desktop-clipboard-vue-v1`: candidate build成功/不変snapshot `next-native-remote/clipboard-candidate-dist-v1`、entry `index-Bkml4mNA.js`。GUIはexit1/34.966秒、log `5153410a6b65291bd42200c075305aab22d7bbe0561b271cab5fe446fde425c2`、setupで失敗。段階診断を足した `desktop-clipboard-vue-v2` はexit1/32.512秒、log `38cc0b251c2abf3b4261bb79fbb413d87ea3f8c946ee50c44c1f67f0324b082d`。login_app_shell timeout、pageerror0、ログイン入力1/app-shell0。保存通常D110 binaryは旧2boolean設定応答、新candidateは現3booleanを厳密要求するため、同一候補serverのbuild後に再確認する。clipboard画面や操作の成功とは数えない。
+- 通常server対象desktop_share試験と通常soda buildを一度に開始。完了まで製品ソースを固定する。実Portal/OS、他OS、rich/file/audio/agent能力は今回未受入。
+
+- 初期GUI診断の補足: rootが成功済みcheck-desktop-v5を直接比較し、今回driverにChromium local-network-access許可が欠けていることを発見。native-mainのdesktop設定GETはcatchされるため、旧2boolean応答だけでログイン停止の原因と断定しない。private driverへ既存成功例と同じ許可を追加し、現serverとの一致候補で再確認する。製品修正や検査条件緩和は行わない。
+
+- `desktop-clipboard-login-v1`: 同じ保存D110通常binary/同じcandidateで、成功済みfixtureと同じlocal-network-accessだけを補い、ログイン〜app-shellに限定してexit0/17.923秒、log `fa373a850a995cc1a6073cc43bdba38305542a09ffbd38869cb5a8d6dded6964`。ブラウザPOST login200/app-shell表示/pageerror0/正常cleanup。初期失敗を製品不具合とせず、現3boolean serverの後にclipboard操作本体を確認する。
+
+- `desktop-clipboard-runtime-v1` の対象server libtestはbuild11分28秒後、desktop_share 20件が成功（実行0.23秒、0失敗）。保存 `next-native-remote/bin/server-tests-desktop-clipboard-v1` SHA `a4b95d13a232f343ece81d3f27b94acec69272a0a9f85abeb9eccfb9d1f675bd`。Session read/write許可/旧操作退役/単一期限境界、helper strict結果/許可、専用budget/partial poison、JPEG/worker出力機会とenqueue順序を確認。runは通常soda buildへ継続中のため全run receiptは未確定。
+- `desktop-clipboard-bridge-v1`: 同じ新libtest、exit0/1.018秒、log `3faa3eee694de8fb3e84903883149cb5f0fc0d85ed2406e6aebff053ab622b90`。desktop/desktop_controller6件と実mux queued-byte退役1件が成功。実CAS/外部不正設定/失効後partial不明・release追記禁止/HTTP observer取消後lease保持/失効sourceの実mux送信禁止を確認。未変更の中継全体を再試験しない。
+
+- `desktop-clipboard-runtime-v1` 全体: exit0/1136.276秒、log `d0db7d9183c5bb5ce218f6a9884c3a3218d5e7d6420b9411a5fe7dac2c42ecb7`。20件のlibtestと通常soda buildが成功。通常保存binary `next-native-remote/bin/soda-desktop-clipboard-v1` SHA `d9a19d03b2b62f0c2712de34ddd0c754905d7f9bb1dde60a0785da18eda47061`。source固定を解除。通常binaryは既存11WIPを含む作業tree由来で、この変更のcommit対象には含めず、正式配布・別worktree smokeの代替としない。
+
+- `desktop-clipboard-vue-v3`: 新通常binary/不変candidate、exit1/22.634秒、log `01b19f732e4ad18f2427b8a235533d390ca52b0b864a8c4390e89def5ef5ad85`。login/直接GET3boolean成功後、粗いsettings_defaultsでtimeout。チェック項目別の追加診断へ進む。
+- `desktop-clipboard-vue-v4`: 同binary/bundle、exit1/48.359秒、log `a73cfce67c367463d2e3bd62a0dda5b330c932ad6203057a239b0ede8cd65aa8`。設定の3false/3true実保存/readback/stale409/設定不変/別B不変を通過、既存desktop窓のclipboard detailsがattachedの後、非表示のsummary clickでtimeout。rootがVue1247/1274を直読し、既存「情報・設定」ボタンを押してcontrolsを開く手順がdriverから欠けていると確認。製品UIを替えずdriverの操作順を修正。malformed result後も既存stopはready=falseでclipboard自体を取り除くため、存在しないtextareaのdisabled判定をsocket閉鎖とpanel消失へ正す。初回settings timeoutはこの実行では再現せず、原因未確定として正式点検へ残す。
+
+- `desktop-clipboard-vue-v5`: exit1/23.633秒、log `c7428eaa353c01fd9779f457c5ade8f35abb300d23bf14d36db5380457e4ab1d`。情報パネルを開いてon/off/onまで進むが粗いgrant_fifoでtimeout。rootが失敗画像を確認（解除ラベル・無効textarea）。`desktop-clipboard-vue-v6`: exit1/23.607秒、log `4409f639de807006ede8e28692b892336c7d421f303a06d0b43e327232b63b81`、段階診断で最初の応答の受信計数が0、送信は[true,false,true]。rootがインストール済みPlaywrightの実装を直読し、routingがdocument初期化時にWebSocketMockを後付けするため、先に付けたnative observerもmock受信を観測していないと確認。製品や順序判定を替えず、pageロード後・desktop生成前に透明なconstructor Proxyとmessage listenerを付ける。send/close/アプリhandlerは変更しない。
+- `desktop-clipboard-vue-v7`: 同じ通常binary/不変bundle、exit0/20.898秒、log `10da95acd03754521db6c1547bba5bc3a74de401546f373418714123f8495a99`。実設定の3false→既存Vueで3true保存・revision読戻し・stale null revision409/値不変・B設定不変、既存「情報・設定」からclipboard、on/off/on送信順、ブラウザ自身が受け取った各状態応答と旧2応答で無効/最後の応答で有効、同期開始待ちの停止→再開始/古いread無転送、read成功のtext欠落/write成功のtext過剰後にsocket閉鎖と操作panel消失、pageerror0/通常cleanupが成功。rootが成功画像を確認した。desktop WS応答とnavigator.clipboardは制御fixtureで、実OSの取得/貼付/画素/Portal許可の証拠ではない。off enqueue failure、内部waiter promiseのsettlementをこのUIだけで実証したとはしない（不正結果の検査前にwaiterを保持する修正は静的点検）。初回設定timeoutは後続4回で非再現だが原因未確定のまま残す。
+
+D111 pending許可表示の回帰負対照:
+- 修正したRemoteDesktopWindowの`clipWanted` ref化だけを修正前のplain letへ戻し、別candidateをbuild。`desktop-clipboard-pending-build-v1`: exit0/4.512秒、log `6b212458d095d326e1e8ef36f64453c7b4e867f8425d0e2973baba62e2c0511f`。負対照entry `index-9kO1F9g5.js`。try/finallyでソースbytes/modeを復元（SHA `55cafbb7d0ee17e7110bc7c0e47542f2314e4136594b8530d956576883e7485d`, mode0644）し、正例も再buildして元のindex.html/entry `index-Bkml4mNA.js`と一致。Rustは再buildしない。
+- `desktop-clipboard-pending-negative-v1`: 同通常binary/負対照bundle、exit1/20.362秒、log `9ce595dd1c88fcd571f63da3fea4e7b490e724565087043a1bbef9eed778ebc0`。設定の保存まで成功、grant true送信1件、応答0件の待機中に対象assertで失敗。rootが失敗画像を確認し「許可」ラベルのままを確認した。生出力:
+  ```text
+  Error: clipboard UI fixture failed: pending_grant_revoke_button (Error, timeout)
+      at file:///workspaces/sodashiitsu-rust/.git/aidev-notification-fixtures/next-native-remote/clipboard-gui-v9/check-pending-grant.mjs:76:427
+  ```
+- `desktop-clipboard-pending-positive-v1`: 同じ短縮driver/通常binaryと元の正例bundle、exit0/18.406秒、log `e202f98a86102c919ee3acaedb009c487805a446cbdc4e04f49fb1effbbf6a94`。応答待ちのまま「解除」表示へ変わることを確認。全ガードの変異試験は追加しない。
+- D111は20paths（製品/試験19、利用手順1）と工程記録の限定checkpoint。T6全体taskcheck・実OS Portal、正式配布/別worktree smoke・全画像比較/cross/fresh final、T4のprovider残差は未了。受入率82.7%/完全受入67.2%は据置き。
