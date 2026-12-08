@@ -1,5 +1,6 @@
 //! Machine-owned graph agent lane. It grants no graph-management or PTY access.
 use crate::json::{self, Error, Limits};
+use crate::pane_invocation::approval_reply::{Decision, Outcome};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -8,6 +9,8 @@ pub const BODY_BYTES: usize = 16 * 1024;
 pub const MAX_PANES: usize = 64;
 pub const MAX_TAIL_LINES: u16 = 500;
 pub const MAX_AGE_MS: u64 = 5000;
+pub const MAX_APPROVAL_REMAINING_MS: u64 = 60_000;
+pub const MAX_DECISION_REMAINING_MS: u64 = 2_000;
 const MAX_SAFE: u64 = (1 << 53) - 1;
 
 fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
@@ -152,6 +155,41 @@ pub enum Request {
         run: Run,
         text: String,
     },
+    ApprovalPrepare {
+        request_id: u64,
+        offer_id: Uuid,
+        run: Run,
+        round: u64,
+        lines: u16,
+    },
+    ApprovalDeliver {
+        request_id: u64,
+        offer_id: Uuid,
+        run: Run,
+        text: String,
+    },
+    ApprovalArm {
+        request_id: u64,
+        offer_id: Uuid,
+        remaining_ms: u64,
+    },
+    ApprovalCommit {
+        request_id: u64,
+        offer_id: Uuid,
+        remaining_ms: u64,
+    },
+    ApprovalDecide {
+        request_id: u64,
+        offer_id: Uuid,
+        decision: Decision,
+        remaining_ms: u64,
+    },
+    ApprovalResult {
+        request_id: u64,
+        offer_id: Uuid,
+        decision: Decision,
+        outcome: Outcome,
+    },
 }
 impl Request {
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
@@ -193,6 +231,60 @@ impl Request {
                 run,
                 text,
             } => serial(*request_id) && run.valid() && !text.is_empty() && text.len() <= BODY_BYTES,
+            Self::ApprovalPrepare {
+                request_id,
+                offer_id,
+                run,
+                round,
+                lines,
+            } => {
+                serial(*request_id)
+                    && id(*offer_id)
+                    && run.valid()
+                    && serial(*round)
+                    && (1..=MAX_TAIL_LINES).contains(lines)
+            }
+            Self::ApprovalDeliver {
+                request_id,
+                offer_id,
+                run,
+                text,
+            } => {
+                serial(*request_id)
+                    && id(*offer_id)
+                    && run.valid()
+                    && !text.is_empty()
+                    && text.len() <= BODY_BYTES
+            }
+            Self::ApprovalArm {
+                request_id,
+                offer_id,
+                remaining_ms,
+            }
+            | Self::ApprovalCommit {
+                request_id,
+                offer_id,
+                remaining_ms,
+            } => {
+                serial(*request_id)
+                    && id(*offer_id)
+                    && (1..=MAX_APPROVAL_REMAINING_MS).contains(remaining_ms)
+            }
+            Self::ApprovalDecide {
+                request_id,
+                offer_id,
+                remaining_ms,
+                ..
+            } => {
+                serial(*request_id)
+                    && id(*offer_id)
+                    && (1..=MAX_DECISION_REMAINING_MS).contains(remaining_ms)
+            }
+            Self::ApprovalResult {
+                request_id,
+                offer_id,
+                ..
+            } => serial(*request_id) && id(*offer_id),
         };
         if valid {
             Ok(value)
@@ -287,6 +379,39 @@ pub enum Response {
     Written {
         request_id: u64,
     },
+    ApprovalPrepared {
+        request_id: u64,
+        offer_id: Uuid,
+        run: Run,
+        round: u64,
+        text: String,
+        can_reply: bool,
+    },
+    ApprovalDelivered {
+        request_id: u64,
+        offer_id: Uuid,
+        run: Run,
+    },
+    ApprovalArmed {
+        request_id: u64,
+        offer_id: Uuid,
+    },
+    ApprovalCommitted {
+        request_id: u64,
+        offer_id: Uuid,
+    },
+    ApprovalDecision {
+        request_id: u64,
+        offer_id: Uuid,
+        decision: Decision,
+        remaining_ms: u64,
+    },
+    ApprovalResult {
+        request_id: u64,
+        offer_id: Uuid,
+        decision: Decision,
+        outcome: Outcome,
+    },
     Error {
         request_id: u64,
         failure: Failure,
@@ -346,6 +471,48 @@ impl Response {
                 cause,
                 text,
             } => serial(*request_id) && run.valid() && cause.valid() && text.len() <= BODY_BYTES,
+            Self::ApprovalPrepared {
+                request_id,
+                offer_id,
+                run,
+                round,
+                text,
+                ..
+            } => {
+                serial(*request_id)
+                    && id(*offer_id)
+                    && run.valid()
+                    && serial(*round)
+                    && text.len() <= BODY_BYTES
+            }
+            Self::ApprovalDelivered {
+                request_id,
+                offer_id,
+                run,
+            } => serial(*request_id) && id(*offer_id) && run.valid(),
+            Self::ApprovalArmed {
+                request_id,
+                offer_id,
+            }
+            | Self::ApprovalCommitted {
+                request_id,
+                offer_id,
+            } => serial(*request_id) && id(*offer_id),
+            Self::ApprovalDecision {
+                request_id,
+                offer_id,
+                remaining_ms,
+                ..
+            } => {
+                serial(*request_id)
+                    && id(*offer_id)
+                    && (1..=MAX_DECISION_REMAINING_MS).contains(remaining_ms)
+            }
+            Self::ApprovalResult {
+                request_id,
+                offer_id,
+                ..
+            } => serial(*request_id) && id(*offer_id),
             Self::Written { request_id } => serial(*request_id),
             Self::Error { request_id, .. } => serial(*request_id),
         };
@@ -378,5 +545,92 @@ mod tests {
         assert!(Response::parse(&serde_json::to_vec(&conflicting_tab).unwrap()).is_err());
         let invalid_round = serde_json::json!({"type":"sample","request_id":1,"sequence":1,"sample":{"run":{"workspace_id":Uuid::from_u128(1),"tab_id":Uuid::from_u128(2),"pane_id":Uuid::from_u128(3),"run_id":Uuid::from_u128(4),"agent_id":Uuid::from_u128(5)},"evidence":"idle","kind":"codex","completed":0,"approval_round":1,"age_ms":1,"display":null}});
         assert!(Response::parse(&serde_json::to_vec(&invalid_round).unwrap()).is_err());
+    }
+    #[test]
+    fn approval_phase_frames_roundtrip_and_reject_invalid_fields() {
+        use serde_json::{Value, json};
+        let run = json!({"workspace_id":Uuid::from_u128(1),"tab_id":Uuid::from_u128(2),"pane_id":Uuid::from_u128(3),"run_id":Uuid::from_u128(4),"agent_id":Uuid::from_u128(5)});
+        let offer = Uuid::from_u128(6);
+        let requests = vec![
+            json!({"type":"approval_prepare","request_id":1,"offer_id":offer,"run":run,"round":1,"lines":500}),
+            json!({"type":"approval_deliver","request_id":1,"offer_id":offer,"run":run,"text":"notice"}),
+            json!({"type":"approval_arm","request_id":1,"offer_id":offer,"remaining_ms":60000}),
+            json!({"type":"approval_commit","request_id":1,"offer_id":offer,"remaining_ms":1}),
+            json!({"type":"approval_decide","request_id":1,"offer_id":offer,"decision":"approve","remaining_ms":2000}),
+            json!({"type":"approval_result","request_id":1,"offer_id":offer,"decision":"cancel","outcome":"unknown"}),
+        ];
+        let responses = vec![
+            json!({"type":"approval_prepared","request_id":1,"offer_id":offer,"run":run,"round":1,"text":"","can_reply":false}),
+            json!({"type":"approval_delivered","request_id":1,"offer_id":offer,"run":run}),
+            json!({"type":"approval_armed","request_id":1,"offer_id":offer}),
+            json!({"type":"approval_committed","request_id":1,"offer_id":offer}),
+            json!({"type":"approval_decision","request_id":1,"offer_id":offer,"decision":"cancel","remaining_ms":1}),
+            json!({"type":"approval_result","request_id":1,"offer_id":offer,"decision":"approve","outcome":"written"}),
+        ];
+        for value in &requests {
+            let encoded = serde_json::to_vec(value).unwrap();
+            let parsed = Request::parse(&encoded).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), *value);
+            let mut extra = value.clone();
+            extra["extra"] = json!(true);
+            assert!(Request::parse(&serde_json::to_vec(&extra).unwrap()).is_err());
+            let mut nil = value.clone();
+            nil["offer_id"] = json!(Uuid::nil());
+            assert!(Request::parse(&serde_json::to_vec(&nil).unwrap()).is_err());
+            let mut no_request = value.clone();
+            no_request["request_id"] = json!(0);
+            assert!(Request::parse(&serde_json::to_vec(&no_request).unwrap()).is_err());
+        }
+        for value in &responses {
+            let parsed = Response::parse(&serde_json::to_vec(value).unwrap()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), *value);
+            let mut nil = value.clone();
+            nil["offer_id"] = json!(Uuid::nil());
+            assert!(Response::parse(&serde_json::to_vec(&nil).unwrap()).is_err());
+            let mut extra = value.clone();
+            extra["key"] = json!(13);
+            assert!(Response::parse(&serde_json::to_vec(&extra).unwrap()).is_err());
+        }
+        let reject_request =
+            |v: &Value| assert!(Request::parse(&serde_json::to_vec(v).unwrap()).is_err());
+        let reject_response =
+            |v: &Value| assert!(Response::parse(&serde_json::to_vec(v).unwrap()).is_err());
+        for (field, value) in [
+            ("round", json!(0)),
+            ("lines", json!(0)),
+            ("lines", json!(501)),
+            ("run", json!({"pane_id":Uuid::from_u128(1)})),
+        ] {
+            let mut invalid = requests[0].clone();
+            invalid[field] = value;
+            reject_request(&invalid);
+        }
+        for ms in [0, 60001] {
+            let mut invalid = requests[2].clone();
+            invalid["remaining_ms"] = json!(ms);
+            reject_request(&invalid);
+        }
+        for ms in [0, 2001] {
+            let mut invalid = requests[4].clone();
+            invalid["remaining_ms"] = json!(ms);
+            reject_request(&invalid);
+            let mut invalid = responses[4].clone();
+            invalid["remaining_ms"] = json!(ms);
+            reject_response(&invalid);
+        }
+        for (field, value) in [("decision", json!("enter")), ("outcome", json!("partial"))] {
+            let mut invalid = requests[5].clone();
+            invalid[field] = value;
+            reject_request(&invalid);
+        }
+        let mut text = requests[1].clone();
+        text["text"] = json!("x".repeat(BODY_BYTES));
+        assert!(Request::parse(&serde_json::to_vec(&text).unwrap()).is_ok());
+        text["text"] = json!("x".repeat(BODY_BYTES + 1));
+        reject_request(&text);
+        let mut prepared = responses[0].clone();
+        prepared["text"] = json!("x".repeat(BODY_BYTES + 1));
+        reject_response(&prepared);
+        assert!(Request::parse(&vec![b' '; FRAME_BYTES + 1]).is_err());
     }
 }

@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 mod authority;
 pub(super) mod mixed_authority;
+pub(super) mod remote_delegate;
 pub(super) mod remote_lane;
 pub(super) mod remote_pair;
 mod supervision;
@@ -60,7 +61,7 @@ struct RuleState {
     waiting: Option<QueuedDelivery>,
     waits_when_busy: bool,
     gate: Arc<RunSendGate>,
-    approval_reply: Option<DeliveredApproval>,
+    approval_reply: Option<ApprovalReplyState>,
 }
 
 #[derive(Clone)]
@@ -84,6 +85,58 @@ impl DeliveredApproval {
             .as_ref()
             .and_then(Weak::upgrade)
             .is_some_and(|current| Arc::ptr_eq(&current, gate) && current.is_current())
+    }
+}
+
+enum ApprovalReplyState {
+    Local(DeliveredApproval),
+    Remote(RemoteDeliveredApproval),
+}
+pub(super) struct LocalRemoteRecipient {
+    pub original: crate::runtime::panes::PinnedActor,
+    pub kind: Kind,
+    pub relay: Option<
+        tokio::sync::oneshot::Sender<super::hub::remote_approval_recipients::RemoteDecision>,
+    >,
+}
+pub(super) struct RemoteDeliveredApproval {
+    pub id: Uuid,
+    pub candidate: Candidate,
+    pub origin: Arc<remote_pair::RemoteApprovalOrigin>,
+    pub live: Arc<RunSendGate>,
+    pub expires: Instant,
+    pub phase: RemoteApprovalPhase,
+    pub local_recipient: Option<LocalRemoteRecipient>,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum RemoteApprovalPhase {
+    Activating,
+    Active,
+    Admitted,
+}
+impl Drop for RemoteDeliveredApproval {
+    fn drop(&mut self) {
+        self.live.close();
+    }
+}
+impl ApprovalReplyState {
+    fn expires(&self) -> Instant {
+        match self {
+            Self::Local(s) => s.expires,
+            Self::Remote(s) => s.expires,
+        }
+    }
+    fn id(&self) -> Uuid {
+        match self {
+            Self::Local(s) => s.offer.id,
+            Self::Remote(s) => s.id,
+        }
+    }
+    fn candidate(&self) -> Candidate {
+        match self {
+            Self::Local(s) => s.offer.scope.candidate(),
+            Self::Remote(s) => s.candidate,
+        }
     }
 }
 
@@ -342,12 +395,39 @@ impl GraphDelivery {
         {
             return;
         }
-        rule.approval_reply = Some(DeliveredApproval {
+        rule.approval_reply = Some(ApprovalReplyState::Local(DeliveredApproval {
             offer,
             expires: now + APPROVAL_REPLY_TIME,
             attempt: None,
-        });
+        }));
         self.update_deadline();
+    }
+
+    pub(super) fn approval_key_count(
+        &self,
+        id: Uuid,
+        recipient: sodashitsu_protocol::pane_invocation::Target,
+        now: Instant,
+    ) -> usize {
+        self.rules
+            .values()
+            .filter_map(|rule| rule.approval_reply.as_ref())
+            .filter(|approval| {
+                let candidate = approval.candidate();
+                approval.id() == id
+                    && now < approval.expires()
+                    && candidate.link.to.local() == Some(recipient.pane_id)
+                    && candidate.target.run_id == recipient.run_id
+            })
+            .count()
+    }
+    pub(super) fn has_approval_key(
+        &self,
+        id: Uuid,
+        recipient: sodashitsu_protocol::pane_invocation::Target,
+        now: Instant,
+    ) -> bool {
+        self.approval_key_count(id, recipient, now) != 0
     }
 
     pub(super) fn approval_reply(
@@ -356,15 +436,213 @@ impl GraphDelivery {
         recipient: sodashitsu_protocol::pane_invocation::Target,
         now: Instant,
     ) -> Option<&DeliveredApproval> {
-        self.rules.values().find_map(|rule| {
+        let mut matching = self.rules.values().filter_map(|rule| {
             let approval = rule.approval_reply.as_ref()?;
-            let destination = approval.offer.scope.request(GraphEndpoint::Destination);
-            (approval.offer.id == id
-                && now < approval.expires
-                && destination.pane_id() == recipient.pane_id
-                && destination.run_id() == recipient.run_id)
+            let candidate = approval.candidate();
+            (approval.id() == id
+                && now < approval.expires()
+                && candidate.link.to.local() == Some(recipient.pane_id)
+                && candidate.target.run_id == recipient.run_id)
                 .then_some(approval)
-        })
+        });
+        let first = matching.next()?;
+        if matching.next().is_some() {
+            return None;
+        }
+        match first {
+            ApprovalReplyState::Local(value) => Some(value),
+            ApprovalReplyState::Remote(_) => None,
+        }
+    }
+
+    pub(super) fn stop_remote_approvals(&mut self) {
+        for rule in self.rules.values_mut() {
+            if matches!(
+                rule.approval_reply.as_ref(),
+                Some(ApprovalReplyState::Remote(_))
+            ) {
+                rule.approval_reply = None;
+            }
+        }
+        self.update_deadline();
+    }
+    pub(super) fn register_remote_approval(
+        &mut self,
+        intent: &Intent,
+        id: Uuid,
+        origin: Arc<remote_pair::RemoteApprovalOrigin>,
+        live: Arc<RunSendGate>,
+        local_recipient: Option<LocalRemoteRecipient>,
+        now: Instant,
+    ) -> bool {
+        if id.is_nil()
+            || now >= origin.expires
+            || !self.approval_source_current(intent.candidate, now)
+        {
+            return false;
+        }
+        let Some(rule) = self
+            .rules
+            .get_mut(&intent.candidate.link.id)
+            .filter(|rule| Arc::ptr_eq(&rule.gate, &intent.gate))
+        else {
+            return false;
+        };
+        if live.lock_open().is_none() {
+            return false;
+        }
+        rule.approval_reply = Some(ApprovalReplyState::Remote(RemoteDeliveredApproval {
+            id,
+            candidate: intent.candidate,
+            expires: origin.expires,
+            origin,
+            live,
+            phase: RemoteApprovalPhase::Activating,
+            local_recipient,
+        }));
+        self.update_deadline();
+        true
+    }
+    pub(super) fn remote_approval_origin(
+        &self,
+        link: Uuid,
+        id: Uuid,
+        live: &Arc<RunSendGate>,
+        now: Instant,
+    ) -> Option<(Candidate, Arc<remote_pair::RemoteApprovalOrigin>)> {
+        let ApprovalReplyState::Remote(offer) = self.rules.get(&link)?.approval_reply.as_ref()?
+        else {
+            return None;
+        };
+        if offer.id != id
+            || !Arc::ptr_eq(&offer.live, live)
+            || now >= offer.expires
+            || live.lock_open().is_none()
+        {
+            return None;
+        }
+        Some((offer.candidate, offer.origin.clone()))
+    }
+    pub(super) fn local_remote_approval(
+        &self,
+        id: Uuid,
+        target: sodashitsu_protocol::pane_invocation::Target,
+        now: Instant,
+    ) -> Option<(
+        Uuid,
+        Arc<RunSendGate>,
+        crate::runtime::panes::PinnedActor,
+        Kind,
+        Instant,
+    )> {
+        let mut matches = self.rules.iter().filter_map(|(&link, rule)| {
+            let ApprovalReplyState::Remote(offer) = rule.approval_reply.as_ref()? else {
+                return None;
+            };
+            let local = offer.local_recipient.as_ref()?;
+            (offer.id == id
+                && offer.candidate.link.to.local() == Some(target.pane_id)
+                && offer.candidate.target.run_id == target.run_id
+                && now < offer.expires
+                && offer.phase == RemoteApprovalPhase::Active
+                && local.relay.is_some())
+            .then(|| {
+                (
+                    link,
+                    offer.live.clone(),
+                    local.original.clone(),
+                    local.kind,
+                    offer.expires,
+                )
+            })
+        });
+        let first = matches.next()?;
+        if matches.next().is_some() {
+            None
+        } else {
+            Some(first)
+        }
+    }
+    pub(super) fn admit_local_remote_approval(
+        &mut self,
+        link: Uuid,
+        id: Uuid,
+        live: &Arc<RunSendGate>,
+        now: Instant,
+    ) -> Option<tokio::sync::oneshot::Sender<super::hub::remote_approval_recipients::RemoteDecision>>
+    {
+        let _origin = self.admit_remote_approval(link, id, live, now)?;
+        let ApprovalReplyState::Remote(offer) =
+            self.rules.get_mut(&link)?.approval_reply.as_mut()?
+        else {
+            return None;
+        };
+        offer.local_recipient.as_mut()?.relay.take()
+    }
+    pub(super) fn activate_remote_approval(
+        &mut self,
+        link: Uuid,
+        id: Uuid,
+        live: &Arc<RunSendGate>,
+        now: Instant,
+    ) -> bool {
+        let Some(ApprovalReplyState::Remote(offer)) = self
+            .rules
+            .get_mut(&link)
+            .and_then(|rule| rule.approval_reply.as_mut())
+        else {
+            return false;
+        };
+        if offer.id != id
+            || !Arc::ptr_eq(&offer.live, live)
+            || now >= offer.expires
+            || offer.phase != RemoteApprovalPhase::Activating
+            || live.lock_open().is_none()
+        {
+            return false;
+        }
+        offer.phase = RemoteApprovalPhase::Active;
+        true
+    }
+    pub(super) fn admit_remote_approval(
+        &mut self,
+        link: Uuid,
+        id: Uuid,
+        live: &Arc<RunSendGate>,
+        now: Instant,
+    ) -> Option<Arc<remote_pair::RemoteApprovalOrigin>> {
+        let candidate = match self.rules.get(&link)?.approval_reply.as_ref()? {
+            ApprovalReplyState::Remote(offer) => offer.candidate,
+            _ => return None,
+        };
+        if !self.approval_source_current(candidate, now) {
+            return None;
+        }
+        let ApprovalReplyState::Remote(offer) =
+            self.rules.get_mut(&link)?.approval_reply.as_mut()?
+        else {
+            return None;
+        };
+        if offer.id != id
+            || !Arc::ptr_eq(&offer.live, live)
+            || now >= offer.expires
+            || offer.phase != RemoteApprovalPhase::Active
+            || live.lock_open().is_none()
+        {
+            return None;
+        }
+        offer.phase = RemoteApprovalPhase::Admitted;
+        Some(offer.origin.clone())
+    }
+    pub(super) fn retire_remote_approval(&mut self, link: Uuid, id: Uuid, live: &Arc<RunSendGate>) {
+        let Some(rule) = self.rules.get_mut(&link) else {
+            return;
+        };
+        if matches!(rule.approval_reply.as_ref(), Some(ApprovalReplyState::Remote(offer)) if offer.id == id && Arc::ptr_eq(&offer.live, live))
+        {
+            rule.approval_reply = None;
+            self.update_deadline();
+        }
     }
 
     pub(super) fn consume_approval_reply(&mut self, link: Uuid) {
@@ -384,7 +662,10 @@ impl GraphDelivery {
         let approval = self
             .rules
             .get_mut(&link)
-            .and_then(|rule| rule.approval_reply.as_mut())
+            .and_then(|rule| match rule.approval_reply.as_mut() {
+                Some(ApprovalReplyState::Local(value)) => Some(value),
+                _ => None,
+            })
             .filter(|approval| approval.offer.id == request)
             .ok_or(Error::NotFound)?;
         if approval
@@ -400,7 +681,7 @@ impl GraphDelivery {
     }
     #[cfg(test)]
     pub(super) fn approval_id_for_test(&self, link: Uuid) -> Option<Uuid> {
-        Some(self.rules.get(&link)?.approval_reply.as_ref()?.offer.id)
+        Some(self.rules.get(&link)?.approval_reply.as_ref()?.id())
     }
 
     /// Apply a settled sample only while its original membership is current.
@@ -720,7 +1001,7 @@ impl GraphDelivery {
             if runtime
                 .approval_reply
                 .as_ref()
-                .is_some_and(|reply| now >= reply.expires)
+                .is_some_and(|reply| now >= reply.expires())
             {
                 runtime.approval_reply = None;
             }
@@ -833,7 +1114,7 @@ impl GraphDelivery {
             // A sampler can miss a turn while the reply obtains fresh pins.
             if let Some(sample) = &sample
                 && runtime.approval_reply.as_ref().is_some_and(|reply| {
-                    let candidate = reply.offer.scope.candidate();
+                    let candidate = reply.candidate();
                     if candidate.link.from == pane {
                         source_changed(candidate, Some(sample)).is_some()
                     } else {
@@ -904,7 +1185,7 @@ impl GraphDelivery {
             .chain(
                 self.rules
                     .values()
-                    .filter_map(|rule| rule.approval_reply.as_ref().map(|reply| reply.expires)),
+                    .filter_map(|rule| rule.approval_reply.as_ref().map(|reply| reply.expires())),
             )
             .min();
     }
@@ -2059,5 +2340,153 @@ mod tests {
         );
         assert!(graph.take_ready(at(4)).is_none());
         assert!(sample_order(1, 2, Some(2)).is_err());
+    }
+    #[tokio::test]
+    async fn remote_approval_activation_is_one_shot_and_old_retire_cannot_remove_new_offer() {
+        use crate::runtime::{
+            lifecycle::Clients,
+            machines::{graph_proof::RemoteProof, link, scope::Epoch},
+        };
+        use sodashitsu_protocol::{
+            agent_kind::AgentKind,
+            graph_agent::{Evidence as RemoteEvidence, Run, Sample},
+        };
+        use std::sync::Mutex;
+        let now = Instant::now();
+        let (doc, terminals, link_id) =
+            document_with_rule(json!({"kind":"approval","mode":"delegate","output_lines":2}));
+        let mut graph = GraphDelivery::default();
+        graph.reconcile(None, Some(&doc), &terminals, now);
+        let machine = id(50);
+        let from = Endpoint::Remote {
+            machine_id: machine,
+            pane_id: id(51),
+        };
+        let to = Endpoint::Remote {
+            machine_id: machine,
+            pane_id: id(52),
+        };
+        let mut blocked = sample(11, now, Evidence::ScreenBlocked, 0);
+        blocked.state.approval_round = Some(7);
+        graph.observed.insert(from, blocked);
+        let candidate = Candidate {
+            link: LinkIdentity {
+                id: link_id,
+                from,
+                to,
+            },
+            source: actor(&blocked),
+            target: actor(&sample(12, now, Evidence::ScreenIdle, 0)),
+            cause: Cause::Approval(7),
+            action: sodashitsu_domain::graph_links::trigger::Action::ApprovalDelegation,
+        };
+        let gate = graph.rules[&link_id].gate.clone();
+        let intent = Intent {
+            candidate,
+            from_kind: Kind::Codex,
+            to_kind: Kind::Codex,
+            gate: gate.clone(),
+        };
+        let (link, _owner, _peer) = link::test_pair_link();
+        let epoch = Epoch::new(machine).unwrap();
+        let lane = Arc::new(Mutex::new(true));
+        let make = |pane, actor: sodashitsu_domain::graph_links::trigger::Actor| {
+            let sample = Sample {
+                run: Run {
+                    workspace_id: id(61),
+                    tab_id: id(62),
+                    pane_id: pane,
+                    run_id: actor.run_id,
+                    agent_id: actor.agent_id,
+                },
+                evidence: RemoteEvidence::Blocked,
+                kind: AgentKind::Codex,
+                completed: 0,
+                approval_round: Some(7),
+                age_ms: 0,
+                display: None,
+            };
+            RemoteProof::from_sample(
+                epoch.clone(),
+                link.clone(),
+                lane.clone(),
+                Arc::new(Mutex::new(true)),
+                Arc::new(tokio::sync::Semaphore::new(1)),
+                &sample,
+                now,
+                now,
+            )
+            .unwrap()
+        };
+        let old = Arc::new(RunSendGate::default());
+        let origin = Arc::new(remote_pair::RemoteApprovalOrigin {
+            endpoints: remote_pair::ApprovalEndpoints::Pair {
+                from: make(id(51), candidate.source),
+                to: make(id(52), candidate.target),
+            },
+            rule: gate.clone(),
+            live: old.clone(),
+            clients: Clients::new(),
+            expires: now + Duration::from_secs(60),
+        });
+        let first = id(91);
+        assert!(graph.register_remote_approval(
+            &intent,
+            first,
+            origin.clone(),
+            old.clone(),
+            None,
+            now
+        ));
+        assert!(
+            graph
+                .admit_remote_approval(link_id, first, &old, now)
+                .is_none()
+        );
+        assert!(graph.activate_remote_approval(link_id, first, &old, now));
+        assert!(
+            graph
+                .admit_remote_approval(link_id, first, &old, now)
+                .is_some()
+        );
+        assert!(
+            graph
+                .admit_remote_approval(link_id, first, &old, now)
+                .is_none()
+        );
+        let new = Arc::new(RunSendGate::default());
+        let second = id(92);
+        let next_origin = Arc::new(remote_pair::RemoteApprovalOrigin {
+            endpoints: match &origin.endpoints {
+                remote_pair::ApprovalEndpoints::Pair { from, to } => {
+                    remote_pair::ApprovalEndpoints::Pair {
+                        from: from.clone(),
+                        to: to.clone(),
+                    }
+                }
+                _ => unreachable!(),
+            },
+            rule: gate,
+            live: new.clone(),
+            clients: Clients::new(),
+            expires: origin.expires,
+        });
+        assert!(graph.register_remote_approval(
+            &intent,
+            second,
+            next_origin,
+            new.clone(),
+            None,
+            now
+        ));
+        assert!(old.lock_open().is_none());
+        graph.retire_remote_approval(link_id, first, &old);
+        assert!(
+            graph
+                .remote_approval_origin(link_id, second, &new, now)
+                .is_some()
+        );
+        graph.retire_remote_approval(link_id, second, &new);
+        assert!(new.lock_open().is_none());
     }
 }

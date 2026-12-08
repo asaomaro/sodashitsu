@@ -295,18 +295,6 @@ enum Kind {
     Approval,
 }
 
-fn supported_endpoints(rule: &Rule, from: Endpoint, to: Endpoint) -> bool {
-    matches!(
-        rule,
-        Rule::Trigger { .. }
-            | Rule::Supervise {}
-            | Rule::Approval {
-                mode: ApprovalMode::Notify,
-                ..
-            }
-    ) || (from.local().is_some() && to.local().is_some())
-}
-
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Rule {
@@ -882,7 +870,6 @@ impl Document {
                             self.remote_nodes.iter().any(|node| node.key == endpoint)
                         }
                     })
-                    || !supported_endpoints(&rule, from, to)
                 {
                     return Err(Error::Invalid);
                 }
@@ -967,9 +954,7 @@ impl Document {
                 rule.validate(limit)?;
                 let position = self.link_index(id)?;
                 let link = &mut self.links[position];
-                if link.rule.kind() != rule.kind()
-                    || !supported_endpoints(&rule, link.from, link.to)
-                {
+                if link.rule.kind() != rule.kind() {
                     return Err(Error::Invalid);
                 }
                 link.rule = rule;
@@ -1056,7 +1041,6 @@ impl Document {
                     matches!(endpoint, Endpoint::Remote { .. })
                         && !self.remote_nodes.iter().any(|node| node.key == endpoint)
                 })
-                || !supported_endpoints(&link.rule, link.from, link.to)
                 || link.from == link.to
                 || !ids.insert(link.id)
                 || !directions.insert((link.from, link.to, kind))

@@ -15,7 +15,16 @@ use std::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+mod approval_recipient;
+mod approval_retire;
+mod approval_source;
 enum ReplyProof {
+    Recipient(
+        crate::runtime::panes::graph_remote_input::DeliveredRecipientProof,
+        crate::runtime::panes::PinnedActor,
+        Arc<crate::runtime::lifecycle::RunSendGate>,
+        Option<Arc<sodashitsu_pty::InputGate>>,
+    ),
     Catalog(
         crate::runtime::panes::Source,
         Arc<sodashitsu_domain::SessionDocument>,
@@ -56,6 +65,37 @@ fn authorize<T>(
                     None => Some(publish()),
                 }
             })
+            .flatten(),
+        Some(ReplyProof::Recipient(proof, pin, gate, input)) => proof
+            .binding
+            .publish_run(&proof.grant, Some(&proof.actor), || {
+                let _gate = gate
+                    .lock_open()
+                    .ok_or(crate::runtime::agents::Failure::Changed)?;
+                let lane = proof
+                    .lane
+                    .lock()
+                    .map_err(|_| crate::runtime::agents::Failure::Changed)?;
+                if !*lane
+                    || Instant::now() >= pin.expires
+                    || !pin.current()
+                    || !pin.image.same_image(&proof.image)
+                {
+                    return Ok(None);
+                }
+                let Some(_observed) =
+                    proof
+                        .selection
+                        .lock_observed(proof.run.agent_id, None, Instant::now())
+                else {
+                    return Ok(None);
+                };
+                Ok(match input {
+                    Some(input) => input.while_current(publish),
+                    None => Some(publish()),
+                })
+            })
+            .ok()
             .flatten(),
         Some(ReplyProof::Sample(target, state)) => {
             let selection = target.graph_selection()?;
@@ -469,6 +509,7 @@ pub(super) async fn run(mut stream: MuxStream, shared: Arc<Shared>, actor: Actor
                         worker_lane,
                         run,
                         cause,
+                        false,
                         lines,
                         Instant::now() + Duration::from_secs(4),
                     )
@@ -513,7 +554,36 @@ pub(super) async fn run(mut stream: MuxStream, shared: Arc<Shared>, actor: Actor
                 }
             }
         }
-        Request::Sample { .. } | Request::CatalogAck { .. } => Err(Error::InvalidInput),
+        Request::ApprovalDeliver {
+            request_id,
+            offer_id,
+            run,
+            text,
+        } => {
+            return approval_recipient::run(
+                stream, shared, grant, weak, lease, slot, fence, request_id, offer_id, run, text,
+            )
+            .await;
+        }
+        Request::ApprovalPrepare {
+            request_id,
+            offer_id,
+            run,
+            round,
+            lines,
+        } => {
+            return approval_source::run(
+                stream, shared, grant, weak, lease, slot, fence, request_id, offer_id, run, round,
+                lines,
+            )
+            .await;
+        }
+        Request::Sample { .. }
+        | Request::CatalogAck { .. }
+        | Request::ApprovalArm { .. }
+        | Request::ApprovalCommit { .. }
+        | Request::ApprovalDecide { .. }
+        | Request::ApprovalResult { .. } => Err(Error::InvalidInput),
     }
 }
 

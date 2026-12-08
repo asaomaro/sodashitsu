@@ -1032,3 +1032,119 @@ async fn remote_pair_rechecks_first_expiry_after_second_lock_wait() {
     drop(held);
     assert_eq!(rx.recv_timeout(Duration::from_secs(1)).unwrap(), None);
 }
+
+#[tokio::test]
+async fn approval_origin_requires_same_lane_epoch_link_lifetime_and_complete_run() {
+    use crate::runtime::machines::{graph_proof::RemoteProof, scope::Epoch};
+    use sodashitsu_protocol::{
+        agent_kind::AgentKind,
+        graph_agent::{Evidence, MAX_AGE_MS, Run, Sample},
+    };
+    use std::{
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
+    let (link, _owner, _peer) = raw();
+    let (other_link, _other_owner, _other_peer) = raw();
+    let epoch = Epoch::new(id()).unwrap();
+    let lane = Arc::new(Mutex::new(true));
+    let life = Arc::new(Mutex::new(true));
+    let tail_lock = Arc::new(tokio::sync::Semaphore::new(1));
+    let sample = Sample {
+        run: Run {
+            workspace_id: id(),
+            tab_id: id(),
+            pane_id: id(),
+            run_id: id(),
+            agent_id: id(),
+        },
+        evidence: Evidence::Blocked,
+        kind: AgentKind::Claude,
+        completed: 0,
+        approval_round: Some(1),
+        age_ms: 0,
+        display: None,
+    };
+    let now = Instant::now();
+    let old = now - Duration::from_millis(MAX_AGE_MS);
+    let original = RemoteProof::from_sample(
+        epoch.clone(),
+        link.clone(),
+        lane.clone(),
+        life.clone(),
+        tail_lock.clone(),
+        &sample,
+        old,
+        old,
+    )
+    .unwrap();
+    let fresh = RemoteProof::from_sample(
+        epoch.clone(),
+        link.clone(),
+        lane.clone(),
+        life.clone(),
+        tail_lock.clone(),
+        &sample,
+        now,
+        now,
+    )
+    .unwrap();
+    assert!(original.same_approval_origin(&fresh));
+    assert!(original.with_current(|| ()).is_none());
+    assert!(fresh.with_current(|| ()).is_some());
+    let changed = |sample: &Sample,
+                   epoch: Epoch,
+                   link: Handle,
+                   lane: Arc<Mutex<bool>>,
+                   life: Arc<Mutex<bool>>| {
+        RemoteProof::from_sample(epoch, link, lane, life, tail_lock.clone(), sample, now, now)
+            .unwrap()
+    };
+    for field in 0..5 {
+        let mut candidate = sample.clone();
+        match field {
+            0 => candidate.run.workspace_id = id(),
+            1 => candidate.run.tab_id = id(),
+            2 => candidate.run.pane_id = id(),
+            3 => candidate.run.run_id = id(),
+            _ => candidate.run.agent_id = id(),
+        }
+        assert!(!original.same_approval_origin(&changed(
+            &candidate,
+            epoch.clone(),
+            link.clone(),
+            lane.clone(),
+            life.clone()
+        )));
+    }
+    assert!(!original.same_approval_origin(&changed(
+        &sample,
+        Epoch::new(epoch.machine()).unwrap(),
+        link.clone(),
+        lane.clone(),
+        life.clone()
+    )));
+    assert!(!original.same_approval_origin(&changed(
+        &sample,
+        epoch.clone(),
+        other_link,
+        lane.clone(),
+        life.clone()
+    )));
+    assert!(!original.same_approval_origin(&changed(
+        &sample,
+        epoch.clone(),
+        link.clone(),
+        Arc::new(Mutex::new(true)),
+        life.clone()
+    )));
+    assert!(!original.same_approval_origin(&changed(
+        &sample,
+        epoch.clone(),
+        link,
+        lane,
+        Arc::new(Mutex::new(true))
+    )));
+    *life.lock().unwrap() = false;
+    assert!(fresh.with_current(|| ()).is_none());
+}

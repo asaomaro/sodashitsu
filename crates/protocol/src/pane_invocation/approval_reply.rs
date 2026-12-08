@@ -1,11 +1,13 @@
 //! The single, scoped decision carried by a current pane invocation.
 use super::{encode, parse_id, parse_line};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub const OPERATION: &str = "approval_reply";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Decision {
     Approve,
     Cancel,
@@ -67,7 +69,8 @@ impl Request {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Written,
     Unwritten,

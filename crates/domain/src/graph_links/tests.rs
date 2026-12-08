@@ -2061,7 +2061,7 @@ fn remote_registration_survives_offline_and_rekey_is_atomic() {
 }
 
 #[test]
-fn remote_registration_is_bounded_and_unsupported_rules_are_rejected() {
+fn remote_registration_is_bounded_and_delegate_is_supported() {
     let terms = terminals();
     let nodes: Vec<_> = (1..=65)
         .map(|n| Endpoint::Remote {
@@ -2090,13 +2090,11 @@ fn remote_registration_is_bounded_and_unsupported_rules_are_rejected() {
         ),
         Err(Error::Limit)
     );
-    for rule in [json!({"kind":"approval","mode":"delegate","output_lines":2})] {
-        let op = json!({"op":"add","from":id(1),"to":nodes[0],"rule":rule,"limit":10});
-        assert_eq!(
-            doc.apply_for_graph(patch(doc.revision(), &[op]), &terms, &terms, &live),
-            Err(Error::Invalid)
-        );
-    }
+    let op = json!({"op":"add","from":id(1),"to":nodes[0],"rule":{"kind":"approval","mode":"delegate","output_lines":2},"limit":10});
+    let (doc, bytes) = doc
+        .apply_for_graph(patch(doc.revision(), &[op]), &terms, &terms, &live)
+        .unwrap();
+    assert_eq!(Document::parse(&bytes), Ok(doc));
 }
 
 #[test]
@@ -2347,16 +2345,6 @@ fn remote_pair_triggers_roundtrip_and_reject_invalid_endpoints_and_rules() {
     for (from, to, rule) in [
         (a, a, trigger("go", None)),
         (a, unregistered, trigger("go", None)),
-        (
-            a,
-            other_machine,
-            json!({"kind":"approval","mode":"delegate","output_lines":2}),
-        ),
-        (
-            a,
-            Endpoint::Local(id(1)),
-            json!({"kind":"approval","mode":"delegate","output_lines":2}),
-        ),
     ] {
         let op = json!({"op":"add","from":from,"to":to,"rule":rule,"limit":10});
         assert_eq!(
@@ -2376,14 +2364,6 @@ fn remote_pair_triggers_roundtrip_and_reject_invalid_endpoints_and_rules() {
     let (valid, encoded) = doc.apply_for_graph(patch(doc.revision(), &[
         json!({"op":"add","from":a,"to":other_machine,"rule":trigger("go",None),"limit":10}),
     ]), &terms, &terms, &live).unwrap();
-    let mut raw: Value = serde_json::from_slice(&encoded).unwrap();
-    for rule in [json!({"kind":"approval","mode":"delegate","output_lines":2})] {
-        raw["links"][0]["rule"] = rule;
-        assert_eq!(
-            Document::parse(&serde_json::to_vec(&raw).unwrap()),
-            Err(Error::Invalid)
-        );
-    }
     assert_eq!(Document::parse(&encoded), Ok(valid));
 }
 
@@ -2428,14 +2408,14 @@ fn remote_supervision_preserves_full_endpoint_identity_and_offline_configuration
         Err(Error::Invalid)
     );
     let approval = json!({"op":"add","from":same,"to":a,"rule":{"kind":"approval","mode":"delegate","output_lines":2},"limit":10});
-    assert_eq!(
-        doc.apply_for_graph(patch(doc.revision(), &[approval]), &terms, &terms, &live),
-        Err(Error::Invalid)
-    );
+    let (with_approval, encoded) = doc
+        .apply_for_graph(patch(doc.revision(), &[approval]), &terms, &terms, &live)
+        .unwrap();
+    assert_eq!(Document::parse(&encoded), Ok(with_approval));
 }
 
 #[test]
-fn remote_approval_notify_roundtrips_and_delegate_is_rejected_at_all_entries() {
+fn remote_approval_notify_and_delegate_roundtrip_at_all_entries() {
     let terms = terminals();
     let remote_a = Endpoint::Remote {
         machine_id: id(71),
@@ -2488,26 +2468,50 @@ fn remote_approval_notify_roundtrips_and_delegate_is_rejected_at_all_entries() {
             assert!(text.contains(&format!("pane {}", &pane_id.to_string()[..8])));
             assert!(text.contains(&from.to_string()));
         }
-        assert_eq!(
-            nodes.apply_for_graph(
+        let (direct, direct_bytes) = nodes
+            .apply_for_graph(
                 patch(nodes.revision(), &[add(delegate.clone())]),
                 &terms,
                 &terms,
-                &live
-            ),
-            Err(Error::Invalid)
+                &live,
+            )
+            .unwrap();
+        assert_eq!(Document::parse(&direct_bytes), Ok(direct.clone()));
+        assert_eq!(
+            direct
+                .settings_view(&terms)
+                .triggers()
+                .next()
+                .unwrap()
+                .delivery_kind(),
+            Some(trigger::DeliveryKind::ApprovalDelegation)
         );
         let id = link.identity().id;
         let edit = json!({"op":"edit","id":id,"rule":delegate,"limit":10});
+        let (edited, edited_bytes) = doc
+            .apply_for_graph(patch(doc.revision(), &[edit]), &terms, &terms, &live)
+            .unwrap();
+        assert_eq!(Document::parse(&edited_bytes), Ok(edited.clone()));
         assert_eq!(
-            doc.apply_for_graph(patch(doc.revision(), &[edit]), &terms, &terms, &live),
-            Err(Error::Invalid)
+            edited
+                .settings_view(&terms)
+                .triggers()
+                .next()
+                .unwrap()
+                .delivery_kind(),
+            Some(trigger::DeliveryKind::ApprovalDelegation)
         );
         let mut raw: Value = serde_json::from_slice(&bytes).unwrap();
         raw["links"][0]["rule"]["mode"] = json!("delegate");
+        let parsed = Document::parse(&serde_json::to_vec(&raw).unwrap()).unwrap();
         assert_eq!(
-            Document::parse(&serde_json::to_vec(&raw).unwrap()),
-            Err(Error::Invalid)
+            parsed
+                .settings_view(&terms)
+                .triggers()
+                .next()
+                .unwrap()
+                .delivery_kind(),
+            Some(trigger::DeliveryKind::ApprovalDelegation)
         );
         assert_eq!(
             doc.apply_for_graph(
@@ -2523,7 +2527,7 @@ fn remote_approval_notify_roundtrips_and_delegate_is_rejected_at_all_entries() {
         .apply_for_graph(
             patch(
                 nodes.revision(),
-                &[json!({"op":"add","from":remote_a,"to":same,"rule":approval(2),"limit":10})],
+                &[json!({"op":"add","from":remote_a,"to":same,"rule":{"kind":"approval","mode":"delegate","output_lines":2},"limit":10})],
             ),
             &terms,
             &terms,
@@ -2541,7 +2545,16 @@ fn remote_approval_notify_roundtrips_and_delegate_is_rejected_at_all_entries() {
             &live,
         )
         .unwrap();
-    assert_eq!(Document::parse(&bytes), Ok(rekeyed));
+    assert_eq!(Document::parse(&bytes), Ok(rekeyed.clone()));
+    assert_eq!(
+        rekeyed
+            .settings_view(&terms)
+            .triggers()
+            .next()
+            .unwrap()
+            .delivery_kind(),
+        Some(trigger::DeliveryKind::ApprovalDelegation)
+    );
     assert_eq!(
         nodes.apply_for_graph(
             patch(

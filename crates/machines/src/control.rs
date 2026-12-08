@@ -135,6 +135,7 @@ impl ErrorCode {
     }
 }
 pub const GRAPH_AGENT_CAPABILITY: &str = "graph-agent-v1";
+pub const GRAPH_APPROVAL_DELEGATE_CAPABILITY: &str = "graph-approval-delegate-v1";
 pub const CDP_VIEW_CAPABILITY: &str = "cdp-view-v1";
 pub const DESKTOP_VIEW_CAPABILITY: &str = "desktop-view-v1";
 pub const OPERATOR_REQUESTS_CAPABILITY: &str = "operator-requests-v1";
@@ -142,7 +143,7 @@ pub const PANE_QUESTIONS_CAPABILITY: &str = "pane-questions-v1";
 pub const DROPPED_FILE_UPLOAD_CAPABILITY: &str = "dropped-file-upload-v1";
 pub const TERMINAL_FILE_DOWNLOAD_CAPABILITY: &str = "terminal-file-download-v1";
 pub const GIT_READ_CAPABILITY: &str = "git-read-v1";
-pub const CAPABILITIES: [&str; 13] = [
+pub const CAPABILITIES: [&str; 14] = [
     "workspace-v1",
     "terminal-v1",
     "files-read-v1",
@@ -156,6 +157,7 @@ pub const CAPABILITIES: [&str; 13] = [
     DESKTOP_VIEW_CAPABILITY,
     CDP_VIEW_CAPABILITY,
     GRAPH_AGENT_CAPABILITY,
+    GRAPH_APPROVAL_DELEGATE_CAPABILITY,
 ];
 /// Control values can contain private capabilities: intentionally no Debug/Serialize.
 pub enum Control {

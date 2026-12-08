@@ -63,6 +63,9 @@ impl MixedWrite {
             reservation: OnceLock::new(),
         }))
     }
+    pub fn local_is_source(&self) -> bool {
+        self.local_source
+    }
     pub fn commit_reservation(&self, reservation: DeliveryReservation) -> bool {
         self.reservation.set(reservation).is_ok()
     }

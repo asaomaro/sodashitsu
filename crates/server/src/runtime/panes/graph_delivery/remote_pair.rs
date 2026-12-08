@@ -74,6 +74,191 @@ impl RemotePairWrite {
         self.with_current(f)
     }
 }
+/// Old pins identify an origin only; every network operation gets fresh pins.
+pub(in crate::runtime::panes) enum ApprovalEndpoints {
+    Pair {
+        from: RemoteProof,
+        to: RemoteProof,
+    },
+    Mixed {
+        original: Arc<MixedWrite>,
+        remote: RemoteProof,
+    },
+}
+pub(in crate::runtime::panes) struct RemoteApprovalOrigin {
+    pub endpoints: ApprovalEndpoints,
+    pub rule: Arc<RunSendGate>,
+    pub live: Arc<RunSendGate>,
+    pub clients: Arc<Clients>,
+    pub expires: Instant,
+}
+#[derive(Clone)]
+enum ApprovalAuthority {
+    Pair { from: RemoteProof, to: RemoteProof },
+    Mixed(Arc<MixedWrite>),
+}
+pub(in crate::runtime::panes) struct RemoteApprovalWrite {
+    authority: ApprovalAuthority,
+    pub rule: Arc<RunSendGate>,
+    pub live: Arc<RunSendGate>,
+    pub clients: Arc<Clients>,
+    pub deadline: Instant,
+    local_recipient: Option<(
+        crate::runtime::panes::PinnedActor,
+        Arc<sodashitsu_pty::InputGate>,
+    )>,
+}
+impl RemoteApprovalOrigin {
+    pub fn renew(
+        &self,
+        from: Option<RemoteProof>,
+        to: Option<RemoteProof>,
+        deadline: Instant,
+    ) -> Option<Arc<RemoteApprovalWrite>> {
+        if deadline > self.expires || Instant::now() >= deadline {
+            return None;
+        }
+        let authority = match &self.endpoints {
+            ApprovalEndpoints::Pair {
+                from: original_from,
+                to: original_to,
+            } => {
+                let (from, to) = (from?, to?);
+                if !original_from.same_approval_origin(&from)
+                    || !original_to.same_approval_origin(&to)
+                {
+                    return None;
+                }
+                ApprovalAuthority::Pair { from, to }
+            }
+            ApprovalEndpoints::Mixed { original, remote } => {
+                let fresh = if original.local_is_source() {
+                    to?
+                } else {
+                    from?
+                };
+                if !remote.same_approval_origin(&fresh) {
+                    return None;
+                }
+                let mixed = MixedWrite::new(
+                    original.source.clone(),
+                    original.clients.clone(),
+                    original.local.clone(),
+                    original.local_actor,
+                    original.local_cause,
+                    fresh,
+                    original.rule.clone(),
+                    deadline,
+                    original.local_is_source(),
+                )?;
+                ApprovalAuthority::Mixed(mixed)
+            }
+        };
+        let scope = Arc::new(RemoteApprovalWrite {
+            authority,
+            rule: self.rule.clone(),
+            live: self.live.clone(),
+            clients: self.clients.clone(),
+            deadline,
+            local_recipient: None,
+        });
+        scope.with_current(|| ())?;
+        Some(scope)
+    }
+}
+impl RemoteApprovalWrite {
+    pub fn limited(&self, deadline: Instant) -> Option<Arc<Self>> {
+        let deadline = deadline.min(self.deadline);
+        if Instant::now() >= deadline {
+            return None;
+        }
+        Some(Arc::new(Self {
+            authority: self.authority.clone(),
+            rule: self.rule.clone(),
+            live: self.live.clone(),
+            clients: self.clients.clone(),
+            deadline,
+            local_recipient: self.local_recipient.clone(),
+        }))
+    }
+    pub fn with_local_recipient(
+        &self,
+        pin: crate::runtime::panes::PinnedActor,
+        gate: Arc<sodashitsu_pty::InputGate>,
+    ) -> Option<Arc<Self>> {
+        let deadline = self.deadline.min(pin.expires);
+        if Instant::now() >= deadline || !pin.current() || !gate.is_current() {
+            return None;
+        }
+        Some(Arc::new(Self {
+            authority: self.authority.clone(),
+            rule: self.rule.clone(),
+            live: self.live.clone(),
+            clients: self.clients.clone(),
+            deadline,
+            local_recipient: Some((pin, gate)),
+        }))
+    }
+    pub fn mixed_scope(&self) -> Option<Arc<MixedWrite>> {
+        match &self.authority {
+            ApprovalAuthority::Mixed(scope) => Some(scope.clone()),
+            _ => None,
+        }
+    }
+    pub fn recipient_remote(&self) -> Option<RemoteProof> {
+        match &self.authority {
+            ApprovalAuthority::Pair { to, .. } => Some(to.clone()),
+            ApprovalAuthority::Mixed(scope) if scope.local_is_source() => {
+                Some(scope.remote.clone())
+            }
+            _ => None,
+        }
+    }
+    pub fn with_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        if Instant::now() >= self.deadline {
+            return None;
+        }
+        let guarded = || match &self.local_recipient {
+            Some((pin, gate)) => gate
+                .while_current(|| {
+                    if Instant::now() < pin.expires && pin.current() {
+                        Some(f())
+                    } else {
+                        None
+                    }
+                })
+                .flatten(),
+            None => Some(f()),
+        };
+        match &self.authority {
+            ApprovalAuthority::Pair { from, to } => self.clients.while_running(|| {
+                let _rule = self.rule.lock_open()?;
+                let _live = self.live.lock_open()?;
+                from.with_pair(to, || {
+                    if Instant::now() < self.deadline {
+                        guarded()
+                    } else {
+                        None
+                    }
+                })
+                .flatten()
+            }),
+            ApprovalAuthority::Mixed(scope) => scope
+                .with_current(|| {
+                    self.live
+                        .while_open(|| {
+                            if Instant::now() < self.deadline {
+                                guarded()
+                            } else {
+                                None
+                            }
+                        })
+                        .flatten()
+                })
+                .flatten(),
+        }
+    }
+}
 pub(in crate::runtime::panes) struct RemoteSupervisionWrite {
     pub source: Source,
     pub members: Vec<uuid::Uuid>,

@@ -56,7 +56,7 @@ describe('current machine contract', () => {
     // The current Rust control CAPABILITIES order, as returned by machine open.
     const capabilities = ['workspace-v1', 'terminal-v1', 'files-read-v1', 'work-read-v1',
       'agent-observe-v1', 'operator-requests-v1', 'pane-questions-v1', 'dropped-file-upload-v1',
-      'terminal-file-download-v1', 'git-read-v1', 'desktop-view-v1', 'cdp-view-v1', 'graph-agent-v1'];
+      'terminal-file-download-v1', 'git-read-v1', 'desktop-view-v1', 'cdp-view-v1', 'graph-agent-v1', 'graph-approval-delegate-v1'];
     const offered = { ...grant, capabilities };
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(offered));
     await expect(new MachineClient(fetcher).open(runtime, machineCatalog(catalog).machines[0]!)).resolves.toEqual(offered);

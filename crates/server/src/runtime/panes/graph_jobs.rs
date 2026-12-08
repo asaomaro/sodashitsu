@@ -4,6 +4,7 @@ use crate::runtime::{
     panes::{
         GraphEndpoint, GraphWrite, PromptActor,
         graph::Run as GraphRun,
+        graph_delivery,
         graph_delivery::{ApprovalOffer, Intent, LimitEvent, SupervisionIntent, SupervisionWrite},
         graph_history::{Failure, Outcome, preview},
         owner::{GraphMaterial, PromptAuthority, PromptInput},
@@ -35,6 +36,15 @@ pub(super) enum ActiveFlight {
 }
 
 impl ActiveFlight {
+    /// Close the current rule/selection gate before shutdown drains its
+    /// future. Accepted tracked writes retain their own completion owners.
+    pub(super) fn revoke_for_shutdown(&self) {
+        match self {
+            Self::Link(flight) => flight.intent.gate.close(),
+            Self::Supervision(flight) => flight.intent.gate.close(),
+            Self::Mixed(flight) => flight.intent.gate.close(),
+        }
+    }
     pub(super) fn reservation(&self) -> Option<DeliveryReservation> {
         match self {
             Self::Link(flight) => flight.reservation,
@@ -81,6 +91,17 @@ pub(super) enum Progress {
     ),
     MixedLocalTail(Result<super::graph_remote_input::RemoteTailMaterial>),
     MixedRemoteTail(Result<Vec<String>>),
+    DelegatePrepared(
+        Result<(
+            graph_delivery::remote_delegate::DelegateHandle,
+            String,
+            bool,
+        )>,
+    ),
+    DelegateDelivered(
+        graph_delivery::remote_lane::Receipt,
+        Option<graph_delivery::remote_delegate::DelegateHandle>,
+    ),
     MixedBarrier(PublicationRouting),
     MixedRefund(PublicationRouting),
     MixedWritten(InputWrite),
@@ -857,6 +878,29 @@ impl State {
                 .map_err(|_| Error::Conflict)?;
             (next, bytes, reservation, text, history_end, approval_offer)
         };
+        // Reserve the pane.sock namespace before the save can yield to a
+        // remote Stage job. The single graph flight owns this pending entry.
+        if let Some(offer) = approval_offer.as_ref() {
+            let key = super::remote_approval_recipients::RecipientKey {
+                pane: candidate.link.to.local().ok_or(Error::Conflict)?,
+                run: candidate.target.run_id,
+                offer: offer.id,
+            };
+            let target = sodashitsu_protocol::pane_invocation::Target {
+                pane_id: key.pane,
+                run_id: key.run,
+            };
+            if self.pending_local_approval.is_some()
+                || self.remote_approval_recipients.contains(key)
+                || self
+                    .graph_delivery
+                    .has_approval_key(key.offer, target, Instant::now())
+            {
+                return Err(Error::Conflict);
+            }
+            self.pending_local_approval = Some((key, flight.intent.gate.clone()));
+        }
+        flight.approval_offer = approval_offer;
         if let Err(error) = self.commit_graph_delivery_document(next, bytes, live).await {
             let failure = if error == Error::OutcomeUnknown {
                 Failure::ReservationUnknown
@@ -891,7 +935,6 @@ impl State {
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(b'\r');
         flight.preview = Some(preview(&text[..history_end]));
-        flight.approval_offer = approval_offer;
         let scope = PromptAuthority::graph(material, Arc::from(text));
         let observed = PromptActor {
             id: candidate.target.agent_id,
@@ -941,11 +984,30 @@ impl State {
 
     fn finish_or_refund(&mut self, mut flight: Flight, outcome: InputWrite) {
         let unwritten = matches!(outcome, InputWrite::Unwritten | InputWrite::Written(0));
-        if matches!(outcome, InputWrite::Written(bytes) if bytes > 0)
-            && let Some(offer) = flight.approval_offer.take()
-        {
-            self.graph_delivery
-                .register_approval_reply(&flight.intent, offer, Instant::now());
+        if let Some(offer) = flight.approval_offer.take() {
+            let candidate = flight.intent.candidate;
+            let pending = candidate.link.to.local().is_some_and(|pane| {
+                let key = super::remote_approval_recipients::RecipientKey {
+                    pane,
+                    run: candidate.target.run_id,
+                    offer: offer.id,
+                };
+                self.pending_local_approval
+                    .as_ref()
+                    .is_some_and(|(actual, gate)| {
+                        *actual == key && Arc::ptr_eq(gate, &flight.intent.gate)
+                    })
+            });
+            if pending {
+                self.pending_local_approval = None;
+                if matches!(outcome, InputWrite::Written(bytes) if bytes > 0) {
+                    self.graph_delivery.register_approval_reply(
+                        &flight.intent,
+                        offer,
+                        Instant::now(),
+                    );
+                }
+            }
         }
         if flight.outcome.is_none() {
             flight.outcome = Some(match outcome {
@@ -1038,6 +1100,24 @@ impl State {
     }
 
     fn settle_graph_flight(&mut self, flight: Flight, may_have_written: bool) {
+        if let Some(offer) = flight.approval_offer.as_ref() {
+            let candidate = flight.intent.candidate;
+            let owned = candidate.link.to.local().is_some_and(|pane| {
+                let key = super::remote_approval_recipients::RecipientKey {
+                    pane,
+                    run: candidate.target.run_id,
+                    offer: offer.id,
+                };
+                self.pending_local_approval
+                    .as_ref()
+                    .is_some_and(|(actual, gate)| {
+                        *actual == key && Arc::ptr_eq(gate, &flight.intent.gate)
+                    })
+            });
+            if owned {
+                self.pending_local_approval = None;
+            }
+        }
         if may_have_written {
             self.publish_graph_limit(&flight);
         }
@@ -1154,10 +1234,21 @@ mod tests {
     }
 }
 
+enum DelegateSource {
+    Remote(graph_delivery::remote_delegate::DelegateHandle),
+    Local(super::graph_remote_input::PreparedApprovalSource),
+}
+struct DelegatePending {
+    offer_id: Uuid,
+    source: Option<graph_delivery::remote_delegate::DelegateHandle>,
+    local: Option<super::graph_remote_input::PreparedApprovalSource>,
+    local_recipient: Option<Arc<std::sync::OnceLock<crate::runtime::panes::PinnedActor>>>,
+}
 pub(super) struct MixedFlight {
     intent: Intent,
     scope: Arc<crate::runtime::panes::graph_delivery::remote_pair::RemoteScope>,
     local_source: bool,
+    delegate: Option<DelegatePending>,
     waiting: Waiting,
     lines: Vec<String>,
     have_lines: bool,
@@ -1179,6 +1270,7 @@ impl State {
                     DeliveryKind::Completion
                         | DeliveryKind::ApprovalTrigger
                         | DeliveryKind::ApprovalNotice
+                        | DeliveryKind::ApprovalDelegation
                 )
             ) {
                 return None;
@@ -1199,6 +1291,25 @@ impl State {
             {
                 let from = self.graph_remote_proofs.get(&candidate.link.from)?.clone();
                 let to = self.graph_remote_proofs.get(&candidate.link.to)?.clone();
+                if DeliveryKind::for_candidate(candidate) == Some(DeliveryKind::ApprovalDelegation)
+                {
+                    use sodashitsu_machines::control::{
+                        GRAPH_AGENT_CAPABILITY, GRAPH_APPROVAL_DELEGATE_CAPABILITY,
+                    };
+                    if ![from.link(), to.link()].iter().all(|link| {
+                        link.info()
+                            .capabilities
+                            .iter()
+                            .any(|cap| cap == GRAPH_APPROVAL_DELEGATE_CAPABILITY)
+                            && link
+                                .info()
+                                .capabilities
+                                .iter()
+                                .any(|cap| cap == GRAPH_AGENT_CAPABILITY)
+                    }) {
+                        return None;
+                    }
+                }
                 let from_run = from.run();
                 let to_run = to.run();
                 if from.machine() != from_machine
@@ -1243,6 +1354,25 @@ impl State {
                     _ => return None,
                 };
             let proof = self.graph_remote_proofs.get(&remote)?.clone();
+            if DeliveryKind::for_candidate(candidate) == Some(DeliveryKind::ApprovalDelegation) {
+                use sodashitsu_machines::control::{
+                    GRAPH_AGENT_CAPABILITY, GRAPH_APPROVAL_DELEGATE_CAPABILITY,
+                };
+                let link = proof.link();
+                if !link
+                    .info()
+                    .capabilities
+                    .iter()
+                    .any(|c| c == GRAPH_AGENT_CAPABILITY)
+                    || !link
+                        .info()
+                        .capabilities
+                        .iter()
+                        .any(|c| c == GRAPH_APPROVAL_DELEGATE_CAPABILITY)
+                {
+                    return None;
+                }
+            }
             let run = proof.run();
             let expected = if local_source {
                 candidate.target
@@ -1280,10 +1410,31 @@ impl State {
             .map(|scope| (Arc::new(RemoteScope::Mixed(scope)), local_source))
         })();
         if let Some((scope, local_source)) = target {
+            let delegate = if DeliveryKind::for_candidate(candidate)
+                == Some(DeliveryKind::ApprovalDelegation)
+            {
+                let Ok(offer_id) = sodashitsu_domain::new_id() else {
+                    self.graph_delivery.settle(candidate, false, now);
+                    return;
+                };
+                Some(DelegatePending {
+                    offer_id,
+                    source: None,
+                    local: None,
+                    local_recipient: candidate
+                        .link
+                        .to
+                        .local()
+                        .map(|_| Arc::new(std::sync::OnceLock::new())),
+                })
+            } else {
+                None
+            };
             self.graph_flight = Some(ActiveFlight::Mixed(MixedFlight {
                 intent,
                 scope,
                 local_source,
+                delegate,
                 waiting: Box::pin(async { Progress::MixedRetry }),
                 lines: Vec::new(),
                 have_lines: false,
@@ -1383,7 +1534,7 @@ impl State {
         }))
     }
 
-    fn mixed_prepare(&self, flight: &MixedFlight) -> Result<Waiting> {
+    fn mixed_prepare(&mut self, flight: &MixedFlight) -> Result<Waiting> {
         let graph = self.graph_links.as_ref().ok_or(Error::Conflict)?;
         let active = self.mixed_active_endpoints();
         let view = graph.view_for_endpoints(&active);
@@ -1391,6 +1542,36 @@ impl State {
             .delivery(flight.intent.candidate)
             .and_then(|link| link.delivery_output_lines())
             .ok_or(Error::Conflict)?;
+        if let Some(delegate) = &flight.delegate
+            && !flight.have_lines
+            && !flight.local_source
+        {
+            let cause = match flight.intent.candidate.cause {
+                sodashitsu_domain::graph_links::trigger::Cause::Approval(round) => round,
+                _ => return Err(Error::Conflict),
+            };
+            let scope = flight.scope.clone();
+            let link = scope.source().link();
+            let run = scope.source().run();
+            let offer_id = delegate.offer_id;
+            let lines = u16::try_from(lines.max(1)).map_err(|_| Error::InvalidInput)?;
+            let (handle, commands, done) =
+                graph_delivery::remote_delegate::DelegateHandle::channel();
+            let (reply, receive) = oneshot::channel();
+            self.graph_remote_tasks
+                .spawn(graph_delivery::remote_delegate::source_worker(
+                    link, scope, offer_id, run, cause, lines, commands, done, reply,
+                ));
+            return Ok(Box::pin(async move {
+                Progress::DelegatePrepared(
+                    receive
+                        .await
+                        .map_err(|_| Error::Closed)
+                        .and_then(|result| result)
+                        .map(|(text, can_reply)| (handle, text, can_reply)),
+                )
+            }));
+        }
         if flight.scope.is_pair() && flight.have_lines {
             return self.mixed_barrier(false);
         }
@@ -1460,7 +1641,24 @@ impl State {
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) {
         match progress {
+            Progress::DelegateDelivered(receipt, recipient) => {
+                use graph_delivery::remote_lane::Receipt;
+                let outcome = match receipt {
+                    Receipt::Written => InputWrite::Written(1),
+                    Receipt::Unwritten => InputWrite::Unwritten,
+                    Receipt::Partial => InputWrite::Partial(1),
+                    Receipt::Unknown => InputWrite::Unknown,
+                };
+                if let Some(recipient) = recipient {
+                    self.start_remote_delegate_after_receipt(&mut flight, outcome, recipient);
+                }
+                self.finish_mixed(flight, outcome);
+                return;
+            }
             Progress::MixedWritten(result) => {
+                if flight.intent.candidate.link.to.local().is_some() {
+                    self.start_local_recipient_delegate_after_receipt(&mut flight, result);
+                }
                 self.finish_mixed(flight, result);
                 return;
             }
@@ -1540,6 +1738,7 @@ impl State {
                                     .ok_or(Error::Conflict)?;
                                 let receive = owner.request_mixed_graph_tail(
                                     mixed.clone(),
+                                    flight.delegate.is_some(),
                                     lines,
                                     flight.intent.from_kind,
                                     proof,
@@ -1560,6 +1759,9 @@ impl State {
                 }
             }
             Progress::MixedLocalTail(Ok(material)) => {
+                if let Some(delegate) = flight.delegate.as_mut() {
+                    delegate.local = material.prepared;
+                }
                 if !flight.scope.mixed().is_some_and(|scope| {
                     scope.set_source_material(material.pinned, material.output)
                 }) {
@@ -1569,6 +1771,22 @@ impl State {
                     self.mixed_barrier(false)
                 }
             }
+            Progress::DelegatePrepared(Ok((stream, text, can_reply))) => {
+                if flight.delegate.is_none() {
+                    drop(stream);
+                    Err(Error::Conflict)
+                } else {
+                    if can_reply {
+                        flight.delegate.as_mut().expect("checked").source = Some(stream);
+                    } else {
+                        drop(stream);
+                    }
+                    flight.lines = text.split('\n').map(str::to_owned).collect();
+                    flight.have_lines = true;
+                    self.mixed_prepare(&flight)
+                }
+            }
+            Progress::DelegatePrepared(Err(error)) => Err(error),
             Progress::MixedRemoteTail(Ok(lines)) => {
                 flight.lines = lines;
                 flight.have_lines = true;
@@ -1609,11 +1827,14 @@ impl State {
             .await
             .is_err()
             || flight.scope.with_current(|| ()).is_none()
-            || (DeliveryKind::for_candidate(flight.intent.candidate)
-                == Some(DeliveryKind::ApprovalNotice)
-                && !self
-                    .graph_delivery
-                    .approval_source_current(flight.intent.candidate, Instant::now()))
+            || (DeliveryKind::for_candidate(flight.intent.candidate).is_some_and(|kind| {
+                matches!(
+                    kind,
+                    DeliveryKind::ApprovalNotice | DeliveryKind::ApprovalDelegation
+                )
+            }) && !self
+                .graph_delivery
+                .approval_source_current(flight.intent.candidate, Instant::now()))
         {
             Err(Error::Conflict)
         } else {
@@ -1629,16 +1850,36 @@ impl State {
                     .iter()
                     .map(String::as_str)
                     .collect();
-                let label = if DeliveryKind::for_candidate(flight.intent.candidate)
-                    == Some(DeliveryKind::ApprovalNotice)
+                let label =
+                    if DeliveryKind::for_candidate(flight.intent.candidate).is_some_and(|kind| {
+                        matches!(
+                            kind,
+                            DeliveryKind::ApprovalNotice | DeliveryKind::ApprovalDelegation
+                        )
+                    }) {
+                        self.approval_source_label(flight.intent.candidate.link.from)
+                    } else {
+                        String::new()
+                    };
+                let (text, history_end) = if let Some(delegate) = flight
+                    .delegate
+                    .as_ref()
+                    .filter(|d| d.source.is_some() || d.local.is_some())
                 {
-                    self.approval_source_label(flight.intent.candidate.link.from)
+                    link.delegated_approval_text(
+                        &label,
+                        &selected,
+                        delegate.offer_id,
+                        GRAPH_BODY_BYTES,
+                    )
                 } else {
-                    String::new()
-                };
-                let text = link
-                    .delivery_text(&label, &selected, GRAPH_BODY_BYTES)
-                    .map_err(|_| Error::InvalidInput)?;
+                    link.delivery_text(&label, &selected, GRAPH_BODY_BYTES)
+                        .map(|text| {
+                            let len = text.len();
+                            (text, len)
+                        })
+                }
+                .map_err(|_| Error::InvalidInput)?;
                 let (next, bytes, reservation) = document
                     .reserve_delivery_for_endpoints(
                         flight.intent.candidate.link,
@@ -1647,26 +1888,68 @@ impl State {
                         &active,
                     )
                     .map_err(|_| Error::Conflict)?;
-                Ok::<_, Error>((next, bytes, reservation, text))
+                Ok::<_, Error>((next, bytes, reservation, text, history_end))
             })()
         };
+        let mut prepared = prepared;
+        if prepared.is_ok()
+            && flight.intent.candidate.link.to.local().is_some()
+            && flight
+                .delegate
+                .as_ref()
+                .is_some_and(|delegate| delegate.source.is_some())
+        {
+            let candidate = flight.intent.candidate;
+            let delegate = flight.delegate.as_ref().expect("checked");
+            let key = super::remote_approval_recipients::RecipientKey {
+                pane: candidate.link.to.local().expect("checked"),
+                run: candidate.target.run_id,
+                offer: delegate.offer_id,
+            };
+            let target = sodashitsu_protocol::pane_invocation::Target {
+                pane_id: key.pane,
+                run_id: key.run,
+            };
+            if self.pending_local_approval.is_some()
+                || self.remote_approval_recipients.contains(key)
+                || self
+                    .graph_delivery
+                    .has_approval_key(key.offer, target, Instant::now())
+            {
+                prepared = Err(Error::Conflict);
+            } else {
+                self.pending_local_approval = Some((key, flight.intent.gate.clone()));
+            }
+        }
         let mut waiting = None;
         match prepared {
-            Ok((next, bytes, reservation, text)) => {
+            Ok((next, bytes, reservation, text, history_end)) => {
                 match self.commit_graph_delivery_document(next, bytes, live).await {
                     Ok(()) => {
                         flight.reservation = Some(reservation);
-                        flight.preview = Some(preview(&text));
+                        flight.preview = Some(preview(&text[..history_end]));
                         if flight.scope.commit_reservation(reservation)
-                            && (DeliveryKind::for_candidate(flight.intent.candidate)
-                                != Some(DeliveryKind::ApprovalNotice)
-                                || self.graph_delivery.approval_source_current(
-                                    flight.intent.candidate,
-                                    Instant::now(),
-                                ))
+                            && (DeliveryKind::for_candidate(flight.intent.candidate).is_none_or(
+                                |kind| {
+                                    !matches!(
+                                        kind,
+                                        DeliveryKind::ApprovalNotice
+                                            | DeliveryKind::ApprovalDelegation
+                                    )
+                                },
+                            ) || self
+                                .graph_delivery
+                                .approval_source_current(flight.intent.candidate, Instant::now()))
                             && flight.scope.write_if_current(|| ()).is_some()
                         {
-                            waiting = if flight.local_source || flight.scope.is_pair() {
+                            waiting = if flight.intent.candidate.link.to.local().is_none()
+                                && flight
+                                    .delegate
+                                    .as_ref()
+                                    .is_some_and(|d| d.source.is_some() || d.local.is_some())
+                            {
+                                self.send_remote_delegate(&flight, text).ok()
+                            } else if flight.local_source || flight.scope.is_pair() {
                                 self.send_mixed_remote(&flight, text).ok()
                             } else {
                                 self.send_mixed_local(&flight, text).ok()
@@ -1692,6 +1975,25 @@ impl State {
         } else {
             self.finish_mixed(flight, InputWrite::Unwritten);
         }
+    }
+
+    fn send_remote_delegate(&mut self, flight: &MixedFlight, text: String) -> Result<Waiting> {
+        let scope = flight.scope.clone();
+        let link = scope.destination().link();
+        let run = scope.destination().run();
+        let offer = flight.delegate.as_ref().ok_or(Error::Conflict)?.offer_id;
+        let (handle, commands, done) = graph_delivery::remote_delegate::DelegateHandle::channel();
+        let (reply, receive) = oneshot::channel();
+        self.graph_remote_tasks
+            .spawn(graph_delivery::remote_delegate::recipient_worker(
+                link, scope, offer, run, text, commands, done, reply,
+            ));
+        Ok(Box::pin(async move {
+            let receipt = receive
+                .await
+                .unwrap_or(graph_delivery::remote_lane::Receipt::Unknown);
+            Progress::DelegateDelivered(receipt, Some(handle))
+        }))
     }
 
     fn send_mixed_remote(&self, flight: &MixedFlight, text: String) -> Result<Waiting> {
@@ -1743,6 +2045,10 @@ impl State {
             scope: PromptAuthority::MixedGraph {
                 scope: flight.scope.mixed().ok_or(Error::Conflict)?.clone(),
                 proof: flight.destination_proof.clone().ok_or(Error::Conflict)?,
+                recipient_capture: flight
+                    .delegate
+                    .as_ref()
+                    .and_then(|delegate| delegate.local_recipient.clone()),
                 text: Arc::from(text),
             },
             current,
@@ -1762,7 +2068,29 @@ impl State {
         }))
     }
 
+    fn release_mixed_pending(&mut self, flight: &MixedFlight) {
+        let Some(delegate) = flight.delegate.as_ref() else {
+            return;
+        };
+        let Some(pane) = flight.intent.candidate.link.to.local() else {
+            return;
+        };
+        let key = super::remote_approval_recipients::RecipientKey {
+            pane,
+            run: flight.intent.candidate.target.run_id,
+            offer: delegate.offer_id,
+        };
+        if self
+            .pending_local_approval
+            .as_ref()
+            .is_some_and(|(actual, gate)| *actual == key && Arc::ptr_eq(gate, &flight.intent.gate))
+        {
+            self.pending_local_approval = None;
+        }
+    }
+
     fn finish_mixed(&mut self, mut flight: MixedFlight, result: InputWrite) {
+        self.release_mixed_pending(&flight);
         let unwritten = matches!(result, InputWrite::Unwritten | InputWrite::Written(0));
         if flight.outcome.is_none() {
             flight.outcome = Some(match result {
@@ -1789,6 +2117,14 @@ impl State {
         self.settle_mixed(flight, !unwritten);
     }
     fn settle_mixed(&mut self, mut flight: MixedFlight, may_have_written: bool) {
+        self.release_mixed_pending(&flight);
+        if let Some(source) = flight
+            .delegate
+            .as_mut()
+            .and_then(|delegate| delegate.source.take())
+        {
+            drop(source);
+        }
         if may_have_written
             && let (Some(reservation), Some(document)) =
                 (flight.reservation, self.graph_links.as_ref())
@@ -1823,4 +2159,389 @@ impl State {
             .settle(flight.intent.candidate, may_have_written, Instant::now());
         self.kick_graph_delivery();
     }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::runtime::panes) enum DelegateAction {
+    Refresh,
+    Activate,
+    Admit,
+    Retire,
+}
+impl State {
+    pub(super) fn remote_delegate_action(
+        &mut self,
+        link: Uuid,
+        id: Uuid,
+        live: &Arc<RunSendGate>,
+        action: DelegateAction,
+    ) -> Result<Option<Arc<graph_delivery::remote_pair::RemoteApprovalWrite>>> {
+        if matches!(action, DelegateAction::Retire) {
+            self.graph_delivery.retire_remote_approval(link, id, live);
+            return Ok(None);
+        }
+        let now = Instant::now();
+        let (candidate, origin) = self
+            .graph_delivery
+            .remote_approval_origin(link, id, live, now)
+            .ok_or(Error::Conflict)?;
+        if !self.graph_delivery.approval_source_current(candidate, now) {
+            return Err(Error::Conflict);
+        }
+        let from = self.graph_remote_proofs.get(&candidate.link.from).cloned();
+        let to = self.graph_remote_proofs.get(&candidate.link.to).cloned();
+        let deadline = origin.expires.min(now + PREPARE_LIFETIME);
+        let scope = origin.renew(from, to, deadline).ok_or(Error::Conflict)?;
+        let ok = match action {
+            DelegateAction::Refresh => true,
+            DelegateAction::Activate => self
+                .graph_delivery
+                .activate_remote_approval(link, id, live, now),
+            DelegateAction::Admit => self
+                .graph_delivery
+                .admit_remote_approval(link, id, live, now)
+                .is_some(),
+            DelegateAction::Retire => unreachable!(),
+        };
+        if !ok || scope.with_current(|| ()).is_none() {
+            return Err(Error::Conflict);
+        }
+        Ok(Some(scope))
+    }
+
+    fn start_remote_delegate_after_receipt(
+        &mut self,
+        flight: &mut MixedFlight,
+        outcome: InputWrite,
+        recipient: graph_delivery::remote_delegate::DelegateHandle,
+    ) {
+        let Some(delegate) = flight.delegate.as_mut() else {
+            drop(recipient);
+            return;
+        };
+        let source = match (delegate.source.take(), delegate.local.take()) {
+            (Some(source), None) => DelegateSource::Remote(source),
+            (None, Some(source)) => DelegateSource::Local(source),
+            _ => {
+                drop(recipient);
+                return;
+            }
+        };
+        if !matches!(outcome, InputWrite::Written(n) if n > 0) {
+            drop(source);
+            drop(recipient);
+            return;
+        }
+        let now = Instant::now();
+        let live = Arc::new(RunSendGate::default());
+        let origin = Arc::new(graph_delivery::remote_pair::RemoteApprovalOrigin {
+            endpoints: match flight.scope.as_ref() {
+                graph_delivery::remote_pair::RemoteScope::Pair(_) => {
+                    graph_delivery::remote_pair::ApprovalEndpoints::Pair {
+                        from: flight.scope.source().clone(),
+                        to: flight.scope.destination().clone(),
+                    }
+                }
+                graph_delivery::remote_pair::RemoteScope::Mixed(original) => {
+                    graph_delivery::remote_pair::ApprovalEndpoints::Mixed {
+                        original: original.clone(),
+                        remote: original.remote.clone(),
+                    }
+                }
+                _ => {
+                    drop(source);
+                    drop(recipient);
+                    return;
+                }
+            },
+            rule: flight.intent.gate.clone(),
+            live: live.clone(),
+            clients: self.clients.clone(),
+            expires: now + Duration::from_secs(60),
+        });
+        if !self.graph_delivery.register_remote_approval(
+            &flight.intent,
+            delegate.offer_id,
+            origin.clone(),
+            live.clone(),
+            None,
+            now,
+        ) {
+            drop(source);
+            drop(recipient);
+            return;
+        }
+        let Some(route) = self.graph_job_route.clone() else {
+            self.graph_delivery.retire_remote_approval(
+                flight.intent.candidate.link.id,
+                delegate.offer_id,
+                &live,
+            );
+            drop(source);
+            drop(recipient);
+            return;
+        };
+        let Some(hub) = self
+            .auto_shared
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .map(|shared| Arc::downgrade(&shared.panes))
+        else {
+            self.graph_delivery.retire_remote_approval(
+                flight.intent.candidate.link.id,
+                delegate.offer_id,
+                &live,
+            );
+            drop(source);
+            drop(recipient);
+            return;
+        };
+        let link = flight.intent.candidate.link.id;
+        let id = delegate.offer_id;
+        self.graph_remote_tasks.spawn(async move {
+            run_remote_delegate(
+                route,
+                hub,
+                link,
+                id,
+                live,
+                origin.expires,
+                source,
+                recipient,
+            )
+            .await;
+        });
+    }
+}
+async fn delegate_action(
+    route: &tokio::sync::mpsc::WeakSender<Job>,
+    link: Uuid,
+    id: Uuid,
+    live: Arc<RunSendGate>,
+    action: DelegateAction,
+) -> Result<Option<Arc<graph_delivery::remote_pair::RemoteApprovalWrite>>> {
+    let send = route.upgrade().ok_or(Error::Closed)?;
+    let (reply, receive) = oneshot::channel();
+    send.send(Job::RemoteDelegateAction {
+        link,
+        id,
+        live,
+        action,
+        reply,
+    })
+    .await
+    .map_err(|_| Error::Closed)?;
+    receive.await.map_err(|_| Error::Closed)?
+}
+async fn run_remote_delegate(
+    route: tokio::sync::mpsc::WeakSender<Job>,
+    hub: std::sync::Weak<super::super::Hub>,
+    link: Uuid,
+    id: Uuid,
+    live: Arc<RunSendGate>,
+    expires: Instant,
+    source: DelegateSource,
+    mut recipient: graph_delivery::remote_delegate::DelegateHandle,
+) {
+    let work = async {
+        let scope = delegate_action(&route, link, id, live.clone(), DelegateAction::Refresh)
+            .await?
+            .ok_or(Error::Conflict)?;
+        let remaining = expires
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(60000) as u64;
+        if remaining == 0 {
+            return Err(Error::Conflict);
+        }
+        match &source {
+            DelegateSource::Remote(source) => source.arm(scope, remaining).await?,
+            DelegateSource::Local(prepared) => { let hub = hub.upgrade().ok_or(Error::Closed)?; let _ = hub.mixed_approval_source_fresh(&scope, prepared, scope.deadline).await?; }
+        }
+        let scope = delegate_action(&route, link, id, live.clone(), DelegateAction::Activate)
+            .await?
+            .ok_or(Error::Conflict)?;
+        let remaining = expires
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(60000) as u64;
+        if remaining == 0 {
+            return Err(Error::Conflict);
+        }
+        recipient.commit(scope, remaining).await?;
+        let decision = tokio::select! { biased;
+            _ = live.ended() => return Err(Error::Conflict),
+            result = recipient.receive_decision(expires, live.clone()) => result?,
+        };
+        let deadline = expires.min(Instant::now() + Duration::from_millis(decision.1));
+        let scope = delegate_action(&route, link, id, live.clone(), DelegateAction::Admit)
+            .await?
+            .ok_or(Error::Conflict)?;
+        let scope = scope.limited(deadline).ok_or(Error::Conflict)?;
+        let attempt = Arc::new(RunSendGate::default());
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(2000) as u64;
+        if remaining == 0 {
+            return Err(Error::Conflict);
+        }
+        let outcome = {
+            let ended = recipient.ended();
+            let deciding = async {
+                match &source {
+                    DelegateSource::Remote(source) => source.decide(scope.clone(), decision.0, remaining, attempt.clone()).await,
+                    DelegateSource::Local(prepared) => {
+                        let hub = hub.upgrade().ok_or(Error::Closed)?;
+                        let fresh = hub.mixed_approval_source_fresh(&scope, prepared, deadline).await?;
+                        let input_gate = Arc::new(InputGate::default());
+                        // The attempt is checked again immediately before the
+                        // tracked one-byte admission and at its physical poll.
+                        if attempt.lock_open().is_none() { return Err(Error::Conflict); }
+                        let result = hub.approval_source_key(super::super::owner::ApprovalSourceScope::Mixed(scope.clone(), attempt.clone()), prepared.clone(), fresh, decision.0, input_gate).await;
+                        Ok(match result { InputWrite::Written(1) => sodashitsu_protocol::pane_invocation::approval_reply::Outcome::Written,
+                            InputWrite::Unwritten | InputWrite::Written(0) => sodashitsu_protocol::pane_invocation::approval_reply::Outcome::Unwritten,
+                            _ => sodashitsu_protocol::pane_invocation::approval_reply::Outcome::Unknown })
+                    }
+                }
+            };
+            tokio::pin!(ended);
+            tokio::pin!(deciding);
+            tokio::select! { biased;
+                _ = &mut ended => { attempt.close(); deciding.await },
+                result = &mut deciding => result,
+            }
+        }
+        .unwrap_or(sodashitsu_protocol::pane_invocation::approval_reply::Outcome::Unknown);
+        let _ = recipient
+            .send_result(scope, attempt, deadline, decision.0, outcome)
+            .await;
+        Ok::<_, Error>(())
+    }
+    .await;
+    let _ = work;
+    let _ = delegate_action(&route, link, id, live, DelegateAction::Retire).await;
+    drop(source);
+    drop(recipient);
+}
+
+impl State {
+    fn start_local_recipient_delegate_after_receipt(
+        &mut self,
+        flight: &mut MixedFlight,
+        result: InputWrite,
+    ) {
+        let Some(delegate) = flight.delegate.as_mut() else {
+            return;
+        };
+        let Some(source) = delegate.source.take() else {
+            return;
+        };
+        let Some(original) = delegate
+            .local_recipient
+            .as_ref()
+            .and_then(|capture| capture.get())
+            .cloned()
+        else {
+            drop(source);
+            return;
+        };
+        let candidate = flight.intent.candidate;
+        let Some(pane) = candidate.link.to.local() else {
+            drop(source);
+            return;
+        };
+        let key = super::remote_approval_recipients::RecipientKey {
+            pane,
+            run: candidate.target.run_id,
+            offer: delegate.offer_id,
+        };
+        let owned = self
+            .pending_local_approval
+            .as_ref()
+            .is_some_and(|(actual, gate)| *actual == key && Arc::ptr_eq(gate, &flight.intent.gate));
+        if !owned || !matches!(result, InputWrite::Written(n) if n > 0) {
+            drop(source);
+            return;
+        }
+        self.pending_local_approval = None;
+        let Some(original_scope) = flight.scope.mixed().cloned() else {
+            drop(source);
+            return;
+        };
+        let now = Instant::now();
+        let live = Arc::new(RunSendGate::default());
+        let origin = Arc::new(graph_delivery::remote_pair::RemoteApprovalOrigin {
+            endpoints: graph_delivery::remote_pair::ApprovalEndpoints::Mixed {
+                remote: original_scope.remote.clone(),
+                original: original_scope,
+            },
+            rule: flight.intent.gate.clone(),
+            live: live.clone(),
+            clients: self.clients.clone(),
+            expires: now + Duration::from_secs(60),
+        });
+        let (relay, receive) = oneshot::channel();
+        let local = graph_delivery::LocalRemoteRecipient {
+            original,
+            kind: flight.intent.to_kind,
+            relay: Some(relay),
+        };
+        if !self.graph_delivery.register_remote_approval(
+            &flight.intent,
+            delegate.offer_id,
+            origin.clone(),
+            live.clone(),
+            Some(local),
+            now,
+        ) {
+            drop(source);
+            return;
+        }
+        let Some(route) = self.graph_job_route.clone() else {
+            self.graph_delivery
+                .retire_remote_approval(candidate.link.id, delegate.offer_id, &live);
+            drop(source);
+            return;
+        };
+        let link = candidate.link.id;
+        let id = delegate.offer_id;
+        self.graph_remote_tasks.spawn(async move {
+            run_local_recipient_delegate(route, link, id, live, origin.expires, source, receive)
+                .await;
+        });
+    }
+}
+async fn run_local_recipient_delegate(
+    route: tokio::sync::mpsc::WeakSender<Job>,
+    link: Uuid,
+    id: Uuid,
+    live: Arc<RunSendGate>,
+    expires: Instant,
+    source: graph_delivery::remote_delegate::DelegateHandle,
+    receive: oneshot::Receiver<super::remote_approval_recipients::RemoteDecision>,
+) {
+    let work = async {
+        let scope = delegate_action(&route, link, id, live.clone(), DelegateAction::Refresh).await?.ok_or(Error::Conflict)?;
+        let remaining = expires.saturating_duration_since(Instant::now()).as_millis().min(60000) as u64;
+        if remaining == 0 { return Err(Error::Conflict); }
+        source.arm(scope, remaining).await?;
+        delegate_action(&route, link, id, live.clone(), DelegateAction::Activate).await?.ok_or(Error::Conflict)?;
+        let mut request = tokio::select! { biased; _ = live.ended() => return Err(Error::Conflict), result = receive => result.map_err(|_| Error::Closed)? };
+        let deadline = expires.min(request.deadline);
+        let scope = delegate_action(&route, link, id, live.clone(), DelegateAction::Refresh).await?.ok_or(Error::Conflict)?.limited(deadline).ok_or(Error::Conflict)?.with_local_recipient(request.fresh.clone(), request.input_gate.clone()).ok_or(Error::Conflict)?;
+        let remaining = deadline.saturating_duration_since(Instant::now()).as_millis().min(2000) as u64;
+        if remaining == 0 || !request.input_gate.is_current() { return Err(Error::Conflict); }
+        let attempt = Arc::new(RunSendGate::default());
+        let deciding = source.decide(scope, request.decision, remaining, attempt.clone()); tokio::pin!(deciding);
+        let outcome = tokio::select! { biased;
+            _ = request.reply.closed() => { attempt.close(); deciding.await },
+            result = &mut deciding => result,
+        }.unwrap_or(sodashitsu_protocol::pane_invocation::approval_reply::Outcome::Unknown);
+        let _ = request.reply.send(Ok(outcome));
+        Ok::<_, Error>(())
+    }.await;
+    let _ = work;
+    let _ = delegate_action(&route, link, id, live, DelegateAction::Retire).await;
+    drop(source);
 }

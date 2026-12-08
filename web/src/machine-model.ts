@@ -12,7 +12,9 @@ const operationStates = ['accepted', 'checking', 'saving', 'publishing', 'succee
 const operationErrors = ['invalid', 'changed', 'busy', 'unavailable', 'expired', 'unauthorized', 'save_unknown', 'cleanup_incomplete'] as const;
 const effects = ['none', 'replaced', 'unknown'] as const;
 export const machineCapabilities = ['workspace-v1', 'terminal-v1', 'files-read-v1', 'work-read-v1',
-  'desktop-view-v1', 'cdp-view-v1', 'agent-observe-v1', 'operator-requests-v1', 'pane-questions-v1', 'dropped-file-upload-v1', 'terminal-file-download-v1', 'git-read-v1', 'graph-agent-v1'] as const;
+  'agent-observe-v1', 'operator-requests-v1', 'pane-questions-v1', 'dropped-file-upload-v1',
+  'terminal-file-download-v1', 'git-read-v1', 'desktop-view-v1', 'cdp-view-v1', 'graph-agent-v1',
+  'graph-approval-delegate-v1'] as const;
 export type MachineCapability = typeof machineCapabilities[number];
 export type MachinePhase = typeof phases[number];
 export type MachineStatus = typeof operationStates[number];

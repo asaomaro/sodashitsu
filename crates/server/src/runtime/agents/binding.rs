@@ -504,6 +504,19 @@ pub(in crate::runtime) struct Target {
     display_grant: Option<(crate::runtime::lifecycle::ConnectionGrant, Weak<()>)>,
 }
 impl Target {
+    /// Retain only the exact selection and original workspace snapshot; this
+    /// read-only target is not a renewed delivery/input proof.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn retain_graph_selection(&self) -> Result<Self> {
+        let TargetAuthority::GraphDeliveryProof(proof) = &self.authority else {
+            return Err(Failure::Unauthorized);
+        };
+        self.with_current(|| {
+            let mut retained = self.clone();
+            retained.authority = TargetAuthority::Graph(proof.selection().clone());
+            Ok(retained)
+        })
+    }
     /// Only for an already authenticated notification job. Its independent
     /// owner must additionally hold the report and notice gates.
     #[cfg(target_os = "linux")]

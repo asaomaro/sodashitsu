@@ -476,3 +476,14 @@ D102追加境界: 現段階のmixed配送はlocal同士/片側remoteに限る。
 - 決定: 当該試験のsourceは既存recording_key_agentを再利用し、画面をprocess stdoutでidle→approval→idleへ切り替える。手動入力をcatに送る画面注入は、sourceの入力revisionも変える別の事象を混ぜるため除く。期待resolved・履歴・入力0のassertは維持し、製品の観測失効やSourceChanged判定は変更しない。
 - 理由 / 代替案: 独立点検で既存fixtureのapproval/repaint/repaintedを確認。waiting履歴後にrepaintを発行し、stdout発行ACKの後にもownerのidle観測を待つ。単なる待機延長やsource_changedも合格にする期待値変更、新しいproduction test hookは採用しない。
 - 影響: owner_tests.rsの一試験だけを変更。失敗した旧試験と一時診断の記録を残し、修正後を通常test binaryで確認する。診断3ファイルは元のbytes/modeへ復元済みで通常binaryも不変。D107/D108の実GUIは製品差分がないため重複実行しない。
+
+## D110: 遠隔承認代理を既存pane呼出しと一回限りの入力所有へ接続する
+
+- 背景: D107/D108はc97c3cd9で検証・push済み。遠隔notifyは使えるが、代理返答は未接続で全入口の拒否を維持している。
+- 決定: 同じT4で既存GraphAgentに型付きprepare/deliver/arm/commit/decision/resultを追加し、Aが予約・60秒offer・一回限りの決定を所有する。B/Cは元のscreen/process/revision/manual-input/roundと通知先の元processを照合し、既存pane.sockの現在UID/runと物理一byte入力を共有する。fresh proofは同じ完全run・epoch・link・lane・sample lifeの元を照合し、古いpinの期限を書き換えない。結果不明を再送しない。
+- 理由 / 代替案: rootが固定TSのGraphEngine/AgentPortとmessageを一次照合済み。元の監督・承認通知と画面は維持し、nativeに既存の入力所有条件を遠隔へ接続する。新しいbroker/role、B/Cの保存graph、旧wire互換は追加しない。Aは開始からJoinSet workerにstreamを保持し、Bの既存worker/通信枠はexact recipient cleanupとPTY結果・mux退役まで保持する。
+- 影響: protocol graph_agent/pane approval、machines capabilityとWeb現行一覧、serverのgraph proof・bridge graph_agent・pane graph_jobs/delivery/owner/approval_replyとrecipient mapを追加対象とする。private独立点検の参照不整合・曖昧namespace・切断待ち/停止joinの4点をv3で修正し限定再点検は指摘0。まず型検査と短試験を行い、実PTY・衝突・通信枠/停止の未検証を消さない。domain/Vueの遠隔delegate拒否は統合検証を通すまで維持し、未完了コードをコミット・受入しない。
+
+D110候補検証への遷移: protocolとserver lib/libtestの型検査を通過し、全遠隔・混成のhandlerが揃ったため、未コミットの隔離候補でdomain/Vueのdelegate入口を開いて実利用を検証する。本文・既存formと警告を流用し、endpoint登録・UUID・自己/重複を維持。入口とcapabilityだけを先にコミット/配布しない。実通信・一byte・切断/衝突/枠と正式T4の未検証は残し、対象短検査・独立点検後に通常build/限定server/GUIを同じsourceでまとめ、不要な二度のLTOを避ける。
+
+D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証拠にBindingScope経由で初回GraphDeliveryProofの4秒期限が残っていた。元のrequest/workspace epoch/content/GraphSelection/BindingRunを保つ既存read-only Graph targetのコピーだけを別に保持し、初回の配送/読み取りscopeは変更しない。元proofが現行な間に限定変換し、旧pinやdeadlineは延長しない。各返答のfresh proof/pin、同image・元screen/manual/round・grant/actor/lane・input gateと物理pollの検査を維持する。独立限定点検0件とroot一次照合後に適用し、同じ6.2秒の修正前失敗/修正後通常GUIで確認する。既存APIの認可を広げる別fallbackは作らない。

@@ -40,6 +40,10 @@ pub(in crate::runtime) use hub::agent_start::Receipts as StartReceipts;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkReservation, ForkSource};
 #[cfg(target_os = "linux")]
+pub(in crate::runtime) use hub::graph_remote_input;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use hub::remote_approval_recipients;
+#[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use notifications::{
@@ -456,6 +460,22 @@ enum Job {
         reply: oneshot::Sender<Result<bool>>,
     },
     #[cfg(target_os = "linux")]
+    PrepareRemoteApprovalReply(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<hub::approval_reply::RemotePrepared>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
+    AdmitRemoteApprovalReply(
+        super::pane_invocation::Authenticated,
+        hub::approval_reply::RemoteRoute,
+        PinnedActor,
+        sodashitsu_agent_observation::Kind,
+        Arc<sodashitsu_pty::InputGate>,
+        oneshot::Sender<hub::approval_reply::RemoteAdmitted>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
     PrepareApprovalReply(
         super::pane_invocation::Authenticated,
         Arc<sodashitsu_pty::InputGate>,
@@ -469,6 +489,54 @@ enum Job {
         oneshot::Sender<hub::approval_reply::AdmittedReply>,
         tokio::sync::OwnedSemaphorePermit,
     ),
+    #[cfg(target_os = "linux")]
+    RemoteDelegateAction {
+        link: Uuid,
+        id: Uuid,
+        live: Arc<super::lifecycle::RunSendGate>,
+        action: hub::graph_jobs::DelegateAction,
+        reply:
+            oneshot::Sender<Result<Option<Arc<graph_delivery::remote_pair::RemoteApprovalWrite>>>>,
+    },
+    #[cfg(target_os = "linux")]
+    StageRemoteApproval {
+        key: hub::remote_approval_recipients::RecipientKey,
+        row: hub::remote_approval_recipients::Recipient,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    #[cfg(target_os = "linux")]
+    DeliveredRemoteApproval {
+        key: hub::remote_approval_recipients::RecipientKey,
+        stream: Uuid,
+        gate: Arc<super::lifecycle::RunSendGate>,
+        proof: hub::graph_remote_input::DeliveredRecipientProof,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    #[cfg(target_os = "linux")]
+    CommitRemoteApproval {
+        key: hub::remote_approval_recipients::RecipientKey,
+        stream: Uuid,
+        gate: Arc<super::lifecycle::RunSendGate>,
+        fresh: PinnedActor,
+        kind: sodashitsu_agent_observation::Kind,
+        deadline: std::time::Instant,
+        relay: oneshot::Sender<hub::remote_approval_recipients::RemoteDecision>,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    #[cfg(target_os = "linux")]
+    RetireRemoteApproval {
+        key: hub::remote_approval_recipients::RecipientKey,
+        stream: Uuid,
+        gate: Arc<super::lifecycle::RunSendGate>,
+        reply: oneshot::Sender<bool>,
+    },
+    #[cfg(all(test, target_os = "linux"))]
+    RemoteApprovalContainsForTest(
+        hub::remote_approval_recipients::RecipientKey,
+        oneshot::Sender<bool>,
+    ),
+    #[cfg(target_os = "linux")]
+    GraphRemoteApprovalKey(hub::graph_remote_input::RemoteKeyAdmission),
     #[cfg(target_os = "linux")]
     GraphRemoteRefresh,
     #[cfg(target_os = "linux")]

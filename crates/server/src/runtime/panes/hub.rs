@@ -35,6 +35,9 @@ mod pane_management;
 #[path = "pane_transfer.rs"]
 mod pane_transfer;
 #[cfg(target_os = "linux")]
+#[path = "remote_approval_recipients.rs"]
+pub(in crate::runtime) mod remote_approval_recipients;
+#[cfg(target_os = "linux")]
 #[path = "tab_management.rs"]
 mod tab_management;
 #[cfg(target_os = "linux")]
@@ -690,6 +693,10 @@ pub(super) struct State {
     display_due: Option<tokio::time::Instant>,
     #[cfg(target_os = "linux")]
     graph_delivery: GraphDelivery,
+    #[cfg(target_os = "linux")]
+    remote_approval_recipients: remote_approval_recipients::Recipients,
+    #[cfg(target_os = "linux")]
+    pending_local_approval: Option<(remote_approval_recipients::RecipientKey, Arc<RunSendGate>)>,
     #[cfg(target_os = "linux")]
     graph_flight: Option<graph_jobs::ActiveFlight>,
     #[cfg(target_os = "linux")]
@@ -2308,6 +2315,10 @@ impl State {
             #[cfg(target_os = "linux")]
             graph_delivery: GraphDelivery::default(),
             #[cfg(target_os = "linux")]
+            remote_approval_recipients: remote_approval_recipients::Recipients::default(),
+            #[cfg(target_os = "linux")]
+            pending_local_approval: None,
+            #[cfg(target_os = "linux")]
             graph_flight: None,
             #[cfg(target_os = "linux")]
             graph_limits: tokio::sync::broadcast::channel(LIMIT_EVENT_CAPACITY).0,
@@ -3430,6 +3441,32 @@ impl State {
             #[cfg(target_os = "linux")]
             Job::DesktopPrompt(prompt) => self.desktop_prompt(prompt),
             #[cfg(target_os = "linux")]
+            Job::PrepareRemoteApprovalReply(authenticated, reply, _permit) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.prepare_remote_approval_reply(authenticated));
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::AdmitRemoteApprovalReply(
+                authenticated,
+                route,
+                fresh,
+                kind,
+                gate,
+                reply,
+                _permit,
+            ) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.admit_remote_approval_reply(
+                        &authenticated,
+                        route,
+                        fresh,
+                        kind,
+                        &gate,
+                    ));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::PrepareApprovalReply(authenticated, gate, reply, _permit) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.prepare_approval_reply(authenticated, &gate));
@@ -3440,6 +3477,94 @@ impl State {
                 if !reply.is_closed() {
                     let _ = reply.send(self.admit_approval_reply(&authenticated, admission));
                 }
+            }
+            #[cfg(target_os = "linux")]
+            Job::RemoteDelegateAction {
+                link,
+                id,
+                live,
+                action,
+                reply,
+            } => {
+                let _ = reply.send(self.remote_delegate_action(link, id, &live, action));
+            }
+            #[cfg(target_os = "linux")]
+            Job::StageRemoteApproval { key, row, reply } => {
+                let active = self
+                    .slots
+                    .get(&key.pane)
+                    .is_some_and(|slot| slot.active_run(key.run));
+                let local_pending = self
+                    .pending_local_approval
+                    .as_ref()
+                    .is_some_and(|(pending, _)| *pending == key);
+                let local_delivered = self.graph_delivery.has_approval_key(
+                    key.offer,
+                    sodashitsu_protocol::pane_invocation::Target {
+                        pane_id: key.pane,
+                        run_id: key.run,
+                    },
+                    std::time::Instant::now(),
+                );
+                let result =
+                    if self.clients.status() != Status::Running || !active || reply.is_closed() {
+                        Err(Error::Conflict)
+                    } else {
+                        self.remote_approval_recipients.stage(
+                            key,
+                            row,
+                            local_pending || local_delivered,
+                        )
+                    };
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::DeliveredRemoteApproval {
+                key,
+                stream,
+                gate,
+                proof,
+                reply,
+            } => {
+                let result = if self.clients.status() != Status::Running || reply.is_closed() {
+                    Err(Error::Conflict)
+                } else {
+                    self.remote_approval_recipients
+                        .delivered(key, stream, &gate, proof)
+                };
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::CommitRemoteApproval {
+                key,
+                stream,
+                gate,
+                fresh,
+                kind,
+                deadline,
+                relay,
+                reply,
+            } => {
+                let result = if self.clients.status() != Status::Running || reply.is_closed() {
+                    Err(Error::Conflict)
+                } else {
+                    self.remote_approval_recipients
+                        .commit(key, stream, &gate, &fresh, kind, deadline, relay)
+                };
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::RetireRemoteApproval {
+                key,
+                stream,
+                gate,
+                reply,
+            } => {
+                let _ = reply.send(self.remote_approval_recipients.retire(key, stream, &gate));
+            }
+            #[cfg(all(test, target_os = "linux"))]
+            Job::RemoteApprovalContainsForTest(key, reply) => {
+                let _ = reply.send(self.remote_approval_recipients.contains(key));
             }
             #[cfg(target_os = "linux")]
             Job::GraphRemoteProjection { grant, reply } => {
@@ -3489,6 +3614,8 @@ impl State {
                 });
                 let _ = reply.send(result);
             }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteApprovalKey(input) => self.graph_remote_approval_key(input),
             #[cfg(target_os = "linux")]
             Job::GraphRemoteRefresh => self.sync_graph_remote_peers(),
             #[cfg(target_os = "linux")]
@@ -5230,9 +5357,18 @@ pub(super) async fn run(
         let completion_result = state.completion_flights.join_next();
         #[cfg(not(target_os = "linux"))]
         let completion_result = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
+        let has_graph_remote_tasks = !state.graph_remote_tasks.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_graph_remote_tasks = false;
+        #[cfg(target_os = "linux")]
+        let graph_remote_task = state.graph_remote_tasks.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let graph_remote_task = std::future::pending::<()>();
         tokio::select! {
             biased;
             _ = status.changed() => {}
+            result = graph_remote_task, if has_graph_remote_tasks => { let _ = result; }
             _ = display_result => {
                 #[cfg(target_os = "linux")]
                 { state.display_pending = None; }
@@ -5320,6 +5456,27 @@ pub(super) async fn run(
             Some(job) = live.recv() => state.authenticated_job(job).await,
         }
     }
+    // Revoke staged/active recipient entry points before closing the Hub queue
+    // or joining any worker; a worker observing Stopping plus a closed queue
+    // may treat the missing cleanup ACK as a synchronously retired map entry.
+    #[cfg(target_os = "linux")]
+    {
+        state.graph_delivery.stop_remote_approvals();
+        state.remote_approval_recipients.shutdown();
+        if let Some(flight) = state.graph_flight.take() {
+            flight.revoke_for_shutdown();
+            // Own the pending result until it resolves. Dropping the completed
+            // progress then releases any queued worker handle; a local tracked
+            // input continues to its own receipt before this task finishes.
+            state.graph_remote_tasks.spawn(async move {
+                let mut flight = Some(flight);
+                let _ = graph_jobs::completed(&mut flight).await;
+            });
+        }
+        if let Some((_, gate)) = state.pending_local_approval.take() {
+            gate.close();
+        }
+    }
     receive.close();
     live.close();
     while let Some(job) = receive.recv().await {
@@ -5377,7 +5534,7 @@ pub(super) mod operator_jobs;
 pub(super) mod agent_keys;
 #[cfg(target_os = "linux")]
 #[path = "graph_jobs.rs"]
-mod graph_jobs;
+pub(super) mod graph_jobs;
 
 #[path = "task_jobs.rs"]
 mod task_jobs;

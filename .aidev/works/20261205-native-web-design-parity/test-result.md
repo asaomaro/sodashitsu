@@ -1861,3 +1861,114 @@ D107–D109 チェックポイントの最終結果:
 - `remote-approval-source-output-positive-v1`: **exit0/941.919秒**、log `faf75474cd709a23900f04a75ed95d27faf3aa64d0cb658ddc55ec56b8578659`。同じrelease条件の通常test build後、修正した承認取消試験1件成功（6.89秒）。通常test binary `bin/server-tests-remote-notices-positive-v3` SHA `fcb290b01dd40597234d13ca8d8a8f4d5674cb7b9e4fab76e1dc26d3eb2357ff` を保存。
 - `remote-approval-source-output-repeat-v1`: 同じ保存済み通常test binaryで2回追加成功（6.88/6.87秒）、exit0/13.879秒、log `207546b1432620720cdcbfa5490428fda2a0ef6bc7fe968e15d98047aaa94ccb`。期待resolvedと履歴/非入力のassertは維持。先の35成功と合わせ、限定36ケースの未解決失敗は解消。fixtureだけの変更であり、通常製品binaryのCCAと既成功の通知GUIはそのまま有効。全36を重複実行していない。
 - owned Rustのrustfmt、差分、aidev strict/coverage、進捗台帳整合が成功。別件11WIPを除いて作業ブランチのチェックポイントへ記録する。遠隔delegate・T4/T6全体の独立点検・T7正式配布/cross/fresh final/main統合は未完了のまま、次へ継続する。
+
+### D110 遠隔承認代理（型検査・短試験中、未受入）
+
+- private protocol-v1/runtime-v3をrootが一次コード読解し適用。domain/Vueの遠隔delegate拒否は維持。phase/所有の独立点検で4指摘を修正し、その修正差分再点検は0。既存fixtureによる実channel peer close/exact key再登録の試験案を追加したが、まだ実行していない。
+- `remote-delegate-short-v1`: exit101/171.907秒、log `34940fea1eb1b3e44ff04c6b778b1ee1475548bf3fdae18cca98a9481784ef4f`。新capability wire1件/Web machine11件成功。protocolはjson feature指定不足で0件のため成功件数へ含めない。server lib/libtestはbridgeから呼ぶlock_observedの可視性E0624で失敗した。
+- methodの可視範囲を既存GraphSelectionと同じruntime内に揃え、guard/権限条件は変更しない。未使用追加importを除去し、json feature明示のprotocol試験とserver --tests型検査をv2で確認する。まだ通常binary/実代理byte/GUI/通信枠・衝突/A停止は未検証。正式T4と配布の受入は継続する。
+
+D110短検査の修正後:
+- `remote-delegate-short-v2`: **exit0/156.360秒**、log `af8c1f2a3964cb709a1fa56d6a3670307d8f225fabc327006f2edf5b60ae2963`。json feature明示のprotocol graph_agent **2件成功**、server lib/libtestの型検査成功。v1のwire1/Web11成功は変更していないため再実行していない。
+- peer close試験の追加独立点検で、手元のmux retirementは相手workerのdropより先行可能と確認。rootも既存mux driverの記述を一次確認した。cfg(test)の完全RecipientKey読取りでB Hub上の実不在を待ってから、同じキーの次のDeliverを一度だけ行うv2へ修正。これは製品RPCではなく、固定sleepや不明な配送の再試行は加えない。実行前に型を再確認する。
+
+D110入口接続後の短検査:
+- `remote-delegate-short-v3`: **exit0/220.312秒**、log `291fd32effb7664a36489ef94b828da87935333ad25d73c36bc45faf68ee0f14`。domain graph_links87件、Web graph remote/core24件、vue-tscと新しいcfg(test) Hub probeを含むserver lib/libtest型検査が成功。誤って列挙した存在しないowner試験は実行件数に含めない。
+- `remote-delegate-web-snapshot-v1`: **exit0/7.931秒**、log `66ccc58a3486009a63288e48695cdfbc6ccca6df8565692471fcbf302c54f74c`。未実行だった既存limit3件だけを追加成功し、合計Web graph27件。候補bundleと不変なdelegate-candidate-dist-v1を保存（entry index-B_Xx4aq3.js）。正式Rust埋込配布ではない。
+- GUI v2の構文と、保存済み旧通常binaryでのA/B/C・4実PTYの起動/正常終了だけを `remote-delegate-fixture-startup-v1` で成功（exit0/17.459秒、log `886757b15cc8688489071c60b3172bace8a209dd3288108751444f64a78d725a`）。代理返答はまだ実行していない。実通知のofferとGraphAgentのCommit ACKを照合してからCLIを一度呼び、資格やフレーム本文は証跡に残さない。
+- rootが既存realm/linkの実コードを照合し、realm closeはactor失効だけでsource側の最大60秒readを直接閉じないことを確認。承認元のArm/Decide待ちにactor終了監視を加え、受理済みキーの結果所有を維持する最小修正と実realm終了の代表を準備中。これを解消するまで重いbuildを開始しない。
+
+D110 realm終了の限定修正:
+- source Arm/Decide待機とrecipient Commit待機でactor終了を監視し、受理済みsource入力はrevoke後も同じfutureを回収する。rootがrealm/link/mux実コードを照合しprivate v2を適用、限定独立点検0件。実試験はArmed後60秒待機中にRealmCloseし、client stream保持のまま5秒以内のserver側close→drop/retired→新realm Catalogを要求する。Arm前/recipient Commit前/受理入力中の全interleavingをこの一件で検証したとは扱わない。
+- `remote-delegate-short-v4`: exit0/95.688秒、log `564afaeaf35973a31bc37d5c37955f492fa9cf57f5135869a01a811793426d95`。server lib/libtest型検査成功。既存警告あり、実libtestはこれから。
+- 実Hub上のRuleState/hostedの同一offer衝突は、既存fixtureに本物のmixed original proofとpending reservationを生成するhelperがなく、predicate試験だけで両登録順を受入済みにはしない。private namespace-tests-v1/README.mdへ不足と最小後続案を記録。T4全体の未検証として維持する。
+- 同じsourceを固定して `remote-delegate-positive-v1` の通常server libtest対象群→通常soda buildを開始。GUIは候補snapshotを使い、正式埋込配布とは区別する。
+
+- `remote-delegate-fixture-startup-v2`: exit0/16.964秒、log `20f8b9287f99c72769561dcca794385706672c5020432b8337c1d530efb9880a`。private GUIv3のPython構文/Node構文、旧保存通常binaryでA/B/Cと5実PTYの起動・通常終了を確認。代理返答の証拠ではない。v3はB→C/同BにA→B/B→A混成を追加し、rootがv2との差分とcurrent local node key/endpointを読解。B→AのArm ACKはA側Active処理前の可能性があるため、単一CLI成功時のadmitted pathのみ証拠とし、早期失敗をretryや確定製品不具合にしない。
+
+D110 初回通常server実行:
+- `remote-delegate-positive-v1`: exit101/922.722秒、log `41b0070225573f68cf33377fa76fcd23f31eb0b9224aff49b996283a3c3f9cd6`。通常test build14分34秒、45件43成功/2失敗。保存通常test binary `bin/server-tests-remote-delegate-positive-v1` SHA `3e13d34e08d3cbeb91f4f708b7678af489f398644d7dc59e48682779727e97b8`。失敗のため続く通常soda buildは未実行。
+- `remote-delegate-failure-isolate-v1`: 同binary/新隔離環境/バックトレースでexit101/0.257秒、log `a360bb27fc0a5017c9c1cb737999f9821c5b4693f285b2ce16c009b4694fa494`。失敗2件はどちらもdelegate_sample→receiveのConnectionReset、0.19秒で再現。初回filter表記が実関数名と違い未実行だったapproval_origin_requires_same_lane_epoch_link_lifetime_and_complete_runを追加成功し、再compileなし。
+- rootがB handlerと通常Observer::openを直読し、test helperがObserve/Baselineを省きfirst Sampleを送っていたことを確認。first Sampleは明示拒否される正しい動作で、realm/cleanupの対象assert到達前のfixture失敗。Observe/Baseline/Changedと正しいSample照合、case中observer保持を最小修正する。43成功の変わらない既存群を再実行せず、修正fixture2件を通常testで確認する。
+- 通常soda buildを別recipeで開始して、GUI候補による追加の機能診断と次のtest buildをまとめる。未解決失敗を受入済みとしてコミットしない。
+
+- `remote-delegate-normal-v1`: exit0/550.945秒、log `bf067e94748d69d3e4a04df3848c5e802e71a3cdf6b482d83adc0c7a45e44641`。通常soda build成功。私有保存 `bin/soda-remote-delegate-positive-v1` SHA `795d39d0d9c6caa53f5f79dda82a1f1f8f78c69ac094b66de47438370f4bc681`。その後cfg(test)のdelegate_sampleだけをObserve/Baselineと観測stream保持へ修正しscoped rustfmt。限定独立点検0件。通常製品処理の変更なし。short-v5型検査と同じ保存binary/候補snapshotのGUIv3診断を開始、実結果は未確定。
+
+D110 GUI候補での応答寿命問題:
+- `remote-delegate-short-v5`: exit0/89.522秒、log `3c60ba5994e8711ca6e485b3d0e08c3f8433e979ce06aab4de25a4b22134231a`。Observe/Baseline fixture修正を含むserver lib/libtest型検査成功。実fixture2件は再build待ち。
+- `remote-delegate-gui-v3`: exit1/65.254秒、log `0a1ba0d9c8a2f8538e2b767b53f2a690077c48aac4bbfcf7c7961dde586a85e3`。通常795d候補と不変delegate snapshot。B1→Cの613bytes通知は全量受信、一方browser graph_firedはfailed/write_unknown、返答CLIは未発行。他pane入力0、pageerror0/正常cleanup。候補未受入。
+- rootがClientLease::drop・GraphAgent handler・recipient input/proofを直読し、唯一のleaseをinput futureへmoveし終了後にclient登録を失う構造を確認。DeliveredRecipientProofはgrantだけを持ち、以後のApprovalDeliveredの物理fenceが拒否される。旧Deliverはworkerへcloneを渡す。recipientへcloneを渡して元leaseをexact row cleanupとmux退役後まで保持・明示dropする最小修正を適用。限定独立点検も原因と修正範囲を支持、source側はRemoteSourceAuthorityがleaseを保持し同じ漏れなし。ログだけがdropを直接traceしたとはしない。
+- `remote-delegate-short-v6`: exit0/89.447秒、log `870228bc314297fa5dce50f5461f2276ef5339df0c432390a1fe28d8cf3582ca`。修正後server型検査成功。remote-delegate-positive-v2で当該fixture2件→通常soda buildをまとめて開始。source固定中。GUIv4は同4ケース/同assertのまま診断段階とブラウザのfailed配送の即時検出を追加し、matching通常v2で再確認する。旧795dのGUI失敗は寿命修正前の実例として保存する。
+
+D110 対象fixtureの承認round前提:
+- `remote-delegate-positive-v2`: exit101/823.92秒、log `9f19a4bb1385652e27c934c8bd58bfe46f3407bc7f9bad1d3a32c3801f0d52e7`。通常test build13分23秒、対象2件はどちらもdelegate_sample:397の10秒timeoutで失敗。realm/recipient cleanupの対象assert到達前。続くnormal buildは未実行。保存通常test binary `bin/server-tests-remote-delegate-positive-v2` SHA `87a0f27f9bacc262c7b844206f142288c9888cf74015c2b75a453b8ea395525f`。
+- 独立原因点検後、rootがtracker/timeline.rs全文とdetect.rsを直読。初期Approval::Unnumberedと3秒grace、通常画面(ScreenIdle/Working)を確認後に限るCleared→Blockedの番号付与を確認。fixture sourceは起動からblockedのまま、報告だけでは通常画面の観測にならず、番号付き承認を要求するhelperの前提を満たせない。実際の途中sample値は未採取で、他要因が同時にないことまでは断定しない。
+- 既存switch-to-approvalもoverlay用でYes選択・4行/カーソル条件を満たさない。既存shared scheduled_fixture.pyにswitch-to-full-approvalの3行だけを追加し、既存show_blocker()を使う試験案を準備。全paneをcomposerへ、同一Observe laneで実Idle確認→full blocker→Blocked+roundを待つ。期待値/10秒は維持し、生成時string replaceは避ける。限定独立点検中、normal build終了後に適用。製品の検出・round判定は変更しない。
+- lease保持修正の通常binaryを独立recipe remote-delegate-normal-v2で作成中。GUIでの実利用診断とfixture修正を先行し、追加の重いtest build前に前提を照合する。候補未受入・T4未完了を維持する。
+
+- `remote-delegate-normal-v2`: exit0/509.606秒、log `a66ffbf1666ec3f3a220c690c54c0b45f10bed4d16c52b82cd2df3069ca88b60`。通常soda build成功。保存 `bin/soda-remote-delegate-positive-v2` SHA `01c18a8b0b5deade092670ad0715df44e25dcacf45dbbb0c620123062627ddfb`。旧795dとの差はrecipient leaseの保持修正（その他はcfg(test) fixture）。
+- 通常build終了後にIdle→full blockerの試験修正を適用。所有対象にcfg(test)共用scheduled_fixture.pyの3行を追加（31paths）。既存overlay分岐不変更、Python AST/scoped rustfmt/diff check成功。timeout失敗には最後のsample sequence/evidence/has-roundの安全なenum情報だけを表示し、本文・資格・実環境情報は出さない。short-v7型検査と保存01c18通常binary/不変snapshotのGUIv4診断を開始。
+
+D110 actual一byte経路の二重ロック:
+- `remote-delegate-short-v7`: exit0/83.189秒、log `14d9b2fffa12810057d16ca1fe2b37e9de113a93aec5cdf9fd7e527aed346b3d`。Idle→full blocker/失敗時の安全なsample診断を含むserver lib/libtest型検査成功。
+- `remote-delegate-gui-v4`: exit1/40.852秒、log `9ff46133cf8253d3a74551ee496dfb1f7ace7ef5b4704604669fbeeadcaa6dbe`。01c18通常binaryでC全量613bytes、browser sent、recipient Commit ACKまで成功。6.2秒後の一回CLIはcode1/source入力0、他pane追加入力0、pageerror0/正常cleanup。短期限だけの原因とは断定しない。
+- `remote-delegate-gui-v5`: 同じ01c18で別の隔離インスタンス、待機だけを除いて一回返答。exit1/34.527秒、log `5db6a9a84e80ea01e1f5eb6e8fbab03fcfc9034231c958d5fc7231740b4e295b`。CLI InputUnwritten、B response phases prepared/armed/result、C delivered/committed/decision。source0 bytes/notice613、CLI再試行なし。この切り分けは遅延機能の受入ではない。
+- rootがowner.start_remote_approval_reply、PTY write_ready、OutputStamp::with_currentを直読。guard_same_outputで同じcounters/epochを設定した後、write_readyがoutput_epoch mutexを保持してcallbackへ入る。追加remote callbackで同じstamp.with_currentのtry_lockを再度行うため必ずNoneになり、step.performに到達しない。準備時のstamp/画面/同一image/手入力照合とPTYのepoch/FIONREAD/期限/preflightを保ったまま、物理callbackの重複try_lockだけを除去した。既存local approvalも同じPTYガード下でstep.performを直接呼ぶ。限定独立点検が原因とガード維持を確認。
+- `remote-delegate-short-v8`: exit0/93.731秒、log `6ab872a0b19297cba39413bf74644806e89ca5a97bc219d65dd128a7798980df`。修正後の型検査成功。通常server normal-v3を作成し、先に実利用5ケース（4positive/初回6.2秒待機とsource画面変更後0byte）を診断する。追加の重いlibtest前に残る製品問題をまとめ、同じ43成功群は再実行しない。
+
+D110 修正済み通常v3と遅延/即時診断:
+- `remote-delegate-normal-v3`: exit0/519.689秒、log `ac0288556cd9449db572a084f75eac7ad0408c59be1cb87c5594b275abcecc4c`。保存通常binary `bin/soda-remote-delegate-positive-v3` SHA `00cf0da6ea31a1465f5726cd3c66da15172add827cf486b42e3b48cfb7ccdca1`。lease保持・物理callback重複ロック修正を含む。
+- `remote-delegate-gui-v7`: exit1/40.396秒、log `d69ca36b9640214580d4a35b80afe18392a04d961a3f38de91505cb99b0cc83c`。通知613bytes/browser sent/Commit ACK後6.2秒の一回CLIはApprovalUnavailable。B prepared/armed、C delivered/committed、Decision未観測、source入力0、正常cleanup。遅延返答は未受入。
+- `remote-delegate-gui-v8`: exit1/61.279秒、log `e346d688d787938e9507568f020b55f7d2ff79f9b9a8b56c6201781c2c8b448d`。待機を除いた追加診断版は最初のnotice待ちで失敗、CLI未発行/全capture0/正常cleanup。早期失敗時のphase採取がなく、即時キー修正の成否は判定できない。同じ修正済みbinaryに対し既知v5 driver/fixtureを変更せず、新しい隔離artifactで即時経路を確認する。
+- 遅延のstatic点検ではrecipient Commitがactive deadlineへ更新、CLIがfresh pinを取り直すことを確認。graph observationの5秒鮮度条件等は候補だが実際の拒否箇所未採取、原因とは断定しない。guard/timeout緩和は行わない。重いlibtestの追加buildは実利用側の切り分け後にまとめる。
+
+- `remote-delegate-immediate-v9`: 既知v5 driver/fixtureを変更せず00cf通常v3で実行、exit1/60.344秒、log `9943887d885a3e1a2ea06313418de0893ca3797dad1433bbd1c4adce6ef3fc6e`。最初のnoticeで失敗、返答未発行。追加phase計測だけが早期失敗の原因という仮説は支持されない。
+- `remote-delegate-gui-v10`: v5のassertと待機を維持し失敗時のsafe phase/browser配送結果だけ追加。exit1/80.734秒、log `a3db47636473eaabf9d42fd1fd455c3ad9681edffc8920f1a9033263d9473a11`。B1→C approve・同BのB2→B1 cancel・A1→B2 approveは各一回CLI成功/正しい1byte/重複拒否/他pane不変/history/used1まで通過。第4経路B1→A1は粗いdelegate段階で失敗しCLI未発行、graph_firedは3sentだけ。4経路全受入や遅延受入にはしない。connectの細分診断とremote sampleの安全なevidence/round計測をprivateに準備する。
+- 43既存成功+origin1成功を再実行せず、修正済みfixtureのpending realm終了/recipient peer終了の2件だけを `remote-delegate-positive-v3` で開始。コンパイル中は製品sourceを固定する。
+
+- `remote-delegate-gui-v11-delayed`: exit1/40.895秒、log `e4e6b5486632a642e1b787a723d21d01a23a921c0aab40a1f30a9626b2b536b6`。6.2秒後ApprovalUnavailableを再現。直近の実専用SampleはB1 blocked/round有/age212ms、B2 idle/257ms、C idle/313ms。Commit ACK後も観測は継続し新鮮。古い観測だけを原因とはしない。
+- `remote-delegate-gui-v11-local-first`: 新規隔離instanceでB1→A1を先頭に実行、exit0/35.561秒、log `ab115059bfb0e3d4103a024c4a024ffadf7eb3f55b89fbcd80d44b76c56a811b`。一回cancel/ESC1byte、duplicate拒否/他pane不変/同history/used1/正常cleanupが成功。通常v3で4経路は個別に成功したが、遅延とsource変更は未完了。v10での4経路連続の失敗を解消したとは扱わない。
+- rootがBindingScope.publish_run→Target.with_current→GraphDeliveryProof.currentまで一次照合。DeliveredRecipientProof.bindingに最初の4秒input-proof由来Targetが残り、fresh pin取得後もadmitで元deadlineを検査する。source freshもoriginal.bindingをcloneしており元Tail4秒を再検査する。長期offerを旧pin/旧input期限の延長で実装せず、元run/selectionのidentityと各回fresh入力権限を分ける限定修正を点検する。製品sourceは進行中compileの終了まで不変更。
+
+- `remote-delegate-positive-v3`: exit101/827.173秒、log `2632dd28c90040e4d1a74d34c1540e399f8397b7f7f757595404ffff18e322b7`。通常test build13分33秒、2件失敗。保存通常test binary `bin/server-tests-remote-delegate-positive-v3` SHA `09797896d3dc1dd215ab390e2521a9bdfa97d760eb2eab4b51d2afa2a5c1d5fa`。realm側はreceive閉鎖、recipient側はdelegate_sample source=true/Unknown,falseの10秒timeout。
+- `remote-delegate-failure-isolate-v3`: 同保存binary/別隔離stateでexit101/20.269秒、log `e9346bc63813da14241886d5fdb72720d99a50ca6812f2954b85c8242e61d513`。両方ともdelegate_sampleのUnknown,falseで10秒timeoutを確認、realm/cleanup対象assert未到達。
+- rootがLiveConfig.default(132x43)、Screen.capture_observationの末尾24行、strict blocker4行を一次照合。共用full fixtureの質問文が1-based19行目で観測範囲20〜43行の外にある。composer22/23行は入るのでIdle→full後Unknownと整合する。製品の観測上限・検出条件は変えず、新fullフラグだけ20〜23行へ描く最小試験修正を準備。実default寸法の通常binaryで確認してから追加test buildを判断する。
+- 期限の限定3file修正はソース固定解除後に適用し、scoped rustfmt/diff検査成功。D110所有対象は33paths。`remote-delegate-expiry-v1` の型検査が成功し、通常soda buildへ進んだ。試験fixture行位置の修正はこのbuild終了まで未適用。
+
+- `remote-delegate-screen-rows-v1`: 保存00cf通常serverでWS resizeなし/同じbash set-m・codex実PTYに元asset/私有修正版assetを使い、HTTP実観測の分類だけ比較。exit0/1.613秒、log `ff9ecdf0e5dd1b195dcd02478c9c9219b0f197847b3ab15231ad6fe0ba548671`。生出力:
+  ```text
+  original_row_19: idle -> none
+  patched_row_20: idle -> screen_blocked
+  ```
+  この診断はgraph round/realm終了/Hub row cleanupの受入を代替しない。新fullフラグの描画位置だけの修正根拠とし、現通常build終了後に適用する。
+
+D110 遅延返答修正の通常候補:
+- `remote-delegate-expiry-v1`: exit0/611.218秒、log `964091b853313ac38ac85b7a4a30cd30eb4ec1762feaa686b4a837c05a5e5519`。server lib/libtest型検査と通常soda build成功。保存 `bin/soda-remote-delegate-positive-v4` SHA `8c2ff8114a7611b74d0902a47a7dcd618663de010a9022223db40b84c3dba56d`。診断出力のない通常binary。
+- build後、新full fixtureだけ20〜23行へ描く最小修正を適用。旧show_blockerの既定19とoverlayのbytesは不変。Python AST/diff検査成功。
+- `remote-delegate-expiry-tests-check-v1`: exit0/83.553秒、log `408ae0f23ac1ec3cedea157a9758d6438b38cbf47fe3269e01812c46d90130df`。新fixtureと期限修正のserver lib/libtest型検査成功。
+- `remote-delegate-final-gui-v1`: 通常v4と不変delegate snapshotでexit1/88.121秒、log `8de6f03b2110473f48a8764ad31b4fbf1bb258860ea1bb1a62b19002a3d0794c`。B1→CはCommit後6.2秒待機から一回approve/CR成功（修正前v11と同じ拒否を解消）、同BのB2→B1 cancel/ESC、A1→B2 approve/CRも一回成功/duplicate拒否/他pane不変/used1/historyまで成功。最後B1→A1のフォーム保存が拒否され、4経路全体の終了は失敗。
+- rootが既存client-core graph/validate.tsとLinkPanel.saveを一次照合。承認は同じsourceの相手が1つまでなので、B1→Cを残したままB1→A1を足すfixture自身が既存規則に違反する。validationを変更せず、未使用source C→A1へ置き換えて同じremote→localを確認する。先のv10の粗いdelegate失敗とも整合する。新候補はprivate準備中。
+- 修正済みdefault画面の分類実証と型検査後、pendingのrealm終了/recipient cleanup2件だけを `remote-delegate-positive-v4` で開始。sourceを再び固定し、同通常v4でsource変更後の非入力GUIも実行する。
+
+- `remote-delegate-gui-v12-source-change`: 通常v4でexit0/35.694秒、log `162ea8bd08b8d03b4113550c267595c1311e21ad5c5c4a87f8d1038878f33c1d`。B2→Cのexact full notice/Commit/browser sent後にsourceを実Idleへ変更し、一回CLI拒否/空stdout・全paneの追加入力0・A used/sent1とprefixだけの履歴・B/C graph空・正常cleanupが成功。rootがPASS graph画像も確認した。source画面変化を無視して返信する修正ではない。
+- private v13の4件目はC→A1へ変更し、機器Cのprefixを元のラベル規則で期待する。v12→v13差分をrootが全文読解し、fixture.py bytes同一/Node構文成功。既存のone-supervisor検証を保った4経路と6.2秒待機を通常v4で確認中。
+
+- `remote-delegate-gui-v13-full`: 通常v4/不変delegate snapshot、exit0/78.689秒、log `0ea07a666d2bd534d26502ba81896fe486077c337f94a85363a94171ea31967d`。B1→C approve（Commit後6.2秒待機）、同BのB2→B1 cancel、A1→B2 approve、C→A1 cancelの連続4経路でexact notice・CR/ESC各1byte・duplicate拒否・他pane不変・browser4sent/各used1/元prefixだけのhistory・B/C graph空が成功。one-supervisorの既存規則を保ちsourceを重複しないfixtureとした。rootが最終graph画像を確認、JSエラーなし・通常cleanup成功。候補snapshotは正式Rust埋込配布とは区別する。source変更後0byteは直前の独立source-change候補で成功済み。
+
+T4 Codex完了から自動要約の追加代表:
+- rootが固定TSのSummaryService.ts99–143とcomposeServer.ts783–793（working→idle/source/config/枠/debounce）、既存AgentToolsSettings/ConversationWindowの自動更新導線を一次照合。Rust Hub.auto_tickのrun/report世代/settings/元workspace照合と既存Codex物理完了試験・Source summary読取形式を確認し、新しい実装を追加せず既存経路の結合代表を用意した。
+- private fixtureは成功済みClaude自動要約GUIからCodex入力元だけを派生。識別用Python模擬Codexの実PTY子が実sodactl report-hook（SessionStart/同turn Submitted/Stop）をpane.sockへ送り、自然なworking/idle画面と私有Codex rolloutを使う。要約モデルは隔離した既存Claude制御fixture。実Codex provider/モデルの受入とはしない。
+- `codex-auto-summary-browser-v1`: 保存通常v4と不変delegate snapshot、exit0/42.663秒、log `12d82c4594e7cbc45ff7f19ad1592d309865aed50e606ecfbc8c0ab936b13234`。既存Settingsで自動更新を有効にし、全browser contextを閉じてから同turn完了→要約runner1回、資料marker入りpromptを確認。重複Stopで追加起動0、再接続後に既存会話要約画面のcache「要約結果 1」をDOM確認。JSエラー0・通常終了/子reap成功。新規製品変更・全Claude行列の再実行はなし。これで以前未了だったCodex入力元の一代表を補うが、他provider/remote/要約実行モデル全体やT4正式点検を受入済みにしない。
+
+T4グラフ窓の遅延フレーム代表（継続中）:
+- rootが原典GraphTerminalController全文とGraphTerminalLayer/TerminalHost、採用native-mainの画面切替closeAllとnative-connection.setGraphView/resize権限を一次照合。A窓を開くとAのtabを選ぶ既存制御を保ち、baseへ切替後はB tabを明示選択して実begin/ACKを待つ。自動でBへ戻す新仕様を追加しない。
+- `graph-terminal-hidden-browser-v1`: 通常v4/不変snapshot、exit1/15.571秒、log `7af4d6b76694faeb0f3f9162a5e115cc74bbcc996c143ad917f0bd3ac1ee5cbc`。実A端末フレームを中継で保留し、base/B明示選択→B実begin/ACKまでは成功。保留解放後の粗いrelease-and-verify段階で失敗し、正確なassertが診断にないため製品不具合とは未確定。新private診断で各assertと安全なfocus/current/input/resize/outputの真偽だけ採る。元の代表はBのcurrent ACK後を対象とし、base A→B切替途中の受理済み操作と混同しない。既存フレームを偽造せず、hidden/遅延が成功したとは記録しない。
+
+D110 接続終了2件の最終通常test確認:
+- `remote-delegate-positive-v4`: exit101/819.557秒、log `66c7c313bb72f27713163492ee8eba8b07ac7b950fa7c7da7f0aa9e55bd300d9`。通常test build13分31秒。source realm終了は成功、recipient側はreceiveのmachine stream closedで失敗。保存通常test binary `bin/server-tests-remote-delegate-positive-v4` SHA `f16f7006325ddd51d57b9e846260c3c63de473165d504aef2cc9c33d9ad45317`。
+- `remote-delegate-failure-isolate-v4`: 同保存binary/別隔離state・バックトレース指定でrecipient1件を実行、exit0/9.79秒、log `3a5093ee2ba88d4faa350987ed8401ca6ac34a8152dde34736a4d244efac38c2`。ソース変更・再compileなしで成功。
+- `remote-delegate-lifecycle-confirm-v1`: 同保存binary/新隔離stateで2件を続けて確認、exit0/13.795秒、log `1b7356bc1bff3b1b042c4d045745a0fadbf468beff7f720af2e6a37b6ae0cfca`。Armed後realm closeでstreamを保持したままserver終了、retired後新realm Catalog成功。recipient Commit後のstream切断でexact Hub row不在を待ち、同じキーの次のDeliver/Commitを一回実行し、両回のrow退役とCatalogを確認した。初回のreceive閉鎖は非再現だが原因未確定とし、負荷原因や一般的な安定性を証明したとは扱わない。
+- 33所有pathのRust scoped rustfmt --check、差分空白検査、aidev verify --strict、coverage13/13とprogress --checkが成功。正式T4全体taskcheck/cross/fresh final/通常埋込配布・別worktree smokeは未了。両実登録順の衝突/通信枠飽和/受理入力中停止の未検証を維持し、今回を限定チェックポイントとして扱う。
+
+- `graph-terminal-hidden-browser-v2`: exit1/15.48秒、log `840a291dd7c8fa68b62b6305be62ac8de24e53e8c21144792d5d6b0f463d6eae`。新B begin/ACK後に旧Aだけを解放するとB current/focusがなくなり、入力/resize0・pageerror0。rootがClientのordered consumer、unknown entry拒否とunsubscribe ACK後のentry削除を直読。fixtureが同一WebSocketでAだけ保留し、後続unsubscribe ACK/B beginを先行させていたため、実通信では不可能な順序を作る。検査を緩めずFIFOを保った試験に修正する。
+- `graph-terminal-hidden-browser-v3`: FIFO保留版はexit1/21.982秒、log `556fa2ce3df3356ba3c395017c5026474c303a97638d39e5e13061415afba7bc`。保留中のA unsubscribe送信待ちで失敗。先行input/control返答も保留するため、後続controlの送信を解放前条件にするfixtureは循環待ちを作る。Bの実DOM選択とA窓退役の後にFIFOを解放し、その後新B begin/ACKを観測する代表へ訂正中。どちらもhidden/遅延の受入には数えない。

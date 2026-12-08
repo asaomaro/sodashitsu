@@ -96,6 +96,28 @@ impl RemoteProof {
             })
         })
     }
+    /// Compare the immutable origin of a later observation without renewing
+    /// either proof. The caller must authorize with `fresh.with_current` (or
+    /// `with_pair`) and enforce the offer's own independent deadline.
+    pub fn same_approval_origin(&self, fresh: &Self) -> bool {
+        self.machine() == fresh.machine()
+            && self.epoch.same_epoch(&fresh.epoch)
+            && self.link.same_link(&fresh.link)
+            && Arc::ptr_eq(&self.lane, &fresh.lane)
+            && Arc::ptr_eq(&self.sample_life, &fresh.sample_life)
+            && self.run.workspace_id == fresh.run.workspace_id
+            && self.run.tab_id == fresh.run.tab_id
+            && self.run.pane_id == fresh.run.pane_id
+            && self.run.run_id == fresh.run.run_id
+            && self.run.agent_id == fresh.run.agent_id
+    }
+    /// A result receipt may outlive the sampled screen state. This holds only
+    /// the original profile epoch and physical link; callers additionally
+    /// hold the exact already-admitted attempt gate and their own deadline.
+    pub fn with_connection<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        self.epoch
+            .while_current(|| self.link.while_open(|| Some(f())))
+    }
     pub fn matches_link(&self, link: &link::Handle) -> bool {
         self.link.info().connection == link.info().connection
             && self.link.info().peer == link.info().peer

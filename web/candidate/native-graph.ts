@@ -167,10 +167,9 @@ export class NativeGraph {
         case 'add_node': {const target=pane(op.key);if(!target.includes(':'))throw new OperationError('unavailable');return {op:'add_node',key:graphWireEndpoint(target),x:op.x,y:op.y};}
         case 'remove_node': {const target=pane(op.key);if(!target.includes(':'))throw new OperationError('unavailable');return {op:'remove_node',key:graphWireEndpoint(target)};}
         case 'rekey_node': {const target=pane(op.key),next=pane(op.newKey);if(!target.includes(':')||!next.includes(':')||target.split(':')[0]!==next.split(':')[0])throw new OperationError('unavailable');return {op:'rekey_node',key:graphWireEndpoint(target),new_key:graphWireEndpoint(next)};}
-        case 'add_link': {const from=pane(op.from),to=pane(op.to),rule=ruleFor(op.kind,op);if(rule.kind==='approval'&&rule.mode==='delegate'&&(from.includes(':')||to.includes(':')))throw new OperationError('unavailable');return {op:'add',from:graphWireEndpoint(from),to:graphWireEndpoint(to),rule,limit:op.limit??LINK_LIMIT_DEFAULT};}
+        case 'add_link': {const from=pane(op.from),to=pane(op.to),rule=ruleFor(op.kind,op);return {op:'add',from:graphWireEndpoint(from),to:graphWireEndpoint(to),rule,limit:op.limit??LINK_LIMIT_DEFAULT};}
         case 'update_link': {const existing=this.config!.links.find(link=>link.id===op.id);if(!existing)throw new OperationError('not_found');
           const rule=ruleFor(existing.rule.kind,op,existing.rule);
-          if(rule.kind==='approval'&&rule.mode==='delegate'&&(existing.from.includes(':')||existing.to.includes(':')))throw new OperationError('unavailable');
           return {op:'edit',id:existing.id,rule,limit:op.limit??existing.limit};}
         case 'remove_link': return {op:'remove',id:op.id};
         default: throw new OperationError('unavailable');

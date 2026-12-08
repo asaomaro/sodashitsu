@@ -452,3 +452,38 @@ fn terminal_file_channel_has_strict_wire_name_and_capability() {
     assert!(Control::parse(open.kind(), wrong.as_bytes()).is_err());
     assert!(CAPABILITIES.contains(&TERMINAL_FILE_DOWNLOAD_CAPABILITY));
 }
+
+#[test]
+fn approval_delegate_capability_is_the_ordered_fourteenth_value() {
+    use sodashitsu_machines::control::GRAPH_APPROVAL_DELEGATE_CAPABILITY;
+    assert_eq!(CAPABILITIES.len(), 14);
+    assert_eq!(CAPABILITIES[13], GRAPH_APPROVAL_DELEGATE_CAPABILITY);
+    let hello = |capabilities: Vec<String>| Control::Hello {
+        server_instance_id: id(1),
+        capabilities,
+    };
+    let all: Vec<String> = CAPABILITIES.iter().map(|cap| (*cap).to_owned()).collect();
+    let encoded = hello(all.clone()).encode().unwrap();
+    assert!(
+        matches!(Control::parse(Kind::Hello, &encoded).unwrap(), Control::Hello { capabilities, .. } if capabilities == all)
+    );
+    let mut duplicate = all.clone();
+    duplicate[13] = duplicate[12].clone();
+    let decode_hello = |caps: &[String]| {
+        serde_json::to_vec(&serde_json::json!({"version":1,"api_version":1,"server_instance_id":id(1),"capabilities":caps})).unwrap()
+    };
+    assert!(Control::parse(Kind::Hello, &decode_hello(&duplicate)).is_err());
+    assert!(hello(duplicate).encode().is_err());
+    let mut unknown = all.clone();
+    unknown[13] = "graph-approval-delegate-v2".into();
+    assert!(Control::parse(Kind::Hello, &decode_hello(&unknown)).is_err());
+    assert!(hello(unknown).encode().is_err());
+    let mut swapped = all.clone();
+    swapped.swap(12, 13);
+    assert!(Control::parse(Kind::Hello, &decode_hello(&swapped)).is_err());
+    assert!(hello(swapped).encode().is_err());
+    let mut too_many = all;
+    too_many.push(GRAPH_APPROVAL_DELEGATE_CAPABILITY.into());
+    assert!(Control::parse(Kind::Hello, &decode_hello(&too_many)).is_err());
+    assert!(hello(too_many).encode().is_err());
+}

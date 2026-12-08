@@ -201,3 +201,13 @@ D108のT4追加対象: domain `graph_links.rs`/`graph_links/message.rs`/tests、
 T6再起動の追加実績: 保存済み遠隔WebプレビューをA通常再起動後に同じcatalog UUIDで復元し、旧ready要求・frame/viewer退役、新helperで実HTTP/WS再表示、削除/unwatch/B設定不変と両server正常終了を候補GUIで確認。単一行・直接資格再照会なしの限定証拠であり、実Portal/他OS・残T6接続・正式配布を受入済みとしない。
 
 T4 D107/D108限定実績: 87domain/27Web/型検査、server限定35成功とD109で修正した1ケースの通常3回成功、採用Vueの監督・承認通知の実SSH client/PTY GUIを確認。D109は画面出力を既存自然stdout fixtureへ修正し、期待resolvedを維持した。監督通知のused0・構成/label、承認notifyのTail/同round非再送/解決取消を確認し、遠隔delegate拒否は維持。正式T4taskcheck/cross/fresh final/配布と全体受入率は据置き。
+
+D110のT4追加対象: `protocol/src/{graph_agent.rs,pane_invocation/approval_reply.rs}`、`machines/src/control.rs`とwire、server `bridge/graph_agent`・`machines/graph_proof.rs`・`panes/{graph_jobs,graph_delivery,graph_remote_input,approval_reply,owner,hub,mod,remote_approval_recipients}.rs`と関連試験、Web machine-model/既存machine test。先に型・protocol/capabilityの短検査、次にB→C/同Bと混成の実入力・取消・exact cleanup/通信枠・衝突を確認する。型・静的点検後の未コミット隔離候補ではUI/domain入口を開いて検証し、入口・capabilityだけを先にコミット/配布しない。正式T4は未完了のまま。Armed後のrealm終了・recipient切断の実channel確認を対象に含め、同一offer衝突の両実登録順・通信枠飽和・受理入力中の停止は実証が揃うまで未検証とする。
+
+D110対象試験の補助: `panes/prompt_input/scheduled_fixture.py` は既存show_blocker()を呼ぶfull-approvalフラグだけを追加し、実Idle観測→番号付き承認を既存runtimeで成立させる。初期blockedのbaselineを新規承認とみなす変更や、検出条件・10秒待機の緩和は行わない。
+
+D110期限の追加対象: `runtime/agents/binding.rs`と`panes/work_binding.rs`。長期offerが最初のGraphDeliveryProofの4秒deadlineをBindingScope経由で再使用しないよう、元request/epoch/run/GraphSelectionだけを既存read-only authorityとして保持する。初回Tail/noticeの元proof、各Arm/Decide/CLIの新規proof/pinと物理入力のguardは維持。修正前の6.2秒GUI失敗を根拠に、同じ遅延の成功とsource画面変更後0byteを確認する。
+
+D110通常GUIの中間実績: lease保持・物理callback重複ロック・初回proof期限の誤保持を修正し、通常v4で4経路連続（遠隔間/同遠隔/ローカル→遠隔/遠隔→ローカル）の一回返答とduplicate拒否・他対象非入力・履歴/回数を確認。Commit後6.2秒待機も成功し、別source画面変更では一回CLIを拒否して0byte。realm/recipient実終了の2件と形式的なT4全体点検、配布受入は未了のまま。全体受入率は据置き。
+
+T4 Codex自動要約の追加実績: 既存Settings→Codex形式の実PTY hook/私有rollout→ブラウザなしの同turn完了→隔離Claude runner1回→再接続後の既存cache表示と重複Stop0回を通常候補で確認。新実装なし、実Codex provider/要約実行モデル全体と区別する。以前の「Codexから自動生成までの実ブラウザ未了」の一代表を補い、T4全体点検・他残差は継続。

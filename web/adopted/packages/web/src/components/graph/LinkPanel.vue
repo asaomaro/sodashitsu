@@ -143,7 +143,6 @@ const heading = computed(() => {
     : `線: ${title}（${kindName.value}）`;
 });
 const promptHasOutput = computed(() => form.prompt.includes(OUTPUT_PLACEHOLDER));
-const hasRemoteEnd = computed(() => !form.from.startsWith("local:") || !form.to.startsWith("local:"));
 
 function reloadLatest(): void {
   Object.assign(form, formOf(props.link, props.newEnds));
@@ -211,10 +210,6 @@ function payload(): LinkPanelSave {
 
 function save(): void {
   if (props.saving || props.gone) return;
-  if (form.kind === "approval" && form.approvalMode === "delegate" && hasRemoteEnd.value) {
-    issues.value = [{ code: "config_mismatch", message: "遠隔 pane を含む場合、返答まで任せることはできません。知らせるだけを選んでください。" }];
-    return;
-  }
   const range = rangeIssues();
   if (range.length > 0) {
     issues.value = range;
@@ -381,9 +376,6 @@ defineExpose({ requestClose, focusFirstField, showConflict });
           <option value="delegate">返答まで任せる</option>
         </select>
       </label>
-      <p v-if="hasRemoteEnd" class="link-panel-hint" role="note">
-        遠隔 pane を含む場合は知らせるだけを利用できます。返答まで任せることはできません。
-      </p>
       <p v-if="form.approvalMode === 'delegate'" class="link-panel-warn" role="note">
         ⚠ 監督役のエージェントが承認に答えます（人の承認をエージェントに任せます）。
       </p>
