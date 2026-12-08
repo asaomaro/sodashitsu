@@ -10,20 +10,15 @@ import type { NodeKey } from "@sodashitsu/protocol";
 import {
   LOCAL_MACHINE_ID,
   nodeKey,
-  paneNameOf,
   parseNodeKey,
   sameNodeMachine,
 } from "@sodashitsu/client-core";
 import { useGraphStore } from "../../store/graph.js";
-import { summaryPaneName, useNormalMachinesStore } from "../../store/normalMachines.js";
-import { useNormalSessionStore } from "../../store/normalSession.js";
 
 const props = defineProps<{ nodeKey: NodeKey }>();
 const emit = defineEmits<{ pick: [newKey: NodeKey]; close: [] }>();
 
 const graph = useGraphStore();
-const session = useNormalSessionStore();
-const machines = useNormalMachinesStore();
 const rootEl = ref<HTMLElement | null>(null);
 const chosen = ref<NodeKey | null>(null);
 
@@ -53,14 +48,8 @@ const rows = computed<Row[]>(() => {
   // 候補はノードと同じマシンの pane（別のマシンのノードを手元の pane に付け替えない。04 で別のマシンのノードにも広げた）。
   const machine = parseNodeKey(props.nodeKey)?.machine ?? LOCAL_MACHINE_ID;
   const connected = graph.machineConnected(machine);
-  if (machines.selectedId === machine) {
-    for (const pane of session.panes.values())
-      push(nodeKey(machine, pane.id), paneNameOf(pane), pane.agent?.label ?? null);
-  } else {
-    const summary = machines.summaries[machine];
-    for (const [paneId, p] of Object.entries(summary?.panes ?? {}))
-      push(nodeKey(machine, paneId), summaryPaneName(paneId, p), p.agent?.label ?? null);
-  }
+  const owner=graph.remoteCatalog?.machines.find(m=>m.machine_id===machine);
+  for(const pane of owner?.panes??[])push(nodeKey(machine,pane.pane_id),pane.label||`pane ${pane.pane_id.slice(0,8)}`,null);
   return out;
 });
 

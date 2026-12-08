@@ -2064,3 +2064,7 @@ async fn workspace_organization_web_arrangement_plan_and_transfer_reject_bridge_
     drop(peer);
     f.finish().await;
 }
+
+#[cfg(target_os = "linux")]
+#[path = "service_tests/graph_agent.rs"]
+mod graph_agent;

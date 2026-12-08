@@ -20,6 +20,12 @@ pub(super) mod fork_child;
 #[path = "graph_lineage.rs"]
 mod graph_lineage;
 #[cfg(target_os = "linux")]
+#[path = "graph_remote_input.rs"]
+pub(in crate::runtime) mod graph_remote_input;
+#[cfg(target_os = "linux")]
+#[path = "graph_remote_peers.rs"]
+mod graph_remote_peers;
+#[cfg(target_os = "linux")]
 #[path = "pane_arrangement.rs"]
 mod pane_arrangement;
 #[cfg(target_os = "linux")]
@@ -644,6 +650,35 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
     #[cfg(target_os = "linux")]
+    graph_remote_demands: BTreeMap<Uuid, HashSet<Uuid>>,
+    #[cfg(target_os = "linux")]
+    graph_remote_samples: BTreeMap<
+        Uuid,
+        (
+            u64,
+            crate::runtime::agents::Target,
+            Option<crate::runtime::agents::GraphObservation>,
+        ),
+    >,
+    #[cfg(target_os = "linux")]
+    graph_remote_sequence: u64,
+    #[cfg(target_os = "linux")]
+    graph_remote_peers: BTreeMap<Uuid, graph_remote_peers::Peer>,
+    #[cfg(target_os = "linux")]
+    graph_remote_tasks: tokio::task::JoinSet<()>,
+    #[cfg(target_os = "linux")]
+    graph_remote_tail_lock: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
+    graph_remote_proofs:
+        BTreeMap<graph_links::Endpoint, crate::runtime::machines::graph_proof::RemoteProof>,
+    #[cfg(target_os = "linux")]
+    graph_remote_values: BTreeMap<graph_links::Endpoint, sodashitsu_protocol::graph_agent::Sample>,
+    #[cfg(target_os = "linux")]
+    pub(super) graph_remote_events:
+        tokio::sync::broadcast::Sender<(u64, Uuid, Option<(Uuid, Uuid)>)>,
+    #[cfg(target_os = "linux")]
+    pub(super) graph_remote_hard: tokio::sync::watch::Sender<Uuid>,
+    #[cfg(target_os = "linux")]
     graph_sampling: GraphSampling,
     #[cfg(target_os = "linux")]
     display_interests: BTreeMap<Uuid, DisplayInterest>,
@@ -804,6 +839,49 @@ impl State {
                 .map_err(|_| Error::Internal);
         }
         if let GraphSettingsRequest::Update { patch, deadline } = request {
+            let required = patch.catalog_requirements();
+            let catalog = if required.is_empty() {
+                None
+            } else {
+                let shared = self
+                    .auto_shared
+                    .get()
+                    .and_then(std::sync::Weak::upgrade)
+                    .ok_or(Error::Unavailable)?;
+                let manager = shared
+                    .machines
+                    .get()
+                    .ok_or(Error::Unavailable)?
+                    .manager
+                    .clone();
+                let machines = required
+                    .iter()
+                    .filter_map(|endpoint| match endpoint {
+                        graph_links::Endpoint::Remote { machine_id, .. } => Some(*machine_id),
+                        graph_links::Endpoint::Local(_) => None,
+                    })
+                    .collect();
+                let snapshot = self
+                    .graph_io(
+                        live,
+                        crate::runtime::machines::graph_catalog::snapshot_for(
+                            manager,
+                            Some(machines),
+                        ),
+                    )
+                    .await?;
+                if !Arc::ptr_eq(&current, &self.current()?) {
+                    return Err(Error::Conflict);
+                }
+                Some(snapshot)
+            };
+            let live_remote = catalog
+                .as_ref()
+                .map_or_else(HashSet::new, |catalog| catalog.live());
+            let catalog_guards = catalog
+                .as_ref()
+                .map(|catalog| catalog.guards_for(&required).ok_or(Error::Conflict))
+                .transpose()?;
             let topology = if patch.moves_nodes() {
                 self.graph_topology(&current, deadline, live).await?
             } else {
@@ -811,26 +889,46 @@ impl State {
             };
             let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
             let (candidate, bytes) = saved
-                .apply_with_frame_guard(patch, &terminals, &graph_node_ids(&current), &topology)
+                .apply_for_graph_with_frame_guard(
+                    patch,
+                    &terminals,
+                    &graph_node_ids(&current),
+                    &live_remote,
+                    &topology,
+                )
                 .map_err(graph_movement_error)?;
             let pending = self
                 .graph_flight
                 .as_ref()
                 .and_then(graph_jobs::ActiveFlight::reservation);
-            let lowered = candidate.lowered_limits_from(saved, &terminals, pending);
+            let active = self.mixed_active_endpoints();
+            let lowered = candidate.lowered_limits_from_endpoints(saved, &active, pending);
             if !topology.is_empty() {
                 self.require_graph_topology(&current, &topology, deadline, live)
                     .await?;
             }
             // The Hub retains the same topology and revision through this check.
             // An accepted save continues even if its response can no longer be sent.
-            self.save_graph_settings(candidate, bytes, &grant, deadline, live)
-                .await?;
+            if let Some(guards) = catalog_guards {
+                self.save_graph_settings_catalog(candidate, bytes, &grant, deadline, guards, live)
+                    .await?;
+            } else {
+                self.save_graph_settings(candidate, bytes, &grant, deadline, live)
+                    .await?;
+            }
             self.publish_lowered_graph_limits(lowered, grant.id());
         }
         grant.check()?;
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
-        serde_json::to_value(saved.view(&terminals)).map_err(|_| Error::Internal)
+        let mut value =
+            serde_json::to_value(saved.settings_view(&terminals)).map_err(|_| Error::Internal)?;
+        if !saved.remote_nodes().is_empty() {
+            value.as_object_mut().ok_or(Error::Internal)?.insert(
+                "remote_nodes".into(),
+                serde_json::to_value(saved.remote_nodes()).map_err(|_| Error::Internal)?,
+            );
+        }
+        Ok(value)
     }
 
     #[cfg(target_os = "linux")]
@@ -1110,6 +1208,41 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    async fn save_graph_settings_catalog(
+        &mut self,
+        candidate: graph_links::Document,
+        bytes: Vec<u8>,
+        grant: &ConnectionGrant,
+        deadline: std::time::Instant,
+        guards: crate::runtime::machines::graph_catalog::CatalogGuards,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        grant.publish(|| check_graph_deadline(deadline))??;
+        if guards.with_current(|| ()).is_none() {
+            return Err(Error::Conflict);
+        }
+        let files = self.files.clone();
+        match self
+            .graph_io(
+                live,
+                files.save_graph_links(bytes, None, None, Some(guards)),
+            )
+            .await
+        {
+            Ok(()) => {
+                self.publish_graph_links(Some(candidate));
+                Ok(())
+            }
+            Err(error) => {
+                if error == Error::OutcomeUnknown {
+                    self.publish_graph_links(None);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     async fn persist_graph_settings(
         &mut self,
         candidate: graph_links::Document,
@@ -1120,7 +1253,10 @@ impl State {
     ) -> Result<()> {
         let files = self.files.clone();
         match self
-            .graph_io(live, files.save_graph_links(bytes, lineage_runs, admission))
+            .graph_io(
+                live,
+                files.save_graph_links(bytes, lineage_runs, admission, None),
+            )
             .await
         {
             Ok(()) => {
@@ -1146,7 +1282,7 @@ impl State {
     ) -> Result<()> {
         let files = self.files.clone();
         match self
-            .graph_io(live, files.save_graph_links(bytes, Some(runs), None))
+            .graph_io(live, files.save_graph_links(bytes, Some(runs), None, None))
             .await
         {
             Ok(()) => {
@@ -1222,7 +1358,8 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn refresh_graph_owners(&mut self) {
-        let current = self.graph_delivery.observation_owners();
+        let mut current = self.graph_delivery.observation_owners();
+        current.extend(self.graph_remote_demands.values().flatten().copied());
         for pane in current.symmetric_difference(&self.graph_owners) {
             if let Some(handle) = self.slots.get(pane).and_then(|slot| slot.handle.as_ref()) {
                 handle.watch_graph(current.contains(pane));
@@ -1236,7 +1373,11 @@ impl State {
     fn refresh_graph_sampling(&mut self) {
         self.graph_sampling
             .replace(self.graph_owners.iter().copied().filter(|id| {
-                self.graph_delivery.samples_pane(*id)
+                (self.graph_delivery.samples_pane(*id)
+                    || self
+                        .graph_remote_demands
+                        .values()
+                        .any(|panes| panes.contains(id)))
                     && self
                         .slots
                         .get(id)
@@ -1246,13 +1387,209 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn reconcile_graph_delivery(&mut self, previous: Option<&graph_links::Document>) {
-        self.graph_delivery.reconcile(
+        let mut active: HashSet<_> = self
+            .slots
+            .keys()
+            .copied()
+            .map(graph_links::Endpoint::Local)
+            .collect();
+        active.extend(
+            self.graph_remote_proofs
+                .iter()
+                .filter_map(|(endpoint, proof)| proof.with_current(|| ()).map(|_| *endpoint)),
+        );
+        self.graph_delivery.reconcile_endpoints(
             previous.or(self.graph_links.as_ref()),
             self.graph_links.as_ref(),
-            &self.slots.keys().copied().collect(),
+            &active,
             std::time::Instant::now(),
         );
         self.refresh_graph_owners();
+        self.sync_graph_remote_peers();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sync_graph_remote_peers(&mut self) {
+        while self.graph_remote_tasks.try_join_next().is_some() {}
+        let mut desired: BTreeMap<Uuid, std::collections::BTreeSet<Uuid>> = BTreeMap::new();
+        if let Some(graph) = &self.graph_links {
+            for node in graph.remote_nodes() {
+                if let graph_links::Endpoint::Remote {
+                    machine_id,
+                    pane_id,
+                } = node.key
+                {
+                    desired.entry(machine_id).or_default().insert(pane_id);
+                }
+            }
+        }
+        let retired: Vec<_> = self
+            .graph_remote_peers
+            .iter()
+            .filter(|(machine, peer)| desired.get(machine) != Some(&peer.panes))
+            .map(|(machine, _)| *machine)
+            .collect();
+        for machine in retired {
+            if let Some(peer) = self.graph_remote_peers.remove(&machine) {
+                for pane in &peer.panes {
+                    let endpoint = graph_links::Endpoint::Remote {
+                        machine_id: machine,
+                        pane_id: *pane,
+                    };
+                    let removed = self.graph_remote_proofs.remove(&endpoint).is_some();
+                    self.graph_remote_values.remove(&endpoint);
+                    if removed {
+                        self.graph_remote_hard.send_replace(Uuid::new_v4());
+                    }
+                    self.graph_delivery
+                        .remote_unavailable(endpoint, std::time::Instant::now());
+                }
+            }
+        }
+        self.graph_remote_proofs
+            .retain(|endpoint, _| match endpoint {
+                graph_links::Endpoint::Remote {
+                    machine_id,
+                    pane_id,
+                } => desired
+                    .get(machine_id)
+                    .is_some_and(|panes| panes.contains(pane_id)),
+                graph_links::Endpoint::Local(_) => false,
+            });
+        self.graph_remote_values
+            .retain(|endpoint, _| self.graph_remote_proofs.contains_key(endpoint));
+        let Some(shared) = self.auto_shared.get().and_then(std::sync::Weak::upgrade) else {
+            return;
+        };
+        let Some(machines) = shared.machines.get() else {
+            return;
+        };
+        let Some(send) = self.graph_job_route.clone() else {
+            return;
+        };
+        for (machine, panes) in desired {
+            if self.graph_remote_peers.contains_key(&machine) {
+                continue;
+            }
+            let Ok(worker) = sodashitsu_domain::new_id() else {
+                continue;
+            };
+            self.graph_remote_peers.insert(
+                machine,
+                graph_remote_peers::start(
+                    &mut self.graph_remote_tasks,
+                    machines.manager.clone(),
+                    machine,
+                    worker,
+                    panes,
+                    self.graph_remote_tail_lock.clone(),
+                    self.graph_remote_hard.clone(),
+                    send.clone(),
+                ),
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn remote_graph_update(
+        &mut self,
+        machine: Uuid,
+        worker: Uuid,
+        pane: Uuid,
+        sample: Option<(
+            sodashitsu_protocol::graph_agent::Sample,
+            crate::runtime::machines::graph_proof::RemoteProof,
+        )>,
+    ) {
+        use sodashitsu_agent_observation::{Evidence, GraphState};
+        let Some(peer) = self.graph_remote_peers.get(&machine) else {
+            return;
+        };
+        if peer.worker != worker || !peer.panes.contains(&pane) {
+            return;
+        }
+        let endpoint = graph_links::Endpoint::Remote {
+            machine_id: machine,
+            pane_id: pane,
+        };
+        let now = std::time::Instant::now();
+        match sample {
+            Some((sample, proof))
+                if sample.run.pane_id == pane && proof.with_current(|| ()).is_some() =>
+            {
+                let newly_available = !self.graph_remote_proofs.contains_key(&endpoint);
+                let Some(captured_at) =
+                    proof
+                        .expires()
+                        .checked_sub(std::time::Duration::from_millis(
+                            sodashitsu_agent_observation::limits::FRESH_MS,
+                        ))
+                else {
+                    return;
+                };
+                let hard = self.graph_remote_values.get(&endpoint).is_some_and(|old| {
+                    old.run.run_id != sample.run.run_id
+                        || old.run.agent_id != sample.run.agent_id
+                        || old.run.workspace_id != sample.run.workspace_id
+                        || old.run.tab_id != sample.run.tab_id
+                }) || self
+                    .graph_remote_proofs
+                    .get(&endpoint)
+                    .is_some_and(|old| old.identity() != proof.identity());
+                self.graph_remote_proofs.insert(endpoint, proof);
+                self.graph_remote_values.insert(endpoint, sample.clone());
+                if hard {
+                    self.graph_remote_hard.send_replace(Uuid::new_v4());
+                }
+                if newly_available {
+                    self.reconcile_graph_delivery(None);
+                }
+                let evidence = match sample.evidence {
+                    sodashitsu_protocol::graph_agent::Evidence::Idle => Evidence::ScreenIdle,
+                    sodashitsu_protocol::graph_agent::Evidence::Working => Evidence::ScreenWorking,
+                    sodashitsu_protocol::graph_agent::Evidence::Blocked => Evidence::ScreenBlocked,
+                    sodashitsu_protocol::graph_agent::Evidence::Unknown => Evidence::None,
+                };
+                self.graph_delivery.observe_endpoint(
+                    endpoint,
+                    Some(crate::runtime::agents::GraphObservation {
+                        state: GraphState {
+                            run_id: sample.run.run_id,
+                            agent_id: sample.run.agent_id,
+                            evidence,
+                            completed: sample.completed,
+                            approval_round: sample.approval_round,
+                            captured_at,
+                        },
+                        kind: sample.kind,
+                    }),
+                    now,
+                );
+                self.kick_graph_delivery();
+            }
+            _ => {
+                self.graph_remote_values.remove(&endpoint);
+                if self.graph_remote_proofs.remove(&endpoint).is_some() {
+                    self.graph_remote_hard.send_replace(Uuid::new_v4());
+                    self.graph_delivery.remote_unavailable(endpoint, now);
+                    self.reconcile_graph_delivery(None);
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn remote_graph_unavailable(&mut self, machine: Uuid, worker: Uuid) {
+        let Some(peer) = self.graph_remote_peers.get(&machine) else {
+            return;
+        };
+        if peer.worker != worker {
+            return;
+        }
+        let panes: Vec<_> = peer.panes.iter().copied().collect();
+        for pane in panes {
+            self.remote_graph_update(machine, worker, pane, None);
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -1285,6 +1622,47 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn graph_observed(&mut self, result: graph_sampling::Settled) {
+        let pane = result.target.request().pane_id();
+        if self
+            .graph_remote_demands
+            .values()
+            .any(|panes| panes.contains(&pane))
+            && result.target.check().is_ok()
+        {
+            if let Some(sequence) = self.graph_remote_sequence.checked_add(1) {
+                let changed =
+                    self.graph_remote_samples
+                        .get(&pane)
+                        .is_none_or(|(_, _, previous)| match (previous, result.observation) {
+                            (Some(old), Some(new)) => {
+                                old.state.run_id != new.state.run_id
+                                    || old.state.agent_id != new.state.agent_id
+                                    || old.state.completed != new.state.completed
+                                    || old.state.approval_round != new.state.approval_round
+                                    || old.state.evidence != new.state.evidence
+                                    || old.kind != new.kind
+                            }
+                            (None, None) => false,
+                            _ => true,
+                        });
+                let sequence = if changed {
+                    self.graph_remote_sequence = sequence;
+                    sequence
+                } else {
+                    self.graph_remote_sequence
+                };
+                self.graph_remote_samples
+                    .insert(pane, (sequence, result.target.clone(), result.observation));
+                if changed {
+                    let identity = result
+                        .observation
+                        .map(|value| (value.state.run_id, value.state.agent_id));
+                    let _ = self.graph_remote_events.send((sequence, pane, identity));
+                }
+            } else {
+                self.graph_remote_samples.clear();
+            }
+        }
         if !self.graph_delivery.observe_settled(
             &self.graph_owners,
             &result.target,
@@ -1298,6 +1676,12 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn forget_graph_run(&mut self, pane: Uuid) {
+        if self.graph_remote_samples.remove(&pane).is_some() {
+            if let Some(sequence) = self.graph_remote_sequence.checked_add(1) {
+                self.graph_remote_sequence = sequence;
+                let _ = self.graph_remote_events.send((sequence, pane, None));
+            }
+        }
         self.graph_sampling.remove(pane);
         self.graph_delivery
             .observe(pane, None, std::time::Instant::now());
@@ -1891,6 +2275,26 @@ impl State {
             popup_notices: tokio::sync::broadcast::channel(128).0,
             #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_demands: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_samples: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_sequence: 1,
+            #[cfg(target_os = "linux")]
+            graph_remote_peers: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_tasks: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_tail_lock: Arc::new(tokio::sync::Semaphore::new(1)),
+            #[cfg(target_os = "linux")]
+            graph_remote_proofs: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_values: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_events: tokio::sync::broadcast::channel(128).0,
+            #[cfg(target_os = "linux")]
+            graph_remote_hard: tokio::sync::watch::channel(Uuid::new_v4()).0,
             #[cfg(target_os = "linux")]
             graph_sampling: GraphSampling::default(),
             #[cfg(target_os = "linux")]
@@ -3036,6 +3440,188 @@ impl State {
                 if !reply.is_closed() {
                     let _ = reply.send(self.admit_approval_reply(&authenticated, admission));
                 }
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteProjection { grant, reply } => {
+                let result = grant.publish(|| {
+                    let now = std::time::Instant::now();
+                    let mut values = Vec::new();
+                    for (endpoint, sample) in &self.graph_remote_values {
+                        let graph_links::Endpoint::Remote {
+                            machine_id,
+                            pane_id,
+                        } = *endpoint
+                        else {
+                            continue;
+                        };
+                        let Some(proof) = self.graph_remote_proofs.get(endpoint) else {
+                            continue;
+                        };
+                        if proof.with_current(|| ()).is_none() {
+                            continue;
+                        }
+                        let Some(remaining) = proof.expires().checked_duration_since(now) else {
+                            continue;
+                        };
+                        let remaining_ms =
+                            u64::try_from(remaining.as_millis()).unwrap_or(0).min(5000);
+                        if remaining_ms == 0 {
+                            continue;
+                        }
+                        values.push(crate::runtime::machines::graph_catalog::Projection {
+                            machine_id,
+                            workspace_id: sample.run.workspace_id,
+                            tab_id: sample.run.tab_id,
+                            pane_id,
+                            identity: proof.identity(),
+                            agent: crate::runtime::machines::graph_catalog::AgentProjection {
+                                run_id: sample.run.run_id,
+                                id: sample.run.agent_id,
+                                kind: sample.kind,
+                                state: sample.evidence,
+                                completed: sample.completed,
+                                remaining_ms,
+                                display: sample.display.clone(),
+                            },
+                        });
+                    }
+                    values
+                });
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteRefresh => self.sync_graph_remote_peers(),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteObserved {
+                machine,
+                worker,
+                pane,
+                sample,
+            } => self.remote_graph_update(machine, worker, pane, sample),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteUnavailable { machine, worker } => {
+                self.remote_graph_unavailable(machine, worker)
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteInput(input) => self.graph_remote_input(input),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteTail(input) => self.graph_remote_tail(input),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteDemand {
+                lane,
+                panes,
+                grant,
+                actor,
+                reply,
+            } => {
+                let result = grant
+                    .publish_with_attachment(Some(&actor), || {
+                        if lane.is_nil()
+                            || panes.len() > sodashitsu_protocol::graph_agent::MAX_PANES
+                            || panes.iter().any(Uuid::is_nil)
+                        {
+                            return Err(Error::InvalidInput);
+                        }
+                        self.graph_remote_demands
+                            .insert(lane, panes.into_iter().collect());
+                        self.refresh_graph_owners();
+                        Ok(self.graph_remote_sequence)
+                    })
+                    .and_then(|result| result);
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteRelease(lane) => {
+                self.graph_remote_demands.remove(&lane);
+                self.graph_remote_samples.retain(|pane, _| {
+                    self.graph_remote_demands
+                        .values()
+                        .any(|panes| panes.contains(pane))
+                });
+                self.refresh_graph_owners();
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteSample {
+                lane,
+                pane,
+                grant,
+                actor,
+                reply,
+            } => {
+                let result = if !self
+                    .graph_remote_demands
+                    .get(&lane)
+                    .is_some_and(|panes| panes.contains(&pane))
+                {
+                    Err(Error::Unauthorized)
+                } else if let Some((sequence, target, Some(sample))) =
+                    self.graph_remote_samples.get(&pane)
+                {
+                    target
+                        .with_current(|| {
+                            grant
+                                .publish_with_attachment(Some(&actor), || {
+                                    let display = self
+                                        .slots
+                                        .get(&pane)
+                                        .and_then(|slot| slot.handle.as_ref())
+                                        .and_then(|owner| {
+                                            owner.graph_display_for(sample.state, sample.kind)
+                                        });
+                                    Some((*sequence, target.clone(), *sample, display))
+                                })
+                                .map_err(crate::runtime::agents::runtime)
+                        })
+                        .map_err(agent_keys::observation_error)
+                } else {
+                    grant.publish_with_attachment(Some(&actor), || None)
+                };
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteSelect {
+                grant,
+                actor,
+                run,
+                reply,
+            } => {
+                // Keep Source before the connection guard, as in BindingScope::publish_run.
+                let result = self
+                    .source
+                    .with_current_document(|document| {
+                        grant.publish_with_attachment(Some(&actor), || {
+                            let found = document.snapshot().workspaces.iter().any(|workspace| {
+                                workspace.id == run.workspace_id
+                                    && workspace.tabs.iter().any(|tab| {
+                                        tab.id == run.tab_id
+                                            && tab.panes.iter().any(|pane| {
+                                                pane.id == run.pane_id
+                                                    && pane.content.terminal().is_some()
+                                            })
+                                    })
+                            });
+                            if !found {
+                                return Err(Error::NotFound);
+                            }
+                            let slot = self.slots.get(&run.pane_id).ok_or(Error::NotFound)?;
+                            if !slot.active_run(run.run_id) {
+                                return Err(Error::Conflict);
+                            }
+                            let request = sodashitsu_agent_observation::Request::new(
+                                run.workspace_id,
+                                run.pane_id,
+                                run.run_id,
+                            )
+                            .map_err(|_| Error::InvalidInput)?;
+                            slot.handle
+                                .as_ref()
+                                .and_then(|owner| owner.graph_selection(request))
+                                .ok_or(Error::Conflict)
+                        })
+                    })
+                    .and_then(|result| result)
+                    .and_then(|result| result);
+                let _ = reply.send(result);
             }
             #[cfg(target_os = "linux")]
             Job::GraphOrdered { routing, reply } => {
@@ -4741,6 +5327,11 @@ pub(super) async fn run(
     }
     while let Some(job) = live.recv().await {
         state.authenticated_job(job).await;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        state.graph_remote_peers.clear();
+        while state.graph_remote_tasks.join_next().await.is_some() {}
     }
     for slot in state.slots.values() {
         if let Some(handle) = &slot.handle {

@@ -105,6 +105,8 @@ function formOf(link: GraphLink | null, ends: { from: NodeKey; to: NodeKey } | n
 }
 
 const form = reactive<Form>(formOf(props.link, props.newEnds));
+// The native delivery lane currently needs at least one local endpoint.
+const unsupportedRemotePair = computed(() => !form.from.startsWith("local:") && !form.to.startsWith("local:"));
 /** 開いた時点（または「最新を読み込む」の時点）の値。変更の有無と、他での変更の判定に使う。 */
 let initial = JSON.stringify(form);
 let baseConfig = configKey(props.link);
@@ -209,7 +211,7 @@ function payload(): LinkPanelSave {
 }
 
 function save(): void {
-  if (props.saving || props.gone) return;
+  if (props.saving || props.gone || unsupportedRemotePair.value) return;
   const range = rangeIssues();
   if (range.length > 0) {
     issues.value = range;
@@ -307,8 +309,8 @@ defineExpose({ requestClose, focusFirstField, showConflict });
     <fieldset v-if="isNew" class="link-panel-field">
       <legend>種類</legend>
       <label><input v-model="form.kind" type="radio" value="trigger" /> トリガ（状態で送る）</label>
-      <label><input v-model="form.kind" type="radio" value="supervise" /> 監督</label>
-      <label><input v-model="form.kind" type="radio" value="approval" /> 承認の代理</label>
+      <label v-if="form.from.startsWith('local:') && form.to.startsWith('local:')"><input v-model="form.kind" type="radio" value="supervise" /> 監督</label>
+      <label v-if="form.from.startsWith('local:') && form.to.startsWith('local:')"><input v-model="form.kind" type="radio" value="approval" /> 承認の代理</label>
     </fieldset>
 
     <div class="link-panel-ends">
@@ -433,13 +435,15 @@ defineExpose({ requestClose, focusFirstField, showConflict });
       <li v-if="error">{{ error }}</li>
     </ul>
 
+    <p v-if="unsupportedRemotePair" class="link-panel-hint" role="note">別のマシン同士の連携は現在利用できません。手元の pane を含めてください。</p>
+
     <div class="link-panel-actions">
       <button data-assistant-action="danger" v-if="link" type="button" class="link-panel-delete" @click="emit('delete')">
         削除…
       </button>
       <span class="link-panel-spacer"></span>
       <button data-assistant-action type="button" class="link-panel-cancel" @click="requestClose">取り消し</button>
-      <button data-assistant-action type="button" class="link-panel-save" :disabled="saving || gone" @click="save">
+      <button data-assistant-action type="button" class="link-panel-save" :disabled="saving || gone || unsupportedRemotePair" @click="save">
         保存
       </button>
     </div>

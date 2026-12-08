@@ -7,9 +7,9 @@ import { ENTITY_ID_RE } from "./ids.js";
  * `graph/validate` が持ち、ここは形と大きさだけを見る。
  */
 
-/** ノードの鍵。手元の pane は `local:<paneId>`、登録したマシンの pane は `<machineId(32 桁の 16 進)>:<paneId>`。 */
+/** ノードの鍵。手元の pane は `local:<paneId>`、登録したマシンの pane は `<machineId（小文字・ハイフン付き UUID）>:<paneId>`。 */
 export type NodeKey = `${"local" | (string & {})}:${string}`;
-export const NODE_KEY_RE = /^(local|[0-9a-f]{32}):[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
+export const NODE_KEY_RE = /^(local|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
 /** 手元の pane のノード（`local:`）の上限。手元のすべての pane が載るので、pane の数の実用の上（20261008-graph-first D17）。 */
 export const GRAPH_LOCAL_NODES_MAX = 512;

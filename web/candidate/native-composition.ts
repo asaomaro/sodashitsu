@@ -222,7 +222,7 @@ export class NativeComposition {
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); this.viewSettled?.(); },
       onFitChanged: () => this.firstPaint?.(),
       captureDisplaySeen: pane => this.captureDisplaySeen(pane),
-      onGraphEvent: event => this.graphEvent?.(event), onGraphGap: () => this.graphGap?.(),
+      onGraphEvent: event => this.graphEvent?.(event), onGraphGap: () => this.graphGap?.(), onGraphCatalog:value=>this.graphCatalog?.(value),
       onFitSuppressed: async suppressed => { this.fitSuppressed = suppressed; await this.queueTheme(); },
       awaitTheme: () => this.awaitTheme(), beforeLogin:()=>this.beforeRootLogin() });
     const management = new NativeManagement(this.client, selection, revision, this.apps);
@@ -331,6 +331,8 @@ export class NativeComposition {
   onPreferencesChanged(listener: () => void): void { this.preferencesChanged = listener; }
   onCustomCommandsChanged(listener: (catalog: CommandCatalog) => void): void { this.customChanged = listener; }
   onCustomPopupClosed(listener: (launch: string, exit: number | null) => void): void { this.popupClosed = listener; }
+  private graphCatalog:((value:import('../src/graph-remote-catalog').GraphRemoteCatalog|null)=>void)|undefined;
+  onGraphCatalog(listener:(value:import('../src/graph-remote-catalog').GraphRemoteCatalog|null)=>void):void {this.graphCatalog=listener;}
   onGraphEvent(listener:(event:ServerEvent)=>void):void { this.graphEvent=listener; }
   onGraphGap(listener:()=>void):void { this.graphGap=listener; }
   onGraphLimit(listener:(connection:string,notice:GraphLimitNotice)=>void):void { this.graphLimit=listener; }

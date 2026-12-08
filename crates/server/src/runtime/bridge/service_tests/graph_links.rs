@@ -43,6 +43,7 @@ async fn active_terminal_bridge_actor_cannot_read_or_replace_local_graph_setting
 
     for request in [
         json!({"id":1,"method":"graph_links_get"}),
+        json!({"id":14,"method":"graph_remote_catalog_get"}),
         json!({"id":2,"method":"graph_links_update","params":{"base_revision":0,"operations":[
             {"op":"pause_all","paused":true},
         ]}}),

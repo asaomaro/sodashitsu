@@ -27,7 +27,7 @@ use tokio::{
 mod agent_start;
 pub(in crate::runtime) mod observation;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use observation::PinnedActor;
+pub(in crate::runtime) use observation::{GraphDeliveryProof, PinnedActor};
 
 pub(super) struct FinalPane {
     pub terminal: Option<LiveSession>,
@@ -58,6 +58,12 @@ enum Control {
         reply: oneshot::Sender<Result<()>>,
     },
     #[cfg(target_os = "linux")]
+    GraphDeliveryTake(
+        Arc<crate::runtime::panes::GraphDeliveryProof>,
+        uuid::Uuid,
+        oneshot::Sender<Option<(Kind, PinnedActor, Arc<RunSendGate>, u64)>>,
+    ),
+    #[cfg(target_os = "linux")]
     NoticeActor(
         uuid::Uuid,
         Kind,
@@ -75,6 +81,10 @@ enum Control {
     DesktopCandidate(uuid::Uuid, Kind, oneshot::Sender<Option<PinnedActor>>),
     #[cfg(target_os = "linux")]
     GraphTail(GraphTail),
+    #[cfg(target_os = "linux")]
+    RemoteGraphTail(RemoteGraphTail),
+    #[cfg(target_os = "linux")]
+    MixedGraphTail(MixedGraphTail),
     #[cfg(target_os = "linux")]
     AgentKeys(AgentKeyInput),
     #[cfg(target_os = "linux")]
@@ -109,6 +119,24 @@ struct GraphTail {
     lines: usize,
     kind: Kind,
     reply: oneshot::Sender<Result<GraphMaterial>>,
+}
+
+#[cfg(target_os = "linux")]
+struct MixedGraphTail {
+    proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+    scope: Arc<super::graph_delivery::mixed_authority::MixedWrite>,
+    lines: usize,
+    kind: Kind,
+    reply: oneshot::Sender<Result<super::hub::graph_remote_input::RemoteTailMaterial>>,
+}
+
+#[cfg(target_os = "linux")]
+struct RemoteGraphTail {
+    proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+    scope: Arc<super::hub::graph_remote_input::RemoteSourceAuthority>,
+    lines: usize,
+    kind: Kind,
+    reply: oneshot::Sender<Result<super::hub::graph_remote_input::RemoteTailMaterial>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -202,6 +230,15 @@ pub(super) enum PromptAuthority {
         source: observation::PinnedActor,
         output: Option<sodashitsu_pty::OutputStamp>,
     },
+    MixedGraph {
+        proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+        scope: Arc<super::graph_delivery::mixed_authority::MixedWrite>,
+        text: Arc<str>,
+    },
+    RemoteGraph {
+        scope: Arc<super::hub::graph_remote_input::RemoteInputAuthority>,
+        text: Arc<str>,
+    },
     ForkNotice {
         grant: ConnectionGrant,
         run: BindingRun,
@@ -240,6 +277,18 @@ impl PromptAuthority {
             } => actor.is_some_and(|actor| actor.id == *agent_id) && proof.current(),
             Self::Desktop { proof, .. } => actor.is_some() && proof.current(),
             Self::Notification { authority, .. } => authority.actor(actor),
+            Self::MixedGraph { scope, .. } => {
+                actor.is_some_and(|actor| actor.id == scope.local_actor.agent_id)
+                    && scope
+                        .local
+                        .graph_selection()
+                        .is_some_and(|selection| observation.is_graph_owner(selection))
+            }
+            Self::RemoteGraph { scope, .. } => {
+                actor.is_some_and(|actor| actor.id == scope.agent_id)
+                    && observation.is_graph_owner(&scope.selection)
+                    && scope.pinned.current()
+            }
             Self::ForkNotice { report, .. } => actor.is_some_and(|actor| {
                 actor.kind
                     == if report.is_some() {
@@ -272,7 +321,9 @@ impl PromptAuthority {
             | Self::Desktop { .. }
             | Self::Supervision { .. }
             | Self::ForkNotice { .. }
-            | Self::Notification { .. } => None,
+            | Self::Notification { .. }
+            | Self::RemoteGraph { .. }
+            | Self::MixedGraph { .. } => None,
             Self::Graph { source, .. } => Some(source),
         }
     }
@@ -294,7 +345,9 @@ impl PromptAuthority {
             | Self::Desktop { .. }
             | Self::Supervision { .. }
             | Self::ForkNotice { .. }
-            | Self::Notification { .. } => None,
+            | Self::Notification { .. }
+            | Self::RemoteGraph { .. }
+            | Self::MixedGraph { .. } => None,
             Self::Graph { scope, .. } => Some(scope),
         }
     }
@@ -307,7 +360,9 @@ impl PromptAuthority {
             | Self::Local { text, .. }
             | Self::Supervision { text, .. }
             | Self::ForkNotice { text, .. }
-            | Self::Notification { text, .. } => Some(text),
+            | Self::Notification { text, .. }
+            | Self::RemoteGraph { text, .. }
+            | Self::MixedGraph { text, .. } => Some(text),
         }
     }
 
@@ -386,6 +441,8 @@ impl PromptAuthority {
                 .flatten(),
             Self::Desktop { authority, .. } => authority.with_current(write),
             Self::Notification { authority, .. } => authority.current().then(write),
+            Self::RemoteGraph { scope, .. } => scope.with_current(write),
+            Self::MixedGraph { scope, .. } => scope.write_if_current(write),
             Self::Graph { scope, .. } => scope.write_if_current(write),
             Self::Supervision { scope, .. } => scope.with_current(write),
             Self::ForkNotice {
@@ -428,7 +485,11 @@ impl PromptAuthority {
     fn graph_prompt(&self) -> bool {
         matches!(
             self,
-            Self::Graph { .. } | Self::Supervision { .. } | Self::ForkNotice { .. }
+            Self::Graph { .. }
+                | Self::MixedGraph { .. }
+                | Self::RemoteGraph { .. }
+                | Self::Supervision { .. }
+                | Self::ForkNotice { .. }
         )
     }
 }
@@ -572,6 +633,19 @@ impl BindingRun {
             .map(|(id, actor)| (id, actor, verified_at))
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) async fn graph_delivery_take(
+        &self,
+        proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+        agent: uuid::Uuid,
+    ) -> Option<(Kind, PinnedActor, Arc<RunSendGate>, u64)> {
+        let (reply, receive) = oneshot::channel();
+        self.control
+            .upgrade()?
+            .try_send(Control::GraphDeliveryTake(proof, agent, reply))
+            .ok()?;
+        receive.await.ok().flatten()
+    }
     pub(super) async fn notice_actor(
         &self,
         id: uuid::Uuid,
@@ -775,6 +849,18 @@ impl GraphSelection {
         self.run.is_current() && self.activity.graph_generation() == self.generation
     }
 
+    pub(in crate::runtime) fn with_observation<T>(
+        &self,
+        expected: sodashitsu_agent_observation::GraphState,
+        publish: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let _run = self.run.lock_current()?;
+        let _observation = self
+            .activity
+            .graph_exact(self.generation, expected, Instant::now())?;
+        Some(publish())
+    }
+
     pub(super) fn run(&self) -> &BindingRun {
         &self.run
     }
@@ -961,6 +1047,27 @@ impl Handle {
         }
     }
     #[cfg(target_os = "linux")]
+    pub(super) fn graph_display_for(
+        &self,
+        graph: sodashitsu_agent_observation::GraphState,
+        kind: Kind,
+    ) -> Option<sodashitsu_agent_observation::DisplayState> {
+        let receiver = self.activity.display_watch();
+        let value = *receiver.borrow();
+        match value {
+            observation::DisplayValue::Observed(display, _)
+                if display.captured_at == graph.captured_at
+                    && display.agent.id() == graph.agent_id
+                    && display.agent.kind() == kind
+                    && display.agent.evidence() == graph.evidence =>
+            {
+                Some(display)
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn display_watch(&self) -> watch::Receiver<observation::DisplayValue> {
         self.activity.display_watch()
     }
@@ -1064,6 +1171,48 @@ impl Handle {
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Control::GraphTail(GraphTail {
+                scope,
+                lines,
+                kind,
+                reply,
+            }))
+            .map_err(control_error)?;
+        Ok(receive)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn request_mixed_graph_tail(
+        &self,
+        scope: Arc<super::graph_delivery::mixed_authority::MixedWrite>,
+        lines: usize,
+        kind: Kind,
+        proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+    ) -> Result<oneshot::Receiver<Result<super::hub::graph_remote_input::RemoteTailMaterial>>> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::MixedGraphTail(MixedGraphTail {
+                proof,
+                scope,
+                lines,
+                kind,
+                reply,
+            }))
+            .map_err(control_error)?;
+        Ok(receive)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn request_remote_graph_tail(
+        &self,
+        scope: Arc<super::hub::graph_remote_input::RemoteSourceAuthority>,
+        lines: usize,
+        kind: Kind,
+        proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+    ) -> Result<oneshot::Receiver<Result<super::hub::graph_remote_input::RemoteTailMaterial>>> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::RemoteGraphTail(RemoteGraphTail {
+                proof,
                 scope,
                 lines,
                 kind,
@@ -2022,11 +2171,28 @@ impl PromptVerification {
                         {
                             return Err(Error::Conflict);
                         }
+                        if matches!(
+                            input.scope,
+                            PromptAuthority::MixedGraph { .. }
+                                | PromptAuthority::RemoteGraph { .. }
+                        ) && !Screen::capture(terminal)
+                            .is_ok_and(|screen| detect(actor.kind, &screen) == Evidence::ScreenIdle)
+                        {
+                            return Err(Error::Conflict);
+                        }
                         let observed = match &input.scope {
                             PromptAuthority::ForkNotice { proof, .. }
                             | PromptAuthority::Desktop { proof, .. }
                             | PromptAuthority::Local { proof, .. } => {
                                 proof.current().then(|| proof.clone())
+                            }
+                            PromptAuthority::MixedGraph { proof, .. } => observation
+                                .take_graph_delivery_proof(proof)
+                                .filter(|(kind, _)| *kind == actor.kind)
+                                .map(|(_, pin)| pin),
+                            PromptAuthority::RemoteGraph { scope, .. } => {
+                                (scope.revision == observation.revision() && scope.pinned.current())
+                                    .then(|| scope.pinned.clone())
                             }
                             _ => match input.scope.graph_scope() {
                                 Some(scope) => {
@@ -2208,6 +2374,125 @@ impl PromptVerification {
             false
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn read_mixed_graph_tail(
+    request: &MixedGraphTail,
+    observation: &observation::Observation,
+    terminal: &LiveSession,
+    pty: &Pty,
+) -> Result<super::hub::graph_remote_input::RemoteTailMaterial> {
+    let selection = request
+        .scope
+        .local
+        .graph_selection()
+        .ok_or(Error::Conflict)?;
+    if request.reply.is_closed()
+        || !observation.is_graph_owner(selection)
+        || request.scope.with_current(|| ()).is_none()
+    {
+        return Err(Error::Conflict);
+    }
+    if !pty.output_consumed() || terminal.next_deadline().is_some() {
+        return Err(Error::Busy);
+    }
+    let (kind, source) = observation
+        .take_graph_delivery_proof(&request.proof)
+        .ok_or(Error::Busy)?;
+    if kind != request.kind {
+        return Err(Error::Conflict);
+    }
+    let output = if matches!(
+        request.scope.local_cause,
+        Some(sodashitsu_domain::graph_links::trigger::Cause::Approval(_))
+    ) {
+        let output = pty.output_stamp().ok_or(Error::Busy)?;
+        let screen = Screen::capture_visible(terminal).map_err(|_| Error::Busy)?;
+        if detect(request.kind, &screen) != Evidence::ScreenBlocked {
+            return Err(Error::Conflict);
+        }
+        Some(output)
+    } else {
+        None
+    };
+    let lines = terminal
+        .view()
+        .active()
+        .logical_tail(request.lines, 16 * 1024);
+    if !source.current()
+        || !pty.output_consumed()
+        || output
+            .as_ref()
+            .is_some_and(|stamp| stamp.with_current(|| ()).is_none())
+    {
+        return Err(Error::Busy);
+    }
+    request
+        .scope
+        .with_current(|| super::hub::graph_remote_input::RemoteTailMaterial {
+            lines,
+            pinned: source,
+            output,
+        })
+        .ok_or(Error::Conflict)
+}
+
+#[cfg(target_os = "linux")]
+fn read_remote_graph_tail(
+    request: &RemoteGraphTail,
+    observation: &observation::Observation,
+    terminal: &LiveSession,
+    pty: &Pty,
+) -> Result<super::hub::graph_remote_input::RemoteTailMaterial> {
+    if request.reply.is_closed()
+        || !observation.is_graph_owner(&request.scope.selection)
+        || request.scope.with_current(|| ()).is_none()
+    {
+        return Err(Error::Conflict);
+    }
+    if !pty.output_consumed() || terminal.next_deadline().is_some() {
+        return Err(Error::Busy);
+    }
+    let (kind, source) = observation
+        .take_graph_delivery_proof(&request.proof)
+        .ok_or(Error::Busy)?;
+    if kind != request.kind {
+        return Err(Error::Conflict);
+    }
+    let output = if matches!(
+        request.scope.cause,
+        sodashitsu_protocol::graph_agent::Cause::Blocked(_)
+    ) {
+        let output = pty.output_stamp().ok_or(Error::Busy)?;
+        let screen = Screen::capture_visible(terminal).map_err(|_| Error::Busy)?;
+        if detect(request.kind, &screen) != Evidence::ScreenBlocked {
+            return Err(Error::Conflict);
+        }
+        Some(output)
+    } else {
+        None
+    };
+    let lines = terminal
+        .view()
+        .active()
+        .logical_tail(request.lines, 16 * 1024);
+    if !source.current()
+        || !pty.output_consumed()
+        || output
+            .as_ref()
+            .is_some_and(|stamp| stamp.with_current(|| ()).is_none())
+    {
+        return Err(Error::Busy);
+    }
+    request
+        .scope
+        .with_current(|| super::hub::graph_remote_input::RemoteTailMaterial {
+            lines,
+            pinned: source,
+            output,
+        })
+        .ok_or(Error::Conflict)
 }
 
 #[cfg(target_os = "linux")]
@@ -2610,6 +2895,16 @@ async fn run(
                         let _ = reply.send(result);
                     },
                     #[cfg(target_os = "linux")]
+                    Some(Control::MixedGraphTail(request)) => {
+                        let result = read_mixed_graph_tail(&request, &observation, &terminal, &pty);
+                        let _ = request.reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::RemoteGraphTail(request)) => {
+                        let result = read_remote_graph_tail(&request, &observation, &terminal, &pty);
+                        let _ = request.reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
                     Some(Control::GraphTail(request)) => {
                         let result = read_graph_tail(&request, &observation, &terminal, &pty);
                         let _ = request.reply.send(result);
@@ -2642,6 +2937,14 @@ async fn run(
                     Some(Control::ApprovalPin(scope, kind, reply)) => {
                         let endpoint = super::GraphEndpoint::Destination;
                         let _ = reply.send(observation.graph_actor(&scope, endpoint, kind));
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::GraphDeliveryTake(proof, agent, reply)) => {
+                        let result = observation.take_graph_delivery_proof(&proof).map(|(kind, pin)| {
+                            let gate = observation.key_actor_gate(agent);
+                            (kind, pin, gate, observation.revision())
+                        });
+                        let _ = reply.send(result);
                     },
                     #[cfg(target_os = "linux")]
                     Some(Control::NoticeActor(id, kind, reply)) => {
@@ -2785,6 +3088,14 @@ async fn run(
                 let _ = reply.send(Err(Error::Closed));
             }
             #[cfg(target_os = "linux")]
+            Control::MixedGraphTail(request) => {
+                let _ = request.reply.send(Err(Error::Closed));
+            }
+            #[cfg(target_os = "linux")]
+            Control::RemoteGraphTail(request) => {
+                let _ = request.reply.send(Err(Error::Closed));
+            }
+            #[cfg(target_os = "linux")]
             Control::GraphTail(request) => {
                 let _ = request.reply.send(Err(Error::Closed));
             }
@@ -2800,6 +3111,10 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::ApprovalPin(_, _, reply) => {
+                let _ = reply.send(None);
+            }
+            #[cfg(target_os = "linux")]
+            Control::GraphDeliveryTake(_, _, reply) => {
                 let _ = reply.send(None);
             }
             #[cfg(target_os = "linux")]

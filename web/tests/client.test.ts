@@ -3859,3 +3859,26 @@ it('does not open or retire the replacement realm after an old login or logout r
     expect(f.c.phase).toBe('offline');expect(f.sockets).toHaveLength(1);
   }
 });
+
+it('does not let a slow remote graph catalog hold fast observations or settings reads',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets[0]!,pending:Sent[]=[];const original=socket.handler;
+  socket.handler=command=>{if(command.method==='graph_remote_catalog_get'||command.method==='graph_links_get')pending.push(command);else original(command);};
+  const catalog=f.c.graphRemoteCatalog(()=>true);await tick();
+  await expect(f.c.graphRemoteCatalog(()=>true)).rejects.toMatchObject({code:'busy'});
+  const observations=f.c.graphRemoteObservations(()=>true),settings=f.c.graphLinkSettings(()=>true);
+  await tick();expect(pending).toHaveLength(3);
+  const normal=pending.find(c=>c.method==='graph_remote_catalog_get' && !c.params)!;
+  const fast=pending.find(c=>c.method==='graph_remote_catalog_get' && c.params?.observations_only===true)!;
+  const graph=pending.find(c=>c.method==='graph_links_get')!;
+  socket.reply(fast.id,{observations:[]});socket.reply(graph.id,{revision:1,paused:false,links:[]});
+  expect(await observations).toEqual([]);expect((await settings).revision).toBe(1);
+  socket.reply(normal.id,{machines:[]});expect(await catalog).toEqual({machines:[]});
+});
+
+it('retires a timed-out remote graph read without replay or renewing the connection',async()=>{
+  const f=fixture();await f.ready();vi.useFakeTimers();const socket=f.sockets[0]!,pending:Sent[]=[];const original=socket.handler;
+  socket.handler=command=>{if(command.method==='graph_remote_catalog_get')pending.push(command);else original(command);};
+  const read=f.c.graphRemoteCatalog(()=>true);const outcome=read.catch(error=>error);await tick();expect(pending).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(11_000);expect(await outcome).toMatchObject({code:'unavailable'});
+  socket.reply(pending[0]!.id,{machines:[]});await tick();expect(f.c.phase).toBe('ready');expect(pending).toHaveLength(1);
+});

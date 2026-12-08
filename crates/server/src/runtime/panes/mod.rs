@@ -178,7 +178,9 @@ use crate::auth::{AuthService, Secret};
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::desktop_conversation::ActionTarget as DesktopActionTarget;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use owner::{BindingRun, GraphSelection, PinnedActor};
+pub(in crate::runtime) use hub::graph_remote_input::RemoteSourceAuthority;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use owner::{BindingRun, GraphDeliveryProof, GraphSelection, PinnedActor};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
 use std::{path::Path, sync::Arc};
@@ -412,6 +414,24 @@ struct ReportRead {
     reply: oneshot::Sender<super::agents::Result<ReportSnapshot>>,
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) struct GraphRemoteGuard {
+    lane: Uuid,
+    send: mpsc::Sender<Job>,
+}
+#[cfg(target_os = "linux")]
+impl Drop for GraphRemoteGuard {
+    fn drop(&mut self) {
+        let send = self.send.clone();
+        let lane = self.lane;
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                let _ = send.send(Job::GraphRemoteRelease(lane)).await;
+            });
+        }
+    }
+}
+
 enum Job {
     #[cfg(target_os = "linux")]
     DesktopSelection(
@@ -449,6 +469,66 @@ enum Job {
         oneshot::Sender<hub::approval_reply::AdmittedReply>,
         tokio::sync::OwnedSemaphorePermit,
     ),
+    #[cfg(target_os = "linux")]
+    GraphRemoteRefresh,
+    #[cfg(target_os = "linux")]
+    GraphRemoteProjection {
+        grant: ConnectionGrant,
+        reply: oneshot::Sender<Result<Vec<super::machines::graph_catalog::Projection>>>,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteObserved {
+        machine: Uuid,
+        worker: Uuid,
+        pane: Uuid,
+        sample: Option<(
+            sodashitsu_protocol::graph_agent::Sample,
+            super::machines::graph_proof::RemoteProof,
+        )>,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteUnavailable {
+        machine: Uuid,
+        worker: Uuid,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteInput(hub::graph_remote_input::Admission),
+    #[cfg(target_os = "linux")]
+    GraphRemoteTail(hub::graph_remote_input::TailAdmission),
+    #[cfg(target_os = "linux")]
+    GraphRemoteDemand {
+        lane: Uuid,
+        panes: Vec<Uuid>,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+        reply: oneshot::Sender<Result<u64>>,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteRelease(Uuid),
+    #[cfg(target_os = "linux")]
+    GraphRemoteSample {
+        lane: Uuid,
+        pane: Uuid,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+        reply: oneshot::Sender<
+            Result<
+                Option<(
+                    u64,
+                    super::agents::Target,
+                    super::agents::GraphObservation,
+                    Option<sodashitsu_agent_observation::DisplayState>,
+                )>,
+            >,
+        >,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteSelect {
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+        run: sodashitsu_protocol::graph_agent::Run,
+        reply: oneshot::Sender<Result<GraphSelection>>,
+    },
     #[cfg(target_os = "linux")]
     GraphOrdered {
         routing: hub::operator_jobs::PublicationRouting,
@@ -779,6 +859,10 @@ pub(super) struct Hub {
     #[cfg(target_os = "linux")]
     graph_revision: tokio::sync::watch::Sender<GraphRevision>,
     #[cfg(target_os = "linux")]
+    graph_remote_events: tokio::sync::broadcast::Sender<(u64, Uuid, Option<(Uuid, Uuid)>)>,
+    #[cfg(target_os = "linux")]
+    graph_remote_hard: tokio::sync::watch::Sender<Uuid>,
+    #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
     preview_http: super::preview_http::Manager,
@@ -892,6 +976,10 @@ impl Hub {
         #[cfg(target_os = "linux")]
         let graph_revision = state.graph_revision.clone();
         #[cfg(target_os = "linux")]
+        let graph_remote_events = state.graph_remote_events.clone();
+        #[cfg(target_os = "linux")]
+        let graph_remote_hard = state.graph_remote_hard.clone();
+        #[cfg(target_os = "linux")]
         let operator_publications = state.operator_publications.clone();
         #[cfg(not(target_os = "linux"))]
         drop(live);
@@ -920,6 +1008,10 @@ impl Hub {
             graph_limits,
             #[cfg(target_os = "linux")]
             graph_revision,
+            #[cfg(target_os = "linux")]
+            graph_remote_events,
+            #[cfg(target_os = "linux")]
+            graph_remote_hard,
             #[cfg(target_os = "linux")]
             invocation_jobs: Arc::new(tokio::sync::Semaphore::new(16)),
             #[cfg(all(test, target_os = "linux"))]
@@ -1428,12 +1520,135 @@ impl Hub {
             .map_err(|_| Failure::Cancelled)?
     }
     #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn refresh_graph_remote(&self) -> Result<()> {
+        self.send
+            .send(Job::GraphRemoteRefresh)
+            .await
+            .map_err(|_| Error::Closed)
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_remote_projection(
+        &self,
+        grant: ConnectionGrant,
+    ) -> Result<Vec<super::machines::graph_catalog::Projection>> {
+        if !grant.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphRemoteProjection { grant, reply })
+            .map_err(|_| Error::Busy)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_remote_hard(&self) -> tokio::sync::watch::Receiver<Uuid> {
+        self.graph_remote_hard.subscribe()
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_remote_events(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<(u64, Uuid, Option<(Uuid, Uuid)>)> {
+        self.graph_remote_events.subscribe()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_remote_demand(
+        &self,
+        lane: Uuid,
+        panes: Vec<Uuid>,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+    ) -> Result<u64> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphRemoteDemand {
+                lane,
+                panes,
+                grant,
+                actor,
+                reply,
+            })
+            .map_err(|_| Error::Busy)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_remote_guard(&self, lane: Uuid) -> GraphRemoteGuard {
+        GraphRemoteGuard {
+            lane,
+            send: self.send.clone(),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_remote_sample(
+        &self,
+        lane: Uuid,
+        pane: Uuid,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+    ) -> Result<
+        Option<(
+            u64,
+            super::agents::Target,
+            super::agents::GraphObservation,
+            Option<sodashitsu_agent_observation::DisplayState>,
+        )>,
+    > {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphRemoteSample {
+                lane,
+                pane,
+                grant,
+                actor,
+                reply,
+            })
+            .map_err(|_| Error::Busy)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_remote_selection(
+        &self,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+        run: sodashitsu_protocol::graph_agent::Run,
+    ) -> Result<GraphSelection> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphRemoteSelect {
+                grant,
+                actor,
+                run,
+                reply,
+            })
+            .map_err(|_| Error::Busy)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn binding_scope(
         &self,
         target: super::agents::Target,
     ) -> super::agents::Result<BindingScope> {
         match self
             .read_agent_report(target, ReportKind::WorkBinding)
+            .await?
+        {
+            ReportSnapshot::WorkBinding(scope) => Ok(scope),
+            _ => Err(super::agents::Failure::Internal),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_delivery_binding_scope(
+        &self,
+        target: super::agents::Target,
+    ) -> super::agents::Result<BindingScope> {
+        if target.graph_delivery_proof().is_none() {
+            return Err(super::agents::Failure::Unauthorized);
+        }
+        match self
+            .read_report_job(target, ReportKind::WorkBinding)
             .await?
         {
             ReportSnapshot::WorkBinding(scope) => Ok(scope),

@@ -5,7 +5,7 @@ import { NativeGraph } from './native-graph';
 import { C, P, R } from '../tests/fixtures';
 
 function fixture() {
-  let revision=2, used=1, connection=true, revisionCallback:()=>void=()=>{}, runsCallback:(value:any)=>void=()=>{};
+  let revision=2, used=1, connection=true, revisionCallback:(value:any)=>void=()=>{}, runsCallback:(value:any)=>void=()=>{};
   const links=()=>({revision,paused:false,links:[{id:C,from:P,to:R,rule:{kind:'supervise'},limit:10,paused:false,used,user_paused:false,limit_reached:false}]});
   const patch=vi.fn(async (_current:()=>boolean,value?:{base_revision:number;operations:unknown[]},sent?:()=>void)=>{
     if(!value)return links();sent?.();revision++;return links();
@@ -13,12 +13,12 @@ function fixture() {
   const emit=vi.fn(),gap=vi.fn();
   const client={localManagementConnection:()=>()=>connection,
     localGraphArrangement:async()=>({revision,positions:new Map([[P,{pane_id:P,x:10,y:20}],[R,{pane_id:R,x:230,y:20}]]),workspaces:[],frames:new Map(),worktreeFrames:[],unplaced:new Set()}),
-    graphLinkSettings:patch,localGraphForkOrigins:async()=>({revision,origins:[{source_pane_id:P,child_pane_id:R}]}),
-    watchGraphRevision:(_current:()=>boolean,callback:()=>void)=>{revisionCallback=callback;return()=>{};},
+    graphRemoteObservations:async()=>[],graphRemoteCatalog:async()=>({machines:[]}),graphLinkSettings:patch,localGraphForkOrigins:async()=>({revision,origins:[{source_pane_id:P,child_pane_id:R}]}),
+    watchGraphRevision:(_current:()=>boolean,callback:(value:any)=>void)=>{revisionCallback=callback;return()=>{};},
     watchGraphRuns:(_current:()=>boolean,callback:(value:any)=>void)=>{runsCallback=callback;return()=>{};},
     graphAllHistory:async()=>[{link:C,run:{result:'failed',atMs:100,reason:'write_unknown'}}]} as unknown as Client;
   return {graph:new NativeGraph(client,emit,gap),patch,emit,gap,refund:()=>{used=0;},fired:()=>runsCallback({kind:'fired',link:C,run:{result:'sent',atMs:100,preview:'ok'}}),
-    revision:()=>revisionCallback(),disconnect:()=>{connection=false;}};
+    revision:()=>revisionCallback({kind:'current',revision}),disconnect:()=>{connection=false;}};
 }
 it('projects the same actual revision, origins and count; refreshes same-revision refunds',async()=>{
   const f=fixture();f.graph.start();const first=await f.graph.read();

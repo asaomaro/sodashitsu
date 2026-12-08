@@ -5,8 +5,8 @@ use uuid::Uuid;
 fn link(prompt: &str, lines: Option<u16>) -> Link {
     Link {
         id: Uuid::from_u128(1),
-        from: Uuid::from_u128(2),
-        to: Uuid::from_u128(3),
+        from: super::super::Endpoint::Local(Uuid::from_u128(2)),
+        to: super::super::Endpoint::Local(Uuid::from_u128(3)),
         rule: Rule::Trigger {
             on: Transition::Done,
             prompt: prompt.into(),

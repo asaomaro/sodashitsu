@@ -1,3 +1,4 @@
+import {graphRemoteCatalog,graphRemoteObservations,type GraphRemoteObservation,type GraphRemoteCatalog} from './graph-remote-catalog';
 import {desktopSettings,type DesktopSettings,type DesktopPolicy} from './desktop-settings';
 import type { MachineTransport } from './machine-scope';
 import { packageCandidates, packageReceipt, type PackageCandidate, type PackageReceipt, type PackageTarget } from './extension-packages';
@@ -327,6 +328,7 @@ export class Client {
   private controls: Promise<unknown> = Promise.resolve();
   private graphRequests: Promise<void> = Promise.resolve();
   private graphRequestCount = 0;
+  private graphRemoteReads:Partial<Record<'catalog'|'observations',{epoch:number}>> = {};
   private preferencesPending: object | null = null;
   private graphLimitEnabled = false;
   private graphLimitWatch: GraphLimitWatch | undefined;
@@ -731,6 +733,14 @@ export class Client {
       this.receiveGraphRun(graphRun);
       return;
     }
+    if ((parsed as {event?:unknown}|null)?.event === 'graph_remote_catalog_changed') {
+      if(wireBytes>4096 || !this.connection || this.env.binding)throw new ProtocolError();
+      const event=object(parsed,['event','subscription_id','scope']);const id=uuid(event.subscription_id);
+      if(event.scope!=='catalog'&&event.scope!=='catalog_refresh'&&event.scope!=='observations')throw new ProtocolError();
+      const installed=this.installedGraphRevisionWatch;
+      if(installed?.subscription===id && this.currentGraphRevisionWatch(installed.watch))installed.watch.deliver({kind:'catalog_changed',scope:event.scope},'event');
+      return;
+    }
     const graphRevision = graphRevisionPacket(parsed, wireBytes);
     if (graphRevision) {
       if (!this.connection || this.env.binding) throw new ProtocolError();
@@ -955,7 +965,7 @@ export class Client {
         }
         this.pending.delete(id);
         const stale = current !== undefined && !current();
-        if (stale || method === 'graph_limit_watch' || method === 'graph_fork_origins_get'
+        if (stale || method === 'graph_remote_catalog_get' || method === 'graph_limit_watch' || method === 'graph_fork_origins_get'
           || method === 'agent_fork_status' || method === 'agent_fork_notice_status') {
           // Monotonic request IDs let retired requests ignore their late replies.
           if (this.expiredRequests.size >= 64) {
@@ -1012,7 +1022,7 @@ export class Client {
       || method === 'notification_live_subscribe' || method === 'notification_inbox_subscribe' || method === 'notification_inbox_unsubscribe' || method === 'notification_subscribe'
       || method === 'notification_summary' || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
       || method === 'agent_summary_models' || method === 'agent_summary_model_options' || method === 'agent_summary_cancel'
-      || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
+      || method === 'graph_read' || method === 'graph_remote_catalog_get' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
       || method === 'graph_settings_watch' || method === 'graph_settings_unwatch'
       || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' || method === 'graph_fork_origins_get'
@@ -1040,7 +1050,7 @@ export class Client {
         : method === 'agent_resume' ? 25_000
         : method === 'agent_fork_start' ? 25_000
         : method === 'agent_fork_worktree_start' ? 38_000
-        : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
+        : method === 'graph_remote_catalog_get' || method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
         : helperOperation || (method === 'agent_summary_models' || method === 'agent_summary_model_options') ? 15_000 : undefined;
       const reply = this.request(method, params, apply, current, timeout, afterSend, onSlowReply, attempted);
       sent?.();
@@ -3299,6 +3309,30 @@ export class Client {
     await this.control(method, params, reply => { result = decode(reply); }, check, valid, sent);
     if (!valid()) throw new OperationError('stale_connection');
     return result;
+  }
+
+  graphRemoteObservations(current:()=>boolean):Promise<GraphRemoteObservation[]> {
+    return this.graphRemoteRead('observations',{observations_only:true},current,graphRemoteObservations);
+  }
+  graphRemoteCatalog(current:()=>boolean):Promise<GraphRemoteCatalog> {
+    return this.graphRemoteRead('catalog',undefined,current,graphRemoteCatalog);
+  }
+
+  /** Independent bounded read-only slots; neither holds the settings mutation queue. */
+  private async graphRemoteRead<T>(lane:'catalog'|'observations',params:unknown,current:()=>boolean,decode:(value:unknown)=>T):Promise<T> {
+    const epoch=this.epoch, connection=this.connection, existing=this.graphRemoteReads[lane];
+    const valid=()=>!this.env.binding && connection!==null && connection===this.connection && this.epoch===epoch && this.phase==='ready' && current();
+    if(!valid())throw new OperationError('stale_connection');
+    if(existing?.epoch===epoch || this.graphRequestCount>=32)throw new OperationError('busy');
+    const owner={epoch};this.graphRemoteReads[lane]=owner;this.graphRequestCount++;
+    try {
+      let result:T|undefined;
+      const check=()=>{if(!valid())throw new OperationError('stale_connection');};
+      await this.control('graph_remote_catalog_get',params,value=>{result=decode(value);},check,valid);
+      check();if(result===undefined)throw new ProtocolError();return result;
+    } finally {
+      this.graphRequestCount--;if(this.graphRemoteReads[lane]===owner)delete this.graphRemoteReads[lane];
+    }
   }
 
   graphLinkSettings(current: () => boolean, patch?: GraphLinkPatch, sent?: () => void): Promise<GraphLinks> {

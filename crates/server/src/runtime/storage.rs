@@ -617,6 +617,7 @@ impl StateFiles {
         bytes: Vec<u8>,
         lineage_runs: Option<[Arc<super::lifecycle::RunSendGate>; 2]>,
         admission: Option<(super::caller::CallerGrant, std::time::Instant)>,
+        catalog: Option<super::machines::graph_catalog::CatalogGuards>,
     ) -> Result<()> {
         let serial = if let Some((_, deadline)) = admission.as_ref() {
             tokio::time::timeout_at((*deadline).into(), self.writer.clone().lock_owned())
@@ -644,9 +645,11 @@ impl StateFiles {
                 Some(GraphLinksSave::LoseResult) => true,
                 None => false,
             };
-            let result = match lineage_runs.as_ref() {
-                Some(runs) => files.replace_lineage(ctx, &bytes, runs),
-                None => files.replace(ctx, GRAPH_LINKS_FILE, &bytes),
+            let result = match (lineage_runs.as_ref(), catalog.as_ref()) {
+                (Some(runs), None) => files.replace_lineage(ctx, &bytes, runs),
+                (None, Some(catalog)) => files.replace_graph_catalog(ctx, &bytes, catalog),
+                (None, None) => files.replace(ctx, GRAPH_LINKS_FILE, &bytes),
+                (Some(_), Some(_)) => Err(Error::InvalidInput),
             };
             #[cfg(test)]
             if result.is_ok() && lose_result {
@@ -676,6 +679,43 @@ impl StateFiles {
             }
             _ => Err(Error::OutcomeUnknown),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn replace_graph_catalog(
+        &self,
+        ctx: &Context,
+        bytes: &[u8],
+        catalog: &super::machines::graph_catalog::CatalogGuards,
+    ) -> Result<()> {
+        use sodashitsu_persist::{Stage, atomic::CommitMode};
+        let parent = self.lease.parent(ctx)?;
+        let write = PreparedWrite::prepare(ctx, &parent, Path::new(GRAPH_LINKS_FILE), bytes)
+            .map_err(|_| Error::Persistence)?;
+        let changed = || sodashitsu_persist::Error::new(Kind::ConditionChanged, Stage::Commit);
+        let report = write
+            .commit_with_publication(
+                ctx,
+                None,
+                CommitMode::Replace,
+                || Ok(()),
+                |rename| {
+                    self.clients
+                        .while_running(|| catalog.with_current(rename))
+                        .ok_or_else(changed)?
+                },
+            )
+            .map_err(|error| {
+                if error.kind == Kind::ConditionChanged {
+                    Error::Conflict
+                } else {
+                    Error::Persistence
+                }
+            })?;
+        if !report.replaced || report.cleanup_incomplete {
+            return Err(Error::Persistence);
+        }
+        Ok(())
     }
 
     #[cfg(target_os = "linux")]

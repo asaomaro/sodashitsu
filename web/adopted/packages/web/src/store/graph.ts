@@ -1,3 +1,5 @@
+import {agentStartLabel} from '@sodashitsu/protocol';
+import type {GraphRemoteCatalog} from '../../../../../src/graph-remote-catalog';
 import {summaryAssistantPane} from "./normalMachines.js";
 import {useNormalSessionStore} from "./normalSession.js";
 import type {
@@ -69,7 +71,7 @@ export interface GraphNodeInfo {
   machineLabel: string;
   /** pane の呼び名（手元の pane は `paneNameOf`。要約しか無い別のマシンの pane は `pane <id>`。04 で広げる）。 */
   name: string;
-  agent: AgentInfo | null | undefined;
+  agent: Pick<AgentInfo, 'instanceId'|'kind'|'label'|'name'|'subagents'> | null | undefined;
   state: DisplayState | null;
   /** pane があるか（無い・閉じた＝false。マシンが繋がっていない・要約がまだ無い＝null〔分からない。未接続の印〕）。 */
   exists: boolean | null;
@@ -100,6 +102,8 @@ export type GraphBuild = GraphOp[] | null | typeof GRAPH_UNCHANGED | { conflict:
 export const useGraphStore = defineStore("graph", () => {
   let port: GraphPort | null = null;
   const graph = ref<Graph | null>(null);
+  const remoteCatalog=ref<GraphRemoteCatalog|null>(null);
+  function setRemoteCatalog(value:GraphRemoteCatalog|null):void {remoteCatalog.value=value;}
   /** 取得に失敗した理由（画面に出す）。取れたら null。 */
   const loadError = ref<string | null>(null);
   /** ドラッグ中の位置（サーバの値より優先。離したら `pendingPositions` へ）。 */
@@ -122,7 +126,7 @@ export const useGraphStore = defineStore("graph", () => {
     port = p;
   }
   function retire(): void {
-    loadSeq++; historySeq++; graph.value=null; runs.value=[]; runsLoaded.value=false;
+    loadSeq++; historySeq++; graph.value=null;remoteCatalog.value=null; runs.value=[]; runsLoaded.value=false;
     dragPositions.value=new Map(); pendingPositions.value=new Map();
     for (const timer of fireTimers.values()) clearTimeout(timer);
     fireTimers.clear(); firing.value=new Map();
@@ -373,6 +377,7 @@ export const useGraphStore = defineStore("graph", () => {
 
   function hiddenCaptainNode(key:NodeKey):boolean {
     const parsed=parseNodeKey(key);if(!parsed)return false;
+    if(parsed.machine!==LOCAL_MACHINE_ID)return false;
     const machines=useMachinesStore(),session=useSessionStore();
     if(parsed.machine===machines.selectedId)return session.normal.hiddenPaneIds.has(parsed.paneId);
     const summary=machines.summaries[parsed.machine];return !!summary&&summaryAssistantPane(summary,parsed.paneId);
@@ -418,6 +423,15 @@ export const useGraphStore = defineStore("graph", () => {
       : (machines.machines.find((m) => m.id === machine)?.label ?? "別のマシン");
     const base = { key, machine, paneId, local, machineLabel };
     const connected = machineConnected(machine);
+    if(!local){
+      const owner=remoteCatalog.value?.machines.find(m=>m.machine_id===machine);
+      const entry=owner?.panes.find(p=>p.pane_id===paneId);
+      const sample=entry?.agent;
+      const agent=sample?{instanceId:sample.id,kind:sample.kind,label:agentStartLabel(sample.kind),...(sample.display?.name?{name:sample.display.name}:{})}:null;
+      const state=sample?(sample.display?displayStateFor({state:sample.state,completionSeq:sample.display.completion_seq},sample.display.seen_seq):sample.state):null;
+      return {...base,machineLabel:owner?.label??machineLabel,name:entry?.label||`pane ${shortId(paneId)}`,agent,state,
+        exists:owner?.available ? (entry?true:owner.truncated?null:false) : null,location:entry?{workspaceId:entry.workspace_id,tabId:entry.tab_id}:null,label:entry?.label||null,cwd:null};
+    }
     // 画面の接続が向いているマシンの pane は、session の全体（呼び名・場所）がある。
     if (machine === machines.selectedId) {
       const pane = session.panes.get(paneId);
@@ -491,6 +505,7 @@ export const useGraphStore = defineStore("graph", () => {
    */
   function machineConnected(machine: string): boolean {
     const machines = useMachinesStore();
+    if(machine!==LOCAL_MACHINE_ID)return remoteCatalog.value?.machines.find(m=>m.machine_id===machine)?.available===true;
     if (machine === machines.selectedId) {
       const state = useViewStore().connectionState;
       const session = useSessionStore();
@@ -511,6 +526,8 @@ export const useGraphStore = defineStore("graph", () => {
 
   return {
     graph,
+    remoteCatalog,
+    setRemoteCatalog,
     loadError,
     nodes,
     links,

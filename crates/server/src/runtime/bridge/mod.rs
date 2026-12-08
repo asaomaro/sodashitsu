@@ -2,6 +2,8 @@
 mod dispatch;
 pub(in crate::runtime) use dispatch::path_allowed;
 mod endpoint;
+#[cfg(target_os = "linux")]
+mod graph_agent;
 pub(in crate::runtime) mod io;
 mod link;
 pub(in crate::runtime) mod local_tui;

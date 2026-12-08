@@ -1,0 +1,149 @@
+import {expect,it} from 'vitest';
+import {graphEndpoint,graphWireEndpoint,graphLinks} from '../src/graph-links';
+const machine='10000000-0000-4000-8000-000000000001',pane='20000000-0000-4000-8000-000000000002',other='30000000-0000-4000-8000-000000000003';
+it('decodes remote identity without confusing same pane on another profile',()=>{
+ const one={machine_id:machine,pane_id:pane},two={machine_id:other,pane_id:pane};
+ expect(graphEndpoint(one)).not.toBe(graphEndpoint(two));expect(graphWireEndpoint(graphEndpoint(one))).toEqual(one);
+ expect(graphEndpoint(pane)).toBe(pane);expect(graphWireEndpoint(pane)).toBe(pane);
+ for(const value of [{...one,extra:true},{machine_id:'local',pane_id:pane},`${machine}:${pane}`])expect(()=>graphEndpoint(value)).toThrow();
+});
+it('rejects duplicate or malformed remote nodes while preserving legacy empty settings',()=>{
+ const key={machine_id:machine,pane_id:pane},base={revision:1,paused:false,links:[]};
+ expect(graphLinks(base).remote_nodes).toBeUndefined();
+ expect(graphLinks({...base,remote_nodes:[{key,x:1,y:2}]}).remote_nodes).toEqual([{key:`${machine}:${pane}`,x:1,y:2}]);
+ expect(()=>graphLinks({...base,remote_nodes:[{key,x:1,y:2},{key,x:3,y:4}]})).toThrow();
+ expect(()=>graphLinks({...base,remote_nodes:[{key,x:Infinity,y:0}]})).toThrow();
+});
+
+import {NativeGraph} from './native-graph';
+import type {Client} from '../src/client';
+import {vi} from 'vitest';
+it('projects remote positions and sends checked typed endpoint operations',async()=>{
+ let rev=1;const patch=vi.fn(async (_current:()=>boolean,value?:{operations:unknown[]},sent?:()=>void)=>{if(value){sent?.();rev++;}return {revision:rev,paused:false,links:[],remote_nodes:[{key:`${machine}:${pane}`,x:12,y:24}]};});
+ const client={localManagementConnection:()=>()=>true,graphLinkSettings:patch,localGraphArrangement:async()=>({revision:rev,positions:new Map()}),localGraphForkOrigins:async()=>({revision:rev,origins:[]})} as unknown as Client;
+ const graph=new NativeGraph(client,()=>{},()=>{});expect((await graph.read()).nodes).toEqual([{key:`${machine}:${pane}`,x:12,y:24}]);
+ await graph.update(1,[{op:'move_node',key:`${machine}:${pane}`,x:5,y:6}]);
+ expect(patch.mock.calls.find(row=>row[1])?.[1]).toMatchObject({operations:[{op:'move_remote_node',key:{machine_id:machine,pane_id:pane},x:5,y:6}]});
+ await expect(graph.update(2,[{op:'add_link',kind:'supervise',from:`local:${other}`,to:`${machine}:${pane}`}])).rejects.toMatchObject({code:'unavailable'});
+});
+it('retires an older catalog result when a new invalidation arrives',async()=>{
+ let callback!:(update:{kind:'current'}|{kind:'catalog_changed';scope:'catalog'|'observations'})=>void,first!:(value:unknown)=>void,second!:(value:unknown)=>void;
+ const seen=vi.fn();let calls=0;
+ const client={localManagementConnection:()=>()=>true,watchGraphRevision:(_current:unknown,cb:typeof callback)=>{callback=cb;return()=>{}},watchGraphRuns:()=>()=>{},graphRemoteObservations:async()=>[],graphRemoteCatalog:()=>new Promise(resolve=>{if(++calls===1)first=resolve;else second=resolve;}),localGraphArrangement:async()=>({revision:1,positions:new Map()}),graphLinkSettings:async()=>({revision:1,paused:false,links:[]}),localGraphForkOrigins:async()=>({revision:1,origins:[]})} as unknown as Client;
+ const graph=new NativeGraph(client,()=>{},()=>{},seen);graph.start();callback({kind:'current'});callback({kind:'catalog_changed',scope:'catalog'});
+ first({machines:[{machine_id:machine,label:'old',available:false,truncated:false,panes:[]}]});await vi.waitFor(()=>expect(calls).toBe(2));second({machines:[]});await Promise.resolve();
+ expect(seen.mock.calls.some(row=>row[0]?.machines?.[0]?.label==='old')).toBe(false);graph.stop();
+});
+
+import {graphRemoteCatalog} from '../src/graph-remote-catalog';
+it('keeps unavailable catalogs empty and validates machine-scoped pane identities',()=>{
+ const remote={machine_id:machine,label:'B',available:true,truncated:false,panes:[{workspace_id:other,workspace_label:'work',tab_id:other,tab_label:'tab',pane_id:pane,label:'pane',agent:null}]};
+ expect(graphRemoteCatalog({machines:[remote]}).machines[0]?.panes[0]?.workspace_label).toBe('work');
+ expect(()=>graphRemoteCatalog({machines:[{...remote,available:false}]})).toThrow();
+ expect(()=>graphRemoteCatalog({machines:[remote,remote]})).toThrow();
+ expect(()=>graphRemoteCatalog({machines:[{...remote,panes:[remote.panes[0],remote.panes[0]]}]})).toThrow();
+});
+
+import {createPinia,setActivePinia} from 'pinia';
+import {useGraphStore} from '../adopted/packages/web/src/store/graph';
+import {useSeenStore} from '../adopted/packages/web/src/store/seen';
+it('reports unavailable, missing and live remote nodes from the A catalog',()=>{
+ setActivePinia(createPinia());const graph=useGraphStore(),key=`${machine}:${pane}` as const;
+ expect(graph.nodeInfo(key).exists).toBeNull();
+ graph.setRemoteCatalog({machines:[{machine_id:machine,label:'B',available:false,truncated:false,panes:[]}]});expect(graph.nodeInfo(key).exists).toBeNull();
+ graph.setRemoteCatalog({machines:[{machine_id:machine,label:'B',available:true,truncated:false,panes:[]}]});expect(graph.nodeInfo(key).exists).toBe(false);
+ graph.setRemoteCatalog({machines:[{machine_id:machine,label:'B',available:true,truncated:false,panes:[{workspace_id:other,workspace_label:'work',tab_id:other,tab_label:'tab',pane_id:pane,label:'named',agent:null}]}]});
+ expect(graph.nodeInfo(key)).toMatchObject({exists:true,name:'named',location:{workspaceId:other,tabId:other},agent:null,state:null});
+ graph.retire();expect(graph.nodeInfo(key).exists).toBeNull();
+});
+
+import {graphRemoteObservations} from '../src/graph-remote-catalog';
+it('uses real display sequence for done and never invents seen or since',()=>{
+ setActivePinia(createPinia());const graph=useGraphStore(),key=`${machine}:${pane}` as const;
+ const sample={run_id:other,id:other,kind:'claude' as const,state:'idle' as const,completed:99,remaining_ms:500,display:{since_ms:123,completion_seq:4,seen_seq:3}};
+ graph.setRemoteCatalog({machines:[{machine_id:machine,label:'B',available:true,truncated:false,panes:[{workspace_id:other,workspace_label:'w',tab_id:other,tab_label:'t',pane_id:pane,label:'named',agent:sample}]}]});
+ const seen=useSeenStore();seen.setScope(machine);seen.markSeen(other,99);
+ const info=graph.nodeInfo(key);expect(info.state).toBe('done');expect(info.agent).toMatchObject({instanceId:other,kind:'claude'});
+ expect(info.agent).not.toHaveProperty('since');expect(info.agent).not.toHaveProperty('completionSeq');
+ graph.setRemoteCatalog({machines:[{machine_id:machine,label:'B',available:true,truncated:true,panes:[]}]});expect(graph.nodeInfo(key).exists).toBeNull();
+});
+it('validates observation identity, bounded freshness and display seen sequence',()=>{
+ const row={machine_id:machine,workspace_id:other,tab_id:other,pane_id:pane,agent:{run_id:other,id:other,kind:'codex',state:'working',completed:4,remaining_ms:120,display:null}};
+ expect(graphRemoteObservations({observations:[row]})[0]?.agent.state).toBe('working');
+ expect(()=>graphRemoteObservations({observations:[row,row]})).toThrow();
+ expect(()=>graphRemoteObservations({observations:[{...row,agent:{...row.agent,remaining_ms:5001}}]})).toThrow();
+ expect(()=>graphRemoteObservations({observations:[{...row,agent:{...row.agent,display:{since_ms:1,completion_seq:1,seen_seq:2}}}]})).toThrow();
+});
+it('expires a remote observation at request-start deadline without fabricating since',async()=>{
+ vi.useFakeTimers();
+ try {
+  let changed!:(update:{kind:'current'})=>void;const seen=vi.fn();
+  const paneRow={workspace_id:other,workspace_label:'w',tab_id:other,tab_label:'t',pane_id:pane,label:'p',agent:null};
+  const sample={machine_id:machine,workspace_id:other,tab_id:other,pane_id:pane,agent:{run_id:other,id:other,kind:'codex',state:'working',completed:3,remaining_ms:100,display:null}};
+  const client={localManagementConnection:()=>()=>true,watchGraphRevision:(_c:unknown,cb:typeof changed)=>{changed=cb;return()=>{}},watchGraphRuns:()=>()=>{},graphRemoteCatalog:async()=>({machines:[{machine_id:machine,label:'B',available:true,truncated:false,panes:[paneRow]}]}),graphRemoteObservations:async()=>[sample],localGraphArrangement:async()=>({revision:1,positions:new Map()}),graphLinkSettings:async()=>({revision:1,paused:false,links:[],remote_nodes:[{key:`${machine}:${pane}`,x:1,y:2}]}),localGraphForkOrigins:async()=>({revision:1,origins:[]})} as unknown as Client;
+  const graph=new NativeGraph(client,()=>{},()=>{},seen);await graph.read();graph.start();changed({kind:'current'});
+  for(let i=0;i<12;i++)await Promise.resolve();
+  expect(seen.mock.calls.at(-1)?.[0]?.machines[0].panes[0].agent?.id).toBe(other);
+  await vi.advanceTimersByTimeAsync(101);expect(seen.mock.calls.at(-1)?.[0]?.machines[0].panes[0].agent).toBeNull();graph.stop();
+ } finally {vi.useRealTimers();}
+});
+
+import {nodeText} from '../adopted/packages/web/src/components/graph/nodeText';
+it('renders a remote missing observation as unknown, not as a shell',()=>{
+ setActivePinia(createPinia());const graph=useGraphStore(),key=`${machine}:${pane}` as const;
+ graph.setRemoteCatalog({machines:[{machine_id:machine,label:'B',available:true,truncated:false,panes:[{workspace_id:other,workspace_label:'w',tab_id:other,tab_label:'t',pane_id:pane,label:'p',agent:null}]}]});
+ expect(nodeText(graph.nodeInfo(key)).kind).toBe('状態不明');
+});
+it('applies an in-flight soft catalog read before one coalesced refresh',async()=>{
+ let changed!:(update:{kind:'current'}|{kind:'catalog_changed';scope:'catalog_refresh'})=>void;
+ const pending:((v:unknown)=>void)[]=[];const publish=vi.fn();
+ const client={localManagementConnection:()=>()=>true,watchGraphRevision:(_c:unknown,cb:typeof changed)=>{changed=cb;return()=>{}},watchGraphRuns:()=>()=>{},graphRemoteCatalog:()=>new Promise(resolve=>pending.push(resolve)),graphRemoteObservations:async()=>[],localGraphArrangement:async()=>({revision:1,positions:new Map()}),graphLinkSettings:async()=>({revision:1,paused:false,links:[]}),localGraphForkOrigins:async()=>({revision:1,origins:[]})} as unknown as Client;
+ const graph=new NativeGraph(client,()=>{},()=>{},publish);graph.start();changed({kind:'current'});changed({kind:'catalog_changed',scope:'catalog_refresh'});changed({kind:'catalog_changed',scope:'catalog_refresh'});
+ expect(pending).toHaveLength(1);pending[0]!({machines:[]});await vi.waitFor(()=>expect(pending).toHaveLength(2));
+ expect(publish).toHaveBeenCalledWith({machines:[]});pending[1]!({machines:[]});graph.stop();
+});
+it('does not poll remote observations before a remote node is registered',async()=>{
+ let revision=1,enabled=false,changed!:(update:{kind:'current'}|{kind:'catalog_changed';scope:'observations'})=>void;
+ const observations=vi.fn(async()=>[]);
+ const client={localManagementConnection:()=>()=>true,watchGraphRevision:(_c:unknown,cb:typeof changed)=>{changed=cb;return()=>{}},watchGraphRuns:()=>()=>{},graphRemoteCatalog:async()=>({machines:[]}),graphRemoteObservations:observations,localGraphArrangement:async()=>({revision,positions:new Map()}),graphLinkSettings:async()=>({revision,paused:false,links:[],remote_nodes:enabled?[{key:`${machine}:${pane}`,x:1,y:2}]:[]}),localGraphForkOrigins:async()=>({revision,origins:[]})} as unknown as Client;
+ const graph=new NativeGraph(client,()=>{},()=>{});graph.start();changed({kind:'current'});await graph.read();
+ changed({kind:'catalog_changed',scope:'observations'});await Promise.resolve();expect(observations).not.toHaveBeenCalled();
+ enabled=true;revision++;await graph.read();await vi.waitFor(()=>expect(observations).toHaveBeenCalledOnce());graph.stop();
+});
+it('never republishes an old agent after a hard identity invalidation',async()=>{
+ let changed!:(update:{kind:'current'}|{kind:'catalog_changed';scope:'catalog'})=>void;
+ const pending:((value:unknown)=>void)[]=[];const published=vi.fn();
+ const paneRow={workspace_id:other,workspace_label:'w',tab_id:other,tab_label:'t',pane_id:pane,label:'p',agent:null};
+ const old={machine_id:machine,workspace_id:other,tab_id:other,pane_id:pane,agent:{run_id:other,id:other,kind:'codex',state:'working',completed:1,remaining_ms:4000,display:null}};
+ const next={...old,agent:{...old.agent,id:machine,state:'idle'}};
+ const client={localManagementConnection:()=>()=>true,watchGraphRevision:(_c:unknown,cb:typeof changed)=>{changed=cb;return()=>{}},watchGraphRuns:()=>()=>{},graphRemoteCatalog:async()=>({machines:[{machine_id:machine,label:'B',available:true,truncated:false,panes:[paneRow]}]}),graphRemoteObservations:()=>new Promise(resolve=>pending.push(resolve)),localGraphArrangement:async()=>({revision:1,positions:new Map()}),graphLinkSettings:async()=>({revision:1,paused:false,links:[],remote_nodes:[{key:`${machine}:${pane}`,x:1,y:2}]}),localGraphForkOrigins:async()=>({revision:1,origins:[]})} as unknown as Client;
+ const graph=new NativeGraph(client,()=>{},()=>{},published);graph.start();changed({kind:'current'});await graph.read();await vi.waitFor(()=>expect(pending.length).toBeGreaterThan(0));
+ changed({kind:'catalog_changed',scope:'catalog'});pending[0]!([old]);await vi.waitFor(()=>expect(pending.length).toBeGreaterThan(1));
+ pending[1]!([next]);await vi.waitFor(()=>expect(published.mock.calls.some(([v])=>v?.machines?.[0]?.panes?.[0]?.agent?.id===machine)).toBe(true));
+ expect(published.mock.calls.some(([v])=>v?.machines?.[0]?.panes?.[0]?.agent?.id===other)).toBe(false);graph.stop();
+});
+
+it('rejects remote-to-remote triggers before sending while keeping one-remote directions',async()=>{
+ let rev=1;const patch=vi.fn(async (_current:()=>boolean,value?:{operations:unknown[]},sent?:()=>void)=>{if(value){sent?.();rev++;}return {revision:rev,paused:false,links:[],remote_nodes:[]};});
+ const client={localManagementConnection:()=>()=>true,graphLinkSettings:patch,localGraphArrangement:async()=>({revision:rev,positions:new Map()}),localGraphForkOrigins:async()=>({revision:rev,origins:[]})} as unknown as Client;
+ const graph=new NativeGraph(client,()=>{},()=>{});await graph.read();
+ for(const to of [`${machine}:${other}`,`${other}:${pane}`] as const) await expect(graph.update(1,[{op:'add_link',kind:'trigger',from:`${machine}:${pane}`,to}])).rejects.toMatchObject({code:'unavailable'});
+ expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(0);
+ await graph.update(1,[{op:'add_link',kind:'trigger',from:`local:${other}`,to:`${machine}:${pane}`}]);
+ await graph.update(2,[{op:'add_link',kind:'trigger',from:`${machine}:${pane}`,to:`local:${other}`}]);
+ expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(2);
+});
+
+import {nodeKey, parseNodeKey, sameNodeMachine} from '../adopted/packages/client-core/src/graph/nodeKey';
+import {GraphNodeSchema} from '../adopted/packages/protocol/src/graph';
+it('parses native machine UUID node keys and rejects the old 32-hex machine form',()=>{
+ const key=nodeKey(machine,pane),local=nodeKey('local',pane),old=`${machine.replaceAll('-', '')}:${pane}`;
+ expect(parseNodeKey(key)).toEqual({machine,paneId:pane});
+ expect(parseNodeKey(local)).toEqual({machine:'local',paneId:pane});
+ expect(sameNodeMachine(key,nodeKey(machine,other))).toBe(true);
+ expect(sameNodeMachine(key,nodeKey(other,pane))).toBe(false);
+ expect(GraphNodeSchema.safeParse({key,x:0,y:0}).success).toBe(true);
+ expect(parseNodeKey(old)).toBeNull();
+ expect(sameNodeMachine(key,old)).toBe(false);
+ expect(GraphNodeSchema.safeParse({key:old,x:0,y:0}).success).toBe(false);
+});

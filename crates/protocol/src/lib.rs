@@ -1,6 +1,8 @@
 //! Current native terminal frames. Raw PTY bodies are borrowed without text decoding.
 #[cfg(feature = "json")]
 pub mod agent_display;
+#[cfg(feature = "json")]
+pub mod graph_agent;
 use std::{error::Error, fmt};
 use uuid::Uuid;
 /// Default per-connection request budget on the management WebSocket.

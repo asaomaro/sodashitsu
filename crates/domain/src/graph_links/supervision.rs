@@ -31,11 +31,14 @@ impl View<'_> {
             .iter()
             .filter(|link| matches!(link.rule, Rule::Supervise {}))
         {
-            let group = groups.entry(link.to).or_insert_with(|| Group {
+            let (Some(from), Some(to)) = (link.from.local(), link.to.local()) else {
+                continue;
+            };
+            let group = groups.entry(to).or_insert_with(|| Group {
                 members: BTreeMap::new(),
                 paused: true,
             });
-            group.members.insert(link.from, link.id);
+            group.members.insert(from, link.id);
             group.paused &= self.paused || link.paused;
         }
         groups

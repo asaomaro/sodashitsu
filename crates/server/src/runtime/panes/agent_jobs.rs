@@ -36,7 +36,14 @@ impl State {
             return;
         }
         match &slot.handle {
-            Some(handle) => handle.observe_agent(job),
+            Some(handle) => {
+                #[cfg(target_os = "linux")]
+                if target.graph_delivery_proof().is_some() {
+                    self.graph_sampling
+                        .yield_for_input(request.pane_id(), tokio::time::Instant::now());
+                }
+                handle.observe_agent(job)
+            }
             None => {
                 #[cfg(target_os = "linux")]
                 let retired_name = self.agents.names.remove_run(request);

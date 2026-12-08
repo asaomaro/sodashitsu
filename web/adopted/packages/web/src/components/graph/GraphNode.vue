@@ -53,7 +53,7 @@ const approval = computed(() => !invalid.value && props.info.state === "blocked"
 
 const agentLine = computed(() => {
   const a = props.info.agent;
-  if (!a) return "エージェントなし";
+  if (!a) return !props.info.local ? "状態不明" : "エージェントなし";
   const name = a.name && a.name !== a.label ? `${a.name}（${a.label}）` : a.label || a.kind;
   return name;
 });

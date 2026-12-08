@@ -30,6 +30,7 @@ export interface NativeViewFacts {
   onFitSuppressed?(suppressed: boolean): Promise<void>;
   onGraphEvent?(event:ServerEvent):void;
   onGraphGap?():void;
+  onGraphCatalog?(value:import('../src/graph-remote-catalog').GraphRemoteCatalog|null):void;
   awaitTheme?(): Promise<void>;
   beforeLogin?(): Promise<void>;
   snapshot?(): SessionSnapshot | null;
@@ -115,7 +116,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
 
   let customCatalog: CommandCatalog | null = null;
   const schedules = new NativeSchedules(client);
-  const graph = new NativeGraph(client,event=>view?.onGraphEvent?.(event),()=>view?.onGraphGap?.());
+  const graph = new NativeGraph(client,event=>view?.onGraphEvent?.(event),()=>view?.onGraphGap?.(),value=>view?.onGraphCatalog?.(value));
   const popupConnections = new Map<string, string>();
   const serialized = new Map<string, Promise<unknown>>();
   function serial<T>(key: string, operation: () => Promise<T>): Promise<T> {

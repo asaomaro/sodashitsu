@@ -1,7 +1,7 @@
 use super::positions::{Coordinate, Position};
 use super::{Document, Error, MAX_OPERATIONS, MAX_REVISION, Operation, Patch};
 use crate::graph_layout::{
-    DropError, Positions, Top, fill_positions, overlap_increases, resolve_drop,
+    DropError, Positions, Top, fill_positions, graph_overlap_increases, resolve_drop,
 };
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -49,9 +49,16 @@ fn current_worktree(
 
 impl Patch {
     pub fn moves_nodes(&self) -> bool {
-        self.operations
-            .iter()
-            .any(|op| matches!(op, Operation::MoveNode { .. }))
+        self.operations.iter().any(|op| {
+            matches!(
+                op,
+                Operation::MoveNode { .. }
+                    | Operation::AddNode { .. }
+                    | Operation::MoveRemoteNode { .. }
+                    | Operation::RemoveNode { .. }
+                    | Operation::RekeyNode { .. }
+            )
+        })
     }
 }
 
@@ -63,17 +70,49 @@ impl Document {
         nodes: &HashSet<Uuid>,
         topology: &[Top],
     ) -> Result<(Self, Vec<u8>), MovementError> {
-        let touches_points = patch.moves_nodes();
-        let (candidate, bytes) = self.apply_for_nodes(patch, terminals, nodes)?;
-        if touches_points
-            && !overlap_increases(
+        self.apply_for_graph_with_frame_guard(patch, terminals, nodes, &HashSet::new(), topology)
+    }
+
+    /// Guard local and retained remote frames with the same comparison used for local edits.
+    pub fn apply_for_graph_with_frame_guard(
+        &self,
+        patch: Patch,
+        terminals: &HashSet<Uuid>,
+        nodes: &HashSet<Uuid>,
+        live_remote: &HashSet<super::Endpoint>,
+        topology: &[Top],
+    ) -> Result<(Self, Vec<u8>), MovementError> {
+        let touches_points = patch.operations.iter().any(|op| {
+            matches!(
+                op,
+                Operation::MoveNode { .. }
+                    | Operation::AddNode { .. }
+                    | Operation::MoveRemoteNode { .. }
+            )
+        });
+        let (candidate, bytes) = self.apply_for_graph(patch, terminals, nodes, live_remote)?;
+        if touches_points {
+            let before_remote = self
+                .remote_nodes
+                .iter()
+                .map(|node| (node.key, node.point()))
+                .collect();
+            let after_remote = candidate
+                .remote_nodes
+                .iter()
+                .map(|node| (node.key, node.point()))
+                .collect();
+            if !graph_overlap_increases(
                 topology,
                 &self.arrangement_points(topology),
                 &candidate.arrangement_points(topology),
+                &before_remote,
+                &after_remote,
             )
             .is_empty()
-        {
-            return Err(MovementError::FrameOverlap);
+            {
+                return Err(MovementError::FrameOverlap);
+            }
         }
         Ok((candidate, bytes))
     }
@@ -165,7 +204,7 @@ impl Document {
                 })
             })
             .collect::<super::Result<Vec<_>>>()?;
-        arrangement
+        let (candidate, bytes) = arrangement
             .as_ref()
             .unwrap_or(self)
             .apply_for_nodes(
@@ -176,6 +215,28 @@ impl Document {
                 terminals,
                 nodes,
             )
-            .map_err(Into::into)
+            .map_err(MovementError::from)?;
+        let before_remote = self
+            .remote_nodes
+            .iter()
+            .map(|node| (node.key, node.point()))
+            .collect();
+        let after_remote = candidate
+            .remote_nodes
+            .iter()
+            .map(|node| (node.key, node.point()))
+            .collect();
+        if !graph_overlap_increases(
+            topology,
+            &self.arrangement_points(topology),
+            &candidate.arrangement_points(topology),
+            &before_remote,
+            &after_remote,
+        )
+        .is_empty()
+        {
+            return Err(MovementError::FrameOverlap);
+        }
+        Ok((candidate, bytes))
     }
 }

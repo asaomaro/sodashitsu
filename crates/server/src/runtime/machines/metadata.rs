@@ -1,10 +1,14 @@
 //! Overview packets shared by the authenticated root WebSocket subscribers.
+mod graph;
 use super::{
     catalog::Store,
     link,
     manager::{self, Phase},
 };
 use crate::runtime::{Error, Result};
+pub(in crate::runtime) use graph::{
+    GraphCatalog, GraphCatalogStamp, GraphChange, GraphSubscription,
+};
 use serde::Deserialize;
 use serde_json::json;
 use sodashitsu_machines::control::{ChannelKind, Role};
@@ -211,6 +215,7 @@ impl Drop for Subscription {
     }
 }
 pub(in crate::runtime) struct Metadata {
+    graph: Arc<graph::Owner>,
     demand: watch::Sender<usize>,
     stop: watch::Sender<bool>,
     done: watch::Sender<Option<bool>>,
@@ -218,7 +223,9 @@ pub(in crate::runtime) struct Metadata {
 }
 impl Metadata {
     pub fn start(runtime: Uuid, store: Arc<Store>, manager: manager::Handle) -> Arc<Self> {
+        let graph = graph::Owner::start(store.clone(), manager.clone());
         let value = Arc::new(Self {
+            graph,
             demand: watch::channel(0).0,
             stop: watch::channel(false).0,
             done: watch::channel(None).0,
@@ -245,15 +252,23 @@ impl Metadata {
             seen: BTreeMap::new(),
         })
     }
+    pub fn graph_subscribe(&self) -> Result<GraphSubscription> {
+        self.graph.subscribe()
+    }
+    pub fn graph_catalog(&self, manager: &manager::Handle) -> Result<GraphCatalog> {
+        self.graph.catalog(manager)
+    }
     pub fn stop(&self) {
+        self.graph.stop();
         self.stop.send_replace(true);
     }
     pub async fn drained(&self) -> bool {
         self.stop();
         let mut done = self.done.subscribe();
         loop {
-            if let Some(complete) = *done.borrow_and_update() {
-                return complete;
+            let complete = *done.borrow_and_update();
+            if let Some(complete) = complete {
+                return self.graph.drained().await && complete;
             }
             if done.changed().await.is_err() {
                 return false;
@@ -695,6 +710,7 @@ mod tests {
     #[tokio::test]
     async fn subscriber_coalesces_replaced_packets_and_counts_only_existing_subscriptions() {
         let metadata = Metadata {
+            graph: graph::Owner::test_stub(),
             demand: watch::channel(0).0,
             stop: watch::channel(false).0,
             done: watch::channel(None).0,
@@ -746,6 +762,7 @@ mod tests {
             &service.manager,
         );
         let display = Metadata {
+            graph: graph::Owner::test_stub(),
             demand: watch::channel(0).0,
             stop: watch::channel(false).0,
             done: watch::channel(None).0,

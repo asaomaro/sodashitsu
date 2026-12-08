@@ -180,6 +180,33 @@ impl Activity {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn graph_exact(
+        &self,
+        generation: GraphGeneration,
+        expected: sodashitsu_agent_observation::GraphState,
+        now: Instant,
+    ) -> Option<impl Drop + '_> {
+        let observed = self.graph_observed.lock().ok()?;
+        let (epoch, state) = observed.as_ref()?;
+        let fresh = now
+            .checked_duration_since(expected.captured_at)
+            .is_some_and(|age| {
+                age < std::time::Duration::from_millis(
+                    sodashitsu_agent_observation::limits::FRESH_MS,
+                )
+            });
+        (*epoch == generation
+            && generation == self.graph_generation()
+            && fresh
+            && state.run_id == expected.run_id
+            && state.agent_id == expected.agent_id
+            && state.completed == expected.completed
+            && state.approval_round == expected.approval_round
+            && state.evidence == expected.evidence)
+            .then_some(observed)
+    }
+
+    #[cfg(target_os = "linux")]
     fn set_graph_observed(
         &self,
         observation: Option<(GraphGeneration, sodashitsu_agent_observation::GraphState)>,
@@ -247,6 +274,53 @@ pub(super) struct Observation {
     #[cfg(target_os = "linux")]
     desktop_actor: Option<(Uuid, ProcessImage)>,
 }
+/// A one-attempt graph input-image capture. The owning terminal consumes it;
+/// mixed/remote delivery authorities remain responsible for their own fences.
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) struct GraphDeliveryProof {
+    selection: super::GraphSelection,
+    agent: Uuid,
+    kind: Option<Kind>,
+    cause: Option<sodashitsu_domain::graph_links::trigger::Cause>,
+    deadline: Instant,
+    value: std::sync::Mutex<GraphDeliveryProofState>,
+}
+#[cfg(target_os = "linux")]
+enum GraphDeliveryProofState {
+    Empty,
+    Ready {
+        kind: Kind,
+        revision: u64,
+        actor: PinnedActor,
+    },
+    Consumed,
+}
+#[cfg(target_os = "linux")]
+impl GraphDeliveryProof {
+    pub(in crate::runtime) fn new(
+        selection: super::GraphSelection,
+        agent: Uuid,
+        kind: Option<Kind>,
+        cause: Option<sodashitsu_domain::graph_links::trigger::Cause>,
+        deadline: Instant,
+    ) -> Self {
+        Self {
+            selection,
+            agent,
+            kind,
+            cause,
+            deadline,
+            value: std::sync::Mutex::new(GraphDeliveryProofState::Empty),
+        }
+    }
+    pub(in crate::runtime) fn selection(&self) -> &super::GraphSelection {
+        &self.selection
+    }
+    pub(in crate::runtime) fn current(&self) -> bool {
+        Instant::now() < self.deadline && self.selection.current()
+    }
+}
+
 #[cfg(target_os = "linux")]
 struct DeliveryPin {
     scope: std::sync::Weak<crate::runtime::panes::GraphWrite>,
@@ -356,6 +430,39 @@ impl Observation {
         Arc::ptr_eq(&self.activity, &selection.activity)
     }
 
+    /// Consume only on the selected owner, once, before tail/prompt admission.
+    #[cfg(target_os = "linux")]
+    pub(super) fn take_graph_delivery_proof(
+        &self,
+        proof: &GraphDeliveryProof,
+    ) -> Option<(Kind, PinnedActor)> {
+        if !self.is_graph_owner(&proof.selection) || !proof.current() {
+            return None;
+        }
+        let old = {
+            let _run = proof.selection.run().lock_current()?;
+            let _observed =
+                proof
+                    .selection
+                    .lock_observed(proof.agent, proof.cause, Instant::now())?;
+            let mut value = proof.value.lock().ok()?;
+            std::mem::replace(&mut *value, GraphDeliveryProofState::Consumed)
+        };
+        match old {
+            GraphDeliveryProofState::Ready {
+                kind,
+                revision,
+                actor,
+            } if revision == self.revision()
+                && Instant::now() < actor.expires
+                && actor.current() =>
+            {
+                Some((kind, actor))
+            }
+            _ => None,
+        }
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn idle_actor(
         &self,
@@ -419,11 +526,17 @@ impl Observation {
         kind: Kind,
     ) -> Option<(PinnedActor, Arc<RunSendGate>)> {
         let actor = self.input_actor(id, kind)?;
+        Some((actor, self.key_actor_gate(id)))
+    }
+
+    /// Only after validating a dedicated owner-bound input proof for this id.
+    #[cfg(target_os = "linux")]
+    pub(super) fn key_actor_gate(&mut self, id: Uuid) -> Arc<RunSendGate> {
         self.retire_key_actor(Some(id));
         let (_, gate) = self
             .key_actor
             .get_or_insert_with(|| (id, Arc::new(RunSendGate::default())));
-        Some((actor, Arc::clone(gate)))
+        Arc::clone(gate)
     }
 
     #[cfg(target_os = "linux")]
@@ -873,6 +986,15 @@ impl Observation {
                     {
                         return Err(Failure::Changed);
                     }
+                    #[cfg(target_os = "linux")]
+                    if let Some(proof) = pending.target.graph_delivery_proof()
+                        && (value.agent().is_none_or(|agent| {
+                            agent.id() != proof.agent
+                                || proof.kind.is_some_and(|kind| kind != agent.kind())
+                        }) || prepared.fresh_input_proof().is_none())
+                    {
+                        return Err(Failure::Changed);
+                    }
                     candidate = Some(prepared);
                     Ok((value.status(), value.agent()))
                 }
@@ -1039,6 +1161,41 @@ impl Observation {
                         agent,
                     )
                     .map_err(|_| Failure::Internal);
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(proof) = pending.target.graph_delivery_proof() {
+                    let agent = value.agent().ok_or(Failure::Changed)?;
+                    let (foreground, image, expires) = candidate
+                        .as_ref()
+                        .and_then(|prepared| prepared.fresh_input_proof())
+                        .ok_or(Failure::Changed)?;
+                    let _run = proof
+                        .selection
+                        .run()
+                        .lock_current()
+                        .ok_or(Failure::Changed)?;
+                    let _observed = proof
+                        .selection
+                        .lock_observed(proof.agent, proof.cause, Instant::now())
+                        .ok_or(Failure::Changed)?;
+                    if Instant::now() >= proof.deadline || self.revision() != pending.revision {
+                        return Err(Failure::Changed);
+                    }
+                    let mut slot = proof.value.lock().map_err(|_| Failure::Internal)?;
+                    if !matches!(*slot, GraphDeliveryProofState::Empty) {
+                        return Err(Failure::Changed);
+                    }
+                    *slot = GraphDeliveryProofState::Ready {
+                        kind: agent.kind(),
+                        revision: pending.revision,
+                        actor: PinnedActor {
+                            probe: self.probe.clone(),
+                            foreground,
+                            image,
+                            expires: expires.min(proof.deadline),
+                        },
+                    };
+                    return Ok(value);
                 }
                 #[cfg(target_os = "linux")]
                 let graph_current = pending.graph_generation == self.activity.graph_generation();

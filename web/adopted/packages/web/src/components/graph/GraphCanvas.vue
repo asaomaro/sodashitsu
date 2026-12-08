@@ -2211,7 +2211,7 @@ function openAddForm(workspaceId: string, trigger: HTMLElement | null): void {
   addForm.value = {
     workspaceId,
     trigger,
-    supervisorKey: info !== null && info.agent !== null && info.exists === true ? info.key : null,
+    supervisorKey: info !== null && info.local && !!info.agent && info.exists === true ? info.key : null,
     busyText: null,
     error: null,
     createdPaneId: null,
@@ -2508,8 +2508,14 @@ async function undoTidy(): Promise<void> {
 // --- tab のタグ・強調（20261008-graph-first の T11d）-------------------------------------------------------------------
 /** ノードの右上のタグ（tab が 1 つだけの workspace では出さない）。 */
 function tabLabelOf(key: string): string | null {
-  const loc = infos.value.get(key)?.location;
+  const info=infos.value.get(key),loc=info?.location;
   if (!loc) return null;
+  if(info && !info.local){
+    const machine=graph.remoteCatalog?.machines.find(m=>m.machine_id===info.machine);
+    const panes=machine?.panes.filter(p=>p.workspace_id===loc.workspaceId)??[];
+    if(new Set(panes.map(p=>p.tab_id)).size<2)return null;
+    return panes.find(p=>p.pane_id===info.paneId)?.tab_label??null;
+  }
   const ws = session.workspaces.get(loc.workspaceId);
   if (!ws || ws.tabIds.length < 2) return null;
   return session.tabs.get(loc.tabId)?.label ?? null;

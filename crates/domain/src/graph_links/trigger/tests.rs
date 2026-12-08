@@ -12,8 +12,8 @@ const DEST: Actor = Actor {
 fn link(rule: Rule) -> Link {
     Link {
         id: Uuid::from_u128(1),
-        from: Uuid::from_u128(2),
-        to: Uuid::from_u128(3),
+        from: super::super::Endpoint::Local(Uuid::from_u128(2)),
+        to: super::super::Endpoint::Local(Uuid::from_u128(3)),
         rule,
         limit: 10,
         paused: false,
@@ -510,4 +510,52 @@ fn closure_reports_a_cancelled_wait_without_leaving_a_live_state() {
     observe_source(&mut state, at, 0, Some(1));
     assert_eq!(state.approval_deadline(), Some(at + APPROVAL_HOLD));
     assert_eq!(state.cancel(), None);
+}
+
+#[test]
+fn machine_loss_cancels_wait_and_reappearance_uses_fresh_baseline() {
+    let at = Instant::now();
+    let conf = settings(Transition::Done, Busy::Wait);
+    let mut state = Trigger::new(
+        conf,
+        at,
+        Some(source(5, None)),
+        Some(target(TargetState::Working)),
+    );
+    assert_eq!(
+        observe_source(&mut state, at, 6, None),
+        Some(Decision::Waiting(expected(conf, Cause::Completed(6))))
+    );
+    assert_eq!(
+        state.machine_unavailable(),
+        Some(Decision::Skipped(Reason::MachineUnavailable))
+    );
+    assert_eq!(state.machine_unavailable(), None);
+    assert_eq!(state.waiting_deadline(), None);
+    assert_eq!(observe_source(&mut state, at, 9, None), None);
+    assert_eq!(observe_target(&mut state, at, TargetState::Idle), None);
+    assert_eq!(observe_source(&mut state, at, 9, None), None);
+    assert_eq!(
+        observe_source(&mut state, at, 10, None),
+        Some(Decision::Prepare(expected(conf, Cause::Completed(10))))
+    );
+}
+
+#[test]
+fn machine_loss_discards_approval_hold_and_baselines_current_round() {
+    let at = Instant::now();
+    let conf = settings(Transition::Blocked, Busy::Wait);
+    let mut state = Trigger::new(
+        conf,
+        at,
+        Some(source(0, None)),
+        Some(target(TargetState::Idle)),
+    );
+    assert_eq!(observe_source(&mut state, at, 0, Some(1)), None);
+    assert!(state.approval_deadline().is_some());
+    assert_eq!(state.machine_unavailable(), None);
+    assert_eq!(state.approval_deadline(), None);
+    assert_eq!(observe_target(&mut state, at, TargetState::Idle), None);
+    assert_eq!(observe_source(&mut state, at, 0, Some(1)), None);
+    assert_eq!(state.observe(Event::Tick, at + APPROVAL_HOLD), None);
 }

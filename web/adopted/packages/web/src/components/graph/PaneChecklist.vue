@@ -9,16 +9,12 @@
  */
 import { computed, nextTick, onMounted, ref } from "vue";
 import type { NodeKey } from "@sodashitsu/protocol";
-import { isLocalNodeKey, LOCAL_MACHINE_ID, nodeKey, paneNameOf } from "@sodashitsu/client-core";
+import { isLocalNodeKey, nodeKey } from "@sodashitsu/client-core";
 import { useGraphStore } from "../../store/graph.js";
-import { summaryPaneName, useNormalMachinesStore } from "../../store/normalMachines.js";
-import { useNormalSessionStore } from "../../store/normalSession.js";
 
 const emit = defineEmits<{ apply: [change: { add: NodeKey[]; remove: NodeKey[] }]; close: [] }>();
 
 const graph = useGraphStore();
-const session = useNormalSessionStore();
-const machines = useNormalMachinesStore();
 const rootEl = ref<HTMLElement | null>(null);
 
 interface Row {
@@ -38,71 +34,23 @@ interface Section {
  * 1 台のマシンの pane の節（workspace ごと。その中は tab・pane の順）。画面の接続が向いているマシンは session の全体から、ほかのマシン
  * （別のマシンを見ている間の手元を含む）は軽い接続の要約から。手元の節の見出しは workspace の名前だけ、別のマシンは「マシン / workspace」（04）。
  */
-function sectionsOf(machine: string, machineLabel: string | null): Section[] {
-  const out: Section[] = [];
-  const legend = (ws: string, connected = true): string =>
-    (machineLabel === null ? ws : `${machineLabel} / ${ws}`) + (connected ? "" : "（未接続）");
-  if (machine === machines.selectedId) {
-    const connected = graph.machineConnected(machine);
-    for (const ws of session.workspaces.values()) {
-      const rows: Row[] = [];
-      for (const tabId of ws.tabIds) {
-        for (const pane of session.panes.values()) {
-          if (pane.tabId !== tabId) continue;
-          const key = nodeKey(machine, pane.id);
-          rows.push({
-            key,
-            name: paneNameOf(pane),
-            note: pane.agent?.label ?? null,
-            disabled: !connected && !initialOnGraph.has(key),
-          });
-        }
-      }
-      if (rows.length > 0)
-        out.push({ id: `${machine}/${ws.id}`, label: legend(ws.label, connected), rows });
-    }
-    return out;
+function sectionsOf(machine: string, machineLabel: string): Section[] {
+  const owner=graph.remoteCatalog?.machines.find(m=>m.machine_id===machine);if(!owner?.available)return [];
+  const sections=new Map<string,Section>();
+  for(const pane of owner.panes){
+    let section=sections.get(pane.workspace_id);if(!section){section={id:`${machine}/${pane.workspace_id}`,label:`${machineLabel} / ${pane.workspace_label}`,rows:[]};sections.set(pane.workspace_id,section);}
+    const key=nodeKey(machine,pane.pane_id);section.rows.push({key,name:pane.label||`pane ${pane.pane_id.slice(0,8)}`,note:null});
   }
-  const summary = machines.summaries[machine];
-  if (!summary) return out;
-  for (const ws of summary.workspaces) {
-    const rows: Row[] = [];
-    for (const [paneId, p] of Object.entries(summary.panes)) {
-      if (summary.tabWorkspace[p.tabId] !== ws.id) continue;
-      const key = nodeKey(machine, paneId);
-      rows.push({
-        key,
-        name: summaryPaneName(paneId, p),
-        note: p.agent?.label ?? null,
-        disabled: !summary.connected && !initialOnGraph.has(key),
-      });
-    }
-    if (rows.length > 0)
-      out.push({ id: `${machine}/${ws.id}`, label: legend(ws.label, summary.connected), rows });
-  }
-  return out;
+  return [...sections.values()];
 }
-
-// 手元の pane は載せる操作の対象でない（サーバがすべてのノードを持つ）。登録したマシンの pane だけ。
 const machineSections = computed<Section[]>(() =>
-  machines.machines
-    .filter((m) => m.id !== LOCAL_MACHINE_ID)
-    .flatMap((m) => sectionsOf(m.id, m.label)),
-);
+  (graph.remoteCatalog?.machines??[]).flatMap(m=>sectionsOf(m.machine_id,m.label)));
 
 /**
  * pane を出せないマシン（一度も繋がっていない。画面の接続が向いているマシンは session が空で繋がっていない＝切り替えの途中・切れた）。
  */
 const unreachable = computed(() =>
-  machines.machines
-    .filter((m) => m.id !== LOCAL_MACHINE_ID)
-    .filter((m) =>
-      m.id === machines.selectedId
-        ? session.workspaces.size === 0 && !graph.machineConnected(m.id)
-        : machines.summaries[m.id]?.everConnected !== true,
-    )
-    .map((m) => m.label),
-);
+  (graph.remoteCatalog?.machines??[]).filter(m=>!m.available).map(m=>m.label));
 
 /** グラフに載っているが上の一覧に無いノード（別のマシン・閉じた手元の pane）。開いている手元の pane のノードは出さない（外せない）。 */
 const otherRows = computed<Row[]>(() => {

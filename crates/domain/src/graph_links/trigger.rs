@@ -1,5 +1,5 @@
 //! Decides when one saved relationship is ready to prepare a delivery.
-use super::{ApprovalMode, Busy, Error, Link, Rule, Transition};
+use super::{ApprovalMode, Busy, Endpoint, Error, Link, Rule, Transition};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -9,8 +9,8 @@ pub const WAIT_LIMIT: Duration = Duration::from_secs(30 * 60);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LinkIdentity {
     pub id: Uuid,
-    pub from: Uuid,
-    pub to: Uuid,
+    pub from: Endpoint,
+    pub to: Endpoint,
 }
 
 /// An executable rule from the current view, with both endpoints still present.
@@ -226,6 +226,7 @@ pub enum Reason {
     SourceChanged,
     TargetChanged,
     TargetAbsent,
+    MachineUnavailable,
     TargetBlocked,
     TargetBusy,
     BusyTimeout,
@@ -379,6 +380,15 @@ impl Trigger {
         Ok(reason
             .and_then(|reason| self.cancel_wait(reason))
             .or_else(|| self.expire(at)))
+    }
+
+    /// Discard both observations and any waiting delivery when a machine lane
+    /// is lost. The owner must suppress events until fresh current snapshots
+    /// of both endpoints can be installed; the next source is a new baseline.
+    pub fn machine_unavailable(&mut self) -> Option<Decision> {
+        self.source = None;
+        self.target = None;
+        self.cancel_wait(Reason::MachineUnavailable)
     }
 
     /// Retires this rule's observations and timers. No later event can reuse it.

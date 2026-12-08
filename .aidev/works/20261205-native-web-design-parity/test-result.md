@@ -1711,3 +1711,98 @@ rootが全読したfrozen cdp-web.patch＋v2deltaだけを候補sourceへ適用�
 
 - `cdp-boundary-fixes-server-v1`: exit0、703.966秒、ログSHA `7ee2f1391dfb97e8d41a8f854b6208d8f9de3deb63415674a29e4605bb078034`。通常bin build、修正後CDP10件、共用mux26件が成功。2件が両filterへ重複するため、serverの一意な成功は34件（実行36件）。正例test bin SHA `5c245d5070bd83b7e00f63821d07c354d61b4548e51f3b0a87172fb0109b9e7c`。退役通知と初回statusの新2試験は同じ負対照試験から成功へ変化した。通常bin/同GUIの終了失敗解消も確認でき、終了条件の緩和や診断コードの残置はない。
 - 最終 `aidev verify --strict` と migration-progress整合検査は成功。D99–D101は候補の限定チェックポイントであり、T6全体taskcheck・T7正式配布・実VSCode/Windows/WSL・原典全画面比較・fresh finalは未完了。進捗率は82.7%/67.2%のままとする。別件11WIPは今回の対象から除外する。
+
+### D102 遠隔グラフ・domain先行検査（結合前）
+- 対象HEAD a72969e4＋domain-v4実装案と既存fixture型修正。配布server/Webは未更新、GraphAgent能力の広告も未適用。domain変更は利用者向け遠隔グラフ全体の受入ではない。
+- `remote-graph-domain-v1`は既存Link literalのUUID→Endpoint型不整合2件、v2はintegration fixture比較2件でcompile失敗。対応箇所だけLocalを明示した。v3は102件成功/1件失敗：nil endpointが更新前decodeで拒否されるため、既存patch helperのunwrapが失敗。nilをdecode拒否として別assertし、ほかの不正更新と非破壊検査は保持した。
+- `remote-graph-domain-v4`: `cargo test --release --locked -p sodashitsu-domain` exit0、160件（unit103/integration55/doc2）、9.098秒。実行記録 `.git/aidev-notification-fixtures/local-work-inspection-primary/remote-graph-domain-v4.{json,log}`、log SHA `18ded4c2382653901a377f8f7dd7c984f999335fbe420d5440d94d4182334ee3`。対象crateの既存保存・配置・入力ルールを含む。実行後は対象12ファイルだけrustfmt整形、意味変更なし。
+- Rust server/専用lane/Metadata/Web/実A-BSSH・状態表示と配送、T4全体taskcheckは引き続き未了。
+
+D102追加検査: remote→remote未実装の保存拒否を追加し、`remote-graph-domain-guard-v1`でgraph_links84件＋既存integration3件が成功（exit0/17.008秒、log SHA `d2cedb9b02bdf0d39b1cb1e462c750021d06a5bb7e2082859cee968f9d32ba93`）。先行160件へ重複加算して通算件数とはしない。凍結proof境界の別context静的点検では具体指摘なし、Catalog共有ownerの別context点検ではpost-open拒否時のチャネル退役待ち漏れ1件を検出し私有v3で修正中。正式T4taskcheckや実A/Bの成功としては扱わない。
+
+D102結合の短時間検査（2026-12-08）: 全server/protocol案・Metadata共有owner v3・既存Vue接続案を統合。protocol graph_agent実1件成功。最初のserver型検査はwhen_closedの可視性1件で失敗し、currentの閉鎖待ちをruntime内へ公開して修正。`remote-graph-check-v2`: server --tests型検査 exit0/65.024秒、log SHA `351ac99e62a4cd149b77df49eae14925fe802b47d317efc50f662fd8fa8f86f9`。
+画面の初回3件失敗は、採用NODE_KEY_REがTSの32桁機器IDを要求してnative UUIDをlocalへ誤分類するため。現在のUUIDだけへ修正し、`remote-graph-web-v2`のgraph33件・Client専用2件が成功。続く型検査でテストのNodeKey推論1件を検出し、const型へ訂正。`remote-graph-web-types-v3`のcandidate vue-tsc/buildが成功（exit0/15.827秒、log SHA `d52f7b338ce7d902ba0b2e8fe024d4aca2fee157114403686600392717ffcbd5`、main index-Tn5vORny.js）。TS側の不具合修正ではなくnative currentへの接続修正。server実行試験/通常bin更新と実SSH GUIは引き続き未実施。
+
+### D102 再開時の診断（2026-12-08、未受入）
+
+- `remote-graph-bundle-v2`: exit 0、5.470 秒。候補 `index-uXeUgi8A.js`。理由 decoder の限定3件と型検査は既記録の通り。
+- `remote-graph-diagnostic-build-v1`: exit 0、192.224 秒。診断用 binary は私有領域だけに保持。一時変更2ファイルの bytes/mode と通常 binary の復元を、wrapper と主担当の双方で確認した。
+- `remote-graph-diagnostic-browser-v1`: exit 1、58.809 秒。ログ `.git/aidev-notification-fixtures/local-work-inspection-primary/remote-graph-diagnostic-browser-v1.log`、段階ログ `next-native-t4/remote-graph/gui/run-diagnostic-v1/graph-stages.txt`。
+
+```text
+A GRAPH_DIAG kick accepted
+A GRAPH_DIAG prepare accepted
+A GRAPH_DIAG tail error=Busy
+[同じ準備/Busyを既存期限内で反復]
+A GRAPH_DIAG progress rejected error=Busy
+Error: A to B delivery: Error: expect(received).toBe(expected)
+Expected: true
+Received: false
+```
+
+送信権限の検査は通り、local source の material 取得で失敗した。送信先への書込み成功や正式受入を意味しない。cleanup の失敗報告はなし。入力用 process image を明示取得する通常グラフ経路と、直接 `input_actor` を読む mixed 経路の差を一次コードで確認し修正検討中。個別 Busy 分岐はこの段階ログでは区別していない。
+
+独立した `retirement-final-v1.md` は readonly catalog の `peer_ended`・実 channel retirement 試験・空 `remote_nodes` 省略だけを対象に指摘0件。コンパイル・実試験の代用にはせず、T4全体の点検は未了。
+
+`remote-graph-check-v3`: current server と全server試験の型検査が exit 0、64.060秒、ログSHA `04381207357803dba8a0df7b2bd8258b331efff4bdb046d840331a5d6d2e404f`。readonly channel の終了修正、metadataの実HalfClose fixture、空remote_nodes省略がコンパイル可能であることを確認。実試験のPASSとは区別する。
+
+### D102 readonly channel 終了の負対照
+
+`remote-graph-retirement-negative-v1`: readonly Catalog/WatchCatalog の2か所だけを修正前の `when_closed` に戻して、同じ実channel回帰試験を実行した。exit101、303.609秒（コンパイル4分58秒、試験5.02秒）、ログSHA `839ac9ec888d763452702f726de0e3215776d84ceb7fb24744bfaa0d64de9c26`。
+
+```text
+thread 'runtime::bridge::service_tests::graph_agent::catalog_channels_retire_after_peer_half_close_without_source_change' panicked at crates/server/src/runtime/bridge/service_tests/graph_agent.rs:165:18:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1759 filtered out; finished in 5.02s
+```
+
+wrapperと主担当が `graph_agent.rs` bytes/mode の完全復元をそれぞれ確認。復元source SHA `431a313112365dc15786524b663bd4db6f443709e2aa83da8a6b33a73cc6d2e0`。負対照binaryを私有領域へ保持し、通常binaryは変更していない。修正後の実試験はD103のsource修正とまとめてコンパイルして確認する。
+
+D103の専用入力証明と4経路を組み込んだ `remote-graph-check-v4`: exit0、64.907秒、ログSHA `83c919bed34b1c9579f677f396cb412eb4b2eafc105cbbba9a6670b851646148`。別コンテキストの `review/input-proof-v1.md` はこの差分の静的点検で指摘0件。実送信・競合時の動作は通常binaryの関連試験と実A/B検証へ継承する。
+
+### D103 通常binaryの実A/B検証（継続中）
+
+通常binary SHA `706fb56ad9eee8120643d2651596ee1a3d8f895df518195ec541d693d1f29d8e` を保持して実行。`remote-graph-lifecycle-browser-v1` は exit1/59.615秒、最初のA→Bで期待した入力と一致せず、後続のblocked/停止/再接続/rekeyは未実行。`remote-graph-browser-proof-v1` で同じ通常binaryと既存v5の理由記録を使用したところ、exit1/60.168秒、通知は `failed/unwritten` と確認できた。JSエラーなし、cleanup失敗なし。
+
+```text
+Error: A to B delivery: Error: expect(received).toBe(expected)
+Expected: true
+Received: false
+graph_fired: result=failed, reason=unwritten
+```
+
+以前の `failed/revoked` から準備・予約後の未書込みへ進んだが、実送信は未成功。根拠なく動作済みにせず、Bの準備/入力受理とAの送信開始を識別する固定ラベルの私有診断を準備した。診断は製品へ残さない。ログは同名runnerラベル配下を参照。
+
+`remote-graph-proof-positive-v1`: exit0、561.474秒、通常sodaビルドと関連server試験 **106件成功**（実試験83.23秒）。ログSHA `b90a659ce4f637fb493b8a120d7a2806234d1b1596e588922abfbb1190730249`。`--test-threads=4` で同一binaryの対象範囲を一度実行。readonly半閉鎖の回帰、metadataの実channel退役、observer喪失、実64pane、空localJSON、通常グラフの保存・取消・所有を含む。前記の負対照0pass/1failと組でreadonly終了修正を確認した。遠隔の実入力は別のA/B検証で未成功のため、106件PASSを遠隔経路の受入に転用しない。
+
+通常テストbinaryは私有 `bin/server-tests-proof-positive-v1`、SHA `cf7c91550a825d98ff7e385739b6b95cb5c0e190617e5ab9aaccd0e801fbd192`。同じbinaryで追加filterを実行できるため、範囲継続だけを理由に再コンパイルしない。
+
+D104の一次診断: `remote-graph-diagnostic-browser-v4` はAでrealm作成・送信・応答受理、Bで入力用観測の失敗を確認。v5はBで `b_observe_busy` が16回続くことを確認した（exit1/58.455秒、ログSHA `3b673ee355275a5f069b0144a041f8c9f2ed0ad0bb640d53cf71df00a4cda8a8`）。個別Busy返却元を細分化した診断ではない。診断用の5 sourceと通常binaryは各build後にbytes/modeを復元し主担当が別途照合済み。
+
+`remote-graph-check-v5`: D104の入力優先とsoft/hard共有寿命の修正を含むserver/試験の型検査が exit0、67.064秒、ログSHA `22944e28a8c639fe83b17d76b0c56294e5f1d4bd18c47f3b77838bfc55455705`。`review/soft-proof-life-v1.md` と `review/input-priority-v1.md` の独立点検は指摘0件。後者の全体監視遅延の制限はD104へ明記した。通常binaryの正例と限定試験は継続中。
+
+`remote-graph-proof-positive-v2`: exit0、475.136秒。通常binary SHA `ecdd0589ba23e5e7740ba47743b4715d5d6022803ffb60a5a2f101728b295b04`、限定6試験成功（0.74秒）、ログSHA `6e92ad07bb3f172abf4667bda61828b94ef189cf0c56d0ad87a8fa12c862baa4`。通常テストbinaryを私有保存し、同じ範囲の全106試験は重複実行しない。
+
+`remote-graph-lifecycle-browser-v2`: 同通常binaryで exit1/58.768秒、最初のA→Bの実入力が未成功、ログSHA `c4e0082c4ca2400016d56bf8f6dd6aae5991d7cfda29bfeba3148fcb69df061a`。後続ケースは未実行、JSエラー・cleanup失敗なし。型・限定単体の成功と実利用の未成功を区別する。aidevのfresh debug round1を開始し、現行差分と失敗証拠だけを新しいcontextへ渡した。原因返却元の追加診断を継続する。
+
+Fresh debug round1 の追加実測: `remote-graph-diagnostic-browser-v6`（exit1/59.403秒、ログSHA `7723d12d2f2e90e5a291124c8ca9ec2459c60f22a79141669301d8c61f375580`）ではBが1回のowner間隔Busy後に専用観測へ成功し、`b_input_scope_error` で終了した。現行候補の観測競合は連続16回から解消したが、WorkBinding取得が未成功。Sourceの一次照合で `binding_scope → read_agent_report → !is_local_session` の決定的Unauthorizedと特定し、aidev debug reportを記録した。
+
+新しい実装contextの専用取得口と2呼出し切替、通常Session拒否の実PTY試験を適用。`remote-graph-check-v6` は exit0、66.462秒、ログSHA `f4f25fe45d3bda80e9135aebf2db2d116e1e295eaadb833edfc07b92ce6ed0f4`。`scopedreview/binding-fix-v1.md` の独立点検は指摘0件。一般のreport権限は変更していない。通常binaryの実送信確認は継続中。
+
+### D102–D105 最終候補の限定検証
+
+- 通常binary `soda-proof-positive-v3` SHA `8b0437e76dcb026f73e6fe85b70b695b56abbe77249e4a61a9526e2412b38a5a`。`remote-graph-proof-positive-v3` はexit0/432.598秒、bridgeの限定2件成功。初回filterはWorkBindingの実module階層に一致しなかったため、同じ保存済みtest binaryから `work_binding_scope` を実行した。`remote-graph-binding-tests-v1` は **4件成功**/0.545秒（新しい専用口でのSession拒否・通常口成功、親遷移、自然終了、logout/移転拒否）。再コンパイルはしていない。通常test binary SHA `b08087f5a3585d851a11210a649db80798ee051712da05e7a811583e09b8fd2d`。
+- 通常候補のGUI v3/v4ではdone両方向を各1回確認したが、線の重なりをclickで選ぶfixtureと、blocked画面のcursor位置の不備に停止。原典のボタンのEnter操作と、既存detect/smokeの選択行cursorへ修正した。製品の描画/検出条件は変更していない。v5はblocked両方向まで成功し、desktopの停止導線をdialog用buttonで探すfixtureを修正した。
+- `remote-graph-lifecycle-browser-v6`: exit0/74.951秒、done/blocked両方向・pause中3秒0回・再接続後6秒非再送・新しいblocked1回・rekeyの線/位置を確認。ただし画像にB切替の失敗toastがあり、当初の最終assertでは実選択まで保証していなかったため、このrun単独をB選択の受入に使わない。
+- capability負対照 `remote-graph-capability-negative-v1`: 旧modelに新しい現行13件の試験だけを追加して **10成功/1失敗**、exit1/1.000秒、ログSHA `98ed2c78d938d4f521c706ac30d08d043442187b474b1c467b565c4ff607fa82`。
+
+```text
+Tests  1 failed | 10 passed (11)
+Caused by: Error: machine_unavailable
+Serialized Error: { code: 'machine_unavailable', reference: null }
+```
+
+- `remote-graph-capability-positive-v1`: 現行graph-agent-v1だけを一覧に追加し **11件成功、vue-tsc、候補bundle成功**。exit0/15.177秒、ログSHA `d584d6805d89290e41b137aaa668eee9718f622312601ba0893f54e3a5f28e04`、候補asset `index-CiZA3iwo.js`。`scopedreview/machine-capability-v1.md` は静的独立点検0件。
+- **`remote-graph-lifecycle-browser-v7`: exit0/73.885秒**、ログSHA `5377c1bf1b17dbe1e2456e5d9d0a3795bd48cc2b0a84a516e30bd3049ef72161`。同通常binaryと上記bundleで全既出経路に加え、Bの実workspace行aria-current・仮行消失・machine open成功と、B選択後のA所有graph/rekey後の線2本・配置保持を確認。JSエラーなし、正常終了/子reap/fixtureファイル不変のcleanupも成功。実SSH/PTYに対して認識用fake Codex画面を使用し、実Codex CLIの提供者全体試験とは区別する。
+
+実行コマンド/exit/elapsedとログは `.git/aidev-notification-fixtures/local-work-inspection-primary/<label>.{json,log}`。GUI最終成果物は `next-native-t4/remote-graph/gui/run-lifecycle-v7/`、再現に使う私有fixtureは `machine-selection-diagnose-v1/check.mjs` と `gui/machine_graph_fixture_v4.py`。候補bundleを経路置換しており、T7の埋込配布smoke/全画素比較と正式T4全体点検は未了。B↔Cの両側remote、remote監督/承認代理も残り、全体進捗82.7%/完全67.2%は据置き。

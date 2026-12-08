@@ -410,3 +410,41 @@ D99点検補足: control-offは閲覧shareを維持しつつinput世代を同期
 - 決定: 初回status失敗時は、同じowner lock内で作ったentryだけを削除・失効する。正常側、既存WriteSlotと実送出の失効規則は維持する。
 - 検証: 実leaseと閉じた受信側を使い、失敗後にcallerをdropするとclient数が元へ戻り、実serverを正常終了できることを対象試験で確認する。D100と同じ負対照/修正後コンパイルにまとめる。
 - 影響: 設定・保存形式・既存UIの変更はない。利用不能のstoreや初回送出失敗を、新たな接続の正常開始と扱わない。
+
+## D102: A所有の既存グラフへ別機器の登録と通常トリガを接続する
+- 一次照合: rootが固定TSのRemoteLinks/RemoteAgentPort/updateGuard、採用graph routing/Checklist/RekeyPickerとcurrent domain/trigger/graph sampling/muxを直読した。B選択中もAのグラフである。Sol mediumが観測・表示と購読寿命を設計し、Terra mediumがdomain・server・Webの実装案を分担する。
+- 決定: 同じT4で、Aの既存画面から実B paneを登録・配置・線として保存し、done/blockedの通常トリガを両方向へ接続する。現行local UUIDと明示remote endpointを型で区別し、登録64件と線を独立に保存する。未接続ノードの移動・削除は許し、add/rekeyには現在のBカタログの短命な証明を要求する。remote監督・承認代理は未対応のまま保存前に拒否し、local既存経路は維持する。
+- 所有と鮮度: 既存SSH/mux上の専用GraphAgent roleだけを追加する。通常terminal bridgeをnormal grantへ変換しない。登録ノードの観測はA serverが所有し、配送は一件ごとの不変な物理接続・実run/agent・入力/出力証明で検査する。B sampleの経過時間と全往復時間から5秒未満の鮮度を保守的に判定し、切断・gap・失効後は新基準に戻す。全量書込みだけsent、確定した未書込みだけrefund、部分/不明は再送しない。
+- 軽量性: 候補カタログはグラフ画面の購読需要中に機器ごと一つの接続を共有し、Bの実カタログ変更だけ同じ接続で通知する。5秒ごとの新規接続は4096の生涯channel上限を無変更時にも消費するため採用しない。既存Summaryの4枠・厳密wireは変えない。候補表示は観測/PTY samplingを始めず、最後の画面購読解除で解放する。保存時の検査は表示用snapshotから独立させる。
+- 表示: 原典の機器枠・チェックリスト・ノード・線・履歴・選び直しを使う。実displayの完了/既読だけでdoneを表示し、欠測をshellや0値で補わない。物理/actor/lane失効はhard通知で旧応答を捨て、同actorの更新は期限内のsoft再取得へ合流する。別の管理画面は作らない。
+- 検証: 小さいdomain/protocol/Web試験と型検査を先行し、修正をまとめてserverをコンパイルする。実隔離A/BSSHで登録/保存、両方向done/blocked、停止、再接続baseline、同機器rekeyと履歴を確認する。候補接続成功は正式T4 taskcheck、T7埋込配布・全画素比較や全体受入の完了へ計上しない。
+
+D102追加境界: 現段階のmixed配送はlocal同士/片側remoteに限る。両側remoteの線を保存成功させた後で必ず失敗する経路を避けるため、同機器内を含む両側remoteはdomainと既存線設定画面で理由付き拒否とする。原典にあるB↔C配送を不要と決定したのではなく、全体完了前の残作業として維持する。
+
+## D103: 混在グラフの送信に専用のプロセス確認を使う
+
+- 背景: D102候補の実A/B検証でlocal sourceの末尾取得がBusyを反復した。一次コードでは、通常のlocal同士の送信が新しい入力用process imageを取得しているのに対し、mixedとBの受口は周期観測のキャッシュを参照していた。Bの入力確認にも、保持したpinと別のキャッシュへ戻る箇所があった。段階ログは個別Busy分岐までは区別しないため、当該分岐の実測断定と構造上の不足を区別する。
+- 決定: 現在のGraphSelection・期待actor・種別・必要な原因・既存期限に束縛した、送信時だけの専用観測を使う。ownerが今回のfresh_input_proofと同じrevisionを採用し、その証明を末尾取得または入力準備で一回消費する。実入力のprocess確認まで同じpinを渡す。Aのlocal source/destinationとBのremote source/destinationを同じ修正単位で扱う。
+- 理由: 全周期Graph観測でimage取得を有効にすると、送信していない監視にもprocess照会を増やしてしまう。専用観測は既存の入力準備と資源制限を使い、graphの完了回数・承認ラウンドを変更しない。既存のSource/run/actor/接続lane/手入力/出力stamp/ScreenIdle/物理書込みガードと期限は維持する。
+- 影響: T4/D102の実装内修正であり、新画面や旧形式互換は追加しない。既存の実A/B失敗ログを負対照とし、通常ビルドの同条件検証と修正差分の独立点検を終えるまで完了・進捗率へ計上しない。
+
+## D104: 遠隔送信の専用観測へ開始枠を譲り、通常更新での証明失効を除く
+
+- 背景: 通常binaryの実A/BではAが準備・予約を通った後 `unwritten`。私有診断v4はAのネットワーク送信とBの観測失敗を確認し、v5はBで250msごとのBusyが16回続くことを確認した。個々のBusy返却元は未特定だが、Hubのbiased selectで周期観測が通常ジョブより先に実行され、周期とownerの最小観測間隔・再試行間隔がすべて250msである。Aではgraph_flightが周期開始を抑制するが、Bの遠隔要求にはその状態がない。
+- 決定: 検証済みの専用GraphDeliveryProofジョブを実ownerへ転送するときだけ、対象paneが周期観測に属していれば、既存の次回開始期限を少なくとも500ms後へ延期する。既存pending/選択/owner観測間隔/共有受付上限と4秒の操作期限・5秒の鮮度期限は維持し、新たな待ち行列を作らない。Aには追加の延期を入れない。
+- 制限: 共通の周期スケジュールを延期するため、連続した有効要求・再試行では他paneの更新も500msを超えて遅れ得る。これは各操作で既にあるAの全体抑制と同じ負荷時の扱いであり、古い数値を新しい値として発行せず、鮮度切れと拒否を維持する。単発500msの遅延を全負荷時の保証としては報告しない。pane別の追加状態/掃除基盤は、実測上の必要がない段階では追加しない。独立点検でこの影響を確認し、制限として記録した。
+- 併修: 一次コードで同一actorの通常Changedまで旧sample_lifeを失効させていたため、合意済みD102のsoft更新/元の期限内継続に合わせる。保持中の全proofは同じ失効tokenを共有し、後のhard変更・消失・期限切れ・接続喪失で引き続き失効する。UIは保持cacheから新しい候補を発行しない。これはBのBusyの直接原因と主張しない。
+- 検証: 専用延期の順番と既存間隔、soft後のhard共有失効を限定試験で確認し、通常binaryの同条件A/B実入力を正例として確認する。静的点検と型検査のみでは成功扱いにしない。
+
+## デバッグ D1: logic / retry（coding round 1・2026-12-08T13:49:03Z）
+- 根本原因: 遠隔グラフのGraphDeliveryProof targetをbinding_scopeからローカルSession専用read_agent_reportへ渡し、観測成功後に必ずUnauthorizedで拒否していた。remote input/tailの双方が該当する。
+- 修正方針: GraphDeliveryProof専用のWorkBinding取得口を追加し、既存read_report_jobのSource/current/run検査を再利用してremote input/tailから呼ぶ。一般report読取のSession制限を保つ。
+- 確認方法: 通常binaryで同じ隔離A/Bのdone/blocked両方向・停止・再接続・rekeyを確認し、権限拒否を含む関連試験を実行する。
+- 確度: high
+- 次の行動: retry
+
+## D105: 新しいgraph capabilityを接続先スコープの現行Web型へ反映する
+
+- 背景: 実入力・停止・再接続・rekeyの成功後に画像を確認し、Bへの切替が失敗しているのに旧fixtureの最終assertが通る不足を発見した。Rustの現行CAPABILITIESはgraph-agent-v1を含む13件だったが、WebのmachineScopeは12件までの一覧で有効なopen応答を拒否していた。
+- 決定: Webの既知値へ現行のgraph-agent-v1だけを追加する。MachineClient.openの現行全13件の回帰テストを旧modelで失敗させ、未知値・重複・必須capabilityの検査を維持する。一般的に未知のcapabilityを受け入れる処理や旧形式の読取りは追加しない。
+- 検証: Bの選択はクリックだけで成功とせず、実workspace行のaria-currentと選択前の仮行の消失を待つ。停止/再接続/rekeyと同じ通常binaryで、Bの実選択後にもA所有のgraphを保持することを確認する。

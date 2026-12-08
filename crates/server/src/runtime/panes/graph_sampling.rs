@@ -30,6 +30,15 @@ impl GraphSampling {
                 .as_ref()
                 .is_some_and(|pending| pending.target.request().pane_id() == pane)
     }
+    /// Give an explicit delivery observation room to pass the owner's interval
+    /// without cancelling or changing any observation already in flight.
+    pub(super) fn yield_for_input(&mut self, pane: Uuid, now: Instant) {
+        if self.contains(pane) {
+            let until = now + 2 * agents::RUN_INTERVAL;
+            self.not_before = Some(self.not_before.map_or(until, |old| old.max(until)));
+        }
+    }
+
     pub(super) fn replace(&mut self, panes: impl Iterator<Item = Uuid>) {
         self.panes = panes.collect();
         if self
@@ -113,6 +122,26 @@ impl GraphSampling {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn input_yields_selected_sampling_without_reordering_or_shortening() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let [a, b, unrelated] = [1, 2, 3].map(Uuid::from_u128);
+        let mut schedule = GraphSampling::default();
+        schedule.replace([a, b].into_iter());
+        assert_eq!(schedule.attempt(start), Some(a));
+
+        schedule.yield_for_input(unrelated, at(10));
+        assert_eq!(schedule.deadline(at(10)), Some(at(250)));
+        schedule.yield_for_input(a, at(20));
+        assert_eq!(schedule.deadline(at(20)), Some(at(520)));
+        schedule.yield_for_input(b, at(10));
+        assert_eq!(schedule.deadline(at(20)), Some(at(520)));
+        assert_eq!(schedule.attempt(at(519)), None);
+        assert_eq!(schedule.attempt(at(520)), Some(b));
+        assert_eq!(schedule.attempt(at(770)), Some(a));
+    }
 
     #[test]
     fn cycles_due_endpoints_and_keeps_spacing_across_disable_and_enable() {

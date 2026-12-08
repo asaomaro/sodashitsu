@@ -1,3 +1,4 @@
+import {rootGraphPhase} from '../../../../candidate/native-root-graph-phase';
 import {focusSelectedTarget} from '../../../../candidate/native-switch-focus';
 import {BUILTIN_VIEWS} from '@sodashitsu/protocol';
 import { nativeViewPlacements } from '../../../../candidate/native-app-placements';
@@ -202,7 +203,7 @@ function startMachineMonitor(): void {
       if(phase==='ready'&&machines.selectedId===LOCAL_MACHINE_ID)void desktopPortBox.current?.getSettings().catch(()=>{});
       if(phase!=='ready'){rootWebPreferences?.close();machines.setSummaryConnected(LOCAL_MACHINE_ID,false);machines.observeNative({event:'machines_changed',kind:'catalog',catalog:null});nativeMachines.observe(null);routeBox.current?.observe(null);}
       if(phase==='ready')rootWebPreferences?.open();
-      if(phase==='ready' && view.graphVisible)rootGraphPort?.startGraph();
+      rootGraphPhase(phase==='ready',machines.selectedId!==LOCAL_MACHINE_ID,document.visibilityState==='visible',view.graphVisible,rootGraphPort,()=>graph.retire(),()=>{void graph.load();});
       if(phase==='auth_required'){endMachineLogin();view.onAuthRequired();}
     },
     state: document => {if(rootMachineMonitor===monitor)machines.applySummarySnapshot(LOCAL_MACHINE_ID,projectSession(document,{host:null,serverVersion:null,scrollbackLines:null,statuses:monitor.statuses,frames:new Map()}));},
@@ -218,7 +219,7 @@ function startMachineMonitor(): void {
     if(!preview)applyPrefsToStores(pinia,confirmed);
   },message=>{if(rootMachineMonitor===monitor)view.toast(message);});
   viewerTabs.bindCatalog(rootWebPreferences.viewerCatalog);
-  rootGraphPort=nativeConnection(monitor,{active:()=>null,frame:()=>undefined,onGraphEvent:event=>graph.applyEvent(event),onGraphGap:()=>{if(graph.runsLoaded)void graph.loadHistory();}});
+  rootGraphPort=nativeConnection(monitor,{active:()=>null,frame:()=>undefined,onGraphEvent:event=>graph.applyEvent(event),onGraphCatalog:value=>{if(machines.selectedId!==LOCAL_MACHINE_ID)graph.setRemoteCatalog(value);},onGraphGap:()=>{if(graph.runsLoaded)void graph.loadHistory();}});
   monitor.setMachineOverview(true);void monitor.start();
 }
 const assistantPinnedMachine = (() => {
@@ -417,6 +418,7 @@ graph.bind(
 );
 // 接続のたびに取り直す（切れている間の変化を取りこぼさない）。上限の知らせ（AC11）のため、画面を開いていなくても持つ。
 connection.onGraphEvent(event => { if (acceptsMainGraphEvent(machines.selectedId)) graph.applyEvent(event); });
+connection.onGraphCatalog(value=>{if(acceptsMainGraphEvent(machines.selectedId))graph.setRemoteCatalog(value);});
 connection.onGraphGap(() => { if (graph.runsLoaded && acceptsMainGraphEvent(machines.selectedId)) void graph.loadHistory(); });
 const graphDocumentVisible=ref(document.visibilityState==='visible');
 document.addEventListener('visibilitychange',()=>{graphDocumentVisible.value=document.visibilityState==='visible';});

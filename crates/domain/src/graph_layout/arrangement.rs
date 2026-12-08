@@ -95,6 +95,7 @@ fn apply_placement(
         let moved = match translation.scope {
             FrameId::Workspace(_) => std::slice::from_ref(member),
             FrameId::Worktree(_) => top.members(),
+            FrameId::Machine(_) => unreachable!("local topology has no machine frame"),
         };
         for pane in moved.iter().flat_map(|member| &member.panes) {
             if let Some(point) = positions.get_mut(pane) {

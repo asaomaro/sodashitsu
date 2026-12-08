@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 use sodashitsu_domain::graph_links::{
-    Document, Error, Patch,
+    Document, Endpoint, Error, Patch,
     trigger::{
         APPROVAL_HOLD, Action, Actor, Cause, Decision, Event, Reason, Source, Target, TargetState,
         Trigger, WAIT_LIMIT,
@@ -70,8 +70,8 @@ fn current_document_rule_binds_a_completion_candidate_and_formats_its_output() {
         .triggers()
         .find(|link| link.identity().id == TRIGGER)
         .unwrap();
-    assert_eq!(link.identity().from, SOURCE_PANE);
-    assert_eq!(link.identity().to, TARGET_PANE);
+    assert_eq!(link.identity().from, Endpoint::Local(SOURCE_PANE));
+    assert_eq!(link.identity().to, Endpoint::Local(TARGET_PANE));
 
     let time = Instant::now();
     let mut state = Trigger::new(

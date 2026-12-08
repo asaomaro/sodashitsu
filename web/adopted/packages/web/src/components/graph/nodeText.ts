@@ -40,5 +40,6 @@ export function nodeText(info: GraphNodeInfo): NodeText {
   if (a) {
     return { name, machine, kind: a.label || a.kind, state: info.state === null ? null : stateLabel(info.state), place: null };
   }
+  if(!info.local && !a)return {name,machine,kind:"状態不明",state:null,place:null};
   return { name, machine, kind: "シェル", state: null, place: tail !== null && tail !== name ? tail : null };
 }

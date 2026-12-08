@@ -1,8 +1,8 @@
 use super::*;
 #[cfg(target_os = "linux")]
 use crate::runtime::panes::{
-    CompletionScope, GraphEndpoint, GraphSelection, GraphWrite, PinnedActor, PromptScope,
-    SupervisionWrite,
+    CompletionScope, GraphDeliveryProof, GraphEndpoint, GraphSelection, GraphWrite, PinnedActor,
+    PromptScope, SupervisionWrite,
 };
 use crate::{
     auth::{AuthService, Secret},
@@ -57,6 +57,8 @@ enum TargetAuthority {
     Graph(GraphSelection),
     #[cfg(target_os = "linux")]
     GraphInput(Arc<GraphWrite>, GraphEndpoint),
+    #[cfg(target_os = "linux")]
+    GraphDeliveryProof(Arc<GraphDeliveryProof>),
     #[cfg(target_os = "linux")]
     SupervisionInput(Arc<SupervisionWrite>),
 }
@@ -405,6 +407,28 @@ impl Context {
         self.bind_with(TargetAuthority::GraphInput(scope, endpoint), request)
     }
 
+    /// One fresh input-image capture for one graph delivery attempt.
+    /// The caller must independently fence its mixed/remote delivery authority.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_graph_delivery_proof(
+        self: &Arc<Self>,
+        selection: GraphSelection,
+        agent: Uuid,
+        kind: Option<sodashitsu_agent_observation::Kind>,
+        cause: Option<sodashitsu_domain::graph_links::trigger::Cause>,
+        deadline: std::time::Instant,
+    ) -> Result<(Target, Arc<GraphDeliveryProof>)> {
+        if std::time::Instant::now() >= deadline {
+            return Err(Failure::Changed);
+        }
+        let request = selection.request();
+        let proof = Arc::new(GraphDeliveryProof::new(
+            selection, agent, kind, cause, deadline,
+        ));
+        let target = self.bind_with(TargetAuthority::GraphDeliveryProof(proof.clone()), request)?;
+        Ok((target, proof))
+    }
+
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_supervision_input(
         self: &Arc<Self>,
@@ -530,6 +554,7 @@ impl Target {
             TargetAuthority::Session { held, .. } => *held,
             TargetAuthority::Scheduled(_)
             | TargetAuthority::GraphInput(..)
+            | TargetAuthority::GraphDeliveryProof(_)
             | TargetAuthority::SupervisionInput(_) => true,
             TargetAuthority::ForkRead(reader) => reader.input.is_some(),
             TargetAuthority::Graph(_)
@@ -608,7 +633,9 @@ impl Target {
     pub(in crate::runtime) fn is_graph_input(&self) -> bool {
         match &self.authority {
             #[cfg(target_os = "linux")]
-            TargetAuthority::GraphInput(..) | TargetAuthority::SupervisionInput(_) => true,
+            TargetAuthority::GraphInput(..)
+            | TargetAuthority::GraphDeliveryProof(_)
+            | TargetAuthority::SupervisionInput(_) => true,
             _ => false,
         }
     }
@@ -624,9 +651,18 @@ impl Target {
     }
 
     #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_delivery_proof(&self) -> Option<&Arc<GraphDeliveryProof>> {
+        match &self.authority {
+            TargetAuthority::GraphDeliveryProof(proof) => Some(proof),
+            _ => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_owner_selection(&self) -> Option<&GraphSelection> {
         match &self.authority {
             TargetAuthority::GraphInput(scope, endpoint) => scope.selection(*endpoint),
+            TargetAuthority::GraphDeliveryProof(proof) => Some(proof.selection()),
             TargetAuthority::SupervisionInput(scope) => scope.selection(),
             _ => self.graph_selection(),
         }
@@ -689,6 +725,7 @@ impl Target {
             self.authority,
             TargetAuthority::Scheduled(_)
                 | TargetAuthority::Graph(_)
+                | TargetAuthority::GraphDeliveryProof(_)
                 | TargetAuthority::Completion(_)
                 | TargetAuthority::AutoSummary
                 | TargetAuthority::NoticeJob
@@ -798,6 +835,10 @@ impl Target {
             TargetAuthority::ForkRead(reader) => self.context.check_fork_owner(&reader.owner),
             #[cfg(target_os = "linux")]
             TargetAuthority::Graph(scope) => scope.current().then_some(()).ok_or(Failure::Changed),
+            #[cfg(target_os = "linux")]
+            TargetAuthority::GraphDeliveryProof(proof) => {
+                proof.current().then_some(()).ok_or(Failure::Changed)
+            }
             #[cfg(target_os = "linux")]
             TargetAuthority::GraphInput(..) | TargetAuthority::SupervisionInput(_) => {
                 Err(Failure::Unauthorized)

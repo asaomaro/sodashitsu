@@ -62,7 +62,10 @@ fn lineage_adds_both_default_lines_in_one_revision() {
     assert!(next.paused);
     assert_eq!(next.links.len(), 2);
     for link in &next.links {
-        assert_eq!((link.from, link.to, link.limit), (id(1), id(2), 10));
+        assert_eq!(
+            (link.from, link.to, link.limit),
+            (Endpoint::Local(id(1)), Endpoint::Local(id(2)), 10)
+        );
     }
     assert_eq!(next.links[0].rule, Rule::Supervise {});
     assert_eq!(
@@ -106,7 +109,10 @@ fn lineage_preserves_an_existing_parent_and_an_inverse_line_by_kind() {
         .unwrap();
     assert_eq!(next.links[0], partial.links[0]);
     assert_eq!(next.links[1].rule, Rule::Supervise {});
-    assert_eq!((next.links[1].from, next.links[1].to), (id(1), id(2)));
+    assert_eq!(
+        (next.links[1].from, next.links[1].to),
+        (Endpoint::Local(id(1)), Endpoint::Local(id(2)))
+    );
     assert_eq!(
         next.apply_lineage(id(1), id(5), &terminals, &terminals),
         Ok(None)
@@ -133,8 +139,8 @@ fn lineage_does_not_use_the_last_available_link_for_a_two_line_plan() {
         terminals.extend([from, to]);
         full.links.push(Link {
             id: id(1000 + index as u128),
-            from,
-            to,
+            from: Endpoint::Local(from),
+            to: Endpoint::Local(to),
             rule: rule.clone(),
             limit: 1,
             paused: false,
@@ -317,7 +323,10 @@ fn whole_patch_is_published_once_and_round_trips_all_pause_fields() {
         )
         .unwrap();
     assert_eq!(next.links[0].id, link);
-    assert_eq!((next.links[0].from, next.links[0].to), (id(1), id(2)));
+    assert_eq!(
+        (next.links[0].from, next.links[0].to),
+        (Endpoint::Local(id(1)), Endpoint::Local(id(2)))
+    );
     assert!(next.links[0].paused && next.paused);
     assert_eq!(Document::parse(&bytes), Ok(next));
 }
@@ -333,7 +342,6 @@ fn admission_rejects_invalid_individual_operations_and_leaves_source_unchanged()
     for edit in [
         add(id(1), id(1), approval(1)),
         add(id(1), id(4), approval(1)),
-        add(id(1), Uuid::nil(), approval(1)),
         add(id(1), id(2), trigger(" \n {output} \t ", None)),
         add(id(1), id(3), trigger("x", Some(0))),
         add(id(1), id(3), trigger("x", Some(501))),
@@ -352,6 +360,18 @@ fn admission_rejects_invalid_individual_operations_and_leaves_source_unchanged()
             Err(Error::Invalid)
         );
     }
+    // Endpoint identity is rejected while decoding, before an update exists.
+    assert!(
+        serde_json::from_value::<Patch>(json!({
+            "base_revision": 1,
+            "operations": [
+                {"op":"pause_all","paused":true},
+                add(id(1), Uuid::nil(), approval(1)),
+                {"op":"remove","id":link},
+            ],
+        }))
+        .is_err()
+    );
     assert_eq!(document, before);
     assert_eq!(
         document.apply(patch(0, &[json!({"op":"remove","id":link})]), &terminals()),
@@ -402,7 +422,7 @@ fn duplicate_directions_and_distinct_supervisors_are_final_state_constraints() {
             &terminals(),
         )
         .unwrap();
-    assert_eq!(replacement.links[0].to, id(3));
+    assert_eq!(replacement.links[0].to, Endpoint::Local(id(3)));
     assert_ne!(replacement.links[0].id, first.links[0].id);
 }
 
@@ -499,8 +519,8 @@ fn prompt_bytes_and_escaped_document_bytes_have_separate_limits() {
     let links: Vec<_> = (0..256)
         .map(|n| Link {
             id: id(2000 + n),
-            from: id(1000 + n),
-            to: id(1),
+            from: Endpoint::Local(id(1000 + n)),
+            to: Endpoint::Local(id(1)),
             rule: rule.clone(),
             limit: 1,
             paused: false,
@@ -810,7 +830,10 @@ fn reservation_rechecks_rule_identity_and_current_terminal_scope() {
     );
     assert_eq!(
         document.reserve_delivery(
-            trigger::LinkIdentity { to: id(3), ..done },
+            trigger::LinkIdentity {
+                to: Endpoint::Local(id(3)),
+                ..done
+            },
             trigger::DeliveryKind::Completion,
             &terms
         ),
@@ -949,8 +972,8 @@ fn setting_admission_leaves_room_for_all_reservations_near_the_document_limit() 
         links: (0..MAX_LINKS)
             .map(|n| Link {
                 id: id(1000 + n as u128),
-                from: id(n as u128 + 2),
-                to: id(1),
+                from: Endpoint::Local(id(n as u128 + 2)),
+                to: Endpoint::Local(id(1)),
                 rule: rule.clone(),
                 limit: MAX_EXECUTIONS,
                 paused: false,
@@ -1048,7 +1071,7 @@ fn a_limit_notice_matches_only_the_current_charged_slot_and_present_endpoints() 
     assert_eq!(paid.limit_for_reservation(early, &terms), None);
     assert_eq!(paid.limit_for_reservation(final_slot, &terms), Some(2));
     assert_eq!(
-        paid.limit_for_reservation(final_slot, &[identity.from].into()),
+        paid.limit_for_reservation(final_slot, &[identity.from.local().unwrap()].into()),
         None
     );
     for change in [
@@ -1954,5 +1977,365 @@ fn public_link_reports_usage_and_both_pause_causes_without_reservation_data() {
         link.get("usage").is_none()
             && link.get("last_slot").is_none()
             && link.get("epoch").is_none()
+    );
+}
+
+#[test]
+fn remote_registration_survives_offline_and_rekey_is_atomic() {
+    let terms = terminals();
+    let key = Endpoint::Remote {
+        machine_id: id(50),
+        pane_id: id(51),
+    };
+    let next_key = Endpoint::Remote {
+        machine_id: id(50),
+        pane_id: id(52),
+    };
+    let live: HashSet<_> = [key, next_key].into();
+    let operations = [
+        json!({"op":"add_node","key":key,"x":12,"y":13}),
+        json!({"op":"add","from":id(1),"to":key,"rule":trigger("go",None),"limit":10}),
+    ];
+    let (doc, bytes) = Document::default()
+        .apply_for_graph(patch(0, &operations), &terms, &terms, &live)
+        .unwrap();
+    assert_eq!(Document::parse(&bytes), Ok(doc.clone()));
+    let (offline, _) = doc
+        .apply_for_graph(
+            patch(1, &[json!({"op":"pause_all","paused":true})]),
+            &terms,
+            &terms,
+            &HashSet::new(),
+        )
+        .unwrap();
+    assert_eq!(offline.remote_nodes().len(), 1);
+    assert_eq!(offline.settings_view(&terms).link_ids().count(), 1);
+    assert_eq!(
+        offline
+            .view_for_endpoints(&terms.iter().copied().map(Endpoint::Local).collect())
+            .link_ids()
+            .count(),
+        0
+    );
+    assert!(
+        offline
+            .apply_for_graph(
+                patch(
+                    2,
+                    &[json!({"op":"rekey_node","key":key,"new_key":next_key})]
+                ),
+                &terms,
+                &terms,
+                &HashSet::new()
+            )
+            .is_err()
+    );
+    let (rekeyed, _) = offline
+        .apply_for_graph(
+            patch(
+                2,
+                &[json!({"op":"rekey_node","key":key,"new_key":next_key})],
+            ),
+            &terms,
+            &terms,
+            &live,
+        )
+        .unwrap();
+    assert_eq!(rekeyed.remote_nodes()[0].key, next_key);
+    assert_eq!(rekeyed.links[0].to, next_key);
+    assert_eq!(offline.remote_nodes()[0].key, key);
+}
+
+#[test]
+fn remote_registration_is_bounded_and_unsupported_rules_are_rejected() {
+    let terms = terminals();
+    let nodes: Vec<_> = (1..=65)
+        .map(|n| Endpoint::Remote {
+            machine_id: id(80),
+            pane_id: id(100 + n),
+        })
+        .collect();
+    let live: HashSet<_> = nodes.iter().copied().collect();
+    let mut doc = Document::default();
+    for key in nodes.iter().take(64) {
+        let op = json!({"op":"add_node","key":key,"x":0,"y":0});
+        doc = doc
+            .apply_for_graph(patch(doc.revision(), &[op]), &terms, &terms, &live)
+            .unwrap()
+            .0;
+    }
+    assert_eq!(
+        doc.apply_for_graph(
+            patch(
+                doc.revision(),
+                &[json!({"op":"add_node","key":nodes[64],"x":0,"y":0})]
+            ),
+            &terms,
+            &terms,
+            &live
+        ),
+        Err(Error::Limit)
+    );
+    for rule in [json!({"kind":"supervise"}), approval(2)] {
+        let op = json!({"op":"add","from":id(1),"to":nodes[0],"rule":rule,"limit":10});
+        assert_eq!(
+            doc.apply_for_graph(patch(doc.revision(), &[op]), &terms, &terms, &live),
+            Err(Error::Invalid)
+        );
+    }
+}
+
+#[test]
+fn remote_rekey_rejects_another_machine_or_registered_target_without_mutation() {
+    let terms = terminals();
+    let a = Endpoint::Remote {
+        machine_id: id(71),
+        pane_id: id(72),
+    };
+    let b = Endpoint::Remote {
+        machine_id: id(71),
+        pane_id: id(73),
+    };
+    let other = Endpoint::Remote {
+        machine_id: id(74),
+        pane_id: id(73),
+    };
+    let live = [a, b, other].into();
+    let (doc, bytes) = Document::default()
+        .apply_for_graph(
+            patch(
+                0,
+                &[
+                    json!({"op":"add_node","key":a,"x":1,"y":2}),
+                    json!({"op":"add_node","key":b,"x":3,"y":4}),
+                    json!({"op":"add","from":id(1),"to":a,"rule":trigger("go",None),"limit":2}),
+                ],
+            ),
+            &terms,
+            &terms,
+            &live,
+        )
+        .unwrap();
+    for target in [b, other] {
+        assert!(
+            doc.apply_for_graph(
+                patch(1, &[json!({"op":"rekey_node","key":a,"new_key":target})]),
+                &terms,
+                &terms,
+                &live
+            )
+            .is_err()
+        );
+        assert_eq!(doc.encode().unwrap(), bytes);
+    }
+    let (removed, _) = doc
+        .apply_for_graph(
+            patch(1, &[json!({"op":"remove_node","key":a})]),
+            &terms,
+            &terms,
+            &HashSet::new(),
+        )
+        .unwrap();
+    assert_eq!(removed.remote_nodes().len(), 1);
+    assert_eq!(removed.settings_view(&terms).link_ids().count(), 0);
+}
+
+#[test]
+fn remote_frame_guard_checks_retained_machines_and_namespaces_panes() {
+    let terms = terminals();
+    let topology = [Top::Workspace(Member {
+        workspace_id: id(10),
+        panes: vec![id(1)],
+    })];
+    let first = Endpoint::Remote {
+        machine_id: id(80),
+        pane_id: id(99),
+    };
+    let second = Endpoint::Remote {
+        machine_id: id(81),
+        pane_id: id(99),
+    };
+    let live = [first, second].into();
+    let (doc, _) = Document::default()
+        .apply_for_graph_with_frame_guard(
+            patch(
+                0,
+                &[
+                    move_node(id(1), 0.0, 0.0),
+                    json!({"op":"add_node","key":first,"x":1000,"y":0}),
+                    json!({"op":"add_node","key":second,"x":2000,"y":0}),
+                ],
+            ),
+            &terms,
+            &terms,
+            &live,
+            &topology,
+        )
+        .unwrap();
+    for (key, x) in [(first, 0), (second, 1000)] {
+        assert_eq!(
+            doc.apply_for_graph_with_frame_guard(
+                patch(
+                    1,
+                    &[json!({"op":"move_remote_node","key":key,"x":x,"y":0}),]
+                ),
+                &terms,
+                &terms,
+                &HashSet::new(),
+                &topology
+            ),
+            Err(MovementError::FrameOverlap)
+        );
+    }
+    let (moved, _) = doc
+        .apply_for_graph_with_frame_guard(
+            patch(
+                1,
+                &[json!({"op":"move_remote_node","key":first,"x":1500,"y":0})],
+            ),
+            &terms,
+            &terms,
+            &HashSet::new(),
+            &topology,
+        )
+        .unwrap();
+    assert_eq!(moved.remote_nodes().len(), 2);
+    assert_eq!(doc.revision(), 1);
+}
+
+#[test]
+fn topology_is_required_for_remote_node_edits_and_local_moves() {
+    let key = Endpoint::Remote {
+        machine_id: id(50),
+        pane_id: id(51),
+    };
+    let replacement = Endpoint::Remote {
+        machine_id: id(50),
+        pane_id: id(52),
+    };
+    for operation in [
+        move_node(id(1), 1.0, 2.0),
+        json!({"op":"add_node","key":key,"x":1,"y":2}),
+        json!({"op":"move_remote_node","key":key,"x":1,"y":2}),
+        json!({"op":"rekey_node","key":key,"new_key":replacement}),
+        json!({"op":"remove_node","key":key}),
+    ] {
+        assert!(patch(0, &[operation]).moves_nodes());
+    }
+    assert!(!patch(0, &[json!({"op":"pause_all","paused":true})]).moves_nodes());
+}
+
+#[test]
+fn catalog_requirements_cover_each_add_and_rekey_without_blocking_offline_edits() {
+    let a = Endpoint::Remote {
+        machine_id: id(70),
+        pane_id: id(71),
+    };
+    let b = Endpoint::Remote {
+        machine_id: id(70),
+        pane_id: id(72),
+    };
+    let changed = patch(
+        0,
+        &[
+            json!({"op":"add_node","key":a,"x":1,"y":2}),
+            json!({"op":"rekey_node","key":a,"new_key":b}),
+            json!({"op":"move_remote_node","key":b,"x":3,"y":4}),
+            json!({"op":"remove_node","key":b}),
+        ],
+    );
+    assert_eq!(changed.catalog_requirements(), HashSet::from([a, b]));
+    let terms = terminals();
+    assert_eq!(
+        Document::default().apply_for_graph(changed, &terms, &terms, &HashSet::from([b])),
+        Err(Error::Invalid)
+    );
+    let operations = [
+        json!({"op":"add_node","key":a,"x":1,"y":2}),
+        json!({"op":"rekey_node","key":a,"new_key":b}),
+        json!({"op":"remove_node","key":b}),
+    ];
+    let (result, _) = Document::default()
+        .apply_for_graph(
+            patch(0, &operations),
+            &terms,
+            &terms,
+            &HashSet::from([a, b]),
+        )
+        .unwrap();
+    assert!(result.remote_nodes().is_empty());
+    let no_new_target = patch(
+        0,
+        &[
+            json!({"op":"move_remote_node","key":a,"x":1,"y":2}),
+            json!({"op":"remove_node","key":a}),
+            move_node(id(1), 0.0, 0.0),
+            json!({"op":"pause_all","paused":true}),
+        ],
+    );
+    assert!(no_new_target.catalog_requirements().is_empty());
+    let same = patch(
+        0,
+        &[
+            json!({"op":"add_node","key":a,"x":1,"y":2}),
+            json!({"op":"add_node","key":a,"x":3,"y":4}),
+        ],
+    );
+    assert_eq!(same.catalog_requirements(), HashSet::from([a]));
+    // Extraction is not validation; the actual update still rejects duplicate nodes.
+    assert_eq!(
+        Document::default().apply_for_graph(same, &terms, &terms, &HashSet::from([a])),
+        Err(Error::Invalid)
+    );
+}
+
+#[test]
+fn remote_to_remote_is_rejected_atomically_and_as_persisted_state() {
+    let terms = terminals();
+    let a = Endpoint::Remote {
+        machine_id: id(71),
+        pane_id: id(72),
+    };
+    let same_machine = Endpoint::Remote {
+        machine_id: id(71),
+        pane_id: id(73),
+    };
+    let other_machine = Endpoint::Remote {
+        machine_id: id(74),
+        pane_id: id(75),
+    };
+    let live = HashSet::from([a, same_machine, other_machine]);
+    let nodes =
+        [a, same_machine, other_machine].map(|key| json!({"op":"add_node","key":key,"x":1,"y":2}));
+    let (doc, bytes) = Document::default()
+        .apply_for_graph(patch(0, &nodes), &terms, &terms, &live)
+        .unwrap();
+    for to in [same_machine, other_machine] {
+        let request = patch(
+            doc.revision(),
+            &[
+                json!({"op":"pause_all","paused":true}),
+                json!({"op":"add","from":a,"to":to,"rule":trigger("go",None),"limit":10}),
+            ],
+        );
+        assert_eq!(
+            doc.apply_for_graph(request, &terms, &terms, &live),
+            Err(Error::Invalid)
+        );
+        assert_eq!(doc.encode().unwrap(), bytes);
+    }
+    // The supported local/local and one-remote directions remain valid.
+    let (valid, valid_bytes) = doc.apply_for_graph(patch(doc.revision(), &[
+        add(id(1), id(2), trigger("local",None)),
+        json!({"op":"add","from":id(1),"to":a,"rule":trigger("to remote",None),"limit":10}),
+        json!({"op":"add","from":a,"to":id(1),"rule":trigger("from remote",None),"limit":10}),
+    ]), &terms, &terms, &live).unwrap();
+    assert_eq!(Document::parse(&valid_bytes), Ok(valid));
+    let mut raw: Value = serde_json::from_slice(&valid_bytes).unwrap();
+    raw["links"][0]["from"] = serde_json::to_value(a).unwrap();
+    raw["links"][0]["to"] = serde_json::to_value(other_machine).unwrap();
+    assert_eq!(
+        Document::parse(&serde_json::to_vec(&raw).unwrap()),
+        Err(Error::Invalid)
     );
 }

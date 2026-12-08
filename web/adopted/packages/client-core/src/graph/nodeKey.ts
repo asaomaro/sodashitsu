@@ -2,7 +2,7 @@ import { NODE_KEY_RE, type NodeKey } from "@sodashitsu/protocol";
 
 /**
  * ノードの鍵の組み立て・分解（20260927-agent-graph の design「protocol」）。手元の pane は `local:<paneId>`、登録したマシンの pane は
- * `<machineId>:<paneId>`（マシンの id は 32 桁の 16 進。名前は変えられるので鍵に使わない）。
+ * `<machineId>:<paneId>`（マシンの id は小文字・ハイフン付き UUID。名前は変えられるので鍵に使わない）。
  */
 export const LOCAL_MACHINE = "local";
 export type NodeMachine = typeof LOCAL_MACHINE | string;

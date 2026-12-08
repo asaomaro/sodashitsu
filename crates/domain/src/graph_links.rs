@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 mod arrangement;
+mod endpoint;
+pub use endpoint::Endpoint;
 mod fork_origins;
 mod message;
 mod movement;
@@ -19,6 +21,7 @@ pub mod trigger;
 
 const SCHEMA: u16 = 1;
 const MAX_LINKS: usize = 512;
+const MAX_REMOTE_NODES: usize = 64;
 const MAX_OPERATIONS: usize = 64;
 const MAX_PROMPT_BYTES: usize = 8 * 1024;
 const MAX_EXECUTIONS: u16 = 100;
@@ -44,6 +47,8 @@ pub struct Document {
     paused: bool,
     links: Vec<Link>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    remote_nodes: Vec<RemoteNode>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     positions: Vec<positions::Position>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     automatic_positions: Vec<positions::Position>,
@@ -59,11 +64,30 @@ struct Wire {
     paused: bool,
     links: Vec<Link>,
     #[serde(default)]
+    remote_nodes: Vec<RemoteNode>,
+    #[serde(default)]
     positions: Vec<positions::Position>,
     #[serde(default)]
     automatic_positions: Vec<positions::Position>,
     #[serde(default)]
     fork_origins: Vec<ForkOrigin>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteNode {
+    pub key: Endpoint,
+    x: positions::Coordinate,
+    y: positions::Coordinate,
+}
+
+impl RemoteNode {
+    fn point(self) -> crate::graph_layout::Point {
+        crate::graph_layout::Point {
+            x: self.x.into(),
+            y: self.y.into(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -90,8 +114,8 @@ pub struct ScreenLink {
 #[serde(deny_unknown_fields)]
 struct Link {
     id: Uuid,
-    from: Uuid,
-    to: Uuid,
+    from: Endpoint,
+    to: Endpoint,
     rule: Rule,
     limit: u16,
     paused: bool,
@@ -164,8 +188,8 @@ fn serialize_public_links<S: Serializer>(
     #[derive(Serialize)]
     struct PublicLink<'a> {
         id: Uuid,
-        from: Uuid,
-        to: Uuid,
+        from: Endpoint,
+        to: Endpoint,
         rule: &'a Rule,
         limit: u16,
         paused: bool,
@@ -202,10 +226,27 @@ pub struct Patch {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
     Add {
-        from: Uuid,
-        to: Uuid,
+        from: Endpoint,
+        to: Endpoint,
         rule: Rule,
         limit: u16,
+    },
+    AddNode {
+        key: Endpoint,
+        x: positions::Coordinate,
+        y: positions::Coordinate,
+    },
+    RemoveNode {
+        key: Endpoint,
+    },
+    RekeyNode {
+        key: Endpoint,
+        new_key: Endpoint,
+    },
+    MoveRemoteNode {
+        key: Endpoint,
+        x: positions::Coordinate,
+        y: positions::Coordinate,
     },
     Edit {
         id: Uuid,
@@ -232,11 +273,33 @@ enum Operation {
     },
 }
 
+impl Patch {
+    /// Every newly registered or rekeyed destination requires a current
+    /// catalog proof, including intermediate destinations in a multi-op patch.
+    pub fn catalog_requirements(&self) -> HashSet<Endpoint> {
+        self.operations
+            .iter()
+            .filter_map(|operation| match operation {
+                Operation::AddNode { key, .. } => Some(*key),
+                Operation::RekeyNode { new_key, .. } => Some(*new_key),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Kind {
     Trigger,
     Supervise,
     Approval,
+}
+
+// Current delivery supports local/local and one-remote trigger links only.
+// Remove this restriction when remote-to-remote delivery has its own authority.
+fn supported_endpoints(kind: Kind, from: Endpoint, to: Endpoint) -> bool {
+    let (from_local, to_local) = (from.local().is_some(), to.local().is_some());
+    (from_local || to_local) && (kind == Kind::Trigger || (from_local && to_local))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -330,7 +393,9 @@ impl Link {
     }
 
     fn present(&self, terminals: &HashSet<Uuid>) -> bool {
-        terminals.contains(&self.from) && terminals.contains(&self.to)
+        [self.from, self.to]
+            .into_iter()
+            .all(|endpoint| endpoint.local().is_some_and(|id| terminals.contains(&id)))
     }
 }
 
@@ -341,6 +406,14 @@ impl View<'_> {
 
     /// Current local terminal endpoints eligible for graph observation.
     pub fn observation_panes(&self) -> HashSet<Uuid> {
+        self.triggers()
+            .filter(trigger::TriggerLink::delivery_configured)
+            .flat_map(|link| [link.link.from, link.link.to])
+            .filter_map(Endpoint::local)
+            .collect()
+    }
+
+    pub fn observation_endpoints(&self) -> HashSet<Endpoint> {
         self.triggers()
             .filter(trigger::TriggerLink::delivery_configured)
             .flat_map(|link| [link.link.from, link.link.to])
@@ -370,6 +443,7 @@ impl Default for Document {
             revision: 0,
             paused: false,
             links: Vec::new(),
+            remote_nodes: Vec::new(),
             positions: Vec::new(),
             automatic_positions: Vec::new(),
             fork_origins: Vec::new(),
@@ -388,10 +462,12 @@ impl Document {
             revision,
             paused,
             links,
+            mut remote_nodes,
             mut positions,
             mut automatic_positions,
             mut fork_origins,
         } = serde_json::from_slice(bytes).map_err(|_| Error::Invalid)?;
+        remote_nodes.sort_unstable_by_key(|node| node.key);
         positions.sort_unstable_by_key(|position| position.pane_id);
         automatic_positions.sort_unstable_by_key(|position| position.pane_id);
         fork_origins.sort_unstable_by_key(ForkOrigin::child);
@@ -400,6 +476,7 @@ impl Document {
             revision,
             paused,
             links,
+            remote_nodes,
             positions,
             automatic_positions,
             fork_origins,
@@ -431,14 +508,42 @@ impl Document {
         }
     }
 
+    /// Settings projection includes offline registered remote nodes and their links.
+    pub fn settings_view(&self, terminals: &HashSet<Uuid>) -> View<'_> {
+        let endpoints = terminals
+            .iter()
+            .copied()
+            .map(Endpoint::Local)
+            .chain(self.remote_nodes.iter().map(|node| node.key))
+            .collect();
+        self.view_for_endpoints(&endpoints)
+    }
+
+    pub fn remote_nodes(&self) -> &[RemoteNode] {
+        &self.remote_nodes
+    }
+
+    /// Caller supplies only currently checked endpoints. Never use for saved settings display.
+    pub fn view_for_endpoints(&self, endpoints: &HashSet<Endpoint>) -> View<'_> {
+        View {
+            revision: self.revision,
+            paused: self.paused,
+            links: self
+                .links
+                .iter()
+                .filter(|link| endpoints.contains(&link.from) && endpoints.contains(&link.to))
+                .collect(),
+        }
+    }
+
     pub fn screen_links(&self, terminals: &HashSet<Uuid>) -> Vec<ScreenLink> {
         self.links
             .iter()
             .filter(|link| link.present(terminals))
             .map(|link| ScreenLink {
                 id: link.id,
-                from: link.from,
-                to: link.to,
+                from: link.from.local().expect("screen links are local"),
+                to: link.to.local().expect("screen links are local"),
                 kind: match &link.rule {
                     Rule::Trigger { .. } => "trigger",
                     Rule::Supervise { .. } => "supervise",
@@ -456,8 +561,8 @@ impl Document {
         Patch {
             base_revision: self.revision,
             operations: vec![Operation::Add {
-                from: child,
-                to: supervisor,
+                from: Endpoint::Local(child),
+                to: Endpoint::Local(supervisor),
                 rule: Rule::Supervise {},
                 limit: LINEAGE_LIMIT,
             }],
@@ -471,8 +576,8 @@ impl Document {
         terminals: &HashSet<Uuid>,
     ) -> bool {
         self.links.iter().any(|link| {
-            link.from == child
-                && link.to == supervisor
+            link.from == Endpoint::Local(child)
+                && link.to == Endpoint::Local(supervisor)
                 && matches!(&link.rule, Rule::Supervise { .. })
                 && link.present(terminals)
         })
@@ -518,12 +623,14 @@ impl Document {
                 !self.links.iter().any(|link| {
                     link.present(terminals)
                         && link.rule.kind() == rule.kind()
-                        && (link.from == child || (link.from == parent && link.to == child))
+                        && (link.from == Endpoint::Local(child)
+                            || (link.from == Endpoint::Local(parent)
+                                && link.to == Endpoint::Local(child)))
                 })
             })
             .map(|rule| Operation::Add {
-                from: child,
-                to: parent,
+                from: Endpoint::Local(child),
+                to: Endpoint::Local(parent),
                 rule,
                 limit: LINEAGE_LIMIT,
             })
@@ -545,6 +652,16 @@ impl Document {
         terminals: &HashSet<Uuid>,
         nodes: &HashSet<Uuid>,
     ) -> Result<(Self, Vec<u8>)> {
+        self.apply_for_graph(patch, terminals, nodes, &HashSet::new())
+    }
+
+    pub fn apply_for_graph(
+        &self,
+        patch: Patch,
+        terminals: &HashSet<Uuid>,
+        nodes: &HashSet<Uuid>,
+        live_remote: &HashSet<Endpoint>,
+    ) -> Result<(Self, Vec<u8>)> {
         if patch.base_revision != self.revision {
             return Err(Error::Conflict);
         }
@@ -557,7 +674,14 @@ impl Document {
         let mut used_ids = self.links.iter().map(|link| link.id).collect();
         let mut changed_positions = HashSet::new();
         let mut next = self.clone();
-        next.links.retain(|link| link.present(terminals));
+        next.links.retain(|link| {
+            [link.from, link.to]
+                .into_iter()
+                .all(|endpoint| match endpoint {
+                    Endpoint::Local(id) => terminals.contains(&id),
+                    Endpoint::Remote { .. } => true,
+                })
+        });
         next.positions
             .retain(|position| nodes.contains(&position.pane_id));
         next.automatic_positions
@@ -570,6 +694,7 @@ impl Document {
                 &mut used_ids,
                 nodes,
                 &mut changed_positions,
+                live_remote,
             )?;
         }
         next.revision += 1;
@@ -585,6 +710,16 @@ impl Document {
         terminals: &HashSet<Uuid>,
         in_progress: Option<DeliveryReservation>,
     ) -> Vec<LoweredLimit> {
+        let endpoints = terminals.iter().copied().map(Endpoint::Local).collect();
+        self.lowered_limits_from_endpoints(previous, &endpoints, in_progress)
+    }
+
+    pub fn lowered_limits_from_endpoints(
+        &self,
+        previous: &Self,
+        endpoints: &HashSet<Endpoint>,
+        in_progress: Option<DeliveryReservation>,
+    ) -> Vec<LoweredLimit> {
         let previous: HashMap<_, _> = previous.links.iter().map(|link| (link.id, link)).collect();
         let mut lowered = Vec::new();
         for link in &self.links {
@@ -596,7 +731,8 @@ impl Document {
                 || old.usage.epoch != link.usage.epoch
                 || link.limit >= old.limit
                 || !link.limit_reached()
-                || !link.present(terminals)
+                || !endpoints.contains(&link.from)
+                || !endpoints.contains(&link.to)
             {
                 continue;
             }
@@ -632,13 +768,24 @@ impl Document {
         kind: trigger::DeliveryKind,
         terminals: &HashSet<Uuid>,
     ) -> Result<(Self, Vec<u8>, DeliveryReservation)> {
+        let endpoints = terminals.iter().copied().map(Endpoint::Local).collect();
+        self.reserve_delivery_for_endpoints(identity, kind, &endpoints)
+    }
+
+    pub fn reserve_delivery_for_endpoints(
+        &self,
+        identity: trigger::LinkIdentity,
+        kind: trigger::DeliveryKind,
+        endpoints: &HashSet<Endpoint>,
+    ) -> Result<(Self, Vec<u8>, DeliveryReservation)> {
         let position = self.link_index(identity.id)?;
         let link = &self.links[position];
         let current = trigger::TriggerLink::new(link, self.paused).ok_or(Error::Conflict)?;
         if !current.delivery_configured()
             || current.identity() != identity
             || current.delivery_kind() != Some(kind)
-            || !link.present(terminals)
+            || !endpoints.contains(&link.from)
+            || !endpoints.contains(&link.to)
         {
             return Err(Error::Conflict);
         }
@@ -667,12 +814,22 @@ impl Document {
         reservation: DeliveryReservation,
         terminals: &HashSet<Uuid>,
     ) -> Option<u16> {
+        let endpoints = terminals.iter().copied().map(Endpoint::Local).collect();
+        self.limit_for_reservation_for_endpoints(reservation, &endpoints)
+    }
+
+    pub fn limit_for_reservation_for_endpoints(
+        &self,
+        reservation: DeliveryReservation,
+        endpoints: &HashSet<Endpoint>,
+    ) -> Option<u16> {
         let link = self.links.iter().find(|link| link.id == reservation.link)?;
         (!self.paused
             && !link.paused
             && link.usage.last_slot == Some(reservation.slot)
             && link.limit_reached()
-            && link.present(terminals))
+            && endpoints.contains(&link.from)
+            && endpoints.contains(&link.to))
         .then_some(link.limit)
     }
 
@@ -702,6 +859,7 @@ impl Document {
         used_ids: &mut HashSet<Uuid>,
         nodes: &HashSet<Uuid>,
         changed_positions: &mut HashSet<Uuid>,
+        live_remote: &HashSet<Endpoint>,
     ) -> Result<()> {
         match operation {
             Operation::Add {
@@ -711,10 +869,15 @@ impl Document {
                 limit,
             } => {
                 if from == to
-                    || from.is_nil()
-                    || to.is_nil()
-                    || !terminals.contains(&from)
-                    || !terminals.contains(&to)
+                    || !from.valid()
+                    || !to.valid()
+                    || ![from, to].into_iter().all(|endpoint| match endpoint {
+                        Endpoint::Local(id) => terminals.contains(&id),
+                        Endpoint::Remote { .. } => {
+                            self.remote_nodes.iter().any(|node| node.key == endpoint)
+                        }
+                    })
+                    || !supported_endpoints(rule.kind(), from, to)
                 {
                     return Err(Error::Invalid);
                 }
@@ -733,11 +896,75 @@ impl Document {
                     usage: Usage::default(),
                 });
             }
+            Operation::AddNode { key, x, y } => {
+                if !matches!(key, Endpoint::Remote { .. })
+                    || !live_remote.contains(&key)
+                    || self.remote_nodes.iter().any(|node| node.key == key)
+                {
+                    return Err(Error::Invalid);
+                }
+                if self.remote_nodes.len() >= MAX_REMOTE_NODES {
+                    return Err(Error::Limit);
+                }
+                self.remote_nodes.push(RemoteNode { key, x, y });
+                self.remote_nodes.sort_unstable_by_key(|node| node.key);
+            }
+            Operation::RemoveNode { key } => {
+                let Some(index) = self.remote_nodes.iter().position(|node| node.key == key) else {
+                    return Err(Error::Invalid);
+                };
+                self.remote_nodes.remove(index);
+                self.links.retain(|link| link.from != key && link.to != key);
+            }
+            Operation::MoveRemoteNode { key, x, y } => {
+                let Some(node) = self.remote_nodes.iter_mut().find(|node| node.key == key) else {
+                    return Err(Error::Invalid);
+                };
+                node.x = x;
+                node.y = y;
+            }
+            Operation::RekeyNode { key, new_key } => {
+                let (
+                    Endpoint::Remote {
+                        machine_id: old_machine,
+                        ..
+                    },
+                    Endpoint::Remote {
+                        machine_id: new_machine,
+                        ..
+                    },
+                ) = (key, new_key)
+                else {
+                    return Err(Error::Invalid);
+                };
+                if old_machine != new_machine
+                    || key == new_key
+                    || !live_remote.contains(&new_key)
+                    || self.remote_nodes.iter().any(|node| node.key == new_key)
+                {
+                    return Err(Error::Invalid);
+                }
+                let Some(node) = self.remote_nodes.iter_mut().find(|node| node.key == key) else {
+                    return Err(Error::Invalid);
+                };
+                node.key = new_key;
+                self.remote_nodes.sort_unstable_by_key(|node| node.key);
+                for link in &mut self.links {
+                    if link.from == key {
+                        link.from = new_key;
+                    }
+                    if link.to == key {
+                        link.to = new_key;
+                    }
+                }
+            }
             Operation::Edit { id, rule, limit } => {
                 rule.validate(limit)?;
                 let position = self.link_index(id)?;
                 let link = &mut self.links[position];
-                if link.rule.kind() != rule.kind() {
+                if link.rule.kind() != rule.kind()
+                    || !supported_endpoints(rule.kind(), link.from, link.to)
+                {
                     return Err(Error::Invalid);
                 }
                 link.rule = rule;
@@ -796,6 +1023,20 @@ impl Document {
         if self.links.len() > MAX_LINKS {
             return Err(Error::Limit);
         }
+        if self.remote_nodes.len() > MAX_REMOTE_NODES {
+            return Err(Error::Limit);
+        }
+        if self
+            .remote_nodes
+            .iter()
+            .any(|node| !matches!(node.key, Endpoint::Remote { .. }) || !node.key.valid())
+            || self
+                .remote_nodes
+                .windows(2)
+                .any(|nodes| nodes[0].key >= nodes[1].key)
+        {
+            return Err(Error::Invalid);
+        }
         positions::validate(&self.positions, &self.automatic_positions)?;
         fork_origins::validate(&self.fork_origins)?;
         let mut ids = HashSet::new();
@@ -804,8 +1045,13 @@ impl Document {
         for link in &self.links {
             let kind = link.rule.kind();
             if link.id.is_nil()
-                || link.from.is_nil()
-                || link.to.is_nil()
+                || !link.from.valid()
+                || !link.to.valid()
+                || [link.from, link.to].into_iter().any(|endpoint| {
+                    matches!(endpoint, Endpoint::Remote { .. })
+                        && !self.remote_nodes.iter().any(|node| node.key == endpoint)
+                })
+                || !supported_endpoints(kind, link.from, link.to)
                 || link.from == link.to
                 || !ids.insert(link.id)
                 || !directions.insert((link.from, link.to, kind))

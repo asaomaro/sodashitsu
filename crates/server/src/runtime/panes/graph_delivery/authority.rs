@@ -135,8 +135,8 @@ impl GraphWrite {
         let (source_request, target_request) = (from.request(), to.request());
         if from.graph_selection().is_none()
             || to.graph_selection().is_none()
-            || source_request.pane_id() != candidate.link.from
-            || target_request.pane_id() != candidate.link.to
+            || Some(source_request.pane_id()) != candidate.link.from.local()
+            || Some(target_request.pane_id()) != candidate.link.to.local()
             || source_request.run_id() != candidate.source.run_id
             || target_request.run_id() != candidate.target.run_id
             || source_request.run_id() == target_request.run_id()

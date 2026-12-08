@@ -145,7 +145,7 @@ impl MuxStream {
     /// Write-only consumers can observe actual channel closure without polling
     /// or confusing a peer's directional HalfClose with channel cancellation.
     /// Reserves the read waker; do not concurrently read this stream.
-    pub(super) fn when_closed(
+    pub(in crate::runtime) fn when_closed(
         &self,
     ) -> impl std::future::Future<Output = ()> + Send + 'static + use<> {
         let shared = self.shared.clone();

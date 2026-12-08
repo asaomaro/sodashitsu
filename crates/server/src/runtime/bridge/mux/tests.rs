@@ -1281,3 +1281,37 @@ async fn cdp_retirement_waiter_is_woken_with_concurrent_stream_reader() {
     assert!(woke, "retirement observer was not woken by owner close");
     assert!(matches!(result, Poll::Ready(false)));
 }
+
+#[tokio::test]
+async fn graph_profile_retirement_fences_queued_bytes_and_keeps_other_channel_live() {
+    use crate::runtime::machines::scope::Epoch;
+    let epoch = Epoch::new(Uuid::new_v4()).unwrap();
+    let (mut a, mut b) = pair().await;
+    let (mut pending, mut denied) = open_as(&mut a, &mut b, 91, ChannelKind::GraphAgent).await;
+    let (mut independent, mut accepted) = open(&mut a, &mut b, 92).await;
+    let guard = epoch.clone();
+    let fence = Arc::new(SendFence {
+        after_data_check: None,
+        check: Box::new(|| true),
+        run_gate: None,
+        physical_write: Some(PhysicalWrite {
+            deadline: None,
+            authorize: Box::new(move |poll| guard.while_current(|| Some(poll()))),
+        }),
+    });
+    pending.install_send_fence(&fence).unwrap();
+    pending.write_all(b"old graph input").await.unwrap();
+    assert!(!pending.outbound_data_started());
+    epoch.invalidate();
+    independent.write_all(b"unrelated").await.unwrap();
+    let mut denied_bytes = [0u8; 32];
+    let denied_result =
+        tokio::time::timeout(Duration::from_secs(1), denied.read(&mut denied_bytes)).await;
+    let mut bytes = [0u8; 9];
+    let other = tokio::time::timeout(Duration::from_secs(1), accepted.read_exact(&mut bytes)).await;
+    assert!(!pending.outbound_data_started());
+    assert!(matches!(denied_result, Ok(Err(_)) | Ok(Ok(0))));
+    assert!(matches!(other, Ok(Ok(_))) && &bytes == b"unrelated");
+    drop((pending, denied, independent, accepted, fence));
+    stop(&mut a, &mut b).await;
+}

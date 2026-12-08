@@ -648,6 +648,16 @@ impl Server {
                 return Err(failed_machine_start(shared.clone(), Some(bridge), None, error).await);
             }
         };
+        #[cfg(target_os = "linux")]
+        if let Err(error) = shared.panes.refresh_graph_remote().await {
+            return Err(failed_machine_start(
+                shared.clone(),
+                Some(bridge),
+                Some(machine_owner),
+                error,
+            )
+            .await);
+        }
         let owned = shared.clone();
         let manager = tokio::spawn(async move {
             let _guard = guard;

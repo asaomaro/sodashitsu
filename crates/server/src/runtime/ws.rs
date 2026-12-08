@@ -271,6 +271,8 @@ enum Method {
     #[cfg(target_os = "linux")]
     GraphLinksGet,
     #[cfg(target_os = "linux")]
+    GraphRemoteCatalogGet,
+    #[cfg(target_os = "linux")]
     GraphForkOriginsGet,
     #[cfg(target_os = "linux")]
     GraphLayoutGet,
@@ -1302,6 +1304,10 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     let mut graph_links = None;
     #[cfg(target_os = "linux")]
+    let mut graph_catalog = None;
+    #[cfg(target_os = "linux")]
+    let mut graph_observations = None;
+    #[cfg(target_os = "linux")]
     let mut graph_runs = graph::runs::Screen::default();
     let mut source_watch: Option<ConversationPending> = None;
     let mut model_catalog: Option<ConversationPending> = None;
@@ -1552,6 +1558,18 @@ pub(super) async fn run(
                 value=async {
                     #[cfg(target_os = "linux")]
                     { graph::next(&mut graph_links).await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::GraphLinks(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { graph::next(&mut graph_catalog).await }
+                    #[cfg(not(target_os = "linux"))]
+                    { std::future::pending().await }
+                }=>Event::GraphLinks(value),
+                value=async {
+                    #[cfg(target_os = "linux")]
+                    { graph::next(&mut graph_observations).await }
                     #[cfg(not(target_os = "linux"))]
                     { std::future::pending().await }
                 }=>Event::GraphLinks(value),
@@ -2359,6 +2377,36 @@ pub(super) async fn run(
                         .is_err()
                     {
                         break;
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "linux")]
+                if matches!(request.method, Method::GraphRemoteCatalogGet) {
+                    if request.id == 0 {
+                        code = 1008;
+                        break;
+                    }
+                    let observation = request
+                        .params
+                        .as_ref()
+                        .and_then(serde_json::Value::as_object)
+                        .and_then(|object| object.get("observations_only"))
+                        == Some(&serde_json::Value::Bool(true));
+                    let slot = if observation {
+                        &mut graph_observations
+                    } else {
+                        &mut graph_catalog
+                    };
+                    match graph::start(request, slot.is_some(), &shared, &lease) {
+                        Ok(pending) => *slot = Some(pending),
+                        Err((id, error)) => {
+                            if graph::reject(id, error, &mut socket, &shared, &mut lease)
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
                     }
                     continue;
                 }

@@ -104,7 +104,12 @@ pub(super) async fn run(
                             Control::Open { request_id, realm_id, kind } => {
                                 let admission = (|| {
                                     let actor = realms.actor(link, realm_id)?;
-                                    if (kind == ChannelKind::Summary) != (actor.role() == Role::Summary) { return Err(Error::Unauthorized); }
+                                    let allowed = match actor.role() {
+                                        Role::Summary => kind == ChannelKind::Summary,
+                                        Role::GraphAgent => kind == ChannelKind::GraphAgent,
+                                        Role::TerminalClient => !matches!(kind, ChannelKind::Summary | ChannelKind::GraphAgent),
+                                    };
+                                    if !allowed { return Err(Error::Unauthorized); }
                                     if kind == ChannelKind::OperatorRequests && shared.extensions.tasks().is_none() { return Err(Error::Unsupported); }
                                     if kind == ChannelKind::Summary && summary_open { return Err(Error::Busy); }
                                     let permit = if kind == ChannelKind::Summary { None } else { Some(dispatch::reserve(&shared)?) };
@@ -125,6 +130,18 @@ pub(super) async fn run(
                                                     let _ = channel_owner.abort_channel(channel, Reason::Unavailable);
                                                 }
                                                 true
+                                            });
+                                        } else if kind == ChannelKind::GraphAgent {
+                                            let permit = permit.ok_or(Error::Internal)?;
+                                            let channel_owner = handle.clone();
+                                            jobs.spawn(async move { let _permit = permit; let _resource = resource;
+                                                #[cfg(target_os = "linux")]
+                                                if super::graph_agent::run(stream, shared, actor).await.is_err() {
+                                                    let _ = channel_owner.abort_channel(channel, Reason::Unavailable);
+                                                }
+                                                #[cfg(not(target_os = "linux"))]
+                                                let _ = (stream, shared, actor, channel_owner, channel);
+                                                false
                                             });
                                         } else {
                                             let permit = permit.ok_or(Error::Internal)?;

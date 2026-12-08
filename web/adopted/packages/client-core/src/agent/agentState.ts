@@ -10,7 +10,7 @@ export const STATE_PRIORITY: Record<DisplayState, number> = {
 };
 
 /** pane 単体の表示用の状態。`done` は `idle` かつ `completionSeq > seenSeq` のとき（design「エージェントの状態」）。 */
-export function displayStateFor(agent: AgentInfo | null, seenSeq: number): DisplayState | null {
+export function displayStateFor(agent: Pick<AgentInfo, 'state' | 'completionSeq'> | null, seenSeq: number): DisplayState | null {
   if (!agent) return null;
   if (agent.state === "idle" && agent.completionSeq > seenSeq) return "done";
   return agent.state;

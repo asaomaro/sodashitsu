@@ -218,7 +218,7 @@ impl State {
         let candidate = current.offer.scope.candidate();
         let slot = self
             .slots
-            .get_mut(&candidate.link.from)
+            .get_mut(&candidate.link.from.local().ok_or(Failure::Conflict)?)
             .filter(|slot| slot.active_run(candidate.source.run_id))
             .ok_or(Failure::Conflict)?;
         if slot
