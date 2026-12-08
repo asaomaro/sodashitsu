@@ -66,7 +66,7 @@ watch(
     if (!expanded.value || !props.active || scope === null || !native || (props.historyEntryId !== undefined && !props.historySource)) return;
     const child = session.panes.get(props.paneId)?.agent?.subagents?.items.find(c => c.id === props.agentId);
     const revision = props.reportRevision ?? child?.reportRevision, birth = props.initialStartedAt ?? child?.startedAt;
-    if (!revision || birth === undefined) { state.value = {result:null,loading:false,failed:true}; return; }
+    if (!revision || (birth === undefined && !props.historyEntryId)) { state.value = {result:null,loading:false,failed:true}; return; }
     reader = new NativeChildUsage(native,props.paneId,props.agentId,revision,birth,
       value => { if (g === generation) state.value = value; },
       () => expanded.value && props.active && document.visibilityState !== "hidden",
@@ -82,7 +82,7 @@ watch([expanded, () => props.active], ([open, active]) => {
   if (scope === null || !native || (props.historyEntryId !== undefined && !props.historySource)) return;
   const child = session.panes.get(props.paneId)?.agent?.subagents?.items.find(c => c.id === props.agentId);
   const revision = props.reportRevision ?? child?.reportRevision, birth = props.initialStartedAt ?? child?.startedAt;
-  if (!revision || birth === undefined) { state.value = { result: null, loading: false, failed: true }; return; }
+  if (!revision || (birth === undefined && !props.historyEntryId)) { state.value = { result: null, loading: false, failed: true }; return; }
   const g = generation;
   reader = new NativeChildUsage(native, props.paneId, props.agentId, revision, birth,
     value => { if (g === generation) state.value = value; },

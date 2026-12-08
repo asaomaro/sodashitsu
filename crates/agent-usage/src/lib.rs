@@ -22,6 +22,12 @@ pub mod insights;
 #[cfg(target_os = "linux")]
 mod muse;
 #[cfg(target_os = "linux")]
+mod provider_child_public;
+#[cfg(target_os = "linux")]
+mod provider_child_usage;
+#[cfg(target_os = "linux")]
+mod provider_children_fold;
+#[cfg(target_os = "linux")]
 mod source;
 pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};
@@ -30,8 +36,9 @@ pub use source::{
     AccountCostObservation, AccountCostScan, ChildUsageScan, CodexAccountsObservation,
     CodexAccountsScan, CodexChildControl, CodexChildTurnObservation, CodexChildTurnScan,
     CodexChildUsageScan, CodexParentPage, CodexParentScan, NativeHistory, NativePresence,
-    NativeTarget, ReportExcerpt, ReportMessage, ReportTodo, ResumeRecord, Sources, SummaryInput,
-    rewrite_verified_transfer, verify_archived_transfer, verify_transfer,
+    NativeTarget, ProviderChild, ProviderChildRef, ProviderChildUsageScan, ProviderParentPage,
+    ProviderParentScan, ProviderTerminal, ReportExcerpt, ReportMessage, ReportTodo, ResumeRecord,
+    Sources, SummaryInput, rewrite_verified_transfer, verify_archived_transfer, verify_transfer,
 };
 
 use serde_json::Value;

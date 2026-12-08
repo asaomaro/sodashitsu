@@ -14,6 +14,14 @@ impl Id {
         valid_id(value).then(|| Self(value.to_owned()))
     }
 
+    pub(crate) fn parse_child(value: &str) -> Option<Self> {
+        ((1..=128).contains(&value.len())
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':' | b'.')))
+        .then(|| Self(value.to_owned()))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -315,5 +323,17 @@ mod tests {
         assert!(Event::parse("subagent_start", &fields).is_some());
         fields.insert("started_at_ms".into(), json!(123));
         assert!(Event::parse("subagent_start", &fields).is_none());
+    }
+}
+
+#[cfg(test)]
+mod child_id_scope_tests {
+    use super::Id;
+    #[test]
+    fn child_read_ids_do_not_expand_report_ids() {
+        assert!(Id::parse_child("worker:part.1").is_some());
+        assert!(Id::parse("worker:part.1").is_none());
+        assert!(Id::parse_child("../bad").is_none());
+        assert!(Id::parse_child(&"x".repeat(129)).is_none());
     }
 }

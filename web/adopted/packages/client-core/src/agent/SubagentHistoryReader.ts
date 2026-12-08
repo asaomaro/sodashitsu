@@ -68,6 +68,8 @@ export function safeSubagentHistoryItem(value: unknown): SubagentHistoryItem | n
   )
     row.reasoningEffortBasis = value.reasoningEffortBasis;
   row.hasTranscript = value.hasTranscript === true;
+  if(typeof value.canRequestTranscript === "boolean") row.canRequestTranscript = value.canRequestTranscript;
+  if(typeof value.canRequestUsage === "boolean") row.canRequestUsage = value.canRequestUsage;
   if (time(value.startedAt)) row.startedAt = value.startedAt;
   if (time(value.endedAt)) row.endedAt = value.endedAt;
   return Object.freeze(row);

@@ -227,3 +227,7 @@ D113のT4追加対象: `protocol/agent_report,agent_usage,agent_integrations,gra
 D114のT4追加対象: `agent-usage/src/source/{todos,report_excerpt}.rs`と既存対象試験、採用SessionToolsWindow/ConversationWindowと既存native adapterの利用操作確認。AGY/MuseのToDo表示・再読込・最新不正/空/別streamと、同じ現会話の手動要約入力/cache/source退役をまとめて完結する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。新work・技術層別の細分taskは作らず、既存Source/ownerと原典の処理を再用する。
 
 D114限定実績: AGY/Muse ToDo・分析抜粋の対象17件、同ID不正置換の修正前2FAIL→適用後PASSと独立差分点検、候補VueのToDo/取得不能理由と共通手動要約/cache/source退役の隔離GUIを確認。新しい要約実装・画面を追加せず既存の共通経路を利用。正式T4全体のチェックは引き続き未完。
+
+D115のT4追加対象: `agent-usage`の既存child Source/scanとMuse/AGY/Copilotの固有fold/公表本文/個別数値、`protocol/{codex_children,child_transcript,child_usage}`、server `agent_usage`の既存owner/selectionと`ws/conversation`/publication、既存Vueの子一覧/履歴/子窓/利用量panelとnative adapter/Client/strict decoderおよび対象試験。稼働中の子から公開本文とMuse/AGY自身の数値を見て、正式終了後に履歴から再選択する一連操作でまとめる。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。未知/未走査/非公開を0や本文にせず、現在のCore2/Claude/Codex制御を維持する。
+
+D115限定実績: 全agent-usage199件と後続Source5件、protocol/Webの対象、実WS新4/既存関連3、実Muse代表GUIの公開本文・個別数値・正式履歴再選択・端末focus復帰を確認。需要/読取ID/focusの接続不具合は修正前失敗→最終同GUI成功と独立差分点検を記録。実vendor/MSPモデル・effort/forkと正式T4全体受入は継続し、チェック/進捗率は据置き。

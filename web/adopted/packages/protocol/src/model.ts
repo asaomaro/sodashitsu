@@ -200,6 +200,7 @@ export interface SubagentInfo {
    */
   hasTranscript?: boolean;
   canRequestTranscript?: boolean;
+  canRequestUsage?: boolean;
   reportRevision?: string;
 }
 
@@ -223,6 +224,8 @@ export interface AgentInfo {
    * この検出（`instanceId`）にだけ付き、終了・入れ替わりで消える。無ければ項目自体を持たない。
    */
   name?: string;
+  /** History availability is independent of a known active child count. */
+  canRequestChildHistory?: boolean;
   /**
    * 実行中のサブエージェント（20261004-subagent-display）。フックの報告を一度も受けていない検出では項目なし（＝分からない）。
    * 受けたことがあれば持つ（0 件なら `count: 0`）。`items` は起動した順で最大 64 件、`count` は実際の数。この検出（`instanceId`）にだけ付く。
@@ -232,6 +235,7 @@ export interface AgentInfo {
     items: SubagentInfo[];
     countIncomplete?: boolean;
     listTruncated?: boolean;
+    canRequestHistory?: boolean;
     /** Omitted means working tasks. alive counts provider-owned children, including idle/unknown tasks. */
     countBasis?: "working" | "alive";
   };

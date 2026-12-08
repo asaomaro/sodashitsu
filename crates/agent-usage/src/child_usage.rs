@@ -155,7 +155,7 @@ impl Accumulator {
             consumption_scope: "self",
             observed_at_ms: self.observed_at,
             tokens: (!self.seen.is_empty()).then_some(Tokens {
-                input: self.input,
+                input: Some(self.input),
                 output: self.output,
                 cache_read: self.read,
                 cache_write: self.write,
@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(
             usage.tokens.unwrap(),
             Tokens {
-                input: 10,
+                input: Some(10),
                 output: 4,
                 cache_read: Some(5),
                 cache_write: Some(0),

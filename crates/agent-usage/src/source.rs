@@ -25,6 +25,13 @@ mod copilot_usage;
 mod export;
 mod history;
 mod native_history;
+mod provider_agy_descriptors;
+mod provider_children;
+mod provider_selected;
+pub use provider_children::{
+    ProviderChild, ProviderChildRef, ProviderParentPage, ProviderParentScan, ProviderTerminal,
+};
+pub use provider_selected::ProviderChildUsageScan;
 mod report_excerpt;
 mod summary;
 mod todos;

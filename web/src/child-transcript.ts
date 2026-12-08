@@ -2,7 +2,7 @@ import { conversationCursor, type ConversationCursor } from './agent-conversatio
 import { object, ProtocolError, text, uuid } from './protocol';
 export interface ChildEntry {kind:'prompt'|'say'|'tool'|'result';text:string;name:string|null;at:string|null;error:boolean|null;truncated:boolean}
 export interface ChildPage {status:'ok'|'pending'|'unreadable';entries:ChildEntry[];cursor:ConversationCursor|null;reset:boolean;omitted_before:boolean;clipped:boolean;running:boolean;state:'unknown'|'idle'|'working';reason:string|null}
-export function childId(value: unknown): string { const id=text(value,128); if(!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new ProtocolError(); return id; }
+export function childId(value: unknown): string { const id=text(value,128); if(!/^[A-Za-z0-9_:.-]{1,128}$/.test(id))throw new ProtocolError(); return id; }
 export function childSelection(value: unknown): string { const row=object(value,['version','selection_id']); if(row.version!==1)throw new ProtocolError();return uuid(row.selection_id); }
 export function childPage(value:unknown, selection:string, agent:string):ChildPage {
   const row=object(value,['version','selection_id','agent_id','status','entries','cursor','reset','omitted_before','clipped','running','state','reason']);

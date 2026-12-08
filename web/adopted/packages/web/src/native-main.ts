@@ -110,6 +110,7 @@ import { NativeUsage } from "../../../../candidate/native-usage";
 import { useNotificationsStore } from "./store/notifications.js";
 import { sweepMarkSeen, useSeenStore } from "./store/seen.js";
 import { useSessionStore } from "./store/session.js";
+import { useChildConversationStore } from "./store/childConversation.js";
 import { useWorkspaceToolsStore } from "./store/workspaceTools.js";
 import { useOnboardingStore } from "./store/onboarding.js";
 import { useSettingsStore } from "./store/settings.js";
@@ -148,6 +149,7 @@ const webglCapacity = kind === "mobile" ? MOBILE_WEBGL_CAPACITY : DESKTOP_WEBGL_
 const pinia = createPinia();
 const session = useSessionStore(pinia);
 const view = useViewStore(pinia);
+const childConversation = useChildConversationStore(pinia);
 const seen = useSeenStore(pinia);
 const settings = useSettingsStore(pinia);
 let lastScriptNoticeAt = -Infinity;
@@ -755,12 +757,12 @@ const syncNativeSubagents = () => {
   const info = view.paneInfoPaneId ?? (view.dialogContext?.kind === 'paneInfo' ? view.dialogContext.paneId : null);
   const sidebar = !view.mobileViewport && !view.sidebarCollapsed && !view.sectionsCollapsed.agents;
   const broad = sidebar || view.dashboardVisible || view.graphVisible;
-  const ids = [dialog, info, ...(broad ? [...session.panes.values()].filter(p => !p.virtual && (p.agent?.kind === 'claude' || p.agent?.kind === 'codex')).map(p => p.id) : [])].filter((id): id is string => !!id);
+  const ids = [dialog, info, childConversation.target?.paneId, ...(broad ? [...session.panes.values()].filter(p => !p.virtual && ['claude','codex','copilot','agy','muse'].includes(p.agent?.kind ?? '')).map(p => p.id) : [])].filter((id): id is string => !!id);
   nativeSubagents.setDemand(ids, active);
 };
 connection.onOpened(syncNativeSubagents);
 connection.onClosed(() => nativeSubagents.close());
-watch(() => [view.dashboardVisible,view.graphVisible,view.paneInfoPaneId,view.dialogContext,view.mobileViewport,view.sidebarCollapsed,view.sectionsCollapsed.agents,view.connectionState,machines.selectedId,[...session.panes.values()].map(p=>[p.id,p.agent?.instanceId,p.agent?.kind])],syncNativeSubagents,{deep:true,immediate:true});
+watch(() => [view.dashboardVisible,view.graphVisible,view.paneInfoPaneId,view.dialogContext,view.mobileViewport,view.sidebarCollapsed,view.sectionsCollapsed.agents,view.connectionState,machines.selectedId,childConversation.target?.paneId,[...session.panes.values()].map(p=>[p.id,p.agent?.instanceId,p.agent?.kind])],syncNativeSubagents,{deep:true,immediate:true});
 document.addEventListener('visibilitychange',syncNativeSubagents);
 // 窓が出ていれば、購読と直結をし直す（サーバは接続ごとに新しい clientId を振り、前の接続の直結を外す。20261008-graph-first の X4・X7）。`viewSync` の後（端末を「未購読」に戻してから）。
 connection.onClosed(() => graphTerminal.onDisconnected());

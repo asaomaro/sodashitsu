@@ -21,7 +21,7 @@ fn child_revision(
     file: &BoundedFile<'_>,
     offset: u64,
     session: &SessionId,
-    id: &Id,
+    id: &str,
     selection: [u8; 16],
 ) -> Result<String> {
     let base = super::conversation::revision(context, file, offset)?;
@@ -30,8 +30,8 @@ fn child_revision(
     hash.update(selection);
     hash.update((session.as_str().len() as u64).to_be_bytes());
     hash.update(session.as_str().as_bytes());
-    hash.update((id.as_str().len() as u64).to_be_bytes());
-    hash.update(id.as_str().as_bytes());
+    hash.update((id.len() as u64).to_be_bytes());
+    hash.update(id.as_bytes());
     hash.update(base.as_bytes());
     let mut result = String::with_capacity(64);
     for byte in hash.finalize() {
@@ -431,7 +431,7 @@ impl Sources {
             &mut search,
             &record,
             session,
-            id,
+            id.as_str(),
             selection,
             cursor,
             items,
@@ -450,10 +450,10 @@ pub(super) fn page(
     search: &mut Search,
     record: &Record<'_, '_>,
     session: &SessionId,
-    id: &Id,
+    id: &str,
     selection: [u8; 16],
     cursor: Option<&Cursor>,
-    projector: fn(&serde_json::Value) -> Vec<Entry>,
+    projector: impl Fn(&serde_json::Value) -> Vec<Entry>,
 ) -> Result<Page> {
     let size = record.file.metadata().len;
     let valid = if let Some(cursor) = cursor {

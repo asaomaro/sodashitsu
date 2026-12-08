@@ -18,3 +18,11 @@ it('retires an observed old parent while retaining a single physical read', asyn
   expect(read).toHaveBeenCalledTimes(2);
   subject.close();
 });
+
+it('routes a provider to the record reader and retires a late reply',async()=>{
+ let current=true,finish!:(v:import('../src/codex-children').CodexChildren)=>void;const read=vi.fn(()=>new Promise<import('../src/codex-children').CodexChildren>(resolve=>{finish=resolve;})),claude=vi.fn(),replace=vi.fn();
+ const owner:SubagentOwner={pane,instance:'m',source:{kind:'muse',session_id:'01991c52-9c00-7000-8000-000000000001'},current:()=>current};
+ const subject=new NativeSubagents({client:{connectionId:'connection',readAgentSubagents:claude,readCodexSubagents:read},resolve:()=>owner,demand:vi.fn(),replace});
+ subject.setDemand(['p'],true);expect(read).toHaveBeenCalledTimes(1);expect(claude).not.toHaveBeenCalled();current=false;finish({provider:'muse',source:null,status:'pending',count:null,count_basis:null,agents:[],list_truncated:false,count_incomplete:true});await Promise.resolve();await Promise.resolve();await Promise.resolve();
+ expect(replace).not.toHaveBeenCalledWith('p','m',expect.anything());subject.close();
+});

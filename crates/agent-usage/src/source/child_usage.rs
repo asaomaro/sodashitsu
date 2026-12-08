@@ -218,11 +218,11 @@ mod tests {
             let (scan, first) = sources.child_usage(context, &session, &child, 1_767_225_600_000, ChildUsageScan::default())?;
             let first = first.unwrap();
             assert!(first.scanning && first.partial);
-            assert_eq!(first.tokens.unwrap().input, 7);
+            assert_eq!(first.tokens.unwrap().input, Some(7));
             let (_, second) = sources.child_usage(context, &session, &child, 1_767_225_600_000, scan)?;
             let second = second.unwrap();
             assert!(!second.scanning && second.partial);
-            assert_eq!(second.tokens.unwrap().input, 10);
+            assert_eq!(second.tokens.unwrap().input, Some(10));
             Ok(())
         }).await;
     }
@@ -242,16 +242,16 @@ mod tests {
             let row = |id: &str, n| json!({"type":"assistant","timestamp":"2026-01-01T00:00:01Z","message":{"id":id,"usage":{"input_tokens":n,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}).to_string();
             fs::write(&path, format!("{}\n{}", row("a", 7), row("b", 3))).unwrap();
             let (scan, first) = sources.child_usage(context, &session, &child, 1_767_225_600_000, ChildUsageScan::default())?;
-            assert_eq!(first.unwrap().tokens.unwrap().input, 7);
+            assert_eq!(first.unwrap().tokens.unwrap().input, Some(7));
             let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
             writeln!(file).unwrap(); drop(file);
             let (scan, second) = sources.child_usage(context, &session, &child, 1_767_225_600_000, scan)?;
-            assert_eq!(second.unwrap().tokens.unwrap().input, 10);
+            assert_eq!(second.unwrap().tokens.unwrap().input, Some(10));
             fs::rename(&path, directory.join("old.jsonl")).unwrap();
             fs::write(&path, format!("{}\n", row("new", 4))).unwrap();
             let (scan, replacement) = sources.child_usage(context, &session, &child, 1_767_225_600_000, scan)?;
             assert!(scan.replaced());
-            assert_eq!(replacement.unwrap().tokens.unwrap().input, 4);
+            assert_eq!(replacement.unwrap().tokens.unwrap().input, Some(4));
             Ok(())
         }).await;
     }

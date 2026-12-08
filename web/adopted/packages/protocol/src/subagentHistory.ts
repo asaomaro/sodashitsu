@@ -15,6 +15,8 @@ export type AgentSubagentHistoryParams = z.infer<typeof AgentSubagentHistoryPara
 export type SubagentTerminalStatus = "completed" | "aborted" | "error";
 export interface SubagentHistoryItem extends Pick<SubagentInfo,"id"|"type"|"description"|"model"|"modelBasis"|"reasoningEffort"|"reasoningEffortBasis"|"hasTranscript"> {
   /** Server-issued exact history selection. Never substitute a current child with the same id. */
+  canRequestTranscript?: boolean;
+  canRequestUsage?: boolean;
   entryId: string;
   terminalStatus: SubagentTerminalStatus;
   /** Formal provider timestamps only. Missing is unknown, never an arrival-time guess. */

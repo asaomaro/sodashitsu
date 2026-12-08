@@ -11,7 +11,7 @@ export class NativeChildUsage {
   private removeListener: () => void;
   private value: SubagentUsageState = {result:null,loading:false,failed:false};
   constructor(private readonly native:NativeComposition, private readonly pane:string, private readonly agent:string,
-    private readonly revision:string, startedAt:number, private readonly changed:(state:SubagentUsageState)=>void, private readonly visible:()=>boolean, private readonly history?:{source:ReportRef;entryId:string}) {
+    private readonly revision:string, startedAt:number|undefined, private readonly changed:(state:SubagentUsageState)=>void, private readonly visible:()=>boolean, private readonly history?:{source:ReportRef;entryId:string}) {
     this.owner=native.childUsageTarget(pane,agent,revision,startedAt,history?.source); this.connection=native.client.localManagementConnection();
     this.removeListener=native.onReportedSessionChanged(id=>{if(id===pane && !this.current())this.dispose();});
   }

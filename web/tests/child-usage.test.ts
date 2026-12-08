@@ -22,3 +22,19 @@ it('keeps measured Codex totals and computes context percent only from observed 
   expect(childUsage({...row,usage:{...codex,context_window_tokens:null}},selection,'child').result.usage?.contextUsedPct).toBeUndefined();
   expect(()=>childUsage({...row,usage:{...codex,context_window_tokens:0}},selection,'child')).toThrow();
 });
+
+it('preserves provider source and unknown input without inventing zero',()=>{
+  for(const source of ['muse-events','agy-transcript']) {
+    const provider={...usage,source,tokens:{...usage.tokens,input:null,output:0,cache_read:null}};
+    const result=childUsage({...row,usage:provider},selection,'child').result.usage!;
+    expect(result.source).toBe(source);expect(result.tokens).toEqual({basis:'transcript',output:0,cacheWrite:0});
+    expect(result.tokens?.input).toBeUndefined();
+    expect(()=>childUsage({...row,usage:provider},'22222222-2222-4222-8222-222222222222','child')).toThrow();
+  }
+});
+it('rejects missing input, unknown source and missing selection',()=>{
+  const missing:Partial<typeof usage.tokens>={...usage.tokens};delete missing.input;
+  expect(()=>childUsage({...row,usage:{...usage,tokens:missing}},selection,'child')).toThrow();
+  expect(()=>childUsage({...row,usage:{...usage,source:'unknown'}},selection,'child')).toThrow();
+  expect(()=>childUsage({...row,selection_id:null},selection,'child')).toThrow();
+});

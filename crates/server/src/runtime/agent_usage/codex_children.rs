@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) provider: super::provider_children::State,
     pub(super) view: Option<View>,
     pub(super) scan: CodexParentScan,
     pub(super) namespace: Option<String>,

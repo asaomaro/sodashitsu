@@ -27,7 +27,7 @@ impl Open {
             workspace_id: uuid("workspace_id")?,
             pane_id: uuid("pane_id")?,
             run_id: uuid("run_id")?,
-            agent_id: Id::parse(fields.get("agent_id")?.as_str()?)?,
+            agent_id: Id::parse_child(fields.get("agent_id")?.as_str()?)?,
             report_revision: uuid("report_revision")?,
         };
         if result.workspace_id == result.pane_id
@@ -239,5 +239,18 @@ mod tests {
             assert_eq!(value["result"]["state"], name);
             assert_eq!(value["result"]["running"], running);
         }
+    }
+}
+
+#[cfg(test)]
+mod provider_id_scope_tests {
+    use super::*;
+    #[test]
+    fn child_read_accepts_scoped_provider_id_but_rejects_path() {
+        let base = json!({"workspace_id":Uuid::from_u128(1),"pane_id":Uuid::from_u128(2),"run_id":Uuid::from_u128(3),"report_revision":Uuid::from_u128(4),"agent_id":"call:child.1"});
+        assert!(Open::parse(base.clone()).is_some());
+        let mut bad = base;
+        bad["agent_id"] = json!("../outside");
+        assert!(Open::parse(bad).is_none());
     }
 }

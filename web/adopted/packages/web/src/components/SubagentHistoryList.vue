@@ -129,7 +129,7 @@ function date(value: number | undefined): string | undefined {
           type="button"
           data-assistant-feature
           class="history-child"
-          :disabled="!owner?.current()"
+          :disabled="!owner?.current() || (item.canRequestTranscript === false && item.canRequestUsage === false)"
           :data-history-entry="item.entryId"
           :aria-label="`${item.description || item.type || 'サブエージェント'}の会話を開く`"
           @click="select(item)"

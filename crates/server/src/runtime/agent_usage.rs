@@ -6,6 +6,7 @@ pub(in crate::runtime) mod codex_control;
 pub(in crate::runtime) mod codex_selected;
 mod history;
 mod insights;
+pub(in crate::runtime) mod provider_children;
 
 use super::{
     agents::{self, Failure, Result},

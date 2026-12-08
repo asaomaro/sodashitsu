@@ -38,7 +38,7 @@ export class NativeSubagents {
     const current = () => this.active && this.generation === generation && this.deps.client.connectionId === connection && this.wanted.includes(id) && owner.current();
     let cancel!: () => void; const cancelled = new Promise<void>(resolve => { cancel = resolve; }); this.cancel = cancel;
     this.inFlight = true;
-    void (owner.source.kind === 'codex' ? this.deps.client.readCodexSubagents(owner.pane, owner.source, current) : this.deps.client.readAgentSubagents(owner.pane, current, cancelled)).then(value => { if (current()) this.deps.replace(id, owner.instance, value); })
+    void (owner.source.kind === 'claude' ? this.deps.client.readAgentSubagents(owner.pane, current, cancelled) : this.deps.client.readCodexSubagents(owner.pane, owner.source, current)).then(value => { if (current()) this.deps.replace(id, owner.instance, value); })
       .catch(() => { if (current()) this.deps.replace(id, null, null); })
       .finally(() => { if (this.cancel === cancel) this.cancel = undefined; this.inFlight = false; this.pump(); });
   }

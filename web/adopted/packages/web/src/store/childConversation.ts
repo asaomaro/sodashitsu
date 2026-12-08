@@ -15,6 +15,7 @@ export const useChildConversationStore = defineStore("childConversation", () => 
     parentName: string;
     childName: string;
     readable: boolean;
+    usageReadable: boolean;
     reportRevision?: string;
     historySource?: ReportRef;
     startedAt?: number;
@@ -59,6 +60,7 @@ export const useChildConversationStore = defineStore("childConversation", () => 
       scope: s,
       parentName: p.agent.name || p.label || p.agent.label,
       readable: child.canRequestTranscript === true,
+      usageReadable: child.canRequestUsage === true || (child.canRequestUsage === undefined && (p.agent.kind === "claude" || p.agent.kind === "codex") && child.canRequestTranscript === true),
       reportRevision: child.reportRevision,
       startedAt: child.startedAt,
       childName: child.description?.trim() || child.type?.trim() || "サブエージェント",
@@ -75,7 +77,8 @@ export const useChildConversationStore = defineStore("childConversation", () => 
       scope: s,
       parentName: p.agent.name || p.label || p.agent.label,
       childName: row.description?.trim() || row.type?.trim() || "サブエージェント",
-      readable: true,
+      readable: source.kind === "codex" ? true : row.canRequestTranscript === true,
+      usageReadable: source.kind === "codex" ? true : row.canRequestUsage === true,
       reportRevision: source.report_revision,
       historySource: source,
       startedAt: row.startedAt,

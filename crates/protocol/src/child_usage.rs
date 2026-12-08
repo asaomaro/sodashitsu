@@ -12,7 +12,7 @@ pub fn read(value: Value) -> Option<Uuid> {
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Tokens {
-    pub input: u64,
+    pub input: Option<u64>,
     pub output: u64,
     pub cache_read: Option<u64>,
     pub cache_write: Option<u64>,
@@ -55,6 +55,22 @@ pub fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn input_distinguishes_unknown_and_known_zero() {
+        let mut tokens = Tokens {
+            input: None,
+            output: 0,
+            cache_read: None,
+            cache_write: None,
+            total: None,
+            reasoning: None,
+        };
+        let missing = serde_json::to_value(&tokens).unwrap();
+        assert!(missing["input"].is_null());
+        assert_eq!(missing["output"], 0);
+        tokens.input = Some(0);
+        assert_eq!(serde_json::to_value(&tokens).unwrap()["input"], 0);
+    }
     #[test]
     fn strict_selection_and_fixed_nullable_shape() {
         let selection = Uuid::from_u128(9);

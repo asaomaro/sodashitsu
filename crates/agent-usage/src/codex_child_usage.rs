@@ -204,7 +204,7 @@ impl CodexAccumulator {
             consumption_scope: "self",
             observed_at_ms,
             tokens: (!self.seen.is_empty()).then_some(Tokens {
-                input: self.totals.input,
+                input: Some(self.totals.input),
                 output: self.totals.output,
                 cache_read: Some(self.totals.cache_read),
                 cache_write: Some(self.totals.cache_write),
@@ -272,7 +272,7 @@ mod tests {
                 tokens.reasoning,
                 tokens.total
             ),
-            (9, 4, Some(3), Some(2), Some(2), Some(24))
+            (Some(9), 4, Some(3), Some(2), Some(2), Some(24))
         );
         assert_eq!(result.source, "rollout");
         assert_eq!(result.consumption_scope, "self");
@@ -287,7 +287,7 @@ mod tests {
         ));
         let duplicate = scan.usage(false).unwrap();
         assert!(duplicate.partial);
-        assert_eq!(duplicate.tokens.unwrap().input, 9);
+        assert_eq!(duplicate.tokens.unwrap().input, Some(9));
     }
     #[test]
     fn context_is_last_observed_independently_and_does_not_use_inherited_totals() {
@@ -338,14 +338,17 @@ mod tests {
         let out = scan.usage(false).unwrap();
         assert!(out.partial);
         let tokens = out.tokens.unwrap();
-        assert_eq!(tokens.input, MAX_TOKENS);
+        assert_eq!(tokens.input, Some(MAX_TOKENS));
         assert_eq!(tokens.output, MAX_TOKENS);
         assert_eq!(tokens.total, Some(12));
         let mut bad_id = usage("bad\nname", "2026-01-01T00:00:03Z", "child", 5, 0, json!(0));
         scan.record(&bad_id);
         bad_id["payload"]["response_id"] = json!("🧭".repeat(129));
         scan.record(&bad_id);
-        assert_eq!(scan.usage(false).unwrap().tokens.unwrap().input, MAX_TOKENS);
+        assert_eq!(
+            scan.usage(false).unwrap().tokens.unwrap().input,
+            Some(MAX_TOKENS)
+        );
     }
     #[test]
     fn missing_is_not_zero_but_scanning_is_partial() {
@@ -372,6 +375,6 @@ mod tests {
         assert_eq!(scan.seen.len(), MAX_IDS);
         let result = scan.usage(false).unwrap();
         assert!(result.partial);
-        assert_eq!(result.tokens.unwrap().input, MAX_IDS as u64);
+        assert_eq!(result.tokens.unwrap().input, Some(MAX_IDS as u64));
     }
 }

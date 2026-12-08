@@ -10,10 +10,10 @@ export function childUsage(value:unknown, selection:string, agent:string):ChildU
   const reason=row.reason===null ? undefined : text(row.reason,1024);
   if(row.status==='unavailable') {if(row.usage!==null)throw new ProtocolError();return {result:{status:'unavailable',...(reason===undefined?{}:{reason})},running:row.running};}
   const u=object(row.usage,['source','consumption_scope','basis','observed_at_ms','tokens','context_tokens','context_window_tokens','partial','scanning']);
-  if((u.source!=='transcript'&&u.source!=='rollout')||u.consumption_scope!=='self'||u.basis!=='transcript'||typeof u.partial!=='boolean'||typeof u.scanning!=='boolean')throw new ProtocolError();
+  if((u.source!=='transcript'&&u.source!=='rollout'&&u.source!=='muse-events'&&u.source!=='agy-transcript')||u.consumption_scope!=='self'||u.basis!=='transcript'||typeof u.partial!=='boolean'||typeof u.scanning!=='boolean')throw new ProtocolError();
   const observed=nullable(u.observed_at_ms),context=nullable(u.context_tokens),window=nullable(u.context_window_tokens);
   if(window===0)throw new ProtocolError();
   const t=u.tokens===null ? null : object(u.tokens,['input','output','cache_read','cache_write','total','reasoning']);
-  const tokens=t ? {basis:'transcript' as const,input:safe(t.input),output:safe(t.output),...(t.cache_read===null?{}:{cacheRead:safe(t.cache_read)}),...(t.cache_write===null?{}:{cacheWrite:safe(t.cache_write)}),...(t.total===null?{}:{total:safe(t.total)}),...(t.reasoning===null?{}:{reasoning:safe(t.reasoning)})} : undefined;
+  const tokens=t ? {basis:'transcript' as const,...(t.input===null?{}:{input:safe(t.input)}),output:safe(t.output),...(t.cache_read===null?{}:{cacheRead:safe(t.cache_read)}),...(t.cache_write===null?{}:{cacheWrite:safe(t.cache_write)}),...(t.total===null?{}:{total:safe(t.total)}),...(t.reasoning===null?{}:{reasoning:safe(t.reasoning)})} : undefined;
   return {running:row.running,result:{status:'ok',...(reason===undefined?{}:{reason}),usage:{source:u.source,consumptionScope:'self',...(observed===null?{}:{observedAt:observed}),...(context===null?{}:{contextTokens:context}),...(window===null?{}:{contextWindowTokens:window}),...(context!==null&&window!==null?{contextUsedPct:Math.min(100,Math.round(context/window*1000)/10)}:{}),...(tokens?{tokens}:{}),partial:u.partial,scanning:u.scanning}}};
 }

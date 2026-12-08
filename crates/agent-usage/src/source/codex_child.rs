@@ -228,7 +228,7 @@ impl Sources {
                         search,
                         &record,
                         parent,
-                        id,
+                        id.as_str(),
                         selection,
                         cursor,
                         codex_items,
@@ -591,12 +591,12 @@ mod tests {
             .unwrap();
             let (scan, first) =
                 sources.codex_child_usage(ctx, &p, &id, BIRTH, CodexChildUsageScan::default())?;
-            assert_eq!(first.unwrap().tokens.unwrap().input, 7);
+            assert_eq!(first.unwrap().tokens.unwrap().input, Some(7));
             let mut out = fs::OpenOptions::new().append(true).open(&path).unwrap();
             writeln!(out).unwrap();
             drop(out);
             let (scan, next) = sources.codex_child_usage(ctx, &p, &id, BIRTH, scan)?;
-            assert_eq!(next.unwrap().tokens.unwrap().input, 10);
+            assert_eq!(next.unwrap().tokens.unwrap().input, Some(10));
             fs::rename(&path, path.with_extension("old")).unwrap();
             fs::write(
                 &path,
@@ -605,7 +605,7 @@ mod tests {
             .unwrap();
             let (scan, next) = sources.codex_child_usage(ctx, &p, &id, BIRTH, scan)?;
             assert!(scan.replaced());
-            assert_eq!(next.unwrap().tokens.unwrap().input, 4);
+            assert_eq!(next.unwrap().tokens.unwrap().input, Some(4));
             let (_, reset) = sources.codex_child_usage(ctx, &p, &id, BIRTH + 2000, scan)?;
             assert!(reset.is_none());
             let mut out = fs::OpenOptions::new().append(true).open(parent).unwrap();
@@ -667,11 +667,11 @@ mod tests {
                 sources.codex_child_usage(ctx, &p, &id, BIRTH, CodexChildUsageScan::default())?;
             let first = first.unwrap();
             assert!(first.scanning && first.partial);
-            assert_eq!(first.tokens.unwrap().input, 7);
+            assert_eq!(first.tokens.unwrap().input, Some(7));
             let (_, next) = sources.codex_child_usage(ctx, &p, &id, BIRTH, scan)?;
             let next = next.unwrap();
             assert!(!next.scanning && next.partial);
-            assert_eq!(next.tokens.unwrap().input, 10);
+            assert_eq!(next.tokens.unwrap().input, Some(10));
             Ok(())
         })
         .await;
@@ -736,7 +736,7 @@ mod tests {
             .unwrap();
             let (_, usage) =
                 sources.codex_child_usage(ctx, &p, &id, 0, CodexChildUsageScan::default())?;
-            assert_eq!(usage.unwrap().tokens.unwrap().input, 7);
+            assert_eq!(usage.unwrap().tokens.unwrap().input, Some(7));
             Ok(())
         })
         .await;

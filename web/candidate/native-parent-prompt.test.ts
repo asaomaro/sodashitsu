@@ -12,3 +12,26 @@ it('keeps the chosen report revision when the same run clears to another convers
   expect(selected?.current()).toBe(false);expect(capture()).toBeNull();
   live=false;expect(selected?.current()).toBe(false);
 });
+
+it('keeps provider transcript and usage independent without enabling parent prompt',()=>{
+ const source={kind:'muse',session_id:'01991c52-9c00-7000-8000-000000000001',report_revision:'first'} as const;
+ const owner={pane:{workspace_id:'w',pane_id:'p',run_id:'r'},instance:'agent',source,current:()=>true};
+ const child={agent_id:'child',started_at_ms:10,transcript_available:true,usage_available:false};
+ const snapshot={provider:'muse',source,agents:[child]};
+ const subagents=new Map([['p',{instance:'agent',snapshot}]]);
+ const fake={subagentTarget:()=>owner,subagents,childSelectionTarget:(NativeComposition.prototype as any).childSelectionTarget};
+ const t=NativeComposition.prototype.childTranscriptTarget.call(fake as unknown as NativeComposition,'p','child','first');
+ expect(t?.before()).toBe(true);expect(NativeComposition.prototype.childUsageTarget.call(fake as unknown as NativeComposition,'p','child','first',10)).toBeNull();
+ expect(NativeComposition.prototype.parentPromptTarget.call(fake as unknown as NativeComposition,'p','first')).toBeNull();
+ child.transcript_available=false;expect(t?.before()).toBe(false);
+});
+
+it('keeps history target for a current unavailable active count and retires it with the source',()=>{
+ const source={kind:'muse',session_id:'01991c52-9c00-7000-8000-000000000001',report_revision:'first'} as const;
+ const owner={pane:{workspace_id:'w',pane_id:'p',run_id:'r'},instance:'agent',source,current:()=>true};
+ const snapshot={provider:'muse',source,history_available:true,status:'unavailable',count:null};
+ const subagents=new Map([['p',{instance:'agent',snapshot}]]);
+ const fake={subagentTarget:()=>owner,subagents};
+ const selected=NativeComposition.prototype.codexHistoryTarget.call(fake as unknown as NativeComposition,'p');expect(selected?.current()).toBe(true);
+ subagents.set('p',{instance:'agent',snapshot:{...snapshot,history_available:false}});expect(selected?.current()).toBe(false);
+});

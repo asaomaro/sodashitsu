@@ -532,3 +532,15 @@ D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証�
 - D114独立点検の訂正: 同一snapshot内の同IDに不正な後続値がある場合も、先行値を残さない。既存の数字/string/fallback/100byte境界を共通化し、両providerだけで最後のraw rowを確定する。有効な他IDはpartialで保持し、Core/Copilotのnormalize方針は変えない。これは新しいprovider接続内での小さい改善で、推測で別reader/互換基盤を足すものではない。分析用report_excerptへの影響であり、手動要約inputはmessagesのみ。
 
 - D114のID裁定: 最終checkpointで提案された明示ID/位置fallbackの別namespace化は採用しない。rootが直読した固定TSは`String(r.id ?? i).slice(0,100)`の同じID空間でMapへ後勝ち格納しており、数字/string/fallback/切詰め後衝突を同じIDとして扱う現方針に一致する。新しい出力IDを発明する要件はなく、有効な後続値への更新はpartialにしない。既存規則のまま不正な後続値だけ旧値を失効させる。指摘は仕様裁定で解決し、他の未解決実害はない。
+
+
+## D115: 既存の子一覧・正式履歴から公表本文と子自身の数値を読む経路を同じT4で接続する
+- 背景: D114を2b349f3cでcommit/push後、rootが固定TSのNativeSubagentService/Reader/Records、AGY descriptor/子本文、Muse nested child/terminal binding/observations、Copilot public entries/bindings、SubagentTerminalHistoryと子usage resolver/accumulator/service/reader・関連試験を一次直読。nativeの既存Claude/Codex選択/本文/数値/履歴の対象外になっている実機能が確認できた。上流Sol mediumのprivate t4-provider-children-design-v1をrootが全読し、同一利用単位で接続する。
+- 決定: Core Engine2種を維持し、親のReportedEngineからMuse/AGY/Copilotの実形式を選ぶ。既存Source/Record/Searchの有界読取り・完全EOF、Brokerの物理枠、ChildSelections/opaque entry ID、run/report/connection/publication guardを再利用する。新しい管理画面や汎用基盤を作らず、既存の子一覧/履歴/子窓/利用状況パネルを結線する。親の指定にraw pathやprovider推測入力を増やさない。
+- 帰属と公表: Museは親streamの正式child_session_boundと開始/終端を証明し、隣のsubagent/<子session>/session.jsonlで子streamを照合。親objectiveとworkflow_child_result_submittedの公開結果だけを表示。AGYは連続stepのinvoke_subagent結果と固定sidecarの子conversationId/spawnStepIndex・ALIVE/KILLEDを両方確認し、親宛send_messageだけを表示。Copilotは親record内の開始→終了間のpublic assistant.messageをevent/full-content fingerprintで固定し、hidden/reasoning/phase/ephemeral/toolを排除。toolCallIdを子UUID/パスに使わず、終了履歴からのみ本文を公開する。
+- 数値と能力: Muse/AGYは証明済みの子だけの確定値を出生以降から集計し、親合算/料金/枠を流用しない。Museの出生は内部でmicrosecondsを保持して同一msの別出生を区別し、cached欠測時の入力/cacheを0にしない。既存wireのinputを必要最小のnullableへ広げ、Claude/Codexの既知数値を維持する。Copilotの個別数値は原典同様に未対応。読取能力から直接入力の権限は発行しない。MSPによるMuse effort/defaultとforkは、一次確認した既存の別能力としてT4に残し、原典機能を忘れず後続で扱う。
+- 検証と進行: 実装/試験準備はTerra mediumのprivate案をroot実物確認後に採用。原典の算法/試験を再利用し、子の一覧→公表本文/数値→終了履歴再選択をprovider別に隔離GUIで確認する。短いdomain/protocol/Webと内部点検で修正をまとめ、重いbuildを一括。FD/所属/出生/終端/取消/publicationは既存T4独立点検へ含める。taskを技術層ごとの別workへ細分しない。正式T4/T6/T7・進捗加点はまだ未了。
+
+- D115独立点検の補足: 確認済み子の不正な数値行を除いた残りは部分合計として表示し、対象外行でpartialへ倒さない。修正前の回帰FAIL→修正後対象PASSと修正差分再点検を確認。終了後active0の既存入口はprefix+shift+s/showSubagentsOfを使えるため、新しい一覧入口を作る提案は採用せず、既存キーからの実GUIを確認する。
+
+- D115実GUIの接続修正: 一覧から子窓へ移る際も既存native-mainの親需要を保持し、5providerを表示中の既存broad監視へ含める。読取専用childIdのcolon/dotをRustと揃え、直接操作IDは広げない。原典にも残る子窓closeのfocus欠落は通常会話窓の復帰方針を適用し、窓内focus・同scope/画面/tab・別focus非上書きを条件にする。各実FAIL→同fixtureの最終PASSと独立差分再点検を記録し、新しい画面や状態基盤は加えない。

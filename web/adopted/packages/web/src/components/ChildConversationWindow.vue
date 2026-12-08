@@ -13,15 +13,18 @@ import type { SubagentHistoryItem } from "@sodashitsu/protocol";
 import SubagentList from "./SubagentList.vue";
 import SubagentHistoryList from "./SubagentHistoryList.vue";
 import { childRequestId } from "../conversation/childRequestId.js";
-import { NativeCompositionKey } from "../injection.js";
+import { NativeCompositionKey, TerminalRegistryKey } from "../injection.js";
 import { NativeChildControl } from "../../../../../candidate/native-child-control";
 import { useChildConversationStore } from "../store/childConversation.js";
 import { useSessionStore } from "../store/session.js";
+import { useViewStore } from "../store/view.js";
 import SubagentUsagePanel from "./SubagentUsagePanel.vue";
 import SubagentTranscriptWindow from "./graph/SubagentTranscriptWindow.vue";
 const capabilities = { history: true, usage: true, direct: true } as const;
 const store = useChildConversationStore(),
   session = useSessionStore(),
+  view = useViewStore(),
+  registry = inject(TerminalRegistryKey, null),
   native = inject(NativeCompositionKey, null);
 const target = computed(() => store.target),
   root = ref<HTMLElement | null>(null);
@@ -70,7 +73,7 @@ const direct = computed(
   () => !target.value?.historical && controlState.value?.capability?.mode === "direct" && !controlState.value.deliveryUnknown,
 );
 const controlNote = computed(() =>
-  !capabilities.direct ? "子への直接送信はまだ利用できません。親への依頼は下書きから送れます。" : target.value?.historical
+  !['claude','codex'].includes(pane.value?.agent?.kind ?? '') ? "この子の記録は閲覧専用です。" : !capabilities.direct ? "子への直接送信はまだ利用できません。親への依頼は下書きから送れます。" : target.value?.historical
     ? "終了した子の記録を表示しています。子へ直接送信せず、親へ依頼できます。"
     : !promptOwner.value
       ? "この子への接続がありません。親へ依頼できます。"
@@ -105,7 +108,7 @@ watch(
     note.value = "";
     const t = target.value;
     promptOwner.value = t?.reportRevision && native ? native.parentPromptTarget(t.paneId,t.reportRevision,t.historySource) : null;
-    if (capabilities.direct && t && native && !t.historical) {
+    if (capabilities.direct && t && native && !t.historical && ['claude','codex'].includes(pane.value?.agent?.kind ?? '')) {
       const port = new NativeChildControl(native, t.paneId, t.agentId, t.reportRevision);
       control = new SubagentConversationControl(
         port,
@@ -118,13 +121,34 @@ watch(
       );
       control.start();
     }
-    if (t) void nextTick(() => root.value?.focus());
   },
   { flush: "sync", immediate: true },
 );
+let opener: HTMLElement | null = null;
+watch(target, async (t, previous) => {
+  if (!t) { opener = null; return; }
+  if (!previous) opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const focused = document.activeElement;
+  await nextTick();
+  if (target.value === t && document.activeElement === focused) root.value?.focus();
+}, { immediate: true });
+function close(): void {
+  const t = target.value, previous = opener;
+  const closingRoot = root.value, screen = view.screen, tabId = view.tabId;
+  const owned = !!closingRoot?.contains(document.activeElement);
+  store.close();
+  if (!t || !owned) return;
+  void nextTick(() => {
+    if (target.value || view.screen !== screen || view.tabId !== tabId || view.focusedPaneId !== t.paneId || store.scope(t.paneId) !== t.scope) return;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && focused !== previous && !closingRoot?.contains(focused)) return;
+    if (previous?.isConnected && previous !== document.body && previous.getClientRects().length > 0) previous.focus();
+    else if (view.screen === "base" && session.panes.get(t.paneId)?.tabId === view.tabId) registry?.focus(t.paneId);
+  });
+}
 function onEscape(): void {
   if (showChildren.value) showChildren.value = false;
-  else store.close();
+  else close();
 }
 function openHistoryChild(item: SubagentHistoryItem, source: ReportRef): void {
   if (target.value) store.openHistorical(target.value.paneId, item, source);
@@ -224,7 +248,7 @@ async function sendParent(): Promise<void> {
       <strong :title="target.childName">{{ target.childName }}</strong
       ><button data-assistant-feature :disabled="pending" @click="showChildren = !showChildren">
         子の一覧・終了履歴</button
-      ><button data-assistant-feature aria-label="子の会話を閉じる" @click="store.close()">
+      ><button data-assistant-feature aria-label="子の会話を閉じる" @click="close">
         ×
       </button>
     </header>
@@ -237,20 +261,20 @@ async function sendParent(): Promise<void> {
     <div v-if="showChildren" class="child-history" aria-label="親の子一覧">
       <SubagentList :subagents="pane?.agent?.subagents"
         ><template #selection="{ item }"
-          ><button data-assistant-feature :disabled="!item.canRequestTranscript" @click="store.open(target.paneId, item.id)">
+          ><button data-assistant-feature :disabled="!item.canRequestTranscript && !item.canRequestUsage" @click="store.open(target.paneId, item.id)">
             {{ item.description || item.type || "子" }}の会話を開く
           </button></template
         ></SubagentList
       >
       <button
         data-assistant-feature
-        :disabled="!capabilities.history || pane?.agent?.kind !== 'codex'"
+        :disabled="!capabilities.history || pane?.agent?.canRequestChildHistory !== true"
         :aria-expanded="historyOpen"
         @click="historyOpen = !historyOpen"
       >
         終了した子
       </button>
-      <SubagentHistoryList v-if="capabilities.history && pane?.agent?.kind === 'codex' && historyOpen" :pane-id="target.paneId" @select="openHistoryChild" />
+      <SubagentHistoryList v-if="capabilities.history && pane?.agent?.canRequestChildHistory === true && historyOpen" :pane-id="target.paneId" @select="openHistoryChild" />
     </div>
     <div v-show="!showChildren" class="child-history">
       <SubagentTranscriptWindow
@@ -268,13 +292,13 @@ async function sendParent(): Promise<void> {
         :active="!showChildren"
         :parent-name="parentName"
         :title="target.childName"
-        @close="store.close()"
+        @close="close"
       />
       <p v-else role="status">この子の会話記録は未取得です。</p>
     </div>
     <footer v-show="!showChildren">
       <SubagentUsagePanel
-        v-if="capabilities.usage"
+        v-if="capabilities.usage && target.usageReadable"
         :key="`${target.scope}:${target.agentId}:${target.historical?.entryId ?? 'current'}:usage`"
         :pane-id="target.paneId"
         :agent-id="target.agentId"

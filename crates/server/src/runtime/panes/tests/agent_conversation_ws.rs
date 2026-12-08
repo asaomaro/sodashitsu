@@ -2502,3 +2502,391 @@ async fn usage_analysis_ws_cancel_is_connection_scoped_and_settles_fake_child() 
     other.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_copilot_active_is_not_readable_but_formal_history_is_public_only() {
+    let f = AgentHttpFixture::new().await;
+    let directory = f.root.join(".copilot/session-state").join(COPILOT_A);
+    fs::create_dir_all(&directory).unwrap();
+    let record = directory.join("events.jsonl");
+    let header = json!({"type":"session.start","data":{"sessionId":COPILOT_A}});
+    let start = json!({"id":"start","type":"custom_agent.started","timestamp":"2026-11-08T00:00:00Z","data":{"toolCallId":"call:1","agentName":"child"}});
+    let public = json!({"id":"message","type":"assistant.message","timestamp":"2026-11-08T00:00:01Z","data":{"parentToolCallId":"call:1","messageId":"m1","content":"public answer"}});
+    let hidden = json!({"id":"hidden","type":"assistant.message","timestamp":"2026-11-08T00:00:01Z","hidden":true,"data":{"parentToolCallId":"call:1","messageId":"m2","content":"private secret"}});
+    let end = json!({"id":"end","type":"custom_agent.completed","timestamp":"2026-11-08T00:00:02Z","data":{"toolCallId":"call:1","agentName":"child"}});
+    fs::write(&record, format!("{header}\n{start}\n{public}\n{hidden}\n")).unwrap();
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(COPILOT_A).unwrap(),
+    });
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let listed = screen.call("codex_subagents", Some(target.clone())).await;
+    let revision = listed["result"]["source"]["report_revision"].clone();
+    assert_eq!(listed["result"]["agents"][0]["transcript_available"], false);
+    let mut open = target.clone();
+    open["agent_id"] = json!("call:1");
+    open["report_revision"] = revision.clone();
+    assert!(
+        screen
+            .call("child_transcript_open", Some(open.clone()))
+            .await["error"]
+            .is_object()
+    );
+    assert!(screen.call("child_usage_open", Some(open.clone())).await["error"].is_object());
+    fs::write(
+        &record,
+        format!("{header}\n{start}\n{public}\n{hidden}\n{end}\n"),
+    )
+    .unwrap();
+    let mut history = target.clone();
+    history["report_revision"] = revision;
+    let history = screen.call("child_history", Some(history)).await;
+    let entry = history["result"]["items"][0]["entry_id"].clone();
+    assert_eq!(history["result"]["items"][0]["usage_available"], false);
+    open["entry_id"] = entry;
+    assert!(
+        screen
+            .call("child_history_usage_open", Some(open.clone()))
+            .await["error"]
+            .is_object()
+    );
+    let opened = screen
+        .call("child_history_transcript_open", Some(open))
+        .await;
+    let selection = opened["result"]["selection_id"].clone();
+    let page = screen
+        .call(
+            "child_transcript_read",
+            Some(json!({"selection_id":selection})),
+        )
+        .await;
+    assert!(page.to_string().contains("public answer"), "{page}");
+    assert!(!page.to_string().contains("private secret"), "{page}");
+    screen.close().await;
+    f.finish().await;
+}
+
+// This uses the same foreground process and publication pause as the existing
+// report / Codex selected tests; only the isolated AGY data is different.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn provider_agy_descriptor_change_revokes_queued_view_without_parent_change() {
+    use sodashitsu_protocol::agent_report::AgySessionId;
+    use std::os::unix::fs::PermissionsExt;
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::with_shell().await;
+    let system = f
+        .root
+        .join(".gemini/antigravity-cli/brain")
+        .join(PARENT)
+        .join(".system_generated");
+    fs::create_dir_all(system.join("logs")).unwrap();
+    fs::create_dir_all(system.join("subagents")).unwrap();
+    fs::write(
+        system.join("logs/transcript.jsonl"),
+        include_str!("provider-agy-parent.jsonl"),
+    )
+    .unwrap();
+    let descriptor = system.join("subagents").join(format!("{CHILD}.json"));
+    fs::write(&descriptor, include_str!("provider-agy-alive.json")).unwrap();
+    let child_logs = f
+        .root
+        .join(".gemini/antigravity-cli/brain")
+        .join(CHILD)
+        .join(".system_generated/logs");
+    fs::create_dir_all(&child_logs).unwrap();
+    fs::write(
+        child_logs.join("transcript.jsonl"),
+        include_str!("provider-agy-child.jsonl"),
+    )
+    .unwrap();
+    let shared = f.server.shared.clone();
+    shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), f.pane).await;
+    claim.operation = Invocation::AgentReport(Event::AgyStart {
+        session: AgySessionId::parse(PARENT).unwrap(),
+    });
+    let actor = f.root.join("agy");
+    fs::copy("/usr/bin/python3", &actor).unwrap();
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("provider-agy.py");
+    fs::write(&script,r#"import os,pathlib,socket,sys,time
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET']); peer.sendall(pathlib.Path(sys.argv[1]).read_bytes()); reply=peer.makefile('rb').readline()
+pathlib.Path(sys.argv[2]).write_bytes(reply)
+while True: time.sleep(.1)
+"#).unwrap();
+    let path = f.root.join("agy-claim");
+    let ready = f.root.join("agy-ready");
+    fs::write(&path, claim.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {}\n",
+        actor.display(),
+        script.display(),
+        path.display(),
+        ready.display()
+    );
+    let secret = f.secret();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let input = shared
+        .panes
+        .call(
+            secret,
+            Operation::Input(
+                f.pane,
+                f.run,
+                lease.grant(&shared.auth).unwrap(),
+                command.as_bytes().to_vec(),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(input["accepted_bytes"], command.len());
+    timeout(Duration::from_secs(7), async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let mut first = Socket::open(&f, &f.cookie).await;
+    let mut second = Socket::open(&f, &f.cookie).await;
+    let baseline = first.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(baseline["result"]["count"], 1, "{baseline}");
+    let gate = shared.agent_usage.publication_fixture();
+    let pending = first
+        .send_call("codex_subagents", Some(target.clone()))
+        .await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    let descriptor_old = fs::read_to_string(&descriptor).unwrap();
+    let descriptor_new = descriptor_old.replace("Integration Probe", "Changed Role");
+    assert_ne!(descriptor_old, descriptor_new);
+    fs::write(&descriptor, descriptor_new).unwrap();
+    // An unrelated scan adopts a fresh descriptor seal while parent bytes stay fixed.
+    let refreshed = second.call("codex_subagents", Some(target)).await;
+    assert_ne!(refreshed["error"], Value::Null); // first read detects changed identity
+    gate.resume.notify_one();
+    rejected(first.reply(pending).await, "agent_changed");
+    first.close().await;
+    second.close().await;
+    drop(lease);
+    drop(shared);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn provider_muse_selection_purpose_socket_and_queued_report_clear() {
+    use sodashitsu_protocol::agent_report::{MuseSessionId, Source};
+    use std::os::unix::fs::PermissionsExt;
+    const PARENT: &str = "01a1b40b-85fb-7eb2-bacf-afa29c999bc9";
+    const CHILD: &str = "01a1b40b-a06a-7d31-b41b-e2b731d3874a";
+    const SESSION: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::with_shell().await;
+    let dir = f
+        .root
+        .join(".local/share/muse/sessions/2026/11/07")
+        .join(PARENT);
+    fs::create_dir_all(&dir).unwrap();
+    let rows: Vec<String> = include_str!("provider-muse-parent.jsonl")
+        .lines()
+        .filter_map(|line| {
+            let mut row: Value = serde_json::from_str(line).unwrap();
+            if row["payload_type"] == "subagent.control.result_ready" {
+                return None;
+            }
+            if row["payload_type"] == "subagent.control.child_session_bound" {
+                row["payload"]["record"]["child_session_id"] = json!(SESSION);
+                row["payload"]["record"]["schema_version"] = json!(1);
+                row["payload"]["record"]["storage_layout"] = json!("nested_session_v1");
+            }
+            Some(row.to_string())
+        })
+        .collect();
+    fs::write(dir.join("session.jsonl"), rows.join("\n") + "\n").unwrap();
+    let child = dir.join("subagent").join(SESSION);
+    fs::create_dir_all(&child).unwrap();
+    let row = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":SESSION},"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"workflow_child_result_submitted","child_session_stream":{"kind":"session","id":SESSION},"payload":{"text":"public child answer"}}}});
+    fs::write(child.join("session.jsonl"), format!("{row}\n")).unwrap();
+    let shared = f.server.shared.clone();
+    shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), f.pane).await;
+    claim.operation = Invocation::AgentReport(Event::MuseStart {
+        session: MuseSessionId::parse(PARENT).unwrap(),
+        source: Source::Startup,
+    });
+    let actor = f.root.join("muse");
+    fs::copy("/usr/bin/python3", &actor).unwrap();
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("provider-muse.py");
+    fs::write(&script,r#"import os,pathlib,socket,sys,time
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET']); peer.sendall(pathlib.Path(sys.argv[1]).read_bytes()); reply=peer.makefile('rb').readline()
+pathlib.Path(sys.argv[2]).write_bytes(reply)
+while not pathlib.Path(sys.argv[3]).exists(): time.sleep(.01)
+"#).unwrap();
+    let path = f.root.join("muse-claim");
+    let ready = f.root.join("muse-ready");
+    let stop = f.root.join("muse-stop");
+    fs::write(&path, claim.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {} {}\n",
+        actor.display(),
+        script.display(),
+        path.display(),
+        ready.display(),
+        stop.display()
+    );
+    let secret = f.secret();
+    let lease = shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .unwrap();
+    let input = shared
+        .panes
+        .call(
+            secret,
+            Operation::Input(
+                f.pane,
+                f.run,
+                lease.grant(&shared.auth).unwrap(),
+                command.as_bytes().to_vec(),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(input["accepted_bytes"], command.len());
+    timeout(Duration::from_secs(7), async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let mut owner = Socket::open(&f, &f.cookie).await;
+    let mut other = Socket::open(&f, &f.cookie).await;
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let listed = owner.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(listed["result"]["count"], 1, "{listed}");
+    let mut open = target;
+    open["report_revision"] = listed["result"]["source"]["report_revision"].clone();
+    open["agent_id"] = json!(CHILD);
+    let selection = owner
+        .call("child_transcript_open", Some(open.clone()))
+        .await["result"]["selection_id"]
+        .clone();
+    assert!(selection.is_string());
+    assert!(
+        owner
+            .call("child_usage_read", Some(json!({"selection_id":selection})))
+            .await["error"]
+            .is_object()
+    );
+    assert!(
+        other
+            .call(
+                "child_transcript_read",
+                Some(json!({"selection_id":selection}))
+            )
+            .await["error"]
+            .is_object()
+    );
+    let mut watcher = Socket::open(&f, &f.cookie).await;
+    let subscription = Uuid::new_v4();
+    let watched=watcher.call("agent_conversation_source_watch",Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":subscription}))).await;
+    assert_eq!(watched["result"]["source"]["kind"], "muse");
+    let gate = shared.agent_usage.publication_fixture();
+    let pending = owner
+        .send_call(
+            "child_transcript_read",
+            Some(json!({"selection_id":selection})),
+        )
+        .await;
+    timeout(QUICK, gate.ready.notified()).await.unwrap();
+    fs::write(stop, b"").unwrap();
+    assert_eq!(
+        timeout(Duration::from_secs(7), watcher.value())
+            .await
+            .unwrap(),
+        json!({"event":"agent_conversation_source_changed","subscription_id":subscription})
+    );
+    gate.resume.notify_one();
+    rejected(owner.reply(pending).await, "agent_changed");
+    watcher.close().await;
+    owner.close().await;
+    other.close().await;
+    drop(lease);
+    drop(shared);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_list_keeps_parent_gate_until_cancelled_worker_exits() {
+    let f = AgentHttpFixture::new().await;
+    let directory = f.root.join(".copilot/session-state").join(COPILOT_A);
+    fs::create_dir_all(&directory).unwrap();
+    let header = json!({"type":"session.start","data":{"sessionId":COPILOT_A}});
+    let start = json!({"id":"start","type":"custom_agent.started","timestamp":"2026-11-08T00:00:00Z","data":{"toolCallId":"call:1","agentName":"child"}});
+    fs::write(
+        directory.join("events.jsonl"),
+        format!("{header}\n{start}\n"),
+    )
+    .unwrap();
+    let (address, mut invocation) = child_scope(&f.server, &f.secret(), f.pane).await;
+    invocation.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(COPILOT_A).unwrap(),
+    });
+    assert_eq!(
+        invoke(&address, &invocation).await,
+        Reply::ReportAccepted(invocation.target)
+    );
+    let (opened, cancelled, release) = hold_open_record(&f);
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let mut original = Socket::open(&f, &f.cookie).await;
+    let mut other = Socket::open(&f, &f.cookie).await;
+    original
+        .send_call("codex_subagents", Some(target.clone()))
+        .await;
+    timeout(QUICK, opened.notified()).await.unwrap();
+    original.close().await;
+    timeout(QUICK, cancelled.notified()).await.unwrap();
+    // The cancellation reached the worker, but the channel still holds that
+    // worker inside the same parent gate. A second socket must not scan yet.
+    rejected(
+        other.call("codex_subagents", Some(target.clone())).await,
+        "capacity",
+    );
+    release.send(()).unwrap();
+    timeout(QUICK, f.server.shared.agent_usage.wait_for_read_capacity())
+        .await
+        .unwrap();
+    let listed = other.call("codex_subagents", Some(target)).await;
+    assert_eq!(listed["result"]["status"], "ok", "{listed}");
+    assert_eq!(listed["result"]["count"], 1, "{listed}");
+    other.close().await;
+    f.finish().await;
+}

@@ -221,7 +221,7 @@ function openDashboard(): void {
         </dd>
       </dl>
 
-      <section v-if="subagentCount !== null && subagentCount>0" aria-label="サブエージェントの情報" class="pinfo-inline-subagents"><SubagentList :subagents="agent?.subagents"><template #selection="{item}"><button v-if="item.canRequestTranscript" type="button" @click="childScopes.open(paneId,item.id)">会話を開く</button></template><template #usage="{item}"><SubagentUsagePanel v-if="item.canRequestTranscript" :pane-id="paneId" :agent-id="item.id" :active="active" :open="expandedChildUsage===item.id" @update:open="expandedChildUsage=$event?item.id:null" /></template></SubagentList></section>
+      <section v-if="subagentCount !== null && subagentCount>0" aria-label="サブエージェントの情報" class="pinfo-inline-subagents"><SubagentList :subagents="agent?.subagents"><template #selection="{item}"><button v-if="item.canRequestTranscript" type="button" @click="childScopes.open(paneId,item.id)">会話を開く</button></template><template #usage="{item}"><SubagentUsagePanel v-if="item.canRequestUsage ?? item.canRequestTranscript" :pane-id="paneId" :agent-id="item.id" :active="active" :open="expandedChildUsage===item.id" @update:open="expandedChildUsage=$event?item.id:null" /></template></SubagentList></section>
 
       <section v-if="accounts.length > 0" class="pinfo-accounts" data-pane-info-accounts aria-label="アカウントの利用枠">
         <h3 class="pinfo-sub">アカウントの利用枠</h3>

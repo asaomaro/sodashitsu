@@ -28,3 +28,38 @@ it('accepts only actual turn metadata and matching provenance',()=>{
   expect(()=>codexChildren({...row,agents:[{...actual,model:'x'.repeat(65)}]},target,source)).toThrow();
   expect(()=>codexChildren({...row,agents:[{...actual,model:'gpt[bad-flag]'}]},target,source)).toThrow();
 });
+
+it('requires provider proof flags and matches the current parent',()=>{
+ const agy={kind:'agy',session_id:'11111111-1111-4111-8111-111111111111',report_revision:source.report_revision} as const;
+ const agent={...row.agents[0],transcript_available:true,usage_available:false};
+ const value={...row,source:agy,history_available:true,agents:[agent]};
+ expect(codexChildren(value,target,agy)).toMatchObject({provider:'agy',history_available:true,agents:[{transcript_available:true,usage_available:false}]});
+ expect(()=>codexChildren({...value,source:{...agy,session_id:'22222222-2222-4222-8222-222222222222'}},target,agy)).toThrow();
+ const {usage_available: _usage,...missing}=agent;
+ expect(()=>codexChildren({...value,agents:[missing]},target,agy)).toThrow();
+ expect(()=>codexChildren({...value,history_available:'yes'},target,agy)).toThrow();
+ const copilot={...agy,kind:'copilot'} as const;
+ expect(()=>codexChildren({...value,source:copilot,agents:[agent]},target,copilot)).toThrow();
+ expect(codexChildren({...value,source:copilot,agents:[{...agent,transcript_available:false}]},target,copilot).agents[0]?.usage_available).toBe(false);
+});
+it('preserves history transcript and usage independently',()=>{
+ const muse={kind:'muse',session_id:'01991c52-9c00-7000-8000-000000000001',report_revision:source.report_revision} as const;
+ const item={entry_id:'55555555-5555-4555-8555-555555555555',agent_id:'child:1',terminal_status:'completed',started_at_ms:1,ended_at_ms:2,description:null,agent_type:null,transcript_available:true,usage_available:false};
+ const history={version:1,...target,source:muse,status:'ok',items:[item],offset:1,revision:'66666666-6666-4666-8666-666666666666',reset:false,more:false,omitted_before:false,incomplete:false};
+ expect(codexHistory(history,target,muse).items[0]).toMatchObject({canRequestTranscript:true,canRequestUsage:false});
+ expect(codexHistory({...history,items:[{...item,terminal_status:'error'}]},target,muse).items[0]?.terminalStatus).toBe('error');
+ expect(()=>codexHistory({...history,items:[{...item,usage_available:null}]},target,muse)).toThrow();
+ expect(()=>codexHistory({...history,source:{...muse,report_revision:'77777777-7777-4777-8777-777777777777'}},target,muse)).toThrow();
+});
+
+it('does not admit Copilot active reading or terminal usage',()=>{
+ const copilot={kind:'copilot',session_id:'11111111-1111-4111-8111-111111111111',report_revision:source.report_revision} as const;
+ const agent={...row.agents[0],transcript_available:false,usage_available:false};
+ const active={...row,source:copilot,history_available:true,agents:[agent]};
+ expect(codexChildren(active,target,copilot).agents[0]).toMatchObject({transcript_available:false,usage_available:false});
+ expect(()=>codexChildren({...active,agents:[{...agent,usage_available:true}]},target,copilot)).toThrow();
+ const item={entry_id:'55555555-5555-4555-8555-555555555555',agent_id:'child:1',terminal_status:'completed',started_at_ms:1,ended_at_ms:2,description:null,agent_type:null,transcript_available:true,usage_available:false};
+ const history={version:1,...target,source:copilot,status:'ok',items:[item],offset:1,revision:'66666666-6666-4666-8666-666666666666',reset:false,more:false,omitted_before:false,incomplete:false};
+ expect(codexHistory(history,target,copilot).items[0]).toMatchObject({canRequestTranscript:true,canRequestUsage:false});
+ expect(()=>codexHistory({...history,items:[{...item,usage_available:true}]},target,copilot)).toThrow();
+});

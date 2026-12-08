@@ -487,7 +487,7 @@ export class NativeComposition {
   }
   subagentTarget(pane: string): { pane: import('../src/agent-display').DisplayTarget; instance: string; source: import('../src/agent-conversation').ConversationSource; current: () => boolean } | null {
     const target = this.conversationTarget(pane), row = this.displayRows.get(pane);
-    if (!target || !['claude','codex'].includes(target.source.kind) || !row || row.status !== 'observed' || row.agent.kind !== target.source.kind ||
+    if (!target || !['claude','codex','agy','muse','copilot'].includes(target.source.kind) || !row || row.status !== 'observed' || row.agent.kind !== target.source.kind ||
         row.workspace_id !== target.pane.workspace_id || row.run_id !== target.pane.run_id) return null;
     const instance = row.agent.id;
     const current = () => { const now = this.displayRows.get(pane); return target.current() && now?.status === 'observed' && now.agent.id === instance && now.workspace_id === target.pane.workspace_id && now.run_id === target.pane.run_id && (this.displayDeadlines.get(pane) ?? 0) > performance.now(); };
@@ -495,7 +495,7 @@ export class NativeComposition {
   }
   parentPromptTarget(pane:string, revision:string, historical?:import('../src/session-tools').ReportRef): {pane:import('../src/agent-display').DisplayTarget;agent:string;source:import('../src/session-tools').ReportRef;current:()=>boolean}|null {
     const owner=this.subagentTarget(pane), selected=this.subagents.get(pane);
-    if(!owner || !selected || selected.instance!==owner.instance)return null;
+    if(!owner || !['claude','codex'].includes(owner.source.kind) || !selected || selected.instance!==owner.instance)return null;
     const snapshot=selected.snapshot;
     const source='provider' in snapshot ? snapshot.source : snapshot.report_revision ? {...owner.source,report_revision:snapshot.report_revision} : null;
     if(!source || source.report_revision!==revision || historical && !sameSource(source,historical))return null;
@@ -504,33 +504,46 @@ export class NativeComposition {
       return !!actual&&sameSource(actual,source);};
     return current()?{pane:owner.pane,agent:owner.instance,source,current}:null;
   }
-  childTranscriptTarget(pane:string, agent:string, revision:string, history?:import('../src/session-tools').ReportRef): {pane:import('../src/agent-display').DisplayTarget;before:()=>boolean;current:()=>boolean}|null {
+  private childSelectionTarget(purpose:'transcript'|'usage',pane:string,agent:string,revision:string,history?:import('../src/session-tools').ReportRef): {pane:import('../src/agent-display').DisplayTarget;before:()=>boolean;current:()=>boolean}|null {
     const owner=this.subagentTarget(pane), selected=this.subagents.get(pane);
     if(!owner || !selected || selected.instance!==owner.instance)return null;
     if(history) {
       const fixed=this.codexHistoryTarget(pane);
-      if(!fixed || !sameSource(fixed.source,history) || history.report_revision!==revision)return null;
+      if(!fixed || !sameSource(fixed.source,history) || history.report_revision!==revision || purpose==='usage' && owner.source.kind==='copilot')return null;
       return {pane:fixed.pane,before:fixed.current,current:fixed.current};
     }
-    const snapshot=selected.snapshot, sourceRevision='provider' in snapshot ? snapshot.source?.report_revision : snapshot.report_revision;
-    if(sourceRevision!==revision || !snapshot.agents.some(row=>row.agent_id===agent))return null;
-    if(owner.source.kind==='codex' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(agent))return null;
-    const before=()=>{const now=this.subagents.get(pane);if(!owner.current()||!now||now.instance!==owner.instance)return false;const v=now.snapshot;return ('provider' in v?v.source?.report_revision:v.report_revision)===revision && v.agents.some(row=>row.agent_id===agent);};
+    const eligible=(value:SubagentSnapshot | CodexChildren)=>{
+      const sourceRevision='provider' in value ? value.source?.report_revision : value.report_revision;
+      const row=value.agents.find(row=>row.agent_id===agent);
+      if(sourceRevision!==revision||!row)return false;
+      if('provider' in value && value.provider!=='codex') {
+        if(owner.source.kind!==value.provider)return false;
+        const child=value.agents.find(item=>item.agent_id===agent);
+        return purpose==='transcript' ? child?.transcript_available===true : child?.usage_available===true;
+      }
+      if(owner.source.kind==='codex' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(agent))return false;
+      return true;
+    };
+    if(!eligible(selected.snapshot))return null;
+    const before=()=>{const now=this.subagents.get(pane);return !!now&&owner.current()&&now.instance===owner.instance&&eligible(now.snapshot);};
     return {pane:owner.pane,before,current:owner.current};
   }
-  childUsageTarget(pane:string,agent:string,revision:string,startedAt:number,history?:import('../src/session-tools').ReportRef): {pane:import('../src/agent-display').DisplayTarget;before:()=>boolean;current:()=>boolean}|null {
-    const owner=this.childTranscriptTarget(pane,agent,revision,history);if(!owner)return null;
+  childTranscriptTarget(pane:string,agent:string,revision:string,history?:import('../src/session-tools').ReportRef) {
+    return this.childSelectionTarget('transcript',pane,agent,revision,history);
+  }
+  childUsageTarget(pane:string,agent:string,revision:string,startedAt:number|undefined,history?:import('../src/session-tools').ReportRef): {pane:import('../src/agent-display').DisplayTarget;before:()=>boolean;current:()=>boolean}|null {
+    const owner=this.childSelectionTarget('usage',pane,agent,revision,history);if(!owner)return null;
     if(history)return owner;
     const entry=()=>this.subagents.get(pane)?.snapshot.agents.find(row=>row.agent_id===agent);
-    if(entry()?.started_at_ms!==startedAt)return null;
+    if(startedAt===undefined||entry()?.started_at_ms!==startedAt)return null;
     const current=()=>owner.current()&&(entry()===undefined||entry()?.started_at_ms===startedAt);
     return {pane:owner.pane,current,before:()=>current()&&owner.before()&&entry()?.started_at_ms===startedAt};
   }
   codexHistoryTarget(pane: string): { pane: import('../src/agent-display').DisplayTarget; source: import('../src/session-tools').ReportRef; current: () => boolean } | null {
     const owner=this.subagentTarget(pane), value=this.subagents.get(pane);
-    if(!owner || owner.source.kind!=='codex' || !value || value.instance!==owner.instance || !('provider' in value.snapshot) || !value.snapshot.source)return null;
+    if(!owner || !['codex','agy','muse','copilot'].includes(owner.source.kind) || !value || value.instance!==owner.instance || !('provider' in value.snapshot) || !value.snapshot.source || value.snapshot.provider!=='codex' && value.snapshot.history_available!==true)return null;
     const source=value.snapshot.source;
-    const current=()=>{const now=this.subagents.get(pane);return owner.current() && !!now && now.instance===owner.instance && 'provider' in now.snapshot && !!now.snapshot.source && sameSource(now.snapshot.source,source);};
+    const current=()=>{const now=this.subagents.get(pane);return owner.current() && !!now && now.instance===owner.instance && 'provider' in now.snapshot && !!now.snapshot.source && (now.snapshot.provider==='codex'||now.snapshot.history_available===true) && sameSource(now.snapshot.source,source);};
     return current()?{pane:owner.pane,source,current}:null;
   }
   replaceSubagents(pane: string, instance: string | null, snapshot: SubagentSnapshot | CodexChildren | null): void {

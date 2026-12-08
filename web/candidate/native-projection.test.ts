@@ -72,3 +72,27 @@ it('projects an app anchor separately while preserving the worker and view ident
  expect(result.tabs[0]).toMatchObject({nativeApp:{paneId:'anchor',instanceId:'instance',perspective:'app'},layout:{type:'pane',paneId:'worker'},focusedPaneId:'worker',zoomedPaneId:'worker',views:[{id:'view-id',paneId:'worker'}]});
  expect(result.panes.find(p=>p.id==='anchor')).toMatchObject({virtual:true});
 });
+
+it('projects provider child capabilities without inventing model or direct input',async()=>{
+ const {projectSession}=await import('./native-projection');
+ const document:Document={schema_version:1,snapshot:{saved_ms:0,groups:[],focus:null,workspaces:[{id:'w',label:'w',cwd:'/tmp',project_dir:null,group_id:null,active_tab_id:'t',tabs:[{id:'t',label:'t',focused_pane_id:'p',zoomed_pane_id:null,layout:{kind:'pane',pane_id:'p'},panes:[{id:'p',label:null,content:{kind:'terminal',cwd:'/tmp',shell:'/bin/sh'}}],views:[]}]}]}};
+ const row={workspace_id:'w',pane_id:'p',run_id:'run',status:'observed' as const,agent:{id:'agent',kind:'muse',state:'idle' as const,since_ms:1,completion_seq:0,seen_seq:0},observed_at_ms:1,expires_at_ms:5001};
+ const source={kind:'muse' as const,session_id:'01991c52-9c00-7000-8000-000000000001',report_revision:'rev'};
+ const snapshot={provider:'muse' as const,source,history_available:true,status:'ok' as const,count:1,count_basis:'alive' as const,agents:[{agent_id:'child',started_at_ms:10,agent_type:null,description:null,state:'unknown' as const,model:null,model_basis:null,reasoning_effort:null,reasoning_effort_basis:null,transcript_available:false,usage_available:true}],list_truncated:false,count_incomplete:false};
+ const facts={host:null,serverVersion:null,scrollbackLines:null,statuses:new Map(),frames:new Map(),agentDisplay:new Map([['p',row]]),subagents:new Map([['p',{instance:'agent',snapshot}]])};
+ const subagents=projectSession(document,facts).panes[0]?.agent?.subagents;
+ expect(subagents?.canRequestHistory).toBe(true);expect(subagents?.items[0]).toMatchObject({canRequestTranscript:false,canRequestUsage:true,reportRevision:'rev'});expect(subagents?.items[0]?.model).toBeUndefined();
+ expect(projectSession(document,{...facts,subagents:new Map([['p',{instance:'other',snapshot}]])}).panes[0]?.agent?.subagents).toBeUndefined();
+});
+
+it('retains current provider history capability when active count is unknown',async()=>{
+ const {projectSession}=await import('./native-projection');
+ const document:Document={schema_version:1,snapshot:{saved_ms:0,groups:[],focus:null,workspaces:[{id:'w',label:'w',cwd:'/tmp',project_dir:null,group_id:null,active_tab_id:'t',tabs:[{id:'t',label:'t',focused_pane_id:'p',zoomed_pane_id:null,layout:{kind:'pane',pane_id:'p'},panes:[{id:'p',label:null,content:{kind:'terminal',cwd:'/tmp',shell:'/bin/sh'}}],views:[]}]}]}};
+ const row={workspace_id:'w',pane_id:'p',run_id:'run',status:'observed' as const,agent:{id:'agent',kind:'muse',state:'idle' as const,since_ms:1,completion_seq:0,seen_seq:0},observed_at_ms:1,expires_at_ms:5001};
+ const source={kind:'muse' as const,session_id:'01991c52-9c00-7000-8000-000000000001',report_revision:'rev'};
+ const snapshot={provider:'muse' as const,source,history_available:true,status:'unavailable' as const,count:null,count_basis:null,agents:[],list_truncated:false,count_incomplete:true};
+ const facts={host:null,serverVersion:null,scrollbackLines:null,statuses:new Map(),frames:new Map(),agentDisplay:new Map([['p',row]]),reports:new Map([['p',{kind:'muse' as const,session_id:source.session_id,workspace_id:'w',run_id:'run'}]]),subagents:new Map([['p',{instance:'agent',snapshot}]])};
+ const agent=projectSession(document,facts).panes[0]?.agent;expect(agent?.canRequestChildHistory).toBe(true);expect(agent?.subagents).toBeUndefined();
+ expect(projectSession(document,{...facts,reports:new Map([['p',{kind:'muse' as const,session_id:'other',workspace_id:'w',run_id:'run'}]])}).panes[0]?.agent?.canRequestChildHistory).toBeUndefined();
+ expect(projectSession(document,{...facts,subagents:new Map([['p',{instance:'other',snapshot}]])}).panes[0]?.agent?.canRequestChildHistory).toBeUndefined();
+});

@@ -2077,3 +2077,58 @@ test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 181 filtered out
 - `provider-tools-runtime-v1`: 変更するagent-usageの対象試験後に通常serverだけをrelease/locked buildし、immutable `next-t4-provider-tools/bin/soda-tools-v1` を保存。exit0、363.184s、log SHA256 06e0f14ec845b36748024fd593f00ebabbb6d7d5c660eeb3210ffb2c87e9011f、binary SHA256 f6386f1a27fbbf571b3dd504a4a8ab061c7393516bd394f33e0ca2b8d8fb3e04。未変更のCLIはD113の保存binaryを使い、server全lib/TUIは再buildしない。
 - `provider-tools-gui-v1`（私有driver gui-v3/check-tools.mjs）: 新通常server/immutable候補Vue・D113CLIで、既存Muse設定→認証済み制御actor→同じ会話のToDo明示空/完了項目/foreign stream無視/正規空/snapshot不在のunsupportedと日本語表示・0/0非表示を、各追記後の実再読込RPC/応答とDOMで確認。既存fake Claude runnerによる手動要約のuser/assistant入力・結果保存・窓再表示時のcache/追加生成0→同actorの別UUID報告→旧結果退役→新sourceだけの生成2回目、設定解除/他設定保持/JS0/cleanupもPASS。exit0、18.792s、log SHA256 76d9dcf4427de5016a103384db7fc0f190c5cfb63f8cb977f19caca5cc75262d。rootは`/tmp/soda-workspace-organization-provider-tools-gui-v1-235dnynq/tmp/soda-muse-gui-SxYGHq/{todos,unsupported,summary}.png`の3枚とresult.jsonを閲覧。
 - GUIは制御Python actorとfake summary CLIによる実Rust/実Vueの確認で、実vendor/modelの成功ではない。AGY branchは対象domain/file/分析抜粋試験、共有UIはMuse代表で確認。要約入力・cache・source退役は共通実装が動き、新規の要約実装は追加しなかった。正式T4/taskcheck・T6/T7・全体配布/smoke/cross/fresh finalの受入は未了。
+
+### D115 子の公表本文・個別数値・正式履歴（実装継続中）
+- 対象HEAD2b349f3c上の所有差分。純projector・子自身のusage fold、input nullableと既存Claude/Codex producer/assert適応を先行。Sourceの親/出生/結合・固定recordの接続、server選択と採用Vueへの結線はまだ未採用の私有案で、利用経路の実装完了を意味しない。
+- `provider-children-pure-short-v1`: release/locked・既存target・jobs2・私有HOMEでprotocol child_usage対象3件、domain provider_child対象3件、child_usage対象11件、source::codex_child対象21件が成功。numericの2件がfilter間で重複するため、domainはunique33件、protocolと合わせunique36件。新規は公表内容/別stream/日時、Muse rawmicro出生とcache欠測/実0、AGY出生・dedup・競合partial/欠測を確認。既存Coreの数値と子record/source/namespace/置換も同じ変更で維持。exit0、103.972s、log SHA256 d334ab1102ceefe2aa643b996b6eff11a039cb6f2e3173bcf1075d27d0811d0c。receipt/logは`.git/aidev-notification-fixtures/local-work-inspection-primary/`。
+- 私有のGUI driverは構文検査のみ成功し、D115の新通常server/採用Vueによる実GUIは未実行。未接続の純moduleに一時的なdead_code警告があり、最終接続後に確認する。正式T4/taskcheck・全体受入率は据置き。
+
+- D115純数値の独立点検で、正常な記録に続く不正な同child/出生以降の使用行を黙って落とし、完全合計の印を残す1件を検出。`provider-children-numeric-negative-v1`は回帰試験を修正前に実行し、`malformed confirmed Muse usage is not a complete total`で狙ったFAIL、exit101、39.522s、log SHA256 6e2ed60a4d6767d9623c3ea699a6684b6311f68607e3f06ed4cd2ca549bdd9b9。
+- 修正は確認済みprovider usage行の必須counts/cached解析失敗だけをpartialとし、無関係stream/未完行は印を増やさない。`provider-children-numeric-positive-v1`は同回帰と対象外行、既存pure対象の4件PASS、exit0、43.262s、log SHA256 2af30b4042b5971aa53781d7f5ed0a1ace04de9320b92fc32f0c6362c19d2312。独立の修正差分再点検は追加0。元Mustは静的に解消し、Source/server所有の点検とは区別する。
+- `provider-children-web-short-v1`: 既存Vueの能力別接続案をroot全読採用し、strict child codec・既存projection・親依頼/子selected lifecycle対象32件とVue型検査PASS。exit0、16.802s、log SHA256 5cee0dc193601b42f79e519cb631626784af2c2e49f645dfda51ed4a02f6649d。新規画面やCSS再設計なし。server契約の最終照合・新通常binary/assets・実GUIは未了。
+
+- `provider-children-id-short-v1`: 子読取専用のcolon/dot許可と、Core報告ID・パス拒否を含むprotocol対象13件PASS。exit0、47.351s、log SHA256 6c935dfb592caa1e503f2d2bcc0a091e526797736a84dd7a15636b4f0dd64fa2。Core報告/直接入力のID集合は拡張しない。
+- Domain/serverの一体案を全読して接続。`provider-children-domain-short-v1`はUUID依存未登録4箇所とrecord FDのmove1箇所でコンパイル失敗、exit101、17.964s、log SHA256 a1fe263a6e6c913eb922212c9de415a64edcfa2d5e77a5c0ddd9b9a81da8e8c3。既存UUID検証helperの再用とstable windowへ修正し、短対象17件はv2で成功、exit0、36.672s、log SHA256 be9df9f3bd10a7eb310e3c605f847ba58a06c3eceeb4ead6d34b455887c33219。新しい依存を増やさなかった。
+- 独立checkpointで取消後のgate早期解放1件、Sourceの未知ID無制限保持/後方子probeの恒久未到達2件を検出。gateを物理worker closureへ移し、pending/readyで返して採用まで保持。Muse head proofは固定path/metadataを毎回照合して再用し、予算不足の最初の位置を次pollで優先。前方子へ毎poll追記しても後方へ到達、同名置換で旧proof退役を対象試験に含める。uncertainは256件で停止。独立の修正差分再点検は追加0。
+- `provider-children-domain-full-v1`: 共通child pageの変更を含むagent-usage crateの全199件PASS（0 skipped）。exit0、43.2s、log SHA256 8fdf540dfbd0b5467634d65681fe5bde7d14455bf1a0ffb85d046ab1f583e1fa。サーバー実行の証拠ではない。
+- `provider-children-web-short-v2`: active件数が不明でも親の現reportに裏付けた履歴能力を独立保持し、件数を0へ変換しない。追加のprojection/source退役を含む対象10件＋Vue型検査PASS、exit0、15.509s、log SHA256 6d1d25127ad8d4531e4218c304fd4feef4826008a4c065d41ae64b57322e1bee。
+- 保証の範囲: Source読取前後のFD/name/parent/sidecar sealと、送信時の最後に受理したview tokenの同期検査を使う。未観測の外部ファイル変更を即時検出する仕組みは追加していない。descriptorを変更後に別scanで観測してqueued出力が失効する試験を、未観測変更の即時検出の証拠として扱わない。新通常server/実WS/GUI・正式T4受入は継続中。
+
+- `provider-children-server-check-v1`: 通常serverとtestsの型検査PASS。exit0、97.006s、log SHA256 8f0e6dad285575fddaff0d7426069f3c23a78114eed7af711381152ed5475dfb。実WS成功の証拠ではなく、実行対象のrelease test buildは別に継続中。
+- 候補Vueの閲覧専用案内を既存子窓へ反映し、`provider-children-web-build-v2`でVue型検査＋Vite候補build/immutable assets保存PASS。exit0、18.773s、log SHA256 dee6b065dd371288a55d61ee92720422dcf9df7eabd66373d5c774b8f566bfc3。採用候補は`next-t4-provider-children/candidate-dist-v2`、entry `index-D5TCdCxq.js`。v1 assetsは前の案内文のため新GUIの対象にしない。
+
+- `provider-children-server-tests-v1`: release test binaryのbuildは12m21sで成功したが、新規filterをファイル名で指定して0件だった（成功件数に含めない）。保存binary SHA256 3511eb6601c197ff936e2098094068476e9cc75ac1afb24cb2253be1571b5d30 のview proof1件・既存Codex proof2件はPASS。その後の既存Codex実WS1件は、私有TMPDIRの長いパスがUnix socketの上限を超えて失敗、exit101、741.778s、log SHA256 796d419cb2e2a0e3c164984f83c8d26c0248d16ae30a0773ad6ec662deaad910。フィルター/試験用パスの誤りとして修正し、製品には回避処理を追加しない。
+- `provider-children-server-tests-v2`: 同じ保存binaryを正しい`conversation_ws::provider_` filterと短い私有TMPDIRで実行。新規4件のうちCopilot public/active/usage拒否と取消worker gate保持の2件PASS。AGY/Museは機能assertを通過後、`AgentHttpFixture::finish`の`ShutdownIncomplete`で2件FAIL、exit101、11.568s、log SHA256 ceec6d7066e683bea5f6a7ee708fed7ff95175a5ac3dd97840f66bbc96d8c926。新fixtureが手動registerした接続leaseを保持したままshutdownしていたため、既存D113の同じfixtureと同様にfinish前にlease/sharedをdropする4行を追加。製品の終了条件や待機期限は変えない。修正差分の独立点検は追加0、対象の再build/実行はv3で継続中。
+- Copilotの正式terminalでも公開fingerprintが0件の場合は本文capabilityを発行しない（履歴/proofは維持）。原典の公開本文集合の有無と一致させ、hiddenだけの記録のfocused caseを追加。`provider-children-domain-terminal-cap-v1`でSource対象5件PASS、exit0、42.883s、log SHA256 24cad5df81ba561c18c855a015a8588740947dbecc1c0ce3545ceb5f2f150971。空本文ケースとfixture解放の差分は独立再点検で追加0。
+
+- `provider-children-server-tests-v3`: 短い私有TMPDIR・修正後fixtureでrelease/lockedの新規実WS4件（Copilot公開本文/履歴、AGY descriptor観測後のqueued失効、取消workerのgate保持、Muse purpose/別socket/報告失効）がすべてPASS。同じ保存binaryで既存Codex selection・Claude selection・child usage publicationの関連3件もPASS。exit0、685.165s、log SHA256 13f5e5327cc692634a241badd60f6cf355ff2d9bfa92d2fa3c2072d0f1a9a4ea。保存binary `next-t4-provider-children/bin/server-tests-v3` SHA256 7fc20d762c44445b64c4f1cca2e4ddfd822bdc73b71cb437217a1a3245ba9baa。通常server buildと実GUIは続けて確認する。
+- `provider-children-server-build-v1`: 通常server release/locked buildとimmutable保存PASS。exit0、470.422s、log SHA256 f8a9c76154dde98781f4f47d1f23433fccb68021e670a82ee73afe33f6ce9239。`next-t4-provider-children/bin/soda-children-v1` SHA256 cbf270c6ab9eb2c49e20af1e3665f08248a07359d3d25a2c5876a680f3c190cd。D113の変更なしCLIとcandidate-dist-v2を組み合わせて限定GUIを実行する。
+- `provider-children-gui-v1`: 実サーバー/採用Vueでは一覧の未結合disabled→正規binding追記後enabledまでは成功したが、子窓で本文を表示せずgoneとなりFAIL。exit1、43.136s、log SHA256 531f5563d84d5cad7f078e55ead1f0580713f43bceceb26f0be625147ac6ae6d。rootはfailure.pngを閲覧。native-mainの子購読需要がbroadではCore2のみ・開いた子窓も需要へ含めず、一覧を閉じるとMuse snapshotが退役する接続漏れを特定。同じ新通常serverを保持し、Vue側の最小接続修正後に同じGUI操作を検証する。
+
+```text
+Expected substring: "MUSE_CHILD_PUBLIC"
+Received string:    "MUSE_CHILD_OBJECTIVE 子の一覧・終了履歴 ×  親: Muse Code · 子: MUSE_CHILD_OBJECTIVEこのサブエージェントの記録は、もう読めません（今までの表示は残してあります）▸ 利用状況 この子の記録は閲覧専用です。 親へ依頼する下書き "
+Timeout: 20000ms
+```
+- Vueの需要修正は既存native-mainの5 providerと開いた子窓を対象へ加えるだけで、独立差分点検は追加0。`provider-children-web-build-v3`は型/bundle PASS、exit0、15.149s、log af041e21c7f6bd4db62c657074838b1836dc9b041d2809b53cd5329e930b5e6f。GUIv2でgoneは解消したが、本文取得前に読取codecが論理IDのcolon/dotを拒否しFAIL。exit1、45.264s、log 4015e6e9fed02c8a3eb514a92424446b680d8e0107abd8b885ff6f4821a876e6。失敗時のブラウザwireでchild_transcript_open自体が未送信なのを確認。
+- `provider-children-codec-negative-v1`: 読取専用childIdのcolon/dot回帰を修正前に実行し1FAIL/1PASS。exit1、0.646s、log a8fdcda8f1c49b462cc7b003d592e742f6af4e8384439edfb41b97428e75c105。共有読取codecだけをRust child parseと同じ文字集合へ揃え、slash/backslash/制御文字と長さ制限を維持。直接操作用のID検証は変更しない。
+
+```text
+FAIL  tests/child-transcript.test.ts > accepts provider logical read IDs while rejecting paths and control characters
+Error: invalid current protocol
+ ❯ childId src/child-transcript.ts:5:121
+
+ ❯ tests/child-transcript.test.ts:21:10
+```
+- `provider-children-web-build-v4`: codec修正後のtranscript/usage/control対象9件とVue型/bundle PASS。exit0、17.401s、log 4681d3dc99b7e06e9530025d9c995eeb799eed6a501e4acf348d3f14b5ef06f2。codec独立再点検は追加0。`provider-children-gui-v3`は現在public本文・private非表示・nullable input/出力20・正式履歴からの再表示・直接操作RPC0まで成功し、最後のfocus復帰だけFAIL。exit1、40.759s、log 863f4a972682d15c193edab30def1eeee8f08c277e8b5c18beb6d656d252d0d0。rootはcurrent/history画像2枚を閲覧。
+ TypeScript原典の子窓も明示closeのみで復帰せず、通常ConversationWindowのopener復帰を既存子窓へ適応する。明示close時の窓内focus・同parent scope/現在pane・現在tab/baseと生存openerを条件にし、自動失効では復帰しない。
+
+```text
+Locator:  locator('.pane-frame[aria-current=true] .xterm-helper-textarea')
+Expected: focused
+Received: inactive
+Timeout:  15000ms
+```
+- focus追加の初回Vue型/build v5はPASS（15.498s、827cd597868ca7ff6b673eb03d1a5bad234cfe548a9ebb4c998b213451e1df36）。独立点検Should1の遅延focus競合を画面/tab・実focus再確認で修正し、再点検は追加0。`provider-children-web-build-v6`は修正後Vue型/build PASS、exit0、16.896s、log 18df964a97394b878f267268e16ba681456992efbceaa537b69a81d6db65a291。最終候補はcandidate-dist-v6 / index-B71uQhEV.js。
+- `provider-children-gui-v4`（driver gui-v2/check-children.mjs）は同じ通常server/CLIと最終Vueで一連操作PASS。実導入hook→未結合子の閲覧disabled→binding追記後enabled→公開objective/結果だけの表示→子自身の出力20/入力nullと部分合計→直接操作RPC0→未知の別child追加でactive件数不明でも正式終了履歴から同じ公表本文を再表示→閉じて端末focus復帰→設定解除/他設定保持/JS0/cleanup。exit0、24.412s、log 3335d9f424cb1a0e3ccf30a013ff0f1f0e1aac506298f62ceb4b5074048b40d2。rootは `/tmp/soda-workspace-organization-provider-children-gui-v4-hgvd4rhm/tmp/soda-muse-gui-VClRmG/` のchild-current.png/child-history.pngとresult.jsonを閲覧。
+- GUIはMuseを名乗る制御Python actorと私有記録、実Rust/認証socket/PTY/既存Vueによる限定接続確認。実vendor/modelの成功ではない。AGY/Copilotはdomain/実WSで固有挙動を検証し、同じVue経路をMuse代表で確認。GUI計画の同ID再出生代表は実行せずSource/WSの出生・選択退役試験に留める。MSPモデル/effort/fork、正式T4/taskcheck/cross/fresh final、T6/T7と配布/別worktree smoke・main mergeは未了。受入率82.7%/完全67.2%は据置き。
