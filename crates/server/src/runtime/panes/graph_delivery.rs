@@ -107,7 +107,7 @@ pub(super) struct Intent {
 }
 
 pub(super) struct SupervisionIntent {
-    pub pane: Uuid,
+    pub pane: Endpoint,
     pub actor: Actor,
     pub kind: Kind,
     pub group: Group,
@@ -244,8 +244,10 @@ impl GraphDelivery {
         }
         self.rules = rules;
         self.by_endpoint = by_endpoint;
-        self.unavailable
-            .retain(|endpoint| self.by_endpoint.contains_key(endpoint));
+        self.unavailable.retain(|endpoint| {
+            self.by_endpoint.contains_key(endpoint)
+                || self.supervision.groups.contains_key(endpoint)
+        });
         let newly_unavailable: Vec<_> = self
             .by_endpoint
             .keys()
@@ -260,12 +262,10 @@ impl GraphDelivery {
             self.remote_unavailable(endpoint, now);
         }
         self.observed.retain(|pane, _| {
-            self.by_endpoint.contains_key(pane)
-                || matches!(pane, Endpoint::Local(id) if self.supervision.groups.contains_key(id))
+            self.by_endpoint.contains_key(pane) || self.supervision.groups.contains_key(pane)
         });
         self.busy.retain(|pane, _| {
-            self.by_endpoint.contains_key(pane)
-                || matches!(pane, Endpoint::Local(id) if self.supervision.groups.contains_key(id))
+            self.by_endpoint.contains_key(pane) || self.supervision.groups.contains_key(pane)
         });
         self.update_deadline();
         self.advance(now);
@@ -434,8 +434,7 @@ impl GraphDelivery {
         now: Instant,
     ) {
         self.advance(now);
-        let supervised =
-            matches!(pane, Endpoint::Local(id) if self.supervision.groups.contains_key(&id));
+        let supervised = self.supervision.groups.contains_key(&pane);
         if !self.by_endpoint.contains_key(&pane) && !supervised {
             return;
         }
@@ -479,7 +478,12 @@ impl GraphDelivery {
                 Endpoint::Local(id) => Some(*id),
                 Endpoint::Remote { .. } => None,
             })
-            .chain(self.supervision.groups.keys().copied())
+            .chain(
+                self.supervision
+                    .groups
+                    .keys()
+                    .filter_map(|endpoint| endpoint.local()),
+            )
             .collect()
     }
 
@@ -488,7 +492,7 @@ impl GraphDelivery {
             || self
                 .supervision
                 .groups
-                .get(&pane)
+                .get(&Endpoint::Local(pane))
                 .is_some_and(supervision::State::needs_observation)
     }
 
@@ -504,9 +508,9 @@ impl GraphDelivery {
             .min()
     }
 
-    fn ready_supervisor(&self, pane: Uuid, now: Instant) -> Option<&GraphObservation> {
-        self.observed.get(&Endpoint::Local(pane)).filter(|sample| {
-            !self.busy.contains_key(&Endpoint::Local(pane))
+    fn ready_supervisor(&self, pane: Endpoint, now: Instant) -> Option<&GraphObservation> {
+        self.observed.get(&pane).filter(|sample| {
+            !self.busy.contains_key(&pane)
                 && fresh(sample, now)
                 && sample.state.evidence == Evidence::ScreenIdle
                 && matches!(sample.kind, Kind::Claude | Kind::Codex)
@@ -531,13 +535,13 @@ impl GraphDelivery {
             group: state.group.clone(),
             gate: state.gate.clone(),
         };
-        self.mark_busy(Endpoint::Local(pane), intent.actor, now);
+        self.mark_busy(pane, intent.actor, now);
         Some(intent)
     }
 
-    pub(super) fn supervised_kind(&self, pane: Uuid, run: Uuid, now: Instant) -> Option<Kind> {
+    pub(super) fn supervised_kind(&self, pane: Endpoint, run: Uuid, now: Instant) -> Option<Kind> {
         self.observed
-            .get(&Endpoint::Local(pane))
+            .get(&pane)
             .filter(|sample| sample.state.run_id == run && fresh(sample, now))
             .map(|sample| sample.kind)
     }
@@ -584,16 +588,30 @@ impl GraphDelivery {
         if unwritten
             && self
                 .busy
-                .get(&Endpoint::Local(intent.pane))
+                .get(&intent.pane)
                 .is_some_and(|busy| busy.actor == intent.actor)
         {
-            let pane = Endpoint::Local(intent.pane);
+            let pane = intent.pane;
             self.busy.remove(&pane);
             self.feed(pane, self.observed.get(&pane).copied(), now);
         } else {
-            self.settle_target(Endpoint::Local(intent.pane), intent.actor, true, now);
+            self.settle_target(intent.pane, intent.actor, true, now);
         }
         self.update_deadline();
+    }
+
+    /// A's latest known blocked round must still match at reservation and
+    /// again after persistence. This is a read of the existing observation,
+    /// not a lease on the remote source's screen.
+    pub(super) fn approval_source_current(&self, candidate: Candidate, now: Instant) -> bool {
+        if !matches!(candidate.cause, Cause::Approval(_)) {
+            return false;
+        }
+        let sample = self
+            .observed
+            .get(&candidate.link.from)
+            .filter(|sample| fresh(sample, now));
+        source_changed(candidate, sample).is_none()
     }
 
     pub(super) fn take_ready(&mut self, now: Instant) -> Option<Intent> {
@@ -1270,14 +1288,23 @@ mod tests {
         graph.reconcile(None, Some(&initial), &terminals, start);
         assert_eq!(graph.observation_owners(), HashSet::from([supervisor]));
         assert!(!graph.samples_pane(supervisor));
-        assert!(graph.supervision.groups[&supervisor].due.is_none());
+        assert!(
+            graph.supervision.groups[&Endpoint::Local(supervisor)]
+                .due
+                .is_none()
+        );
 
         let added = change(&initial, 1, vec![supervise(second)]);
         let at = start + Duration::from_millis(500);
         graph.reconcile(Some(&initial), Some(&added), &terminals, at);
         let due = at + supervision::DEBOUNCE;
-        let gate = graph.supervision.groups[&supervisor].gate.clone();
-        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+        let gate = graph.supervision.groups[&Endpoint::Local(supervisor)]
+            .gate
+            .clone();
+        assert_eq!(
+            graph.supervision.groups[&Endpoint::Local(supervisor)].due,
+            Some(due)
+        );
         assert!(graph.samples_pane(supervisor));
         assert!(!graph.samples_pane(first) && !graph.samples_pane(second));
         graph.observe(
@@ -1294,20 +1321,32 @@ mod tests {
             graph.observed[&Endpoint::Local(supervisor)].state.agent_id,
             id(41)
         );
-        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+        assert_eq!(
+            graph.supervision.groups[&Endpoint::Local(supervisor)].due,
+            Some(due)
+        );
 
         let paused = change(&added, 2, vec![json!({"op":"pause_all","paused":true})]);
         graph.reconcile(Some(&added), Some(&paused), &terminals, due);
         assert!(gate.lock_open().is_none());
         assert!(!graph.samples_pane(supervisor));
-        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+        assert_eq!(
+            graph.supervision.groups[&Endpoint::Local(supervisor)].due,
+            Some(due)
+        );
         let resumed = change(&paused, 3, vec![json!({"op":"pause_all","paused":false})]);
         graph.reconcile(Some(&paused), Some(&resumed), &terminals, due);
         assert!(graph.samples_pane(supervisor));
-        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
-        let gate = graph.supervision.groups[&supervisor].gate.clone();
+        assert_eq!(
+            graph.supervision.groups[&Endpoint::Local(supervisor)].due,
+            Some(due)
+        );
+        let gate = graph.supervision.groups[&Endpoint::Local(supervisor)]
+            .gate
+            .clone();
 
-        let link = resumed.view(&terminals).supervision_groups()[&supervisor].members()[&first];
+        let link = resumed.view(&terminals).supervision_groups()[&Endpoint::Local(supervisor)]
+            .members()[&Endpoint::Local(first)];
         let replacement = change(
             &resumed,
             4,
@@ -1315,8 +1354,13 @@ mod tests {
         );
         graph.reconcile(Some(&resumed), Some(&replacement), &terminals, due);
         assert!(gate.lock_open().is_none());
-        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
-        let gate = graph.supervision.groups[&supervisor].gate.clone();
+        assert_eq!(
+            graph.supervision.groups[&Endpoint::Local(supervisor)].due,
+            Some(due)
+        );
+        let gate = graph.supervision.groups[&Endpoint::Local(supervisor)]
+            .gate
+            .clone();
 
         graph.reconcile(
             Some(&replacement),
@@ -1354,7 +1398,8 @@ mod tests {
                 &terminals,
             )
             .unwrap();
-        let paused_link = document.view(&terminals).supervision_groups()[&id(4)].members()[&id(2)];
+        let paused_link = document.view(&terminals).supervision_groups()[&Endpoint::Local(id(4))]
+            .members()[&Endpoint::Local(id(2))];
         let (document, _) = document.apply(serde_json::from_value(json!({
             "base_revision":1,"operations":[{"op":"pause_link","id":paused_link,"paused":true}],
         })).unwrap(), &terminals).unwrap();
@@ -1376,26 +1421,101 @@ mod tests {
                 .is_none()
         );
         let first = graph.take_supervision(due).unwrap();
-        assert_eq!(first.pane, id(6));
+        assert_eq!(first.pane, Endpoint::Local(id(6)));
         graph.settle_supervision(first, Some(InputWrite::Unwritten), "", due);
         assert_eq!(
-            graph.supervision.groups[&id(6)].due,
+            graph.supervision.groups[&Endpoint::Local(id(6))].due,
             Some(due + supervision::DEBOUNCE)
         );
 
         let second = graph.take_supervision(due).unwrap();
-        assert_eq!(second.pane, id(8));
+        assert_eq!(second.pane, Endpoint::Local(id(8)));
         graph.settle_supervision(second, Some(InputWrite::Unknown), "", due);
-        assert!(graph.supervision.groups[&id(8)].due.is_none());
+        assert!(
+            graph.supervision.groups[&Endpoint::Local(id(8))]
+                .due
+                .is_none()
+        );
         assert!(graph.take_supervision(due).is_none());
         assert_eq!(
             graph
                 .take_supervision(due + supervision::DEBOUNCE)
                 .unwrap()
                 .pane,
-            id(6)
+            Endpoint::Local(id(6))
         );
         assert!(!graph.samples_pane(id(8)));
+    }
+
+    #[test]
+    fn remote_supervision_keeps_offline_group_and_retries_only_proven_unwritten() {
+        let now = Instant::now();
+        let due = now + supervision::DEBOUNCE;
+        let supervisor = Endpoint::Remote {
+            machine_id: id(70),
+            pane_id: id(71),
+        };
+        let member = Endpoint::Remote {
+            machine_id: id(70),
+            pane_id: id(72),
+        };
+        let terminals = HashSet::from([id(1)]);
+        let live = HashSet::from([supervisor, member]);
+        let patch = |rev, operations| {
+            serde_json::from_value(json!({"base_revision":rev,"operations":operations})).unwrap()
+        };
+        let (nodes, _) = graph_links::Document::default()
+            .apply_for_graph(
+                patch(
+                    0,
+                    vec![
+                        json!({"op":"add_node","key":supervisor,"x":0,"y":0}),
+                        json!({"op":"add_node","key":member,"x":0,"y":0}),
+                    ],
+                ),
+                &terminals,
+                &terminals,
+                &live,
+            )
+            .unwrap();
+        let (one, _) = nodes.apply_for_graph(patch(1, vec![
+            json!({"op":"add","from":id(1),"to":supervisor,"limit":10,"rule":{"kind":"supervise"}})]), &terminals, &terminals, &live).unwrap();
+        let (two, _) = one.apply_for_graph(patch(2, vec![
+            json!({"op":"add","from":member,"to":supervisor,"limit":10,"rule":{"kind":"supervise"}})]), &terminals, &terminals, &live).unwrap();
+        let local_active = HashSet::from([Endpoint::Local(id(1))]);
+        let mut graph = GraphDelivery::default();
+        graph.reconcile_endpoints(None, Some(&one), &local_active, now);
+        assert!(graph.supervision.groups[&supervisor].due.is_none());
+        graph.reconcile_endpoints(Some(&one), Some(&two), &local_active, now);
+        assert_eq!(graph.supervision.groups[&supervisor].due, Some(due));
+        assert!(graph.take_supervision(due).is_none());
+        graph.observe_endpoint(
+            supervisor,
+            Some(sample(9, due, Evidence::ScreenIdle, 0)),
+            due,
+        );
+        let intent = graph.take_supervision(due).unwrap();
+        assert_eq!(intent.pane, supervisor);
+        assert_eq!(intent.group.members().len(), 2);
+        graph.settle_supervision(intent, Some(InputWrite::Unknown), "", due);
+        graph.remote_unavailable(supervisor, due);
+        graph.reconcile_endpoints(Some(&two), Some(&two), &local_active, due);
+        graph.observe_endpoint(
+            supervisor,
+            Some(sample(
+                10,
+                due + Duration::from_millis(1),
+                Evidence::ScreenIdle,
+                0,
+            )),
+            due + Duration::from_millis(1),
+        );
+        assert!(graph.supervision.groups[&supervisor].due.is_none());
+        assert!(
+            graph
+                .take_supervision(due + supervision::DEBOUNCE)
+                .is_none()
+        );
     }
 
     #[test]
@@ -1831,6 +1951,60 @@ mod tests {
             sodashitsu_domain::graph_links::trigger::DeliveryKind::for_candidate(intent.candidate),
             Some(sodashitsu_domain::graph_links::trigger::DeliveryKind::ApprovalTrigger)
         );
+    }
+
+    #[test]
+    fn remote_approval_notice_requires_the_same_current_blocked_round() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let local = id(1);
+        let machine = id(90);
+        let remote = Endpoint::Remote {
+            machine_id: machine,
+            pane_id: id(2),
+        };
+        let terminals = HashSet::from([local]);
+        let live = HashSet::from([remote]);
+        let patch = serde_json::from_value(json!({"base_revision":0,"operations":[
+            {"op":"add_node","key":{"machine_id":machine,"pane_id":id(2)},"x":500.0,"y":500.0},
+            {"op":"add","from":{"machine_id":machine,"pane_id":id(2)},"to":local,"limit":5,"rule":{"kind":"approval","mode":"notify","output_lines":2}}
+        ]})).unwrap();
+        let (document, _) = graph_links::Document::default()
+            .apply_for_graph(patch, &terminals, &terminals, &live)
+            .unwrap();
+        let mut graph = GraphDelivery::default();
+        graph.reconcile(None, Some(&document), &terminals, now);
+        graph.observe(
+            local,
+            Some(sample(11, at(0), Evidence::ScreenIdle, 0)),
+            at(0),
+        );
+        graph.observe_endpoint(
+            remote,
+            Some(sample(22, at(0), Evidence::ScreenWorking, 0)),
+            at(0),
+        );
+        let mut blocked = sample(22, at(10), Evidence::ScreenBlocked, 0);
+        blocked.state.approval_round = Some(1);
+        graph.observe_endpoint(remote, Some(blocked), at(10));
+        graph.advance(at(1010));
+        let intent = graph.take_ready(at(1010)).expect("confirmed blocked round");
+        assert_eq!(intent.candidate.cause, Cause::Approval(1));
+        assert_eq!(
+            sodashitsu_domain::graph_links::trigger::DeliveryKind::for_candidate(intent.candidate),
+            Some(sodashitsu_domain::graph_links::trigger::DeliveryKind::ApprovalNotice)
+        );
+        assert!(graph.approval_source_current(intent.candidate, at(1010)));
+        let mut next = sample(22, at(1011), Evidence::ScreenBlocked, 0);
+        next.state.approval_round = Some(2);
+        graph.observe_endpoint(remote, Some(next), at(1011));
+        assert!(!graph.approval_source_current(intent.candidate, at(1011)));
+        graph.observe_endpoint(
+            remote,
+            Some(sample(22, at(1012), Evidence::ScreenIdle, 0)),
+            at(1012),
+        );
+        assert!(!graph.approval_source_current(intent.candidate, at(1012)));
     }
 
     #[test]

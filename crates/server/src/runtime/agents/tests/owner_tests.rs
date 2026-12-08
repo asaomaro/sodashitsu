@@ -2121,10 +2121,13 @@ async fn graph_approval_replacement_cannot_use_the_old_source_after_body() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn graph_approval_waiting_for_a_working_target_is_cancelled_by_source_resolution() {
-    use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE, drawable_agent};
+    use crate::runtime::test_graph_pty::{CODEX_IDLE, drawable_agent, recording_key_agent};
     use sodashitsu_agent_observation::Evidence;
 
-    let live = Live::mode(true, true).await;
+    let fixture = Fixture::new().await;
+    let (launcher, _recorded, approval) =
+        recording_key_agent(&fixture.path.join("approval-source"));
+    let live = Live::launch(fixture, launcher).await;
     let program = drawable_agent(&live.f.path.join("working-receiver"));
     let pane = live
         .hub
@@ -2159,16 +2162,24 @@ async fn graph_approval_waiting_for_a_working_target_is_cancelled_by_source_reso
     .await;
     let working = format!("{CODEX_IDLE}\x1b[21;1H  ◦ Working (2s • esc to interrupt)\x1b[22;3H");
     set_target_screen(&working).await.unwrap();
-    live.input(CODEX_IDLE.as_bytes()).await;
     wait_graph_evidence(&live, live.f.pane, Evidence::ScreenIdle).await;
     wait_graph_evidence(&live, to, Evidence::ScreenWorking).await;
-    live.input(CODEX_APPROVAL.as_bytes()).await;
+    fs::write(&approval, b"").unwrap();
     let waiting = wait_for_graph_history(&live).await;
     assert_eq!(waiting.len(), 1, "{waiting:?}");
     assert_eq!(waiting[0]["result"], "waiting");
     assert_eq!(approval_slots(&live, to), 0);
 
-    live.input(CODEX_IDLE.as_bytes()).await;
+    let repaint = approval.with_file_name("repaint");
+    let repainted = approval.with_file_name("repainted");
+    fs::write(repaint, b"").unwrap();
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while !repainted.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
     wait_graph_evidence(&live, live.f.pane, Evidence::ScreenIdle).await;
     set_target_screen(CODEX_IDLE).await.unwrap();
     wait_graph_evidence(&live, to, Evidence::ScreenIdle).await;

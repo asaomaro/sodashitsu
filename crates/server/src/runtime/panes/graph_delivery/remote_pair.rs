@@ -3,6 +3,7 @@ use super::mixed_authority::MixedWrite;
 use crate::runtime::{
     lifecycle::{Clients, RunSendGate},
     machines::graph_proof::RemoteProof,
+    panes::Source,
 };
 use sodashitsu_domain::graph_links::DeliveryReservation;
 use sodashitsu_protocol::graph_agent::Cause;
@@ -73,10 +74,57 @@ impl RemotePairWrite {
         self.with_current(f)
     }
 }
+pub(in crate::runtime::panes) struct RemoteSupervisionWrite {
+    pub source: Source,
+    pub members: Vec<uuid::Uuid>,
+    pub clients: Arc<Clients>,
+    pub rule: Arc<RunSendGate>,
+    pub remote: RemoteProof,
+    pub deadline: Instant,
+}
+impl RemoteSupervisionWrite {
+    fn with_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        if Instant::now() >= self.deadline {
+            return None;
+        }
+        self.clients.while_running(|| {
+            self.source
+                .with_workspace_epochs(&[], |document| {
+                    let members = document
+                        .snapshot()
+                        .workspaces
+                        .iter()
+                        .flat_map(|workspace| &workspace.tabs)
+                        .flat_map(|tab| &tab.panes)
+                        .filter(|pane| {
+                            pane.content.terminal().is_some()
+                                && self.members.binary_search(&pane.id).is_ok()
+                        })
+                        .count();
+                    if members != self.members.len() {
+                        return None;
+                    }
+                    let _rule = self.rule.lock_open()?;
+                    self.remote
+                        .with_current(|| {
+                            if Instant::now() >= self.deadline {
+                                None
+                            } else {
+                                Some(f())
+                            }
+                        })
+                        .flatten()
+                })
+                .ok()
+                .flatten()
+        })
+    }
+}
 #[derive(Clone)]
 pub(in crate::runtime::panes) enum RemoteScope {
     Mixed(Arc<MixedWrite>),
     Pair(Arc<RemotePairWrite>),
+    Supervision(Arc<RemoteSupervisionWrite>),
 }
 impl RemoteScope {
     pub fn mixed(&self) -> Option<&Arc<MixedWrite>> {
@@ -92,42 +140,49 @@ impl RemoteScope {
         match self {
             Self::Mixed(s) => &s.remote,
             Self::Pair(s) => &s.from,
+            Self::Supervision(s) => &s.remote,
         }
     }
     pub fn destination(&self) -> &RemoteProof {
         match self {
             Self::Mixed(s) => &s.remote,
             Self::Pair(s) => &s.to,
+            Self::Supervision(s) => &s.remote,
         }
     }
     pub fn deadline(&self) -> Instant {
         match self {
             Self::Mixed(s) => s.deadline,
             Self::Pair(s) => s.deadline,
+            Self::Supervision(s) => s.deadline,
         }
     }
     pub fn with_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Mixed(s) => s.with_current(f),
             Self::Pair(s) => s.with_current(f),
+            Self::Supervision(s) => s.with_current(f),
         }
     }
     pub fn write_if_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Mixed(s) => s.write_if_current(f),
             Self::Pair(s) => s.write_if_current(f),
+            Self::Supervision(s) => s.with_current(f),
         }
     }
     pub fn accept_tail(&self, cause: Cause) -> bool {
         match self {
             Self::Mixed(s) => s.with_current(|| ()).is_some(),
             Self::Pair(s) => s.accept_tail(cause),
+            Self::Supervision(_) => false,
         }
     }
     pub fn commit_reservation(&self, r: DeliveryReservation) -> bool {
         match self {
             Self::Mixed(s) => s.commit_reservation(r),
             Self::Pair(s) => s.commit_reservation(r),
+            Self::Supervision(_) => false,
         }
     }
 }
@@ -233,5 +288,134 @@ mod tests {
         rule.close();
         assert!(pair.with_current(|| ()).is_none());
         assert!(pair.write_if_current(|| ()).is_none());
+    }
+    #[tokio::test]
+    async fn supervision_requires_current_proof_and_rule_but_no_tail_or_reservation() {
+        let (link, _owner, _peer) = link::test_pair_link();
+        let epoch = Epoch::new(Uuid::new_v4()).unwrap();
+        let life = Arc::new(Mutex::new(true));
+        let sample = Sample {
+            run: Run {
+                workspace_id: Uuid::new_v4(),
+                tab_id: Uuid::new_v4(),
+                pane_id: Uuid::new_v4(),
+                run_id: Uuid::new_v4(),
+                agent_id: Uuid::new_v4(),
+            },
+            evidence: Evidence::Idle,
+            kind: AgentKind::Claude,
+            completed: 0,
+            approval_round: None,
+            age_ms: 0,
+            display: None,
+        };
+        let now = Instant::now();
+        let proof = RemoteProof::from_sample(
+            epoch,
+            link,
+            Arc::new(Mutex::new(true)),
+            life.clone(),
+            Arc::new(tokio::sync::Semaphore::new(1)),
+            &sample,
+            now,
+            now,
+        )
+        .unwrap();
+        let rule = Arc::new(RunSendGate::default());
+        let source = Source::new(Arc::new(
+            sodashitsu_domain::SessionDocument::new(sodashitsu_domain::Snapshot::empty(0)).unwrap(),
+        ));
+        let scope = RemoteScope::Supervision(Arc::new(RemoteSupervisionWrite {
+            source,
+            members: Vec::new(),
+            clients: Clients::new(),
+            rule: rule.clone(),
+            remote: proof,
+            deadline: now + Duration::from_secs(1),
+        }));
+        assert!(scope.write_if_current(|| ()).is_some());
+        *life.lock().unwrap() = false;
+        assert!(scope.write_if_current(|| ()).is_none());
+        *life.lock().unwrap() = true;
+        rule.close();
+        assert!(scope.write_if_current(|| ()).is_none());
+    }
+    #[tokio::test]
+    async fn supervision_physical_fence_rejects_deleted_local_member_before_gate_reconcile() {
+        use sodashitsu_domain::{SessionDocument, Snapshot, Workspace};
+        use sodashitsu_extension_host::controller::{Controller, Options};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let workspace = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let member = workspace.tabs[0].panes[0].id;
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.workspaces.push(workspace);
+        let before = Arc::new(SessionDocument::new(snapshot).unwrap());
+        let source = Source::new(before.clone());
+        let path = std::env::temp_dir().join(format!("soda-supervision-source-{}", Uuid::new_v4()));
+        let controller = Controller::new(Options::new(path.clone(), path.clone(), path)).unwrap();
+        source.bind_scope(controller.link()).unwrap();
+        let clients = Clients::new();
+        let (link, _owner, _peer) = link::test_pair_link();
+        let epoch = Epoch::new(Uuid::new_v4()).unwrap();
+        let sample = Sample {
+            run: Run {
+                workspace_id: Uuid::new_v4(),
+                tab_id: Uuid::new_v4(),
+                pane_id: Uuid::new_v4(),
+                run_id: Uuid::new_v4(),
+                agent_id: Uuid::new_v4(),
+            },
+            evidence: Evidence::Idle,
+            kind: AgentKind::Claude,
+            completed: 0,
+            approval_round: None,
+            age_ms: 0,
+            display: None,
+        };
+        let now = Instant::now();
+        let proof = RemoteProof::from_sample(
+            epoch,
+            link,
+            Arc::new(Mutex::new(true)),
+            Arc::new(Mutex::new(true)),
+            Arc::new(tokio::sync::Semaphore::new(1)),
+            &sample,
+            now,
+            now,
+        )
+        .unwrap();
+        let gate = Arc::new(RunSendGate::default());
+        let scope = RemoteScope::Supervision(Arc::new(RemoteSupervisionWrite {
+            source: source.clone(),
+            members: vec![member],
+            clients: clients.clone(),
+            rule: gate.clone(),
+            remote: proof,
+            deadline: now + Duration::from_secs(4),
+        }));
+        assert_eq!(scope.write_if_current(|| 1), Some(1));
+        let mut after = before.snapshot().clone();
+        after.workspaces.clear();
+        after.saved_ms += 1;
+        source
+            .publish_fixture(
+                &before,
+                Arc::new(SessionDocument::new(after).unwrap()),
+                &clients,
+            )
+            .unwrap();
+        // The graph gate is intentionally still open: topology reconciliation
+        // has not happened. The physical callback must nonetheless be fenced.
+        assert!(gate.lock_open().is_some());
+        let polled = AtomicBool::new(false);
+        assert!(
+            scope
+                .write_if_current(|| {
+                    polled.store(true, Ordering::SeqCst);
+                })
+                .is_none()
+        );
+        assert!(!polled.load(Ordering::SeqCst));
+        controller.stop_now();
     }
 }

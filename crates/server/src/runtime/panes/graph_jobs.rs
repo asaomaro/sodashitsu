@@ -46,7 +46,8 @@ impl ActiveFlight {
 
 pub(super) struct SupervisionFlight {
     intent: SupervisionIntent,
-    scope: Arc<SupervisionWrite>,
+    scope: Option<Arc<SupervisionWrite>>,
+    remote: Option<Arc<crate::runtime::panes::graph_delivery::remote_pair::RemoteScope>>,
     preview: String,
     waiting: Waiting,
 }
@@ -181,21 +182,72 @@ impl State {
         let Some(intent) = self.graph_delivery.take_supervision(now) else {
             return;
         };
-        let target = self
-            .current()
-            .ok()
-            .and_then(|document| self.graph_endpoint(&document, intent.pane, intent.actor.run_id));
-        if let Some(target) = target {
-            let scope = Arc::new(SupervisionWrite::new(
-                self.source.clone(),
-                self.clients.clone(),
-                target,
-                &intent,
-                now + PREPARE_LIFETIME,
-            ));
+        use crate::runtime::panes::graph_delivery::remote_pair::{
+            RemoteScope, RemoteSupervisionWrite,
+        };
+        use sodashitsu_domain::graph_links::Endpoint;
+        let deadline = now + PREPARE_LIFETIME;
+        let (scope, remote) = match intent.pane {
+            Endpoint::Local(pane) => {
+                let target = self
+                    .current()
+                    .ok()
+                    .and_then(|document| self.graph_endpoint(&document, pane, intent.actor.run_id));
+                (
+                    target.map(|target| {
+                        Arc::new(SupervisionWrite::new(
+                            self.source.clone(),
+                            self.clients.clone(),
+                            target,
+                            &intent,
+                            deadline,
+                        ))
+                    }),
+                    None,
+                )
+            }
+            Endpoint::Remote {
+                machine_id,
+                pane_id,
+            } => {
+                let remote = self
+                    .graph_remote_proofs
+                    .get(&intent.pane)
+                    .cloned()
+                    .and_then(|proof| {
+                        let run = proof.run();
+                        if proof.machine() != machine_id
+                            || run.pane_id != pane_id
+                            || run.run_id != intent.actor.run_id
+                            || run.agent_id != intent.actor.agent_id
+                        {
+                            return None;
+                        }
+                        let scope =
+                            Arc::new(RemoteScope::Supervision(Arc::new(RemoteSupervisionWrite {
+                                source: self.source.clone(),
+                                members: intent
+                                    .group
+                                    .members()
+                                    .keys()
+                                    .filter_map(|endpoint| endpoint.local())
+                                    .collect(),
+                                clients: self.clients.clone(),
+                                rule: intent.gate.clone(),
+                                remote: proof,
+                                deadline,
+                            })));
+                        scope.with_current(|| ())?;
+                        Some(scope)
+                    });
+                (None, remote)
+            }
+        };
+        if scope.is_some() || remote.is_some() {
             self.graph_flight = Some(ActiveFlight::Supervision(SupervisionFlight {
                 intent,
                 scope,
+                remote,
                 preview: String::new(),
                 waiting: Box::pin(async { Progress::SupervisionRetry }),
             }));
@@ -206,56 +258,137 @@ impl State {
         }
     }
 
+    fn supervision_notice(&self, intent: &SupervisionIntent, now: Instant) -> Option<String> {
+        use sodashitsu_domain::graph_links::Endpoint;
+        let document = self.current().ok()?;
+        let profiles = self
+            .auto_shared
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .and_then(|shared| {
+                shared
+                    .machines
+                    .get()
+                    .and_then(|machines| machines.manager.registry().ok())
+            })
+            .map(|(_, rows)| {
+                rows.into_iter()
+                    .map(|row| (row.profile.id(), row.profile.label().to_owned()))
+                    .collect::<BTreeMap<_, _>>()
+            })
+            .unwrap_or_default();
+        // Use the graph settings watcher's already-published catalog when it is
+        // current. This read never starts or extends a remote catalog request.
+        let catalog_labels =
+            self.auto_shared
+                .get()
+                .and_then(std::sync::Weak::upgrade)
+                .and_then(|shared| {
+                    shared.machines.get().and_then(|machines| {
+                        machines.metadata.graph_catalog(&machines.manager).ok()
+                    })
+                })
+                .and_then(|catalog| {
+                    if !catalog.stamp.current() {
+                        return None;
+                    }
+                    Some(
+                        catalog
+                            .rows
+                            .into_iter()
+                            .filter(|row| row.available)
+                            .flat_map(|row| {
+                                row.panes.into_iter().map(move |pane| {
+                                    ((row.machine_id, pane.pane.pane_id), pane.pane.label)
+                                })
+                            })
+                            .collect::<BTreeMap<_, _>>(),
+                    )
+                })
+                .unwrap_or_default();
+        let mut rows = Vec::new();
+        for endpoint in intent.group.members().keys().copied() {
+            match endpoint {
+                Endpoint::Local(pane_id) => {
+                    let pane = document
+                        .snapshot()
+                        .workspaces
+                        .iter()
+                        .flat_map(|w| &w.tabs)
+                        .flat_map(|t| &t.panes)
+                        .find(|pane| pane.id == pane_id && pane.content.terminal().is_some())?;
+                    let kind = self.slots.get(&pane_id).and_then(|slot| {
+                        let run = slot.run_id.filter(|run| slot.active_run(*run))?;
+                        self.graph_delivery
+                            .supervised_kind(endpoint, run, now)
+                            .map(|kind| format!("{kind:?}"))
+                            .or_else(|| {
+                                GraphRun::from_report(run, &slot.report)
+                                    .agent
+                                    .map(str::to_owned)
+                            })
+                    });
+                    let context = if matches!(intent.pane, Endpoint::Local(_)) {
+                        "手元"
+                    } else {
+                        "接続元 A"
+                    };
+                    rows.push((
+                        pane_id,
+                        pane.label.clone().unwrap_or_default(),
+                        kind,
+                        context.to_owned(),
+                    ));
+                }
+                Endpoint::Remote {
+                    machine_id,
+                    pane_id,
+                } => {
+                    let name = profiles.get(&machine_id).map(String::as_str).unwrap_or("");
+                    let context = if matches!(intent.pane, Endpoint::Remote { machine_id: owner, .. } if owner == machine_id)
+                    {
+                        format!("手元・機器 {name} {machine_id}")
+                    } else {
+                        format!("機器 {name} {machine_id}")
+                    };
+                    let kind = self
+                        .graph_remote_values
+                        .get(&endpoint)
+                        .map(|sample| format!("{:?}", sample.kind));
+                    let label = catalog_labels
+                        .get(&(machine_id, pane_id))
+                        .cloned()
+                        .unwrap_or_default();
+                    rows.push((pane_id, label, kind, context));
+                }
+            }
+        }
+        let summaries = rows
+            .iter()
+            .map(|(pane, label, kind, context)| MemberSummary {
+                pane: *pane,
+                label,
+                kind: kind.as_deref(),
+                context,
+            })
+            .collect::<Vec<_>>();
+        notice(&summaries, GRAPH_BODY_BYTES).ok()
+    }
+
     fn admit_supervision_prompt(
         &mut self,
         intent: &SupervisionIntent,
         scope: &Arc<SupervisionWrite>,
         now: Instant,
     ) -> Option<(Waiting, String)> {
-        let document = self.current().ok()?;
-        let members = document
-            .snapshot()
-            .workspaces
-            .iter()
-            .flat_map(|workspace| &workspace.tabs)
-            .flat_map(|tab| &tab.panes)
-            .filter(|pane| {
-                pane.content.terminal().is_some() && intent.group.members().contains_key(&pane.id)
-            })
-            .map(|pane| {
-                let kind = self.slots.get(&pane.id).and_then(|slot| {
-                    let run = slot.run_id.filter(|run| slot.active_run(*run))?;
-                    self.graph_delivery
-                        .supervised_kind(pane.id, run, now)
-                        .map(|kind| format!("{kind:?}"))
-                        .or_else(|| {
-                            GraphRun::from_report(run, &slot.report)
-                                .agent
-                                .map(str::to_owned)
-                        })
-                });
-                (pane.id, (pane.label.as_deref().unwrap_or_default(), kind))
-            })
-            .collect::<BTreeMap<_, _>>();
-        if members.len() != intent.group.members().len() {
-            return None;
-        }
-        let rows = members
-            .iter()
-            .map(|(&pane, (label, kind))| MemberSummary {
-                pane,
-                label,
-                kind: kind.as_deref(),
-            })
-            .collect::<Vec<_>>();
-        let text = notice(&rows, GRAPH_BODY_BYTES).ok()?;
+        let text = self.supervision_notice(intent, now)?;
         let history = preview(&text);
         let deadline = scope.deadline();
         scope.with_current(|| ())?;
         let current = Arc::new(InputGate::default());
         let slot = self
             .slots
-            .get_mut(&intent.pane)
+            .get_mut(&intent.pane.local()?)
             .filter(|slot| slot.active_run(intent.actor.run_id))?;
         if slot
             .active_prompt
@@ -299,20 +432,24 @@ impl State {
         use agents::Failure as AgentFailure;
         let owner = self
             .slots
-            .get(&flight.intent.pane)
+            .get(&flight.intent.pane.local().ok_or(AgentFailure::Changed)?)
             .filter(|slot| slot.active_run(flight.intent.actor.run_id))
             .and_then(|slot| slot.handle.as_ref())
             .ok_or(AgentFailure::Changed)?;
         let admission = self
             .agents
-            .bind_supervision_input(flight.scope.clone())
+            .bind_supervision_input(flight.scope.clone().ok_or(AgentFailure::Changed)?)
             .and_then(|target| self.agents.admit(target))?;
         let (reply, receive) = oneshot::channel();
         owner.observe_agent(agents::Job {
             admission,
             reply: ObservationReply::Caller(reply),
         });
-        let deadline = flight.scope.deadline();
+        let deadline = flight
+            .scope
+            .as_ref()
+            .ok_or(AgentFailure::Changed)?
+            .deadline();
         Ok(Box::pin(async move {
             Progress::SupervisionObserved(wait_for_actor(receive, deadline).await)
         }))
@@ -338,17 +475,46 @@ impl State {
                 self.kick_graph_delivery();
                 return;
             }
+            Progress::SupervisionRetry if flight.remote.is_some() => {
+                let remote = flight.remote.as_ref().unwrap();
+                self.supervision_notice(&flight.intent, now)
+                    .and_then(|text| {
+                        remote.with_current(|| ())?;
+                        flight.preview = preview(&text);
+                        let receive = crate::runtime::panes::graph_delivery::remote_lane::submit(
+                            remote.destination().link(),
+                            remote.clone(),
+                            1,
+                            text,
+                        );
+                        Some(Box::pin(async move {
+                            use crate::runtime::panes::graph_delivery::remote_lane::Receipt;
+                            Progress::SupervisionWritten(match receive.await {
+                                Ok(Receipt::Written) => InputWrite::Written(1),
+                                Ok(Receipt::Unwritten) => InputWrite::Unwritten,
+                                Ok(Receipt::Partial) => InputWrite::Partial(1),
+                                _ => InputWrite::Unknown,
+                            })
+                        }) as Waiting)
+                    })
+            }
             Progress::SupervisionRetry => match self.observe_supervision(&flight) {
                 Ok(waiting) => Some(waiting),
                 Err(agents::Failure::Busy)
-                    if now + agents::RUN_INTERVAL < flight.scope.deadline() =>
+                    if flight
+                        .scope
+                        .as_ref()
+                        .is_some_and(|scope| now + agents::RUN_INTERVAL < scope.deadline()) =>
                 {
                     Some(retry_observation())
                 }
                 Err(_) => None,
             },
             Progress::SupervisionObserved(Err(agents::Failure::Busy))
-                if now + agents::RUN_INTERVAL < flight.scope.deadline() =>
+                if flight
+                    .scope
+                    .as_ref()
+                    .is_some_and(|scope| now + agents::RUN_INTERVAL < scope.deadline()) =>
             {
                 Some(retry_observation())
             }
@@ -359,7 +525,10 @@ impl State {
                         && actor.evidence() == Evidence::ScreenIdle
                 }) =>
             {
-                self.admit_supervision_prompt(&flight.intent, &flight.scope, now)
+                flight
+                    .scope
+                    .as_ref()
+                    .and_then(|scope| self.admit_supervision_prompt(&flight.intent, scope, now))
                     .map(|(waiting, preview)| {
                         flight.preview = preview;
                         waiting
@@ -1006,7 +1175,11 @@ impl State {
         let target = (|| {
             if !matches!(
                 DeliveryKind::for_candidate(candidate),
-                Some(DeliveryKind::Completion | DeliveryKind::ApprovalTrigger)
+                Some(
+                    DeliveryKind::Completion
+                        | DeliveryKind::ApprovalTrigger
+                        | DeliveryKind::ApprovalNotice
+                )
             ) {
                 return None;
             }
@@ -1076,7 +1249,16 @@ impl State {
             } else {
                 candidate.source
             };
-            if run.run_id != expected.run_id
+            let Endpoint::Remote {
+                machine_id,
+                pane_id,
+            } = remote
+            else {
+                return None;
+            };
+            if proof.machine() != machine_id
+                || run.pane_id != pane_id
+                || run.run_id != expected.run_id
                 || run.agent_id != expected.agent_id
                 || proof.with_current(|| ()).is_none()
             {
@@ -1130,6 +1312,59 @@ impl State {
                 .filter_map(|(endpoint, proof)| proof.with_current(|| ()).map(|_| *endpoint)),
         );
         active
+    }
+
+    fn approval_source_label(&self, endpoint: sodashitsu_domain::graph_links::Endpoint) -> String {
+        use sodashitsu_domain::graph_links::Endpoint;
+        match endpoint {
+            Endpoint::Local(pane) => self
+                .current()
+                .ok()
+                .and_then(|document| {
+                    document
+                        .snapshot()
+                        .workspaces
+                        .iter()
+                        .flat_map(|workspace| &workspace.tabs)
+                        .flat_map(|tab| &tab.panes)
+                        .find(|item| item.id == pane)
+                        .and_then(|item| item.label.clone())
+                })
+                .unwrap_or_default(),
+            Endpoint::Remote {
+                machine_id,
+                pane_id,
+            } => {
+                let catalog = self
+                    .auto_shared
+                    .get()
+                    .and_then(std::sync::Weak::upgrade)
+                    .and_then(|shared| {
+                        shared.machines.get().and_then(|machines| {
+                            machines.metadata.graph_catalog(&machines.manager).ok()
+                        })
+                    });
+                let row = catalog
+                    .as_ref()
+                    .filter(|catalog| catalog.stamp.current())
+                    .and_then(|catalog| {
+                        catalog.rows.iter().find(|row| row.machine_id == machine_id)
+                    });
+                let label = row
+                    .filter(|row| row.available)
+                    .and_then(|row| row.panes.iter().find(|pane| pane.pane.pane_id == pane_id))
+                    .map(|pane| pane.pane.label.as_str())
+                    .unwrap_or("");
+                let fallback = format!("pane {}", &pane_id.to_string()[..8]);
+                let label = if label.trim().is_empty() {
+                    fallback.as_str()
+                } else {
+                    label
+                };
+                let machine = row.map(|row| row.label.as_str()).unwrap_or("");
+                format!("{label}・機器 {machine} {machine_id}")
+            }
+        }
     }
 
     fn mixed_barrier(&self, refund: bool) -> Result<Waiting> {
@@ -1374,6 +1609,11 @@ impl State {
             .await
             .is_err()
             || flight.scope.with_current(|| ()).is_none()
+            || (DeliveryKind::for_candidate(flight.intent.candidate)
+                == Some(DeliveryKind::ApprovalNotice)
+                && !self
+                    .graph_delivery
+                    .approval_source_current(flight.intent.candidate, Instant::now()))
         {
             Err(Error::Conflict)
         } else {
@@ -1389,8 +1629,15 @@ impl State {
                     .iter()
                     .map(String::as_str)
                     .collect();
+                let label = if DeliveryKind::for_candidate(flight.intent.candidate)
+                    == Some(DeliveryKind::ApprovalNotice)
+                {
+                    self.approval_source_label(flight.intent.candidate.link.from)
+                } else {
+                    String::new()
+                };
                 let text = link
-                    .delivery_text("", &selected, GRAPH_BODY_BYTES)
+                    .delivery_text(&label, &selected, GRAPH_BODY_BYTES)
                     .map_err(|_| Error::InvalidInput)?;
                 let (next, bytes, reservation) = document
                     .reserve_delivery_for_endpoints(
@@ -1411,6 +1658,12 @@ impl State {
                         flight.reservation = Some(reservation);
                         flight.preview = Some(preview(&text));
                         if flight.scope.commit_reservation(reservation)
+                            && (DeliveryKind::for_candidate(flight.intent.candidate)
+                                != Some(DeliveryKind::ApprovalNotice)
+                                || self.graph_delivery.approval_source_current(
+                                    flight.intent.candidate,
+                                    Instant::now(),
+                                ))
                             && flight.scope.write_if_current(|| ()).is_some()
                         {
                             waiting = if flight.local_source || flight.scope.is_pair() {

@@ -62,9 +62,15 @@ impl TriggerLink<'_> {
         budget: usize,
     ) -> Result<(String, usize), Error> {
         let mut name = inline_name(label);
-        let pane = self.identity().from.to_string();
+        let endpoint = self.identity().from;
+        let pane = endpoint.to_string();
         if name.trim().is_empty() {
-            name = format!("pane {}", &pane[..8]);
+            let pane_id = match endpoint {
+                super::Endpoint::Local(pane_id) | super::Endpoint::Remote { pane_id, .. } => {
+                    pane_id
+                }
+            };
+            name = format!("pane {}", &pane_id.to_string()[..8]);
         }
         let mut body =
             format!("配下 {name}（{pane}）が承認待ちです。画面の末尾（{count} 行）:\n\n");

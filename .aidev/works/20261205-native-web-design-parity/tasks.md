@@ -193,3 +193,11 @@ T4遠隔グラフの中間実績（D102–D104/デバッグD1）: 既存GraphCan
 
 ## T4 D106 限定接続チェックポイント
 両遠隔の通常Trigger（別B/C、同B別pane）を既存GraphAgent/Tail/予約/履歴へ接続し、84domain/24Web/22serverと採用Vueの実SSH client・PTYで確認した。再接続baseline・新規completion、無関係pane非入力、既存A↔Bの退行確認を含む。T4全体は未完了のまま、remote監督・承認代理と全体点検を継続する。詳細はtest-result D106。
+
+D107のT4追加対象: domain `graph_links/supervision.rs`、server `graph_delivery.rs`・`graph_delivery/{supervision,authority,remote_pair}.rs`・`graph_jobs.rs`、採用LinkPanelとNativeGraph。遠隔監督の構成・失効・履歴と回数不変を既存試験と限定実PTYで検証する。遠隔Approvalは次の残差として拒否を維持。
+
+D108のT4追加対象: domain `graph_links.rs`/`graph_links/message.rs`/tests、server `graph_delivery.rs`/`graph_jobs.rs`、採用LinkPanel/NativeGraph。遠隔notifyの同blocked round・Tail本文/no-reply・回数と履歴を確認し、遠隔delegateは全入口で拒否する。重いbuildはD107とまとめ、未検証を受入へ計上しない。
+
+T6再起動の追加実績: 保存済み遠隔WebプレビューをA通常再起動後に同じcatalog UUIDで復元し、旧ready要求・frame/viewer退役、新helperで実HTTP/WS再表示、削除/unwatch/B設定不変と両server正常終了を候補GUIで確認。単一行・直接資格再照会なしの限定証拠であり、実Portal/他OS・残T6接続・正式配布を受入済みとしない。
+
+T4 D107/D108限定実績: 87domain/27Web/型検査、server限定35成功とD109で修正した1ケースの通常3回成功、採用Vueの監督・承認通知の実SSH client/PTY GUIを確認。D109は画面出力を既存自然stdout fixtureへ修正し、期待resolvedを維持した。監督通知のused0・構成/label、承認notifyのTail/同round非再送/解決取消を確認し、遠隔delegate拒否は維持。正式T4taskcheck/cross/fresh final/配布と全体受入率は据置き。

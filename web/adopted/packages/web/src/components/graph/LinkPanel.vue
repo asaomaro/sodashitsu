@@ -143,6 +143,7 @@ const heading = computed(() => {
     : `線: ${title}（${kindName.value}）`;
 });
 const promptHasOutput = computed(() => form.prompt.includes(OUTPUT_PLACEHOLDER));
+const hasRemoteEnd = computed(() => !form.from.startsWith("local:") || !form.to.startsWith("local:"));
 
 function reloadLatest(): void {
   Object.assign(form, formOf(props.link, props.newEnds));
@@ -210,8 +211,8 @@ function payload(): LinkPanelSave {
 
 function save(): void {
   if (props.saving || props.gone) return;
-  if (form.kind !== "trigger" && (!form.from.startsWith("local:") || !form.to.startsWith("local:"))) {
-    issues.value = [{ code: "config_mismatch", message: "監督と承認の代理は手元の pane 同士でのみ利用できます。" }];
+  if (form.kind === "approval" && form.approvalMode === "delegate" && hasRemoteEnd.value) {
+    issues.value = [{ code: "config_mismatch", message: "遠隔 pane を含む場合、返答まで任せることはできません。知らせるだけを選んでください。" }];
     return;
   }
   const range = rangeIssues();
@@ -311,8 +312,8 @@ defineExpose({ requestClose, focusFirstField, showConflict });
     <fieldset v-if="isNew" class="link-panel-field">
       <legend>種類</legend>
       <label><input v-model="form.kind" type="radio" value="trigger" /> トリガ（状態で送る）</label>
-      <label v-if="form.from.startsWith('local:') && form.to.startsWith('local:')"><input v-model="form.kind" type="radio" value="supervise" /> 監督</label>
-      <label v-if="form.from.startsWith('local:') && form.to.startsWith('local:')"><input v-model="form.kind" type="radio" value="approval" /> 承認の代理</label>
+      <label><input v-model="form.kind" type="radio" value="supervise" /> 監督</label>
+      <label><input v-model="form.kind" type="radio" value="approval" /> 承認の代理</label>
     </fieldset>
 
     <div class="link-panel-ends">
@@ -380,6 +381,9 @@ defineExpose({ requestClose, focusFirstField, showConflict });
           <option value="delegate">返答まで任せる</option>
         </select>
       </label>
+      <p v-if="hasRemoteEnd" class="link-panel-hint" role="note">
+        遠隔 pane を含む場合は知らせるだけを利用できます。返答まで任せることはできません。
+      </p>
       <p v-if="form.approvalMode === 'delegate'" class="link-panel-warn" role="note">
         ⚠ 監督役のエージェントが承認に答えます（人の承認をエージェントに任せます）。
       </p>

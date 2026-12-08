@@ -1824,3 +1824,40 @@ D106追加実測:
 - GUI v3ではB→C出力転送、C→B blocked、同B→Bの実入力と成功イベントまで確認。上限到達したB→Cに追加completionが発生すると正規のskipped/limit履歴も残るため、全履歴件数=成功回数というfixture期待値が誤りだった。v4はsent件数/本文とusedを一致させ、追加履歴はused==limit時のskipped/limitだけ許可する。製品変更・再buildなし。
 - 最終 `remote-pair-gui-v4`: **exit0/69.702秒**、ログSHA `79b5842812ecb75b9c6480104a2fc662c8d3d4886c67373f45ebfdcf02ea90e6`。採用Vueから3ノード登録・3線作成、B→C done+3行の実Tail（marker/composer/footer）、C→B blocked、同B1→B2 doneを確認。B再接続後6秒は実入力不変、次の新規completionでB2へ一度追加、計4sentをブラウザ受信で確認。PTYは期待するbracketed paste+Enterの全bytesに一致、無関係pane0、Aのusedと履歴一致、B/Cの保存graphは空。画像・JSエラー0・通常終了cleanupを確認。これはGraphAgent認証済み実通信と同一lane二端点の利用証拠であり、実Codex provider/sshd/正式埋込配布の受入ではない。
 - scoped点検はdomain/Web0、backend1→修正再点検0、fixture静的0。T4全体taskcheck/cross/fresh finalは継続。次はremote監督・承認代理、T6残差・T7正式配布であり、全体進捗率は据置。
+
+### D107 遠隔監督通知（検証中）
+
+private提案の独立点検でlocal配下削除のpublication後/reconcile前の物理送信競合と、catalog pane label未採用を各1件特定。Sourceの同期境界でlocal実在確認・group gate・remote proofを保持し、既存のcurrent catalog publicationからlabelを取る修正を適用し、修正再点検0件。`remote-supervision-short-v1` はdomain graph_links **86件**、Web graph **25件**、vue-tsc、server --tests型検査を成功した。実行receiptを参照し、実配送・通常binary/配布受入とは区別する。
+
+### D108 遠隔承認通知（検証中）
+
+- private独立内部点検0件。`remote-approval-notify-short-v1`: exit0/196.593秒、domain graph_links **87件**、Web graph **27件**、vue-tsc、server --tests型検査成功。ログSHA `00c79886ddc89e5ccf1d00751c3caa409f4d9eecb4c3a86741500e0522022566`。遠隔notify全方向/保存/edit/rekey、delegate拒否、pane UUID fallback/no-replyとknown blocked roundの検査を含む。
+- D107の正確な短検査receiptはexit0/147.635秒、ログSHA `c97108b0ebd3d597ed255e3eafa3c9d23ad4234d88739e3302c88da90bacd4b6`。監督用fixtureの起動/公開rename/終了・driver構文は保存済みD106 binaryでexit0/17.083秒（log `bb68ee26fb4520462e7831a2bc6363a343a6b2fbdedec85a1994e6eb32718e62`）。新監督/notifyの実配送の証拠とは区別する。
+- rootが通知GUI v1のdirty form取り消しを既存Vueへ照合し、nativeの「変更を捨てますか？」確認を経るv2へ修正。GUI監督v1/notifyv2の静的限定点検0件。D107/D108の通常binary+server限定試験+候補bundleを `remote-graph-notices-positive-v1` にまとめて実行中。実GUI・正式配布・T4全体は未受入。
+
+- `remote-graph-notices-positive-v1` は通常cargo build段階で1000秒の実行期限に達しexit1/1000.114秒（log `95166094c3132c80a87c8a24dda0590cd96fd0620a48b1996814db8c8c6c54f7`）。Rustコンパイルエラーなし、serverlib試験・新bundleは未実行。tool hostにもtransport timeout/置換が発生。残存cargo/rustcなし、通常binaryは保存済みD106の7773a232...のままを確認。source/flags/targetを変えず、既存release targetとcacheを維持しCargo並列度2・実行期限1800秒のv2で再試行する。正式成功とは計上しない。
+
+### D107/D108 通常候補・実配送と未解決の既存試験
+
+- `remote-graph-notices-positive-v2` はCargo並列度2、同じrelease target/source/flagsで通常build（5分27秒）とserver libtest build（16分47秒）が成功。限定36件は35成功/1失敗、exit101/1384.507秒、ログSHA `fe7b0812176ddc6ca5281e25f9d813088f3f4ebf216cae20ee1d03693273e344`。失敗は `graph_approval_waiting_for_a_working_target_is_cancelled_by_source_resolution` の理由 `source_changed`、期待 `resolved`。この失敗により末尾のViteは実行していない。
+- 通常binary `bin/soda-remote-notices-positive-v2` SHA `cca7bb87437d9225ea1a5a6f8cd2730021083cd614b7b638ad165b6adbe7392f`、通常test binary `bin/server-tests-remote-notices-positive-v2` SHA `7280177ba6bdfca01e21136d77f882f3d04b8514bb4673f7b726ba43c41b0143` を私有保存。`remote-notices-web-snapshot-v1` は候補bundleと不変なGUI用snapshotを一度作成しexit0/5.384秒（log `a44bc2e71ea364cf0c957b3ebc7c699973b8a60a14a48354d1260b57e2b9c298`）。Rust埋込配布の証拠ではない。
+- `remote-supervision-gui-v2`: **exit0/59.976秒**、ログSHA `06321973bfedc57c3331c4a7471f0c71a8ef7551168b26cb2196ac3d2fdd97f5`。保存済み通常binaryと不変snapshotでB1→C/同B2→B1の監督通知全bytes、current pane label/kind/machine UUID、browser2sent、used0とA履歴previewを確認。working6秒は送信0→idle後1、B/Cの物理transport再接続後6秒は非再送、無関係pane入力0、B/C保存graph空。プロセス再起動の確認とは区別する。
+- `remote-approval-notify-gui-v3`: **exit0/85.333秒**、ログSHA `3ba48e355a5ba84abc9f4b81704968886a811ad0f5c67092bc3f42e96f0d9ba3`。同候補でremote delegateはフォーム拒否/mode維持/API未送信、B1→C/同B2→B1 notifyは4行Tail+no-replyの実PTY全bytes、browser2sent/used1/A履歴/B-C graph空を確認。同round5秒非再送、target working中にsource解決で0とskipped/resolved、次roundでwaiting→target idle後1も確認。両GUIはrootが最終画像を確認しJSエラー0・正常終了。SSHはOpenSSH client/Paramiko endpoint、Python模擬Codexの実PTYであり、実provider/sshdの受入ではない。
+- 既存試験の理由差は通常candidate単独でも再現（`remote-notices-reason-isolate-v1-candidate` exit101/9.756秒、log `693ba79c60d1b887352d49d2f49a33f9ce97938d70e38ae2c6bc2a6ff3bd02c7`）。保存済みD106 baselineは同filterが2回成功（7.342秒/6.683秒）。期待値を緩めず、観測なし/actor変化/期限切れを区別する一時cfg(test)診断を採取中。診断は製品へ残さずbytes/mode復元と通常binary不変を確認する。T4全体・正式配布・全体受入率は未更新。
+
+D109診断・限定修正:
+- `remote-notices-reason-diagnostic-v1`: exit0/958.137秒、log `2263989316ead9d1b7e01278fddcf2d4c832805e1357712f6eb65e490c612193`。一時cfg(test)版の該当試験1件成功。保存した診断test binary SHA `eb415eaeb8e6cf2b9532488e6adf5dad4c3791a8f4b13a845c8904af3bff7325` は診断専用で製品受入へ算入しない。3ソースのbytes/modeと通常binary不変を独立再確認。
+- `remote-notices-reason-diagnostic-v2`: 同じ診断binary・trace有効、初失敗で停止してexit101/9.501秒、log `41e39b69473dd48086ff9eb7aaf9c31a9fa01d2241df54d857ebfda8d7a3308f`。sourceの同actor/blocked1（63868.975）→None（63869.481）→同actor evidence None→Idle（63872.994）を確認。expiry/error/actor差の記録なし。NoneがSourceChanged取消を生むが、revision/Stale等の具体的な内部経路は未確定。
+- 独立内部点検の自然出力fixture案を採用し、期待値は維持。`remote-approval-source-output-positive-v1` で通常test build/該当1件を検証中。既成功の35件と同じ製品GUIを繰り返さず、当該試験と必要な近接範囲を保存済み通常test binaryで検証する。
+
+### T6 保存済み遠隔WebプレビューのA通常再起動
+
+- `preview-restart-gui-v2`: **exit0/32.859秒**、ログSHA `8a0f4225a3db01548eb7a370f8dd62dfeed53222f7aeda1ac0bf574e6a307806`。上記保存済みCCA通常binaryと不変candidate snapshotを再利用し、製品変更・再buildなし。rootが固定TS viewerTabs全体と採用store、現行viewer/pane_open/preferences、既存fixtureのrestart/停止を一次照合し、Solの計画とTerraのprivate driverへ反映した。
+- 隔離Aの同state/envで通常停止→再起動し、Bのプロセス/PTY/run/登録appを維持。Aの保存行UUID・machine/workspace・名称が同じまま復元。古いscoped socket/frame/runtime viewerの退役、非表示中readyの旧CLIが非成功で終了し旧requestへのacceptなしを確認。その後fresh通常認証・実B行aria-currentと実PTY描画、fresh helper/watch/runtime viewer/requestで一回acceptし、実iframe/HTTP fetch/WebSocketを再表示した。
+- 削除後frameなし・unwatch・B viewerなし・A行削除とB preferences不変を確認。pageerror0、両サーバー/fixture正常終了。rootがfresh-app.pngを確認。受信メソッドとrequestはsocket個体別に対応させ、同じserialを再起動前後で混同しない。
+- 保存行は1件であり複数行の順序は未検証。旧helper資格や旧offerの直接照会、初回ブラウザ許可、実provider/sshd、T7埋込配布の受入へ広げない。D93/D95の候補証拠を補い、T6全体・正式配布・全体受入率は未完了のまま。
+
+D107–D109 チェックポイントの最終結果:
+- `remote-approval-source-output-positive-v1`: **exit0/941.919秒**、log `faf75474cd709a23900f04a75ed95d27faf3aa64d0cb658ddc55ec56b8578659`。同じrelease条件の通常test build後、修正した承認取消試験1件成功（6.89秒）。通常test binary `bin/server-tests-remote-notices-positive-v3` SHA `fcb290b01dd40597234d13ca8d8a8f4d5674cb7b9e4fab76e1dc26d3eb2357ff` を保存。
+- `remote-approval-source-output-repeat-v1`: 同じ保存済み通常test binaryで2回追加成功（6.88/6.87秒）、exit0/13.879秒、log `207546b1432620720cdcbfa5490428fda2a0ef6bc7fe968e15d98047aaa94ccb`。期待resolvedと履歴/非入力のassertは維持。先の35成功と合わせ、限定36ケースの未解決失敗は解消。fixtureだけの変更であり、通常製品binaryのCCAと既成功の通知GUIはそのまま有効。全36を重複実行していない。
+- owned Rustのrustfmt、差分、aidev strict/coverage、進捗台帳整合が成功。別件11WIPを除いて作業ブランチのチェックポイントへ記録する。遠隔delegate・T4/T6全体の独立点検・T7正式配布/cross/fresh final/main統合は未完了のまま、次へ継続する。

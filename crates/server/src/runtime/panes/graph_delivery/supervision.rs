@@ -1,5 +1,5 @@
 use crate::runtime::lifecycle::RunSendGate;
-use sodashitsu_domain::graph_links::supervision::Group;
+use sodashitsu_domain::graph_links::{Endpoint, supervision::Group};
 use std::{
     collections::BTreeMap,
     sync::Arc,
@@ -12,7 +12,7 @@ pub(super) const DEBOUNCE: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub(super) struct Supervision {
     initialized: bool,
-    pub(super) groups: BTreeMap<Uuid, State>,
+    pub(super) groups: BTreeMap<Endpoint, State>,
 }
 
 pub(super) struct State {
@@ -40,7 +40,7 @@ impl State {
 }
 
 impl Supervision {
-    pub(super) fn reconcile(&mut self, groups: BTreeMap<Uuid, Group>, now: Instant) {
+    pub(super) fn reconcile(&mut self, groups: BTreeMap<Endpoint, Group>, now: Instant) {
         let mut previous = std::mem::take(&mut self.groups);
         self.groups = groups
             .into_iter()
@@ -65,6 +65,7 @@ impl Supervision {
     }
 
     pub(super) fn relocate(&mut self, pane: Uuid, now: Instant) {
+        let pane = Endpoint::Local(pane);
         for (owner, state) in &mut self.groups {
             if *owner == pane || state.group.members().contains_key(&pane) {
                 state.gate.close();

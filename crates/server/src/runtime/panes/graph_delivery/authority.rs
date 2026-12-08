@@ -38,7 +38,12 @@ impl SupervisionWrite {
             clients,
             target,
             actor: intent.actor.agent_id,
-            members: intent.group.members().keys().copied().collect(),
+            members: intent
+                .group
+                .members()
+                .keys()
+                .filter_map(|endpoint| endpoint.local())
+                .collect(),
             gate: intent.gate.clone(),
             deadline,
         }

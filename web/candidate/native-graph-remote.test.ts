@@ -24,7 +24,7 @@ it('projects remote positions and sends checked typed endpoint operations',async
  const graph=new NativeGraph(client,()=>{},()=>{});expect((await graph.read()).nodes).toEqual([{key:`${machine}:${pane}`,x:12,y:24}]);
  await graph.update(1,[{op:'move_node',key:`${machine}:${pane}`,x:5,y:6}]);
  expect(patch.mock.calls.find(row=>row[1])?.[1]).toMatchObject({operations:[{op:'move_remote_node',key:{machine_id:machine,pane_id:pane},x:5,y:6}]});
- await expect(graph.update(2,[{op:'add_link',kind:'supervise',from:`local:${other}`,to:`${machine}:${pane}`}])).rejects.toMatchObject({code:'unavailable'});
+ await expect(graph.update(2,[{op:'add_link',kind:'approval',from:`local:${other}`,to:`${machine}:${pane}`,approval:{mode:'delegate',lines:2}}])).rejects.toMatchObject({code:'unavailable'});
 });
 it('retires an older catalog result when a new invalidation arrives',async()=>{
  let callback!:(update:{kind:'current'}|{kind:'catalog_changed';scope:'catalog'|'observations'})=>void,first!:(value:unknown)=>void,second!:(value:unknown)=>void;
@@ -123,7 +123,7 @@ it('never republishes an old agent after a hard identity invalidation',async()=>
  expect(published.mock.calls.some(([v])=>v?.machines?.[0]?.panes?.[0]?.agent?.id===other)).toBe(false);graph.stop();
 });
 
-it('sends remote-pair triggers with both scoped endpoints and rejects remote supervision and approval',async()=>{
+it('sends remote-pair triggers, supervision and approval notices with scoped endpoints',async()=>{
  let rev=1;const patch=vi.fn(async (_current:()=>boolean,value?:{operations:unknown[]},sent?:()=>void)=>{if(value){sent?.();rev++;}return {revision:rev,paused:false,links:[],remote_nodes:[]};});
  const client={localManagementConnection:()=>()=>true,graphLinkSettings:patch,localGraphArrangement:async()=>({revision:rev,positions:new Map()}),localGraphForkOrigins:async()=>({revision:rev,origins:[]})} as unknown as Client;
  const graph=new NativeGraph(client,()=>{},()=>{});await graph.read();
@@ -135,10 +135,82 @@ it('sends remote-pair triggers with both scoped endpoints and rejects remote sup
  expect(calls).toHaveLength(2);
  expect(calls[0]![1]).toMatchObject({operations:[{op:'add',from:{machine_id:machine,pane_id:pane},to:{machine_id:machine,pane_id:other},rule:{kind:'trigger',on:'done'}}]});
  expect(calls[1]![1]).toMatchObject({operations:[{op:'add',from:{machine_id:machine,pane_id:pane},to:{machine_id:other,pane_id:pane},rule:{kind:'trigger',on:'blocked'}}]});
- for(const kind of ['supervise','approval'] as const) for(const [source,to] of [[from,`${other}:${pane}`],[`local:${other}`,from],[from,`local:${other}`]] as const)
-  await expect(graph.update(rev,[{op:'add_link',kind,from:source,to}])).rejects.toMatchObject({code:'unavailable'});
- expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(2);
+ for(const [source,to,expectedFrom,expectedTo] of [
+  [from,`${machine}:${other}`,{machine_id:machine,pane_id:pane},{machine_id:machine,pane_id:other}],
+  [from,`${other}:${pane}`,{machine_id:machine,pane_id:pane},{machine_id:other,pane_id:pane}],
+  [`local:${other}`,from,other,{machine_id:machine,pane_id:pane}],
+  [from,`local:${other}`,{machine_id:machine,pane_id:pane},other],
+ ] as const) {
+  await graph.update(rev,[{op:'add_link',kind:'supervise',from:source,to}]);
+  expect(patch.mock.calls.filter(row=>row[1]).at(-1)![1]).toMatchObject({operations:[{op:'add',from:expectedFrom,to:expectedTo,rule:{kind:'supervise'}}]});
+ }
+ for(const [source,to,expectedFrom,expectedTo] of [
+  [from,`${machine}:${other}`,{machine_id:machine,pane_id:pane},{machine_id:machine,pane_id:other}],
+  [from,`${other}:${pane}`,{machine_id:machine,pane_id:pane},{machine_id:other,pane_id:pane}],
+  [`local:${other}`,from,other,{machine_id:machine,pane_id:pane}],
+  [from,`local:${other}`,{machine_id:machine,pane_id:pane},other],
+ ] as const) {
+  await graph.update(rev,[{op:'add_link',kind:'approval',from:source,to,approval:{mode:'notify',lines:13},limit:7}]);
+  expect(patch.mock.calls.filter(row=>row[1]).at(-1)![1]).toEqual({base_revision:rev-1,operations:[{op:'add',from:expectedFrom,to:expectedTo,rule:{kind:'approval',mode:'notify',output_lines:13},limit:7}]});
+  await expect(graph.update(rev,[{op:'add_link',kind:'approval',from:source,to,approval:{mode:'delegate',lines:13}}])).rejects.toMatchObject({code:'unavailable'});
+ }
+ expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(10);
 });
+
+it('edits remote approval notices and rejects delegate changes before sending',async()=>{
+ const linkId='40000000-0000-4000-8000-000000000004';
+ for(const to of [`${machine}:${other}`,`${other}:${pane}`] as const){
+  let rev=1;
+  const link={id:linkId,from:`${machine}:${pane}`,to,limit:10,paused:false,used:0,user_paused:false,limit_reached:false,rule:{kind:'approval' as const,mode:'notify' as const,output_lines:2}};
+  const patch=vi.fn(async (_current:()=>boolean,value?:{operations:unknown[]},sent?:()=>void)=>{if(value){sent?.();rev++;}return {revision:rev,paused:false,links:[link],remote_nodes:[]};});
+  const client={localManagementConnection:()=>()=>true,graphLinkSettings:patch,localGraphArrangement:async()=>({revision:rev,positions:new Map()}),localGraphForkOrigins:async()=>({revision:rev,origins:[]})} as unknown as Client;
+  const graph=new NativeGraph(client,()=>{},()=>{});await graph.read();
+  await graph.update(rev,[{op:'update_link',id:linkId,approval:{mode:'notify',lines:17},limit:9}]);
+  expect(patch.mock.calls.filter(row=>row[1])[0]![1]).toEqual({base_revision:1,operations:[{op:'edit',id:linkId,rule:{kind:'approval',mode:'notify',output_lines:17},limit:9}]});
+  await expect(graph.update(rev,[{op:'update_link',id:linkId,approval:{mode:'delegate',lines:17}}])).rejects.toMatchObject({code:'unavailable'});
+  expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(1);
+ }
+});
+
+it('preserves local delegate and rejects an existing remote delegate even on a limit-only edit',async()=>{
+ const linkId='40000000-0000-4000-8000-000000000004';
+ for(const remote of [false,true]){
+  let rev=1;
+  const link={id:linkId,from:remote?`${machine}:${pane}`:pane,to:other,limit:10,paused:false,used:0,user_paused:false,limit_reached:false,rule:{kind:'approval' as const,mode:'delegate' as const,output_lines:2}};
+  const patch=vi.fn(async (_current:()=>boolean,value?:{operations:unknown[]},sent?:()=>void)=>{if(value){sent?.();rev++;}return {revision:rev,paused:false,links:[link],remote_nodes:[]};});
+  const client={localManagementConnection:()=>()=>true,graphLinkSettings:patch,localGraphArrangement:async()=>({revision:rev,positions:new Map()}),localGraphForkOrigins:async()=>({revision:rev,origins:[]})} as unknown as Client;
+  const graph=new NativeGraph(client,()=>{},()=>{});await graph.read();
+  if(remote){
+   await expect(graph.update(rev,[{op:'update_link',id:linkId,limit:9}])).rejects.toMatchObject({code:'unavailable'});
+   expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(0);
+  }else{
+   await graph.update(rev,[{op:'update_link',id:linkId,limit:9}]);
+   expect(patch.mock.calls.filter(row=>row[1])[0]![1]).toMatchObject({operations:[{op:'edit',rule:{kind:'approval',mode:'delegate',output_lines:2},limit:9}]});
+   await graph.update(rev,[{op:'add_link',kind:'approval',from:`local:${pane}`,to:`local:${other}`,approval:{mode:'delegate',lines:4}}]);
+   expect(patch.mock.calls.filter(row=>row[1])[1]![1]).toMatchObject({operations:[{op:'add',rule:{kind:'approval',mode:'delegate',output_lines:4}}]});
+  }
+ }
+});
+
+it('edits a remote supervision rule',async()=>{
+ const linkId='40000000-0000-4000-8000-000000000004';
+ const base={id:linkId,from:`${machine}:${pane}`,to:`${other}:${pane}`,limit:10,paused:false,used:0,user_paused:false,limit_reached:false};
+ for(const kind of ['supervise'] as const){
+  let rev=1;
+  const rule=kind==='supervise'?{kind:'supervise' as const}:{kind:'approval' as const,mode:'notify' as const,output_lines:2};
+  const patch=vi.fn(async (_current:()=>boolean,value?:{operations:unknown[]},sent?:()=>void)=>{if(value){sent?.();rev++;}return {revision:rev,paused:false,links:[{...base,rule}],remote_nodes:[]};});
+  const client={localManagementConnection:()=>()=>true,graphLinkSettings:patch,localGraphArrangement:async()=>({revision:rev,positions:new Map()}),localGraphForkOrigins:async()=>({revision:rev,origins:[]})} as unknown as Client;
+  const graph=new NativeGraph(client,()=>{},()=>{});await graph.read();
+  if(kind==='supervise'){
+   await graph.update(rev,[{op:'update_link',id:linkId,limit:9}]);
+   expect(patch.mock.calls.filter(row=>row[1])[0]![1]).toMatchObject({operations:[{op:'edit',id:linkId,rule:{kind:'supervise'},limit:9}]});
+  }else{
+   await expect(graph.update(rev,[{op:'update_link',id:linkId,limit:9}])).rejects.toMatchObject({code:'unavailable'});
+   expect(patch.mock.calls.filter(row=>row[1])).toHaveLength(0);
+  }
+ }
+});
+
 
 import {nodeKey, parseNodeKey, sameNodeMachine} from '../adopted/packages/client-core/src/graph/nodeKey';
 import {GraphNodeSchema} from '../adopted/packages/protocol/src/graph';

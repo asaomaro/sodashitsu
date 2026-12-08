@@ -455,3 +455,24 @@ D102追加境界: 現段階のmixed配送はlocal同士/片側remoteに限る。
 - 決定: 既存EndpointとGraphAgentのTail/Deliver、予約・返金・履歴を共有し、両remote proofを固定するscopeを加える。同じmachineの共有laneは一度だけロックし、異なるmachineはUUID順に同時検証する。Tailの認証済み応答を一度記録してから予約・送信し、Aが設定と回数を所有する。
 - 理由 / 代替案: 固定TSのAgentPort/RemoteAgentPortとGraphEngineの両port選択、tail後のgeneration/link再確認に沿う。ローカルTargetの捏造、別の予約状態機械、BとCの直接接続、Tail後の新規live leaseは追加しない。遠隔を含む監督・承認代理は引き続き未対応として拒否する。
 - 影響: T4の既存未完了範囲を継続する。domain/採用LinkPanel/NativeGraphの両遠隔Trigger制限と対応試験、serverのgraph_proof/graph_jobs/graph_deliveryを変更対象とする。独立点検と限定A/B/C・同B別paneの実PTY確認を行う。fixtureのSSH受け口はParamiko、製品側クライアントはOpenSSHであり、sshd検証とは区別する。T4全体・正式配布と進捗率は未完了のまま。
+
+## D107: 同じT4で遠隔の監督通知を既存配送と構成管理へ接続する
+
+- 背景: D106の両遠隔通常Triggerは8c69c5fbで限定検証・push済み。監督のgroupはlocal UUIDだけを使っており、既存画面の遠隔監督は未対応である。
+- 決定: group/観測/intentを既存Endpointへ広げ、遠隔監督役は単一のRemoteProofとgroup gateで既存Deliverを使う。Tail・永続回数予約を要求するTriggerの条件は緩めない。debounce・初回baseline・未接続/非idle保留・履歴A所有・回数不変、部分/不明非再送を継承する。
+- 理由 / 代替案: rootは固定TS SupervisorNotifier全体、GraphEngine監督/承認分岐、AgentPort、message.ts100–178を一次照合した。遠隔配下は構成情報として扱い、新しい配下入力権限を取得しない。文面の表示名/機器名は既存cacheから清掃して取得し、URLと資格を捏造しない。任意の遠隔管理機能の追加は今回の監督通知に混ぜない。
+- 影響: domain supervision/graph_links、server graph_delivery/authority/supervision/remote scope/graph_jobs、採用LinkPanel/NativeGraphと関連試験をT4対象へ加える。私有提案の独立点検で、local配下の削除公開とreconcile間の物理送信競合、pane label未採用を修正し再点検0件。Source同期境界でlocal配下存在を確認してgroup gate/proofを保持する。遠隔Approvalは引き続き拒否し、T4全体と正式配布の受入は未完了のまま。
+
+## D108: 遠隔の承認通知だけを既存予約・履歴へ接続し、代理返答は拒否を維持する
+
+- 背景: D107の監督は短検査を通過し、同じT4の遠隔Approval通知が未接続である。重いserver releaseビルドはこれら近接した変更の静的点検・短検査後に一度まとめる。
+- 決定: modeを含むRuleをadd/edit/parse/rekeyの共通検査に渡し、遠隔notifyを許可、遠隔delegateを拒否する。既存mixed/pairの同blocked roundのTail応答、Aのknown round再確認、永続予約、通知文・no-reply footer、宛先owner/Deliver、返金・不明非再送を共有する。自動downgradeしない。
+- 理由 / 代替案: rootが固定TSの承認通知・GraphEngine send分岐を一次照合済み。通知の短いproofを新しい長期leaseへ変えず、新しいrole/token/ApprovalOfferを追加しない。代理返答の認証・一回限りの実画面対応は別の残差として維持する。
+- 影響: domain graph_links/message/tests、server graph_delivery/graph_jobs、採用LinkPanel/NativeGraphと既存試験をT4対象に追加。remote sourceの表示は既存catalogの完全machine/paneで照合し、空名fallbackはpane UUIDを使う。private独立内部点検0件。D107と合わせて対象試験と実PTYを確認し、正式T4/配布の未完了は維持する。
+
+## D109: 承認解決試験の画面切替は既存fixtureの自然出力で行う
+
+- 背景: D107/D108の通常候補で既存取消試験がsource_changedとなり、診断版でも成功/失敗を採取した。失敗時は同じrun/agentのblocked roundの後にsourceのNone観測が入り、domainの安全側取消を説明できた。Noneの内部発生理由までは採取ログから確定できない。
+- 決定: 当該試験のsourceは既存recording_key_agentを再利用し、画面をprocess stdoutでidle→approval→idleへ切り替える。手動入力をcatに送る画面注入は、sourceの入力revisionも変える別の事象を混ぜるため除く。期待resolved・履歴・入力0のassertは維持し、製品の観測失効やSourceChanged判定は変更しない。
+- 理由 / 代替案: 独立点検で既存fixtureのapproval/repaint/repaintedを確認。waiting履歴後にrepaintを発行し、stdout発行ACKの後にもownerのidle観測を待つ。単なる待機延長やsource_changedも合格にする期待値変更、新しいproduction test hookは採用しない。
+- 影響: owner_tests.rsの一試験だけを変更。失敗した旧試験と一時診断の記録を残し、修正後を通常test binaryで確認する。診断3ファイルは元のbytes/modeへ復元済みで通常binaryも不変。D107/D108の実GUIは製品差分がないため重複実行しない。
