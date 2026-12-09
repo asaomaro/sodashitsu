@@ -496,3 +496,121 @@ async fn history_openssh_fixture_backend() {
     reached(&root.join("stop")).await;
     assert!(server.shutdown().await.unwrap().complete);
 }
+
+fn new_provider_actor(f: &AgentHttpFixture, executable: &str) -> PathBuf {
+    let bin = f.root.join("new-provider-bin");
+    fs::create_dir_all(&bin).unwrap();
+    let marker = f.root.join(format!("new-provider-{executable}"));
+    let source = bin.join(format!("{executable}.c"));
+    let target = bin.join(executable);
+    let path = serde_json::to_string(marker.to_str().unwrap()).unwrap();
+    let code = format!(
+        r#"#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {{
+  char cwd[4096]; if (!getcwd(cwd,sizeof cwd)) return 2;
+  FILE *f = fopen({path}, "w"); if (!f) return 3;
+  fprintf(f,"%s\n%s\n%s\n",cwd,getenv("SODA_PANE_ID"),getenv("SODA_PANE_RUN_ID"));
+  for(int i=1;i<argc;i++) fprintf(f,"%s\n",argv[i]);
+  fclose(f); for(;;) sleep(1);
+}}
+"#
+    );
+    fs::write(&source, code).unwrap();
+    assert!(
+        std::process::Command::new("cc")
+            .args(["-o"])
+            .arg(&target)
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success()
+    );
+    f.server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    marker
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn new_provider_history_and_resume_use_current_project_and_fixed_arguments() {
+    let f = AgentHttpFixture::with_nested_project().await;
+    let id = "12345678-1234-4234-8234-123456789abc";
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let project = f.root.join("project").to_str().unwrap().to_owned();
+    for (kind, executable) in [("grok", "grok"), ("cursor", "cursor-agent")] {
+        let parent = if kind == "grok" {
+            f.root.join(".grok/sessions/group").join(id)
+        } else {
+            f.root
+                .join(".cursor/projects/group/agent-transcripts")
+                .join(id)
+        };
+        fs::create_dir_all(&parent).unwrap();
+        let path = if kind == "grok" {
+            parent.join("chat_history.jsonl")
+        } else {
+            parent.join(format!("{id}.jsonl"))
+        };
+        let record = if kind == "grok" {
+            json!({"type":"user","content":[{"type":"text","text":"old provider work"}]})
+        } else {
+            json!({"role":"user","message":{"content":[{"type":"text","text":"old provider work"}]}})
+        };
+        fs::write(path, format!("{record}\n")).unwrap();
+        if kind == "cursor" {
+            f.server
+                .shared
+                .agent_usage
+                .set_catalogue_age_for_test(Duration::from_secs(5));
+        }
+        let marker = new_provider_actor(&f, executable);
+        let listing = screen
+            .call(
+                "agent_sessions",
+                Some(json!({"kind":kind,"query":"old provider"})),
+            )
+            .await;
+        assert_eq!(listing["result"]["sessions"][0]["session_id"], id);
+        let reply = screen.call(METHOD, Some(params(&f, kind, id))).await;
+        assert_ne!(reply["result"]["pane_id"], f.pane.to_string());
+        assert_ne!(reply["result"]["run_id"], f.run.to_string());
+        let invocation = observed(&marker, 5).await;
+        assert_eq!(invocation[0], project);
+        assert_eq!(&invocation[3..5], ["--resume", id]);
+        let pane = reply["result"]["pane_id"].as_str().unwrap();
+        let run = reply["result"]["run_id"].as_str().unwrap();
+        assert_eq!(invocation[1], pane);
+        assert_eq!(invocation[2], run);
+        let target = json!({"workspace_id":f.workspace,"pane_id":pane,"run_id":run});
+        timeout(Duration::from_secs(10), async {
+            loop {
+                let _ = f.post("observe").json(&target).send().await;
+                let reported = f.post("reported").json(&target).send().await.unwrap();
+                if reported.status() == StatusCode::OK {
+                    let value: Value = reported.json().await.unwrap();
+                    if value["agent"]["session_id"] == id && value["agent"]["source"] == "resume" {
+                        break;
+                    }
+                }
+                sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("new pane must publish the resumed source");
+        let mut request = target;
+        request["kind"] = json!(kind);
+        request["session_id"] = json!(id);
+        let page = screen.call("agent_conversation", Some(request)).await;
+        assert_eq!(page["result"]["session_id"], id);
+        assert_eq!(page["result"]["messages"][0]["text"], "old provider work");
+    }
+    screen.close().await;
+    f.finish().await;
+}

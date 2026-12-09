@@ -1,4 +1,5 @@
 pub(super) mod agy_hooks;
+pub(super) mod grok_cursor_hooks;
 pub(super) mod muse_hooks;
 mod statusline_command;
 mod statusline_edit;
@@ -28,7 +29,7 @@ use std::{
 pub(super) struct RootSources {
     pub(super) path: Option<OsString>,
     pub(super) muse_anchor: Option<(PathBuf, bool)>,
-    pub(super) files: [Option<PathBuf>; 5],
+    pub(super) files: [Option<PathBuf>; 7],
 }
 impl RootSources {
     fn valid(path: &Path) -> bool {
@@ -85,6 +86,12 @@ impl RootSources {
                 ),
                 home.as_deref().map(|p| p.join(".gemini/config/hooks.json")),
                 muse_file,
+                home.as_deref()
+                    .map(|p| p.join(".grok/hooks/soda-agent-report.json"))
+                    .filter(|p| Self::valid(p)),
+                home.as_deref()
+                    .map(|p| p.join(".cursor/hooks.json"))
+                    .filter(|p| Self::valid(p)),
             ],
         }
     }
@@ -109,6 +116,12 @@ impl Service {
     }
     pub(super) fn agy_path(&self) -> Option<PathBuf> {
         self.sources().files[3].clone()
+    }
+    pub(super) fn grok_path(&self) -> Option<PathBuf> {
+        self.sources().files[5].clone()
+    }
+    pub(super) fn cursor_path(&self) -> Option<PathBuf> {
+        self.sources().files[6].clone()
     }
     pub(super) fn muse_anchor(&self) -> Option<(PathBuf, bool)> {
         self.sources().muse_anchor.clone()
@@ -394,6 +407,10 @@ fn hook(ctx: &Context, path: &Option<PathBuf>, kind: usize) -> HookStatus {
         agy_hooks::classify(&value)
     } else if kind == 4 {
         muse_hooks::classify(&value)
+    } else if kind == 5 {
+        grok_cursor_hooks::classify(&value, grok_cursor_hooks::Provider::Grok)
+    } else if kind == 6 {
+        grok_cursor_hooks::classify(&value, grok_cursor_hooks::Provider::Cursor)
     } else {
         classify(&value, kind)
     }
@@ -420,6 +437,8 @@ pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::
         copilot: one(2, "copilot"),
         agy: one(3, "agy"),
         muse: one(4, "muse"),
+        grok: one(5, "grok"),
+        cursor: one(6, "cursor-agent"),
     };
     let status_line = paths_for(sources).map_or(
         sodashitsu_protocol::statusline_wrap::State::Invalid,
@@ -526,6 +545,8 @@ mod tests {
                 Some(dir.join("missing")),
                 None,
                 None,
+                None,
+                None,
             ],
         };
         let pool = OperationPool::new();
@@ -605,7 +626,15 @@ mod tests {
         let sources = RootSources {
             path: Some(root.path().as_os_str().to_owned()),
             muse_anchor: None,
-            files: [Some(large), Some(directory), Some(duplicate), None, None],
+            files: [
+                Some(large),
+                Some(directory),
+                Some(duplicate),
+                None,
+                None,
+                None,
+                None,
+            ],
         };
         let result = OperationPool::new()
             .start(std::time::Duration::from_secs(2), move |ctx| {

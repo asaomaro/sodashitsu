@@ -116,11 +116,12 @@ impl ReportOrigin {
             let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
             sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?
         };
-        let agy_root_image = if engine == AgentKind::Agy {
-            observed.pin_image(deadline).ok()
-        } else {
-            None
-        };
+        let agy_root_image =
+            if matches!(engine, AgentKind::Agy | AgentKind::Grok | AgentKind::Cursor) {
+                observed.pin_image(deadline).ok()
+            } else {
+                None
+            };
         Some(Arc::new(Self {
             agy_root_image,
             group: observed.process_group(),
@@ -196,7 +197,7 @@ impl ReportOrigin {
             .flatten()
     }
 
-    /// AGY root evidence is restricted to report/source lifetime, not input.
+    /// Typed provider root evidence is restricted to report/source lifetime, not input.
     pub(super) fn report_foreground_status(
         &self,
         probe: &sodashitsu_pty::ObservationProbe,
@@ -467,6 +468,8 @@ async fn connection(
                 let engine = match &authenticated.request.operation {
                     Operation::AgentReport(Event::Start { engine, .. }) => Some((*engine).into()),
                     Operation::AgentReport(Event::AgyStart { .. }) => Some(AgentKind::Agy),
+                    Operation::AgentReport(Event::GrokStart { .. }) => Some(AgentKind::Grok),
+                    Operation::AgentReport(Event::CursorStart { .. }) => Some(AgentKind::Cursor),
                     Operation::AgentReport(Event::CopilotStart { .. }) => Some(AgentKind::Copilot),
                     Operation::AgentReport(Event::MuseStart { .. }) => Some(AgentKind::Muse),
                     Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),

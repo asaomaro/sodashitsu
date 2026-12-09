@@ -1173,6 +1173,12 @@ impl Observation {
                             prepared.matches_process(observed)
                                 && value.agent().is_some_and(|agent| {
                                     agent.kind() == match session {
+                                        sodashitsu_agent_observation::ResumeSession::Grok(_) => {
+                                            Kind::Grok
+                                        }
+                                        sodashitsu_agent_observation::ResumeSession::Cursor(_) => {
+                                            Kind::Cursor
+                                        }
                                         sodashitsu_agent_observation::ResumeSession::Agy(_) => {
                                             Kind::Agy
                                         }

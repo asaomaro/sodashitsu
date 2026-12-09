@@ -1,4 +1,7 @@
-use super::{BoundedFile, FILE_BYTES, Record, Search, Sources, agy, claude, codex, copilot, muse};
+use super::{
+    BoundedFile, FILE_BYTES, Record, Search, Sources, agy, claude, codex, copilot, grok_cursor,
+    muse,
+};
 use crate::conversation;
 use sha2::{Digest, Sha256};
 use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
@@ -179,6 +182,19 @@ impl Sources {
                 maximum,
                 read,
             )?,
+            ReportedEngine::Grok | ReportedEngine::Cursor => grok_cursor::visit(
+                context,
+                &mut search,
+                if engine == ReportedEngine::Grok {
+                    self.grok.as_deref()
+                } else {
+                    self.cursor.as_deref()
+                },
+                engine,
+                session,
+                maximum,
+                read,
+            )?,
             ReportedEngine::Copilot => copilot::visit(
                 context,
                 &mut search,
@@ -274,3 +290,6 @@ mod tests;
 
 #[cfg(test)]
 mod copilot_tests;
+
+#[cfg(test)]
+mod grok_cursor_tests;

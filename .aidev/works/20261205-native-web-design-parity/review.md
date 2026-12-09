@@ -106,3 +106,11 @@ D119実行補完: Source210/protocol1/Web3/型検査・通常build、既存Vue�
 - D120最終追加差分の限定点検 runners-review-v5 はMust/Should0。catalog試験の同期競合という初期指摘は、lockのtokio-macros既定current_threadと同一poll内のstarted採取をroot/別Terraで照合して撤回。製品も試験も変更せず、不要な再コンパイルを追加しない。正式T4/cross/fresh finalは継続。
 
 D120実行補完: server新binaryの関連73 distinct成功、初回のstate初期化失敗はumask0022の私有試験設定だけを077へ補正し、同じbinaryで成功。生成/保存/取消の保護は変更しない。通常候補/既存Vueの要約4追加CLIとMuse分析表示を確認。実vendor/正式T4全体受入の残差を保持してcheckpoint commitへ進める。
+
+## D121 限定点検と統合途中
+- rootはmain私有案1330行とhook案291行、安全parent試験deltaとhistory deltaを全読して採用。元Vueにない種類optionと独自timestamp parserは除き、一般入力/起動権限/period5/runner7を広げない。
+- hooks-review-v1はMust/Should0。main-review-v1のUUID大小文字同一視のMustはraw source identityと一次exact joinの契約に照らして撤回。backend日付parserのShouldも一次にないため撤回、既存Vueの不正日付表示は表示側の既存問題として分離する。
+- [should][conv:-] Grok lookupの空重複directory拒否に対し履歴側は有効file後だけ数えていた / UUID directoryを開いた時点で集計し、空重複を一覧/再開とも除外、一意な別IDは保持する試験を追加。main-review-v2で修正差分の未解決0。
+- 初回型検査でhook Providerの可視性不足2件を検出、runtime内だけへ公開範囲を補正。Web型検査でcurrent reportの5種重複unionを検出、既存ConversationSourceをmap/投影/返却型で共有する補正を行った。まだ実行中の検証は受入件数へ加算しない。
+
+D121実行補完: 通常pairと採用Vueで両providerの現在本文→元All検索→一回再開→新pane/run/実argv/cwd/同ID本文を確認。日時Shouldは旧assetsのtime1/期待0失敗→同binary/同driverで修正assets成功、rootが3画像を開き、date-review-v3で未解決0。新serverの追加/関連8件も成功し、Source報告と一般入力・forkの境界を維持。正式T4全体reviewの代替にはしない。

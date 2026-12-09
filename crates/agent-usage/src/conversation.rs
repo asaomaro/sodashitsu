@@ -181,6 +181,38 @@ pub(crate) fn muse_message_text<'a>(
     }
     Some((role, text))
 }
+fn text_blocks(value: &Value) -> Option<Cow<'_, str>> {
+    let text = value
+        .as_array()?
+        .iter()
+        .take(64)
+        .filter(|block| block["type"] == "text")
+        .filter_map(|block| block["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!text.trim().is_empty()).then_some(Cow::Owned(text))
+}
+
+pub(crate) fn grok_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
+    let (role, text) = match value["type"].as_str()? {
+        "user" if value["synthetic_reason"].is_null() || value["synthetic_reason"] == "human" => {
+            (Role::User, text_blocks(&value["content"])?)
+        }
+        "assistant" => (Role::Assistant, Cow::Borrowed(value["content"].as_str()?)),
+        _ => return None,
+    };
+    (!text.trim().is_empty()).then_some((role, text))
+}
+
+pub(crate) fn cursor_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
+    let role = match value["role"].as_str()? {
+        "user" => Role::User,
+        "assistant" => Role::Assistant,
+        _ => return None,
+    };
+    Some((role, text_blocks(&value["message"]["content"])?))
+}
+
 pub(crate) fn record(
     value: &Value,
     engine: ReportedEngine,
@@ -192,9 +224,14 @@ pub(crate) fn record(
         ReportedEngine::Copilot => copilot_message_text(value)?,
         ReportedEngine::Agy => agy_message_text(value)?,
         ReportedEngine::Muse => muse_message_text(value, session)?,
+        ReportedEngine::Grok => grok_message_text(value)?,
+        ReportedEngine::Cursor => cursor_message_text(value)?,
     };
     let (text, shortened) = text_at_limit(&text, TEXT_UNITS);
-    let at_value = if engine == ReportedEngine::Agy {
+    let at_value = if matches!(
+        engine,
+        ReportedEngine::Agy | ReportedEngine::Grok | ReportedEngine::Cursor
+    ) {
         &value["created_at"]
     } else {
         &value["timestamp"]
@@ -208,7 +245,12 @@ pub(crate) fn record(
     } else {
         at_value
             .as_str()
-            .filter(|value| engine != ReportedEngine::Agy || value.chars().count() <= 100)
+            .filter(|value| {
+                !matches!(
+                    engine,
+                    ReportedEngine::Agy | ReportedEngine::Grok | ReportedEngine::Cursor
+                ) || value.chars().count() <= 100
+            })
             .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned())
     };
     Some((

@@ -3642,7 +3642,7 @@ it('requests a strict account snapshot and discards a retired connection receipt
 
 it('uses strict native statusline requests and preserves an ambiguous mutation outcome', async () => {
   const f = fixture(); await f.ready(); const socket = f.sockets.at(-1)!;
-  const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'},agy:{cli:'detected',hook:'installed'},muse:{cli:'unknown',hook:'not_installed'}},status_line:'none'};
+  const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'},agy:{cli:'detected',hook:'installed'},muse:{cli:'unknown',hook:'not_installed'},grok:{cli:'unknown',hook:'not_installed'},cursor:{cli:'unknown',hook:'not_installed'}},status_line:'none'};
   socket.handler = value => queueMicrotask(() => {
     if (value.method === 'agent_integrations_status') socket.reply(value.id,status);
     else if (value.method === 'agent_statusline_install') socket.reply(value.id,{outcome:'partial'});

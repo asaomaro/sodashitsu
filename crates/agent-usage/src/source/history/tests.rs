@@ -635,3 +635,75 @@ async fn muse_calendar_cutoff_cannot_confirm_partial_unique_result() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn grok_empty_duplicate_directory_is_not_listed_or_resumable() {
+    const DUPLICATE: &str = "12345678-1234-4234-8234-123456789abc";
+    const UNIQUE: &str = "22345678-1234-4234-8234-123456789abc";
+    let home = Temporary::new();
+    let root = home.0.join(".grok/sessions");
+    let group = root.join("first");
+    for id in [DUPLICATE, UNIQUE] {
+        let parent = group.join(id);
+        fs::create_dir_all(&parent).unwrap();
+        let row = json!({"type":"user","content":[{"type":"text","text":"visible"}]});
+        fs::write(parent.join("chat_history.jsonl"), format!("{row}\n")).unwrap();
+    }
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    run(move |context| {
+        let initial = sources.catalogue(context)?;
+        assert!(
+            initial
+                .sessions
+                .iter()
+                .any(|row| row.engine == ReportedEngine::Grok
+                    && row.session_id.as_str() == DUPLICATE)
+        );
+        assert!(
+            sources
+                .resume_record(
+                    context,
+                    ReportedEngine::Grok,
+                    &ResumeSessionId::parse(DUPLICATE).unwrap()
+                )?
+                .is_some()
+        );
+
+        fs::create_dir_all(root.join("second").join(DUPLICATE)).unwrap();
+        let after = sources.catalogue(context)?;
+        assert!(after.partial);
+        assert!(
+            !after
+                .sessions
+                .iter()
+                .any(|row| row.engine == ReportedEngine::Grok
+                    && row.session_id.as_str() == DUPLICATE)
+        );
+        assert!(
+            after
+                .sessions
+                .iter()
+                .any(|row| row.engine == ReportedEngine::Grok && row.session_id.as_str() == UNIQUE)
+        );
+        assert!(
+            sources
+                .resume_record(
+                    context,
+                    ReportedEngine::Grok,
+                    &ResumeSessionId::parse(DUPLICATE).unwrap()
+                )?
+                .is_none()
+        );
+        assert!(
+            sources
+                .resume_record(
+                    context,
+                    ReportedEngine::Grok,
+                    &ResumeSessionId::parse(UNIQUE).unwrap()
+                )?
+                .is_some()
+        );
+        Ok(())
+    })
+    .await;
+}

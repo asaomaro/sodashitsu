@@ -3400,32 +3400,79 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn agy_direct_root_resume_hook_takeover_and_exec_retirement() {
-    use sodashitsu_protocol::agent_report::{AgySessionId, ReportedEngine, Source, State};
+    direct_root_resume_hook_takeover_and_exec_retirement(
+        sodashitsu_protocol::agent_report::ReportedEngine::Agy,
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn grok_cursor_direct_root_resume_hook_takeover_and_exec_retirement() {
+    use sodashitsu_protocol::agent_report::ReportedEngine;
+    for engine in [ReportedEngine::Grok, ReportedEngine::Cursor] {
+        direct_root_resume_hook_takeover_and_exec_retirement(engine).await;
+    }
+}
+
+async fn direct_root_resume_hook_takeover_and_exec_retirement(
+    engine: sodashitsu_protocol::agent_report::ReportedEngine,
+) {
+    use sodashitsu_protocol::agent_report::{
+        AgySessionId, CursorSessionId, GrokSessionId, ReportedEngine, Source, State,
+    };
     use std::os::unix::fs::PermissionsExt;
     const FIRST: &str = "11111111-1111-4111-8111-111111111111";
     const NEXT: &str = "22222222-2222-4222-8222-222222222222";
     let f = AgentHttpFixture::with_shell().await;
     let shared = f.server.shared.clone();
-    let log = f
-        .root
-        .join(".gemini/antigravity-cli/brain")
-        .join(FIRST)
-        .join(".system_generated/logs");
-    fs::create_dir_all(&log).unwrap();
-    fs::write(log.join("transcript.jsonl"), format!("{}\n", json!({"type":"USER_INPUT","created_at":"2026-10-15T12:00:00Z","content":"AGY fixture","cwd":f.root}))).unwrap();
+    let (kind, binary, argument, record, body) = match engine {
+        ReportedEngine::Agy => (
+            "agy",
+            "agy",
+            "--conversation",
+            f.root
+                .join(".gemini/antigravity-cli/brain")
+                .join(FIRST)
+                .join(".system_generated/logs/transcript.jsonl"),
+            json!({"type":"USER_INPUT","created_at":"2026-10-15T12:00:00Z","content":"AGY fixture","cwd":f.root}),
+        ),
+        ReportedEngine::Grok => (
+            "grok",
+            "grok",
+            "--resume",
+            f.root
+                .join(".grok/sessions/group")
+                .join(FIRST)
+                .join("chat_history.jsonl"),
+            json!({"type":"user","content":[{"type":"text","text":"Grok fixture"}]}),
+        ),
+        ReportedEngine::Cursor => (
+            "cursor",
+            "cursor-agent",
+            "--resume",
+            f.root
+                .join(".cursor/projects/group/agent-transcripts")
+                .join(FIRST)
+                .join(format!("{FIRST}.jsonl")),
+            json!({"role":"user","message":{"content":[{"type":"text","text":"Cursor fixture"}]}}),
+        ),
+        _ => panic!("unsupported test engine"),
+    };
+    fs::create_dir_all(record.parent().unwrap()).unwrap();
+    fs::write(&record, format!("{body}\n")).unwrap();
     shared
         .agent_usage
         .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
     let bin = f.root.join("agy-bin");
     fs::create_dir_all(&bin).unwrap();
-    let actor = bin.join("agy");
+    let actor = bin.join(binary);
     let c = f.root.join("agy-root-actor.c");
     fs::write(&c, r#"#include <unistd.h>
 #include <sys/wait.h>
 #include <stdio.h>
 #include <string.h>
 int main(int n,char **v) {
- if(n!=3 || strcmp(v[1],"--conversation") || getpid()!=getpgrp() || getsid(0)!=getpid()) return 2;
+ if(n!=3 || strcmp(v[1],"ARGUMENT_PLACEHOLDER") || getpid()!=getpgrp() || getsid(0)!=getpid()) return 2;
  FILE *f=fopen("agy-root-ready","w"); if(!f)return 3; fclose(f);
  const char *names[]={"agy-same","agy-next"};
  for(int i=0;i<2;i++) {
@@ -3437,7 +3484,7 @@ int main(int n,char **v) {
  while(access("agy-exec",F_OK)) usleep(10000);
  execl("/bin/sleep","sleep","30",(char*)0); return 7;
 }
-"#).unwrap();
+"#.replace("ARGUMENT_PLACEHOLDER", argument)).unwrap();
     fs::write(
         f.root.join("agy-hook.py"),
         r#"import os,pathlib,socket,sys
@@ -3466,7 +3513,7 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
         .operator_requests
         .set_launch_path_for_test(bin.into_os_string());
     let mut socket = Socket::open(&f, &f.cookie).await;
-    let resumed = socket.call("agent_resume", Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"agy","session_id":FIRST}))).await;
+    let resumed = socket.call("agent_resume", Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":kind,"session_id":FIRST}))).await;
     let pane: Uuid = resumed["result"]["pane_id"]
         .as_str()
         .unwrap()
@@ -3505,7 +3552,7 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
         }
     })
     .await
-    .expect("direct AGY resume must become a reported source");
+    .expect("direct resume must become a reported source");
     let caller = shared.agents.caller(f.secret()).unwrap();
     let scope = shared
         .panes
@@ -3513,7 +3560,7 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
         .await
         .unwrap();
     assert!(
-        matches!(scope.check_report().unwrap(), State::Reported { engine: ReportedEngine::Agy, session, source: Source::Resume } if session.as_str()==FIRST)
+        matches!(scope.check_report().unwrap(), State::Reported { engine: reported, session, source: Source::Resume } if *reported==engine && session.as_str()==FIRST)
     );
     assert!(
         !scope.matches_reported_foreground(),
@@ -3534,8 +3581,17 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
     let (address, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
     assert_eq!(claim.target.run_id, run);
     for (name, id) in [("agy-same", FIRST), ("agy-next", NEXT)] {
-        claim.operation = Invocation::AgentReport(Event::AgyStart {
-            session: AgySessionId::parse(id).unwrap(),
+        claim.operation = Invocation::AgentReport(match engine {
+            ReportedEngine::Agy => Event::AgyStart {
+                session: AgySessionId::parse(id).unwrap(),
+            },
+            ReportedEngine::Grok => Event::GrokStart {
+                session: GrokSessionId::parse(id).unwrap(),
+            },
+            ReportedEngine::Cursor => Event::CursorStart {
+                session: CursorSessionId::parse(id).unwrap(),
+            },
+            _ => unreachable!(),
         });
         fs::write(f.root.join(format!("{name}-claim")), claim.encode()).unwrap();
         fs::write(f.root.join(format!("{name}-trigger")), b"").unwrap();

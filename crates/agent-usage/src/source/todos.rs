@@ -271,6 +271,7 @@ pub(super) fn snapshot(
                 }
             })
         }
+        ReportedEngine::Grok | ReportedEngine::Cursor => None,
     }
 }
 fn cap_output(items: &mut Vec<TodoItem>, partial: &mut bool) {
@@ -294,6 +295,9 @@ impl Sources {
         engine: ReportedEngine,
         session: &SessionId,
     ) -> Result<TodoContent> {
+        if matches!(engine, ReportedEngine::Grok | ReportedEngine::Cursor) {
+            return Ok(unavailable(TodoReason::Unsupported, false));
+        }
         let result = self.with_conversation_record(
             context,
             engine,

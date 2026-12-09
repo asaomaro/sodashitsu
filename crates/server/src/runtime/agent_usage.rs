@@ -135,6 +135,10 @@ impl Broker {
                 ReportedEngine::Copilot => sources.read_copilot(context, session),
                 ReportedEngine::Agy => sources.read_agy(context, session),
                 ReportedEngine::Muse => sources.read_muse(context, session),
+                ReportedEngine::Grok | ReportedEngine::Cursor => Ok(Reading {
+                    state: State::Unavailable,
+                    partial: false,
+                }),
             },
         )
         .await

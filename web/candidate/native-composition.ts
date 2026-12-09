@@ -5,6 +5,7 @@ import { shallowRef } from 'vue';
 import type { CodexChildren } from '../src/codex-children';
 import { sameSource } from '../src/session-tools';
 import type { SubagentSnapshot } from '../src/agent-subagents';
+import type { ConversationSource } from '../src/agent-conversation';
 import { displayReceiptDeadline, sameDisplayFacts, type DisplayRow, type DisplayTarget } from '../src/agent-display';
 import type { StoreAdapter } from '../adopted/packages/web/src/store/StoreAdapter';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
@@ -151,7 +152,7 @@ export class NativeComposition {
   private displayWatchId: string | null = null;
   private displayWatchBusy = false;
   private displayExpiry: ReturnType<typeof setTimeout> | undefined;
-  private reports = new Map<string, { kind: 'claude' | 'codex' | 'copilot' | 'agy' | 'muse'; session_id: string; run_id: string; workspace_id: string }>();
+  private reports = new Map<string, ConversationSource & { run_id: string; workspace_id: string }>();
   private reportDemand = new Map<string, string>();
   private reportInFlight = 0;
   private reportWatches = new Map<string, { pane: string; run: string; workspace: string; connection: string; id: string; started: boolean }>();
@@ -477,7 +478,7 @@ export class NativeComposition {
   }
   onReportedSessionChanged(listener: (pane: string) => void): () => void { this.reportListeners.add(listener); return () => this.reportListeners.delete(listener); }
   onConversationSourceChanged(listener: (id: string) => void): () => void { this.sourceListeners.add(listener); return () => this.sourceListeners.delete(listener); }
-  conversationTarget(pane: string): { pane: { workspace_id: string; pane_id: string; run_id: string }; source: { kind: 'claude' | 'codex' | 'copilot' | 'agy' | 'muse'; session_id: string }; current: () => boolean } | null {
+  conversationTarget(pane: string): { pane: { workspace_id: string; pane_id: string; run_id: string }; source: ConversationSource; current: () => boolean } | null {
     const report = this.reports.get(pane), connection = this.client.connectionId;
     const workspace = this.state?.snapshot.workspaces.find(w => w.tabs.some(t => t.panes.some(p => p.id === pane)));
     const currentRun = () => this.agentRun(pane);

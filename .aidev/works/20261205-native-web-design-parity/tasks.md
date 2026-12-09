@@ -266,3 +266,7 @@ D120共用導線の追加対象: `protocol/agent_usage_analysis.rs`、`web/src/u
 D120分析の実接続で追加した対象: `runtime/ws/usage_analysis.rs`の暫定未対応拒否を削除し、既存`panes/tests/agent_conversation_ws::usage_analysis_ws_cancel_is_connection_scoped_and_settles_fake_child`も元5選択/不正要求/接続別取消/物理終了の範囲で更新する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。要約7種と分析5種の入口の結合点は独立修正点検を行った。
 
 D120限定チェックポイント: 要約専用7種と元分析5種の既存設定/実行/保存の結線を、protocol/Web/Nodeと新serverの関連73件、通常binary/既存Vueの隔離GUIで確認。旧Window guard・分析WS拒否・応答2種validatorの回帰を修正し、修正前失敗と同一操作の成功/独立修正点検を記録。CursorのSDK無しはunavailable、SDK実モデル/実資格情報は未検証。D119の追加server2件も実行済み。正式T4の残会話source・remote代表・全体受入は引き続き未チェック。
+
+D121のT4追加対象: `protocol/agent_report`のtyped source/start、`sodactl/agent_hook`、既存agent-integrationsとWS graph導入、`agent-usage/{conversation,history,source}`、`tasks/InitialLaunch`、`pty/linux/observation`と既存Hub/ownerのresume/report寿命、management-client/TUIのhistoryと採用Vue/native codec。Grok/Cursorの現在本文→既存メモ/要約、履歴検索→一回再開→同じID/現在cwd/新runを同じ利用単位で接続する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。typed UUID/本文/重複・部分・置換を短い対象試験で先行確認し、既存所有・FD・親報告・起動境界は独立点検する。正式T4は残差全体の完了後。
+
+D121限定チェックポイント: Grok/Cursorのtyped source、本文・メモ/要約用共通reader、既存「すべて」の履歴検索と一回再開を接続。新filterや新画面は追加しない。domain/protocol/tasks543・CLI9・PTY6/Web271/server8、通常pair/既存Vueの両providerを確認。現在のUUID/cwd/run・本文、親hook優先/実行体交代/旧run、保存先/重複/安定FDの境界を限定点検した。既存Vueの不正日時表示を1条件で修正し、同じGUIの修正前失敗・修正後成功/修正点検0。Grok/Cursor数値等の残差と正式T4は継続。

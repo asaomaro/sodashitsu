@@ -756,7 +756,7 @@ const syncNativeSubagents = () => {
   const info = view.paneInfoPaneId ?? (view.dialogContext?.kind === 'paneInfo' ? view.dialogContext.paneId : null);
   const sidebar = !view.mobileViewport && !view.sidebarCollapsed && !view.sectionsCollapsed.agents;
   const broad = sidebar || view.dashboardVisible || view.graphVisible;
-  const ids = [dialog, info, childConversation.target?.paneId, ...(broad ? [...session.panes.values()].filter(p => !p.virtual && ['claude','codex','copilot','agy','muse'].includes(p.agent?.kind ?? '')).map(p => p.id) : [])].filter((id): id is string => !!id);
+  const ids = [dialog, info, childConversation.target?.paneId, ...(broad ? [...session.panes.values()].filter(p => !p.virtual && ['claude','codex','copilot','agy','muse','grok','cursor'].includes(p.agent?.kind ?? '')).map(p => p.id) : [])].filter((id): id is string => !!id);
   nativeSubagents.setDemand(ids, active);
 };
 connection.onOpened(syncNativeSubagents);

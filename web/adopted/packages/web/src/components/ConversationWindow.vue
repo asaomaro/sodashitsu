@@ -223,7 +223,7 @@ function close() {
             :aria-current="selected === m.id"
             @click="show(m)"
           >
-            <time v-if="m.at">{{ new Date(m.at).toLocaleString() }}</time
+            <time v-if="m.at && Number.isFinite(Date.parse(m.at))">{{ new Date(m.at).toLocaleString() }}</time
             >{{ m.text.slice(0, 100) }}</button
           ><button data-assistant-action v-if="hasMore" :disabled="busy" @click="load">
             {{ busy ? "読み込み中…" : "続きを読む" }}

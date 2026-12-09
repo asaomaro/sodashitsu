@@ -1764,8 +1764,11 @@ fn spawn_inner(
         }
     }
     #[cfg(target_os = "linux")]
-    let agy_initial = initial
-        .is_some_and(|initial| initial.is_agent(sodashitsu_protocol::agent_kind::AgentKind::Agy));
+    let agy_initial = initial.is_some_and(|initial| {
+        initial.is_agent(sodashitsu_protocol::agent_kind::AgentKind::Agy)
+            || initial.is_typed_resume(sodashitsu_protocol::agent_kind::AgentKind::Grok)
+            || initial.is_typed_resume(sodashitsu_protocol::agent_kind::AgentKind::Cursor)
+    });
     #[cfg(target_os = "linux")]
     let limits = Limits {
         tracked_split_bytes: Some(

@@ -685,6 +685,56 @@ fn agy_resume_arg(args: &[Vec<u8>]) -> Option<String> {
     Some(id.to_owned())
 }
 
+fn extra_resume_arg(args: &[Vec<u8>], start: usize, allow_effort: bool) -> Option<String> {
+    let mut index = start;
+    let mut id = None;
+    let mut model = false;
+    let mut effort = false;
+    while index < args.len() {
+        let field = std::str::from_utf8(&args[index]).ok()?;
+        let (name, inline) = field
+            .split_once('=')
+            .map_or((field, None), |(name, value)| (name, Some(value)));
+        let value = if let Some(value) = inline {
+            value
+        } else {
+            index += 1;
+            std::str::from_utf8(args.get(index)?).ok()?
+        };
+        match name {
+            "--resume" if id.is_none() => {
+                if value.len() != 36
+                    || !value.bytes().enumerate().all(|(i, b)| {
+                        if [8, 13, 18, 23].contains(&i) {
+                            b == b'-'
+                        } else {
+                            b.is_ascii_hexdigit()
+                        }
+                    })
+                {
+                    return None;
+                }
+                id = Some(value.to_ascii_lowercase());
+            }
+            "--model" if !model => {
+                if value.is_empty() || value.starts_with('-') {
+                    return None;
+                }
+                model = true;
+            }
+            "--effort" | "--reasoning-effort" if allow_effort && !effort => {
+                if value.is_empty() || value.starts_with('-') {
+                    return None;
+                }
+                effort = true;
+            }
+            _ => return None,
+        }
+        index += 1;
+    }
+    id
+}
+
 pub struct PaneEnvironment {
     pub socket: std::ffi::OsString,
     pub pane: std::ffi::OsString,
@@ -749,6 +799,42 @@ impl ProcessObservation {
         let args = self.process.arguments(&mut budget)?;
         self.process.check_same_uid(&mut budget)?;
         Ok(copilot_resume_arg(&args))
+    }
+
+    pub fn grok_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        self.extra_resume_id(false, deadline)
+    }
+    pub fn cursor_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        self.extra_resume_id(true, deadline)
+    }
+    fn extra_resume_id(&self, cursor: bool, deadline: Instant) -> Result<Option<String>> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let before = self.process.names(&mut budget)?;
+        if before != self.names {
+            return Err(E::Changed);
+        }
+        let args = self.process.arguments(&mut budget)?;
+        let start = if cursor && before.runtime_wrapper == Some(crate::RuntimeWrapper::Cursor) {
+            if args
+                .get(1)
+                .is_some_and(|arg| arg.as_slice() == b"--use-system-ca")
+            {
+                3
+            } else {
+                2
+            }
+        } else {
+            1
+        };
+        let result = extra_resume_arg(&args, start, !cursor);
+        let after = self.process.names(&mut budget)?;
+        self.process.check_same_uid(&mut budget)?;
+        if before != after {
+            return Err(E::Changed);
+        }
+        Ok(result)
     }
 
     pub fn parent_pid(&self) -> u32 {
@@ -954,5 +1040,112 @@ mod agy_resume_args_tests {
         ] {
             assert!(agy_resume_arg(&args(&a)).is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod extra_resume_tests {
+    use super::extra_resume_arg;
+    fn args(values: &[&str]) -> Vec<Vec<u8>> {
+        values.iter().map(|v| v.as_bytes().to_vec()).collect()
+    }
+    #[test]
+    fn explicit_uuid_only_with_allowed_unique_flags() {
+        let id = "12345678-1234-4234-8234-123456789abc";
+        assert_eq!(
+            extra_resume_arg(
+                &args(&["grok", "--model", "fixture", "--resume", id]),
+                1,
+                true
+            )
+            .as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            extra_resume_arg(
+                &args(&["node", "--use-system-ca", "/path/index.js", "--resume", id]),
+                3,
+                false
+            )
+            .as_deref(),
+            Some(id)
+        );
+        let upper = "12345678-1234-4234-8234-123456789ABC";
+        assert_eq!(
+            extra_resume_arg(
+                &args(&[
+                    "grok",
+                    "--model=fixture",
+                    "--effort=high",
+                    "--resume=12345678-1234-4234-8234-123456789ABC"
+                ]),
+                1,
+                true
+            )
+            .as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            extra_resume_arg(
+                &args(&["cursor-agent", "--model=fixture", "--resume", upper]),
+                1,
+                false
+            )
+            .as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            extra_resume_arg(
+                &args(&[
+                    "cursor-agent",
+                    "--resume=12345678-1234-4234-8234-123456789ABC"
+                ]),
+                1,
+                false
+            )
+            .as_deref(),
+            Some(id)
+        );
+        for a in [
+            vec![
+                "grok",
+                "--resume",
+                id,
+                "--resume=12345678-1234-4234-8234-123456789abc",
+            ],
+            vec!["grok", "--resume", id, "--model=a", "--model", "b"],
+            vec![
+                "grok",
+                "--resume",
+                id,
+                "--effort=high",
+                "--reasoning-effort",
+                "low",
+            ],
+            vec!["grok", "--resume", id, "--model="],
+            vec!["grok", "--resume", "latest"],
+            vec!["grok", "--resume", id, "--", "prompt"],
+            vec!["grok", "--resume", id, "--resume", id],
+            vec!["grok", "--resume", id, "--model", "a", "--model", "b"],
+            vec!["grok", "--resume", id, "prompt"],
+        ] {
+            assert!(extra_resume_arg(&args(&a), 1, true).is_none());
+        }
+        assert!(
+            extra_resume_arg(
+                &args(&["cursor-agent", "--resume", id, "--effort=high"]),
+                1,
+                false
+            )
+            .is_none()
+        );
+        assert!(
+            extra_resume_arg(
+                &args(&["cursor-agent", "--resume", id, "--effort", "high"]),
+                1,
+                false
+            )
+            .is_none()
+        );
     }
 }

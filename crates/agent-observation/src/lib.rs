@@ -35,6 +35,8 @@ pub enum ResumeSession {
     Muse(Option<sodashitsu_protocol::agent_report::MuseSessionId>),
     Agy(Option<sodashitsu_protocol::agent_report::AgySessionId>),
     Copilot(Option<sodashitsu_protocol::agent_report::CopilotSessionId>),
+    Grok(Option<sodashitsu_protocol::agent_report::GrokSessionId>),
+    Cursor(Option<sodashitsu_protocol::agent_report::CursorSessionId>),
 }
 #[cfg(target_os = "linux")]
 pub fn resume_candidate(
@@ -48,9 +50,10 @@ pub fn resume_candidate(
     )>,
 > {
     let (kind, process) = match process::select(sample.processes().to_vec()) {
-        process::Selection::Selected(kind @ (Kind::Muse | Kind::Copilot | Kind::Agy), process) => {
-            (kind, process)
-        }
+        process::Selection::Selected(
+            kind @ (Kind::Muse | Kind::Copilot | Kind::Agy | Kind::Grok | Kind::Cursor),
+            process,
+        ) => (kind, process),
         process::Selection::Selected(_, _) | process::Selection::Unrecognized => return Some(None),
         process::Selection::Ambiguous => return None,
     };
@@ -72,6 +75,18 @@ pub fn resume_candidate(
                 .copilot_resume_id(deadline)
                 .ok()?
                 .and_then(|id| sodashitsu_protocol::agent_report::CopilotSessionId::parse(&id)),
+        ),
+        Kind::Grok => ResumeSession::Grok(
+            process
+                .grok_resume_id(deadline)
+                .ok()?
+                .and_then(|id| sodashitsu_protocol::agent_report::GrokSessionId::parse(&id)),
+        ),
+        Kind::Cursor => ResumeSession::Cursor(
+            process
+                .cursor_resume_id(deadline)
+                .ok()?
+                .and_then(|id| sodashitsu_protocol::agent_report::CursorSessionId::parse(&id)),
         ),
         _ => unreachable!(),
     };

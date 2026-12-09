@@ -714,9 +714,13 @@ fn start_statusline_mutation(
     let paths = service.statusline_paths();
     let agy_path = service.agy_path();
     let muse_anchor = service.muse_anchor();
+    let grok_path = service.grok_path();
+    let cursor_path = service.cursor_path();
     if hook.as_ref().is_some_and(|h| match h.kind {
         sodashitsu_protocol::agent_integrations::HookKind::Agy => agy_path.is_none(),
         sodashitsu_protocol::agent_integrations::HookKind::Muse => muse_anchor.is_none(),
+        sodashitsu_protocol::agent_integrations::HookKind::Grok => grok_path.is_none(),
+        sodashitsu_protocol::agent_integrations::HookKind::Cursor => cursor_path.is_none(),
     }) || hook.is_none() && paths.is_none()
     {
         return Err((id, Error::Unavailable));
@@ -746,6 +750,26 @@ fn start_statusline_mutation(
                         super::super::agent_integrations::muse_hooks::change(
                             pool,
                             muse_anchor.unwrap(),
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                    sodashitsu_protocol::agent_integrations::HookKind::Grok => {
+                        super::super::agent_integrations::grok_cursor_hooks::change(
+                            pool,
+                            grok_path.unwrap(),
+                            super::super::agent_integrations::grok_cursor_hooks::Provider::Grok,
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                    sodashitsu_protocol::agent_integrations::HookKind::Cursor => {
+                        super::super::agent_integrations::grok_cursor_hooks::change(
+                            pool,
+                            cursor_path.unwrap(),
+                            super::super::agent_integrations::grok_cursor_hooks::Provider::Cursor,
                             operation_grant,
                             install,
                         )

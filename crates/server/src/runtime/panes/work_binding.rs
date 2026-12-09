@@ -231,7 +231,9 @@ impl BindingScope {
             &self.report,
             State::Reported {
                 engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy
-                    | sodashitsu_protocol::agent_report::ReportedEngine::Muse,
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Muse
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Grok
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Cursor,
                 ..
             }
         );
@@ -377,7 +379,9 @@ impl BindingScope {
             &self.report,
             State::Reported {
                 engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy
-                    | sodashitsu_protocol::agent_report::ReportedEngine::Muse,
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Muse
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Grok
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Cursor,
                 ..
             }
         ) && !self

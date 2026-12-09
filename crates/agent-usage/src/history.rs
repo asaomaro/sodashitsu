@@ -1,8 +1,8 @@
 //! Extract the visible heading and directory from a bounded record prefix.
 use crate::{
     conversation::{
-        agy_message_text, copilot_message_text, message_text, muse_matches, muse_message_text,
-        text_at_limit,
+        agy_message_text, copilot_message_text, cursor_message_text, grok_message_text,
+        message_text, muse_matches, muse_message_text, text_at_limit,
     },
     parse_line,
 };
@@ -31,7 +31,7 @@ pub fn header(engine: ReportedEngine, session: &SessionId, prefix: &[u8]) -> Hea
         if engine == ReportedEngine::Muse && !muse_matches(&row, session) {
             continue;
         }
-        if cwd.is_none() {
+        if cwd.is_none() && !matches!(engine, ReportedEngine::Grok | ReportedEngine::Cursor) {
             let value = if engine == ReportedEngine::Muse {
                 if row["payload_type"] == "runtime.session.metadata"
                     && row["payload"]["kind"] == "metadata"
@@ -55,6 +55,8 @@ pub fn header(engine: ReportedEngine, session: &SessionId, prefix: &[u8]) -> Hea
                 ReportedEngine::Copilot => copilot_message_text(&row),
                 ReportedEngine::Agy => agy_message_text(&row),
                 ReportedEngine::Muse => muse_message_text(&row, session),
+                ReportedEngine::Grok => grok_message_text(&row),
+                ReportedEngine::Cursor => cursor_message_text(&row),
             })
         {
             title = Some(heading(&text));

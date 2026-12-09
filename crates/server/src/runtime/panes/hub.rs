@@ -317,7 +317,7 @@ struct Slot {
     #[cfg(target_os = "linux")]
     resume_image: Option<sodashitsu_pty::ProcessImage>,
     #[cfg(target_os = "linux")]
-    agy_hook_image: Option<sodashitsu_pty::ProcessImage>,
+    agy_hook_image: Option<(agent_report::ReportedEngine, sodashitsu_pty::ProcessImage)>,
     #[cfg(target_os = "linux")]
     pending_quota: Option<PendingQuota>,
     #[cfg(target_os = "linux")]
@@ -479,12 +479,23 @@ impl Slot {
             return;
         }
         let probe = handle.directory_probe();
-        if let Some(old) = &self.agy_hook_image {
+        if let Some((kind, old)) = &self.agy_hook_image {
             let changed = match &candidate.evidence {
                 super::super::agents::ResumeEvidence::Other => true,
                 super::super::agents::ResumeEvidence::Provider { session, image, .. } => {
-                    !matches!(session, sodashitsu_agent_observation::ResumeSession::Agy(_))
-                        || !old.same_image(image)
+                    !matches!(
+                        (kind, session),
+                        (
+                            agent_report::ReportedEngine::Agy,
+                            sodashitsu_agent_observation::ResumeSession::Agy(_)
+                        ) | (
+                            agent_report::ReportedEngine::Grok,
+                            sodashitsu_agent_observation::ResumeSession::Grok(_)
+                        ) | (
+                            agent_report::ReportedEngine::Cursor,
+                            sodashitsu_agent_observation::ResumeSession::Cursor(_)
+                        )
+                    ) || !old.same_image(image)
                 }
             };
             if changed {
@@ -548,6 +559,22 @@ impl Slot {
                     },
                     sodashitsu_agent_observation::ResumeSession::Agy(Some(next)),
                 ) => session.as_str() != next.as_str(),
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Grok,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Grok(Some(next)),
+                ) => session.as_str() != next.as_str(),
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Cursor,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Cursor(Some(next)),
+                ) => session.as_str() != next.as_str(),
                 _ => true,
             };
             if changed {
@@ -560,6 +587,8 @@ impl Slot {
             sodashitsu_agent_observation::ResumeSession::Agy(None)
                 | sodashitsu_agent_observation::ResumeSession::Muse(None)
                 | sodashitsu_agent_observation::ResumeSession::Copilot(None)
+                | sodashitsu_agent_observation::ResumeSession::Grok(None)
+                | sodashitsu_agent_observation::ResumeSession::Cursor(None)
         ) {
             return;
         }
@@ -572,6 +601,12 @@ impl Slot {
         match session {
             sodashitsu_agent_observation::ResumeSession::Agy(Some(session)) => {
                 self.report.apply_agy_resume(session);
+            }
+            sodashitsu_agent_observation::ResumeSession::Grok(Some(session)) => {
+                self.report.apply_grok_resume(session);
+            }
+            sodashitsu_agent_observation::ResumeSession::Cursor(Some(session)) => {
+                self.report.apply_cursor_resume(session);
             }
             sodashitsu_agent_observation::ResumeSession::Muse(Some(session)) => {
                 self.report.apply_at(
@@ -4400,10 +4435,22 @@ impl State {
             pane_invocation::Operation::AgentReport(event) => {
                 // A new provider's start must be tied to its actual foreground
                 // process before it can retire or replace any current report.
-                let is_agy_start = matches!(&event, agent_report::Event::AgyStart { .. });
+                let root_provider = match &event {
+                    agent_report::Event::AgyStart { .. } => Some(agent_report::ReportedEngine::Agy),
+                    agent_report::Event::GrokStart { .. } => {
+                        Some(agent_report::ReportedEngine::Grok)
+                    }
+                    agent_report::Event::CursorStart { .. } => {
+                        Some(agent_report::ReportedEngine::Cursor)
+                    }
+                    _ => None,
+                };
                 let provider_origin = if matches!(
                     &event,
-                    agent_report::Event::AgyStart { .. } | agent_report::Event::MuseStart { .. }
+                    agent_report::Event::AgyStart { .. }
+                        | agent_report::Event::MuseStart { .. }
+                        | agent_report::Event::GrokStart { .. }
+                        | agent_report::Event::CursorStart { .. }
                 ) {
                     let Some(origin) = report_origin.as_ref().filter(|origin| {
                         slot.handle.as_ref().is_some_and(|handle| {
@@ -4418,7 +4465,10 @@ impl State {
                 };
                 if matches!(
                     &event,
-                    agent_report::Event::MuseStart { .. } | agent_report::Event::AgyStart { .. }
+                    agent_report::Event::MuseStart { .. }
+                        | agent_report::Event::AgyStart { .. }
+                        | agent_report::Event::GrokStart { .. }
+                        | agent_report::Event::CursorStart { .. }
                 ) {
                     if let Some(handle) = &slot.handle {
                         handle.invalidate_resume_candidate();
@@ -4700,13 +4750,14 @@ impl State {
                         });
                     }
                     if let Some(origin) = provider_origin {
-                        slot.agy_hook_image = if is_agy_start {
-                            slot.handle.as_ref().and_then(|handle| {
-                                origin.report_root_image(&handle.directory_probe())
-                            })
-                        } else {
-                            None
-                        };
+                        slot.agy_hook_image = root_provider.and_then(|kind| {
+                            slot.handle
+                                .as_ref()
+                                .and_then(|handle| {
+                                    origin.report_root_image(&handle.directory_probe())
+                                })
+                                .map(|image| (kind, image))
+                        });
                         slot.resume_image = None; // The accepted hook supersedes argv-derived evidence.
                         // These providers have no Codex completion or turn authority.
                         slot.report_origin = Some(origin);
@@ -5165,7 +5216,10 @@ impl State {
         };
         let provider_origin = if matches!(
             engine,
-            agent_report::ReportedEngine::Agy | agent_report::ReportedEngine::Muse
+            agent_report::ReportedEngine::Agy
+                | agent_report::ReportedEngine::Muse
+                | agent_report::ReportedEngine::Grok
+                | agent_report::ReportedEngine::Cursor
         ) {
             let origin = slot.report_origin.clone().ok_or(Failure::StalePane)?;
             let probe = slot
@@ -5321,7 +5375,10 @@ impl State {
             if matches!(
                 slot.report.parent(),
                 agent_report::State::Reported {
-                    engine: agent_report::ReportedEngine::Agy | agent_report::ReportedEngine::Muse,
+                    engine: agent_report::ReportedEngine::Agy
+                        | agent_report::ReportedEngine::Muse
+                        | agent_report::ReportedEngine::Grok
+                        | agent_report::ReportedEngine::Cursor,
                     ..
                 }
             ) && slot.report_origin.as_ref().is_none_or(|origin| {
@@ -5340,7 +5397,9 @@ impl State {
                         slot.report.parent(),
                         sodashitsu_protocol::agent_report::State::Reported {
                             engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy
-                                | sodashitsu_protocol::agent_report::ReportedEngine::Muse,
+                                | sodashitsu_protocol::agent_report::ReportedEngine::Muse
+                                | sodashitsu_protocol::agent_report::ReportedEngine::Grok
+                                | sodashitsu_protocol::agent_report::ReportedEngine::Cursor,
                             ..
                         }
                     );

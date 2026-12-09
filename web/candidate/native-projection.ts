@@ -1,4 +1,5 @@
 import type { CodexChildren } from '../src/codex-children';
+import type { ConversationSource } from '../src/agent-conversation';
 import type { SubagentSnapshot } from '../src/agent-subagents';
 import type { DisplayRow } from '../src/agent-display';
 import { agentStartLabel, type LayoutNode, type SessionSnapshot, type HostInfo } from '@sodashitsu/protocol';
@@ -51,7 +52,7 @@ export interface NativeFacts {
   organization?: OrganizationItems | null;
   agentDisplay?: ReadonlyMap<string, DisplayRow>;
   subagents?: ReadonlyMap<string, { instance: string; snapshot: SubagentSnapshot | CodexChildren }>;
-  reports?: ReadonlyMap<string, { kind: 'claude' | 'codex' | 'copilot' | 'agy' | 'muse'; session_id: string; run_id: string; workspace_id: string }>;
+  reports?: ReadonlyMap<string, ConversationSource & { run_id: string; workspace_id: string }>;
 }
 
 /** A known status takes precedence over any retained frame or display observation. */

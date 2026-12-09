@@ -1,5 +1,5 @@
 import { integer, object, ProtocolError, text, uuid, type UUID } from './protocol';
-export interface ReportRef { kind: 'claude'|'codex'|'copilot'|'agy'|'muse'; session_id: string; report_revision: UUID }
+export interface ReportRef { kind: 'claude'|'codex'|'copilot'|'agy'|'muse'|'grok'|'cursor'; session_id: string; report_revision: UUID }
 export interface NoteFields { title: string; body: string; tags: string[]; group: string }
 export interface Note extends NoteFields { id: UUID; revision: number; created_at_ms: number; updated_at_ms: number }
 export interface Notes { source: ReportRef; notes: Note[] }
@@ -9,9 +9,9 @@ function budget(v: unknown): void { let nodes=0; const visit=(x:unknown,depth:nu
 function array(v: unknown, max: number): unknown[] { if (!Array.isArray(v) || v.length > max) throw new ProtocolError(); return v; }
 export function reportIdentity(v: unknown): Pick<ReportRef, 'kind' | 'session_id'> {
   const r=object(v,['kind','session_id']);
-  if (r.kind !== 'claude' && r.kind !== 'codex' && r.kind !== 'copilot' && r.kind !== 'agy' && r.kind !== 'muse') throw new ProtocolError();
+  if (r.kind !== 'claude' && r.kind !== 'codex' && r.kind !== 'copilot' && r.kind !== 'agy' && r.kind !== 'muse' && r.kind !== 'grok' && r.kind !== 'cursor') throw new ProtocolError();
   const id=text(r.session_id,128); if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new ProtocolError();
-  if ((r.kind === 'copilot' || r.kind === 'agy') && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(id))) throw new ProtocolError();
+  if ((r.kind === 'copilot' || r.kind === 'agy' || r.kind === 'grok' || r.kind === 'cursor') && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(id))) throw new ProtocolError();
   if (r.kind === 'muse' && !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) throw new ProtocolError();
   return {kind:r.kind,session_id:id};
 }

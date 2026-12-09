@@ -11,12 +11,18 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     if args.len() != 4 || args[2] != "--engine" {
         return Err(Failure::input(
-            "expected sodactl agent report-hook --engine claude|codex|copilot|agy|muse",
+            "expected sodactl agent report-hook --engine claude|codex|copilot|agy|muse|grok|cursor",
         ));
     }
     let engine = args[3]
         .to_str()
-        .and_then(ReportedEngine::parse)
+        .and_then(|value| {
+            if value == "cursor-agent" {
+                Some(ReportedEngine::Cursor)
+            } else {
+                ReportedEngine::parse(value)
+            }
+        })
         .ok_or_else(|| Failure::input("unknown agent hook engine"))?;
     #[cfg(target_os = "linux")]
     linux::report(engine);
@@ -36,8 +42,8 @@ mod linux {
     };
     use sodashitsu_protocol::{
         agent_report::{
-            AgySessionId, ClaudeTurnActivity, CodexTurnActivity, CopilotSessionId, Engine, Event,
-            InputActivity, MuseSessionId, SessionId, Source, TurnId,
+            AgySessionId, ClaudeTurnActivity, CodexTurnActivity, CopilotSessionId, CursorSessionId,
+            Engine, Event, GrokSessionId, InputActivity, MuseSessionId, SessionId, Source, TurnId,
         },
         json::{Limits, parse},
         pane_invocation::Operation,
@@ -149,9 +155,18 @@ mod linux {
             if snake.is_some() && camel.is_some_and(|value| value.as_str() != Some(id)) {
                 return None;
             }
-            return Some(Event::CopilotStart {
-                session: CopilotSessionId::parse(id)?,
-            });
+            return match engine {
+                ReportedEngine::Copilot => Some(Event::CopilotStart {
+                    session: CopilotSessionId::parse(id)?,
+                }),
+                ReportedEngine::Grok => Some(Event::GrokStart {
+                    session: GrokSessionId::parse(id)?,
+                }),
+                ReportedEngine::Cursor => Some(Event::CursorStart {
+                    session: CursorSessionId::parse(id)?,
+                }),
+                _ => None,
+            };
         };
         let session = SessionId::parse(object.get("session_id")?.as_str()?)?;
         let name = object.get("hook_event_name")?.as_str()?;
@@ -249,7 +264,11 @@ mod linux {
 
     fn read_hook(fd: BorrowedFd<'_>, engine: ReportedEngine, deadline: Instant) -> Option<Event> {
         let limit = match engine {
-            ReportedEngine::Copilot | ReportedEngine::Agy | ReportedEngine::Muse => INPUT_BYTES,
+            ReportedEngine::Copilot
+            | ReportedEngine::Agy
+            | ReportedEngine::Muse
+            | ReportedEngine::Grok
+            | ReportedEngine::Cursor => INPUT_BYTES,
             ReportedEngine::Core(_) => STOP_INPUT_BYTES,
         };
         let input = read_input(fd, deadline, limit)?;
@@ -331,6 +350,16 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn new_provider_hook_rejects_conflicting_session_keys() {
+            let id = "12345678-1234-4234-8234-123456789abc";
+            for engine in [ReportedEngine::Grok, ReportedEngine::Cursor] {
+                let valid = serde_json::json!({"session_id":id,"sessionId":id});
+                assert!(parse_hook(valid.to_string().as_bytes(), engine, INPUT_BYTES).is_some());
+                let invalid = serde_json::json!({"session_id":id,"sessionId":"12345678-1234-4234-8234-123456789abd"});
+                assert!(parse_hook(invalid.to_string().as_bytes(), engine, INPUT_BYTES).is_none());
+            }
+        }
         use nix::unistd::{pipe, write};
 
         #[test]

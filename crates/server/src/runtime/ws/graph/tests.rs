@@ -3270,6 +3270,8 @@ async fn integration_status_requires_current_grant_and_empty_params() {
             Some(fixture.root.join("missing3")),
             None,
             None,
+            None,
+            None,
         ],
     };
     *fixture
@@ -3333,7 +3335,7 @@ async fn statusline_initial_missing_parent_roundtrip_uses_normal_socket() {
         .unwrap() = Some(RootSources {
         muse_anchor: None,
         path: Some(fixture.root.as_os_str().to_owned()),
-        files: [Some(settings.clone()), None, None, None, None],
+        files: [Some(settings.clone()), None, None, None, None, None, None],
     });
     let (mut socket, _) = connected(&fixture).await;
     assert_eq!(
@@ -3401,7 +3403,7 @@ async fn statusline_install_rejects_settings_that_would_exceed_read_limit() {
         .unwrap() = Some(RootSources {
         muse_anchor: None,
         path: Some(fixture.root.as_os_str().to_owned()),
-        files: [Some(settings.clone()), None, None, None, None],
+        files: [Some(settings.clone()), None, None, None, None, None, None],
     });
     let (mut socket, _) = connected(&fixture).await;
     let result = request(&mut socket, 1, "agent_statusline_install", Some(json!({}))).await;

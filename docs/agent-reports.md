@@ -1,6 +1,6 @@
 # 会話とサブエージェントの報告
 
-Linuxで操舵室のペインから起動したClaude Code、Codex、GitHub Copilot CLI、Antigravity CLI、Muse Codeは、公式の開始フックで会話IDを操舵室へ報告できます。Claude CodeとCodexは終了も報告します。Claude Codeは、現在の会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間は、通常ログインのHTTPからその実行の報告を確認できます。
+Linuxで操舵室のペインから起動したClaude Code、Codex、GitHub Copilot CLI、Antigravity CLI、Muse Code、Grok CLI、Cursor Agentは、公式の開始フックで会話IDを操舵室へ報告できます。Claude CodeとCodexは終了も報告します。Claude Codeは、現在の会話のサブエージェントの開始・終了も報告できます。ペインが稼働している間は、通常ログインのHTTPからその実行の報告を確認できます。
 
 ## ペインの前面にいるエージェントを確認する
 
@@ -222,6 +222,14 @@ Copilot CLIが渡す `session_id` または `sessionId` を使います。両方
 
 既存メニューの「別ペインで相談（fork）」から、同じ場所か新しいworktreeへ分岐できます。Copilot自身の分岐処理で新しい会話を作り、そのIDと作業フォルダーを確認して再開します。最初の通知は、新しい会話・同じ子プロセス・空の入力欄を確認できた場合にだけ送ります。信頼確認は利用者が操作します。未知のモデル表示、入力欄の取得不能、可視範囲のソフト折返しなどでは通知を見送ります。送信後の結果が不明な場合、自動で分岐や入力を繰り返しません。
 
+### Grok CLI・Cursor Agent（候補画面）
+
+候補の連携設定から親会話の開始フックを導入・解除できます。Grokはサーバーの `HOME/.grok/hooks/soda-agent-report.json` の `hooks.SessionStart` に入れ子のコマンドを、Cursorは `HOME/.cursor/hooks.json` の `hooks.sessionStart` にコマンドを登録します。実行するコマンドは `sodactl agent report-hook --engine grok` または `--engine cursor` です。他のフックは保持し、内容を安全に識別できない場合は変更を拒否します。静的な導入済み表示は、実CLIでの発火・到達の確認を意味しません。
+
+本文は、Grokではサーバーに設定した `GROK_HOME`（既定 `HOME/.grok`）の `sessions/<group>/<UUID>/chat_history.jsonl`、Cursorでは `CURSOR_DATA_DIR`（既定 `HOME/.cursor`）の `projects/<group>/agent-transcripts/<UUID>/<UUID>.jsonl` を読みます。CLIとサーバーで同じ保存先を使ってください。同じ会話を一意に確認できない場合や探索上限に達した場合は取得しません。Cursorの旧配置は読みません。
+
+既存Vueの過去セッションでは「すべて」を選び、見出しやIDで検索して別ペインへ再開できます。再開先は現在の管理対象プロジェクトまたは基準ペインの起動場所です。記録に表示した作業場所を新しい起動許可には使いません。現在の会話IDを取得できても、利用量・ToDo・子エージェント・fork・完了通知の対応範囲は自動的には増えません。通常配布への切替と全体受入は検証中です。
+
 ## 追加入力の待機報告
 
 Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約60秒、キー入力やバックグラウンドの担当の稼働がない時に通知が届きます。操舵室は報告から15秒以内に直近の待機を使います。それを過ぎると、現在の会話の報告を候補に、同じ前面の担当と空の入力欄を確認した場合だけ指示を送ります。通常入力の受理、会話の開始・終了、`UserPromptSubmit`、ペイン停止で待機情報を取り消します。Codexでは、同じ会話・turnの `UserPromptSubmit` と公式 `Stop` がそろい、現行runの前面と空の入力欄が確認できると待機候補を使います。`stop_hook_active=true` は同じturnの待機を撤回します。再着信の判定に、同じ会話で最大256のturn IDを保持します。以降はその会話の追加入力を停止します。公式フックの通知本文や会話プロンプトは送信しません。 [Claude Codeの通知](https://code.claude.com/docs/en/hooks#notification) [CodexのStopフック](https://learn.chatgpt.com/docs/hooks#stop)
@@ -266,7 +274,7 @@ Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約
 
 ### 現在の会話の本文を読む
 
-通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。種類は `claude`、`codex`、`copilot`、`agy`、`muse` です。記録はペインを動かしているサーバーで読みます。
+通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。種類は `claude`、`codex`、`copilot`、`agy`、`muse`、`grok`、`cursor` です。記録はペインを動かしているサーバーで読みます。
 
 Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT_HOME`、またはサーバーの `$HOME/.copilot` を使います。その下の `session-state/<会話UUID>/events.jsonl` の開始イベントを照合し、現在の主会話の発言を読みます。 `COPILOT_HOME` を使うときは、Copilot CLIとサーバーに同じ場所を設定してください。 同じ記録を使うトークン、AICとプレミアム回数の取得方法は [現在のペインの利用状況](agent-usage.md) にあります。
 
@@ -278,7 +286,7 @@ Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT
 
 ### 過去の会話を探して再開する
 
-通常ログインの `/api/v1/ws` または現在選択中のSSH接続先で `agent_sessions` を呼びます。 `params` の `kind` に `claude`、`codex`、`copilot`、`agy`、`muse`、`query` に見出し、作業フォルダー、会話IDなどの一部、`limit` に1〜200を指定できます。すべて省略でき、件数の既定は100です。
+通常ログインの `/api/v1/ws` または現在選択中のSSH接続先で `agent_sessions` を呼びます。 `params` の `kind` に `claude`、`codex`、`copilot`、`agy`、`muse`、`grok`、`cursor`、`query` に見出し、作業フォルダー、会話IDなどの一部、`limit` に1〜200を指定できます。すべて省略でき、件数の既定は100です。
 
 結果の `sessions` は更新時刻の新しい順です。各行に `kind`、`session_id`、`title`、`cwd`、Unixミリ秒の `updated_at` があります。 `cwd` は記録に無い場合に `null` です。見出しは最初の利用者発言を150 UTF-16単位まで表示し、発言を取得できない場合はIDの先頭8文字を返します。検索は大文字と小文字を区別しません。最新の候補300件までの先頭を参照し、件数・探索・WebSocketの応答枠で省略があるときは `partial` を返します。読み込んだ一覧を最大5秒再利用します。
 
@@ -347,7 +355,7 @@ sodactl agent integrations --url "$SODA_URL"
 sodactl agent integrations --url "$SODA_URL" --json
 ```
 
-`--json` は `agents` の下に `claude`、`codex`、`copilot`、`agy`、`muse` を返します。`cli` は `detected`（あり）、`not_detected`（なし）、`unknown`（不明）、`hook` は `installed`（導入済み）、`needs_update`（更新が必要）、`not_installed`（未導入）、`unknown`（不明）です。不明の行があっても確認自体は成功します。
+`--json` は `agents` の下に `claude`、`codex`、`copilot`、`agy`、`muse`、`grok`、`cursor` を返します。`cli` は `detected`（あり）、`not_detected`（なし）、`unknown`（不明）、`hook` は `installed`（導入済み）、`needs_update`（更新が必要）、`not_installed`（未導入）、`unknown`（不明）です。不明の行があっても確認自体は成功します。
 
 CLI はサーバー起動時の PATH で静的に探します。フックはサーバーが参照するユーザー設定、Claude の `CLAUDE_CONFIG_DIR/settings.json`、Codex の `CODEX_HOME/hooks.json`、Copilot の `COPILOT_HOME/hooks/soda-agent-report.json` を調べます。各変数が未設定または空の場合は HOME の `.claude`、`.codex`、`.copilot` を使います。設定や更新は上記の各エージェントの手動手順に従ってください。個別ペインの PATH、プロジェクトや管理者の設定、信頼承認、実際の発火や報告の認証・到達は確認しません。
 

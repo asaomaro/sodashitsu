@@ -211,6 +211,7 @@ mod linux {
         directory: Directory,
         verify_directory_on_spawn: bool,
         private_root: Option<PathBuf>,
+        typed_resume: bool,
     }
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Phase {
@@ -302,12 +303,16 @@ mod linux {
                 directory: self.directory,
                 verify_directory_on_spawn: false,
                 private_root: None,
+                typed_resume: false,
             }
         }
     }
     impl InitialLaunch {
         pub fn is_agent(&self, kind: sodashitsu_protocol::agent_kind::AgentKind) -> bool {
             self.executable == kind.executable()
+        }
+        pub fn is_typed_resume(&self, kind: sodashitsu_protocol::agent_kind::AgentKind) -> bool {
+            self.typed_resume && self.is_agent(kind)
         }
         pub fn resume(
             root: &Path,
@@ -330,11 +335,16 @@ mod linux {
                 ReportedEngine::Copilot => AgentKind::Copilot,
                 ReportedEngine::Agy => AgentKind::Agy,
                 ReportedEngine::Muse => AgentKind::Muse,
+                ReportedEngine::Grok => AgentKind::Grok,
+                ReportedEngine::Cursor => AgentKind::Cursor,
             };
             let mut launch = Self::interactive(root, kind, search_path, cancel)?;
             let id = OsString::from(session.as_str());
             launch.args = match engine {
-                ReportedEngine::Core(Engine::Claude) | ReportedEngine::Copilot => {
+                ReportedEngine::Core(Engine::Claude)
+                | ReportedEngine::Copilot
+                | ReportedEngine::Grok
+                | ReportedEngine::Cursor => {
                     vec!["--resume".into(), id]
                 }
                 ReportedEngine::Agy => vec!["--conversation".into(), id],
@@ -346,6 +356,7 @@ mod linux {
                     launch.directory.logical.as_os_str().to_owned(),
                 ],
             };
+            launch.typed_resume = true;
             Ok(launch)
         }
 
@@ -386,6 +397,7 @@ mod linux {
                 directory: Directory::open(root, cancel)?,
                 verify_directory_on_spawn: true,
                 private_root: None,
+                typed_resume: false,
             })
         }
 

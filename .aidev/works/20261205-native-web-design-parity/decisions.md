@@ -621,3 +621,11 @@ D120の設定と実行の制約を原典へ合わせる補正: rootが固定TS�
 D120分析ルートの実接続での補正: 元5選択のMuseを実GUIから送ったところ、CLI起動前にunavailableとなった。rootが実dispatcherまで追い、`ws/usage_analysis.rs`に以前の3種未対応の暫定判定（kindをClaudeへ書換えてshape検証し拒否）が残ると確定した。これを削除し、元のkindのまま厳密なRequest::parse（5種類のみ）へ通す。認証/接続/容量/所有とpublicationは変えず、別contextの修正限定点検は未解決0。追加対象に当該WSと既存WS取消試験を含め、同じGUI/新binaryで成功を確認する。通常buildを先に通したv1は、この追加修正を含まない候補として識別する。
 
 D120分析応答の追加補正: WS拒否を外した通常v2ではCLI生成まで成功したが、protocol Reply::encodeに残った2種限定検査で応答が破棄された。rootは要求だけを広げた見落としを修正し、元5種限定の共通report_runnerをRequest/Replyで共有した。Grok/Cursorを分析へ追加せず、既存文書/数値上限も維持する。同じGUI・CLI・assetsでserverだけv3へ替え、Museの資料取得から既存カード表示まで成功。別Terraの修正点検で未解決0、protocol4件も成功。
+
+## D121: Grok/Cursorの現在会話と履歴再開を既存の利用導線へつなぐ
+- 背景: D120を57d1b1e4でcommit/pushし要約実行先7種/元分析5種を結線済み。残るGrok/Cursorの会話sourceは別契約で、要約runner追加だけでは現在本文や履歴再開が使えない。rootは固定TSのgrokSession/ExtraAgentRecords/ProcessMatcher/SessionServiceとhook導入/報告を一次照合した。
+- 決定: 現在sourceのReportedEngineに2種類を加え、既存のbounded検索/FD読取/本文page/summaryとhistory検証を共有する。Grokはsessions/<group>/<UUID>/chat_history.jsonl、Cursorはprojects/<group>/agent-transcripts/<UUID>/<UUID>.jsonlの現在形のみ。各groupのexactUUIDを直接探し、group横断重複や不完全探索時に一意性を推測しない。Cursor flat legacyは持ち込まない。
+- 起動/権限: 元の履歴検索→一回の新pane/run→同じIDを既存Vue/TUIへ表示する。起動cwdは現在の管理workspace/pane、履歴cwdは表示・関連付けだけ。正規親hookと明示resumeは既存peer/UID/session/tty/foreground/epoch/現在runの範囲で接続し、caller PID/pathや推測した子判定を信用しない。既存Cursor Node wrapper grammarを再用する。
+- 範囲: 本文・履歴・メモ/既存要約のsource接続を同じT4利用単位として進める。core Engine2・期間分析5・要約Runner7は維持。数値/children/ToDo/fork/graph通知の未対応は明示unavailable、本文readerの追加だけで完了扱いにしない。現在は私有提案準備中で未採用。新画面・新しい汎用FS基盤・旧形式救済は作らない。
+
+D121統合時の一次補正: 固定PastSessions.vueの種類フィルターは5種類のみだった。私有案が追加したGrok/Cursorのoptionと当該Vue差分は採用せず、元の「すべて」の一覧・検索→選択→別pane再開を維持する。本文timestampは原典同様created_atのbounded任意文字列であり、新たなRFC parser/正規化は作らない。IDは型検証後のraw文字列を保持する既存契約で、各groupのexact UUIDを直接probeする。履歴側の私有lowercase正規化も撤回しexact比較へ揃える。Grokは本文fileを選ぶ前にUUID directoryの複数groupを拒否し、一覧も空directoryを含む同じ判定に揃えた。Cursorは原典どおり有効な現在fileで集計する。

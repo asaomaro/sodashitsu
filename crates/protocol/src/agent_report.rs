@@ -41,6 +41,8 @@ pub enum ReportedEngine {
     Copilot,
     Agy,
     Muse,
+    Grok,
+    Cursor,
 }
 
 impl From<Engine> for ReportedEngine {
@@ -55,6 +57,8 @@ impl ReportedEngine {
             "copilot" => Some(Self::Copilot),
             "agy" => Some(Self::Agy),
             "muse" => Some(Self::Muse),
+            "grok" => Some(Self::Grok),
+            "cursor" => Some(Self::Cursor),
             name => Engine::parse(name).map(Self::Core),
         }
     }
@@ -65,6 +69,8 @@ impl ReportedEngine {
             Self::Copilot => "copilot",
             Self::Agy => "agy",
             Self::Muse => "muse",
+            Self::Grok => "grok",
+            Self::Cursor => "cursor",
         }
     }
 
@@ -74,6 +80,8 @@ impl ReportedEngine {
             Self::Copilot => CopilotSessionId::parse(id).map(|session| session.0),
             Self::Agy => AgySessionId::parse(id).map(|session| session.0),
             Self::Muse => MuseSessionId::parse(id).map(|session| session.0),
+            Self::Grok => GrokSessionId::parse(id).map(|session| session.0),
+            Self::Cursor => CursorSessionId::parse(id).map(|session| session.0),
         }
     }
 }
@@ -165,6 +173,25 @@ impl MuseSessionId {
         self.0.as_str()
     }
 }
+
+macro_rules! provider_uuid {
+    ($name:ident) => {
+        #[derive(Clone, PartialEq, Eq)]
+        pub struct $name(SessionId);
+        impl $name {
+            pub fn parse(id: &str) -> Option<Self> {
+                let uuid = Uuid::parse_str(id).ok()?;
+                (!uuid.is_nil() && uuid.to_string().eq_ignore_ascii_case(id))
+                    .then(|| Self(SessionId(id.to_owned())))
+            }
+            pub fn as_str(&self) -> &str {
+                self.0.as_str()
+            }
+        }
+    };
+}
+provider_uuid!(GrokSessionId);
+provider_uuid!(CursorSessionId);
 
 pub(crate) fn valid_id(id: &str) -> bool {
     (1..=128).contains(&id.len())
@@ -272,6 +299,12 @@ pub enum Event {
         session: MuseSessionId,
         source: Source,
     },
+    GrokStart {
+        session: GrokSessionId,
+    },
+    CursorStart {
+        session: CursorSessionId,
+    },
     End {
         engine: Engine,
         session: SessionId,
@@ -321,6 +354,12 @@ impl Event {
                 ReportedEngine::Muse => Some(Self::MuseStart {
                     session: MuseSessionId::parse(id)?,
                     source,
+                }),
+                ReportedEngine::Grok => Some(Self::GrokStart {
+                    session: GrokSessionId::parse(id)?,
+                }),
+                ReportedEngine::Cursor => Some(Self::CursorStart {
+                    session: CursorSessionId::parse(id)?,
                 }),
                 ReportedEngine::Core(_) => None,
             };
@@ -380,6 +419,12 @@ impl Event {
             Self::MuseStart { session, source } => json!({
                 "type":"start", "engine":"muse", "session_id":session.as_str(), "source":source.as_str(),
             }),
+            Self::GrokStart { session } => {
+                json!({ "type":"start", "engine":"grok", "session_id":session.as_str(), "source":"startup" })
+            }
+            Self::CursorStart { session } => {
+                json!({ "type":"start", "engine":"cursor", "session_id":session.as_str(), "source":"startup" })
+            }
             Self::End { engine, session } => json!({
                 "type":"end", "engine":engine.as_str(), "session_id":session.as_str(),
             }),
@@ -467,6 +512,20 @@ impl State {
                     source,
                 };
             }
+            Event::GrokStart { session } => {
+                *self = Self::Reported {
+                    engine: ReportedEngine::Grok,
+                    session: session.0,
+                    source: Source::Startup,
+                }
+            }
+            Event::CursorStart { session } => {
+                *self = Self::Reported {
+                    engine: ReportedEngine::Cursor,
+                    session: session.0,
+                    source: Source::Startup,
+                }
+            }
             Event::End { engine, session } => {
                 if self.matches(ReportedEngine::Core(engine), &session) {
                     *self = Self::Ended;
@@ -528,6 +587,10 @@ impl Reports {
             Event::MuseStart { session, .. } => {
                 !self.parent.matches(ReportedEngine::Muse, &session.0)
             }
+            Event::GrokStart { session } => !self.parent.matches(ReportedEngine::Grok, &session.0),
+            Event::CursorStart { session } => {
+                !self.parent.matches(ReportedEngine::Cursor, &session.0)
+            }
             Event::End { engine, session } => {
                 self.parent.matches(ReportedEngine::Core(*engine), session)
             }
@@ -544,6 +607,31 @@ impl Reports {
         let changed = self.apply(Event::AgyStart { session });
         if let State::Reported {
             engine: ReportedEngine::Agy,
+            source,
+            ..
+        } = &mut self.parent
+        {
+            *source = Source::Resume;
+        }
+        changed
+    }
+
+    pub fn apply_grok_resume(&mut self, session: GrokSessionId) -> bool {
+        let changed = self.apply(Event::GrokStart { session });
+        if let State::Reported {
+            engine: ReportedEngine::Grok,
+            source,
+            ..
+        } = &mut self.parent
+        {
+            *source = Source::Resume;
+        }
+        changed
+    }
+    pub fn apply_cursor_resume(&mut self, session: CursorSessionId) -> bool {
+        let changed = self.apply(Event::CursorStart { session });
+        if let State::Reported {
+            engine: ReportedEngine::Cursor,
             source,
             ..
         } = &mut self.parent
@@ -1252,5 +1340,34 @@ mod agy_resume_tests {
             }
         ));
         assert!(AgySessionId::parse("00000000-0000-0000-0000-000000000000").is_none());
+    }
+}
+
+#[cfg(test)]
+mod new_source_tests {
+    use super::*;
+    #[test]
+    fn grok_and_cursor_use_canonical_non_nil_uuid_and_closed_start() {
+        let id = "12345678-1234-4234-8234-123456789abc";
+        for engine in [ReportedEngine::Grok, ReportedEngine::Cursor] {
+            assert!(engine.parse_session(id).is_some());
+            assert!(
+                engine
+                    .parse_session("00000000-0000-0000-0000-000000000000")
+                    .is_none()
+            );
+            assert!(
+                engine
+                    .parse_session("12345678123442348234123456789abc")
+                    .is_none()
+            );
+            let event =
+                json!({"type":"start","engine":engine.as_str(),"session_id":id,"source":"startup"});
+            assert!(Event::parse(&event).is_some());
+            let mut invalid = event;
+            invalid["source"] = json!("resume");
+            assert!(Event::parse(&invalid).is_none());
+        }
+        assert!(ReportedEngine::parse("cursor-agent").is_none());
     }
 }

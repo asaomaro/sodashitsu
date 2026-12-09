@@ -25,6 +25,7 @@ mod conversation;
 mod copilot;
 mod copilot_usage;
 mod export;
+mod grok_cursor;
 mod history;
 mod native_history;
 mod provider_agy_descriptors;
@@ -76,6 +77,8 @@ pub struct Sources {
     copilot: Option<PathBuf>,
     agy: Option<PathBuf>,
     muse: Option<PathBuf>,
+    grok: Option<PathBuf>,
+    cursor: Option<PathBuf>,
     muse_usage: muse_usage::Cache,
     agy_usage: agy_usage::Cache,
     copilot_usage: copilot_usage::Cache,
@@ -136,6 +139,14 @@ impl Sources {
             let data = PathBuf::from(data);
             sources.muse = data.is_absolute().then(|| data.join("muse/sessions"));
         }
+        if let Some(home) = env::var_os("GROK_HOME").filter(|path| !path.is_empty()) {
+            let home = PathBuf::from(home);
+            sources.grok = home.is_absolute().then(|| home.join("sessions"));
+        }
+        if let Some(home) = env::var_os("CURSOR_DATA_DIR").filter(|path| !path.is_empty()) {
+            let home = PathBuf::from(home);
+            sources.cursor = home.is_absolute().then(|| home.join("projects"));
+        }
         sources.claude_project_name = env::var_os("CLAUDE_CODE_PROJECT_DIR_NAME");
         if let Some(home) = env::var_os("COPILOT_HOME").filter(|path| !path.is_empty()) {
             let home = PathBuf::from(home);
@@ -172,6 +183,8 @@ impl Sources {
         let muse = home
             .as_ref()
             .map(|path| path.join(".local/share/muse/sessions"));
+        let grok = home.as_ref().map(|path| path.join(".grok/sessions"));
+        let cursor = home.as_ref().map(|path| path.join(".cursor/projects"));
         let codex = codex_home
             .filter(|path| path.is_absolute())
             .or_else(|| home.map(|path| path.join(".codex")))
@@ -179,6 +192,8 @@ impl Sources {
         Self {
             claude,
             codex,
+            grok,
+            cursor,
             copilot,
             copilot_usage: copilot_usage::Cache::default(),
             agy,
