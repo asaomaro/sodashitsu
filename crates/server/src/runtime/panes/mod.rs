@@ -38,7 +38,9 @@ mod hub;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::agent_start::Receipts as StartReceipts;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkReservation, ForkSource};
+pub(in crate::runtime) use hub::fork_child::{
+    ForkChild, ForkMspWrite, ForkReservation, ForkSource,
+};
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::graph_remote_input;
 #[cfg(target_os = "linux")]
@@ -1541,6 +1543,8 @@ impl Hub {
             return Err(Failure::Unauthorized);
         }
         admission.target().check()?;
+        #[cfg(target_os = "linux")]
+        let report_target = admission.target().clone();
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::Agent(super::agents::Job {
@@ -1551,7 +1555,19 @@ impl Hub {
                 mpsc::error::TrySendError::Full(_) => Failure::Busy,
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
             })?;
-        receive.await.map_err(|_| Failure::Internal)?
+        let observed = receive.await.map_err(|_| Failure::Internal)??;
+        #[cfg(target_os = "linux")]
+        if report_target.is_local_session()
+            && matches!(
+                observed.status(),
+                sodashitsu_agent_observation::Status::Observed
+                    | sodashitsu_agent_observation::Status::Unrecognized
+            )
+        {
+            self.read_report_job(report_target, ReportKind::Parent)
+                .await?;
+        }
+        Ok(observed)
     }
     #[cfg(target_os = "linux")]
     pub(super) async fn read_agent_report(

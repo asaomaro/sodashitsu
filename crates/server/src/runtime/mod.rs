@@ -36,6 +36,8 @@ mod lifecycle;
 #[cfg(target_os = "linux")]
 mod machines;
 #[cfg(target_os = "linux")]
+mod muse_msp;
+#[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "linux")]
 mod operator_requests;

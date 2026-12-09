@@ -2890,3 +2890,327 @@ async fn provider_list_keeps_parent_gate_until_cancelled_worker_exits() {
     other.close().await;
     f.finish().await;
 }
+
+const ACTOR: &str = r###"# Invoked only as: <copied-python-bin-named-muse> resume <UUIDv7>.
+# The working directory is the private fixture root; no extra argv are allowed.
+import os
+import pathlib
+import socket
+import sys
+import time
+import uuid
+
+if len(sys.argv) != 2 or uuid.UUID(sys.argv[1]).version != 7:
+    raise SystemExit(2)
+root = pathlib.Path.cwd()
+(root / 'resume-actor-ready').write_text('ready')
+sent = False
+while not (root / 'resume-actor-stop').exists():
+    if not sent and (root / 'resume-hook-trigger').exists():
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.settimeout(5)
+            peer.connect('\0' + os.environ['SODA_PANE_SOCKET'])
+            peer.sendall((root / 'resume-hook-claim').read_bytes())
+            reply = peer.makefile('rb').readline(32769)
+        (root / 'resume-hook-reply').write_bytes(reply)
+        sent = True
+    time.sleep(.01)
+"###;
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn muse_resume_argv_attaches_and_hook_replaces_without_revival() {
+    use sodashitsu_protocol::agent_report::{MuseSessionId, Source};
+    use std::os::unix::fs::PermissionsExt;
+    const A: &str = "01a1b40b-85fb-7eb2-bacf-afa29c999bc9";
+    const B: &str = "01a1b40b-85fb-7eb2-bacf-afa29c999bc8";
+    let mut f = AgentHttpFixture::with_shell().await;
+    let shared = f.server.shared.clone();
+    for (id, text) in [(A, "resume A body"), (B, "hook B body")] {
+        let dir = f
+            .root
+            .join(".local/share/muse/sessions/2026/11/07")
+            .join(id);
+        fs::create_dir_all(&dir).unwrap();
+        let row = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id},"recorded_at":1794022023282150i64,"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"assistant_message_committed","text":text}}});
+        fs::write(dir.join("session.jsonl"), format!("{row}\n")).unwrap();
+    }
+    shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let (address, mut claim) = child_scope(&f.server, &f.secret(), f.pane).await;
+    let _ = address;
+    claim.operation = Invocation::AgentReport(Event::MuseStart {
+        session: MuseSessionId::parse(B).unwrap(),
+        source: Source::Clear,
+    });
+    fs::write(f.root.join("resume-hook-claim"), claim.encode()).unwrap();
+    let bin = f.root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let muse = bin.join("muse");
+    fs::copy("/usr/bin/python3", &muse).unwrap();
+    fs::set_permissions(&muse, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(f.root.join("resume"), ACTOR).unwrap();
+    let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let command = format!("{} resume {}\n", muse.display(), A);
+    let input = shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Input(
+                f.pane,
+                f.run,
+                lease.grant(&shared.auth).unwrap(),
+                command.as_bytes().to_vec(),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(input["accepted_bytes"], command.len());
+    timeout(Duration::from_secs(7), async {
+        while !f.root.join("resume-actor-ready").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut waiter = Socket::open(&f, &f.cookie).await;
+    let mut reader = Socket::open(&f, &f.cookie).await;
+    let subscription = Uuid::new_v4();
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":subscription});
+    assert!(
+        waiter
+            .call("agent_conversation_source_watch", Some(target.clone()))
+            .await["result"]["source"]
+            .is_null()
+    );
+    let mut display = Socket::open(&f, &f.cookie).await;
+    let display_subscription = Uuid::new_v4();
+    let watched = display
+        .call(
+            "agent_display_watch",
+            Some(json!({
+                "subscription_id":display_subscription,
+                "panes":[{"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run}]
+            })),
+        )
+        .await;
+    assert_eq!(
+        watched["result"]["subscription_id"],
+        json!(display_subscription)
+    );
+    // No report_read request intervenes: the existing display completion itself
+    // must retire the unreported watch's generation.
+    assert_eq!(
+        timeout(Duration::from_secs(7), waiter.value())
+            .await
+            .unwrap(),
+        json!({"event":"agent_conversation_source_changed","subscription_id":subscription})
+    );
+    let _ = display
+        .call(
+            "agent_display_watch",
+            Some(json!({"subscription_id":display_subscription,"panes":[]})),
+        )
+        .await;
+    let source = reader.call("agent_conversation_source_watch", Some(json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":Uuid::new_v4()
+    }))).await;
+    assert_eq!(source["result"]["source"]["kind"], "muse", "{source}");
+    assert_eq!(source["result"]["source"]["session_id"], A, "{source}");
+    let body = reader.call(METHOD, Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"muse","session_id":A}))).await;
+    assert_eq!(
+        body["result"]["messages"][0]["text"], "resume A body",
+        "{body}"
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await; // Existing per-run observation admission interval.
+    let (sample_gate, release_sample) = shared.agents.pause_after_sample_for_test();
+    let (observed, ()) = tokio::join!(f.post("observe").json(&f.target()).send(), async {
+        sample_gate.entered().await;
+        fs::write(f.root.join("resume-hook-trigger"), b"").unwrap();
+        timeout(Duration::from_secs(7), async {
+            while !f.root.join("resume-hook-reply").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            Reply::parse(&fs::read(f.root.join("resume-hook-reply")).unwrap()).unwrap(),
+            Reply::ReportAccepted(claim.target)
+        );
+        release_sample.send(()).unwrap();
+    });
+    // The held sample may be rejected as changed; its A candidate must never
+    // override the already accepted B hook.
+    let observed = observed.unwrap();
+    match observed.status() {
+        reqwest::StatusCode::OK => {
+            sodashitsu_agent_observation::Reply::parse(&observed.bytes().await.unwrap()).unwrap();
+        }
+        reqwest::StatusCode::CONFLICT => {
+            let error: Value = observed.json().await.unwrap();
+            assert_eq!(error["error"]["code"], "agent_changed", "{error}");
+        }
+        status => panic!("unexpected held observation status: {status}"),
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        f.observe().await.status(),
+        sodashitsu_agent_observation::Status::Observed
+    );
+    let mut verify = Socket::open(&f, &f.cookie).await;
+    let after = verify.call("agent_conversation_source_watch", Some(json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":Uuid::new_v4()
+    }))).await;
+    assert_eq!(after["result"]["source"]["session_id"], B, "{after}");
+    let body = verify.call(METHOD, Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"muse","session_id":B}))).await;
+    assert_eq!(
+        body["result"]["messages"][0]["text"], "hook B body",
+        "{body}"
+    );
+    // Hold a real sample from the old run until the existing report generation
+    // has closed during stop, then start the same pane with no inherited source.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let target = sodashitsu_agent_observation::Request::new(f.workspace, f.pane, f.run).unwrap();
+    let caller = shared.agents.caller(f.secret()).unwrap();
+    let scope = shared
+        .panes
+        .binding_scope(shared.agents.bind(caller, target).unwrap())
+        .await
+        .unwrap();
+    let (old_gate, release_old) = shared.agents.pause_after_sample_for_test();
+    let (old_reply, stop_reply) = tokio::join!(f.post("observe").json(&f.target()).send(), async {
+        old_gate.entered().await;
+        let stop = f
+            .client
+            .post(format!("{}/api/v1/panes/{}/stop", f.server.url(), f.pane))
+            .header("cookie", &f.cookie)
+            .header("soda-connection-id", &reader.id)
+            .header("soda-run-id", f.run.to_string())
+            .send();
+        tokio::pin!(stop);
+        let completed = tokio::select! {
+            value = &mut stop => Some(value),
+            _ = scope.report_ended() => None,
+        };
+        release_old.send(()).unwrap();
+        match completed {
+            Some(value) => value,
+            None => stop.await,
+        }
+    });
+    let _ = old_reply; // Either a cancelled or stale read is acceptable.
+    assert_eq!(stop_reply.unwrap().status(), reqwest::StatusCode::OK);
+    let started = f
+        .client
+        .post(format!("{}/api/v1/panes/{}/start", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(started.status(), reqwest::StatusCode::OK);
+    let status: Value = f
+        .client
+        .get(format!("{}/api/v1/panes/{}/status", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let next_run: Uuid = status["run_id"].as_str().unwrap().parse().unwrap();
+    assert_ne!(f.run, next_run);
+    f.run = next_run;
+    let latest = verify.call("agent_conversation_source_watch", Some(json!({
+        "workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":Uuid::new_v4()
+    }))).await;
+    assert!(latest["result"]["source"].is_null(), "{latest}");
+    fs::write(f.root.join("resume-actor-stop"), b"").unwrap();
+    waiter.close().await;
+    display.close().await;
+    reader.close().await;
+    verify.close().await;
+    drop(lease);
+    drop(shared);
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn muse_resume_fork_readiness_observation_publishes_its_source() {
+    use sodashitsu_protocol::agent_report::{ReportedEngine, State};
+    use std::os::unix::fs::PermissionsExt;
+    const SESSION: &str = "01a1b40b-85fb-7eb2-bacf-afa29c999bc9";
+    let f = AgentHttpFixture::with_shell().await;
+    let shared = f.server.shared.clone();
+    let bin = f.root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let muse = bin.join("muse");
+    fs::copy("/usr/bin/python3", &muse).unwrap();
+    fs::set_permissions(&muse, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(f.root.join("resume"), ACTOR).unwrap();
+    let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let command = format!("{} resume {}\n", muse.display(), SESSION);
+    shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Input(
+                f.pane,
+                f.run,
+                lease.grant(&shared.auth).unwrap(),
+                command.as_bytes().to_vec(),
+            ),
+        )
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(7), async {
+        while !f.root.join("resume-actor-ready").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut watcher = Socket::open(&f, &f.cookie).await;
+    let subscription = Uuid::new_v4();
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":subscription});
+    assert!(
+        watcher
+            .call("agent_conversation_source_watch", Some(target))
+            .await["result"]["source"]
+            .is_null()
+    );
+    // Use the exact fork readiness target and observation path. No display
+    // watch or caller observation is started to provide another adoption path.
+    let request = sodashitsu_agent_observation::Request::new(f.workspace, f.pane, f.run).unwrap();
+    let reader = shared.agents.fork_reader(&f.secret(), request).unwrap();
+    let target = shared.agents.bind_fork_read(&reader).unwrap();
+    let sample = shared
+        .panes
+        .observe_agent(shared.agents.admit(target).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        sample.status(),
+        sodashitsu_agent_observation::Status::Observed
+    );
+    let scope = shared
+        .panes
+        .fork_binding_scope(shared.agents.bind_fork_read(&reader).unwrap())
+        .await
+        .unwrap();
+    assert!(
+        matches!(scope.check_report().unwrap(), State::Reported { engine: ReportedEngine::Muse, session, .. } if session.as_str() == SESSION)
+    );
+    assert_eq!(
+        timeout(Duration::from_secs(7), watcher.value())
+            .await
+            .unwrap(),
+        json!({"event":"agent_conversation_source_changed","subscription_id":subscription})
+    );
+    fs::write(f.root.join("resume-actor-stop"), b"").unwrap();
+    watcher.close().await;
+    drop(scope);
+    drop(lease);
+    drop(shared);
+    f.finish().await;
+}

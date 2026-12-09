@@ -121,6 +121,21 @@ impl ReportOrigin {
         }))
     }
 
+    pub(in crate::runtime) fn from_resume_observation(
+        observed: sodashitsu_pty::ProcessObservation,
+        deadline: std::time::Instant,
+    ) -> Option<Arc<Self>> {
+        let group = observed.process_group();
+        let agent = rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?;
+        let process = observed.pin_process(deadline).ok()?;
+        Some(Arc::new(Self {
+            group,
+            agent,
+            process,
+            observed,
+        }))
+    }
+
     fn capture_completion(peer: u32, deadline: std::time::Instant) -> Option<Arc<Self>> {
         let (observed, process) = sodashitsu_pty::completion_reporter(peer, deadline).ok()?;
         Some(Arc::new(Self {
@@ -138,12 +153,26 @@ impl ReportOrigin {
         self.observed.pin_directory(deadline).ok()
     }
 
+    pub(super) fn same_birth(&self, other: &Self) -> bool {
+        self.observed.same_birth(&other.observed)
+    }
     pub(super) fn same_process(&self, other: &Self) -> bool {
         self.observed.same_process(&other.observed)
     }
 
     pub(super) fn matches_image(&self, image: &sodashitsu_pty::ProcessImage) -> bool {
         self.observed.matches_image(image)
+    }
+
+    /// True only when the pinned process has exited; a polling error is inconclusive.
+    pub(super) fn exited(&self) -> bool {
+        use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+        use std::os::fd::AsFd;
+        let mut fds = [PollFd::new(self.process.as_fd(), PollFlags::POLLIN)];
+        matches!(poll(&mut fds, PollTimeout::ZERO), Ok(n) if n > 0)
+            && fds[0]
+                .revents()
+                .is_some_and(|flags| flags.intersects(PollFlags::POLLIN | PollFlags::POLLHUP))
     }
 
     /// A false result is positive evidence of retirement; errors are inconclusive.

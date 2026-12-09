@@ -353,7 +353,21 @@ impl Admission {
                             }
                             Ok(sample)
                         });
-                        let read = read(sample);
+                        let read = match read(sample) {
+                            #[cfg(target_os = "linux")]
+                            Ok(Read::Snapshot(sample, _)) if !binding.is_completion() && !binding.is_graph_input() => {
+                                let candidate = sodashitsu_agent_observation::muse_resume_candidate(&sample, deadline)
+                                    .and_then(|selected| match selected {
+                                        None => Some(ResumeEvidence::NotMuse),
+                                        Some((session, observed, image)) => {
+                                            let origin = crate::runtime::pane_invocation::ReportOrigin::from_resume_observation(observed.clone(), deadline)?;
+                                            Some(ResumeEvidence::Muse { session, observed, image, origin })
+                                        }
+                                    });
+                                Ok(Read::Snapshot(sample, candidate))
+                            }
+                            other => other,
+                        };
                         #[cfg(all(test, target_os = "linux"))]
                         if let Some(gate) = after_sample {
                             gate.enter(ctx);
@@ -387,15 +401,27 @@ impl Drop for WorkerGuard {
         }
     }
 }
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) enum ResumeEvidence {
+    NotMuse,
+    Muse {
+        session: Option<sodashitsu_protocol::agent_report::MuseSessionId>,
+        observed: sodashitsu_pty::ProcessObservation,
+        image: sodashitsu_pty::ProcessImage,
+        origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,
+    },
+}
+#[cfg(not(target_os = "linux"))]
+pub(in crate::runtime) struct ResumeEvidence;
 pub(in crate::runtime) enum Read {
-    Snapshot(ObservationSample),
+    Snapshot(ObservationSample, Option<ResumeEvidence>),
     Unknown,
     Stale,
     Unsupported,
 }
 fn read(result: std::result::Result<ObservationSample, ObservationError>) -> Result<Read> {
     match result {
-        Ok(sample) => Ok(Read::Snapshot(sample)),
+        Ok(sample) => Ok(Read::Snapshot(sample, None)),
         Err(ObservationError::Closed) => Err(Failure::Cancelled),
         Err(ObservationError::Deadline) => Ok(Read::Stale),
         Err(ObservationError::Unsupported) => Ok(Read::Unsupported),

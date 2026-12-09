@@ -261,7 +261,7 @@ pub(super) fn worktree_deadline() -> Instant {
 
 struct Current {
     session: Uuid,
-    engine: Engine,
+    engine: ReportedEngine,
     directory: ProcessDirectory,
     name: Option<sodashitsu_protocol::agent_names::AgentName>,
 }
@@ -269,7 +269,7 @@ struct Current {
 impl Current {
     fn preview_id(&self, scope: &BindingScope) -> Uuid {
         let report = scope.report_revision();
-        if self.engine == Engine::Claude {
+        if self.engine == ReportedEngine::Core(Engine::Claude) {
             return report;
         }
         let (device, inode) = self.directory.identity();
@@ -424,7 +424,7 @@ async fn inspect_process(
     shared: &Shared,
     target: agents::Target,
     scope: &BindingScope,
-    engine: Engine,
+    engine: ReportedEngine,
     session: Uuid,
     deadline: Instant,
 ) -> agents::Result<Result<Current, Reason>> {
@@ -457,7 +457,7 @@ async fn inspect_process(
     let observed = shared.panes.observe_agent(admitted).await?;
     let observed_name = observed.agent().and_then(|agent| agent.name());
     match observed.agent().map(|agent| agent.kind()) {
-        Some(kind) if kind == Kind::from(engine) => {}
+        Some(kind) if Some(kind) == fork_kind(engine) => {}
         Some(_) => return Ok(Err(Reason::WrongEngine)),
         None => return Ok(Err(Reason::NoAgent)),
     }
@@ -473,8 +473,11 @@ async fn inspect_process(
     .map_err(|_| Failure::Internal)?;
     Ok(directory
         .filter(|path| match engine {
-            Engine::Claude => path.path().to_str().is_some(),
-            Engine::Codex => terminal_path(path.path()).is_some(),
+            ReportedEngine::Core(Engine::Claude) => path.path().to_str().is_some(),
+            ReportedEngine::Core(Engine::Codex) | ReportedEngine::Muse => {
+                terminal_path(path.path()).is_some()
+            }
+            _ => false,
         })
         .map(|directory| Current {
             session,
@@ -621,7 +624,11 @@ async fn bind_fork_source(
     if preview_id.is_some_and(|preview_id| preview_id != current.preview_id(&scope)) {
         return Err(Failure::Changed);
     }
-    if current.engine == Engine::Codex && preview_id.is_none() {
+    if matches!(
+        current.engine,
+        ReportedEngine::Core(Engine::Codex) | ReportedEngine::Muse
+    ) && preview_id.is_none()
+    {
         return Err(Failure::Invalid);
     }
     ForkSource::new(
@@ -660,7 +667,7 @@ async fn launch_child(
         let cancel = Cancellation::new(remaining).ok()?;
         InitialLaunch::interactive(
             launch_request.child_path(),
-            launch_request.engine,
+            fork_kind(launch_request.engine)?,
             &launcher_path,
             &cancel,
         )
@@ -722,6 +729,8 @@ async fn launch_child(
         }
         let command = if current.session == session {
             command
+        } else if engine == ReportedEngine::Muse {
+            return None;
         } else {
             fork_command(
                 launcher.program(),
@@ -734,21 +743,112 @@ async fn launch_child(
         Some((scope, command, current.session, current.name))
     }
     .await;
-    let Some((scope, command, launched_session, source_name)) = latest else {
+    let Some((scope, mut command, mut launched_session, source_name)) = latest else {
         return Ok(cancelled(&shared, operation_id, &child).await);
     };
     source.scope = scope;
+    let launcher = if engine == ReportedEngine::Muse {
+        let guard = child.msp_write(source.clone());
+        let parent = launched_session.to_string();
+        let completed = shared
+            .agent_usage
+            .muse_fork(guard, launcher, search.clone(), parent, deadline)
+            .await;
+        let (result, launcher) = match completed {
+            Ok(Some(value)) => value,
+            Err(_) => return Ok(cancelled(&shared, operation_id, &child).await),
+            Ok(None) => {
+                return Ok(Launch::OutcomeUnknown {
+                    operation_id,
+                    child: Some((&child).into()),
+                });
+            }
+        };
+        let new_id = match result {
+            super::super::muse_msp::ForkResult::Complete(id) => id,
+            super::super::muse_msp::ForkResult::NotStarted => {
+                return Ok(cancelled(&shared, operation_id, &child).await);
+            }
+            super::super::muse_msp::ForkResult::Rejected
+            | super::super::muse_msp::ForkResult::Unknown => {
+                return Ok(Launch::OutcomeUnknown {
+                    operation_id,
+                    child: Some((&child).into()),
+                });
+            }
+        };
+        // Never start a second fork under a newly reported parent.
+        let original_origin = source.scope.reported_origin();
+        let fresh = inspect_for_launch(
+            &shared,
+            secret.clone(),
+            request,
+            &source.cancellation,
+            deadline,
+        )
+        .await;
+        let Ok((scope, Ok(current))) = fresh else {
+            return Ok(Launch::OutcomeUnknown {
+                operation_id,
+                child: Some((&child).into()),
+            });
+        };
+        if current.engine != engine
+            || current.session != launched_session
+            || scope.report_revision() != source.scope.report_revision()
+            || source.scope.check_report().is_err()
+            || !current.directory.same_directory(&source.directory)
+            || original_origin.as_ref().is_none_or(|old| {
+                scope
+                    .reported_origin()
+                    .is_none_or(|new| !old.same_process(&new))
+            })
+        {
+            return Ok(Launch::OutcomeUnknown {
+                operation_id,
+                child: Some((&child).into()),
+            });
+        }
+        source.scope = scope;
+        command = match fork_command(launcher.program(), engine, new_id, source.child_path()) {
+            Ok(command) => command,
+            Err(_) => {
+                return Ok(Launch::OutcomeUnknown {
+                    operation_id,
+                    child: Some((&child).into()),
+                });
+            }
+        };
+        launched_session = new_id;
+        launcher
+    } else {
+        launcher
+    };
     shared.agents.names.prune_closed();
     let caller = match shared.agents.caller(secret.clone()) {
         Ok(caller) if caller.check_connection(&source.connection).is_ok() => caller,
-        _ => return Ok(cancelled(&shared, operation_id, &child).await),
+        _ => {
+            return Ok(cancelled_after_msp(
+                &shared,
+                operation_id,
+                &child,
+                engine == ReportedEngine::Muse,
+            )
+            .await);
+        }
     };
     let Some(target) = sodashitsu_protocol::agent_start::Target::new(
         child.workspace_id,
         child.pane_id,
         child.run_id,
     ) else {
-        return Ok(cancelled(&shared, operation_id, &child).await);
+        return Ok(cancelled_after_msp(
+            &shared,
+            operation_id,
+            &child,
+            engine == ReportedEngine::Muse,
+        )
+        .await);
     };
     // Source/connection/both runs and cancellation remain held while the same
     // Names mutex chooses and records the candidate; no I/O takes these locks.
@@ -773,7 +873,7 @@ async fn launch_child(
                             .reserve_fork_start(
                                 operation_id,
                                 target,
-                                engine.into(),
+                                fork_kind(engine).ok_or(Failure::Invalid)?,
                                 source_name,
                                 request.pane_id(),
                                 caller.clone(),
@@ -798,6 +898,12 @@ async fn launch_child(
     match reserved {
         Ok(()) => {}
         Err(Failure::Busy) => {
+            if engine == ReportedEngine::Muse {
+                return Ok(Launch::OutcomeUnknown {
+                    operation_id,
+                    child: Some((&child).into()),
+                });
+            }
             return Ok(match shared.panes.discard_empty_fork_child(&child).await {
                 Ok(true) => Launch::Unavailable {
                     reason: Reason::NameUnavailable,
@@ -808,7 +914,15 @@ async fn launch_child(
                 },
             });
         }
-        Err(_) => return Ok(cancelled(&shared, operation_id, &child).await),
+        Err(_) => {
+            return Ok(cancelled_after_msp(
+                &shared,
+                operation_id,
+                &child,
+                engine == ReportedEngine::Muse,
+            )
+            .await);
+        }
     }
     let mut name_attempt = Some(ForkNameAttempt {
         context: shared.agents.clone(),
@@ -817,6 +931,19 @@ async fn launch_child(
         operation_id,
         deadline: name_deadline,
     });
+    let sequence = if engine == ReportedEngine::Muse {
+        match child.wait_for_shell_fresh(&source).await {
+            Ok(sequence) => sequence,
+            Err(_) => {
+                return Ok(Launch::OutcomeUnknown {
+                    operation_id,
+                    child: Some((&child).into()),
+                });
+            }
+        }
+    } else {
+        sequence
+    };
     let length = command.len();
     match child
         .submit(source, sequence, command, launcher, search)
@@ -845,10 +972,14 @@ async fn launch_child(
                 monitor_secret,
                 operation_id,
                 &child,
-                engine.into(),
+                fork_kind(engine).ok_or(Failure::Invalid)?,
                 note,
                 notice_grant,
-                (engine == Engine::Codex).then_some(launched_session),
+                match engine {
+                    ReportedEngine::Core(Engine::Codex) => Some((engine, launched_session)),
+                    ReportedEngine::Muse => Some((engine, launched_session)),
+                    _ => None,
+                },
                 name_attempt.take(),
             );
             if let Ok(target) = Request::new(child.workspace_id, child.pane_id, child.run_id) {
@@ -860,7 +991,13 @@ async fn launch_child(
             })
         }
         Ok(InputWrite::Unwritten) | Err(Error::Conflict | Error::Busy | Error::Closed) => {
-            Ok(cancelled(&shared, operation_id, &child).await)
+            Ok(cancelled_after_msp(
+                &shared,
+                operation_id,
+                &child,
+                engine == ReportedEngine::Muse,
+            )
+            .await)
         }
         _ => Ok(Launch::OutcomeUnknown {
             operation_id,
@@ -882,6 +1019,22 @@ impl Drop for ForkNameAttempt {
     }
 }
 
+async fn cancelled_after_msp(
+    shared: &Shared,
+    operation_id: Uuid,
+    child: &ForkChild,
+    muse: bool,
+) -> Launch {
+    if muse {
+        Launch::OutcomeUnknown {
+            operation_id,
+            child: Some(child.into()),
+        }
+    } else {
+        cancelled(shared, operation_id, child).await
+    }
+}
+
 async fn cancelled(shared: &Shared, operation_id: Uuid, child: &ForkChild) -> Launch {
     match shared.panes.discard_empty_fork_child(child).await {
         Ok(removed) => Launch::Cancelled {
@@ -900,52 +1053,98 @@ fn terminal_path(path: &Path) -> Option<&str> {
         .filter(|path| path.starts_with('/') && !path.chars().any(char::is_control))
 }
 
+fn fork_kind(engine: ReportedEngine) -> Option<Kind> {
+    match engine {
+        ReportedEngine::Core(e) => Some(e.into()),
+        ReportedEngine::Muse => Some(Kind::Muse),
+        _ => None,
+    }
+}
 fn fork_command(
     program: &Path,
-    engine: Engine,
+    engine: impl Into<ReportedEngine>,
     session: Uuid,
     directory: &Path,
 ) -> Result<Vec<u8>, Reason> {
     let program = terminal_path(program)
         .ok_or(Reason::ExecutableUnavailable)?
         .replace('\'', "'\\''");
-    let command = match engine {
-        Engine::Claude => format!("'{program}' --resume {session} --fork-session\r"),
-        Engine::Codex => {
+    let command = match engine.into() {
+        ReportedEngine::Core(Engine::Claude) => {
+            format!("'{program}' --resume {session} --fork-session\r")
+        }
+        ReportedEngine::Core(Engine::Codex) => {
             let directory = terminal_path(directory)
                 .ok_or(Reason::WorkingDirectoryUnavailable)?
                 .replace('\'', "'\\''");
             format!("'{program}' fork {session} --cd '{directory}'\r")
         }
+        ReportedEngine::Muse => format!("'{program}' resume {session}\r"),
+        _ => return Err(Reason::WrongEngine),
     };
     if command.len() > MAX_FORK_COMMAND.min(sodashitsu_pty::Limits::default().chunk_bytes) {
         return Err(Reason::WorkingDirectoryUnavailable);
     }
     Ok(command.into_bytes())
 }
-
-fn reported_session(report: &State) -> Result<(Engine, Uuid), Reason> {
+fn reported_session(report: &State) -> Result<(ReportedEngine, Uuid), Reason> {
     let State::Reported {
         engine, session, ..
     } = report
     else {
         return Err(Reason::NoSessionId);
     };
-    let ReportedEngine::Core(engine) = engine else {
+    if !matches!(engine, ReportedEngine::Core(_) | ReportedEngine::Muse) {
         return Err(Reason::WrongEngine);
-    };
-    let value = session.as_str();
-    let session = Uuid::parse_str(value).map_err(|_| Reason::BadSessionId)?;
-    if session.is_nil() || !session.hyphenated().to_string().eq_ignore_ascii_case(value) {
+    }
+    if *engine == ReportedEngine::Muse
+        && sodashitsu_protocol::agent_report::MuseSessionId::parse(session.as_str()).is_none()
+    {
         return Err(Reason::BadSessionId);
     }
-    Ok((*engine, session))
+    let value = session.as_str();
+    let id = Uuid::parse_str(value).map_err(|_| Reason::BadSessionId)?;
+    if id.is_nil() || !id.hyphenated().to_string().eq_ignore_ascii_case(value) {
+        return Err(Reason::BadSessionId);
+    }
+    Ok((*engine, id))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn muse_only_accepts_v7_parent_and_resumes_returned_id() {
+        use sodashitsu_protocol::agent_report::{SessionId, Source};
+        let id = "01991c52-9c00-7000-8000-000000000001";
+        let good = State::Reported {
+            engine: ReportedEngine::Muse,
+            session: SessionId::parse(id).unwrap(),
+            source: Source::Startup,
+        };
+        assert!(reported_session(&good).is_ok());
+        let wrong = State::Reported {
+            engine: ReportedEngine::Muse,
+            session: SessionId::parse("22222222-2222-4222-8222-222222222222").unwrap(),
+            source: Source::Startup,
+        };
+        assert!(reported_session(&wrong).is_err());
+        let new = Uuid::parse_str(id).unwrap();
+        let command = fork_command(
+            Path::new("/usr/bin/muse"),
+            ReportedEngine::Muse,
+            new,
+            Path::new("/tmp"),
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(
+            command,
+            format!("'/usr/bin/muse' resume {id}\r").into_bytes()
+        );
+        assert!(fork_kind(ReportedEngine::Agy).is_none());
+    }
     #[test]
     fn codex_fork_command_checks_terminal_line_length_after_quoting() {
         let program = Path::new("/bin/codex");

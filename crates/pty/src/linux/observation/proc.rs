@@ -325,6 +325,13 @@ impl Process {
         Ok(fd)
     }
 
+    pub fn same_birth(&self, other: &Self) -> bool {
+        self.identity.directory_dev == other.identity.directory_dev
+            && self.identity.directory_ino == other.identity.directory_ino
+            && self.stat.pid == other.stat.pid
+            && self.stat.start == other.stat.start
+    }
+
     pub fn in_group(&self, group: u32) -> bool {
         self.stat.pgrp == group
             && i32::try_from(self.stat.pid)
@@ -484,7 +491,7 @@ fn basename(bytes: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(name).ok()?;
     (!text.is_empty() && !text.chars().any(char::is_control)).then(|| text.to_owned())
 }
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Names {
     pub executable: Option<String>,
     pub argv0: Option<String>,

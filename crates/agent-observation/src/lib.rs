@@ -7,7 +7,7 @@ mod model;
 mod process;
 mod screen;
 mod tracker;
-pub use detect::{detect, editable_composer, explicit_approval_choice};
+pub use detect::{detect, editable_composer, explicit_approval_choice, muse_fork_composer};
 pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
 #[cfg(target_os = "linux")]
@@ -25,6 +25,34 @@ pub fn reporting_process(
         process::Selection::Selected(kind, process) if kind == expected => Some(process),
         _ => None,
     }
+}
+
+/// Extract the resume identifier only from the unique outer selected Muse
+/// process of the same sample. Invoke inside the existing bounded worker.
+#[cfg(target_os = "linux")]
+pub fn muse_resume_candidate(
+    sample: &sodashitsu_pty::ObservationSample,
+    deadline: std::time::Instant,
+) -> Option<
+    Option<(
+        Option<sodashitsu_protocol::agent_report::MuseSessionId>,
+        sodashitsu_pty::ProcessObservation,
+        sodashitsu_pty::ProcessImage,
+    )>,
+> {
+    let processes = sample.processes().to_vec();
+    let process = match process::select(processes) {
+        process::Selection::Selected(Kind::Muse, process) => process,
+        process::Selection::Selected(_, _) | process::Selection::Unrecognized => return Some(None),
+        process::Selection::Ambiguous => return None,
+    };
+    let id = process.muse_resume_id(deadline).ok()?;
+    let session = id.and_then(|id| sodashitsu_protocol::agent_report::MuseSessionId::parse(&id));
+    let image = process.pin_image(deadline).ok()?;
+    if image.executable_status().ok()? != true {
+        return None;
+    }
+    Some(Some((session, process, image)))
 }
 
 /// Restricted to Muse SessionStart. The agent must be the foreground job's

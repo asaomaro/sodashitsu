@@ -231,3 +231,13 @@ D114限定実績: AGY/Muse ToDo・分析抜粋の対象17件、同ID不正置換
 D115のT4追加対象: `agent-usage`の既存child Source/scanとMuse/AGY/Copilotの固有fold/公表本文/個別数値、`protocol/{codex_children,child_transcript,child_usage}`、server `agent_usage`の既存owner/selectionと`ws/conversation`/publication、既存Vueの子一覧/履歴/子窓/利用量panelとnative adapter/Client/strict decoderおよび対象試験。稼働中の子から公開本文とMuse/AGY自身の数値を見て、正式終了後に履歴から再選択する一連操作でまとめる。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。未知/未走査/非公開を0や本文にせず、現在のCore2/Claude/Codex制御を維持する。
 
 D115限定実績: 全agent-usage199件と後続Source5件、protocol/Webの対象、実WS新4/既存関連3、実Muse代表GUIの公開本文・個別数値・正式履歴再選択・端末focus復帰を確認。需要/読取ID/focusの接続不具合は修正前失敗→最終同GUI成功と独立差分点検を記録。実vendor/MSPモデル・effort/forkと正式T4全体受入は継続し、チェック/進捗率は据置き。
+
+D116のT4追加対象: `agent-usage/src/source/provider_{children,selected}.rs`と閉じたモデルprojector、serverのMuse専用MSP/既存child_group・agent_usage/provider_children・ws/agent_fork・panes/fork_child/readiness、既存Vue子ラベル/NativeSubagents projectionとstrict child/fork decoder・既存ContextMenu/NativeFork。liveモデル/effortと同pane/worktreeの明示分岐を既存入口で確認し、純domain/Web→MSP所有/型→限定実WS/GUIの順でまとめて検証する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。正式T4のチェックは残差全体の完了後。
+
+D116のnative client追加対象: `management-client/src/agent_fork.rs`、`sodactl/src/agent_fork/flow.rs`、`tui/src/view/tab/agent_fork.rs`と`agent_fork/worktree.rs`。既存fork専用DTO/ラベルとCLI確定操作を同じ利用単位で揃え、Core Engine2種は変更しない。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。正式T4のチェックは継続。
+
+D116実機確認からの同一利用単位内の補完: `pty/linux/observation/proc`→`agent-observation/tracker`→既存server agents worker/owner/Hub/reportのMuse resume参照を原典ProcessMatcher/SessionServiceに沿って接続する。対象試験は閉じたargv単体・既存observation一式・実PTY/WSの表示需要、正規hook競合、旧run退役、ブラウザなしfork読取。fork noticeの入力欄証拠と最終入力guardのMuse接続も同じ対象に含め、汎用入力の追加対応は行わない。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。正式T4チェックは未完を維持。
+
+D116の可視観測補完: `agent-observation/src/{limits,screen,detect,detect/tests}.rs`を同じ利用単位に含める。Museの可視最大60行を既存予算内で扱い、Qwen30行/厳密入力captureを維持する。現在枠から離れた信頼確認の対を拒否しつつ回答済み見出し単独を誤拒否しない。VT回帰の修正前後と同providerの実GUIで確認し、可視soft-wrapがある場合の既存入力制約は未対応として区別する。正式T4は未チェックのまま。
+
+D116限定チェックポイント: Museの子モデル/effortと既存CLI/TUIのfork DTO、現在の正規resume参照、同場所/新worktreeの一回分岐と新会話への最初の通知を、対象domain/WS・通常binary/既存Vueの隔離GUIで確認。実GUIから判明した出力確認の境界・可視観測範囲・回答済み見出し・複数行本文後の継続を修正し、各回帰の修正前失敗と修正後成功/独立点検を記録。可視soft-wrapの既存入力制約、Copilot fork等の他残差と正式T4全体受入は引き続き未了。進捗台帳は据置き。

@@ -2,11 +2,19 @@ use crate::{Error, Result, limits};
 use sodashitsu_terminal::{LiveSession, ProgressHint};
 use std::sync::Arc;
 
+/// Muse's extra observation-only window, never historical terminal content.
+pub(crate) enum MuseWindow {
+    NotApplicable,
+    Unavailable,
+    Complete(Vec<String>),
+}
+
 /// Private transient evidence without history, links or serializable/Debug text.
 pub struct Screen {
     pub(crate) lines: Vec<String>,
     pub(crate) prior_lines: Vec<String>,
     pub(crate) extended_available: bool,
+    pub(crate) muse_window: MuseWindow,
     pub(crate) cursor: (usize, usize),
     pub(crate) dim_cursor_suffix: bool,
     pub(crate) composer_geometry: bool,
@@ -128,11 +136,57 @@ impl Screen {
                 extended_available = true;
             }
         }
+        // Preserve the normal and Qwen windows even if the additional Muse
+        // prefix exceeds the same cell/UTF-8 budget or cannot be read.
+        let mut muse_window = if require_composer {
+            MuseWindow::NotApplicable
+        } else {
+            MuseWindow::Unavailable
+        };
+        if !require_composer && extended_available {
+            let qwen_start = view.rows().saturating_sub(limits::OBSERVATION_ROWS);
+            let muse_start = view.rows().saturating_sub(limits::MUSE_OBSERVATION_ROWS);
+            let additional = (|| -> Result<Vec<String>> {
+                if view
+                    .columns()
+                    .checked_mul(view.rows() - muse_start)
+                    .is_none_or(|n| n > limits::SCREEN_CELLS)
+                {
+                    return Err(Error::Limit);
+                }
+                let mut prefix = Vec::with_capacity(qwen_start - muse_start);
+                for row in muse_start..qwen_start {
+                    let mut line = String::new();
+                    for col in 0..view.columns() {
+                        let cell = view.cell(row as i32, col).ok_or(Error::Unavailable)?;
+                        if cell.width() == 0 {
+                            continue;
+                        }
+                        for ch in std::iter::once(cell.character()).chain(cell.zero_width()) {
+                            bytes += ch.len_utf8();
+                            if bytes > limits::SCREEN_BYTES {
+                                return Err(Error::Limit);
+                            }
+                            if ch.is_control() {
+                                return Err(Error::Unavailable);
+                            }
+                            line.push(ch);
+                        }
+                    }
+                    prefix.push(line.trim_end_matches(' ').to_owned());
+                }
+                Ok(prefix)
+            })();
+            if let Ok(prefix) = additional {
+                muse_window = MuseWindow::Complete(prefix);
+            }
+        }
         let (title, progress) = terminal.metadata().into_observation_hints();
         Ok(Self {
             lines,
             prior_lines,
             extended_available,
+            muse_window,
             cursor: (x, y.saturating_sub(start)),
             dim_cursor_suffix: has_cursor_suffix && dim_cursor_suffix,
             composer_geometry,

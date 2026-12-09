@@ -13,7 +13,7 @@ function head(row:Record<string,unknown>,target:DisplayTarget,expected:Pick<Repo
   return source;
 }
 export type ChildProvider = 'codex'|'agy'|'muse'|'copilot';
-export interface CodexChildren {provider:ChildProvider;source:ReportRef|null;history_available?:boolean;status:'ok'|'pending'|'unavailable';count:number|null;count_basis:'alive'|null;agents:{agent_id:string;started_at_ms:number|null;agent_type:string|null;description:string|null;state:'unknown'|'working'|'idle';model:string|null;model_basis:'turn'|null;reasoning_effort:string|null;reasoning_effort_basis:'turn'|null;transcript_available?:boolean;usage_available?:boolean}[];list_truncated:boolean;count_incomplete:boolean}
+export interface CodexChildren {provider:ChildProvider;source:ReportRef|null;history_available?:boolean;status:'ok'|'pending'|'unavailable';count:number|null;count_basis:'alive'|null;agents:{agent_id:string;started_at_ms:number|null;agent_type:string|null;description:string|null;state:'unknown'|'working'|'idle';model:string|null;model_basis:'turn'|null;reasoning_effort:string|null;reasoning_effort_basis:'turn'|'session'|null;transcript_available?:boolean;usage_available?:boolean}[];list_truncated:boolean;count_incomplete:boolean}
 export function codexChildren(value:unknown,target:DisplayTarget,expected:Pick<ReportRef,'kind'|'session_id'>):CodexChildren {
   if(!['codex','agy','muse','copilot'].includes(expected.kind))throw new ProtocolError();
   const provider=expected.kind as ChildProvider;size(value,128*1024);const raw=value as Record<string,unknown>|null, historyField=!!raw&&Object.hasOwn(raw,'history_available');const row=object(value,['version','workspace_id','pane_id','run_id','source','status','count','count_basis','agents','list_truncated','count_incomplete',...(historyField?['history_available']:[])]);
@@ -25,11 +25,11 @@ export function codexChildren(value:unknown,target:DisplayTarget,expected:Pick<R
     if(provider!=='codex'&&(typeof x.transcript_available!=='boolean'||typeof x.usage_available!=='boolean'||provider==='copilot'&&(x.transcript_available||x.usage_available)))throw new ProtocolError();
     const agent_id=id(x.agent_id);if(seen.has(agent_id)||!['unknown','working','idle'].includes(x.state as string))throw new ProtocolError();seen.add(agent_id);
     const model=x.model===null?null:text(x.model,64),effort=x.reasoning_effort===null?null:text(x.reasoning_effort,128);
-    if(provider!=='codex'&&(model!==null||effort!==null))throw new ProtocolError();
+    if(provider!=='codex'&&provider!=='muse'&&(model!==null||effort!==null))throw new ProtocolError();
     if(model!==null&&!/^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[A-Za-z0-9]{1,8}\])?$/.test(model))throw new ProtocolError();
     if(effort!==null&&!['none','minimal','low','medium','high','xhigh','max','ultra'].includes(effort))throw new ProtocolError();
-    if(x.model_basis!==(model===null?null:'turn')||x.reasoning_effort_basis!==(effort===null?null:'turn'))throw new ProtocolError();
-    return {agent_id,started_at_ms:time(x.started_at_ms),agent_type:label(x.agent_type,64),description:label(x.description,200),state:x.state as 'unknown'|'working'|'idle',model,model_basis:x.model_basis as 'turn'|null,reasoning_effort:effort,reasoning_effort_basis:x.reasoning_effort_basis as 'turn'|null,...(provider==='codex'?{}:{transcript_available:x.transcript_available as boolean,usage_available:x.usage_available as boolean})};
+    if(x.model_basis!==(model===null?null:'turn')||x.reasoning_effort_basis!==(effort===null?null:provider==='muse'?'session':'turn'))throw new ProtocolError();
+    return {agent_id,started_at_ms:time(x.started_at_ms),agent_type:label(x.agent_type,64),description:label(x.description,200),state:x.state as 'unknown'|'working'|'idle',model,model_basis:x.model_basis as 'turn'|null,reasoning_effort:effort,reasoning_effort_basis:x.reasoning_effort_basis as 'turn'|'session'|null,...(provider==='codex'?{}:{transcript_available:x.transcript_available as boolean,usage_available:x.usage_available as boolean})};
   });
   return {provider,source,...(provider!=='codex'&&source?{history_available:row.history_available as boolean}:{}),status:row.status as CodexChildren['status'],count,count_basis:row.count_basis as 'alive'|null,agents,list_truncated:row.list_truncated,count_incomplete:row.count_incomplete};
 }

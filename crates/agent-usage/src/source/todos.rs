@@ -775,7 +775,7 @@ mod file_tests {
             json!({"type":"PLANNER_RESPONSE","tool_calls":[{"name":"update_plan","args":"{bad}"}]});
         fs::write(&agy_path, format!("{old}\n{invalid}\n")).unwrap();
         let muse_id = "01991b28-c400-7000-8000-000000000001";
-        let date = super::super::muse::dates(muse_id).unwrap().remove(0);
+        let date = "2025/09/05";
         let muse_dir = home
             .0
             .join(".local/share/muse/sessions")

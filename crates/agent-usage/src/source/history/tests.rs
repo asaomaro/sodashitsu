@@ -402,8 +402,7 @@ async fn muse_same_record_body_history_usage_and_ambiguous_or_replaced_path() {
     use std::io::Write;
     let home = Temporary::new();
     let id = "01991b28-c400-7000-8000-000000000001";
-    let dates = super::muse::dates(id).unwrap();
-    assert_eq!(dates.len(), 3);
+    let dates = ["2025/09/05", "2025/09/04"];
     let root = home.0.join(".local/share/muse/sessions");
     let dir = root.join(&dates[0]).join(id);
     fs::create_dir_all(&dir).unwrap();
@@ -537,6 +536,101 @@ async fn muse_symlinked_root_does_not_expose_external_record() {
                 )?
                 .is_none()
         );
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn muse_fork_uuid_timestamp_is_not_the_calendar_locator() {
+    use sodashitsu_protocol::{agent_history::ResumeSessionId, agent_usage::State};
+    let home = Temporary::new();
+    let id = "00000000-0000-7478-a3ec-77f9a6158b9c";
+    let root = home.0.join(".local/share/muse/sessions");
+    let dir = root.join("2026/12/09").join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("session.jsonl");
+    let user = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id},"payload_type":"runtime.user_intent.accepted","payload":{"surface":"main","semantic_kind":{"kind":"chat"},"source_session_id":id,"model_messages":[{"content":[{"kind":"text","text":"fork message"}]}]}});
+    let usage = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id},"recorded_at":1792000000000000i64,"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"goal_usage_attribution","record":{"schema_version":1,"usage_family":"provider","usage_id":"one","quantity":{"reported":true,"unit":"tokens","input_tokens":10,"output_tokens":2,"cached_tokens":3}}}}});
+    fs::write(&file, format!("{user}\n{usage}\n")).unwrap();
+    let roots = Sources::new(Some(home.0.clone()), None, None);
+    run(move |ctx| {
+        let session = ReportedEngine::Muse.parse_session(id).unwrap();
+        let page = roots
+            .conversation(ctx, ReportedEngine::Muse, &session, None)?
+            .unwrap();
+        assert_eq!(page.messages[0].text, "fork message");
+        assert!(matches!(
+            roots.read_muse(ctx, &session)?.state,
+            State::Muse { usage: Some(_), .. }
+        ));
+        assert!(
+            roots
+                .catalogue(ctx)?
+                .sessions
+                .iter()
+                .any(|row| row.session_id.as_str() == id)
+        );
+        assert!(
+            roots
+                .resume_record(
+                    ctx,
+                    ReportedEngine::Muse,
+                    &ResumeSessionId::parse(id).unwrap()
+                )?
+                .is_some()
+        );
+        let duplicate = root.join("2026/12/10").join(id);
+        fs::create_dir_all(&duplicate).unwrap();
+        fs::write(duplicate.join("session.jsonl"), format!("{user}\n")).unwrap();
+        assert!(
+            roots
+                .conversation(ctx, ReportedEngine::Muse, &session, None)?
+                .is_none()
+        );
+        let catalogue = roots.catalogue(ctx)?;
+        assert!(
+            catalogue.partial
+                && !catalogue
+                    .sessions
+                    .iter()
+                    .any(|row| row.session_id.as_str() == id)
+        );
+        assert!(
+            roots
+                .resume_record(
+                    ctx,
+                    ReportedEngine::Muse,
+                    &ResumeSessionId::parse(id).unwrap()
+                )?
+                .is_none()
+        );
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn muse_calendar_cutoff_cannot_confirm_partial_unique_result() {
+    let home = Temporary::new();
+    let id = "00000000-0000-7478-a3ec-77f9a6158b9c";
+    let root = home.0.join(".local/share/muse/sessions");
+    let selected = root.join("2099/12/31").join(id);
+    fs::create_dir_all(&selected).unwrap();
+    fs::write(selected.join("session.jsonl"), "{}\n").unwrap();
+    for year in 2000..2025 {
+        for month in 1..=12 {
+            fs::create_dir_all(root.join(format!("{year:04}/{month:02}/01"))).unwrap();
+        }
+    }
+    run(move |ctx| {
+        let mut search = Search::default();
+        let session = ReportedEngine::Muse.parse_session(id).unwrap();
+        let found = super::muse::visit(ctx, &mut search, Some(&root), &session, 1024, |_, _| {
+            Ok(Some(()))
+        })?;
+        assert!(search.partial);
+        assert!(found.is_none());
         Ok(())
     })
     .await;

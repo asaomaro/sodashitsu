@@ -436,7 +436,7 @@ impl Sources {
     }
 }
 
-fn verify_child(
+pub(super) fn verify_child(
     context: &Context,
     child: &Record<'_, '_>,
     proof: &ProviderChildRef,

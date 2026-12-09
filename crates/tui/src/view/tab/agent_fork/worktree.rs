@@ -12,7 +12,10 @@ use crate::{
 };
 use sodashitsu_management_client::{
     CallError,
-    agent_fork::worktree::{GitPreview, GitReason, Preview, PreviewReason, Receipt},
+    agent_fork::{
+        ForkEngine,
+        worktree::{GitPreview, GitReason, Preview, PreviewReason, Receipt},
+    },
 };
 use std::borrow::Cow;
 use tokio::time::Interval;
@@ -84,7 +87,7 @@ impl Viewer<'_> {
         &mut self,
         source: Location,
         source_preview: Uuid,
-        engine: sodashitsu_protocol::agent_report::Engine,
+        engine: ForkEngine,
         mut connection: Connection,
         heartbeat: &mut Interval,
     ) -> Result<Option<Exit>, Error> {
@@ -275,15 +278,16 @@ impl Viewer<'_> {
         &mut self,
         size: Size,
         session: &str,
-        engine: sodashitsu_protocol::agent_report::Engine,
+        engine: ForkEngine,
         draft: &Draft,
         message: &str,
         details: Option<&Details>,
         first_notice: bool,
     ) -> Result<Option<Exit>, Error> {
         let label = match engine {
-            sodashitsu_protocol::agent_report::Engine::Claude => "Claude",
-            sodashitsu_protocol::agent_report::Engine::Codex => "Codex",
+            ForkEngine::Claude => "Claude",
+            ForkEngine::Codex => "Codex",
+            ForkEngine::Muse => "Muse",
         };
         let mut frame = clear_and_heading(
             size,

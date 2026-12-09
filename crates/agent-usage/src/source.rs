@@ -4,8 +4,10 @@ mod agy;
 mod agy_usage;
 mod insights;
 mod muse;
+mod muse_child_observation;
 mod muse_usage;
 pub use account_cost::{AccountCostObservation, AccountCostScan};
+pub use muse_child_observation::MuseChildObservation;
 mod child_transcript;
 mod child_usage;
 pub use child_usage::ChildUsageScan;
@@ -89,6 +91,19 @@ pub struct Sources {
 }
 
 impl Sources {
+    /// Configured data home for the internal Muse provider process; never a client-supplied path.
+    pub fn muse_data_home(&self) -> Option<&Path> {
+        use std::os::unix::ffi::OsStrExt;
+        let data = self.muse.as_deref()?.parent()?.parent()?;
+        let bytes = data.as_os_str().as_bytes();
+        (data.is_absolute()
+            && bytes.len() <= 4096
+            && !bytes.contains(&0)
+            && !data
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir)))
+        .then_some(data)
+    }
     /// Configured Codex home for the server-selected sessions root.
     pub fn codex_home(&self) -> Option<&Path> {
         if self.invalid_codex_root {

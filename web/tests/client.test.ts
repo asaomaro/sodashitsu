@@ -133,6 +133,8 @@ const forkOperation = {
 it('rejects non-current fork response shapes and wrong child identities', () => {
   expect(forkPreview({status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: C})).toEqual({status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: C});
   expect(forkPreview({status: 'available', engine: 'codex', session_head: 'aabbcc11', preview_id: C})).toEqual({status: 'available', engine: 'codex', session_head: 'aabbcc11', preview_id: C});
+  expect(forkPreview({status:'available',engine:'muse',session_head:'aabbcc11',preview_id:C})).toEqual({status:'available',engine:'muse',session_head:'aabbcc11',preview_id:C});
+  expect(()=>forkPreview({status:'available',engine:'agy',session_head:'aabbcc11',preview_id:C})).toThrow(ProtocolError);
   for (const value of [{status: 'available', engine: 'claude', session_head: 'AABBCC11', preview_id: C},
     {status: 'available', session_head: 'aabbcc11', preview_id: C},
     {status: 'available', engine: 'other', session_head: 'aabbcc11', preview_id: C},

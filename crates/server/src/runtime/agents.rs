@@ -9,7 +9,7 @@ use crate::runtime::Error;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use binding::ForkReader;
 pub(in crate::runtime) use binding::{Context, Target};
-pub(in crate::runtime) use resources::{Admission, Read, Resources, Ticket};
+pub(in crate::runtime) use resources::{Admission, Read, Resources, ResumeEvidence, Ticket};
 use std::time::Duration;
 pub(super) const IO_TIMEOUT: Duration = Duration::from_secs(1);
 pub(super) const MAX_ACTIVE: usize = 2;

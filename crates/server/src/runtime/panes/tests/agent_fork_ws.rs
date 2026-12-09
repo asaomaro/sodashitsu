@@ -1001,3 +1001,267 @@ async fn checked_prompt_writes_once_and_rejects_same_run_report_clear_before_wri
     socket.close().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn muse_fork_is_single_and_never_retries_after_parent_report_changes() {
+    use sodashitsu_agent_usage::Sources;
+    use sodashitsu_protocol::agent_report::{MuseSessionId, Source};
+    const PARENT: &str = "01991c52-9c00-7000-8000-000000000001";
+    const NEXT_PARENT: &str = "01991c52-9c00-7000-8000-000000000003";
+    const NEW_ID: &str = "01991c52-9c00-7000-8000-000000000002";
+    // The caller runs this test with a short private TMPDIR for pane.sock.
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd": f.root, "shell": "/bin/bash"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let workspace: Uuid = created["workspace_id"].as_str().unwrap().parse().unwrap();
+    let pane: Uuid = created["pane_id"].as_str().unwrap().parse().unwrap();
+    let bin = f.root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let muse = bin.join("muse");
+    fs::copy("/usr/bin/python3", &muse).unwrap();
+    fs::set_permissions(&muse, fs::Permissions::from_mode(0o700)).unwrap();
+    f.server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let (address, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    claim.operation = Invocation::AgentReport(Event::MuseStart {
+        session: MuseSessionId::parse(PARENT).unwrap(),
+        source: Source::Startup,
+    });
+    let run = claim.target.run_id;
+    let (_, mut next) = child_scope(&f.server, &f.secret(), pane).await;
+    next.operation = Invocation::AgentReport(Event::MuseStart {
+        session: MuseSessionId::parse(NEXT_PARENT).unwrap(),
+        source: Source::Startup,
+    });
+    let claim_file = f.root.join("claim");
+    let next_file = f.root.join("next-claim");
+    fs::write(&claim_file, claim.encode()).unwrap();
+    fs::write(&next_file, next.encode()).unwrap();
+    let ready = f.root.join("ready");
+    let changed = f.root.join("changed");
+    let change = f.root.join("change-parent");
+    let actor = f.root.join("actor.py");
+    fs::write(&actor,r##"import os,pathlib,socket,sys,time
+claim,next_claim,ready,change,changed=sys.argv[1:]
+def send(path):
+ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+  peer.connect('\0'+os.environ['SODA_PANE_SOCKET']);peer.sendall(pathlib.Path(path).read_bytes());return peer.makefile('rb').readline()
+pathlib.Path(ready).write_bytes(send(claim))
+while not pathlib.Path(change).exists():time.sleep(.01)
+pathlib.Path(changed).write_bytes(send(next_claim))
+while True:time.sleep(.1)
+"##).unwrap();
+    fs::write(f.root.join("serve"),r##"import json,pathlib,sys,time
+root=pathlib.Path.cwd()
+assert json.loads(sys.stdin.readline())['id']==1
+if (root/'hold-first').exists():
+ (root/'first-initialize-ready').write_text('ready')
+ while not (root/'first-initialize-release').exists():time.sleep(.01)
+if (root/'hold-second').exists():
+ (root/'second-ready').write_text('ready')
+ while not (root/'second-release').exists():time.sleep(.01)
+print(json.dumps({'jsonrpc':'2.0','id':1,'result':{}}),flush=True)
+assert json.loads(sys.stdin.readline())['method']=='initialized'
+row=json.loads(sys.stdin.readline())
+assert row['method']=='session/fork' and row['id']==2
+with (root/'fork-count').open('a') as out:out.write('fork\n')
+p=row['params']
+print(json.dumps({'jsonrpc':'2.0','id':2,'result':{'session':{'sessionId':'01991c52-9c00-7000-8000-000000000002','forkedFrom':{'sessionId':p['sessionId'],'commandId':p['commandId']}}}}),flush=True)
+"##).unwrap();
+    fs::write(f.root.join("resume"),r##"import json,os,pathlib,sys,time
+with pathlib.Path('resume-calls').open('a') as out:out.write(json.dumps({'args':sys.argv[1:],'cwd':os.getcwd()})+'\n')
+while True:time.sleep(.1)
+"##).unwrap();
+    let command = format!(
+        "'{}' '{}' '{}' '{}' '{}' '{}' '{}'\n",
+        muse.display(),
+        actor.display(),
+        claim_file.display(),
+        next_file.display(),
+        ready.display(),
+        change.display(),
+        changed.display()
+    );
+    input(&mut screen, pane, run, &command).await;
+    wait_for_file(&ready).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+    let mut last_preview = Value::Null;
+    let preview = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            last_preview = screen.call(METHOD, Some(target.clone())).await;
+            if last_preview["result"]["status"] == "available" {
+                break last_preview.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!("Muse fork preview did not become available; last reply: {last_preview}")
+    });
+    assert_eq!(preview["result"]["engine"], "muse");
+    let mut start = target.clone();
+    start["preview_id"] = preview["result"]["preview_id"].clone();
+    // Saturate the existing two physical IO workers. Fork has not dispatched
+    // when start_io rejects this request, so no MSP command may be sent.
+    let mut held1 = Socket::open(&f, &f.cookie).await;
+    let mut held2 = Socket::open(&f, &f.cookie).await;
+    let gate1 = f.server.shared.agent_usage.read_fixture();
+    held1.send_call("agent_usage", Some(target.clone())).await;
+    tokio::time::timeout(Duration::from_secs(3), gate1.ready.notified())
+        .await
+        .unwrap();
+    let gate2 = f.server.shared.agent_usage.read_fixture();
+    held2.send_call("agent_usage", Some(target.clone())).await;
+    tokio::time::timeout(Duration::from_secs(3), gate2.ready.notified())
+        .await
+        .unwrap();
+    let not_started = screen.call(LAUNCH, Some(start.clone())).await;
+    assert_eq!(
+        not_started["result"]["status"], "cancelled",
+        "{not_started}"
+    );
+    assert!(!f.root.join("fork-count").exists());
+    assert!(!f.root.join("resume-calls").exists());
+    held1.close().await;
+    held2.close().await;
+    tokio::time::timeout(Duration::from_secs(3), gate1.exited.notified())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), gate2.exited.notified())
+        .await
+        .unwrap();
+    f.server.shared.agent_usage.wait_for_read_capacity().await;
+    let before: std::collections::BTreeSet<Uuid> = f
+        .server
+        .shared
+        .panes
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.tabs)
+        .flat_map(|t| &t.panes)
+        .map(|p| p.id)
+        .collect();
+    fs::write(f.root.join("hold-first"), "").unwrap();
+    let pending_first = screen.send_call(LAUNCH, Some(start.clone())).await;
+    wait_for_file(&f.root.join("first-initialize-ready")).await;
+    let after: Vec<Uuid> = f
+        .server
+        .shared
+        .panes
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.tabs)
+        .flat_map(|t| &t.panes)
+        .map(|p| p.id)
+        .filter(|id| !before.contains(id))
+        .collect();
+    assert_eq!(after.len(), 1, "expected the staged child pane");
+    let child = after[0];
+    let shared = f.server.shared.clone();
+    let probe = shared.panes.graph_owner_for_test(child).await.unwrap();
+    let before_resize = probe.output_sequence().unwrap();
+    let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let geometry = sodashitsu_pty::Geometry {
+        cols: 101,
+        rows: 39,
+        pixel_width: 0,
+        pixel_height: 0,
+    };
+    shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Resize(
+                child,
+                probe.run,
+                lease.grant(&shared.auth).unwrap(),
+                geometry,
+            ),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if probe
+                .output_sequence()
+                .is_some_and(|now| now > before_resize)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("child output must change during MSP initialization");
+    drop(probe);
+    fs::write(f.root.join("first-initialize-release"), "").unwrap();
+    let launched = screen.reply(pending_first).await;
+    assert_eq!(launched["result"]["status"], "launched", "{launched}");
+    drop(lease);
+    drop(shared);
+    wait_for_file(&f.root.join("resume-calls")).await;
+    let lines = fs::read_to_string(f.root.join("resume-calls")).unwrap();
+    let rows: Vec<Value> = lines
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["args"], json!([NEW_ID]));
+    assert_eq!(rows[0]["cwd"], json!(f.root.to_str().unwrap()));
+    assert_eq!(
+        fs::read_to_string(f.root.join("fork-count")).unwrap(),
+        "fork\n"
+    );
+    fs::write(f.root.join("hold-second"), "").unwrap();
+    let pending = screen.send_call(LAUNCH, Some(start)).await;
+    wait_for_file(&f.root.join("second-ready")).await;
+    fs::write(&change, "").unwrap();
+    wait_for_file(&changed).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&changed).unwrap()).unwrap(),
+        Reply::ReportAccepted(next.target)
+    );
+    fs::write(f.root.join("second-release"), "").unwrap();
+    let result = screen.reply(pending).await;
+    assert_ne!(result["result"]["status"], "launched", "{result}");
+    assert_eq!(
+        fs::read_to_string(f.root.join("fork-count")).unwrap(),
+        "fork\n"
+    );
+    assert_eq!(
+        fs::read_to_string(f.root.join("resume-calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    screen.close().await;
+    drop(address);
+    f.finish().await;
+}

@@ -181,7 +181,9 @@ Claude Codeは下の親フック、Codexは既存の完了確認を使い、同�
 
 Museはフックの環境を制限するため、操舵室のsocket・pane・run・capabilityがすべて欠落した開始報告だけ、同じユーザー・端末・sessionの実親プロセスから必要な4項目を読みます。最初の認識済みエージェントがMuseで、そのプロセスがジョブのリーダーの場合に限定します。部分的な環境は補わず、サーバーが実際の前面と現在runを確認して受理します。別プロセスグループのフックに対応しますが、別sessionのフックや内側の非leader Museは対応しません。
 
-現在の会話IDは公式SessionStartのUUIDv7を使います。終了・前面喪失後の報告退役はAGYと同じです。会話・履歴は `XDG_DATA_HOME/muse/sessions/YYYY/MM/DD/<UUID>/session.jsonl`、未設定または空なら `~/.local/share/muse/sessions/…` を使います。UUIDの日付と前後1日の固定候補を調べ、重複した記録を選びません。履歴の作業フォルダーは同じ会話の現行metadata、再開は固定の `muse resume <UUID>` です。記録は読み取り専用で、Museの自動要約・fork・期間分析・利用枠には対応しません。
+現在の会話IDは公式SessionStartのUUIDv7を使います。現在の前面プロセスが正規の `muse resume <UUID>` で起動された場合も、そのプロセスについて一度だけ会話参照を取り込み、後から届くフック報告を優先します。この参照から直接入力の許可は発行しません。終了・前面喪失後の報告退役はAGYと同じです。会話・履歴は `XDG_DATA_HOME/muse/sessions/YYYY/MM/DD/<UUID>/session.jsonl`、未設定または空なら `~/.local/share/muse/sessions/…` を使います。現行の年/月/日ディレクトリ内から同じUUIDの記録を上限付きで調べ、重複や探索途中の結果を選びません。分岐したUUIDの日付と保存日が異なる場合も、保存先のファイル名と会話streamを照合します。履歴の作業フォルダーは同じ会話の現行metadata、再開は固定の `muse resume <UUID>` です。記録は読み取り専用で、Museの自動要約・期間分析・利用枠には対応しません。
+
+子の一覧では、確定したモデルと同じ子会話から取得したeffortを表示します。親子の所属と記録を照合し、effortは取得から30秒以内の確認済み値を再利用することがあります。既存メニューの「別ペインで相談（fork）」では、同じ場所か新しいworktreeへ会話を分岐します。新しい会話のID・同じ子プロセス・待機中の入力欄を確認できた場合にだけ、選択した最初の通知を送ります。Muse側の信頼確認は利用者が操作します。可視範囲に端末のソフト折返し（起動コマンドを含む）がある場合など、入力欄を検証できない状態では通知の送信が見送られます。送信結果が不明な場合、自動では分岐や入力を繰り返しません。
 
 ### GitHub Copilot CLI
 
@@ -248,7 +250,7 @@ Claude Codeは `idle_prompt` で入力待ちを報告します。応答から約
 
 ### 現在の会話の本文を読む
 
-通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。種類は `claude`、`codex`、`copilot`、`agy` です。記録はペインを動かしているサーバーで読みます。
+通常ログインの `/api/v1/ws`、またはSSH接続先の現在のTerminalClientで `agent_conversation` を呼びます。`params` に `workspace_id`、`pane_id`、`run_id` と、開始報告の種類を `kind`、会話IDを `session_id` に指定します。種類は `claude`、`codex`、`copilot`、`agy`、`muse` です。記録はペインを動かしているサーバーで読みます。
 
 Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT_HOME`、またはサーバーの `$HOME/.copilot` を使います。その下の `session-state/<会話UUID>/events.jsonl` の開始イベントを照合し、現在の主会話の発言を読みます。 `COPILOT_HOME` を使うときは、Copilot CLIとサーバーに同じ場所を設定してください。 同じ記録を使うトークン、AICとプレミアム回数の取得方法は [現在のペインの利用状況](agent-usage.md) にあります。
 
@@ -260,7 +262,7 @@ Copilot CLIでは、実行先サーバーに設定した絶対パスの `COPILOT
 
 ### 過去の会話を探して再開する
 
-通常ログインの `/api/v1/ws` または現在選択中のSSH接続先で `agent_sessions` を呼びます。 `params` の `kind` に `claude`、`codex`、`copilot`、`agy`、`query` に見出し、作業フォルダー、会話IDなどの一部、`limit` に1〜200を指定できます。すべて省略でき、件数の既定は100です。
+通常ログインの `/api/v1/ws` または現在選択中のSSH接続先で `agent_sessions` を呼びます。 `params` の `kind` に `claude`、`codex`、`copilot`、`agy`、`muse`、`query` に見出し、作業フォルダー、会話IDなどの一部、`limit` に1〜200を指定できます。すべて省略でき、件数の既定は100です。
 
 結果の `sessions` は更新時刻の新しい順です。各行に `kind`、`session_id`、`title`、`cwd`、Unixミリ秒の `updated_at` があります。 `cwd` は記録に無い場合に `null` です。見出しは最初の利用者発言を150 UTF-16単位まで表示し、発言を取得できない場合はIDの先頭8文字を返します。検索は大文字と小文字を区別しません。最新の候補300件までの先頭を参照し、件数・探索・WebSocketの応答枠で省略があるときは `partial` を返します。読み込んだ一覧を最大5秒再利用します。
 

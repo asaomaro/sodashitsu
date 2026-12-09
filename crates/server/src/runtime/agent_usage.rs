@@ -6,6 +6,7 @@ pub(in crate::runtime) mod codex_control;
 pub(in crate::runtime) mod codex_selected;
 mod history;
 mod insights;
+mod muse_metadata;
 pub(in crate::runtime) mod provider_children;
 
 use super::{
@@ -544,6 +545,50 @@ impl Broker {
         if let Some(gate) = gate {
             gate.ready.notify_one();
             let _ = tokio::time::timeout_at(deadline.into(), gate.resume.notified()).await;
+        }
+    }
+}
+
+impl Broker {
+    /// The operation owns the guard and launcher until process-group cleanup.
+    pub(in crate::runtime) async fn muse_fork(
+        &self,
+        guard: super::panes::ForkMspWrite,
+        launcher: sodashitsu_tasks::InitialLaunch,
+        search: std::ffi::OsString,
+        parent: String,
+        deadline: Instant,
+    ) -> Result<Option<(super::muse_msp::ForkResult, sodashitsu_tasks::InitialLaunch)>> {
+        let operation = self.start_io(deadline, move |sources, ctx| {
+            if !guard.prepare(&launcher, &search) {
+                return Ok((super::muse_msp::ForkResult::NotStarted, launcher));
+            }
+            let Some(home) = sources.muse_data_home() else {
+                return Ok((super::muse_msp::ForkResult::NotStarted, launcher));
+            };
+            let result = super::muse_msp::fork_once(
+                ctx,
+                launcher.program(),
+                home,
+                launcher.cwd(),
+                &parent,
+                |write| {
+                    if !guard.prepare(&launcher, &search) {
+                        return Err(std::io::Error::other("fork preparation changed"));
+                    }
+                    guard
+                        .with_current(write)
+                        .ok_or_else(|| std::io::Error::other("fork authority changed"))?
+                },
+            );
+            Ok((result, launcher))
+        })?;
+        match operation.wait().await {
+            Outcome::Finished(Ok(value)) => Ok(Some(value)),
+            Outcome::Finished(Err(_))
+            | Outcome::Cancelled(_)
+            | Outcome::TimedOut(_)
+            | Outcome::CommitInProgress(_) => Ok(None),
         }
     }
 }

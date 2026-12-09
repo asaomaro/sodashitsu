@@ -115,6 +115,14 @@ impl ForkReader {
 
 impl Context {
     #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn pause_after_sample_for_test(
+        &self,
+    ) -> (Arc<super::tests::Gate>, std::sync::mpsc::Sender<()>) {
+        let (gate, release) = super::tests::Gate::new();
+        self.resources.after_sample_gate(gate.clone());
+        (gate, release)
+    }
+    #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) fn pause_next_read_for_test(
         &self,
     ) -> (Arc<super::tests::Gate>, std::sync::mpsc::Sender<()>) {

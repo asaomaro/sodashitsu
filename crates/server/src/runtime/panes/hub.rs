@@ -218,6 +218,7 @@ struct DisplayInterest {
 #[cfg(target_os = "linux")]
 struct DisplayPending {
     pane: Uuid,
+    target: crate::runtime::agents::Target,
     grant: ConnectionGrant,
     scope: std::sync::Weak<()>,
     receive: tokio::sync::oneshot::Receiver<
@@ -310,6 +311,12 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
     #[cfg(target_os = "linux")]
+    resume_consumed: Vec<Arc<super::super::pane_invocation::ReportOrigin>>,
+    #[cfg(target_os = "linux")]
+    resume_full: bool,
+    #[cfg(target_os = "linux")]
+    resume_image: Option<sodashitsu_pty::ProcessImage>,
+    #[cfg(target_os = "linux")]
     pending_quota: Option<PendingQuota>,
     #[cfg(target_os = "linux")]
     completion_start: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
@@ -365,6 +372,12 @@ impl Slot {
             #[cfg(target_os = "linux")]
             report_origin: None,
             #[cfg(target_os = "linux")]
+            resume_consumed: Vec::new(),
+            #[cfg(target_os = "linux")]
+            resume_full: false,
+            #[cfg(target_os = "linux")]
+            resume_image: None,
+            #[cfg(target_os = "linux")]
             pending_quota: None,
             #[cfg(target_os = "linux")]
             completion_start: None,
@@ -405,11 +418,126 @@ impl Slot {
         self.handle = Some(handle);
         #[cfg(target_os = "linux")]
         {
+            self.resume_consumed.clear();
+            self.resume_full = false;
             self.capability = run.capability;
             self.project_invocation = None;
             self.lineage_parent = None;
             self.clear_report();
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn consume_resume(&mut self, origin: Arc<super::super::pane_invocation::ReportOrigin>) -> bool {
+        if self.resume_full
+            || self
+                .resume_consumed
+                .iter()
+                .any(|old| old.same_birth(&origin))
+        {
+            return false;
+        }
+        self.resume_consumed.retain(|old| !old.exited());
+        if self.resume_consumed.len() >= 64 {
+            self.resume_full = true;
+            return false;
+        }
+        self.resume_consumed.push(origin);
+        true
+    }
+
+    // Called only after an owner observation has completed, before taking
+    // source/publication guards. Failed or inconclusive checks never attach.
+    #[cfg(target_os = "linux")]
+    fn poll_resume(&mut self) {
+        let retired = self.resume_image.is_some()
+            && self.report_origin.as_ref().is_some_and(|origin| {
+                self.handle.as_ref().is_some_and(|handle| {
+                    matches!(
+                        origin.foreground_status(&handle.directory_probe()),
+                        Ok(false)
+                    )
+                })
+            });
+        if retired {
+            self.clear_report();
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(candidate) = handle.take_resume_candidate() else {
+            return;
+        };
+        if !self.active_run(candidate.run)
+            || candidate.epoch != handle.resume_epoch()
+            || Instant::now() >= candidate.expires
+        {
+            return;
+        }
+        let (session, image, origin) = match candidate.evidence {
+            super::super::agents::ResumeEvidence::NotMuse => {
+                if self.resume_image.is_some() {
+                    self.clear_report();
+                }
+                return;
+            }
+            super::super::agents::ResumeEvidence::Muse {
+                session,
+                image,
+                origin,
+                ..
+            } => (session, image, origin),
+        };
+        if !origin.is_foreground(&handle.directory_probe()) {
+            return;
+        }
+        if self
+            .resume_image
+            .as_ref()
+            .is_some_and(|old| !old.same_image(&image))
+        {
+            self.clear_report();
+        }
+        if self.resume_image.is_some()
+            && self
+                .report_origin
+                .as_ref()
+                .is_some_and(|old| old.same_birth(&origin))
+        {
+            let changed = match (self.report.parent(), session.as_ref()) {
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Muse,
+                        session,
+                        ..
+                    },
+                    Some(next),
+                ) => session.as_str() != next.as_str(),
+                _ => true,
+            };
+            if changed {
+                self.clear_report();
+            }
+            return;
+        }
+        let Some(session) = session else {
+            return;
+        };
+        if !matches!(self.report.parent(), agent_report::State::Unreported)
+            || !self.consume_resume(origin.clone())
+        {
+            return;
+        }
+        self.revoke_report();
+        self.report.apply_at(
+            agent_report::Event::MuseStart {
+                session,
+                source: agent_report::Source::Resume,
+            },
+            None,
+        );
+        self.report_origin = Some(origin);
+        self.resume_image = Some(image);
     }
 
     #[cfg(target_os = "linux")]
@@ -492,6 +620,10 @@ impl Slot {
 
     #[cfg(target_os = "linux")]
     fn revoke_report(&mut self) {
+        if let Some(handle) = &self.handle {
+            handle.invalidate_resume_candidate();
+        }
+        self.resume_image = None;
         self.auto_pending = None;
         self.claude_completion = None;
         self.report_origin = None;
@@ -1640,6 +1772,15 @@ impl State {
     #[cfg(target_os = "linux")]
     fn graph_observed(&mut self, result: graph_sampling::Settled) {
         let pane = result.target.request().pane_id();
+        if result.target.check().is_ok() {
+            if let Some(slot) = self
+                .slots
+                .get_mut(&pane)
+                .filter(|slot| slot.active_run(result.target.request().run_id()))
+            {
+                slot.poll_resume();
+            }
+        }
         if self
             .graph_remote_demands
             .values()
@@ -1833,16 +1974,19 @@ impl State {
         ) else {
             return;
         };
-        let Ok(admission) = self
-            .agents
-            .bind_display(caller.clone(), request, grant.clone(), scope.clone())
-            .and_then(|target| self.agents.admit(target))
+        let Ok(target) =
+            self.agents
+                .bind_display(caller.clone(), request, grant.clone(), scope.clone())
         else {
+            return;
+        };
+        let Ok(admission) = self.agents.admit(target.clone()) else {
             return;
         };
         let (reply, receive) = tokio::sync::oneshot::channel();
         self.display_pending = Some(DisplayPending {
             pane: pane.pane_id,
+            target,
             grant: grant.clone(),
             scope: scope.clone(),
             receive,
@@ -3325,7 +3469,10 @@ impl State {
                 let mut observed = None;
                 if let Some(handle) = &slot.handle {
                     if let Some(binding) = theme_binding {
-                        handle.bind_theme(binding)?;
+                        handle.bind_theme(binding).map_err(|error| match error {
+                            Error::Closed if handle.observing() => Error::Busy,
+                            error => error,
+                        })?;
                     }
                     match handle.observe().await {
                         Err(Error::Closed) => {
@@ -4216,6 +4363,14 @@ impl State {
                 } else {
                     None
                 };
+                if matches!(&event, agent_report::Event::MuseStart { .. }) {
+                    if let Some(handle) = &slot.handle {
+                        handle.invalidate_resume_candidate();
+                    }
+                    if let Some(origin) = provider_origin.as_ref() {
+                        slot.consume_resume(origin.clone());
+                    }
+                }
                 let provider_process_changed = provider_origin.as_ref().is_some_and(|origin| {
                     slot.report_origin
                         .as_ref()
@@ -4460,6 +4615,7 @@ impl State {
                         });
                     }
                     if let Some(origin) = provider_origin {
+                        slot.resume_image = None; // The accepted hook supersedes argv-derived evidence.
                         // These providers have no Codex completion or turn authority.
                         slot.report_origin = Some(origin);
                     }
@@ -5041,6 +5197,16 @@ impl State {
         if overdue() || self.clients.status() != Status::Running {
             return;
         }
+        if job.target.check().is_ok() {
+            let request = job.target.request();
+            if let Some(slot) = self
+                .slots
+                .get_mut(&request.pane_id())
+                .filter(|slot| slot.active_run(request.run_id()))
+            {
+                slot.poll_resume();
+            }
+        }
         let result = job.target.with_current(|| {
             if overdue() {
                 return Err(Failure::Cancelled);
@@ -5464,7 +5630,15 @@ pub(super) async fn run(
             result = graph_remote_task, if has_graph_remote_tasks => { let _ = result; }
             _ = display_result => {
                 #[cfg(target_os = "linux")]
-                { state.display_pending = None; }
+                {
+                    if let Some(pending) = state.display_pending.as_ref().filter(|pending| {
+                        pending.scope.upgrade().is_some() && pending.grant.check().is_ok() && pending.target.check().is_ok()
+                    }) {
+                        let request = pending.target.request();
+                        if let Some(slot) = state.slots.get_mut(&request.pane_id()).filter(|slot| slot.active_run(request.run_id())) { slot.poll_resume(); }
+                    }
+                    state.display_pending = None;
+                }
             }
             _ = wait_for_graph_sample(display_deadline), if display_deadline.is_some() => {
                 #[cfg(target_os = "linux")]

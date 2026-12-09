@@ -12,7 +12,7 @@ const LIMIT: u64 = 512 * 1024 * 1024;
 const TAIL: u64 = 256 * 1024;
 const HEADER: u64 = 256 * 1024;
 
-fn safe_model(value: &str) -> bool {
+pub(super) fn safe_model(value: &str) -> bool {
     if value.is_empty()
         || value.encode_utf16().count() > 64
         || !value.as_bytes()[0].is_ascii_alphanumeric()

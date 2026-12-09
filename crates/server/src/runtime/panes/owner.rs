@@ -7,7 +7,9 @@ use super::{
     snapshot::{TextSnapshot, complete},
 };
 #[cfg(target_os = "linux")]
-use sodashitsu_agent_observation::{Evidence, Kind, Screen, detect, editable_composer};
+use sodashitsu_agent_observation::{
+    Evidence, Kind, Screen, detect, editable_composer, muse_fork_composer,
+};
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
 #[cfg(target_os = "linux")]
 use sodashitsu_pty::{InputGate, InputWrite};
@@ -348,12 +350,26 @@ impl PromptAuthority {
                     && scope.pinned.current()
             }
             Self::ForkNotice { report, .. } => actor.is_some_and(|actor| {
-                actor.kind
-                    == if report.is_some() {
-                        Kind::Codex
-                    } else {
-                        Kind::Claude
-                    }
+                use sodashitsu_protocol::agent_report::{Engine, ReportedEngine, State};
+                match report {
+                    None => actor.kind == Kind::Claude,
+                    Some(report) => matches!(
+                        (report.check_report(), actor.kind),
+                        (
+                            Ok(State::Reported {
+                                engine: ReportedEngine::Core(Engine::Codex),
+                                ..
+                            }),
+                            Kind::Codex
+                        ) | (
+                            Ok(State::Reported {
+                                engine: ReportedEngine::Muse,
+                                ..
+                            }),
+                            Kind::Muse
+                        )
+                    ),
+                }
             }),
             Self::Supervision { scope, .. } => {
                 actor.is_some_and(|actor| actor.id == scope.actor())
@@ -953,10 +969,15 @@ pub(in crate::runtime) struct GraphOwnerProbe {
     pub run: uuid::Uuid,
     activity: Arc<observation::Activity>,
     control: mpsc::WeakSender<Control>,
+    probe: sodashitsu_pty::ObservationProbe,
 }
 
 #[cfg(all(test, target_os = "linux"))]
 impl GraphOwnerProbe {
+    pub fn output_sequence(&self) -> Option<u64> {
+        self.probe.output_sequence().ok()
+    }
+
     pub fn selection(&self) -> (u64, bool) {
         self.activity.graph_for_test()
     }
@@ -1034,6 +1055,18 @@ impl GraphOwnerProbe {
 }
 
 impl Handle {
+    #[cfg(target_os = "linux")]
+    pub(super) fn take_resume_candidate(&self) -> Option<observation::ResumeCandidate> {
+        self.activity.take_resume()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn invalidate_resume_candidate(&self) {
+        self.activity.invalidate_resume();
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn resume_epoch(&self) -> u64 {
+        self.activity.resume_epoch()
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime::panes) fn internal_stop_for_test(&self, reply: oneshot::Sender<()>) {
         self.send
@@ -1054,6 +1087,7 @@ impl Handle {
             run,
             activity: self.activity.clone(),
             control: self.send.downgrade(),
+            probe: self.directory_probe.clone(),
         }
     }
 
@@ -1842,7 +1876,7 @@ struct PromptVerification {
     #[cfg(target_os = "linux")]
     active: Option<std::sync::Weak<InputGate>>,
     #[cfg(target_os = "linux")]
-    protected_actor: Option<Kind>,
+    protected_actor: Option<(Kind, bool)>,
     #[cfg(target_os = "linux")]
     pending_screen: bool,
 }
@@ -2219,7 +2253,7 @@ impl PromptVerification {
         if !self.pending_screen || !pty.output_consumed() || terminal.next_deadline().is_some() {
             return;
         }
-        let (Some(kind), Some(gate)) = (
+        let (Some((kind, muse_fork)), Some(gate)) = (
             self.protected_actor,
             self.active.as_ref().and_then(std::sync::Weak::upgrade),
         ) else {
@@ -2230,7 +2264,13 @@ impl PromptVerification {
             self.pending_screen = false;
             return;
         }
-        if Screen::capture_visible(terminal).is_ok_and(|screen| editable_composer(kind, &screen)) {
+        if Screen::capture_visible(terminal).is_ok_and(|screen| {
+            if muse_fork {
+                muse_fork_composer(&screen, true)
+            } else {
+                editable_composer(kind, &screen)
+            }
+        }) {
             self.pending_screen = !pty.refresh_split_output(&gate);
         } else {
             gate.revoke();
@@ -2318,7 +2358,13 @@ impl PromptVerification {
                     Some(actor) if terminal.next_deadline().is_none() => {
                         if protected.is_some()
                             && !Screen::capture_visible(terminal).is_ok_and(|screen| {
-                                editable_composer(actor.kind, &screen)
+                                (editable_composer(actor.kind, &screen)
+                                    || (actor.kind == Kind::Muse
+                                        && matches!(
+                                            input.scope,
+                                            PromptAuthority::ForkNotice { .. }
+                                        )
+                                        && muse_fork_composer(&screen, false)))
                                     && (!matches!(
                                         input.scope,
                                         PromptAuthority::ForkNotice { .. }
@@ -2500,7 +2546,13 @@ impl PromptVerification {
             if accepted {
                 self.active = Some(Arc::downgrade(&input.current));
                 self.protected_actor = if protected.is_some() {
-                    input.observed.as_ref().map(|actor| actor.kind)
+                    input.observed.as_ref().map(|actor| {
+                        (
+                            actor.kind,
+                            actor.kind == Kind::Muse
+                                && matches!(input.scope, PromptAuthority::ForkNotice { .. }),
+                        )
+                    })
                 } else {
                     None
                 };

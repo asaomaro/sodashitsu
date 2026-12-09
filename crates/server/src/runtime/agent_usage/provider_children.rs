@@ -21,6 +21,7 @@ pub(super) struct State {
     facts: Vec<Fact>,
     revision: Option<Uuid>,
     view: Option<View>,
+    muse_cursor: usize,
 }
 #[derive(Clone)]
 struct Fact {
@@ -45,6 +46,7 @@ pub(in crate::runtime) struct Selection {
 pub(in crate::runtime) struct Proof {
     entry: Weak<Entry>,
     token: Uuid,
+    muse_update: Option<Arc<std::sync::Mutex<Option<super::muse_metadata::Collected>>>>,
 }
 impl Proof {
     pub(in crate::runtime) fn publish<T>(&self, f: impl FnOnce() -> T) -> Result<T> {
@@ -57,6 +59,13 @@ impl Proof {
             .is_none_or(|view| view.token != self.token)
         {
             return Err(Failure::Changed);
+        }
+        if let Some(update) = &self.muse_update {
+            if let Ok(mut update) = update.lock() {
+                if let Some(value) = update.take() {
+                    value.commit();
+                }
+            }
         }
         Ok(f())
     }
@@ -213,6 +222,8 @@ impl Broker {
         self: &Arc<Self>,
         scope: BindingScope,
         deadline: Instant,
+        search: std::ffi::OsString,
+        live_metadata: bool,
     ) -> RecordRead<(Observation, Option<Proof>)> {
         let entry = self.codex_children.entry(scope.report_revision())?;
         let permit = entry
@@ -220,19 +231,32 @@ impl Broker {
             .clone()
             .try_acquire_owned()
             .map_err(|_| Failure::Busy)?;
-        let scan = {
+        let (scan, cursor) = {
             let mut state = entry.state.lock().map_err(|_| Failure::Internal)?;
             state.provider.view = None;
-            state.provider.scan.clone()
+            (state.provider.scan.clone(), state.provider.muse_cursor)
         };
-        let ((scan, page, engine, permit), scope) = self
+        let owner = scope.report_revision();
+        let ((scan, page, engine, metadata, permit), scope) = self
             .read_record(scope, deadline, move |sources, ctx, engine, session| {
                 let permit = permit;
                 if !valid_engine(engine) {
                     return Err(changed());
                 }
                 let (scan, page) = sources.provider_children(ctx, engine, session, scan)?;
-                Ok((scan, page, engine, permit))
+                let metadata = if live_metadata
+                    && engine == ReportedEngine::Muse
+                    && page.status == "ok"
+                    && !page.scanning
+                    && page.count.is_some()
+                {
+                    Some(super::muse_metadata::collect(
+                        ctx, sources, session, &page, owner, cursor, &search,
+                    )?)
+                } else {
+                    None
+                };
+                Ok((scan, page, engine, metadata, permit))
             })
             .await
             .map_err(|error| {
@@ -244,13 +268,18 @@ impl Broker {
             })?;
         scope.check_report()?;
         let mut state = entry.state.lock().map_err(|_| Failure::Internal)?;
-        let observation = state.provider.adopt(scan, page, engine);
+        let mut observation = state.provider.adopt(scan, page, engine);
+        if let Some(value) = metadata.as_ref() {
+            state.provider.muse_cursor = value.next;
+            value.apply(&mut observation.agents);
+        }
         let token = state.provider.view.as_ref().map(|v| v.token);
         drop(state);
         drop(permit);
         let proof = token.map(|token| Proof {
             entry: Arc::downgrade(&entry),
             token,
+            muse_update: metadata.map(|v| Arc::new(std::sync::Mutex::new(Some(v)))),
         });
         Ok(((observation, proof), scope))
     }
@@ -395,6 +424,7 @@ impl Broker {
         let proof = Proof {
             entry: Arc::downgrade(&entry),
             token,
+            muse_update: None,
         };
         proof.publish(|| ())?;
         Ok((
@@ -441,6 +471,7 @@ mod tests {
         let proof = Proof {
             entry: Arc::downgrade(&entry),
             token: first,
+            muse_update: None,
         };
         assert!(proof.publish(|| ()).is_ok());
         entry.state.lock().unwrap().provider.view = Some(View {

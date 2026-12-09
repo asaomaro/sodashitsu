@@ -567,6 +567,60 @@ impl ProcessImage {
     }
 }
 
+fn muse_resume_arg(args: &[Vec<u8>]) -> Option<String> {
+    let mut index = 1;
+    let mut id = None;
+    let mut model = false;
+    let mut effort = false;
+    while index < args.len() {
+        let arg = std::str::from_utf8(&args[index]).ok()?;
+        if arg == "resume" {
+            if id.is_some() {
+                return None;
+            }
+            index += 1;
+            let value = std::str::from_utf8(args.get(index)?).ok()?;
+            if value.len() != 36
+                || !value.bytes().enumerate().all(|(i, b)| {
+                    if [8, 13, 18, 23].contains(&i) {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                })
+            {
+                return None;
+            }
+            id = Some(value.to_owned());
+        } else {
+            let (name, inline) = match arg.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (arg, None),
+            };
+            let seen = match name {
+                "--model" => &mut model,
+                "--effort" | "--reasoning-effort" => &mut effort,
+                _ => return None,
+            };
+            if *seen {
+                return None;
+            }
+            *seen = true;
+            let value = if let Some(value) = inline {
+                value
+            } else {
+                index += 1;
+                std::str::from_utf8(args.get(index)?).ok()?
+            };
+            if value.is_empty() || value.starts_with('-') || value == "resume" {
+                return None;
+            }
+        }
+        index += 1;
+    }
+    id
+}
+
 pub struct PaneEnvironment {
     pub socket: std::ffi::OsString,
     pub pane: std::ffi::OsString,
@@ -574,6 +628,7 @@ pub struct PaneEnvironment {
     pub capability: std::ffi::OsString,
 }
 
+#[derive(Clone)]
 pub struct ProcessObservation {
     process: Arc<proc::Process>,
     names: proc::Names,
@@ -603,11 +658,34 @@ impl ProcessObservation {
     pub fn pid(&self) -> u32 {
         self.process.stat.pid
     }
+    /// Bounded native argv read. Only a strict positional resume candidate is
+    /// returned; no other argument is exposed to the caller.
+    pub fn muse_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let args = self.process.arguments(&mut budget)?;
+        self.process.check_same_uid(&mut budget)?;
+        Ok(muse_resume_arg(&args))
+    }
+
     pub fn parent_pid(&self) -> u32 {
         self.process.stat.ppid
     }
     pub fn process_group(&self) -> u32 {
         self.process.stat.pgrp
+    }
+    /// Pin a selected executable in the caller's bounded worker.
+    pub fn pin_image(&self, deadline: Instant) -> Result<ProcessImage> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let image = Arc::new(self.process.pin_executable()?);
+        self.process.check(&mut budget)?;
+        Ok(ProcessImage {
+            process: self.process.clone(),
+            _held_executable: image,
+        })
     }
     /// Returns only the four fixed pane credentials, never the raw environment.
     pub fn pane_environment(&self, deadline: Instant) -> Result<PaneEnvironment> {
@@ -659,6 +737,9 @@ impl ProcessObservation {
         budget.check()?;
         Ok(evidence)
     }
+    pub fn same_birth(&self, other: &Self) -> bool {
+        self.process.same_birth(&other.process)
+    }
     pub fn same_process(&self, other: &Self) -> bool {
         self.process.identity == other.process.identity && self.process.stat == other.process.stat
     }
@@ -705,3 +786,42 @@ impl ProcessDirectory {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod muse_resume_argv_tests {
+    use super::muse_resume_arg;
+    fn args(values: &[&str]) -> Vec<Vec<u8>> {
+        values.iter().map(|v| v.as_bytes().to_vec()).collect()
+    }
+    #[test]
+    fn only_exact_resume_argv_is_a_candidate() {
+        let id = "01991c52-9c00-7000-8000-000000000001";
+        assert_eq!(
+            muse_resume_arg(&args(&["muse", "resume", id])).as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            muse_resume_arg(&args(&[
+                "muse",
+                "--model=x",
+                "resume",
+                id,
+                "--effort",
+                "high"
+            ]))
+            .as_deref(),
+            Some(id)
+        );
+        for fields in [
+            vec!["muse", "--", "resume", id],
+            vec!["muse", "--model", "resume", id],
+            vec!["muse", "resume", id, "--effort="],
+            vec!["muse", "resume"],
+            vec!["muse", "resume", id, "prompt"],
+            vec!["muse", "resume", "latest"],
+            vec!["muse", "resume", "../../bad"],
+        ] {
+            assert!(muse_resume_arg(&args(&fields)).is_none());
+        }
+    }
+}

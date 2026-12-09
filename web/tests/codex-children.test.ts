@@ -63,3 +63,13 @@ it('does not admit Copilot active reading or terminal usage',()=>{
  expect(codexHistory(history,target,copilot).items[0]).toMatchObject({canRequestTranscript:true,canRequestUsage:false});
  expect(()=>codexHistory({...history,items:[{...item,usage_available:true}]},target,copilot)).toThrow();
 });
+
+it('accepts only Muse current child model turn and effort session provenance',()=>{
+ const muse={kind:'muse',session_id:'01991c52-9c00-7000-8000-000000000001',report_revision:source.report_revision} as const;
+ const child={...row.agents[0],transcript_available:true,usage_available:true,model:'muse-model',model_basis:'turn',reasoning_effort:'high',reasoning_effort_basis:'session'};
+ const value={...row,source:muse,history_available:true,agents:[child]};
+ expect(codexChildren(value,target,muse).agents[0]).toMatchObject({model:'muse-model',model_basis:'turn',reasoning_effort:'high',reasoning_effort_basis:'session'});
+ for(const bad of [{...child,model_basis:'session'},{...child,model:null},{...child,reasoning_effort_basis:'turn'},{...child,reasoning_effort:'invented'},{...child,model:'x'.repeat(65)}])expect(()=>codexChildren({...value,agents:[bad]},target,muse)).toThrow();
+ const agy={...muse,kind:'agy',session_id:'11111111-1111-4111-8111-111111111111'} as const;
+ expect(()=>codexChildren({...value,source:agy},target,agy)).toThrow();
+});

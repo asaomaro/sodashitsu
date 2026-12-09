@@ -101,6 +101,13 @@ pub struct PreparedObservation {
 }
 
 impl PreparedObservation {
+    #[cfg(target_os = "linux")]
+    pub fn matches_process(&self, process: &sodashitsu_pty::ProcessObservation) -> bool {
+        self.process
+            .as_ref()
+            .is_some_and(|current| current.process.same_process(process))
+    }
+
     pub fn observation(&self) -> Observation {
         self.observation
     }

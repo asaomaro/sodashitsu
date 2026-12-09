@@ -17,7 +17,22 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
             None => "",
         };
         let qwen_lines;
-        let lines = if kind == Kind::Qwen {
+        let muse_lines;
+        let lines = if kind == Kind::Muse {
+            match &screen.muse_window {
+                crate::screen::MuseWindow::NotApplicable => &screen.lines,
+                crate::screen::MuseWindow::Unavailable => return Evidence::None,
+                crate::screen::MuseWindow::Complete(prefix) => {
+                    muse_lines = prefix
+                        .iter()
+                        .chain(&screen.prior_lines)
+                        .chain(&screen.lines)
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    &muse_lines
+                }
+            }
+        } else if kind == Kind::Qwen {
             qwen_lines = screen
                 .prior_lines
                 .iter()
@@ -188,6 +203,91 @@ pub fn editable_composer(kind: Kind, screen: &Screen) -> bool {
         }
         _ => false,
     }
+}
+
+/// A strictly scoped Muse fork-notice composer proof. `filled` is used only
+/// to keep the existing split-write gate alive after notice bytes are echoed.
+/// This does not authorize a general prompt or any other agent operation.
+pub fn muse_fork_composer(screen: &Screen, filled: bool) -> bool {
+    let state = detect(Kind::Muse, screen);
+    if !screen.composer_geometry || screen.cursor.0 < 2 {
+        return false;
+    }
+    match state {
+        Evidence::ScreenIdle => {}
+        Evidence::None if filled && !matches!(screen.progress, Some(ProgressHint::Active)) => {}
+        _ => return false,
+    }
+    let row = screen.cursor.1;
+    let lines = &screen.lines;
+    let Some(top) = lines[..row].iter().rposition(|line| rule(line)) else {
+        return false;
+    };
+    let Some(bottom) = (row + 1..lines.len()).find(|&i| rule(&lines[i])) else {
+        return false;
+    };
+    if conflicting_output(&lines[..top]) || top + 1 >= bottom {
+        return false;
+    }
+    // The generic Muse idle manifest is intentionally weaker than authorization.
+    // In particular, a trust dialog may coexist with an old visible composer.
+    let blockers = [
+        "trust and continue",
+        "enter to select",
+        "enter to toggle",
+        "tab for an optional note",
+        "enter confirm",
+        "enter save",
+        "esc go back",
+        "space toggle",
+        "type filter",
+        "allow this stage once",
+        "always allow in this workspace",
+        "allow once",
+        "allow for this session",
+        "yes, proceed",
+        "yes, don't ask again this session",
+        "esc to interrupt",
+        "esc to cancel",
+    ];
+    if lines.iter().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        blockers.iter().any(|marker| lower.contains(marker))
+    }) {
+        return false;
+    }
+    if lines.iter().any(|line| {
+        line.to_ascii_lowercase()
+            .contains("do you trust this workspace?")
+    }) && lines
+        .iter()
+        .any(|line| line.to_ascii_lowercase().contains("use up/down"))
+    {
+        return false;
+    }
+    let prompt = lines[top + 1].as_str();
+    if !(prompt == "❯" || prompt.starts_with("❯ ")) {
+        return false;
+    }
+    if !indented_input(&lines[top + 2..bottom]) {
+        return false;
+    }
+    if !filled && (row != top + 1 || screen.cursor.0 != 2 || prompt != "❯" || bottom != row + 1) {
+        return false;
+    }
+    let foot = footer(&lines[bottom + 1..]);
+    let [status] = foot.as_slice() else {
+        return false;
+    };
+    let Some((model, rest)) = status.split_once(" · ") else {
+        return false;
+    };
+    let Some((cwd, permission)) = rest.rsplit_once(" · ") else {
+        return false;
+    };
+    !model.trim().is_empty()
+        && !cwd.trim().is_empty()
+        && matches!(permission, "Read only" | "Auto-review")
 }
 
 fn indented_input(rows: &[String]) -> bool {

@@ -2,7 +2,7 @@ use crate::runtime::agents::{self, Admission, Failure, Read, Target};
 #[cfg(target_os = "linux")]
 use crate::runtime::lifecycle::RunSendGate;
 #[cfg(target_os = "linux")]
-use sodashitsu_agent_observation::{Evidence, Kind, detect, editable_composer};
+use sodashitsu_agent_observation::{Evidence, Kind, detect, editable_composer, muse_fork_composer};
 use sodashitsu_agent_observation::{Reply, Screen, Status, Tracker};
 use sodashitsu_persist::operation::Cancellation;
 #[cfg(target_os = "linux")]
@@ -63,6 +63,10 @@ pub(super) struct Activity {
     #[cfg(target_os = "linux")]
     graph: AtomicU64,
     #[cfg(target_os = "linux")]
+    resume_epoch: AtomicU64,
+    #[cfg(target_os = "linux")]
+    resume: std::sync::Mutex<Option<ResumeCandidate>>,
+    #[cfg(target_os = "linux")]
     graph_run: std::sync::OnceLock<(Uuid, Uuid)>,
     #[cfg(target_os = "linux")]
     graph_observed:
@@ -78,6 +82,14 @@ pub(super) struct Activity {
 }
 
 #[cfg(target_os = "linux")]
+pub(in crate::runtime::panes) struct ResumeCandidate {
+    pub run: Uuid,
+    pub epoch: u64,
+    pub expires: Instant,
+    pub evidence: agents::ResumeEvidence,
+}
+
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(super) struct GraphGeneration(u64);
 
@@ -89,6 +101,21 @@ impl GraphGeneration {
 }
 
 impl Activity {
+    #[cfg(target_os = "linux")]
+    pub(super) fn invalidate_resume(&self) {
+        self.resume_epoch.fetch_add(1, Ordering::AcqRel);
+        if let Ok(mut slot) = self.resume.lock() {
+            *slot = None;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn take_resume(&self) -> Option<ResumeCandidate> {
+        self.resume.lock().ok()?.take()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn resume_epoch(&self) -> u64 {
+        self.resume_epoch.load(Ordering::Acquire)
+    }
     #[cfg(target_os = "linux")]
     pub(super) fn display_watch(&self) -> watch::Receiver<DisplayValue> {
         self.display.0.subscribe()
@@ -249,8 +276,12 @@ struct Pending {
     screen: Option<Screen>,
     #[cfg(target_os = "linux")]
     fork_input_ready: [bool; 2],
+    #[cfg(target_os = "linux")]
+    muse_fork_ready: bool,
     foreground: ForegroundStamp,
     revision: u64,
+    #[cfg(target_os = "linux")]
+    resume_epoch: u64,
     captured: Instant,
     observed_at: u64,
     deadline: Instant,
@@ -692,8 +723,8 @@ impl Observation {
         };
         let target = job.admission.target().clone();
         #[cfg(target_os = "linux")]
-        let fork_input_ready = if let Some(scope) = target.completion() {
-            screen
+        let (fork_input_ready, muse_fork_ready) = if let Some(scope) = target.completion() {
+            let flags = screen
                 .as_ref()
                 .map(|screen| {
                     [
@@ -701,24 +732,30 @@ impl Observation {
                         scope.kind() == Kind::Codex && editable_composer(Kind::Codex, screen),
                     ]
                 })
-                .unwrap_or([false; 2])
+                .unwrap_or([false; 2]);
+            (flags, false)
         } else {
             target
                 .fork_input_record()
                 .and_then(|_| {
                     let screen = Screen::capture_visible(terminal).ok()?;
-                    Some([
-                        editable_composer(Kind::Claude, &screen),
-                        editable_composer(Kind::Codex, &screen),
-                    ])
+                    Some((
+                        [
+                            editable_composer(Kind::Claude, &screen),
+                            editable_composer(Kind::Codex, &screen),
+                        ],
+                        muse_fork_composer(&screen, false),
+                    ))
                 })
-                .unwrap_or([false; 2])
+                .unwrap_or(([false; 2], false))
         };
         let mut deadline = captured + agents::IO_TIMEOUT;
         #[cfg(target_os = "linux")]
         if let Some(scope) = target.completion() {
             deadline = deadline.min(scope.deadline());
         }
+        #[cfg(target_os = "linux")]
+        let resume_epoch = self.activity.resume_epoch();
         match job.admission.start(self.probe.clone(), deadline) {
             Err(error) => {
                 #[cfg(target_os = "linux")]
@@ -750,8 +787,12 @@ impl Observation {
                     screen,
                     #[cfg(target_os = "linux")]
                     fork_input_ready,
+                    #[cfg(target_os = "linux")]
+                    muse_fork_ready,
                     foreground,
                     revision: self.revision(),
+                    #[cfg(target_os = "linux")]
+                    resume_epoch,
                     captured,
                     observed_at,
                     deadline,
@@ -925,6 +966,8 @@ impl Observation {
             return;
         };
         let mut candidate = None;
+        #[cfg(target_os = "linux")]
+        let mut resume_evidence = None;
         let checked = (|| {
             pending.target.check()?;
             if closing || *stop.borrow() || reply.is_closed() {
@@ -944,7 +987,13 @@ impl Observation {
                 Err(_) => return Ok((Status::Unknown, None)),
             }
             match read? {
-                Read::Snapshot(sample) => {
+                Read::Snapshot(sample, evidence) => {
+                    #[cfg(target_os = "linux")]
+                    {
+                        resume_evidence = evidence;
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    let _ = evidence;
                     if sample.foreground() != pending.foreground {
                         return Ok((Status::Stale, None));
                     }
@@ -1101,6 +1150,36 @@ impl Observation {
                     value
                 };
                 #[cfg(target_os = "linux")]
+                if !pending.target.is_completion()
+                    && !pending.target.is_graph_input()
+                    && pending.target.graph_delivery_proof().is_none()
+                    && pending.graph_generation == self.activity.graph_generation()
+                    && pending.resume_epoch == self.activity.resume_epoch()
+                    && let Some(evidence) = resume_evidence.take()
+                    && candidate.as_ref().is_some_and(|prepared| match &evidence {
+                        agents::ResumeEvidence::Muse { observed, .. } => {
+                            prepared.matches_process(observed)
+                                && value
+                                    .agent()
+                                    .is_some_and(|agent| agent.kind() == Kind::Muse)
+                        }
+                        agents::ResumeEvidence::NotMuse => {
+                            matches!(value.status(), Status::Observed | Status::Unrecognized)
+                        }
+                    })
+                    && let Ok(mut slot) = self.activity.resume.lock()
+                {
+                    *slot = Some(ResumeCandidate {
+                        run: pending.target.request().run_id(),
+                        epoch: pending.resume_epoch,
+                        expires: pending.captured
+                            + std::time::Duration::from_millis(
+                                sodashitsu_agent_observation::limits::FRESH_MS,
+                            ),
+                        evidence,
+                    });
+                }
+                #[cfg(target_os = "linux")]
                 if let Some(scope) = pending.target.completion() {
                     if (match scope.kind() {
                         Kind::Claude => pending.fork_input_ready[0],
@@ -1134,6 +1213,7 @@ impl Observation {
                                     && match agent.kind() {
                                         Kind::Claude => pending.fork_input_ready[0],
                                         Kind::Codex => pending.fork_input_ready[1],
+                                        Kind::Muse => pending.muse_fork_ready,
                                         _ => false,
                                     }
                             })

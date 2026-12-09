@@ -35,10 +35,11 @@ pub use codex::{codex_session_matches, parse_codex};
 pub use source::{
     AccountCostObservation, AccountCostScan, ChildUsageScan, CodexAccountsObservation,
     CodexAccountsScan, CodexChildControl, CodexChildTurnObservation, CodexChildTurnScan,
-    CodexChildUsageScan, CodexParentPage, CodexParentScan, NativeHistory, NativePresence,
-    NativeTarget, ProviderChild, ProviderChildRef, ProviderChildUsageScan, ProviderParentPage,
-    ProviderParentScan, ProviderTerminal, ReportExcerpt, ReportMessage, ReportTodo, ResumeRecord,
-    Sources, SummaryInput, rewrite_verified_transfer, verify_archived_transfer, verify_transfer,
+    CodexChildUsageScan, CodexParentPage, CodexParentScan, MuseChildObservation, NativeHistory,
+    NativePresence, NativeTarget, ProviderChild, ProviderChildRef, ProviderChildUsageScan,
+    ProviderParentPage, ProviderParentScan, ProviderTerminal, ReportExcerpt, ReportMessage,
+    ReportTodo, ResumeRecord, Sources, SummaryInput, rewrite_verified_transfer,
+    verify_archived_transfer, verify_transfer,
 };
 
 use serde_json::Value;

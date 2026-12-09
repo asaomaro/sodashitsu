@@ -12,10 +12,10 @@ export function forkUnavailableReason(pane: Pane | undefined, local: boolean): F
   if (pane === undefined) return "pane_not_found";
   if (pane.agent === undefined || pane.agentSession === undefined) return "unobserved";
   if (pane.agent === null) return "no_agent";
-  if (!["claude", "codex"].includes(pane.agent.kind)) return "not_claude";
+  if (!["claude", "codex", "muse"].includes(pane.agent.kind)) return "not_claude";
   const session = pane.agentSession;
   if (session === null || session.kind !== pane.agent.kind) return "no_session_id";
-  if (!isForkSessionId(session.sessionId)) return "bad_session_id";
+  if (!isForkSessionId(session.sessionId) || (session.kind === "muse" && !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(session.sessionId))) return "bad_session_id";
   return null;
 }
 
@@ -28,7 +28,7 @@ export function forkReasonText(reason: ForkMenuReason): string {
     case "no_agent":
       return "エージェントが検出されていません";
     case "not_claude":
-      return "Claude Code・Codex の fork に対応しています";
+      return "Claude Code・Codex・Muse Code の fork に対応しています";
     case "no_session_id":
       return "会話の id が分かりません（設定の「エージェント連携」でフックを入れて、エージェントを起動し直してください）";
     case "bad_session_id":

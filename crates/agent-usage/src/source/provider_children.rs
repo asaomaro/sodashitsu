@@ -689,7 +689,7 @@ mod tests {
         let dir = home
             .0
             .join(".local/share/muse/sessions")
-            .join(super::super::muse::dates(parent).unwrap().remove(0))
+            .join("2025/09/05")
             .join(parent);
         let sub = dir.join("subagent").join(child);
         fs::create_dir_all(&sub).unwrap();
@@ -726,7 +726,9 @@ mod tests {
         )
         .unwrap();
         let result = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":child},"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"workflow_child_result_submitted","child_session_stream":{"kind":"session","id":child},"payload":{"text":"public result"}}}});
-        fs::write(sub.join("session.jsonl"), format!("{result}\n")).unwrap();
+        let model = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":child},"payload_type":"run.model.configured","recorded_at":1002,"payload":{"kind":"run_model","record":{"model_id":"fixture-model[1m]"}}});
+        let child_file = sub.join("session.jsonl");
+        fs::write(&child_file, format!("{result}\n{model}\n")).unwrap();
         let roots = Sources::new(Some(home.0.clone()), None, None);
         run(move |ctx| {
             let session = ReportedEngine::Muse.parse_session(parent).unwrap();
@@ -750,6 +752,12 @@ mod tests {
             )?;
             assert_eq!(child_page.entries[0].text, "public objective");
             assert_eq!(child_page.entries[1].text, "public result");
+            let observed = roots.muse_child_observation(ctx, &session, proof)?.unwrap();
+            assert_eq!(observed.model.as_deref(), Some("fixture-model[1m]"));
+            assert_eq!(observed.child_session, child);
+            assert!(roots.verify_muse_child_observation(ctx, &session, proof, &observed)?);
+            fs::write(&child_file, format!("{result}\n{model}\n{{}}\n")).unwrap();
+            assert!(!roots.verify_muse_child_observation(ctx, &session, proof, &observed)?);
             fs::rename(&file, dir.join("old.jsonl")).unwrap();
             fs::write(&file, "{}\n").unwrap();
             assert!(
@@ -775,7 +783,7 @@ mod tests {
         let dir = home
             .0
             .join(".local/share/muse/sessions")
-            .join(super::super::muse::dates(parent).unwrap().remove(0))
+            .join("2025/09/05")
             .join(parent);
         fs::create_dir_all(&dir).unwrap();
         let mut rows = Vec::new();

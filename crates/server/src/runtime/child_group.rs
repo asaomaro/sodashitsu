@@ -62,6 +62,15 @@ impl ChildGroup {
         }
     }
 
+    /// Graceful first signal for Muse; `terminate` still sends SIGKILL later.
+    pub(super) fn terminate_gracefully(&mut self) -> io::Result<()> {
+        self.require_child()?;
+        match killpg(self.pid, Signal::SIGTERM) {
+            Ok(()) | Err(Errno::ESRCH) => Ok(()),
+            Err(error) => Err(io::Error::from(error)),
+        }
+    }
+
     pub(super) fn terminate(&mut self) -> io::Result<()> {
         self.require_child()?;
         if !self.signalled {

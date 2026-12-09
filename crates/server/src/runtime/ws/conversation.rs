@@ -1241,7 +1241,12 @@ pub(super) fn start(
                     if provider {
                         let ((observation, proof), scope) = shared
                             .agent_usage
-                            .provider_children(scope, deadline)
+                            .provider_children(
+                                scope,
+                                deadline,
+                                shared.operator_requests.launch_path(),
+                                !history,
+                            )
                             .await?;
                         subject = proof.map_or(
                             publication::Subject::AgentReport,

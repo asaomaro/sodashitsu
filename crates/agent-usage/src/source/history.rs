@@ -262,12 +262,6 @@ impl Sources {
                     }) else {
                         continue;
                     };
-                    let Some(dates) = muse::dates(id.as_str()) else {
-                        continue;
-                    };
-                    if !dates.iter().any(|date| day.path().ends_with(date)) {
-                        continue;
-                    }
                     if candidates.len() >= 300 {
                         search.partial = true;
                         return Ok(Some(()));
@@ -291,6 +285,10 @@ impl Sources {
                 Ok(None)
             },
         )?;
+        // A partial calendar walk cannot prove that an observed UUID is unique.
+        if search.partial || search.changed {
+            return Ok(Vec::new());
+        }
         let mut counts = std::collections::BTreeMap::new();
         for candidate in &candidates {
             *counts

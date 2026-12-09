@@ -2132,3 +2132,163 @@ Timeout:  15000ms
 - focus追加の初回Vue型/build v5はPASS（15.498s、827cd597868ca7ff6b673eb03d1a5bad234cfe548a9ebb4c998b213451e1df36）。独立点検Should1の遅延focus競合を画面/tab・実focus再確認で修正し、再点検は追加0。`provider-children-web-build-v6`は修正後Vue型/build PASS、exit0、16.896s、log 18df964a97394b878f267268e16ba681456992efbceaa537b69a81d6db65a291。最終候補はcandidate-dist-v6 / index-B71uQhEV.js。
 - `provider-children-gui-v4`（driver gui-v2/check-children.mjs）は同じ通常server/CLIと最終Vueで一連操作PASS。実導入hook→未結合子の閲覧disabled→binding追記後enabled→公開objective/結果だけの表示→子自身の出力20/入力nullと部分合計→直接操作RPC0→未知の別child追加でactive件数不明でも正式終了履歴から同じ公表本文を再表示→閉じて端末focus復帰→設定解除/他設定保持/JS0/cleanup。exit0、24.412s、log 3335d9f424cb1a0e3ccf30a013ff0f1f0e1aac506298f62ceb4b5074048b40d2。rootは `/tmp/soda-workspace-organization-provider-children-gui-v4-hgvd4rhm/tmp/soda-muse-gui-VClRmG/` のchild-current.png/child-history.pngとresult.jsonを閲覧。
 - GUIはMuseを名乗る制御Python actorと私有記録、実Rust/認証socket/PTY/既存Vueによる限定接続確認。実vendor/modelの成功ではない。AGY/Copilotはdomain/実WSで固有挙動を検証し、同じVue経路をMuse代表で確認。GUI計画の同ID再出生代表は実行せずSource/WSの出生・選択退役試験に留める。MSPモデル/effort/fork、正式T4/taskcheck/cross/fresh final、T6/T7と配布/別worktree smoke・main mergeは未了。受入率82.7%/完全67.2%は据置き。
+
+### D116 Muse metadata/MSP/fork（実装前の一次確認）
+- `muse-metadata-vendor-probe-v1`: 私有HOME/XDGの実Muse echo会話からview/page成功。session/forkは保存された既定`:auto-review` profileの自動reviewerがこのhostで利用不能としてvendorが拒否。exit1、3.072s、log 15926a00d6a93382f6c59222c2d36de8cc3771a9abb5dd0967c666112b28f530。製品の承認を無効にせず、次fixtureはreadonly profile/disable-shell/writeで新しいecho会話を作った。
+- `muse-metadata-vendor-probe-v2`: 同じinstalled Muse 1.4.25-R9361.1、私有read-only echo会話で固定initialize→view/pageとsession/fork成功。exit0、1.565s、log 6f75844e2304239d003145a424e3922f3415d73c388f2f63bcd6ac465f002f89。実応答は`result.session.sessionId`とobject `forkedFrom`の元sessionId/commandId、`result.events`。echoのviewにはreasoningEffortChangedがなく欠測が正しい。実会話APIの確認であり実モデル・製品fork成功ではない。
+- 実機差: 新ID `00000000-0000-7478-a3ec-77f9a6158b9c` はUUIDv7だがtimestampが0で、実保存先は現在日の`2026/12/09/<id>/session.jsonl`。rootが応答のpathと私有recordsを直読して確認。元TS ExtraAgentRecordsとnative muse locatorのUUID日±1仮定がこの実機記録に適合しないため、既存calendar/owner/FD探索でexact UUIDを照合する改善が必要。任意path・旧形式・最新ファイルの推測は使わない。
+- D116 Web-v1提案をroot全読して既存codec/projection/fork menuへ採用。新規のpreview mock pass-through試験案は変更した責務を検証しないため非採用、既存NativeFork所有試験を維持。`muse-metadata-web-short-v1`: 子codec/Client/projection/既存fork所有/menuの対象260件＋Vue型検査PASS。exit0、19.219s、log ce96d2906994c21db837d449b3d4ad8e84071a5ff3546990ae068deacad1cbc1。Web独立checkpointは追加指摘0。server/Sourceの最終wireと実GUIはまだ未検証。
+- `muse-metadata-calendar-negative-v1`: 実vendorと同じtimestamp0のUUIDを現在のcalendarへ配置した回帰を修正前に実行し、狙った1件FAIL。exit101、38.814s、log bf4de90c5d3b5946b9bd36b9015aab8748091e0efe64d24dff30517475a02bc0。実行時の生出力:
+
+```text
+---- source::history::tests::muse_fork_uuid_timestamp_is_not_the_calendar_locator stdout ----
+
+thread 'tokio-rt-worker' (815808) panicked at crates/agent-usage/src/source/history/tests.rs:557:78:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'source::history::tests::muse_fork_uuid_timestamp_is_not_the_calendar_locator' (815807) panicked at crates/agent-usage/src/source/tests.rs:42:42:
+Error { kind: WorkerPanic, stage: Operation, os_code: None, effect: None, cleanup_incomplete: false }
+
+```
+- `muse-metadata-domain-short-v1`: calendar locator修正後、fork UUIDの会話/数値/catalogue/resume・重複拒否・部分走査拒否を含むMuse対象15件PASS。exit0、39.970s、log f094f87dc317353beaa2f2233b0de047e156492fe7a5c05c0a93ba8869206cfc。独立点検で最新同childモデル行の未知schemaが古いモデルを復活させる1件を検出。
+- `muse-metadata-model-negative-v1`: 同child schema2行とforeign schema2行を分ける回帰を修正前に実行し狙った1件FAIL。exit101、41.005s、log b69c0baa9dd0ffbaa3c47f560c6a367ff15a6c313e49058153b07ef086e7224c。生出力:
+
+```text
+---- source::muse_child_observation::tests::unknown_schema_of_latest_same_child_model_retires_old_value stdout ----
+
+thread 'source::muse_child_observation::tests::unknown_schema_of_latest_same_child_model_retires_old_value' (817334) panicked at crates/agent-usage/src/source/muse_child_observation.rs:193:9:
+unknown schema cannot revive the previous child model
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+```
+- `muse-metadata-domain-positive-v1`: schema処理修正後、同じ回帰・foreign row・calendar/Sourceを含むMuse16件PASS。exit0、37.733s、log cb48db020d0d259623e4593439c029c4cdea45352291f185afffde27be5944ab。独立修正差分再点検は追加0。Source/APIとWebの限定検証であり、MSP server統合と製品fork/GUIは未了。
+- 作業場所の追加確認: vendor-probe-v3はMSP返却`session.workspaceRoot`が新cwdであるという試験の仮定でFAIL（1.653s、83fb1a8bf5e36ec9c3c4f00d47ed5a564dcbc9d2f68f0cf061f2bee7cf0e90bb）。v4/v5は実PTYでtrust待機も含み、v6は実TUI起動済みでも同じmetadata仮定でFAIL（順に6.679s/a8ef52f197c0ec6e15deee86706469aade5e9c8c594c7e52a22748a627f4f340、16.821s/1f3456cb0175b9794e874b8079914e03365497ae8d598bfcb3788c5ca77c1ea4、16.944s/61d6484a13a66aba843146a28dc122fd997b259854fa43b93fe98d5d43b06ed0）。これらを製品の作業場所不具合の証拠にしない。
+- rootが実binaryのoffline embedded MSP schemaをexportし、Session.workspaceRootは『winning metadata fold』と確認。現在cwdではなく履歴値であり、これを根拠にworkspace変更APIや引数を追加する案を撤回。`muse-metadata-vendor-probe-v7`はMSPを別cwdで起動→固定`muse resume NEW`（`--workspace`なし）の実PTYで/procのcwdと実TUIの`echo · ~/fork-target · Read only`・新ID表示を確認しPASS。exit0、2.001s、log 6b2c13dd1832582010975159d5881df9f177ca988d4957395565634c7e98e516。私有フォルダのtrustはprobeだけの明示指定で、製品へtrust引数や自動承認を追加しない。実作成先は通常folderであり、製品のworktree GUI/notice受入は別途確認する。
+- `muse-metadata-server-check-v1`: server-v2の閉じたMSP・既存ForkSource/両run guard・live metadata統合をroot全読して採用。通常serverとtestsの型検査PASS、exit0、75.331s、log d60d58afd4c04d9f46f056e7f2baf7222c23c2adc9b9422047cb415bb468a97e。独立checkpointは追加指摘0。実WS/MSP process実行、通常binary、GUIはまだ未検証。
+- Source共通のcalendar変更を含む最終agent-usage binaryを保存し、全203件を同じbinaryで実行PASS（省略0）。`muse-metadata-domain-full-v2`: exit0、2.365s、log 3e7c462196183a75d9694eac4402ea341830a8f52640687e2af862d703249153。v1は保存先bin親ディレクトリ作成漏れのfixture失敗（exit1/0.188s/57ad052ad9e9f3da0455c8eba99a775ecdb78451b21b1f03a338c3f08fb20125）で試験未実行、製品変更せず準備を訂正した。
+- サーバー追加対象: 未dispatchのpool/停止Errを既存cancelledへ、開始後の不明は保持。64子/2秒pollで4子区間の再訪32秒がTTL30秒を超えても全員へ回るよう、同区間を未取得→最古順にし、表示順/cursor4は維持する新機能条件を追加。取消後process/reapまでpool枠を保持する試験、実Muse前面のWSによるpool満杯0回→一回newIDresume/cwd→親変更後の再送0を同じ試験batchへ加える。独立差分再点検は追加指摘0。
+- `muse-metadata-server-check-v2`: 追加試験と修正後のserver/tests型検査PASS。exit0、73.160s、log ef408c331bc2a870271793617402cc8f3498b2440e589ecd9c40538ae99e2791。実行用release test buildは継続中。`muse-metadata-web-build-v1`は先行260件/型検査済みのVueを候補build/immutable保存してPASS、exit0、2.811s、log 6a4e410a5d964c531fcb9a91c24b9fcd14c44fab02ed4a7a6db2acc6c554da25、candidate-dist-v1/index-VGK3wYqy.js。
+
+- `muse-metadata-server-tests-v1`: release test buildと保存に成功。immutable test binary `f5404584df7e3b4f142fd5732496773b51eb70d5b0714546e7957d2e1c35dba0`でMSP6件（取消後の物理枠保持を含む）・64子fairness1件・fork純処理16件・既存fork WS2件PASS。新Muse WS1件はpreview待ちtimeoutでFAIL、後続provider4件はこのbatchでは未実行。exit101、721.778s、log bb068987eb1378ba08871c4f9ba19d10fa8c53b7ecdbf60890a183b6e735b0a7。
+```text
+---- runtime::panes::hub::topology::tests::reports::fork_ws::muse_fork_is_single_and_never_retries_after_parent_report_changes stdout ----
+thread 'runtime::panes::hub::topology::tests::reports::fork_ws::muse_fork_is_single_and_never_retries_after_parent_report_changes' (834653) panicked at crates/server/src/runtime/panes/tests/agent_fork_ws.rs:1101:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+```
+- root/独立contextの静的切分けでfixtureの既定shellが`/bin/sh`のコピーでbasename `shell`と確認。製品は既存のPOSIX shell名のみ受けるため、新試験が利用不可条件だった。既存fork WSと同じく明示`/bin/sh`のworkspaceを作るfixtureへ修正する。製品のshell判定や待ち時間は緩和しない。
+- fork previewのnative clientがCore2専用だった残差を、fork専用のClaude/Codex/Muse DTOへ局所接続。TUIの通常/worktree表示と既存CLI flowの3種確認を同じD116へ含め、Core Engine自体は変更しない。私有patch全読・採用前の独立静的点検は追加0。対象試験と通常CLIはこれから実行する。
+
+- `muse-metadata-provider-regression-v1`: D116保存済みserver-tests-v1で、前batch未実行だったprovider WS4件（Copilot公開履歴・AGY参照変更・子読取枠・Muse選択失効）PASS。exit0、1.599s、log 73b9bfed23b639fd075075d7cf2774197fddfbdbf2aa8110d36fc9aab05fe714。fixture以外のサーバーロジック変更はなく、この成功を再コンパイルの有無で二重計上しない。
+- `muse-metadata-native-client-tests-v1`: forkのmanagement-client3件とCLI6件PASS、TUI通常/worktreeを含むrelease型検査PASS。exit0、129.221s、log 659c60bdc7f2c139fe0502094f3a2205107de9a55173c1c4734737d60043c8af。既存CLI確認経路がMuseでも同じpreviewを確定して一回開始することを対象にした。新サーバー通常binary/GUIはまだ未検証。
+- 新WS fixtureは明示`/bin/sh`のworkspace/pane/runへ揃え、previewの最終返信をtimeout診断に残す修正を採用。対象差分の独立静的再点検は追加0。製品のshell判定・期限・入力権限を変更しない。新testだけを再実行するserver-tests-v2を開始し、成功済みMSP/純処理/providerの再実行は追加しない。
+
+- `muse-metadata-server-tests-v2`: 明示POSIX workspaceへfixtureを修正後、同じ実Muse WS一連試験1件PASS。未dispatch時0回・枠の復帰後一回newID/cwd・初期化中の親報告変更後に再送0を確認。exit0、717.680s、log 66e74ece626b8f43faa109efbfd879f5bced49c389cf515abdd12860a7ad991d。保存binary `fda637495520d870e8361e97575f50efd409923716f4d183f1e57dea849f62aa`。前batchで成功済みのMSP/純処理/providerは重複実行していない。
+- 待機中の追加静的点検で、MSPの初期化を跨いだID2書込callbackでもロック外の既存`prepare`（cwd/実行体）を再照合するShould1件を採用。3行だけ追加し、成功後は既存の短い`with_current`で書く。修正差分再点検は追加0。保存済みserver-tests-v2はこの3行より前の断面であり、pure deny-gate試験は再prepareそのものを検証しない。実cwd交換の異常系は未実施と区別し、通常binaryでのfork GUIと正式T4境界確認へ残す。
+- `muse-metadata-server-check-v3`: native clientの3種接続・fixture修正・ID2直前再照合を含む最終server通常/tests型検査PASS。exit0、83.500s、log 53d4cbe2f8bc99e6e4c7a08ba0db4807b3e5ed0f7fd45dd567a733f05e48e0d0。通常server buildとGUIはこれから実行する。
+
+- `muse-metadata-server-build-v1`: 通常server release build PASS、exit0、456.244s、log 2ffc55f185e157b50acf8c83cbcbcad3b9a45649ad20309e9a18b9211c1435b4。保存通常binary `1691310518aa9bfdf5c18545d4845e0722040b863250295aef5c9153d293bc3a`。ID2直前の再prepare3行もこのbinaryに含む。
+- `muse-metadata-cli-build-v1`: 通常CLI release build PASS、exit0、67.637s、log a75b0e84753b0e73c5b3f3013ee7a7b2d0195175e6be16494cf68eeeb5270859。保存通常CLI `db9d061908cf9cc949f8072692a36abe45d7cfc2b5e097b11a7ef7b6dacb4be6`。GUIにはこの通常server/CLIと候補Vue index-VGK3wYqy.jsを使用する。
+
+- `muse-metadata-gui-v1`（driver gui-v3）はモデル/effort初回・append時モデル更新とeffort TTL維持・inode置換時の値退役、公表本文/子利用量/終了履歴とfocusまで通過後、実vendor resumeの現在report待ちでFAIL。実端末画像には正しい再開UUIDとRead only footerがあり、sidebarは未検証だった。exit1、63.823s、log e496c0ea9e5629e4be096b6ea5423f232d7e4656d8bd68289fe99ee56103f401。rootはfailure.pngを閲覧。正常fork/worktree/noticeは未実行。
+- `muse-vendor-hook-inspect-v1`は当該私有記録へのhook/list read-only照会を試みたが、12秒以内に対象応答を得ずFAIL（exit1、12.177s、log 9470841649d2aecf35004883f6f943849f6627d77444684c7c44446d13dc0a66）。フックの有無の判定には用いない。
+- `muse-metadata-gui-v2`（driver gui-v4）は元の設定・実command・PATH・allowlistを維持して別の絶対パスobserverフックだけを私有fixtureへ追加し、同じ現在report待ちでFAIL。exit1、65.820s、log e008346dbb3a590c5087e8960238fbfbde7e66ccd02412d9487d2350787d0ca4。observerはexec startupでSessionStart/object/278bytes、PATH存在/sodactl解決true、SODA_キーなしを記録したが、resumeの呼出しは観測しなかった。PATH原因という初期仮説は棄却。rootは私有recordのactivation_source resume/session.resumedも照合し、既存TSの実argv参照接続の欠落を先に解消する。診断fixtureを受入成功に数えない。
+
+- `muse-resume-short-v1`: 閉じたMuse resume argv判定1件・既存agent-observation全72件・server/tests release型検査PASS。exit0、132.192s、log 9b76019429c3cdead7d5e2456027f3b5b16116aee57eef298bbd1b55cd983c5d。worker内で得た同一プロセス証拠を既存owner/reportへ接続する変更を対象とし、実WS競合/終了/GUIは後続で確認する。独立静的点検の旧run・プロセス出生・worker外IO・曖昧観測の4件は修正差分で追加0。
+
+- `muse-resume-ws-check-v1`: 実PTYの表示/正規hook競合/旧run/fork読取の追加試験を採用後、server/testsのrelease型検査PASS。exit0、77.359s、log 3e77fde6c680708c0f3bb1b13e609d5e2a7a0861b419f48273bf8f2310bf2782。試験自体の実行はまだ未了。
+
+- `muse-notice-short-v1`: 新composer3件を含む74件PASS、既存graph tracker1件がprocess sampleのLimitでFAILし、後続server型検査は未実行。exit101、24.322s、log 08f936a6d113d016cde142b0f37d3bbaa4656521b073fbd9e1d8df87d4b9f671。先行全72件は成功済みで、失敗した既存1件を単独再実行して切り分ける。製品のプロセス上限やガードは緩和しない。
+- 通知の独立差分点検で上方の信頼表示の見落とし1件を指摘。最初のroot負例（`muse-notice-upper-negative-v1`）は空行だけを挟んだため既存bottom_non_empty_lines(12)に信頼表示が残りPASSし、負例として不適切だった。16非空行を挟んで既存Muse判定がIdleであることも明示するv2へ修正し、追加notice判定の期待箇所でFAILを確認した。exit101、20.666s、log 500f3a6e311e192d7e643c2828cef0aea6509ba42272f6de9e5f60eeb1c1aa1b。
+```text
+---- detect::tests::muse_fork_composer_rejects_trust_above_the_bottom_detection_region stdout ----
+thread 'detect::tests::muse_fork_composer_rejects_trust_above_the_bottom_detection_region' (879733) panicked at crates/agent-observation/src/detect/tests.rs:742:5:
+assertion failed: !muse_fork_composer(&screen, false)
+```
+- 修正は既に取得済みの可視画面全行へfork専用の信頼/選択拒否を適用する1箇所。generic idle/input/completionの許可範囲は変更しない。対象正例と失敗した既存tracker1件、server/tests型検査を後続で確認する。
+
+- `muse-notice-short-v2`: 修正後Muse対象5件PASS（上部信頼表示の負例を含む）。既存graph tracker1件は長い私有TMPDIRで再びLimitとなり、後続checkは未実行。exit101、25.281s、log 48361290afaa91f928e9bab4c761561d74910b2f1bc6c890b54cc73778cd2aea。`muse-existing-tracker-diagnose-v1`で同じテストbinary・同じ期待値・既存短い私有TMPDIRを使った単独試験はPASS（exit0、3.073s、log 27f0016f3109e3a2ddd8172185cfc55668469d979253eb6eb4f337a8a8d027de）。原因の完全特定とは扱わず、製品・既存試験は変更していない。以後の実PTY試験も既存の短い私有TMPDIRを使用する。通知の全可視走査修正の独立差分再点検は追加0。
+
+- `muse-notice-check-v1`: resume/notice・追加実WS試験を含むserver/testsのrelease型検査PASS。exit0、71.884s、log 75a57a861537a7acc9ee593c07e0c69c16c21dba2352d90fb64cde1da67d8697。strict・AC対応13/13・所有Rust41pathの書式・進捗台帳checkも成功。正式T4/cross/fresh final/配布は通過扱いしない。
+
+- `muse-metadata-server-tests-v3`: release test build/immutable保存成功（binary 1c1f1eaa6673955e215eeec384c3ae132a33341a64bb60805051f6903e3b49a9）。新resumeの実PTY/WS2件PASS 1.65s。表示需要からの初回参照/本文A、物理sample保留中の正規Clear/B hook優先/本文B、stop中取消と再起動後Unreported、displayなしfork読取によるSource公開を確認。続く共有agents78件は76PASS/2FAIL、後続fork試験はこのbatch未実行。exit101、828.230s、log 357cbb60ce5ae9e23c1bca93838c322c85b23a4ea8be6996755b6e673f8b5b9e。
+```text
+---- runtime::agents::tests::owner_tests::retained_pane_stop_does_not_block_other_pane_or_runtime_stop_when_observation_io_stalls stdout ----
+thread 'runtime::agents::tests::owner_tests::retained_pane_stop_does_not_block_other_pane_or_runtime_stop_when_observation_io_stalls' (888326) panicked at crates/server/src/runtime/agents/tests/owner_tests.rs:1163:5:
+closed render waited on observation IO inside Hub
+---- runtime::agents::tests::owner_tests::stopped_actual_run_reports_not_running_and_restart_rejects_old_run stdout ----
+thread 'runtime::agents::tests::owner_tests::stopped_actual_run_reports_not_running_and_restart_rejects_old_run' (888347) panicked at crates/server/src/runtime/agents/tests/owner_tests.rs:423:10:
+called `Result::unwrap()` on an `Err` value: Changed
+```
+- `muse-metadata-saved-regression-v1`は保存v3で最初のrender停止1件だけ再実行し同じFAIL（exit101、0.515s、log 1b88e539eb1d34426e3ba706e5e75b65143d9f592ec568cb732dede995fa3fd2）。`muse-existing-stop-baseline-v1`はD115保存binaryでも同じ試験/同じ行でFAIL（exit101、0.652s、log b5ad28122ac211114bd5d50ede90bb529ceb3ed6543ade1524c6c411ba8efaeb）。本変更前からの別残差であり、元の試験は変更せず、theme bindのClosedが既存のobserving→Busy処理を迂回する経路を局所修正する。
+- `muse-existing-stop-baseline-v2`: D115保存binaryのNotRunning/再起動試験1件はPASS（exit0、0.514s、log 8cbdd03e7216e2fcc98e2d86e95c14d16ce8cbf4b299f10d3e89631c71d63037）。D116のread_report同期がNotRunning後の旧runへ進む実退行と判定し、同期をObserved/Unrecognizedに限定する。新規試験を量産せず失敗した既存2件と新resume2件を修正後binaryで検証する。
+- `muse-metadata-fork-regression-v1`: 未実行だった実fork WS3件（Muse一回分岐/親変更含む）と純fork/notice/readiness16件を保存v3でPASS。exit0、10.900s、log 25053f3e1ca1b771fa743e37a8cb612b222f4792b3d00e97396b43b80f2c1f93。後続の停止応答/描画受付修正はこのbinaryに含まれない。
+
+- `muse-stop-fix-check-v1`: 局所修正後のserver/tests型検査PASS（exit0、74.999s、log 59b32214ecf8e08e7b00b55e949d40a0d804c80f35ccc2ed88ad0748d37fb4e4）。修正差分の独立点検は追加0。`muse-metadata-server-tests-v4`では保存新binary 44dae84ecd0db71102a48786093977861d251afecc3cef10d31d2279e039cd45で、失敗した既存NotRunning/停止中render各1件とresume実WS2件をPASS（0.42s/0.42s/1.68s）。exit0、683.961s、log ecd7191a35f6f14ae57d51fcb796775fcb77df338148d53cedd1f2a273ea8b63。既存78件の成功76件・fork19件と合わせて対象を確認し、修正後の全78件再実行とは主張しない。通常binary/実GUIは後続。
+
+- 通常`muse-metadata-server-build-v2`はdaemon再起動で外側wrapperのexit収録を失ったが、子cargoは継続しFinished release 7m55sと保存helper完了を既存logで確認。保存通常binary e9f6013421bd5c14b74588be018f34cdfbd903fcc08d97486b826c55a2e3b2f8を再hash照合し再buildせず再用した。復旧記録server-build-v2-recovered.json、log a51efcc0558f3c3e376945a19ed310cda1855ece90db66226d1459777f8436d3。外側exitを0と補完していない。
+- `muse-metadata-gui-v3`（driver gui-v5）は初回子一覧shortcutの時点でFAIL（exit1、25.074s、log 93093a7799e17248d1cad08e25fb497f2257d49de3fab3892b674a9625b56eab）。actor readyはフック完了だけで、ブラウザのAgent投影より先にshortcutを押していた。ActionDispatcherはAgent未到着時に当該actionを無視するため、既存の子1件badgeが見えた後に操作するfixtureへ修正し、製品は変更しなかった。
+- `muse-metadata-gui-v4`（driver gui-v6）は同じ通常binで初回モデル/effort・append時更新・inode置換欠測・公開本文/数値/履歴/focusを通過。実vendor resumeのSource公開とfork previewも通過したが、fork start一回がcancelled/child:nullとなりFAIL（exit1、72.212s、log 7ba76dae9fbe35d0dd1b20810005556736a4bbffe1a6791d9e02212ca480e74e）。実fork/worktree/noticeの受入はまだ未了。rootが画像とallowlist browser wireを確認、独立contextの静的切分けでも理由の断定はできず、子作成後のshell/read-only再検査/MSP送信前の候補を保持した。
+- `muse-initialize-fixture-config-v1`: 失敗fixtureと同じsettingsを新しい私有HOMEへcopyし、実MuseのMSP initializeだけを確認。result応答あり/stderr0（exit0、0.549s、log bf7b8ca159546f8fade2d15b7c6cae48b9e945398c80b2eb1742026d602baba4）。実forkは送っていない。modelの初期化不備という仮説を棄却し、固定phaseだけの一時診断を通常bin-v3へ追加してcancel分岐を観測する。条件/期限/自動retry/入力権限は変更していない。
+
+- `muse-metadata-gui-v5`（driver gui-v8/一時診断通常v3）はfork startでFAIL（exit1、66.136s、log b8b6e30a3dc09969b907f4adf482bcdd74035fd01bdca65040158d5c88909044）。送信前ゲートとNotStartedを確認。詳細化した同driverの`muse-metadata-gui-v6`（通常v4）は同じ段階でFAIL（exit1、68.280s、log 472aaef7b90285f3e2fc9b2beffa433b1398e689393bceac132a314cd3e2ccc6）。固定phaseは `msp_output_guard,msp_write_guard,msp_not_started` で、子PTYの出力番号だけがMSP初期化中に変わったことを特定した。失敗時の親は同じMuse/sessionのままだった。MSP後のfork/worktree/noticeは未実行。
+```text
+Expected: true
+Received: false
+Call Log:
+- Timeout 30000ms exceeded while waiting on the predicate
+serverDiagnostics: ["msp_output_guard", "msp_write_guard", "msp_not_started"]
+```
+- `muse-bash-resize-probe-v1`: 私有HOMEの実Bashを80x24から90x30へ変更すると、手入力なしで21byteの再描画が発生（exit0、1.100s、log 7631335957424d613cb4416add5b9e3040bd55891be7a43bb7b61ddff5068f5d）。MSP initializeを保留して子Bashを通常Resizeし、出力番号増加後も一回の複製/新ID resumeを確認する既存WS試験の拡張に用いる。
+- `muse-output-boundary-check-v1`: 出力確認を実PTY入力直前へ移した修正後、server通常/testsのrelease型検査PASS（exit0、80.720s、log 1bc3d44a44cc9d4f9d932580c5ce1cf6bfb024a0a5c146dfad96805ce37cac48）。独立静的点検は阻害0。実WS/修正後通常GUIはこれから確認する。負対照は上記の同driver実GUI失敗であり、追加Resize単体そのものを旧binaryで失敗確認済みとは主張しない。
+
+- `muse-metadata-server-tests-v5`: 修正後release test buildとimmutable保存成功（binary 43fbd7320e402262b474eee51b0fdceeeae360712f000404da7fc47b035016c7）。実fork WS3件PASS 11.05s。MSP initialize中に子Bashを通常Resizeし出力番号増加を明示後、一回のMSPと新ID/cwdのresume成功を確認。既存の枠満杯時0回、親報告変更後の再送0、preview/checked promptの境界も維持。exit0、747.783s、log 77ba9d4638e6c87285168fd8942f985c42db9e770460a887e013cb9a78b62010。独立checkpoint統合静的点検も阻害0で、正式T4 final/全AC通過ではない。続いて一時診断を含まない通常server-v5をbuildし、同じ実GUI driverで負対照との差を確認する。
+
+- `muse-metadata-server-build-v5`: 一時診断を含まない修正後通常server release build/immutable保存PASS（exit0、466.667s、log c5c8347fd553f3bddeb2a95932da34f5b183f4be1408efc1b813c7c90b395799）。通常binary b0653e70392364877bbdabed5a8ce107281651212b8c9ba1d992bac474e2721d。CLI/候補Vueは既検証の同じ保存物を使用し、実GUI driver gui-v8の操作・判定は修正前GUI-v6から変更しない。
+
+- `muse-metadata-gui-v7`（同driver gui-v8/通常v5）はfork startのLaunched・新pane/run・ブラウザpane ACKまで成功し、続くReady待ちでFAIL（exit1、74.410s、log dec9ac27870d432fc18be5b4ba84798a5c8de119cf1e086854aab0e34b35c56b）。出力境界の中止は解消し、全GUI成功ではない。rootはfailure.pngを閲覧、親子MuseのUnknownとstatus detectedの継続を確認した。
+- `muse-metadata-gui-v8` は同通常binary/同操作と判定に私有terminal_rows採取だけを追加し、同じReady待ちでFAIL（exit1、69.156s、log 4da92602dbec89122924a388b83de9d6a7381c0769afa70e058b242b2fe9605e）。取得した親子の実44行では入力欄がrow14/下部表示row16で、row17–43は空行。U+276Fの同定によりプロンプト文字の変更仮説を棄却した。native末尾24行の範囲外であり、bwrap警告だけをUnknownの原因とは扱わない。worktree/noticeはまだ未実行。
+- `muse-screen-negative-v1`: 実56列×44行/row14入力欄をVTへ描いた回帰1件が修正前にFAIL（exit101、25.377s、log ea8ea7e0ed22695f067a58ae8e195e4a54ca83edbd10f4c828588ed977af92e5）。同じ試験を観測範囲補完後に再実行する。
+```text
+---- detect::tests::muse_current_composer_above_blank_viewport_tail_is_observed stdout ----
+thread 'detect::tests::muse_current_composer_above_blank_viewport_tail_is_observed' (937919) panicked at crates/agent-observation/src/detect/tests.rs:768:5:
+assertion `left == right` failed
+  left: None
+ right: ScreenIdle
+```
+
+- `muse-screen-tests-v1`: Museの実44行回帰・60行境界・Working/blocked/空・履歴なし・セル/結合文字予算・Qwen保持/strict captureを含む79件PASS。既存graph tracker1件は既知のプロセスsample LimitでFAIL（exit101、27.959s、log 98dc9bae4a79962e1e839ff201c69e99114fd8d2e3f58531967da007bdff9821）。`muse-screen-tracker-v1`で同じimmutable内容のtest binaryを直接使い、同じ期待値/短い私有TMPDIRの単独試験はPASS（exit0、3.112s、log 2804c5315a683527aca42eb5eea2cbedbe865edd8e9f952c52646e3c3c6591be）。原因の完全特定とはせず、上限や既存試験を変更していない。新しい可視範囲差分の独立静的点検は阻害0。
+- `muse-readonly-config-probe-v1`: 実vendorの私有設定 `permissions.default_profile=:read-only` とGUI同様のPATH=/usr/bin:/binでMSP一回複製→固定resume NEW→別cwd/Read only表示を確認（exit0、2.157s、log 49260f64abd351f50b6af55ee2b2597ab85ff8bb0d727fa1eb76d2d9c27f9b91）。GUIのdefault設定ではforkした会話がsandbox未導入の通常profileへ戻りfooterへ警告を出していた。制御されたecho fixtureも明示的な既定Read onlyに統一する。製品が権限profileを強制したり警告をidle入力欄として許可する修正ではない。
+
+- `muse-screen-check-v1`: 可視範囲補正後のserver通常/tests release型検査PASS（exit0、84.251s、log 8880a02b86c8620c1be5f37772f8dc264d285f2d7219fb7adf80b5161d32dde9）。同agent-observation test binaryは9fce2687aa0b474744e517747833ab12b77066453883ea6fe308a37a29c5582bとして保存。所有Rust43pathのscoped fmtとdiff checkもPASS。通常server-v6/GUIは後続で確認し、正式T4受入・進捗率は据置き。
+
+- `muse-metadata-server-build-v6`: 可視範囲補正を含む通常server release build/immutable保存PASS（exit0、473.559s、log 609b333610a8f1e652d95bdf60d59af0ebd2eb57e8917503df52084149f0fe7e）。通常binary 7f05970b4a9640d61d550f8cabdcb73cc429cc96669d2a307cab0b1093939464。通常GUIの私有設定にだけ確認済みRead only既定値を追加し、操作・Launched/Ready/noticeの期待値や製品の待機/入力ガードは変更しない。
+
+- `muse-metadata-gui-v9`: 通常v6/driver gui-v10で初回モデル/effort・更新/欠測・公開本文/数値/履歴/focus、実vendor resume、同場所forkのLaunched/新ID/Ready、worktreeのcheckout/一回Launched/正規信頼操作まで成功。最初の通知のwaitingでFAIL（exit1、92.516s、log 7f35ff38ff80b8d417c71d393df372b6736766c65ec77f6f1000be6559c75c93）。rootはmuse-fork.png/metadata-append.png/failure.pngを閲覧。回答後のworktreeには現在のRead only空欄があり、上方に質問見出しだけが残る。追加fixture設定だけで同場所のsandbox警告を解消できたという先行推論は訂正する。同場所の子では警告が継続し、worktreeのRead only表示だけから設定変更の因果を断定しない。製品へ権限overrideを加えていない。
+- `muse-notice-heading-negative-v1`: 回答済み見出しだけを上方に残したVT回帰1件が修正前にFAIL（exit101、21.150s、log 3f8ef4aaad9fc3be62a4e5cf8ba962687553143556334565fe7322c69fd2313a）。入力欄の許可に必要な他の条件と一般Muse入力の未許可は同じ試験で保持する。
+```text
+---- detect::tests::muse_notice_accepts_resolved_trust_heading_with_current_empty_composer stdout ----
+thread 'detect::tests::muse_notice_accepts_resolved_trust_heading_with_current_empty_composer' (947155) panicked at crates/agent-observation/src/detect/tests.rs:884:5:
+assertion failed: muse_fork_composer(&screen, false)
+```
+
+- `muse-notice-heading-tests-v1`: 回答済み見出しの正例、上方の質問＋Trust and continue/Use UpDown両負例、既存の初回/filled・Working/blocked・取得範囲/予算を含むMuse対象9件PASS（exit0、20.458s、log 98ef83a38c96ba3e45933477fa8de63c55b3ef57f021a00bd682eb446319c1d6）。変更は既存関数内の条件と対象試験だけで型・server所有ソースは変更せず、前段のserver型検査/WSを繰り返さない。通常server-v7をbuildし、GUI-v9と同じfixture/操作/判定で通知を再確認する。
+
+- `muse-metadata-server-build-v7`: 通知見出しの最小補正後の通常server release build/immutable保存PASS（exit0、463.270s、log 7039760baf280ea5e0e1db1d177e9ab0dc7cec1779c155f86357ab64fbc24539）。通常binary 2d37ad9939d24cda73608aa4ec607aee83985bdcd5806f41d97ac928350a412a。CLI/候補Vueとdriver/fixture/判定はGUI-v9から同一で、GUI-v10ではこのserverだけ差し替える。所有Rust43path scoped fmt/diff check・strict・AC対応13/13・進捗台帳checkはPASS。文書点検のeffort30秒再利用/会話・履歴kindリストのMuse漏れ2点を修正し、修正差分再点検で解消を確認した。
+
+- `muse-metadata-gui-v10`: 同じfixture/driverに通常v7だけを適用し、notice waitingでFAIL（exit1、98.787s、log b7d85fbe39e7bf396c95efc0821c13f74ab01a5a4baef5bd8349f2199d33081b）。`muse-metadata-gui-v11`は同じ期待値のまま、ブラウザが受けたbegin/rowをkeyで復元しcursor/soft-wrapと子自身の報告を追加採取してFAIL（exit1、95.567s、log 932e97c94391028ee2feed942e85fd8b5b8212458511d159b09ab472bc82f843）。子のNEW UUID/報告とMuse ScreenIdleを確認。114列×44行のworktreeのcursorは(2,18)、入力枠/Read only表示は正常だがrow2の長いBash起動コマンドにwrapped=trueが1件あり、既存capture_visibleが取得を拒否していた。
+- 原因の訂正: 実GUIで見出し判定が直接拒否したという先行説明は、captureの成否を確定する前の推論だった。実際にはその前のsoft-wrap拒否で停止していた。回答済み見出しの許可は独立VT回帰の修正前FAIL→修正後PASSで成立する局所改善として区別する。GUI失敗から当該修正の単独因果を主張しない。
+- 次のGUI-v12は既存のno-soft-wrap入力契約の対応範囲を確認するため、私有TMPDIRを既存の短いフォルダへ揃え、私有HOMEの.bashrcに固定PS1だけを設定する。実vendor、通知本文、明示trust操作、RPC/PTY/結果の期待値と製品ガードは変えない。長い試験パスを含む折返しケースは未対応の制約として保持し、全VT表示で通知可能とは主張しない。
+
+- `muse-metadata-gui-v12`: 同じ通常v7と短い私有TMPDIR/固定PS1では可視soft-wrapが0になり、通知本文の実入力表示まで進んだ。結果はpartialで、送信確定後の応答には至らずFAIL（exit1、87.628s、log 1a618b73e0cd42171216cb002689abc86af246ed195623c0d7cafe691548a0c4）。rootはfailure.pngとブラウザの全可視行/cursorを確認。114列×44行のrow17に❯＋本文、18–20は2空白付き続行、21に罫線、22にRead only、cursor(38,20)。このため簡易manifestの末尾5非空行に❯が残らず、専用継続判定の入口がNoneを拒否していた。自動再分岐/入力の再送は行っていない。
+- `muse-notice-filled-negative-v1`: 上記の複数行をVTへ描き、一般None/初回拒否/通知継続のみ成功を要求する回帰1件が修正前にFAIL（exit101、25.658s、log 7871cfe84fffefcd4696d45728bc8085dc1d34ea7ca09572538221130462b5e7）。現在枠・footer・カーソル等の確認と所有済み本文packetの制御を維持し、filled時だけの判定を補正する。
+```text
+---- detect::tests::muse_notice_multiline_body_keeps_only_its_owned_filled_frame stdout ----
+thread 'detect::tests::muse_notice_multiline_body_keeps_only_its_owned_filled_frame' (958524) panicked at crates/agent-observation/src/detect/tests.rs:911:5:
+assertion failed: muse_fork_composer(&screen, true)
+```
+
+- `muse-notice-filled-tests-v1`: 複数行継続を含むMuse対象11件PASS（exit0、20.585s、log 20461e54ce9b5b7efcef2d69a739fb8726634e0d91fa7b8b2778ff291966f80f）。一般判定Noneのまま上方interrupt/信頼確認/作業中OSCを拒否する負例も通過。変更は既存関数のfilled分岐と対象試験だけで、独立差分点検は阻害0。通常server-v8で、同じ短い私有fixtureのGUIを再実行する。
+
+- `muse-metadata-server-build-v8`: filled判定補正後の通常server release build/immutable保存PASS（exit0、475.474s、log aa32aaae1b361f725c4e793ea8b67fad4dda2f833f8b67b7cf1d7d5b45ad5463）。通常binary ca05684d9104681e40dce6a000e40e0ce7a176b92d65b4ceabc6fc5633e0bb2b。
+- `muse-metadata-gui-v13`: 同じdriver gui-v12・短い私有TMPDIR/固定PS1・通常CLI/候補Vueに通常server-v8だけを適用し、全シナリオPASS（exit0、50.672s、log c057a1b5563612a6ea1af43443dabd114ed7c21d86b3c7fd661a366b6fe73341）。既存Vueのモデル/effort初回、append時モデル更新とeffort TTL再用、inode置換時の欠測、公表本文/子の数値/正式終了履歴/focus復帰、実vendor resumeの会話参照、同場所とworktreeの一回fork/異なるNEW ID・Ready、利用者の明示trust操作後の最初の通知のsentを確認した。実echo providerが通知本文を応答し、元/作業フォルダの案内が新しい会話に届いていることをrootが画像で確認。ブラウザ例外0。fixture `/tmp/smm-t4-tests-v1/soda-muse-gui-q7tMXU`、rootは生成した6画像を閲覧。記録/入力の全VT表示や実モデル/アカウントを使う推論、他OS、全T4正式受入の完了とはしない。可視soft-wrap時の既存送信制約は継続する。
