@@ -317,6 +317,8 @@ struct Slot {
     #[cfg(target_os = "linux")]
     resume_image: Option<sodashitsu_pty::ProcessImage>,
     #[cfg(target_os = "linux")]
+    agy_hook_image: Option<sodashitsu_pty::ProcessImage>,
+    #[cfg(target_os = "linux")]
     pending_quota: Option<PendingQuota>,
     #[cfg(target_os = "linux")]
     completion_start: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
@@ -377,6 +379,8 @@ impl Slot {
             resume_full: false,
             #[cfg(target_os = "linux")]
             resume_image: None,
+            #[cfg(target_os = "linux")]
+            agy_hook_image: None,
             #[cfg(target_os = "linux")]
             pending_quota: None,
             #[cfg(target_os = "linux")]
@@ -454,7 +458,7 @@ impl Slot {
             && self.report_origin.as_ref().is_some_and(|origin| {
                 self.handle.as_ref().is_some_and(|handle| {
                     matches!(
-                        origin.foreground_status(&handle.directory_probe()),
+                        origin.report_foreground_status(&handle.directory_probe()),
                         Ok(false)
                     )
                 })
@@ -474,6 +478,21 @@ impl Slot {
         {
             return;
         }
+        let probe = handle.directory_probe();
+        if let Some(old) = &self.agy_hook_image {
+            let changed = match &candidate.evidence {
+                super::super::agents::ResumeEvidence::Other => true,
+                super::super::agents::ResumeEvidence::Provider { session, image, .. } => {
+                    !matches!(session, sodashitsu_agent_observation::ResumeSession::Agy(_))
+                        || !old.same_image(image)
+                }
+            };
+            if changed {
+                self.clear_report();
+            } else {
+                return;
+            }
+        }
         let (session, image, origin) = match candidate.evidence {
             super::super::agents::ResumeEvidence::Other => {
                 if self.resume_image.is_some() {
@@ -488,7 +507,7 @@ impl Slot {
                 ..
             } => (session, image, origin),
         };
-        if !origin.is_foreground(&handle.directory_probe()) {
+        if !origin.report_is_foreground(&probe) {
             return;
         }
         if self
@@ -521,6 +540,14 @@ impl Slot {
                     },
                     sodashitsu_agent_observation::ResumeSession::Copilot(Some(next)),
                 ) => session.as_str() != next.as_str(),
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Agy,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Agy(Some(next)),
+                ) => session.as_str() != next.as_str(),
                 _ => true,
             };
             if changed {
@@ -530,7 +557,8 @@ impl Slot {
         }
         if matches!(
             &session,
-            sodashitsu_agent_observation::ResumeSession::Muse(None)
+            sodashitsu_agent_observation::ResumeSession::Agy(None)
+                | sodashitsu_agent_observation::ResumeSession::Muse(None)
                 | sodashitsu_agent_observation::ResumeSession::Copilot(None)
         ) {
             return;
@@ -542,6 +570,9 @@ impl Slot {
         }
         self.revoke_report();
         match session {
+            sodashitsu_agent_observation::ResumeSession::Agy(Some(session)) => {
+                self.report.apply_agy_resume(session);
+            }
             sodashitsu_agent_observation::ResumeSession::Muse(Some(session)) => {
                 self.report.apply_at(
                     agent_report::Event::MuseStart {
@@ -644,6 +675,7 @@ impl Slot {
             handle.invalidate_resume_candidate();
         }
         self.resume_image = None;
+        self.agy_hook_image = None;
         self.auto_pending = None;
         self.claude_completion = None;
         self.report_origin = None;
@@ -4368,14 +4400,15 @@ impl State {
             pane_invocation::Operation::AgentReport(event) => {
                 // A new provider's start must be tied to its actual foreground
                 // process before it can retire or replace any current report.
+                let is_agy_start = matches!(&event, agent_report::Event::AgyStart { .. });
                 let provider_origin = if matches!(
                     &event,
                     agent_report::Event::AgyStart { .. } | agent_report::Event::MuseStart { .. }
                 ) {
                     let Some(origin) = report_origin.as_ref().filter(|origin| {
-                        slot.handle
-                            .as_ref()
-                            .is_some_and(|handle| origin.is_foreground(&handle.directory_probe()))
+                        slot.handle.as_ref().is_some_and(|handle| {
+                            origin.report_is_foreground(&handle.directory_probe())
+                        })
                     }) else {
                         return Reply::Rejected(Failure::StalePane);
                     };
@@ -4383,7 +4416,10 @@ impl State {
                 } else {
                     None
                 };
-                if matches!(&event, agent_report::Event::MuseStart { .. }) {
+                if matches!(
+                    &event,
+                    agent_report::Event::MuseStart { .. } | agent_report::Event::AgyStart { .. }
+                ) {
                     if let Some(handle) = &slot.handle {
                         handle.invalidate_resume_candidate();
                     }
@@ -4664,6 +4700,13 @@ impl State {
                         });
                     }
                     if let Some(origin) = provider_origin {
+                        slot.agy_hook_image = if is_agy_start {
+                            slot.handle.as_ref().and_then(|handle| {
+                                origin.report_root_image(&handle.directory_probe())
+                            })
+                        } else {
+                            None
+                        };
                         slot.resume_image = None; // The accepted hook supersedes argv-derived evidence.
                         // These providers have no Codex completion or turn authority.
                         slot.report_origin = Some(origin);
@@ -5130,7 +5173,7 @@ impl State {
                 .as_ref()
                 .ok_or(Failure::StalePane)?
                 .directory_probe();
-            if !origin.is_foreground(&probe) {
+            if !origin.report_is_foreground(&probe) {
                 return Err(Failure::StalePane);
             }
             Some((origin, probe))
@@ -5284,7 +5327,7 @@ impl State {
             ) && slot.report_origin.as_ref().is_none_or(|origin| {
                 slot.handle.as_ref().is_none_or(|handle| {
                     matches!(
-                        origin.foreground_status(&handle.directory_probe()),
+                        origin.report_foreground_status(&handle.directory_probe()),
                         Ok(false)
                     )
                 })
@@ -5304,7 +5347,7 @@ impl State {
                     let foreground = !requires_origin
                         || slot.report_origin.as_ref().is_some_and(|origin| {
                             slot.handle.as_ref().is_some_and(|handle| {
-                                origin.is_foreground(&handle.directory_probe())
+                                origin.report_is_foreground(&handle.directory_probe())
                             })
                         });
                     ReportSnapshot::Parent(if requires_origin && !foreground {

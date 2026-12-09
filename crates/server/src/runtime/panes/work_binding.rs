@@ -242,7 +242,7 @@ impl BindingScope {
                 if !requires_origin { return std::future::pending::<()>().await; }
                 loop {
                     match self.report_origin.as_ref() {
-                        Some((origin, probe)) => match origin.foreground_status(probe) {
+                        Some((origin, probe)) => match origin.report_foreground_status(probe) {
                             Ok(false) => return,
                             Ok(true) | Err(_) => {},
                         },
@@ -380,7 +380,10 @@ impl BindingScope {
                     | sodashitsu_protocol::agent_report::ReportedEngine::Muse,
                 ..
             }
-        ) && !self.matches_reported_foreground()
+        ) && !self
+            .report_origin
+            .as_ref()
+            .is_some_and(|(origin, probe)| origin.report_is_foreground(probe))
         {
             return Err(Failure::Changed);
         }

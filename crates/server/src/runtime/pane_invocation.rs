@@ -103,6 +103,7 @@ pub(super) struct ReportOrigin {
     agent: rustix::process::Pid,
     process: std::os::fd::OwnedFd,
     observed: sodashitsu_pty::ProcessObservation,
+    agy_root_image: Option<sodashitsu_pty::ProcessImage>,
 }
 
 impl ReportOrigin {
@@ -115,7 +116,13 @@ impl ReportOrigin {
             let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
             sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?
         };
+        let agy_root_image = if engine == AgentKind::Agy {
+            observed.pin_image(deadline).ok()
+        } else {
+            None
+        };
         Some(Arc::new(Self {
+            agy_root_image,
             group: observed.process_group(),
             agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
             process: observed.pin_process(deadline).ok()?,
@@ -126,6 +133,7 @@ impl ReportOrigin {
     pub(in crate::runtime) fn from_resume_observation(
         observed: sodashitsu_pty::ProcessObservation,
         deadline: std::time::Instant,
+        agy_image: Option<sodashitsu_pty::ProcessImage>,
     ) -> Option<Arc<Self>> {
         let group = observed.process_group();
         let agent = rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?;
@@ -135,6 +143,7 @@ impl ReportOrigin {
             agent,
             process,
             observed,
+            agy_root_image: agy_image,
         }))
     }
 
@@ -145,6 +154,7 @@ impl ReportOrigin {
             agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
             process,
             observed,
+            agy_root_image: None,
         }))
     }
 
@@ -175,6 +185,51 @@ impl ReportOrigin {
             && fds[0]
                 .revents()
                 .is_some_and(|flags| flags.intersects(PollFlags::POLLIN | PollFlags::POLLHUP))
+    }
+
+    pub(super) fn report_root_image(
+        &self,
+        probe: &sodashitsu_pty::ObservationProbe,
+    ) -> Option<sodashitsu_pty::ProcessImage> {
+        (probe.cached_report_root_status(&self.observed) == Ok(Some(true)))
+            .then(|| self.agy_root_image.clone())
+            .flatten()
+    }
+
+    /// AGY root evidence is restricted to report/source lifetime, not input.
+    pub(super) fn report_foreground_status(
+        &self,
+        probe: &sodashitsu_pty::ObservationProbe,
+    ) -> Result<bool> {
+        if self.agy_root_image.is_some() {
+            match probe.cached_report_root_status(&self.observed) {
+                Ok(Some(false)) | Err(sodashitsu_pty::ObservationError::Closed) => {
+                    return Ok(false);
+                }
+                Err(_) => return Err(Error::Internal),
+                Ok(Some(true)) => {
+                    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+                    use std::os::fd::AsFd;
+                    return match poll(
+                        &mut [PollFd::new(self.process.as_fd(), PollFlags::POLLIN)],
+                        PollTimeout::ZERO,
+                    ) {
+                        Ok(0) => match rustix::process::getpgid(Some(self.agent)) {
+                            Ok(group) => Ok(group.as_raw_pid() as u32 == self.group),
+                            Err(rustix::io::Errno::SRCH) => Ok(false),
+                            Err(_) => Err(Error::Internal),
+                        },
+                        Ok(_) => Ok(false),
+                        Err(_) => Err(Error::Internal),
+                    };
+                }
+                Ok(None) => {}
+            }
+        }
+        self.foreground_status(probe)
+    }
+    pub(super) fn report_is_foreground(&self, probe: &sodashitsu_pty::ObservationProbe) -> bool {
+        self.report_foreground_status(probe) == Ok(true)
     }
 
     /// A false result is positive evidence of retirement; errors are inconclusive.

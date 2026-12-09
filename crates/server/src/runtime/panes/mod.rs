@@ -806,7 +806,7 @@ impl SessionToolsProof {
                         if self
                             .provider_origin
                             .as_ref()
-                            .is_some_and(|(origin, probe)| !origin.is_foreground(probe))
+                            .is_some_and(|(origin, probe)| !origin.report_is_foreground(probe))
                         {
                             return None;
                         }

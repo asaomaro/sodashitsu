@@ -360,7 +360,7 @@ impl Admission {
                                     .and_then(|selected| match selected {
                                         None => Some(ResumeEvidence::Other),
                                         Some((session, observed, image)) => {
-                                            let origin = crate::runtime::pane_invocation::ReportOrigin::from_resume_observation(observed.clone(), deadline)?;
+                                            let origin = crate::runtime::pane_invocation::ReportOrigin::from_resume_observation(observed.clone(), deadline, matches!(&session, sodashitsu_agent_observation::ResumeSession::Agy(_)).then(|| image.clone()))?;
                                             Some(ResumeEvidence::Provider { session, observed, image, origin })
                                         }
                                     });

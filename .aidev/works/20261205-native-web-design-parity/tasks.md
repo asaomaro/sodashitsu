@@ -247,3 +247,8 @@ D117のT4追加対象: `agent-usage/src/source`の選択済みCopilot home、ser
 D117実CLI確認からの同一利用単位内の補完: `pty/linux/observation`・`agent-observation/{lib,process}`・既存server agents worker/owner/Hubとprotocol Reports内部resumeを共用し、Copilot別pgrpの正規hookと入力前の正規resume参照を接続する。raw argvは公開せず、同UID/session/tty・最初のprovider境界・leader/current foreground・pin/image/epoch・個体一度の条件を維持する。既存WS fixtureと私有native actor（開発時cc）でNEW/SourceResume、正規hook優先と旧run退役を検証する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。正式T4と全体率は引き続き据置き。
 
 D117限定チェックポイント: Copilot現在会話から同場所/新worktreeへの一回分岐、NEW ID・実cwd・Ready、明示trust後の初回通知と実localhost echoを通常candidateで確認。別pgrp起点と正規resume参照を既存Museの所有/失効へ接続し、負対照→正例88件・新/関連WS7件、Web261・native clientと型/通常binを確認。通常Copilot Idleやgraph配送は広げず、正式T4全体受入・残provider/期間分析/runnerは継続。
+
+
+D118のT4追加対象: 既存履歴再開→直接起動agent→正規hook→現在会話の接続。`pty/linux/observation`とserverのreport origin/寿命の前面照合を、shellの一般job境界を保って補う。既存Vue/CLIの要求・argv/cwd・pane/run選択は変更せず、修正前に失敗した同じ隔離GUIで会話本文まで確認する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。正式T4は未チェック。
+
+D118限定チェックポイント: AGY履歴の一回再開→新pane/run・固定引数/実cwd→元の会話本文を既存Vueで表示する通常操作を確認。ACK後一回のCLIフックでStartupを確認し、修正前の同じassert失敗→修正後成功を記録。新実PTY/WSで引数由来参照・正規報告優先・実体交代失効と旧run拒否、共用Muse/Copilotの関連3件も成功。一般入力/forkの権限は増やさず、捕捉失敗時のfail-closedを文書化。正式T4と進捗台帳は残差全体の完了後に同期する。

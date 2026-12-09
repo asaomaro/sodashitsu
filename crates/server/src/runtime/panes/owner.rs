@@ -1764,6 +1764,9 @@ fn spawn_inner(
         }
     }
     #[cfg(target_os = "linux")]
+    let agy_initial = initial
+        .is_some_and(|initial| initial.is_agent(sodashitsu_protocol::agent_kind::AgentKind::Agy));
+    #[cfg(target_os = "linux")]
     let limits = Limits {
         tracked_split_bytes: Some(
             sodashitsu_schedules::MAX_ACTION_BYTES
@@ -1829,6 +1832,12 @@ fn spawn_inner(
         verify()?;
         Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?
     };
+    #[cfg(target_os = "linux")]
+    if agy_initial {
+        let _ = pty.observation_probe().resource_root_identity(
+            std::time::Instant::now() + std::time::Duration::from_millis(200),
+        );
+    }
     drop(location);
     let observer = pty.exit_observer();
     let mut independent = observer.clone();

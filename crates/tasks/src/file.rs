@@ -306,6 +306,9 @@ mod linux {
         }
     }
     impl InitialLaunch {
+        pub fn is_agent(&self, kind: sodashitsu_protocol::agent_kind::AgentKind) -> bool {
+            self.executable == kind.executable()
+        }
         pub fn resume(
             root: &Path,
             engine: sodashitsu_protocol::agent_report::ReportedEngine,

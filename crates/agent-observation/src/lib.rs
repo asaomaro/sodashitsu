@@ -33,6 +33,7 @@ pub fn reporting_process(
 #[cfg(target_os = "linux")]
 pub enum ResumeSession {
     Muse(Option<sodashitsu_protocol::agent_report::MuseSessionId>),
+    Agy(Option<sodashitsu_protocol::agent_report::AgySessionId>),
     Copilot(Option<sodashitsu_protocol::agent_report::CopilotSessionId>),
 }
 #[cfg(target_os = "linux")]
@@ -47,13 +48,19 @@ pub fn resume_candidate(
     )>,
 > {
     let (kind, process) = match process::select(sample.processes().to_vec()) {
-        process::Selection::Selected(kind @ (Kind::Muse | Kind::Copilot), process) => {
+        process::Selection::Selected(kind @ (Kind::Muse | Kind::Copilot | Kind::Agy), process) => {
             (kind, process)
         }
         process::Selection::Selected(_, _) | process::Selection::Unrecognized => return Some(None),
         process::Selection::Ambiguous => return None,
     };
     let session = match kind {
+        Kind::Agy => ResumeSession::Agy(
+            process
+                .agy_resume_id(deadline)
+                .ok()?
+                .and_then(|id| sodashitsu_protocol::agent_report::AgySessionId::parse(&id)),
+        ),
         Kind::Muse => ResumeSession::Muse(
             process
                 .muse_resume_id(deadline)

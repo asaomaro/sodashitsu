@@ -72,3 +72,12 @@ source queryのstrict decoderとwatch/run/connection/workspaceのcurrent照合�
 - [should][conv:-] `crates/server/src/runtime/panes/tests/agent_conversation_ws.rs` のCopilot native actorでsetpgid失敗を捨てると同pgrpでも試験が成立する / 対応: setpgid成否とpgrp==pidをexecl前に検査して不成立時は終了。実物の一行差分再点検で解消、変更後の実WSは後続で確認。
 
 D117追加WSの実行結果: 修正後のnative C fixtureで新Copilot1・共用Muse2・関連fork4が成功し、Shouldの成否確認は実行でも成立した。実GUIの同場所/別worktree NEW/cwd/Ready/初回通知とechoも成功。これらをD117限定着地の根拠とし、T4正式全体点検は未実施のまま。
+
+
+## D118 限定点検（正式T4全体点検の前）
+- 別Terra contextが直接AGYのreport専用root証拠、AGY argvの既存candidate/epoch/個体一度、hook優先とimage/Other退役を点検。`poll_resume`のhandle借用とclear_reportの衝突をrootがprobeを先に取得して解消し、実物の修正再点検済み。
+- root cacheの初期捕捉失敗を必ず救済すべきとのShouldは、明示したfail-closed/best-effort方針を照合して撤回。証拠不足時の一回hookを保持しない制限は文書化し、失敗後もchild/reap所有は維持する。新しいretry/worker APIを追加する根拠にしない。
+- 追加WS fixtureのC waitpid成否/正常終了検査と、返信ファイルの原子的公開を修正、同じ別contextで局所再点検し解消。controlled raw socket reportであり実vendor CLIのhook発火ではない。一般job predicateとfork previewの非許可は確認範囲で、実PTY入力の全面検証とはしない。
+- 静的点検で未解決must/shouldなし。実型/WS/通常GUIの結果は以下の実行補完とtest-resultを参照。正式T4/task間/fresh finalは後続。
+
+D118限定点検の実行補完: 修正した新WSを含む型検査と実行で、AGY1/Muse2/Copilot1が成功。一般rootを入力jobとしないPTY試験、観測全88件、通常GUI/SourceStartupを区別するGUIも成功し、rootが成功画像2枚を確認した。記録したscope/限界のままD118を着地させ、正式T4全体点検は継続する。

@@ -539,6 +539,20 @@ impl Reports {
     }
 
     /// Attach a verified argv-derived resume without accepting it from the wire.
+    /// Internal verified AGY argv evidence, never decoded from the hook wire.
+    pub fn apply_agy_resume(&mut self, session: AgySessionId) -> bool {
+        let changed = self.apply(Event::AgyStart { session });
+        if let State::Reported {
+            engine: ReportedEngine::Agy,
+            source,
+            ..
+        } = &mut self.parent
+        {
+            *source = Source::Resume;
+        }
+        changed
+    }
+
     pub fn apply_copilot_resume(&mut self, session: CopilotSessionId) -> bool {
         let changed = self.apply(Event::CopilotStart { session });
         if let State::Reported {
@@ -1207,5 +1221,36 @@ mod copilot_resume_tests {
         ));
         assert!(CopilotSessionId::parse("00000000-0000-0000-0000-000000000000").is_none());
         assert!(CopilotSessionId::parse("11111111-1111-7111-8111-111111111111").is_some());
+    }
+}
+
+#[cfg(test)]
+mod agy_resume_tests {
+    use super::*;
+    #[test]
+    fn internal_resume_then_hook() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let mut report = Reports::default();
+        report.apply_agy_resume(AgySessionId::parse(id).unwrap());
+        assert!(matches!(
+            report.parent(),
+            State::Reported {
+                engine: ReportedEngine::Agy,
+                source: Source::Resume,
+                ..
+            }
+        ));
+        report.apply(Event::AgyStart {
+            session: AgySessionId::parse(id).unwrap(),
+        });
+        assert!(matches!(
+            report.parent(),
+            State::Reported {
+                engine: ReportedEngine::Agy,
+                source: Source::Startup,
+                ..
+            }
+        ));
+        assert!(AgySessionId::parse("00000000-0000-0000-0000-000000000000").is_none());
     }
 }

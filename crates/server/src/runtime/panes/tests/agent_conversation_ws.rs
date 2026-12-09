@@ -3395,3 +3395,235 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
     drop(shared);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agy_direct_root_resume_hook_takeover_and_exec_retirement() {
+    use sodashitsu_protocol::agent_report::{AgySessionId, ReportedEngine, Source, State};
+    use std::os::unix::fs::PermissionsExt;
+    const FIRST: &str = "11111111-1111-4111-8111-111111111111";
+    const NEXT: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::with_shell().await;
+    let shared = f.server.shared.clone();
+    let log = f
+        .root
+        .join(".gemini/antigravity-cli/brain")
+        .join(FIRST)
+        .join(".system_generated/logs");
+    fs::create_dir_all(&log).unwrap();
+    fs::write(log.join("transcript.jsonl"), format!("{}\n", json!({"type":"USER_INPUT","created_at":"2026-10-15T12:00:00Z","content":"AGY fixture","cwd":f.root}))).unwrap();
+    shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let bin = f.root.join("agy-bin");
+    fs::create_dir_all(&bin).unwrap();
+    let actor = bin.join("agy");
+    let c = f.root.join("agy-root-actor.c");
+    fs::write(&c, r#"#include <unistd.h>
+#include <sys/wait.h>
+#include <stdio.h>
+#include <string.h>
+int main(int n,char **v) {
+ if(n!=3 || strcmp(v[1],"--conversation") || getpid()!=getpgrp() || getsid(0)!=getpid()) return 2;
+ FILE *f=fopen("agy-root-ready","w"); if(!f)return 3; fclose(f);
+ const char *names[]={"agy-same","agy-next"};
+ for(int i=0;i<2;i++) {
+  char path[80]; snprintf(path,sizeof(path),"%s-trigger",names[i]);
+  while(access(path,F_OK)) usleep(10000);
+  pid_t p=fork(); if(p==0) { execl("/usr/bin/python3","python3","agy-hook.py",names[i],(char*)0); _exit(4); }
+  if(p<0)return 5; int status=0; if(waitpid(p,&status,0)!=p || !WIFEXITED(status) || WEXITSTATUS(status)!=0)return 6;
+ }
+ while(access("agy-exec",F_OK)) usleep(10000);
+ execl("/bin/sleep","sleep","30",(char*)0); return 7;
+}
+"#).unwrap();
+    fs::write(
+        f.root.join("agy-hook.py"),
+        r#"import os,pathlib,socket,sys
+name=sys.argv[1]
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET'])
+ peer.sendall(pathlib.Path(name+'-claim').read_bytes())
+ reply=peer.makefile('rb').readline()
+ temporary=pathlib.Path(name+'-reply.tmp')
+ temporary.write_bytes(reply)
+ os.replace(temporary,name+'-reply')
+"#,
+    )
+    .unwrap();
+    assert!(
+        std::process::Command::new("cc")
+            .arg(&c)
+            .arg("-o")
+            .arg(&actor)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let resumed = socket.call("agent_resume", Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"kind":"agy","session_id":FIRST}))).await;
+    let pane: Uuid = resumed["result"]["pane_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let run: Uuid = resumed["result"]["run_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let workspace: Uuid = resumed["result"]["workspace_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+    timeout(Duration::from_secs(7), async {
+        while !f.root.join("agy-root-ready").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let request = sodashitsu_agent_observation::Request::new(workspace, pane, run).unwrap();
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let _ = f.post("observe").json(&target).send().await;
+            let reported = f.post("reported").json(&target).send().await.unwrap();
+            if reported.status() == reqwest::StatusCode::OK {
+                let value: Value = reported.json().await.unwrap();
+                if value["agent"]["session_id"] == FIRST && value["agent"]["source"] == "resume" {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    })
+    .await
+    .expect("direct AGY resume must become a reported source");
+    let caller = shared.agents.caller(f.secret()).unwrap();
+    let scope = shared
+        .panes
+        .binding_scope(shared.agents.bind(caller, request).unwrap())
+        .await
+        .unwrap();
+    assert!(
+        matches!(scope.check_report().unwrap(), State::Reported { engine: ReportedEngine::Agy, session, source: Source::Resume } if session.as_str()==FIRST)
+    );
+    assert!(
+        !scope.matches_reported_foreground(),
+        "report-only root evidence must not grant generic input authority"
+    );
+    drop(scope);
+    let initial_preview = socket
+        .call("agent_fork_preview", Some(target.clone()))
+        .await;
+    assert_eq!(
+        initial_preview["result"]["status"], "unavailable",
+        "{initial_preview}"
+    );
+    assert_eq!(
+        initial_preview["result"]["reason"], "wrong_engine",
+        "{initial_preview}"
+    );
+    let (address, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    assert_eq!(claim.target.run_id, run);
+    for (name, id) in [("agy-same", FIRST), ("agy-next", NEXT)] {
+        claim.operation = Invocation::AgentReport(Event::AgyStart {
+            session: AgySessionId::parse(id).unwrap(),
+        });
+        fs::write(f.root.join(format!("{name}-claim")), claim.encode()).unwrap();
+        fs::write(f.root.join(format!("{name}-trigger")), b"").unwrap();
+        timeout(Duration::from_secs(7), async {
+            while !f.root.join(format!("{name}-reply")).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            Reply::parse(&fs::read(f.root.join(format!("{name}-reply"))).unwrap()).unwrap(),
+            Reply::ReportAccepted(claim.target)
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let _ = f.post("observe").json(&target).send().await;
+        let after: Value = f
+            .post("reported")
+            .json(&target)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(after["agent"]["session_id"], id, "{after}");
+        assert_eq!(after["agent"]["source"], "startup", "{after}");
+    }
+    fs::write(f.root.join("agy-exec"), b"").unwrap();
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let _ = f.post("observe").json(&target).send().await;
+            let response = f.post("reported").json(&target).send().await.unwrap();
+            if response.status() == reqwest::StatusCode::OK {
+                let value: Value = response.json().await.unwrap();
+                if value["status"] == "unreported" {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    })
+    .await
+    .expect("confirmed exec must retire the hook report");
+    let preview = socket
+        .call("agent_fork_preview", Some(target.clone()))
+        .await;
+    assert_ne!(preview["result"]["status"], "available", "{preview}");
+    let stopped = f
+        .client
+        .post(format!("{}/api/v1/panes/{pane}/stop", f.server.url()))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &socket.id)
+        .header("soda-run-id", run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        f.client
+            .post(format!("{}/api/v1/panes/{pane}/start", f.server.url()))
+            .header("cookie", &f.cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
+    let restarted: Value = f
+        .client
+        .get(format!("{}/api/v1/panes/{pane}/status", f.server.url()))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_ne!(restarted["run_id"], run.to_string());
+    assert_eq!(
+        f.post("reported")
+            .json(&target)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::CONFLICT
+    );
+    socket.close().await;
+    drop(address);
+    drop(shared);
+    f.finish().await;
+}

@@ -137,6 +137,25 @@ impl ObservationProbe {
         Ok(group != self.pid && self.foreground()? == ForegroundStamp(group))
     }
 
+    /// Root-only report evidence. No /proc access; None means a non-root job.
+    pub fn cached_report_root_status(&self, process: &ProcessObservation) -> Result<Option<bool>> {
+        let b = process.process.stat;
+        if b.pid != self.pid {
+            return Ok(None);
+        }
+        let root = self.root.get().ok_or(E::Unavailable)?;
+        let a = root.stat();
+        if b.pgrp != self.pid
+            || b.session != self.pid
+            || a.pid != b.pid
+            || a.start != b.start
+            || !a.same_terminal(&b)
+        {
+            return Ok(Some(false));
+        }
+        Ok(Some(self.foreground()? == ForegroundStamp(self.pid)))
+    }
+
     pub fn has_foreground_job(&self, group: u32) -> bool {
         group != self.pid && self.foreground() == Ok(ForegroundStamp(group))
     }
@@ -647,6 +666,25 @@ fn copilot_resume_arg(args: &[Vec<u8>]) -> Option<String> {
     Some(id.to_owned())
 }
 
+fn agy_resume_arg(args: &[Vec<u8>]) -> Option<String> {
+    if args.len() != 3 || args[1] != b"--conversation" {
+        return None;
+    }
+    let id = std::str::from_utf8(&args[2]).ok()?;
+    if id.len() != 36
+        || !id.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+    {
+        return None;
+    }
+    Some(id.to_owned())
+}
+
 pub struct PaneEnvironment {
     pub socket: std::ffi::OsString,
     pub pane: std::ffi::OsString,
@@ -693,6 +731,15 @@ impl ProcessObservation {
         let args = self.process.arguments(&mut budget)?;
         self.process.check_same_uid(&mut budget)?;
         Ok(muse_resume_arg(&args))
+    }
+
+    pub fn agy_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let args = self.process.arguments(&mut budget)?;
+        self.process.check_same_uid(&mut budget)?;
+        Ok(agy_resume_arg(&args))
     }
 
     pub fn copilot_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
@@ -884,6 +931,28 @@ mod copilot_resume_argv_tests {
             vec!["copilot", "--resume", "not-a-uuid"],
         ] {
             assert!(copilot_resume_arg(&args(&a)).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod agy_resume_args_tests {
+    use super::agy_resume_arg;
+    #[test]
+    fn exact_only() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let args = |a: &[&str]| a.iter().map(|v| v.as_bytes().to_vec()).collect::<Vec<_>>();
+        assert_eq!(
+            agy_resume_arg(&args(&["agy", "--conversation", id])).as_deref(),
+            Some(id)
+        );
+        for a in [
+            vec!["agy", "--", "--conversation", id],
+            vec!["agy", "--conversation", id, "x"],
+            vec!["agy", "--conversation", "bad"],
+            vec!["agy", "--conversation"],
+        ] {
+            assert!(agy_resume_arg(&args(&a)).is_none());
         }
     }
 }

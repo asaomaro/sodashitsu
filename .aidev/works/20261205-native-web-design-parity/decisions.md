@@ -588,3 +588,11 @@ D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証�
 - 検証と影響: 短いSource/model/client/domainの検査・閉じたRPC/取消/出力上限・実PTY/WSを既存試験へまとめ、重いcompile前に静的点検で修正を集める。実モデル/アカウントを使わずに現TUIを確認するため、同梱公式ヘルプのBYOK/offline設定を私有HOME/loopbackだけで検証する。Rootは空欄・複数行の本文表示を実1.0.105で採取し、狭いpaneで操作帯が短くなることも確認した。既存Vueのfork/通知導線を使い、正式T4全体受入と進捗加点はまだ行わない。
 
 D117の実機確認に基づく補足: Copilot 1.0.105の自然SessionStartは別pgrpで、最初の通常入力後に確認された。resume後の空欄だけでは届かない条件では、通知がNEW報告を待つ循環になる。このため原典ProcessMatcher/SessionServiceのCopilot argv参照と同じ目的で既存Museの有界worker/個体一度の採用を共用し、内部Source::Resumeとして区別する。外部CopilotStartのwireにresume指定を加えず、正規hookの優先・旧run/clear後の非復活を維持。起点なし通常reportの受理をforkの許可へ転用しない。
+
+
+## D118: 履歴から直接起動したエージェントの会話報告を接続する
+- 背景: D117の後、既存VueのAGY履歴行から別paneへ再開する隔離GUIを確認。新pane/run・固定`--conversation UUID`・実cwd・画面選択は成立したが会話報告が拒否された。画面ACK後に一度だけhookを解放しても同じで、既存`pane status --current`は正しいtargetで成功。資格情報不足や単純なpane登録前だけの競合ではない。
+- 原因: PTYの前面job検査はroot shellと別groupであることを要求する。直接起動のAGYは自身がPTYのsession/group leaderなので、正しく選ばれたreport originでもこの条件で拒否される。一般shellの権限を緩めず、直接起動の実agentの同一性と寿命を確認する範囲で修正する。上流Sol・実装/限定点検Terra、root一次source照合/採用/検証を維持する。
+- 範囲: 同じT4利用単位の履歴再開・現在会話参照を対象とし、既存Vueの再構成や移行コードを追加しない。controlled actorの証拠と実vendor検証を区別し、正式T4全体受入や進捗率への加点は未了のまま。
+
+D118の最小接続方針: 固定TSの`ProcessMatcher::agentResumeSessionId`と`SessionService`の個体一度の採用を一次照合し、AGYも`--conversation UUID`から現在会話を参照する既存機能と確認した。既存Muse/Copilotの有界worker→ResumeCandidate→ownerのrun/epoch確認→Hubの個体消費/画像比較へAGYを加える。内部Source::Resumeと外部AgyStartは区別し、正規hook受理で古い候補を失効する。hook由来の会話は同じ実行体のargv変化だけで消さず、次の確定観測で異実行体/別provider/Otherと確認した場合に退役させる。既存の一般job判定・入力actor/image/frame guardは広げない。追加worker API/定期処理/TTLは作らず、exec検出が次の確定観測時であることを制限として明記する。Sol v2とTerra実装案をrootが全読採用し、限定点検・対象試験・通常GUIで確認した。

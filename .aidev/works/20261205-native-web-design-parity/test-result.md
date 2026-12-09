@@ -2343,3 +2343,46 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 87 filtered out;
 - D117限定まとめ: HEAD71d4f914からの所有36path（Rust25）と既存の無関係WIP11pathがある候補で、対象単体・型/通常bin・限定実WS/実vendor GUIを確認。既存WIPを本変更へ含めず、正式なコミット済み別worktree smoke・埋込配布/全画素・T4全体taskcheck/cross/fresh finalは後続。進捗率は82.7%/完全受入67.2%を据置き。
 
 - `copilot-fork-unit-v1`: 同じ保存済みserver-tests-v2で固定NEW resumeコマンドとexact NEW一致（既存Muse/Codex条件保持）の純unit2件PASS（exit0、0.044s、log aaa89737040ed6341146269fd21277be0bfd40b869287fa755a0d0e18111765c）。再コンパイルや全体再試験は行わない。
+
+
+## D118 着手時の履歴再開回帰
+- 対象HEAD `618824b0`、製品ソース追加変更なし（既存の別所有11ファイルのWIPは維持）。D117の保存済み通常server/CLI/assetsを再利用し、私有HOME/state/loopback/controlled AGY actorで既存Vueの履歴再開を実行。実AGY vendorの証拠ではない。
+- `agy-history-gui-v2` FAIL、26.864秒。新pane/run、実argv/cwd、ACK、画面選択の後に現在会話報告のassertが失敗。safe診断で4つのSODA環境変数の存在・同TTY/session/pgrpを確認（秘密の値は出力しない）。
+- `agy-history-gui-v3` FAIL、27.586秒、log SHA `8cc4b457c2334054274f66ca907e3bc9ee0bc2532f8d3ff9ebe8c80b633680ec`。新paneのACK後にfixture barrierでhookを一度だけ実行しても同じassertで失敗。製品sleep/retryや報告注入は追加していない。
+- `agy-history-gui-v4` FAIL、26.530秒、log SHA `28956b38590dfd8c52c5fc8b73dcd3abcc25d4a190c45cd7e2890e082c125e2e`。同じbarrierと報告条件に、hook前の通常`pane status --current`一回を追加。statusはexit0/current target/run/runningだが会話報告は未反映。
+- 生の失敗（v4、修正前）:
+```text
+ExpectError: expect(received).toBe(expected) // Object.is equality
+Expected: true
+Received: false
+Call Log:
+- Timeout 15000ms exceeded while waiting on the predicate
+.../next-t4-agy-history/driver-v5/check-agy-history.mjs:160:244
+```
+- コマンド・exit・ログ全文は `.git/aidev-notification-fixtures/local-work-inspection-primary/agy-history-gui-v{2,3,4}.{json,log}`。v4 fixture `/tmp/smm-t4-tests-v1/soda-agy-gui-WdvJ0L`。後続のdriver-v6でSource Startupの条件も追加し、保存済みの修正前serverと修正後serverを比較する。driver-v5単独の修正後runは行わない。
+
+D118の短い確認: `agy-history-short-checks-v1` exit0/157.748秒/log SHA `15fe5e5a13a9a8e44604de39424f604d38afb6c1087cd5ab4541a6ab1b760cb9`。実PTY root cache/別PTY/一般job非許可/停止後Closedの1件、PTYのresume関連4件、protocol AGY内部Resume→正規Startupの1件、server --tests型検査が成功。後から加えたWS fixtureはこの断面の型検査に含まず、prebuild-checks-v2で確認する。
+
+D118の報告根拠を区別した負対照: `agy-history-hook-negative-v1` は保存済みD117 server/CLI/assetsとdriver-v6を用い、ACK後に一度だけ既存CLIからreport-hookを呼び、現在会話が同じAGY IDかつSource Startupになることを要求。exit1/28.936秒/log SHA `613827b8391939f627db2188ef57c0e8abfa356ca57717da344f1a69f61f2667`。後のargv Resumeだけでhook修正を成功と誤認しないための比較で、製品sourceを一時的に戻してはいない。
+```text
+ExpectError: expect(received).toBe(expected) // Object.is equality
+Expected: true
+Received: false
+- Timeout 15000ms exceeded while waiting on the predicate
+.../next-t4-agy-history/driver-v6/check-agy-history.mjs:160:273
+```
+同じdriver-v6と保存済みCLI/assetsを修正後serverへ適用する。
+
+D118のコンパイル前確認: `agy-history-prebuild-checks-v2` exit0/121.262秒/log SHA `4108bc31a0b1f31769d5d1e07be6974547a8fe242cd606a7de92fd4ddc4aa31f`。agent-observation全88件をsingle-threadで成功、新しいAGY root実PTY/WS fixtureを含むserver --tests型検査も成功。通常サーバーと新server test binaryの実行は別に確認する。
+
+D118の通常候補: `agy-history-native-build-v1` exit0/533.608秒/log SHA `3047d1e833f4b324810c58b7f5f200959b2a67f4de477bbea6a0a96bdc19581d`。保存server `next-t4-agy-history/bin/soda-agy-v1` SHA `d9d647c8a59216674bcbfe18dc2c7f336894e70971dc257803a2c8a9a24526e8`。CLIとWeb assetsはD117の保存済み同一候補を使用し、変更していないVueを再buildしない。検証時には以前からの別所有11パスのWIPが存在し、それらは今回のcommitへ含めない。正式なcommitted別worktree smokeではない。
+
+- `agy-history-gui-fixed-v1` exit0/15.970秒/log SHA `fc4c913b32736b7f0c1e19f6f2bef9973ea6331dd7376e4b427f4c52f8191abe`。driver-v3はhookにACK待ちbarrierを追加しない通常の履歴再開。既存VueでAGY設定導入、元会話/利用量/履歴検索、親の実終了、別paneへの一回再開、新pane/run・固定argv/cwd・ACK/画面移動、同じ会話の発言と応答表示、browser errors0が成功。
+- `agy-history-hook-fixed-v1` exit0/15.643秒/log SHA `b25d389818ef7a8f570a157eaa760ff7baa1a08ab4cae5fb337b50371c4f5baa`。修正前に失敗した同じdriver-v6/CLI/assetsを使用し、serverだけ上記候補へ替えた。ACK後一回の既存CLI report-hookから同じ会話がSource Startupで報告され、その本文まで表示。argv由来Resumeだけでこのassertは成立しない。
+- Rootは両方の成功画像 `.../soda-agy-gui-QOehfX/history-resume.png` と `.../soda-agy-gui-aWdYbv/history-resume.png` を実際に開き、AGY_GUI_USER/ANSWERと新paneの表示を確認。fixtureは `/tmp/smm-t4-tests-v1/` 配下の隔離環境。AGY自体はcontrolled native actorで、実AGY vendor/accountの検証ではない。Source Startupを要求した試験はACK待ちbarrierあり、一般のspawn→install競合を全面解消したとはしない。
+
+新しいserver test binaryによるAGY root/実体交代の回帰と、共用したMuse/Copilotの関連WSは以下で確認した。
+
+D118の実PTY/WS回帰: `agy-history-server-tests-v1` exit0/790.788秒/log SHA `ae3a77e2eb495f969bf0187e3336d6b437378bc07e0b1a96d61d208975fa9e45`。保存test binary `next-t4-agy-history/bin/server-tests-v1` SHA `6dadc2e9a5113dd022ae1b46650677e8ea42ae44af7446d33af5a839d1244903`。新AGY1件・共用Muse2件・Copilot1件の全4件が成功。
+- AGYの実`agent_resume`で直接PTY rootを起動し、既存observeからSource Resumeを得る。同一IDと別IDの認証済み子peerのreportをStartupとして優先し、旧argvで復活させない。同じPIDが別の実行体へexecした後、確定観測で会話報告が失効する。一般foreground入力predicateを許可せず、forkはwrong_engine、新runで旧runの参照を拒否することを確認。
+- フックはcontrolled raw socket claimで、vendor CLI自身の自然発火ではない。通常GUIは既存sodactl report-hook経路を通す。Linux私有fixtureの受入であり、全OS/実AGYアカウント/正式T4/cross/fresh final/committed別worktree smokeの通過ではない。
