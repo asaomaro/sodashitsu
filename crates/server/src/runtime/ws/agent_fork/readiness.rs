@@ -623,7 +623,7 @@ fn fork_report_matches(
     expected == actual
         && match expected {
             ReportedEngine::Core(Engine::Codex) => session != target,
-            ReportedEngine::Muse => session == target,
+            ReportedEngine::Muse | ReportedEngine::Copilot => session == target,
             _ => false,
         }
 }
@@ -708,6 +708,24 @@ mod tests {
             ReportedEngine::Muse,
             new,
             ReportedEngine::Core(Engine::Codex),
+            new
+        ));
+        assert!(fork_report_matches(
+            ReportedEngine::Copilot,
+            new,
+            ReportedEngine::Copilot,
+            new
+        ));
+        assert!(!fork_report_matches(
+            ReportedEngine::Copilot,
+            new,
+            ReportedEngine::Copilot,
+            old
+        ));
+        assert!(!fork_report_matches(
+            ReportedEngine::Copilot,
+            new,
+            ReportedEngine::Muse,
             new
         ));
         assert!(fork_report_matches(

@@ -422,7 +422,7 @@ mod notice_tests {
         let id = Uuid::from_u128;
         let source = Child::new(id(1), id(2), id(3)).unwrap();
         let child = Child::new(id(1), id(4), id(5)).unwrap();
-        for engine in ["claude", "codex", "muse"] {
+        for engine in ["claude", "codex", "muse", "copilot"] {
             let (socket, peer) = pair(true, welcome(), async move |mut peer| {
                 let request = peer.next().await.unwrap().unwrap().into_text().unwrap();
                 assert_eq!(

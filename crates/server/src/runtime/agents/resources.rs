@@ -356,12 +356,12 @@ impl Admission {
                         let read = match read(sample) {
                             #[cfg(target_os = "linux")]
                             Ok(Read::Snapshot(sample, _)) if !binding.is_completion() && !binding.is_graph_input() => {
-                                let candidate = sodashitsu_agent_observation::muse_resume_candidate(&sample, deadline)
+                                let candidate = sodashitsu_agent_observation::resume_candidate(&sample, deadline)
                                     .and_then(|selected| match selected {
-                                        None => Some(ResumeEvidence::NotMuse),
+                                        None => Some(ResumeEvidence::Other),
                                         Some((session, observed, image)) => {
                                             let origin = crate::runtime::pane_invocation::ReportOrigin::from_resume_observation(observed.clone(), deadline)?;
-                                            Some(ResumeEvidence::Muse { session, observed, image, origin })
+                                            Some(ResumeEvidence::Provider { session, observed, image, origin })
                                         }
                                     });
                                 Ok(Read::Snapshot(sample, candidate))
@@ -403,9 +403,9 @@ impl Drop for WorkerGuard {
 }
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) enum ResumeEvidence {
-    NotMuse,
-    Muse {
-        session: Option<sodashitsu_protocol::agent_report::MuseSessionId>,
+    Other,
+    Provider {
+        session: sodashitsu_agent_observation::ResumeSession,
         observed: sodashitsu_pty::ProcessObservation,
         image: sodashitsu_pty::ProcessImage,
         origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,

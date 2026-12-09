@@ -322,10 +322,10 @@ pub fn reporter_ancestry(peer: u32, deadline: Instant) -> Result<Vec<ProcessObse
     Ok(ancestors)
 }
 
-/// Muse hooks can be launched in a different process group. Walk only the
-/// actual parent chain in the peer's session and controlling terminal, stopping
+/// Muse and Copilot SessionStart hooks can use another process group. Walk only
+/// the actual parent chain in the peer's session and controlling terminal, stopping
 /// as soon as the classifier reports any agent or ambiguous identity. This
-/// function reads no environment and is not used by other providers.
+/// function reads no environment.
 pub fn muse_reporter_ancestry(
     peer: u32,
     deadline: Instant,
@@ -621,6 +621,32 @@ fn muse_resume_arg(args: &[Vec<u8>]) -> Option<String> {
     id
 }
 
+fn copilot_resume_arg(args: &[Vec<u8>]) -> Option<String> {
+    let fields = if args.len() == 3 {
+        &args[1..]
+    } else if args.len() == 4 && args[1] == b"--no-auto-update" {
+        &args[2..]
+    } else {
+        return None;
+    };
+    if fields[0] != b"--resume" {
+        return None;
+    }
+    let id = std::str::from_utf8(&fields[1]).ok()?;
+    if id.len() != 36
+        || !id.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+    {
+        return None;
+    }
+    Some(id.to_owned())
+}
+
 pub struct PaneEnvironment {
     pub socket: std::ffi::OsString,
     pub pane: std::ffi::OsString,
@@ -667,6 +693,15 @@ impl ProcessObservation {
         let args = self.process.arguments(&mut budget)?;
         self.process.check_same_uid(&mut budget)?;
         Ok(muse_resume_arg(&args))
+    }
+
+    pub fn copilot_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let args = self.process.arguments(&mut budget)?;
+        self.process.check_same_uid(&mut budget)?;
+        Ok(copilot_resume_arg(&args))
     }
 
     pub fn parent_pid(&self) -> u32 {
@@ -822,6 +857,33 @@ mod muse_resume_argv_tests {
             vec!["muse", "resume", "../../bad"],
         ] {
             assert!(muse_resume_arg(&args(&fields)).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod copilot_resume_argv_tests {
+    use super::copilot_resume_arg;
+    fn args(a: &[&str]) -> Vec<Vec<u8>> {
+        a.iter().map(|s| s.as_bytes().to_vec()).collect()
+    }
+    #[test]
+    fn only_exact_resume_forms() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        for a in [
+            vec!["copilot", "--resume", id],
+            vec!["copilot", "--no-auto-update", "--resume", id],
+        ] {
+            assert_eq!(copilot_resume_arg(&args(&a)).as_deref(), Some(id));
+        }
+        for a in [
+            vec!["copilot", "--resume"],
+            vec!["copilot", "--resume", id, "extra"],
+            vec!["copilot", "--resume", id, "--no-auto-update"],
+            vec!["copilot", "--resume=abc"],
+            vec!["copilot", "--resume", "not-a-uuid"],
+        ] {
+            assert!(copilot_resume_arg(&args(&a)).is_none());
         }
     }
 }

@@ -23,6 +23,7 @@ pub enum ForkEngine {
     Claude,
     Codex,
     Muse,
+    Copilot,
 }
 
 fn engine<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ForkEngine, D::Error> {
@@ -436,6 +437,7 @@ mod tests {
             ("claude", ForkEngine::Claude),
             ("codex", ForkEngine::Codex),
             ("muse", ForkEngine::Muse),
+            ("copilot", ForkEngine::Copilot),
         ] {
             assert!(matches!(
                 Preview::decode(json!({"status":"available","session_head":"abcd1234","preview_id":id(9),"engine":name})),
@@ -448,12 +450,6 @@ mod tests {
         assert!(
             Preview::decode(
                 json!({"status":"available","session_head":"ABCD1234","preview_id":id(9),"engine":"claude"})
-            )
-            .is_none()
-        );
-        assert!(
-            Preview::decode(
-                json!({"status":"available","session_head":"abcd1234","preview_id":id(9),"engine":"copilot"})
             )
             .is_none()
         );

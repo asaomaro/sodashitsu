@@ -76,6 +76,7 @@ impl ForkSource {
                 engine,
                 sodashitsu_protocol::agent_report::ReportedEngine::Core(_)
                     | sodashitsu_protocol::agent_report::ReportedEngine::Muse
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Copilot
             )
         {
             return Err(Error::Conflict);

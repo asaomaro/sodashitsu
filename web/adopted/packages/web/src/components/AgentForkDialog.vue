@@ -30,7 +30,7 @@ function capture(id: string): ForkOwner | null {
   const target = native.conversationTarget(id), tab = session.panes.get(id)?.tabId;
   const workspace = tab && session.tabs.get(tab)?.workspaceId;
   const selection = [view.workspaceId, view.tabId, view.focusedPaneId], connection = native.client.localManagementConnection();
-  if (!target || !tab || !workspace || target.pane.workspace_id !== workspace || !["claude", "codex", "muse"].includes(target.source.kind)) return null;
+  if (!target || !tab || !workspace || target.pane.workspace_id !== workspace || !["claude", "codex", "muse", "copilot"].includes(target.source.kind)) return null;
   return { source: target.pane, connection, current: () => connection() && target.current() && machines.selectedId === LOCAL_MACHINE_ID &&
     ctx.value?.paneId === id && view.workspaceId === selection[0] && view.tabId === selection[1] && view.focusedPaneId === selection[2] &&
     session.panes.get(id)?.tabId === tab && session.tabs.get(tab)?.workspaceId === workspace };

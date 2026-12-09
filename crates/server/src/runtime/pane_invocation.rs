@@ -109,6 +109,8 @@ impl ReportOrigin {
     fn capture(peer: u32, engine: AgentKind, deadline: std::time::Instant) -> Option<Arc<Self>> {
         let observed = if engine == AgentKind::Muse {
             sodashitsu_agent_observation::muse_reporter(peer, deadline)?
+        } else if engine == AgentKind::Copilot {
+            sodashitsu_agent_observation::copilot_reporter(peer, deadline)?
         } else {
             let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
             sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?
@@ -410,6 +412,7 @@ async fn connection(
                 let engine = match &authenticated.request.operation {
                     Operation::AgentReport(Event::Start { engine, .. }) => Some((*engine).into()),
                     Operation::AgentReport(Event::AgyStart { .. }) => Some(AgentKind::Agy),
+                    Operation::AgentReport(Event::CopilotStart { .. }) => Some(AgentKind::Copilot),
                     Operation::AgentReport(Event::MuseStart { .. }) => Some(AgentKind::Muse),
                     Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),
                     Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(AgentKind::Claude),

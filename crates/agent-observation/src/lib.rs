@@ -7,7 +7,9 @@ mod model;
 mod process;
 mod screen;
 mod tracker;
-pub use detect::{detect, editable_composer, explicit_approval_choice, muse_fork_composer};
+pub use detect::{
+    copilot_fork_composer, detect, editable_composer, explicit_approval_choice, muse_fork_composer,
+};
 pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
 #[cfg(target_os = "linux")]
@@ -27,29 +29,47 @@ pub fn reporting_process(
     }
 }
 
-/// Extract the resume identifier only from the unique outer selected Muse
-/// process of the same sample. Invoke inside the existing bounded worker.
+/// A validated resume identifier from the unique selected foreground provider.
 #[cfg(target_os = "linux")]
-pub fn muse_resume_candidate(
+pub enum ResumeSession {
+    Muse(Option<sodashitsu_protocol::agent_report::MuseSessionId>),
+    Copilot(Option<sodashitsu_protocol::agent_report::CopilotSessionId>),
+}
+#[cfg(target_os = "linux")]
+pub fn resume_candidate(
     sample: &sodashitsu_pty::ObservationSample,
     deadline: std::time::Instant,
 ) -> Option<
     Option<(
-        Option<sodashitsu_protocol::agent_report::MuseSessionId>,
+        ResumeSession,
         sodashitsu_pty::ProcessObservation,
         sodashitsu_pty::ProcessImage,
     )>,
 > {
-    let processes = sample.processes().to_vec();
-    let process = match process::select(processes) {
-        process::Selection::Selected(Kind::Muse, process) => process,
+    let (kind, process) = match process::select(sample.processes().to_vec()) {
+        process::Selection::Selected(kind @ (Kind::Muse | Kind::Copilot), process) => {
+            (kind, process)
+        }
         process::Selection::Selected(_, _) | process::Selection::Unrecognized => return Some(None),
         process::Selection::Ambiguous => return None,
     };
-    let id = process.muse_resume_id(deadline).ok()?;
-    let session = id.and_then(|id| sodashitsu_protocol::agent_report::MuseSessionId::parse(&id));
+    let session = match kind {
+        Kind::Muse => ResumeSession::Muse(
+            process
+                .muse_resume_id(deadline)
+                .ok()?
+                .and_then(|id| sodashitsu_protocol::agent_report::MuseSessionId::parse(&id)),
+        ),
+        Kind::Copilot => ResumeSession::Copilot(
+            process
+                .copilot_resume_id(deadline)
+                .ok()?
+                .and_then(|id| sodashitsu_protocol::agent_report::CopilotSessionId::parse(&id)),
+        ),
+        _ => unreachable!(),
+    };
     let image = process.pin_image(deadline).ok()?;
-    if image.executable_status().ok()? != true {
+    if !image.executable_status().ok()? {
         return None;
     }
     Some(Some((session, process, image)))
@@ -64,7 +84,19 @@ pub fn muse_reporter(
 ) -> Option<sodashitsu_pty::ProcessObservation> {
     let ancestors =
         sodashitsu_pty::muse_reporter_ancestry(peer, deadline, process::agent_boundary).ok()?;
-    let observed = process::nearest_muse(ancestors)?;
+    let observed = process::nearest_provider(ancestors, Kind::Muse)?;
+    (observed.pid() == observed.process_group()).then_some(observed)
+}
+
+/// Restricted to Copilot SessionStart from its same-session hook ancestry.
+#[cfg(target_os = "linux")]
+pub fn copilot_reporter(
+    peer: u32,
+    deadline: std::time::Instant,
+) -> Option<sodashitsu_pty::ProcessObservation> {
+    let ancestors =
+        sodashitsu_pty::muse_reporter_ancestry(peer, deadline, process::agent_boundary).ok()?;
+    let observed = process::nearest_provider(ancestors, Kind::Copilot)?;
     (observed.pid() == observed.process_group()).then_some(observed)
 }
 
@@ -162,6 +194,40 @@ finally:
         )
         .await;
         assert!(muse_reporter(peer, Instant::now() + Duration::from_secs(2)).is_none());
+        crate::test_support::stop_muse_fixture(&mut pty).await;
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod copilot_reporter_tests {
+    use super::*;
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+    #[tokio::test]
+    async fn separate_group_same_terminal_and_other_provider() {
+        let dir =
+            std::env::temp_dir().join(format!("soda-copilot-observe-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let copilot = dir.join("copilot");
+        let claude = dir.join("claude");
+        fs::copy("/usr/bin/python3", &copilot).unwrap();
+        fs::copy("/usr/bin/python3", &claude).unwrap();
+        let script = r#"import signal,subprocess,time
+def stop(signum,frame): raise SystemExit(0)
+signal.signal(signal.SIGTERM,stop)
+c=subprocess.Popen(['/usr/bin/python3','-c','import time;time.sleep(15)'],process_group=0)
+print(c.pid,flush=True)
+try: time.sleep(15)
+finally: c.kill(); c.wait()
+"#;
+        let (mut pty, peer) = crate::test_support::muse_fixture(&copilot, script, vec![]).await;
+        assert!(copilot_reporter(peer, Instant::now() + Duration::from_secs(2)).is_some());
+        crate::test_support::stop_muse_fixture(&mut pty).await;
+        let (mut pty, peer) = crate::test_support::muse_fixture(&claude, script, vec![]).await;
+        assert!(copilot_reporter(peer, Instant::now() + Duration::from_secs(2)).is_none());
         crate::test_support::stop_muse_fixture(&mut pty).await;
         fs::remove_dir_all(dir).unwrap();
     }

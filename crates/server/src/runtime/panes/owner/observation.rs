@@ -2,7 +2,9 @@ use crate::runtime::agents::{self, Admission, Failure, Read, Target};
 #[cfg(target_os = "linux")]
 use crate::runtime::lifecycle::RunSendGate;
 #[cfg(target_os = "linux")]
-use sodashitsu_agent_observation::{Evidence, Kind, detect, editable_composer, muse_fork_composer};
+use sodashitsu_agent_observation::{
+    Evidence, Kind, copilot_fork_composer, detect, editable_composer, muse_fork_composer,
+};
 use sodashitsu_agent_observation::{Reply, Screen, Status, Tracker};
 use sodashitsu_persist::operation::Cancellation;
 #[cfg(target_os = "linux")]
@@ -278,6 +280,8 @@ struct Pending {
     fork_input_ready: [bool; 2],
     #[cfg(target_os = "linux")]
     muse_fork_ready: bool,
+    #[cfg(target_os = "linux")]
+    copilot_fork_ready: bool,
     foreground: ForegroundStamp,
     revision: u64,
     #[cfg(target_os = "linux")]
@@ -723,32 +727,36 @@ impl Observation {
         };
         let target = job.admission.target().clone();
         #[cfg(target_os = "linux")]
-        let (fork_input_ready, muse_fork_ready) = if let Some(scope) = target.completion() {
-            let flags = screen
-                .as_ref()
-                .map(|screen| {
-                    [
-                        scope.kind() == Kind::Claude && editable_composer(Kind::Claude, screen),
-                        scope.kind() == Kind::Codex && editable_composer(Kind::Codex, screen),
-                    ]
-                })
-                .unwrap_or([false; 2]);
-            (flags, false)
-        } else {
-            target
-                .fork_input_record()
-                .and_then(|_| {
-                    let screen = Screen::capture_visible(terminal).ok()?;
-                    Some((
+        let (fork_input_ready, muse_fork_ready, copilot_fork_ready) =
+            if let Some(scope) = target.completion() {
+                let flags = screen
+                    .as_ref()
+                    .map(|screen| {
                         [
-                            editable_composer(Kind::Claude, &screen),
-                            editable_composer(Kind::Codex, &screen),
-                        ],
-                        muse_fork_composer(&screen, false),
-                    ))
-                })
-                .unwrap_or(([false; 2], false))
-        };
+                            scope.kind() == Kind::Claude && editable_composer(Kind::Claude, screen),
+                            scope.kind() == Kind::Codex && editable_composer(Kind::Codex, screen),
+                        ]
+                    })
+                    .unwrap_or([false; 2]);
+                (flags, false, false)
+            } else if target.is_fork_read() {
+                Screen::capture_visible(terminal)
+                    .ok()
+                    .map(|screen| {
+                        let input = target.fork_input_record().is_some();
+                        (
+                            [
+                                input && editable_composer(Kind::Claude, &screen),
+                                input && editable_composer(Kind::Codex, &screen),
+                            ],
+                            input && muse_fork_composer(&screen, false),
+                            copilot_fork_composer(&screen, false),
+                        )
+                    })
+                    .unwrap_or(([false; 2], false, false))
+            } else {
+                ([false; 2], false, false)
+            };
         let mut deadline = captured + agents::IO_TIMEOUT;
         #[cfg(target_os = "linux")]
         if let Some(scope) = target.completion() {
@@ -789,6 +797,8 @@ impl Observation {
                     fork_input_ready,
                     #[cfg(target_os = "linux")]
                     muse_fork_ready,
+                    #[cfg(target_os = "linux")]
+                    copilot_fork_ready,
                     foreground,
                     revision: self.revision(),
                     #[cfg(target_os = "linux")]
@@ -1157,13 +1167,22 @@ impl Observation {
                     && pending.resume_epoch == self.activity.resume_epoch()
                     && let Some(evidence) = resume_evidence.take()
                     && candidate.as_ref().is_some_and(|prepared| match &evidence {
-                        agents::ResumeEvidence::Muse { observed, .. } => {
+                        agents::ResumeEvidence::Provider {
+                            observed, session, ..
+                        } => {
                             prepared.matches_process(observed)
-                                && value
-                                    .agent()
-                                    .is_some_and(|agent| agent.kind() == Kind::Muse)
+                                && value.agent().is_some_and(|agent| {
+                                    agent.kind() == match session {
+                                        sodashitsu_agent_observation::ResumeSession::Muse(_) => {
+                                            Kind::Muse
+                                        }
+                                        sodashitsu_agent_observation::ResumeSession::Copilot(_) => {
+                                            Kind::Copilot
+                                        }
+                                    }
+                                })
                         }
-                        agents::ResumeEvidence::NotMuse => {
+                        agents::ResumeEvidence::Other => {
                             matches!(value.status(), Status::Observed | Status::Unrecognized)
                         }
                     })
@@ -1205,7 +1224,23 @@ impl Observation {
                     let fresh = input.and_then(|_| candidate.fresh_input_proof());
                     let agent = candidate
                         .associate_readiness(&mut identity)
-                        .map_err(|_| Failure::Internal)?;
+                        .map_err(|_| Failure::Internal)?
+                        .map(|agent| {
+                            if agent.kind() == Kind::Copilot
+                                && agent.evidence() == Evidence::None
+                                && pending.copilot_fork_ready
+                            {
+                                sodashitsu_agent_observation::Agent::new(
+                                    agent.id(),
+                                    agent.kind(),
+                                    Evidence::ScreenIdle,
+                                )
+                                .map(|value| value.with_name(agent.name()))
+                                .unwrap_or(agent)
+                            } else {
+                                agent
+                            }
+                        });
                     if let Some(input) = input {
                         let next = agent
                             .filter(|agent| {
@@ -1214,6 +1249,7 @@ impl Observation {
                                         Kind::Claude => pending.fork_input_ready[0],
                                         Kind::Codex => pending.fork_input_ready[1],
                                         Kind::Muse => pending.muse_fork_ready,
+                                        Kind::Copilot => pending.copilot_fork_ready,
                                         _ => false,
                                     }
                             })

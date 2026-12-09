@@ -288,6 +288,7 @@ impl Viewer<'_> {
             ForkEngine::Claude => "Claude",
             ForkEngine::Codex => "Codex",
             ForkEngine::Muse => "Muse",
+            ForkEngine::Copilot => "Copilot",
         };
         let mut frame = clear_and_heading(
             size,

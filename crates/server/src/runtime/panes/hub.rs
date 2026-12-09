@@ -475,13 +475,13 @@ impl Slot {
             return;
         }
         let (session, image, origin) = match candidate.evidence {
-            super::super::agents::ResumeEvidence::NotMuse => {
+            super::super::agents::ResumeEvidence::Other => {
                 if self.resume_image.is_some() {
                     self.clear_report();
                 }
                 return;
             }
-            super::super::agents::ResumeEvidence::Muse {
+            super::super::agents::ResumeEvidence::Provider {
                 session,
                 image,
                 origin,
@@ -504,14 +504,22 @@ impl Slot {
                 .as_ref()
                 .is_some_and(|old| old.same_birth(&origin))
         {
-            let changed = match (self.report.parent(), session.as_ref()) {
+            let changed = match (self.report.parent(), &session) {
                 (
                     agent_report::State::Reported {
                         engine: agent_report::ReportedEngine::Muse,
                         session,
                         ..
                     },
-                    Some(next),
+                    sodashitsu_agent_observation::ResumeSession::Muse(Some(next)),
+                ) => session.as_str() != next.as_str(),
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Copilot,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Copilot(Some(next)),
                 ) => session.as_str() != next.as_str(),
                 _ => true,
             };
@@ -520,22 +528,34 @@ impl Slot {
             }
             return;
         }
-        let Some(session) = session else {
+        if matches!(
+            &session,
+            sodashitsu_agent_observation::ResumeSession::Muse(None)
+                | sodashitsu_agent_observation::ResumeSession::Copilot(None)
+        ) {
             return;
-        };
+        }
         if !matches!(self.report.parent(), agent_report::State::Unreported)
             || !self.consume_resume(origin.clone())
         {
             return;
         }
         self.revoke_report();
-        self.report.apply_at(
-            agent_report::Event::MuseStart {
-                session,
-                source: agent_report::Source::Resume,
-            },
-            None,
-        );
+        match session {
+            sodashitsu_agent_observation::ResumeSession::Muse(Some(session)) => {
+                self.report.apply_at(
+                    agent_report::Event::MuseStart {
+                        session,
+                        source: agent_report::Source::Resume,
+                    },
+                    None,
+                );
+            }
+            sodashitsu_agent_observation::ResumeSession::Copilot(Some(session)) => {
+                self.report.apply_copilot_resume(session);
+            }
+            _ => unreachable!(),
+        }
         self.report_origin = Some(origin);
         self.resume_image = Some(image);
     }
@@ -4371,6 +4391,33 @@ impl State {
                         slot.consume_resume(origin.clone());
                     }
                 }
+                // Copilot reports remain accepted without a captured origin.
+                // Only a verified foreground origin can authorize fork.
+                let copilot_start = matches!(&event, agent_report::Event::CopilotStart { .. });
+                let copilot_origin = copilot_start
+                    .then(|| {
+                        report_origin
+                            .as_ref()
+                            .filter(|origin| {
+                                slot.handle.as_ref().is_some_and(|handle| {
+                                    origin.is_foreground(&handle.directory_probe())
+                                })
+                            })
+                            .cloned()
+                    })
+                    .flatten();
+                if let Some(origin) = copilot_origin.as_ref() {
+                    if let Some(handle) = &slot.handle {
+                        handle.invalidate_resume_candidate();
+                    }
+                    slot.consume_resume(origin.clone());
+                }
+                let copilot_process_changed = copilot_start
+                    && match (&slot.report_origin, &copilot_origin) {
+                        (Some(previous), Some(current)) => !previous.same_process(current),
+                        (None, None) => false,
+                        _ => true,
+                    };
                 let provider_process_changed = provider_origin.as_ref().is_some_and(|origin| {
                     slot.report_origin
                         .as_ref()
@@ -4379,7 +4426,9 @@ impl State {
                 if let Some(gate) = pending_summary {
                     gate.close();
                 }
-                let changes_parent = slot.report.changes_parent(&event) || provider_process_changed;
+                let changes_parent = slot.report.changes_parent(&event)
+                    || provider_process_changed
+                    || copilot_process_changed;
                 let is_start = matches!(event, agent_report::Event::Start { .. });
                 let turn = match &event {
                     agent_report::Event::CodexTurn {
@@ -4618,6 +4667,12 @@ impl State {
                         slot.resume_image = None; // The accepted hook supersedes argv-derived evidence.
                         // These providers have no Codex completion or turn authority.
                         slot.report_origin = Some(origin);
+                    }
+                    if copilot_start {
+                        if copilot_origin.is_some() {
+                            slot.resume_image = None;
+                        }
+                        slot.report_origin = copilot_origin;
                     }
                     slot.prompt_session_changed |= replaces_session;
                     if clears_waiting {

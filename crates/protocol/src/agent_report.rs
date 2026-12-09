@@ -538,6 +538,20 @@ impl Reports {
         }
     }
 
+    /// Attach a verified argv-derived resume without accepting it from the wire.
+    pub fn apply_copilot_resume(&mut self, session: CopilotSessionId) -> bool {
+        let changed = self.apply(Event::CopilotStart { session });
+        if let State::Reported {
+            engine: ReportedEngine::Copilot,
+            source,
+            ..
+        } = &mut self.parent
+        {
+            *source = Source::Resume;
+        }
+        changed
+    }
+
     pub fn apply(&mut self, event: Event) -> bool {
         self.apply_at(event, None)
     }
@@ -1161,5 +1175,37 @@ mod tests {
             assert!(SessionId::parse(invalid).is_none());
         }
         assert!(SessionId::parse(&"a".repeat(129)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod copilot_resume_tests {
+    use super::*;
+    #[test]
+    fn internal_resume_is_replaced_by_hook_startup_without_wire_extension() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let mut reports = Reports::default();
+        reports.apply_copilot_resume(CopilotSessionId::parse(id).unwrap());
+        assert!(matches!(
+            reports.parent(),
+            State::Reported {
+                engine: ReportedEngine::Copilot,
+                source: Source::Resume,
+                ..
+            }
+        ));
+        reports.apply(Event::CopilotStart {
+            session: CopilotSessionId::parse(id).unwrap(),
+        });
+        assert!(matches!(
+            reports.parent(),
+            State::Reported {
+                engine: ReportedEngine::Copilot,
+                source: Source::Startup,
+                ..
+            }
+        ));
+        assert!(CopilotSessionId::parse("00000000-0000-0000-0000-000000000000").is_none());
+        assert!(CopilotSessionId::parse("11111111-1111-7111-8111-111111111111").is_some());
     }
 }

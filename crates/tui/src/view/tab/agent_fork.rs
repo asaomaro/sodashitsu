@@ -242,6 +242,10 @@ impl Viewer<'_> {
                 "Muse",
                 "Same directory: Enter confirms, Esc cancels\nW worktree",
             ),
+            ForkEngine::Copilot => (
+                "Copilot",
+                "Same directory: Enter confirms, Esc cancels\nW worktree",
+            ),
         };
         let heading = format!(
             "Fork {label} {session_head} from {:.8}",

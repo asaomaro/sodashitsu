@@ -254,3 +254,24 @@ async fn an_exact_window_preserves_the_descriptor_position_and_total_read_budget
     })
     .await;
 }
+
+#[test]
+fn copilot_home_follows_selected_session_root_and_rejects_unsafe_paths() {
+    let mut sources = Sources::new(Some(std::path::PathBuf::from("/private/home")), None, None);
+    assert_eq!(
+        sources.copilot_home(),
+        Some(std::path::Path::new("/private/home/.copilot"))
+    );
+    // This is the same selected root set by from_environment for COPILOT_HOME.
+    sources.copilot = Some(std::path::PathBuf::from("/private/custom/session-state"));
+    assert_eq!(
+        sources.copilot_home(),
+        Some(std::path::Path::new("/private/custom"))
+    );
+    sources.copilot = Some(std::path::PathBuf::from("relative/session-state"));
+    assert!(sources.copilot_home().is_none());
+    sources.copilot = Some(std::path::PathBuf::from(
+        "/private/../elsewhere/session-state",
+    ));
+    assert!(sources.copilot_home().is_none());
+}

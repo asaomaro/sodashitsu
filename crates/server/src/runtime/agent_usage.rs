@@ -592,3 +592,51 @@ impl Broker {
         }
     }
 }
+
+impl Broker {
+    /// Copilot uses the same owned IO pool, reservation and physical cleanup
+    /// boundary as Muse, with a closed provider-specific RPC sequence.
+    pub(in crate::runtime) async fn copilot_fork(
+        &self,
+        guard: super::panes::ForkMspWrite,
+        launcher: sodashitsu_tasks::InitialLaunch,
+        search: std::ffi::OsString,
+        target: std::path::PathBuf,
+        parent: String,
+        deadline: Instant,
+    ) -> Result<Option<(super::copilot_fork::Result, sodashitsu_tasks::InitialLaunch)>> {
+        let operation = self.start_io(deadline, move |sources, ctx| {
+            if !guard.prepare(&launcher, &search) {
+                return Ok((super::copilot_fork::Result::NotStarted, launcher));
+            }
+            let Some(home) = sources.copilot_home() else {
+                return Ok((super::copilot_fork::Result::NotStarted, launcher));
+            };
+            let result = super::copilot_fork::fork_once(
+                ctx,
+                launcher.program(),
+                home,
+                launcher.cwd(),
+                &target,
+                &parent,
+                deadline,
+                |write| {
+                    if !guard.prepare(&launcher, &search) {
+                        return Err(std::io::Error::other("fork preparation changed"));
+                    }
+                    guard
+                        .with_current(write)
+                        .ok_or_else(|| std::io::Error::other("fork authority changed"))?
+                },
+            );
+            Ok((result, launcher))
+        })?;
+        match operation.wait().await {
+            Outcome::Finished(Ok(value)) => Ok(Some(value)),
+            Outcome::Finished(Err(_))
+            | Outcome::Cancelled(_)
+            | Outcome::TimedOut(_)
+            | Outcome::CommitInProgress(_) => Ok(None),
+        }
+    }
+}

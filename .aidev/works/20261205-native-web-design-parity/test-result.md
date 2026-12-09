@@ -2292,3 +2292,54 @@ assertion failed: muse_fork_composer(&screen, true)
 
 - `muse-metadata-server-build-v8`: filled判定補正後の通常server release build/immutable保存PASS（exit0、475.474s、log aa32aaae1b361f725c4e793ea8b67fad4dda2f833f8b67b7cf1d7d5b45ad5463）。通常binary ca05684d9104681e40dce6a000e40e0ce7a176b92d65b4ceabc6fc5633e0bb2b。
 - `muse-metadata-gui-v13`: 同じdriver gui-v12・短い私有TMPDIR/固定PS1・通常CLI/候補Vueに通常server-v8だけを適用し、全シナリオPASS（exit0、50.672s、log c057a1b5563612a6ea1af43443dabd114ed7c21d86b3c7fd661a366b6fe73341）。既存Vueのモデル/effort初回、append時モデル更新とeffort TTL再用、inode置換時の欠測、公表本文/子の数値/正式終了履歴/focus復帰、実vendor resumeの会話参照、同場所とworktreeの一回fork/異なるNEW ID・Ready、利用者の明示trust操作後の最初の通知のsentを確認した。実echo providerが通知本文を応答し、元/作業フォルダの案内が新しい会話に届いていることをrootが画像で確認。ブラウザ例外0。fixture `/tmp/smm-t4-tests-v1/soda-muse-gui-q7tMXU`、rootは生成した6画像を閲覧。記録/入力の全VT表示や実モデル/アカウントを使う推論、他OS、全T4正式受入の完了とはしない。可視soft-wrap時の既存送信制約は継続する。
+
+
+## D117 着手時の実CLI契約・入力枠の確認
+- 先行私有RPCは実1.0.105 nativeでconnect/fork/resume NEW/setWorkingDirectory NEW/getMetadata/保存cwdを確認済み（native-v8 exit0、23.657s、log 9708f043953b8741cc9b6257c131c04fd2a726d7b977d22752a7d9fbd82c5bee）。native-v7は30秒でresume待ちtimeoutだった（exit1、30.178s、log 09c4ce77f9bd23dd044d58c752b6fbf552abcb3afd1756f08a3104d8997d51ca）。v8は測定上限を90秒にしていたが実際は30秒以内で、製品期限を延ばす根拠にはしない。parent create/getMetadataはprobeのみで製品の閉じた入口へ加えない。
+- rootは配布cli-main.js同梱ヘルプのBYOK/offline環境変数とSDK型を一次読解。`copilot-native-screen-byok-v1`では私有HOME/XDG、offline、API keyなし、所有する非listen loopback portを使い、実1.0.105のモデル付きemptyと案内長のbracketed paste後を採取した（exit0、6.735s、log 46f83f5d70e321a87e748aff2e2e25ef2a783d7215c6ee63b2450da8e5e6029c）。trustへのEnterだけ明示し、本文後のEnter・推論・tool実行は無し。120×40の空cursor(2,37)、本文後(92,37)、ログイン案内なし、右欄gpt-5.4/Medium。旧未認証のno-caption画面は正例に流用しない。
+- `copilot-native-screen-byok-narrow-v1`: 同じ設定で56×44の実画面を採取（exit0、4.663s、log dba0703f0d62c77976d3d8162e746634d58856523278131f4a467c3c7086c428）。empty cursor(2,41)、本文後(6,41)。操作帯はInteractive/Manual Approvalを残して`/ com`または`@ fil`まで短くなり、モデル欄との間は1空白だった。広い画面だけの文字列一致では同場所forkの狭いpaneを確認できないため、現rendererの桁割当も一次照合して専用判定を決める。これらは入力枠の事前証拠であり、fork/ownerの実送信受入ではない。
+
+### D117 候補の短検証・静的点検
+- `copilot-fork-web-short-v1`: exit0, 30.91s, log 2f272dd2823aa9c45dc510f2840fb39a1d827a7711dd2585cbbe80e6c8e6b724.
+- `copilot-fork-native-client-tests-v1`: exit0, 91.651s, log 4f28b6f929badbd0084f7fc70eebec4bb7ae6944a21345738907b962b0ae9d31.
+- `copilot-fork-composer-tests-v1`: exit0, 22.758s, log 430a401a384e3448b36750f2ecc7a48d3aefef63801c4972e611c7e3b40dc26d.
+- `copilot-fork-server-check-v1`: exit0, 98.659s, log 2245f00598970824667276dbf693bc54cb56d2d86b568a06a9e8106dea248851.
+- `copilot-native-screen-byok-plain-v1`: exit0, 5.715s, log 37bf918191cee622df2687717d7d3cc706dc414218f01b48913571a3232e2ab8.
+- Webは対象5files/261件とvue-tsc、nativeはmanagement-client fork3件・CLI fork6件とTUI型検査。composerは実120/56列とplainモデル、欠けた操作帯/未知effort/active・blocker/cursor等の4件。server通常/testsのrelease型検査を通過。transportとfork専用composer/Reply/pin/初回・分割入力の独立静的点検はそれぞれmust/should0（私有server-review-v1.md/composer-review-v1.md）。実vendorのfork/owner送信・正式T4全体受入はまだ未了。
+- plainモデルの実56×44事前画面ではgpt-4.1だけの右欄も確認。実native hookの事前probe-v1はモデル付き入力欄へ到達したがobserverの発火なし。exit0は画面採取の成功に限り、フック/会話接続の成功とは扱わない。
+
+### D117 実vendorの開始/再開フック（root一次確認）
+- 配布1.0.105の同梱bundle `cli-main.js` の `createNativeHookSession`、userHooksDir、設定ヘルプと[公式hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference)の配置/形式を確認。製品docsの専用user JSONと同じ設定を私有HOMEに用意し、実CLIが自然に呼ぶobserverだけを配置した。observerはstdinのキー/会話ID、偽fixtureのSODA変数の有無、限定祖先のpid/pgrp/session/exeだけを記録し、サーバへ報告を注入していない。
+- probe-v1〜v4（global JSON、inline設定、私有Git化、`/clear`）はモデル付き画面へ到達したがobserverなし。exit0は画面採取だけでフック成功を意味しない。
+- `copilot-native-hook-probe-v5`: 最初の通常入力を一回Enterし、所有loopbackの`/v1/chat/completions` SSE固定応答を受信・実画面へ表示。自然sessionStartのstdinはcwd/initialPrompt/sessionId/source/timestamp、4SODA変数保持、本体と別pgrpかつ同session。exit0、20.088s、log 1bf065020ee5c27ad0aa504ae8a3722e6618e6e8b6f52a353afc93951edac8c2。API key/実認証/外部推論/ツールなし。
+- `copilot-native-resume-hook-probe-v1`はprobe側のtrust状態初期化ミスで明示Enterを送らず、信頼画面で終了したため、フック可否の証拠にはしない。同v2で修正し、同vendor `--resume ID` →明示trust→既存本文/応答とモデル付き空欄→本文入力なし10秒を確認したがobserverは元v5の1件だけ（exit0、13.073s、log 06b51c2bbc7e9a53f409611416782bc925e76bdb4cc8e3c44728e8eac105d9fe）。probe出力の旧ラベルpasted=trueは空欄到達フラグの再用で、v2は本文を貼り付けずEnterも送らない。実resume後の起動直後フックを正例とせず、NEW参照確認と最初の通知の循環を解く限定補完を同D117内で行う。
+
+### D117 通信・親GUIとorigin補完の検証
+- `copilot-fork-server-tests-v1`: release test binary保存後、閉じたRPC/接続-ID-cwd/上限/途中応答と取消・deadlineの4件、fork WS新1/既存3の4件PASS（exit0、799.727s、log db52f6037f9b1284d723643ec084f79995678aa61360477c84b230d7bccf0cca）。保存binary fbeeb05bdb9a88b2912ebbc042e4c73694f0059d977e94696938761679ad3c6d。このbinaryは後続origin/resume補完前であり、その補完のWS成功はまだ主張しない。
+- `copilot-fork-web-build-v1`: 候補Vue build/私有copy PASS（3.627s、log 1b06eb1c399628fff32233bca72c22c86a0add2330f27853bd198a46ff29de37）、index-aQit76HR.js。
+- `copilot-parent-gui-preflight-v1`: 既存通常v8/CLI v1と新candidateで、親nativeへの固定入力は届いたが試験の完全一致判定でFAIL（51.101s、log c35692cef7a0f37c89c79c1a6343944572a7348ee328253c0a70aeb07b3e690b）。実CLIはuser本文にcurrent_datetimeを付加していた。元文字列又は確認済み日時包み＋元文字列の全文一致にfixtureのみ補正。
+- `copilot-parent-gui-preflight-v2`: 既存Vueのフック導入状況→新workspace→実Copilot native→明示trust→固定親入力一回→所有localhost SSE応答/実端末描画→自然sessionStartの現在会話とcwdがPASS（22.798s、log a198bab3bb2302fa30c63d469348a2bc083cf1319658ad3096f9f885cdba4d90）。rootは `/tmp/smm-t4-tests-v1/soda-copilot-gui-pYoqow/copilot-parent-preflight.png` を閲覧。分岐前の代表確認で、古い通常v8が新forkに対応したという証拠ではない。
+- `copilot-origin-negative-v2`: Copilot起点関数だけを従来ReportOriginのsame-pgrp祖先選択と同じ処理に戻すと、同じ別pgrp回帰が狙ったassertでFAIL（exit101、20.727s、log b25bc33ca9d88169f5ab7f5e2445b742ae887d46f8713bc9878489548a649ada）。新規APIの欠如によるcompile失敗ではない。固定sourceのbytes/mode/SHAを復元してから正例を実行した。
+```text
+---- copilot_reporter_tests::separate_group_same_terminal_and_other_provider stdout ----
+thread 'copilot_reporter_tests::separate_group_same_terminal_and_other_provider' (993373) panicked at crates/agent-observation/src/lib.rs:225:9:
+assertion failed: copilot_reporter(peer, Instant::now() + Duration::from_secs(2)).is_some()
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 87 filtered out; finished in 0.05s
+```
+- `copilot-origin-checks-v1`はauthorityの正例assert後に新fixtureの終了待ちがFAIL、既存graph sampleも既知LimitでFAIL（86/88、29.906s、log d61b3138e278ec756a7da79b02416730e34d9ab8d62b657e455b97a42a951bf1）。新actorに既存Muse fixtureと同じSIGTERM/finally回収を加え、上記negative-v2を更新fixtureで再確認した。
+- `copilot-origin-checks-v2`: 同じ修正版でagent-observation全88件をsingle-threadでPASS、server通常/tests型検査PASS（exit0、130.609s、log e6efc3249d41f4bd8cfdb5e3fe14b4888a24c515a02e76b3cd6a838a33c6e2ac）。正例test binaryは74ddd50b9af2abb0b3ac6facfd86ffd4cd826128ee1b6ff51188d3866dd03303。pty/protocolの2filterはfeature未指定で各0件だったため成功件数へ数えず、process/jsonを明示する別recipeで実行する。独立origin静的点検は阻害0、実vendor fork/noticeと追加WSは引き続き未了。
+
+- `copilot-origin-feature-tests-v1`: process featureで厳密resume argv2件、json featureで内部Resume→正規Startup/UUID1件、選択済みCopilot homeの1件がPASS（exit0、113.406s、log 237407a83a37b7f91f1c955cbc6ed67623d01ab326e527594953a5e075533daf）。default featureの0件をこの実行で補完。WS fixture独立点検でsetpgid成否の未確認1件を修正し、正常に別pgrpへ移れない環境はexecl前に失敗させる。通常server/CLI buildへ進み、追加WSと実fork/noticeは未了。
+
+- `copilot-fork-native-build-v1`: 補完を含む通常server/CLI release buildと私有保存PASS（exit0、605.801s、log 54aea3ece1b0b8ea1ef9837e72766d963ac104fc6b05b470d628d340303953d0）。server b28ab73159d08cf332478390de5ea5f6401e96c7b59798453fa71244e50aeab8、CLI 32b880470466c18b5964f5487a29cb9e3a34053e453cbc3f515eb754b9346c3e。所有Rust25path scopedfmt、strict・AC13/13・進捗整合checkもPASS。全体率は据置き、実fork GUIと新WSは後続で確認。
+
+- `copilot-fork-gui-v1`: 通常new server/CLIとcandidateで、親の自然hookとfork available→同場所一回launch→異なるNEW ID/保存cwd/実resume argv・cwdまでは成立。Ready待ちでFAIL（62.764s、log fd2f2bad36b3ffe8628bdc53c2b88c27186e0b1c9a58c2a76298776988a49c6c）。rootはfailure.pngを閲覧し、子が信頼確認で止まっていることとstatus awaiting_inputを確認。argv報告が信頼画面より先に届き、fixtureがreport待機を即終了して信頼回答を待たない手順だった。製品は変更せず、同じ一回の明示信頼操作をReady待機中にも継続するdriver gui-v7で再確認する。未実証のReady/通知は成功に数えない。
+
+- GUI-v2（60.532s、log 88869f047fda80d297af2bed19ac1daf914edf40c6a0c1292a1bf497ac594851）も信頼画面でFAIL。先行の待機手順だけでは原因を説明できず、rootがchildの選択状態も再確認した。driver-v8/v9/v10を使ったGUI-v3/v4/v5はそれぞれ約10秒、親の要素指定でFAILし、rootの追加したXPathが表示専用の内側frameも拾っていた。最後のDOM採取は内側frame（pane ID/currentなし）と実操作frame（pane ID/currentあり）の2祖先を示した。製品を弱めず、実操作frameだけを選んでから可視クリック・current確認・一回Enterに補正した。これらのfixture失敗を製品の退行や成功として数えない。
+- `copilot-fork-gui-v6`: 同じ通常server/CLIとcandidate assets、driver gui-v11で全シナリオPASS（exit0、47.109s、log 980abde9f22a3bc2b34685961976eb749f32c5a4be27b80cd37845ea35786f0c）。既存Vueから親の自然SessionStart→同場所一回fork/異なるNEW ID・Ready→別worktree一回checkout/fork/第三のNEW ID→明示trust→最初の通知sentと実provider受信/応答の端末描画を確認。保存cwdと、fixture専用の実行体・pane/run環境・`--resume NEW`・カーネルcwdの一致を両childで確認し、元tracked fileのコピーも一致。provider要求は親入力とworktree通知の2回、fork開始は各1回、ブラウザ例外0。API key/実アカウント/外部モデル・toolsは使っていない。
+- fixture `/tmp/smm-t4-tests-v1/soda-copilot-gui-3leHrL` の `copilot-same.png` と `copilot-worktree.png` をrootが閲覧。会話継承の表示、別UUID/branch/cwd、通知本文とecho、送信済みtoastを確認。通常Copilotの状態推測はunknownのまま、fork-reader限定のReadyと物理入力の確認であり、一般graph/自動入力を有効化した証拠とはしない。未知のfooter/全VT/実モデル/他OSや正式T4受入を完了とは扱わない。
+
+- `copilot-fork-server-tests-v2`: origin/resume補完を含むrelease test binaryを保存し、新Copilot NEW/SourceResume→別pgrp同ID hook Startup→別ID優先/旧argv非復活/新run退役の1件、共用Muse resume2件、関連fork WS4件が全件PASS（exit0、796.264s、log 8fdd8bcc10f0ea4c934162362af83f162936c88f25d904008f08ede849bd9a15）。保存binary ffaec6e3b44416ec9339a6de02ad45cb7ac9e9905883cffc654c8b73443a0c71。setpgid成否検査を含む実WS成功で独立点検のShould解消も確認。単独foreground/clear全組合せや全stage/race行列は、この限定runで確認したとは主張しない。
+- D117限定まとめ: HEAD71d4f914からの所有36path（Rust25）と既存の無関係WIP11pathがある候補で、対象単体・型/通常bin・限定実WS/実vendor GUIを確認。既存WIPを本変更へ含めず、正式なコミット済み別worktree smoke・埋込配布/全画素・T4全体taskcheck/cross/fresh finalは後続。進捗率は82.7%/完全受入67.2%を据置き。
+
+- `copilot-fork-unit-v1`: 同じ保存済みserver-tests-v2で固定NEW resumeコマンドとexact NEW一致（既存Muse/Codex条件保持）の純unit2件PASS（exit0、0.044s、log aaa89737040ed6341146269fd21277be0bfd40b869287fa755a0d0e18111765c）。再コンパイルや全体再試験は行わない。

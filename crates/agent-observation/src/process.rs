@@ -94,11 +94,14 @@ fn kind(process: &ProcessObservation) -> std::result::Result<Option<Kind>, ()> {
 pub(crate) fn agent_boundary(process: &ProcessObservation) -> bool {
     !matches!(kind(process), Ok(None))
 }
-pub(crate) fn nearest_muse(processes: Vec<ProcessObservation>) -> Option<ProcessObservation> {
+pub(crate) fn nearest_provider(
+    processes: Vec<ProcessObservation>,
+    expected: Kind,
+) -> Option<ProcessObservation> {
     let mut nearest = None;
     for process in &processes {
         match kind(process) {
-            Ok(Some(Kind::Muse)) => {
+            Ok(Some(kind)) if kind == expected => {
                 nearest = Some(process.pid());
                 break;
             }
@@ -108,7 +111,9 @@ pub(crate) fn nearest_muse(processes: Vec<ProcessObservation>) -> Option<Process
     }
     let nearest = nearest?;
     match select(processes) {
-        Selection::Selected(Kind::Muse, process) if process.pid() == nearest => Some(process),
+        Selection::Selected(kind, process) if kind == expected && process.pid() == nearest => {
+            Some(process)
+        }
         _ => None,
     }
 }

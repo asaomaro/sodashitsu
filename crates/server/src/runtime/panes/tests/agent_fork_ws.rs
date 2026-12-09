@@ -1265,3 +1265,273 @@ while True:time.sleep(.1)
     drop(address);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn copilot_fork_owns_origin_and_never_resumes_after_bad_target_or_parent_change() {
+    use sodashitsu_agent_usage::Sources;
+    use sodashitsu_protocol::agent_report::CopilotSessionId;
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const OTHER: &str = "33333333-3333-4333-8333-333333333333";
+    const NEW: &str = "22222222-2222-4222-8222-222222222222";
+    // Run with a short private TMPDIR, as in the existing fork WS tests.
+    let f = AgentHttpFixture::new().await;
+    let mut screen = Socket::open(&f, &f.cookie).await;
+    let created = f
+        .client
+        .post(format!("{}/api/v1/workspaces", f.server.url()))
+        .header("cookie", &f.cookie)
+        .json(&json!({"cwd":f.root,"shell":"/bin/bash"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let workspace: Uuid = created["workspace_id"].as_str().unwrap().parse().unwrap();
+    let pane: Uuid = created["pane_id"].as_str().unwrap().parse().unwrap();
+    let (address, mut claim) = child_scope(&f.server, &f.secret(), pane).await;
+    let run = claim.target.run_id;
+    claim.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(PARENT).unwrap(),
+    });
+    let (_, mut other_claim) = child_scope(&f.server, &f.secret(), pane).await;
+    other_claim.operation = Invocation::AgentReport(Event::CopilotStart {
+        session: CopilotSessionId::parse(OTHER).unwrap(),
+    });
+    let claim_file = f.root.join("copilot-claim");
+    let other_file = f.root.join("copilot-other");
+    fs::write(&claim_file, claim.encode()).unwrap();
+    fs::write(&other_file, other_claim.encode()).unwrap();
+    let actor_dir = f.root.join("actor-bin");
+    let bin = f.root.join("bin");
+    fs::create_dir(&actor_dir).unwrap();
+    fs::create_dir(&bin).unwrap();
+    let actor = actor_dir.join("copilot");
+    fs::copy("/usr/bin/python3", &actor).unwrap();
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    let actor_script = f.root.join("actor.py");
+    fs::write(&actor_script,r##"import os,pathlib,socket,sys,time
+claim,other,ready,reattach,attached,change,changed=sys.argv[1:]
+def report(path):
+ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+  peer.connect('\0'+os.environ['SODA_PANE_SOCKET']);peer.sendall(pathlib.Path(path).read_bytes());return peer.makefile('rb').readline()
+pathlib.Path(ready).write_bytes(report(claim))
+while not pathlib.Path(reattach).exists():time.sleep(.01)
+pathlib.Path(attached).write_bytes(report(claim))
+while not pathlib.Path(change).exists():time.sleep(.01)
+pathlib.Path(changed).write_bytes(report(other))
+while True:time.sleep(.1)
+"##).unwrap();
+    let program = bin.join("copilot");
+    fs::write(&program,r##"#!/usr/bin/python3
+import json,os,pathlib,sys,time
+root=pathlib.Path.cwd();args=sys.argv[1:]
+if args and args[0]=='--resume':
+ with (root/'resume-log').open('a') as out:out.write(json.dumps({'args':args,'cwd':str(root)})+'\n')
+ while True:time.sleep(.1)
+assert args==['--headless','--stdio','--no-auto-update']
+assert os.environ.get('COPILOT_HOME')==str(root/'.copilot')
+assert not any(k.startswith(('SODA_','SODACTL_')) for k in os.environ)
+def read():
+ hdr={}
+ while True:
+  line=sys.stdin.buffer.readline()
+  if line==b'\r\n':break
+  k,v=line.decode().split(':',1);hdr[k.lower()]=v.strip()
+ return json.loads(sys.stdin.buffer.read(int(hdr['content-length'])))
+def send(id,result):
+ body=json.dumps({'jsonrpc':'2.0','id':id,'result':result}).encode();sys.stdout.buffer.write(('Content-Length: %d\r\n\r\n'%len(body)).encode()+body);sys.stdout.buffer.flush()
+assert read()['method']=='connect'
+if (root/'hold-good-connect').exists():
+ (root/'good-connect-held').write_text('ready')
+ while not (root/'release-good-connect').exists():time.sleep(.01)
+if (root/'hold-connect').exists():
+ (root/'connect-held').write_text('ready')
+ while not (root/'release-connect').exists():time.sleep(.01)
+send(1,{'ok':True,'protocolVersion':1,'version':'1.0'})
+row=read();assert row['method']=='sessions.fork'
+with (root/'fork-log').open('a') as out:out.write('fork\n')
+new='22222222-2222-4222-8222-222222222222';send(2,{'sessionId':new})
+row=read();assert row['method']=='session.resume' and row['params']['sessionId']==new and row['params']['workingDirectory']==str(root);send(3,{'sessionId':new})
+row=read();assert row['method']=='session.metadata.setWorkingDirectory' and row['params']['sessionId']==new and row['params']['workingDirectory']==str(root)
+send(4,{'workingDirectory':'/wrong' if (root/'bad-target').exists() else row['params']['workingDirectory']})
+"##).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    f.server
+        .shared
+        .operator_requests
+        .set_launch_path_for_test(bin.into_os_string());
+    f.server
+        .shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let ready = f.root.join("ready");
+    let reattach = f.root.join("reattach");
+    let attached = f.root.join("attached");
+    let change = f.root.join("change");
+    let changed = f.root.join("changed");
+    let command = format!(
+        "'{}' '{}' '{}' '{}' '{}' '{}' '{}' '{}' '{}'\n",
+        actor.display(),
+        actor_script.display(),
+        claim_file.display(),
+        other_file.display(),
+        ready.display(),
+        reattach.display(),
+        attached.display(),
+        change.display(),
+        changed.display()
+    );
+    input(&mut screen, pane, run, &command).await;
+    wait_for_file(&ready).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let request = sodashitsu_agent_observation::Request::new(workspace, pane, run).unwrap();
+    let shared = f.server.shared.clone();
+    let caller = shared.agents.caller(f.secret()).unwrap();
+    let target = shared.agents.bind(caller, request).unwrap();
+    let old = shared.panes.binding_scope(target).await.unwrap();
+    assert!(old.reported_origin().is_some());
+    // Test-process peer has no pane ancestry: ordinary report acceptance remains separate from fork authority,
+    // but it must retire the previous captured-origin scope.
+    assert_eq!(
+        invoke(&address, &claim).await,
+        Reply::ReportAccepted(claim.target)
+    );
+    assert!(old.check_report().is_err());
+    let caller = shared.agents.caller(f.secret()).unwrap();
+    let target = shared.agents.bind(caller, request).unwrap();
+    let unproved = shared.panes.binding_scope(target).await.unwrap();
+    assert!(unproved.reported_origin().is_none());
+    fs::write(&reattach, "").unwrap();
+    wait_for_file(&attached).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&attached).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    assert!(unproved.check_report().is_err());
+    let target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+    let mut last = Value::Null;
+    let preview = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            last = screen.call(METHOD, Some(target.clone())).await;
+            if last["result"]["status"] == "available" {
+                break last.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("Copilot preview: {last}"));
+    assert_eq!(preview["result"]["engine"], "copilot");
+    let mut start = target;
+    start["preview_id"] = preview["result"]["preview_id"].clone();
+    fs::write(f.root.join("bad-target"), "").unwrap();
+    let bad = screen.call(LAUNCH, Some(start.clone())).await;
+    assert_eq!(bad["result"]["status"], "outcome_unknown", "{bad}");
+    assert!(!f.root.join("resume-log").exists());
+    fs::remove_file(f.root.join("bad-target")).unwrap();
+    let before: std::collections::BTreeSet<Uuid> = shared
+        .panes
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.tabs)
+        .flat_map(|t| &t.panes)
+        .map(|p| p.id)
+        .collect();
+    fs::write(f.root.join("hold-good-connect"), "").unwrap();
+    let pending_good = screen.send_call(LAUNCH, Some(start.clone())).await;
+    wait_for_file(&f.root.join("good-connect-held")).await;
+    let after: Vec<Uuid> = shared
+        .panes
+        .current()
+        .unwrap()
+        .snapshot()
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.tabs)
+        .flat_map(|t| &t.panes)
+        .map(|p| p.id)
+        .filter(|id| !before.contains(id))
+        .collect();
+    assert_eq!(after.len(), 1, "expected the staged child pane");
+    let probe = shared.panes.graph_owner_for_test(after[0]).await.unwrap();
+    let previous = probe.output_sequence().unwrap();
+    let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let geometry = sodashitsu_pty::Geometry {
+        cols: 101,
+        rows: 39,
+        pixel_width: 0,
+        pixel_height: 0,
+    };
+    shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Resize(
+                after[0],
+                probe.run,
+                lease.grant(&shared.auth).unwrap(),
+                geometry,
+            ),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if probe.output_sequence().is_some_and(|now| now > previous) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("child output must change while Copilot connect is held");
+    drop(probe);
+    fs::write(f.root.join("release-good-connect"), "").unwrap();
+    let good = screen.reply(pending_good).await;
+    assert_eq!(good["result"]["status"], "launched", "{good}");
+    drop(lease);
+    wait_for_file(&f.root.join("resume-log")).await;
+    let calls = fs::read_to_string(f.root.join("resume-log")).unwrap();
+    let rows: Vec<Value> = calls
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["args"], json!(["--resume", NEW]));
+    assert_eq!(rows[0]["cwd"], json!(f.root.to_str().unwrap()));
+    fs::write(f.root.join("hold-connect"), "").unwrap();
+    let pending = screen.send_call(LAUNCH, Some(start)).await;
+    wait_for_file(&f.root.join("connect-held")).await;
+    fs::write(&change, "").unwrap();
+    wait_for_file(&changed).await;
+    assert_eq!(
+        Reply::parse(&fs::read(&changed).unwrap()).unwrap(),
+        Reply::ReportAccepted(other_claim.target)
+    );
+    fs::write(f.root.join("release-connect"), "").unwrap();
+    let result = screen.reply(pending).await;
+    assert_ne!(result["result"]["status"], "launched", "{result}");
+    assert_eq!(
+        fs::read_to_string(f.root.join("fork-log"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    assert_eq!(
+        fs::read_to_string(f.root.join("resume-log"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    screen.close().await;
+    drop(address);
+    f.finish().await;
+}

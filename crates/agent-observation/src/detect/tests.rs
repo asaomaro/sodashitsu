@@ -945,3 +945,148 @@ fn muse_notice_multiline_none_still_rejects_blockers_and_active_progress() {
         assert!(!editable_composer(Kind::Muse, &screen));
     }
 }
+
+fn copilot_fork_frame(
+    cols: usize,
+    rows: usize,
+    footer_line: &str,
+    filled: bool,
+) -> sodashitsu_terminal::LiveSession {
+    let mut t = terminal(cols, rows);
+    let top = rows - if filled { 5 } else { 4 };
+    let prompt = if filled { "❯ body" } else { "❯ " };
+    let mut lines = vec![
+        (top, "────────────────"),
+        (top + 1, prompt),
+        (rows - 2, "────────────────"),
+        (rows - 1, footer_line),
+    ];
+    if filled {
+        lines.push((top + 2, "  continuation"));
+    }
+    let cursor = if filled { (8, top + 2) } else { (2, top + 1) };
+    draw(&mut t, &lines, cursor);
+    t
+}
+
+#[test]
+fn copilot_fork_frame_accepts_real_wide_narrow_and_plain_model_captions() {
+    for (cols, rows, footer_line, filled) in [
+        (
+            120,
+            40,
+            "← open sidebar · Interactive · Manual Approval · / commands · ? help · tab next tab   gpt-5.4 · Medium",
+            false,
+        ),
+        (
+            56,
+            44,
+            "Interactive · Manual Approval · / com gpt-5.4 · Medium",
+            false,
+        ),
+        (
+            56,
+            44,
+            "Interactive · Manual Approval · / commands     gpt-4.1",
+            false,
+        ),
+        (
+            56,
+            44,
+            "Interactive · Manual Approval · @ fil gpt-5.4 · Medium",
+            true,
+        ),
+        (
+            56,
+            44,
+            "Interactive · Manual Approval · @ files · # is gpt-4.1",
+            true,
+        ),
+    ] {
+        let t = copilot_fork_frame(cols, rows, footer_line, filled);
+        let screen = Screen::capture_visible(&t).unwrap();
+        assert!(copilot_fork_composer(&screen, filled), "{footer_line}");
+        assert!(!editable_composer(Kind::Copilot, &screen));
+        if filled {
+            assert!(!copilot_fork_composer(&screen, false));
+        }
+    }
+}
+
+#[test]
+fn copilot_fork_frame_rejects_missing_caption_and_unknown_right_side() {
+    for (text, filled) in [
+        ("Interactive · Manual Approval · / commands", false),
+        ("Interactive · Manual Approval · / commands · ? hel", false),
+        ("Interactive · Manual Approval · @ files", true),
+        ("Interactive · Manual Approval · @ files · # is", true),
+        (
+            "Interactive · Manual Approval · / commands gpt-5.4 · Ultra",
+            false,
+        ),
+        (
+            "Interactive · Manual Approval · / commands gpt-5.4 agent · Medium",
+            false,
+        ),
+        (
+            "Interactive · Manual Approval · / commands · ? help bogus tier",
+            false,
+        ),
+    ] {
+        let t = copilot_fork_frame(120, 40, text, filled);
+        assert!(
+            !copilot_fork_composer(&Screen::capture_visible(&t).unwrap(), filled),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn copilot_fork_frame_rejects_active_blocked_and_wrong_cursor() {
+    let footer_line = "Interactive · Manual Approval · / commands gpt-4.1";
+    for mode in ["working", "blocker", "active", "cursor"] {
+        let mut t = copilot_fork_frame(120, 40, footer_line, false);
+        match mode {
+            "working" => feed(&mut t, "\x1b[2;1H◎ Working · esc interrupt\x1b[38;3H"),
+            "blocker" => feed(&mut t, "\x1b[2;1HEnter to select · Esc to cancel\x1b[38;3H"),
+            "active" => feed(&mut t, "\x1b]9;4;1;-1\x07"),
+            _ => feed(&mut t, "\x1b[38;2H"),
+        }
+        let screen = Screen::capture_visible(&t).unwrap();
+        assert!(!copilot_fork_composer(&screen, false), "{mode}");
+    }
+}
+
+#[test]
+fn copilot_fork_footer_never_promotes_a_truncated_hint_to_a_model() {
+    for (full, filled) in [
+        (
+            "Interactive · Manual Approval · / commands · ? help · tab next tab",
+            false,
+        ),
+        (
+            "← open sidebar · Interactive · Manual Approval · / commands · tab next tab",
+            false,
+        ),
+        ("Interactive · Manual Approval · @ files · # issues", true),
+    ] {
+        for (end, _) in full
+            .char_indices()
+            .chain(std::iter::once((full.len(), '\0')))
+        {
+            assert!(
+                !copilot_fork_footer(&full[..end], filled),
+                "{:?}",
+                &full[..end]
+            );
+        }
+    }
+    assert!(copilot_fork_footer(
+        "Interactive · Manual Approval · / com Auto → gpt-5.4",
+        false
+    ));
+    assert!(!copilot_fork_footer(
+        "Interactive · Manual Approval · / com gpt-5.4 · Unknown",
+        false
+    ));
+}

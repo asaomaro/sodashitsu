@@ -474,9 +474,9 @@ async fn inspect_process(
     Ok(directory
         .filter(|path| match engine {
             ReportedEngine::Core(Engine::Claude) => path.path().to_str().is_some(),
-            ReportedEngine::Core(Engine::Codex) | ReportedEngine::Muse => {
-                terminal_path(path.path()).is_some()
-            }
+            ReportedEngine::Core(Engine::Codex)
+            | ReportedEngine::Muse
+            | ReportedEngine::Copilot => terminal_path(path.path()).is_some(),
             _ => false,
         })
         .map(|directory| Current {
@@ -626,7 +626,7 @@ async fn bind_fork_source(
     }
     if matches!(
         current.engine,
-        ReportedEngine::Core(Engine::Codex) | ReportedEngine::Muse
+        ReportedEngine::Core(Engine::Codex) | ReportedEngine::Muse | ReportedEngine::Copilot
     ) && preview_id.is_none()
     {
         return Err(Failure::Invalid);
@@ -729,7 +729,7 @@ async fn launch_child(
         }
         let command = if current.session == session {
             command
-        } else if engine == ReportedEngine::Muse {
+        } else if matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot) {
             return None;
         } else {
             fork_command(
@@ -747,13 +747,59 @@ async fn launch_child(
         return Ok(cancelled(&shared, operation_id, &child).await);
     };
     source.scope = scope;
-    let launcher = if engine == ReportedEngine::Muse {
+    let launcher = if matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot) {
         let guard = child.msp_write(source.clone());
         let parent = launched_session.to_string();
-        let completed = shared
-            .agent_usage
-            .muse_fork(guard, launcher, search.clone(), parent, deadline)
-            .await;
+        enum ProviderResult {
+            Complete(Uuid),
+            NotStarted,
+            Unknown,
+        }
+        let target = source.child_path().to_owned();
+        let completed = if engine == ReportedEngine::Muse {
+            shared
+                .agent_usage
+                .muse_fork(guard, launcher, search.clone(), parent, deadline)
+                .await
+                .map(|v| {
+                    v.map(|(result, launcher)| {
+                        let result = match result {
+                            super::super::muse_msp::ForkResult::Complete(id) => {
+                                ProviderResult::Complete(id)
+                            }
+                            super::super::muse_msp::ForkResult::NotStarted => {
+                                ProviderResult::NotStarted
+                            }
+                            super::super::muse_msp::ForkResult::Rejected
+                            | super::super::muse_msp::ForkResult::Unknown => {
+                                ProviderResult::Unknown
+                            }
+                        };
+                        (result, launcher)
+                    })
+                })
+        } else {
+            shared
+                .agent_usage
+                .copilot_fork(guard, launcher, search.clone(), target, parent, deadline)
+                .await
+                .map(|v| {
+                    v.map(|(result, launcher)| {
+                        let result = match result {
+                            super::super::copilot_fork::Result::Complete(id) => {
+                                ProviderResult::Complete(id)
+                            }
+                            super::super::copilot_fork::Result::NotStarted => {
+                                ProviderResult::NotStarted
+                            }
+                            super::super::copilot_fork::Result::Unknown { .. } => {
+                                ProviderResult::Unknown
+                            }
+                        };
+                        (result, launcher)
+                    })
+                })
+        };
         let (result, launcher) = match completed {
             Ok(Some(value)) => value,
             Err(_) => return Ok(cancelled(&shared, operation_id, &child).await),
@@ -765,12 +811,9 @@ async fn launch_child(
             }
         };
         let new_id = match result {
-            super::super::muse_msp::ForkResult::Complete(id) => id,
-            super::super::muse_msp::ForkResult::NotStarted => {
-                return Ok(cancelled(&shared, operation_id, &child).await);
-            }
-            super::super::muse_msp::ForkResult::Rejected
-            | super::super::muse_msp::ForkResult::Unknown => {
+            ProviderResult::Complete(id) => id,
+            ProviderResult::NotStarted => return Ok(cancelled(&shared, operation_id, &child).await),
+            ProviderResult::Unknown => {
                 return Ok(Launch::OutcomeUnknown {
                     operation_id,
                     child: Some((&child).into()),
@@ -832,7 +875,7 @@ async fn launch_child(
                 &shared,
                 operation_id,
                 &child,
-                engine == ReportedEngine::Muse,
+                matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
             )
             .await);
         }
@@ -846,7 +889,7 @@ async fn launch_child(
             &shared,
             operation_id,
             &child,
-            engine == ReportedEngine::Muse,
+            matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
         )
         .await);
     };
@@ -898,7 +941,7 @@ async fn launch_child(
     match reserved {
         Ok(()) => {}
         Err(Failure::Busy) => {
-            if engine == ReportedEngine::Muse {
+            if matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot) {
                 return Ok(Launch::OutcomeUnknown {
                     operation_id,
                     child: Some((&child).into()),
@@ -919,7 +962,7 @@ async fn launch_child(
                 &shared,
                 operation_id,
                 &child,
-                engine == ReportedEngine::Muse,
+                matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
             )
             .await);
         }
@@ -931,7 +974,7 @@ async fn launch_child(
         operation_id,
         deadline: name_deadline,
     });
-    let sequence = if engine == ReportedEngine::Muse {
+    let sequence = if matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot) {
         match child.wait_for_shell_fresh(&source).await {
             Ok(sequence) => sequence,
             Err(_) => {
@@ -977,7 +1020,9 @@ async fn launch_child(
                 notice_grant,
                 match engine {
                     ReportedEngine::Core(Engine::Codex) => Some((engine, launched_session)),
-                    ReportedEngine::Muse => Some((engine, launched_session)),
+                    ReportedEngine::Muse | ReportedEngine::Copilot => {
+                        Some((engine, launched_session))
+                    }
                     _ => None,
                 },
                 name_attempt.take(),
@@ -995,7 +1040,7 @@ async fn launch_child(
                 &shared,
                 operation_id,
                 &child,
-                engine == ReportedEngine::Muse,
+                matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
             )
             .await)
         }
@@ -1057,6 +1102,7 @@ fn fork_kind(engine: ReportedEngine) -> Option<Kind> {
     match engine {
         ReportedEngine::Core(e) => Some(e.into()),
         ReportedEngine::Muse => Some(Kind::Muse),
+        ReportedEngine::Copilot => Some(Kind::Copilot),
         _ => None,
     }
 }
@@ -1080,6 +1126,7 @@ fn fork_command(
             format!("'{program}' fork {session} --cd '{directory}'\r")
         }
         ReportedEngine::Muse => format!("'{program}' resume {session}\r"),
+        ReportedEngine::Copilot => format!("'{program}' --resume {session}\r"),
         _ => return Err(Reason::WrongEngine),
     };
     if command.len() > MAX_FORK_COMMAND.min(sodashitsu_pty::Limits::default().chunk_bytes) {
@@ -1094,7 +1141,10 @@ fn reported_session(report: &State) -> Result<(ReportedEngine, Uuid), Reason> {
     else {
         return Err(Reason::NoSessionId);
     };
-    if !matches!(engine, ReportedEngine::Core(_) | ReportedEngine::Muse) {
+    if !matches!(
+        engine,
+        ReportedEngine::Core(_) | ReportedEngine::Muse | ReportedEngine::Copilot
+    ) {
         return Err(Reason::WrongEngine);
     }
     if *engine == ReportedEngine::Muse
@@ -1144,6 +1194,29 @@ mod tests {
             format!("'/usr/bin/muse' resume {id}\r").into_bytes()
         );
         assert!(fork_kind(ReportedEngine::Agy).is_none());
+    }
+    #[test]
+    fn copilot_fork_resumes_only_the_confirmed_new_id() {
+        use sodashitsu_protocol::agent_report::{SessionId, Source};
+        let id = "22222222-2222-4222-8222-222222222222";
+        let state = State::Reported {
+            engine: ReportedEngine::Copilot,
+            session: SessionId::parse(id).unwrap(),
+            source: Source::Startup,
+        };
+        assert!(reported_session(&state).is_ok());
+        let command = fork_command(
+            Path::new("/usr/bin/copilot"),
+            ReportedEngine::Copilot,
+            Uuid::parse_str(id).unwrap(),
+            Path::new("/tmp"),
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(
+            command,
+            format!("'/usr/bin/copilot' --resume {id}\r").into_bytes()
+        );
     }
     #[test]
     fn codex_fork_command_checks_terminal_line_length_after_quoting() {

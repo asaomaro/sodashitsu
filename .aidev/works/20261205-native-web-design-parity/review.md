@@ -65,3 +65,10 @@ rootの一次照合で見つけたHTTP取消後の受領済み保存lease所有�
 ## D98 Web接続差分の限定再点検
 
 source queryのstrict decoderとwatch/run/connection/workspaceのcurrent照合、phase.publish後の実Docの同期選択、後続refreshが既存の有効な選択を保持することを別Terra contextが確認。修正差分に追加の具体指摘なし。元の静的点検を全体review済みへ読み替えず、正式T6/task間/fresh finalは未了を維持する。
+
+## D117 限定点検（正式T4全体点検の前）
+
+- RPC/物理group・既存client、fork専用composer/Reply/pin/初回・継続入力、origin/resume補完をそれぞれ別contextで点検し、実装上のmust/shouldは0。これらは正式T4全体taskcheck/cross/fresh finalを代替しない。
+- [should][conv:-] `crates/server/src/runtime/panes/tests/agent_conversation_ws.rs` のCopilot native actorでsetpgid失敗を捨てると同pgrpでも試験が成立する / 対応: setpgid成否とpgrp==pidをexecl前に検査して不成立時は終了。実物の一行差分再点検で解消、変更後の実WSは後続で確認。
+
+D117追加WSの実行結果: 修正後のnative C fixtureで新Copilot1・共用Muse2・関連fork4が成功し、Shouldの成否確認は実行でも成立した。実GUIの同場所/別worktree NEW/cwd/Ready/初回通知とechoも成功。これらをD117限定着地の根拠とし、T4正式全体点検は未実施のまま。

@@ -241,3 +241,9 @@ D116実機確認からの同一利用単位内の補完: `pty/linux/observation/
 D116の可視観測補完: `agent-observation/src/{limits,screen,detect,detect/tests}.rs`を同じ利用単位に含める。Museの可視最大60行を既存予算内で扱い、Qwen30行/厳密入力captureを維持する。現在枠から離れた信頼確認の対を拒否しつつ回答済み見出し単独を誤拒否しない。VT回帰の修正前後と同providerの実GUIで確認し、可視soft-wrapがある場合の既存入力制約は未対応として区別する。正式T4は未チェックのまま。
 
 D116限定チェックポイント: Museの子モデル/effortと既存CLI/TUIのfork DTO、現在の正規resume参照、同場所/新worktreeの一回分岐と新会話への最初の通知を、対象domain/WS・通常binary/既存Vueの隔離GUIで確認。実GUIから判明した出力確認の境界・可視観測範囲・回答済み見出し・複数行本文後の継続を修正し、各回帰の修正前失敗と修正後成功/独立点検を記録。可視soft-wrapの既存入力制約、Copilot fork等の他残差と正式T4全体受入は引き続き未了。進捗台帳は据置き。
+
+D117のT4追加対象: `agent-usage/src/source`の選択済みCopilot home、serverの閉じた`copilot_fork`と既存Broker/ChildGroup/pane_invocation/Hub/fork/readiness/owner、`agent-observation`のfork専用入力枠確認、既存management-client/CLI/TUI/Webのfork DTO/ラベルと既存試験。現在のCopilot会話から同場所/新worktreeへ一回分岐し、正しいNEW ID/cwdと選択した最初の通知を既存導線で確認する。Core Engine2と通常graphを広げず、未送信/送信後不明と物理所有を区別する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。正式T4のチェックは残差全体の完了後。
+
+D117実CLI確認からの同一利用単位内の補完: `pty/linux/observation`・`agent-observation/{lib,process}`・既存server agents worker/owner/Hubとprotocol Reports内部resumeを共用し、Copilot別pgrpの正規hookと入力前の正規resume参照を接続する。raw argvは公開せず、同UID/session/tty・最初のprovider境界・leader/current foreground・pin/image/epoch・個体一度の条件を維持する。既存WS fixtureと私有native actor（開発時cc）でNEW/SourceResume、正規hook優先と旧run退役を検証する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。正式T4と全体率は引き続き据置き。
+
+D117限定チェックポイント: Copilot現在会話から同場所/新worktreeへの一回分岐、NEW ID・実cwd・Ready、明示trust後の初回通知と実localhost echoを通常candidateで確認。別pgrp起点と正規resume参照を既存Museの所有/失効へ接続し、負対照→正例88件・新/関連WS7件、Web261・native clientと型/通常binを確認。通常Copilot Idleやgraph配送は広げず、正式T4全体受入・残provider/期間分析/runnerは継続。

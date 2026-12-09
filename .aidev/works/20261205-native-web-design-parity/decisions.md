@@ -579,3 +579,12 @@ D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証�
 - D116の入力検証範囲: 追加ブラウザ診断で、noticeの子ID/Idleは正しく、長い起動コマンドのsoft-wrapが既存の可視全域capture契約に抵触すると確定。既存のCore/全providerに共通する入力解析をこのprovider接続で再設計しない。短い私有パス/固定PS1で既存対応範囲の正例を確認し、wrapありの未送信と制限を記録する。元の型・ガード・一般入力権限は維持し、正式T4全体の受入とは区別する。
 
 - D116の本文後の継続: 自分の通知本文を複数行に表示すると一般manifestの末尾5行から❯が外れる。初回のIdle要件は維持し、所有済み本文packetのfilled再確認だけNoneを許し、現在枠・カーソル・先頭/続行・既知footer・全可視拒否文言を引き続き検証する。Working/Blockedを許可せず、新しいNone経路では作業中OSCも拒否する。ownerの最初の空欄epoch、本文/Enterのactor/image/report/run/手入力世代/未読出力の各条件は不変更。一般Museの直接入力や既定の状態判定は広げない。
+
+
+## D117: 既存Copilot会話の同場所・worktree分岐を閉じたnative取引へ接続する
+- 背景: D116を71d4f914でcommit/push後、固定TSのcopilotFork/AgentForkRunner、実Linux Copilot 1.0.105のRPCとSDK schemaを一次照合した。CLI現在会話の既存報告/履歴はあるが、分岐と準備確認は未接続。元コードのモデルやフロント画面を再発明せず、同じT4の利用単位で補う。
+- 決定: 既存IO pool/ChildGroup・ForkSource/child/name/worktree/noticeのownerを使い、Content-Length JSON-RPCのconnect→sessions.fork(親)→session.resume(NEW,論理target)→session.metadata.setWorkingDirectory(NEW,target)だけを閉じて実装する。各副作用直前のロック外cwd/実行体再検査と短いwith_current書込、NEW UUID/target返信、MSP後の新しい静穏/PTY出力番号、物理reapまで枠保持を維持する。親resume・任意method・handshake省略・旧provider救済・自動再送・Node helperは追加しない。30秒と既存操作期限の小さい方を使い、段階ごとに期限を延ばさない。
+- 通常状態と権限: Core Engine2は維持しfork専用DTOだけ4種へ揃える。正規Copilot報告のoriginは取得可能な場合だけ保持し、通常の報告受理を入力権限にせずforkには現在の実前面を必須にする。通常Idleを新たに有効化すると既存グラフDoneルールの送信元にも影響するため、Copilotの現在枠からのIdle確認はfork-readerのReply内に限定し、一般detect/graph/completion/直接promptは変更しない。noticeは正規NEW IDと同じ物理actor、現在枠、本文後の確認と既存owner/epochを使う。
+- 検証と影響: 短いSource/model/client/domainの検査・閉じたRPC/取消/出力上限・実PTY/WSを既存試験へまとめ、重いcompile前に静的点検で修正を集める。実モデル/アカウントを使わずに現TUIを確認するため、同梱公式ヘルプのBYOK/offline設定を私有HOME/loopbackだけで検証する。Rootは空欄・複数行の本文表示を実1.0.105で採取し、狭いpaneで操作帯が短くなることも確認した。既存Vueのfork/通知導線を使い、正式T4全体受入と進捗加点はまだ行わない。
+
+D117の実機確認に基づく補足: Copilot 1.0.105の自然SessionStartは別pgrpで、最初の通常入力後に確認された。resume後の空欄だけでは届かない条件では、通知がNEW報告を待つ循環になる。このため原典ProcessMatcher/SessionServiceのCopilot argv参照と同じ目的で既存Museの有界worker/個体一度の採用を共用し、内部Source::Resumeとして区別する。外部CopilotStartのwireにresume指定を加えず、正規hookの優先・旧run/clear後の非復活を維持。起点なし通常reportの受理をforkの許可へ転用しない。

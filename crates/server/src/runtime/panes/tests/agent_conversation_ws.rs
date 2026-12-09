@@ -3214,3 +3214,184 @@ async fn muse_resume_fork_readiness_observation_publishes_its_source() {
     drop(shared);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn copilot_resume_fork_observation_and_separate_group_hooks() {
+    use sodashitsu_protocol::agent_report::{CopilotSessionId, ReportedEngine, Source, State};
+    use std::os::unix::fs::PermissionsExt;
+    const NEW: &str = "22222222-2222-4222-8222-222222222222";
+    const OTHER: &str = "33333333-3333-4333-8333-333333333333";
+    let mut f = AgentHttpFixture::with_shell().await;
+    let shared = f.server.shared.clone();
+    let (address, mut claim) = child_scope(&f.server, &f.secret(), f.pane).await;
+    for (name, id) in [("same", NEW), ("other", OTHER)] {
+        claim.operation = Invocation::AgentReport(Event::CopilotStart {
+            session: CopilotSessionId::parse(id).unwrap(),
+        });
+        fs::write(f.root.join(format!("{name}-claim")), claim.encode()).unwrap();
+    }
+    // A small native actor preserves the real --resume argv in /proc. Its hook
+    // subprocess explicitly enters another process group on the same PTY.
+    let c = f.root.join("actor.c");
+    fs::write(&c, r#"#include <unistd.h>
+#include <sys/wait.h>
+#include <stdio.h>
+#include <string.h>
+int main(int n,char **v) {
+ if(n!=3 || strcmp(v[1],"--resume")) return 2;
+ FILE *f=fopen("copilot-ready","w"); if(!f)return 3; fclose(f);
+ const char *names[]={"same","other"};
+ for(int i=0;i<2;i++) {
+  char path[80]; snprintf(path,sizeof(path),"%s-trigger",names[i]);
+  while(access(path,F_OK)) usleep(10000);
+  pid_t p=fork(); if(p==0) { if(setpgid(0,0)!=0 || getpgrp()!=getpid()) _exit(7); execl("/usr/bin/python3","python3","hook.py",names[i],(char*)0); _exit(4); }
+  if(p<0)return 5; int status=0; waitpid(p,&status,0); if(status)return 6;
+ }
+ while(access("copilot-stop",F_OK)) usleep(10000);
+ return 0;
+}
+"#).unwrap();
+    fs::write(
+        f.root.join("hook.py"),
+        r#"import os,pathlib,socket,sys
+name=sys.argv[1]
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET'])
+ peer.sendall(pathlib.Path(name+'-claim').read_bytes())
+ pathlib.Path(name+'-reply').write_bytes(peer.makefile('rb').readline())
+"#,
+    )
+    .unwrap();
+    let bin = f.root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let actor = bin.join("copilot");
+    assert!(
+        std::process::Command::new("cc")
+            .arg(&c)
+            .arg("-o")
+            .arg(&actor)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    let command = format!("{} --resume {}\n", actor.display(), NEW);
+    shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Input(
+                f.pane,
+                f.run,
+                lease.grant(&shared.auth).unwrap(),
+                command.into_bytes(),
+            ),
+        )
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(7), async {
+        while !f.root.join("copilot-ready").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let request = sodashitsu_agent_observation::Request::new(f.workspace, f.pane, f.run).unwrap();
+    let reader = shared.agents.fork_reader(&f.secret(), request).unwrap();
+    let target = shared.agents.bind_fork_read(&reader).unwrap();
+    shared
+        .panes
+        .observe_agent(shared.agents.admit(target).unwrap())
+        .await
+        .unwrap();
+    let scope = shared
+        .panes
+        .fork_binding_scope(shared.agents.bind_fork_read(&reader).unwrap())
+        .await
+        .unwrap();
+    assert!(
+        matches!(scope.check_report().unwrap(), State::Reported { engine: ReportedEngine::Copilot, session, source: Source::Resume } if session.as_str()==NEW)
+    );
+    drop(scope);
+    for (name, id) in [("same", NEW), ("other", OTHER)] {
+        fs::write(f.root.join(format!("{name}-trigger")), b"").unwrap();
+        timeout(Duration::from_secs(7), async {
+            while !f.root.join(format!("{name}-reply")).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            Reply::parse(&fs::read(f.root.join(format!("{name}-reply"))).unwrap()).unwrap(),
+            Reply::ReportAccepted(claim.target)
+        );
+        let reported: Value = f
+            .post("reported")
+            .json(&f.target())
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(reported["agent"]["session_id"], id);
+        assert_eq!(reported["agent"]["source"], "startup");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let _ = f.observe().await;
+        let after: Value = f
+            .post("reported")
+            .json(&f.target())
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(after["agent"]["session_id"], id);
+        assert_eq!(after["agent"]["source"], "startup");
+    }
+    fs::write(f.root.join("copilot-stop"), b"").unwrap();
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let stopped = f
+        .client
+        .post(format!("{}/api/v1/panes/{}/stop", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .header("soda-connection-id", &socket.id)
+        .header("soda-run-id", f.run.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        f.client
+            .post(format!("{}/api/v1/panes/{}/start", f.server.url(), f.pane))
+            .header("cookie", &f.cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
+    let status: Value = f
+        .client
+        .get(format!("{}/api/v1/panes/{}/status", f.server.url(), f.pane))
+        .header("cookie", &f.cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let next: Uuid = status["run_id"].as_str().unwrap().parse().unwrap();
+    assert_ne!(next, f.run);
+    f.run = next;
+    let fresh = socket.call("agent_conversation_source_watch",Some(json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run,"subscription_id":Uuid::new_v4()}))).await;
+    assert!(fresh["result"]["source"].is_null(), "{fresh}");
+    socket.close().await;
+    drop(address);
+    drop(lease);
+    drop(shared);
+    f.finish().await;
+}

@@ -19,6 +19,8 @@ mod child_group;
 #[cfg(target_os = "linux")]
 mod clipboard_images;
 #[cfg(target_os = "linux")]
+mod copilot_fork;
+#[cfg(target_os = "linux")]
 mod custom_commands;
 #[cfg(target_os = "linux")]
 mod desktop_conversation;

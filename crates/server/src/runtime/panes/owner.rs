@@ -8,7 +8,7 @@ use super::{
 };
 #[cfg(target_os = "linux")]
 use sodashitsu_agent_observation::{
-    Evidence, Kind, Screen, detect, editable_composer, muse_fork_composer,
+    Evidence, Kind, Screen, copilot_fork_composer, detect, editable_composer, muse_fork_composer,
 };
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
 #[cfg(target_os = "linux")]
@@ -367,6 +367,12 @@ impl PromptAuthority {
                                 ..
                             }),
                             Kind::Muse
+                        ) | (
+                            Ok(State::Reported {
+                                engine: ReportedEngine::Copilot,
+                                ..
+                            }),
+                            Kind::Copilot
                         )
                     ),
                 }
@@ -2253,7 +2259,7 @@ impl PromptVerification {
         if !self.pending_screen || !pty.output_consumed() || terminal.next_deadline().is_some() {
             return;
         }
-        let (Some((kind, muse_fork)), Some(gate)) = (
+        let (Some((kind, fork_composer)), Some(gate)) = (
             self.protected_actor,
             self.active.as_ref().and_then(std::sync::Weak::upgrade),
         ) else {
@@ -2265,8 +2271,10 @@ impl PromptVerification {
             return;
         }
         if Screen::capture_visible(terminal).is_ok_and(|screen| {
-            if muse_fork {
+            if fork_composer && kind == Kind::Muse {
                 muse_fork_composer(&screen, true)
+            } else if fork_composer && kind == Kind::Copilot {
+                copilot_fork_composer(&screen, true)
             } else {
                 editable_composer(kind, &screen)
             }
@@ -2359,6 +2367,12 @@ impl PromptVerification {
                         if protected.is_some()
                             && !Screen::capture_visible(terminal).is_ok_and(|screen| {
                                 (editable_composer(actor.kind, &screen)
+                                    || (actor.kind == Kind::Copilot
+                                        && matches!(
+                                            input.scope,
+                                            PromptAuthority::ForkNotice { .. }
+                                        )
+                                        && copilot_fork_composer(&screen, false))
                                     || (actor.kind == Kind::Muse
                                         && matches!(
                                             input.scope,
@@ -2370,7 +2384,13 @@ impl PromptVerification {
                                         PromptAuthority::ForkNotice { .. }
                                             | PromptAuthority::Desktop { .. }
                                             | PromptAuthority::Local { .. }
-                                    ) || detect(actor.kind, &screen) == Evidence::ScreenIdle)
+                                    ) || (actor.kind == Kind::Copilot
+                                        && matches!(
+                                            input.scope,
+                                            PromptAuthority::ForkNotice { .. }
+                                        )
+                                        && copilot_fork_composer(&screen, false))
+                                        || detect(actor.kind, &screen) == Evidence::ScreenIdle)
                             })
                         {
                             return Err(Error::Conflict);
@@ -2549,7 +2569,7 @@ impl PromptVerification {
                     input.observed.as_ref().map(|actor| {
                         (
                             actor.kind,
-                            actor.kind == Kind::Muse
+                            matches!(actor.kind, Kind::Muse | Kind::Copilot)
                                 && matches!(input.scope, PromptAuthority::ForkNotice { .. }),
                         )
                     })

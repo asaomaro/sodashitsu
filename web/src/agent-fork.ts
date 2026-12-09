@@ -36,7 +36,7 @@ export type ForkFailureReason = typeof failureReasons[number];
 export type ForkGitReason = typeof gitCheckoutReasons[number];
 type Unavailable = { status: 'unavailable'; reason: ForkUnavailableReason };
 
-export type ForkEngine = 'claude' | 'codex' | 'muse';
+export type ForkEngine = 'claude' | 'codex' | 'muse' | 'copilot';
 export type ForkPreview = { status: 'available'; engine: ForkEngine; session_head: string; preview_id: UUID } | Unavailable;
 export type ForkLaunch = Unavailable
   | (ForkOperation & { status: 'launched' | 'shell_not_ready' })
@@ -101,7 +101,7 @@ export function forkPreview(value: unknown): ForkPreview {
     case 'unavailable': return unavailable(value);
     case 'available': {
       const row = object(value, ['status', 'engine', 'session_head', 'preview_id']);
-      return { status: 'available', engine: reasonOf(row.engine, ['claude', 'codex', 'muse'] as const),
+      return { status: 'available', engine: reasonOf(row.engine, ['claude', 'codex', 'muse', 'copilot'] as const),
         session_head: forkSessionHead(row.session_head), preview_id: uuid(row.preview_id) };
     }
     default: throw new ProtocolError();

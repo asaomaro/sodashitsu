@@ -91,6 +91,19 @@ pub struct Sources {
 }
 
 impl Sources {
+    /// Internal home of the selected Copilot session-state root.
+    pub fn copilot_home(&self) -> Option<&Path> {
+        use std::os::unix::ffi::OsStrExt;
+        let home = self.copilot.as_deref()?.parent()?;
+        let bytes = home.as_os_str().as_bytes();
+        (home.is_absolute()
+            && bytes.len() <= 4096
+            && !bytes.contains(&0)
+            && !home
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir)))
+        .then_some(home)
+    }
     /// Configured data home for the internal Muse provider process; never a client-supplied path.
     pub fn muse_data_home(&self) -> Option<&Path> {
         use std::os::unix::ffi::OsStrExt;
