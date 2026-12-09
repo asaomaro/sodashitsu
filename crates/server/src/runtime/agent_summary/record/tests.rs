@@ -26,7 +26,7 @@ fn sample() -> Record {
             session: SessionId::parse("summary-record").unwrap(),
         },
         settings: Settings {
-            engine: Engine::Codex,
+            engine: Engine::Codex.into(),
             model: "test-model".to_owned(),
             effort: "medium".to_owned(),
         },
@@ -278,4 +278,30 @@ fn source_cache_is_distinct_from_runner_identity_and_keeps_core_names() {
     assert!(Record::parse(encoded.as_bytes(), &source).is_err());
     record.key.session = SessionId::parse("non-uuid").unwrap();
     assert!(record.encode().is_err());
+}
+
+#[test]
+fn oneshot_success_keeps_time_without_creating_a_dedicated_session() {
+    let mut record = sample();
+    record.settings.engine = RunnerKind::Muse;
+    record.execution = Some(Execution {
+        session: None,
+        generation: None,
+        created_at: 123,
+    });
+    let encoded = record.encode().unwrap();
+    let raw: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+    assert!(raw["session_id"].is_null());
+    assert!(raw["session_generation"].is_null());
+    assert_eq!(raw["updated_at_ms"], 123);
+    assert_eq!(
+        Record::parse(encoded.as_bytes(), &record.key).unwrap(),
+        record
+    );
+    let mut invalid = raw.clone();
+    invalid["session_id"] = json!("dedicated-123");
+    assert!(Record::parse(&serde_json::to_vec(&invalid).unwrap(), &record.key).is_err());
+    invalid = raw;
+    invalid["summary_kind"] = json!("codex");
+    assert!(Record::parse(&serde_json::to_vec(&invalid).unwrap(), &record.key).is_err());
 }

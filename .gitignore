@@ -16,3 +16,5 @@ __pycache__/
 /web/playwright-report/
 /web/.vite/
 /web/candidate-dist/
+
+/libexec/sodashitsu/cursor-summary/node_modules/

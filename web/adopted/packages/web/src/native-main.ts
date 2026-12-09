@@ -364,9 +364,8 @@ async function writeNativeSummary() {
   if (!summaryReady) { view.toast('要約設定を読み込めません。再接続して確認してください。'); return; }
   const value = summaryDraft; summaryDraft = undefined;
   const current = connection.client.localManagementConnection(), revision = summaryRevision, version = summaryVersion;
-  if (value && value.kind !== 'claude' && value.kind !== 'codex') { view.toast('この種類は要約に対応していません。'); await readNativeSummary(); return; }
   summaryWriting = true;
-  const saved = value ? {kind:value.kind as 'claude'|'codex',model:value.model,effort:value.effort ?? '',notification_summary:value.notificationSummary !== false,auto_update:value.autoUpdate === true} : null;
+  const saved = value ? {kind:value.kind,model:value.model,effort:value.effort ?? '',notification_summary:value.notificationSummary !== false,auto_update:value.autoUpdate === true} : null;
   let sent = false;
   try {
     const snapshot = await connection.client.saveSummarySettings(revision, saved, current, () => { sent = true; summaryUncertain = {value:saved,draft:value}; if (summaryDraft === undefined) summaryDraft = value; });

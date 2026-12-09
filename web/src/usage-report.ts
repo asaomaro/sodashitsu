@@ -3,9 +3,11 @@ import { integer, object, ProtocolError } from './protocol';
 import { insightParams } from './usage-insights';
 import { accountCostKey } from './agent-usage-accounts';
 
-export interface NativeReportRequest {kind:'claude'|'codex';model:string;accountKey:string|null;insights:UsageInsightsParams|null}
+export type ReportRunner = 'claude'|'codex'|'muse'|'agy'|'copilot';
+const reportRunners: readonly ReportRunner[] = ['claude','codex','muse','agy','copilot'];
+export interface NativeReportRequest {kind:ReportRunner;model:string;accountKey:string|null;insights:UsageInsightsParams|null}
 export function usageReportParams(input:NativeReportRequest) {
- if(input.kind!=='claude'&&input.kind!=='codex')throw new ProtocolError();
+ if(!reportRunners.includes(input.kind))throw new ProtocolError();
  const model=input.model;if(typeof model!=='string'||model.length>100||(model!==''&&(!/^[A-Za-z0-9]/.test(model)||/[^A-Za-z0-9._:/@+\-]/.test(model))))throw new ProtocolError();
  return {settings:{kind:input.kind,model:model||null},account_key:input.accountKey===null?null:accountCostKey(input.accountKey),insights:input.insights===null?null:insightParams(input.insights)};
 }
@@ -33,7 +35,7 @@ function document(v:unknown) {
 }
 const number=(v:unknown,max:number)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>max)throw new ProtocolError();return v;};
 const nullable=(v:unknown,read:(value:unknown)=>number)=>v===null?undefined:read(v);
-export function usageReportReply(v:unknown,kind:'claude'|'codex'):UsageReport {
+export function usageReportReply(v:unknown,kind:ReportRunner):UsageReport {
  if(new TextEncoder().encode(JSON.stringify(v)).length>1024*1024)throw new ProtocolError();
  const row=object(v,['version','document','text','kind','model','updated_at_ms','metrics']);
  if(row.version!==1||row.kind!==kind||typeof row.text!=='string'||row.text.length>128*1024||!(row.model===null||typeof row.model==='string'&&row.model.length<=100&&/^[A-Za-z0-9][A-Za-z0-9._:/@+\-]*$/.test(row.model)))throw new ProtocolError();

@@ -5,14 +5,27 @@ import type { Snapshot } from '../src/protocol';
 import { domain, W } from '../tests/fixtures';
 
 describe('native candidate connection', () => {
-  it('routes an explicit local report and rejects unsupported providers',async()=>{
+  it('routes all summary model catalogs with the requested refresh and reference source',async()=>{
+    const readSummaryModelOptions=vi.fn(async(kind:string)=>({kind,models:[],source:kind==='copilot'?'reference':'cli',checked_at_ms:1}));
+    const client={connectionId:'fixture-connection',readSummaryModelOptions} as unknown as Client;
+    const port=nativeConnection(client);
+    for(const kind of ['claude','codex','muse','agy','copilot','grok','cursor'] as const){
+      const result=await port.request('agent.model_options',{kind,refresh:true});
+      expect(readSummaryModelOptions).toHaveBeenLastCalledWith(kind,true,expect.any(Function));
+      expect(result.source).toBe(kind==='copilot'?'reference':'cli');
+      if(kind==='copilot')expect(result.message).toContain('現在の契約の候補とeffortは未取得');
+    }
+  });
+
+  it('routes the five existing local report runners',async()=>{
     const generateUsageReport=vi.fn(async()=>({text:'ok',kind:'claude',model:'',updatedAt:1}));
     const client={localManagementConnection:()=>()=>true,generateUsageReport} as unknown as Client;
     const port=nativeConnection(client);
-    await port.request('agent.usage_report',{settings:{kind:'claude',model:''}});
-    expect(generateUsageReport).toHaveBeenCalledTimes(1);
-    await expect(port.request('agent.usage_report',{settings:{kind:'muse',model:''}})).rejects.toThrow();
-    expect(generateUsageReport).toHaveBeenCalledTimes(1);
+    for(const kind of ['claude','codex','muse','agy','copilot'] as const){
+      await port.request('agent.usage_report',{settings:{kind,model:''}});
+      expect(generateUsageReport).toHaveBeenLastCalledWith(expect.objectContaining({kind}),expect.any(Function),expect.any(AbortSignal));
+    }
+    expect(generateUsageReport).toHaveBeenCalledTimes(5);
   });
 
   it('routes usage insights only to the local current owner',async()=>{

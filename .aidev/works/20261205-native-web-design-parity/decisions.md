@@ -606,3 +606,18 @@ D118の最小接続方針: 固定TSの`ProcessMatcher::agentResumeSessionId`と`
 - 一次根拠/検証: rootはMuse実1.4.25-R9361.1を私有HOME/echo/empty/read-onlyで動かし、固定session/readの同session・inline応答形を確認（toolCallを含む実応答は未検証）。Sol設計v3とTerra実装案をroot全読し、独立点検の途中offsetの全history採用を採用前に修正。対象Source/parser/index/codecと既存Vueの5種・絞込・追記・ツール・出力を同じ利用単位で確認する。正式T4全体受入・進捗加点はまだ行わない。
 
 D119の途中検証範囲: 新しい走査・正規化・cursor・公平性・投影はagent-usageの対象一式とprotocol/Webで検証し、serverは全testsの型検査・通常binary・既存Vueの実GUIと実SQLite非保存確認を行う。ChildGroup/取引commit/認証所有の既存実装は変更していないため、同じworkのserver libtestの大きな再buildを毎チェックポイントで反復せず、今回追加したMSP/SQLite unitの実行は残るT4実装とまとめて正式T4検証で行う。型検査をunitの実行と数えず、未実行の一覧を維持する。現段階の限定着地を正式T4受入へ読み替えない。
+
+
+## D120: 会話と通知の要約実行先を既存Vueの7選択へ接続する
+- 背景: D119をc53da8f9でcommit/push済み。固定TSのAgentToolsSettings/SummaryService/AgentIsolation/GrokCursorSummaryとCursor SDK supervisor/runtime/worker、各候補providerをrootが一次照合した。要約実行先と元会話のreaderは独立であり、core2専用sessionの所有に追加providerを混ぜない。
+- 決定: 要約専用の閉じたRunnerKind7を使い、Claude/Codexの専用ID/resume/claimを保つ。追加5種はsession指定なしの一回実行とし、成功時刻は保存する。既存の会話/通知executor、ChildGroup、取消/物理終了、現在run/設定CAS/publicationを再利用する。Muse/AGY/Copilot/Grokは元実装の固定CLI・最小設定/認証複製・出力検証を採用し、原典のVue・機械別候補取得へ結ぶ。モデル候補と許容effortを混同しない。
+- Cursor: 一般CLIに要約を代行させず、既存実装の公開SDK1.3.1の薄いNode adapterをRust所有の子で使う。SDK本体の再配布は前提にせず、製品の固定workerと依存宣言/lockから利用者が明示導入する任意依存とする。未導入/SDK認証なしは通常unavailableで、serverから自動npm/CLI login流用はしない。SDKの公開認証path解決と私有HOMEの境界・配布形の解決は採用前に具体確認する。
+- 範囲/検証: 同じT4の要約設定→生成→保存/再表示・通知側設定連携を単位とする。Grok/Cursorの会話readerや報告対応済みとはしない。モデル候補/CLI出力/資格情報と任意SDKの境界を私有fixtureで限定検証し、正式T4と大きなserver test buildはまとめる。新画面/旧設定reader/初回移行は追加しない。
+
+D120の共用生成導線の補足: rootが固定TS UsageAnalytics.vueを再照合し、元の分析実行先5種（Claude/Codex/Muse/AGY/Copilot）も同じSummaryService.runPromptを使うことを確認した。native候補は同じ5選択を表示する一方3種をdisabled/早期拒否し、分析protocol/Web codecは2限定だった。同じexecutor利用単位として既存5選択を接続する。要約7種と元分析5選択を区別し、Grok/Cursorの分析選択や新UIは追加しない。`agent_usage_analysis`・Web usage-report・採用UsageAnalytics/native-mainを対象に加える。
+
+D120の設定と実行の制約を原典へ合わせる補正: rootが固定TSのSummarySettingsSchemaとAgentToolsSettings、Cursor SDK supervisorを再照合し、Cursorは空modelの設定保存を許可し、生成の入口でのみ明示modelを要求すると確認した。設計案の「空modelの設定保存も拒否」を撤回する。元の種類切替→既定/空model保存→候補選択の制御を維持し、Cursor専用draft UIや採用protocolの追加refineを作らない。実際のCursor生成はmodel必須・独立effort不可・resume不可を保つ。原典Vueを活かすための制約配置の修正で、新UIや不正生成を許可する変更ではない。
+
+D120分析ルートの実接続での補正: 元5選択のMuseを実GUIから送ったところ、CLI起動前にunavailableとなった。rootが実dispatcherまで追い、`ws/usage_analysis.rs`に以前の3種未対応の暫定判定（kindをClaudeへ書換えてshape検証し拒否）が残ると確定した。これを削除し、元のkindのまま厳密なRequest::parse（5種類のみ）へ通す。認証/接続/容量/所有とpublicationは変えず、別contextの修正限定点検は未解決0。追加対象に当該WSと既存WS取消試験を含め、同じGUI/新binaryで成功を確認する。通常buildを先に通したv1は、この追加修正を含まない候補として識別する。
+
+D120分析応答の追加補正: WS拒否を外した通常v2ではCLI生成まで成功したが、protocol Reply::encodeに残った2種限定検査で応答が破棄された。rootは要求だけを広げた見落としを修正し、元5種限定の共通report_runnerをRequest/Replyで共有した。Grok/Cursorを分析へ追加せず、既存文書/数値上限も維持する。同じGUI・CLI・assetsでserverだけv3へ替え、Museの資料取得から既存カード表示まで成功。別Terraの修正点検で未解決0、protocol4件も成功。

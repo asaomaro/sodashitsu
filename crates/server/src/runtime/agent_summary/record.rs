@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use sodashitsu_protocol::{
     agent_conversation::{Cursor, FILE_BYTES},
     agent_report::{Engine, ReportedEngine, SessionId},
+    agent_summary::RunnerKind,
     json::{self as wire, Limits},
 };
 use std::fmt::{self, Write};
@@ -61,7 +62,7 @@ impl SourceKey {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::runtime) struct Settings {
-    pub engine: Engine,
+    pub engine: RunnerKind,
     pub model: String,
     pub effort: String,
 }
@@ -71,7 +72,7 @@ impl Settings {
         value: &sodashitsu_protocol::agent_summary::SavedSettings,
     ) -> Result<Self> {
         Self {
-            engine: Engine::parse(&value.kind).ok_or(Error::InvalidInput)?,
+            engine: RunnerKind::parse(&value.kind).ok_or(Error::InvalidInput)?,
             model: value.model.clone(),
             effort: value.effort.clone(),
         }
@@ -94,8 +95,8 @@ impl Settings {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::runtime) struct Execution {
-    pub session: SessionId,
-    pub generation: uuid::Uuid,
+    pub session: Option<SessionId>,
+    pub generation: Option<uuid::Uuid>,
     pub created_at: u64,
 }
 
@@ -154,8 +155,18 @@ impl Record {
             && self.cursor.offset() <= self.observed_size
             && self.execution.as_ref().is_none_or(|execution| {
                 execution.created_at != 0
-                    && !execution.generation.is_nil()
-                    && super::sessions::valid_dedicated_id(self.settings.engine, &execution.session)
+                    && match (
+                        self.settings.engine.core(),
+                        &execution.session,
+                        execution.generation,
+                    ) {
+                        (Some(engine), Some(session), Some(generation)) => {
+                            !generation.is_nil()
+                                && super::sessions::valid_dedicated_id(engine, session)
+                        }
+                        (None, None, None) => true,
+                        _ => false,
+                    }
             })
     }
 
@@ -175,8 +186,8 @@ impl Record {
                 "cursor": self.cursor,
                 "observed_size": self.observed_size,
                 "history_incomplete": self.history_incomplete,
-                "session_id": self.execution.as_ref().map(|execution| execution.session.as_str()),
-                "session_generation": self.execution.as_ref().map(|execution| execution.generation),
+                "session_id": self.execution.as_ref().and_then(|execution| execution.session.as_ref().map(SessionId::as_str)),
+                "session_generation": self.execution.as_ref().and_then(|execution| execution.generation),
                 "updated_at_ms": self.execution.as_ref().map(|execution| execution.created_at),
             }),
             LIMITS,
@@ -193,17 +204,28 @@ impl Record {
         {
             return Err(Error::InvalidState);
         }
-        let engine = Engine::parse(&raw.summary_kind).ok_or(Error::InvalidState)?;
+        let engine = RunnerKind::parse(&raw.summary_kind).ok_or(Error::InvalidState)?;
         let execution = match (raw.session_id, raw.session_generation, raw.updated_at_ms) {
             (serde_json::Value::Null, serde_json::Value::Null, serde_json::Value::Null) => None,
+            (
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+                serde_json::Value::Number(created_at),
+            ) => Some(Execution {
+                session: None,
+                generation: None,
+                created_at: created_at.as_u64().ok_or(Error::InvalidState)?,
+            }),
             (
                 serde_json::Value::String(session),
                 serde_json::Value::String(generation),
                 serde_json::Value::Number(created_at),
             ) => Some(Execution {
-                session: SessionId::parse(&session).ok_or(Error::InvalidState)?,
-                generation: sodashitsu_protocol::pane_invocation::parse_id(&generation)
-                    .ok_or(Error::InvalidState)?,
+                session: Some(SessionId::parse(&session).ok_or(Error::InvalidState)?),
+                generation: Some(
+                    sodashitsu_protocol::pane_invocation::parse_id(&generation)
+                        .ok_or(Error::InvalidState)?,
+                ),
                 created_at: created_at.as_u64().ok_or(Error::InvalidState)?,
             }),
             _ => return Err(Error::InvalidState),

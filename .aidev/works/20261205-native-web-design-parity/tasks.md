@@ -257,3 +257,12 @@ D118限定チェックポイント: AGY履歴の一回再開→新pane/run・固
 D119のT4追加対象: 既存UsageInsightsPanel/UsageAnalyticsPanelの期間・種類・親子/ツール・CSV/JSONを維持し、`agent-usage/{insights,source/insights,muse,agy}`とserverの単一数値index/broker/muse_msp/既存history・report導線、protocol/Web codecを5種へ接続する。数値parser共用・型付きMuse投影・EOF/offset/再試行/公平性・同取引保存・本文/args非保存を短い対象試験で先行確認し、通常binary/assetsと隔離GUIで操作を確認する。独立点検は保存/cursor/プロトコル・所有の境界が対象。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。新画面/旧索引救済は追加しない、正式T4は残差全体の完了後。
 
 D119限定チェックポイント: 現利用量と共有した数値検査・5種cursor/公平性・Muse EOF/1回/再試行・AGY toolsを210 domain/1 protocol/Web3/型で確認。通常candidateと既存Vueで5種・種類別数値/ツール・追記/再入/CSV/JSON、実SQLiteの本文/引数/生ID/絶対path非保存を確認。Source/取引の現行保存のみで移行処理なし。追加server unit実行と正式T4全体受入は残実装とまとめる。全体率は据置き。
+
+
+D120のT4追加対象: `protocol/agent_summary`、`runtime/agent_summary/{record,settings,executor,catalog,jobs}`と通知report、関連WS、採用`AgentToolsSettings`とnative summary codec。要約専用7種の設定→モデル候補→一回生成→保存/再表示と通知の同設定を既存導線で完結させる。core2専用IDとsource/report5種は広げず、追加5種のresume拒否・日時保存・runner別argv/認証・出力・取消の境界を確認する。Cursor固定SDK adapter/任意依存は製品配布と同じ信頼境界で準備し、不在時をunavailableとして扱う。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。独立点検は設定保存/所有/プロトコル/資格情報の接点、正式T4は未チェック。
+
+D120共用導線の追加対象: `protocol/agent_usage_analysis.rs`、`web/src/usage-report.ts`と既存試験、採用`dashboard/UsageAnalytics.vue`の元5実行先と`native-main.ts`の共有設定writer。分析を7選択へ独自拡張せず、元5種類を同じ固定executorへ接続する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。
+
+D120分析の実接続で追加した対象: `runtime/ws/usage_analysis.rs`の暫定未対応拒否を削除し、既存`panes/tests/agent_conversation_ws::usage_analysis_ws_cancel_is_connection_scoped_and_settles_fake_child`も元5選択/不正要求/接続別取消/物理終了の範囲で更新する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。要約7種と分析5種の入口の結合点は独立修正点検を行った。
+
+D120限定チェックポイント: 要約専用7種と元分析5種の既存設定/実行/保存の結線を、protocol/Web/Nodeと新serverの関連73件、通常binary/既存Vueの隔離GUIで確認。旧Window guard・分析WS拒否・応答2種validatorの回帰を修正し、修正前失敗と同一操作の成功/独立修正点検を記録。CursorのSDK無しはunavailable、SDK実モデル/実資格情報は未検証。D119の追加server2件も実行済み。正式T4の残会話source・remote代表・全体受入は引き続き未チェック。

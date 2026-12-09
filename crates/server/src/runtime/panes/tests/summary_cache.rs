@@ -16,7 +16,7 @@ use std::{
 
 fn settings() -> Settings {
     Settings {
-        engine: Engine::Codex,
+        engine: Engine::Codex.into(),
         model: "summary-test-model".to_owned(),
         effort: "medium".to_owned(),
     }
@@ -1319,7 +1319,7 @@ async fn copilot_current_report_reuses_source_cache_updates_and_rebuilds_without
     assert_eq!(first.snapshot.engine, ReportedEngine::Copilot);
     assert_eq!(first.snapshot.messages[0].text, "最初");
     let saved = first.complete("要約".into()).await.unwrap();
-    assert_eq!(saved.record.settings.engine, Engine::Codex);
+    assert_eq!(saved.record.settings.engine, Engine::Codex.into());
     assert!(matches!(
         plan(&f, &lease, target, Mode::Cached).await,
         Plan::Cached(_)

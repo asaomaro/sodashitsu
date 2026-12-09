@@ -89,3 +89,20 @@ D118限定点検の実行補完: 修正した新WSを含む型検査と実行で
 - 数値parserは現利用量から共有し、AGY親子の不明をMainと推定しない。DBは同名schema2と未知版拒否のみで、旧版移行や別索引を追加していない。Web試験は既存のinclude対象に含まれる。正式T4/cross/fresh finalは後続。
 
 D119実行補完: Source210/protocol1/Web3/型検査・通常build、既存Vueの5種・絞込/両ツール/追記/再入/出力と実SQLite非保存のGUIが成功。絞込で閉じるdetailsへ試験が追従しなかった点をprivate driverだけ補正し、製品・候補は同一。Rootは成功画像2枚とSQL safe結果を確認。新server unitは型検査済みで実行は正式T4に集約、正式全体点検は継続。
+
+
+## D120 限定点検（正式T4全体点検の前）
+- Cursor Node adapter/lock/任意依存の配布、core ID/成功時刻の境界とCursor Rust実行案を別Terraで局所点検し、具体的未解決must/should0。rootは全提案と原典CLI/公開SDK境界を直接照合した。
+- root全読でAGY executableの実行権限、metadata RPCのid2 error、非stream CLIのexit成否を補正。catalog追加kindはcallerが消えても所有taskが同kind mutex・実子の終了・cache更新を継続し、timeoutでもsettledを待って次を許可する案を採用。Copilotは原典の参考8件とreference出所へ補完し、native model options bridgeと共有設定writer/分析元5選択を接続。
+- [must][conv:-] 採用ConversationWindow.generateに旧2種だけの早期returnが残り、追加5種で要約ボタンが無反応 / rootが実物を読み除去、別Terraの修正差分再点検で解消。修正前candidate assetsを保存済みで、同じGUI/新serverによる送出の負対照と成功確認は後続。
+- 途中のserver --tests型とWeb対象21件は成功、初回Web型コマンドのproject指定漏れを採用Vue用へ修正後、report bridgeのunion絞込の不足を明示条件で補正しvue-tsc/build成功。既存2種限定の無反応を試験済みとしない。
+- 通常build/実GUI/追加unitの実行と正式T4/cross/fresh finalは後続。
+
+- [must][conv:-] 分析の元5実行先をcodec/要求へ接続しても、WS dispatcherがMuse/AGY/Copilotのkindを書換えてunavailable拒否していた / 追加GUIが実CLI未起動を検出、rootが暫定書換え/拒否だけ削除。元5限定の厳密parseと認証・容量・start_report/authorityを維持し、別Terraの限定再点検で未解決0。新通常binaryによる実GUI成功は後続。
+
+- [must][conv:-] 分析WSの修正後もReply::encodeがClaude/Codex限定で、有効なMuse生成文書を送れなかった / rootが実CLI probeで起動・JSON完了を確認後、Request/Reply共通の元5種validatorへ修正。別Terra runners-review-v4で未解決0。同じGUIで修正前失敗→server差替え後にカード表示成功。
+- 要約旧guardの回帰は同じdriver/serverで旧assets送出0・修正assets送出1を確認し、4追加CLIの保存・再表示まで成功。CursorはSDKなしの既存unavailableを確認。実vendorモデルの受入や正式T4全体点検とはしない。
+
+- D120最終追加差分の限定点検 runners-review-v5 はMust/Should0。catalog試験の同期競合という初期指摘は、lockのtokio-macros既定current_threadと同一poll内のstarted採取をroot/別Terraで照合して撤回。製品も試験も変更せず、不要な再コンパイルを追加しない。正式T4/cross/fresh finalは継続。
+
+D120実行補完: server新binaryの関連73 distinct成功、初回のstate初期化失敗はumask0022の私有試験設定だけを077へ補正し、同じbinaryで成功。生成/保存/取消の保護は変更しない。通常候補/既存Vueの要約4追加CLIとMuse分析表示を確認。実vendor/正式T4全体受入の残差を保持してcheckpoint commitへ進める。

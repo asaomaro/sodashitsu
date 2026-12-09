@@ -2407,9 +2407,11 @@ async fn usage_analysis_ws_cancel_is_connection_scoped_and_settles_fake_child() 
         .fixture_programs(programs, codex_source);
     let mut owner = Socket::open(&f, &f.cookie).await;
     let mut other = Socket::open(&f, &f.cookie).await;
-    for kind in ["copilot", "muse", "agy"] {
+    // Report generation retains the original five choices; Grok and Cursor
+    // are summary runners, not additional report choices.
+    for kind in ["grok", "cursor"] {
         let response = owner.call("agent_usage_analysis_generate", Some(json!({"settings":{"kind":kind,"model":null},"account_key":null,"insights":null}))).await;
-        assert_eq!(response["error"]["code"], "unavailable");
+        assert_eq!(response["error"]["code"], "invalid_request");
     }
     let unknown = owner.call("agent_usage_analysis_generate", Some(json!({"settings":{"kind":"unknown","model":null},"account_key":null,"insights":null}))).await;
     assert_eq!(unknown["error"]["code"], "invalid_request");

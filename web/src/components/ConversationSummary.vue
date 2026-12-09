@@ -33,7 +33,7 @@ const generation = shallowRef<AbortController>();
 let subscription: UUID | undefined, closed = false, modelRequest = 0, cacheRequest = 0;
 const socket = props.client.summaryConnection();
 const live = () => !closed && socket() && props.current();
-const engineName = (kind: SummaryEngine) => kind === 'claude' ? 'Claude Code' : 'Codex';
+const engineName = (kind: SummaryEngine) => ({claude:'Claude Code',codex:'Codex',muse:'Muse',agy:'Antigravity CLI',copilot:'Copilot CLI',grok:'Grok',cursor:'Cursor'})[kind];
 const availableEfforts = computed(() => catalog.value?.models.find(row => row.id === settings.value.model)?.efforts
   ?? summaryEfforts[settings.value.kind]);
 const unsupportedEffort = computed(() => settings.value.effort !== '' &&
@@ -323,6 +323,7 @@ onBeforeUnmount(() => {
         <select id="summary-engine" :value="settings.kind" @change="selectEngine">
           <option value="claude">Claude Code</option>
           <option value="codex">Codex</option>
+          <option value="muse">Muse</option><option value="agy">Antigravity CLI</option><option value="copilot">Copilot CLI</option><option value="grok">Grok</option><option value="cursor">Cursor</option>
         </select>
       </div>
       <div class="summary-setting">

@@ -650,7 +650,7 @@ impl Service {
             .map_err(failure)?,
         );
         let settings = Settings {
-            engine: request.settings.engine,
+            engine: request.settings.engine.into(),
             model: request.settings.model.clone().unwrap_or_default(),
             effort: String::new(),
         }
@@ -738,10 +738,14 @@ impl Service {
                     let setup_deadline = context.deadline() - executor::TIMEOUT;
                     Ok(
                         executor.run(context, &settings, None, &prompt, |command, id| {
-                            let key = id.map(|id| Key {
-                                engine: settings.engine,
-                                session: id.clone(),
-                            });
+                            let key = match (id, settings.engine.core()) {
+                                (Some(id), Some(engine)) => Some(Key {
+                                    engine,
+                                    session: id.clone(),
+                                }),
+                                (None, _) => None,
+                                _ => return Err(executor::Failure::Invalid),
+                            };
                             panes
                                 .spawn_summary_process(
                                     command,

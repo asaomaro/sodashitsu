@@ -9,6 +9,62 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
+/// Closed set of summary runners, independent of the conversation source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RunnerKind {
+    Claude,
+    Codex,
+    Muse,
+    Agy,
+    Copilot,
+    Grok,
+    Cursor,
+}
+
+impl RunnerKind {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "muse" => Some(Self::Muse),
+            "agy" => Some(Self::Agy),
+            "copilot" => Some(Self::Copilot),
+            "grok" => Some(Self::Grok),
+            "cursor" => Some(Self::Cursor),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Muse => "muse",
+            Self::Agy => "agy",
+            Self::Copilot => "copilot",
+            Self::Grok => "grok",
+            Self::Cursor => "cursor",
+        }
+    }
+
+    pub fn core(self) -> Option<Engine> {
+        match self {
+            Self::Claude => Some(Engine::Claude),
+            Self::Codex => Some(Engine::Codex),
+            _ => None,
+        }
+    }
+}
+
+impl From<Engine> for RunnerKind {
+    fn from(engine: Engine) -> Self {
+        match engine {
+            Engine::Claude => Self::Claude,
+            Engine::Codex => Self::Codex,
+        }
+    }
+}
+
 /// The machine's explicitly saved summary settings. This is distinct from the
 /// per-request generation settings, which may also contain a session id.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -51,7 +107,7 @@ impl SetSettings {
             serde_json::from_value(fields.settings).map_err(|_| Error::InvalidJson)?;
         if settings
             .as_ref()
-            .is_some_and(|value| Engine::parse(&value.kind).is_none())
+            .is_some_and(|value| RunnerKind::parse(&value.kind).is_none())
         {
             return Err(Error::InvalidJson);
         }
@@ -66,12 +122,12 @@ pub struct CatalogRequest {
     pub workspace_id: Uuid,
     pub pane_id: Uuid,
     pub run_id: Uuid,
-    pub engine: Engine,
+    pub engine: RunnerKind,
 }
 
 /// Settings-level model options are local to the serving machine, not a pane.
 pub struct ModelOptionsRequest {
-    pub engine: Engine,
+    pub engine: RunnerKind,
     pub refresh: bool,
 }
 impl ModelOptionsRequest {
@@ -84,7 +140,7 @@ impl ModelOptionsRequest {
         }
         let fields: Fields = serde_json::from_value(value).map_err(|_| Error::InvalidJson)?;
         Ok(Self {
-            engine: Engine::parse(&fields.kind).ok_or(Error::InvalidJson)?,
+            engine: RunnerKind::parse(&fields.kind).ok_or(Error::InvalidJson)?,
             refresh: fields.refresh,
         })
     }
@@ -106,7 +162,7 @@ impl CatalogRequest {
             workspace_id: id(&fields.workspace_id)?,
             pane_id: id(&fields.pane_id)?,
             run_id: id(&fields.run_id)?,
-            engine: Engine::parse(&fields.kind).ok_or(Error::InvalidJson)?,
+            engine: RunnerKind::parse(&fields.kind).ok_or(Error::InvalidJson)?,
         })
     }
 }
@@ -168,7 +224,7 @@ pub struct Generation {
 }
 
 pub struct Settings {
-    pub engine: Engine,
+    pub engine: RunnerKind,
     pub model: String,
     pub effort: String,
     pub resume: Option<SessionId>,
@@ -203,10 +259,13 @@ impl Generation {
         let raw: RawSettings =
             serde_json::from_value(fields.remove("settings").ok_or(Error::InvalidJson)?)
                 .map_err(|_| Error::InvalidJson)?;
-        let engine = Engine::parse(&raw.kind).ok_or(Error::InvalidJson)?;
+        let engine = RunnerKind::parse(&raw.kind).ok_or(Error::InvalidJson)?;
         let resume = if raw.session_id.is_empty() {
             None
         } else {
+            if engine.core().is_none() {
+                return Err(Error::InvalidJson);
+            }
             Some(SessionId::parse(&raw.session_id).ok_or(Error::InvalidJson)?)
         };
         let source = parse_cached(value)?;
@@ -297,7 +356,7 @@ mod tests {
         request["settings"] = json!({"kind":"codex","model":"","session_id":""});
         let generation = Generation::parse(request.clone()).unwrap();
         assert_eq!(generation.mode, Mode::Update);
-        assert_eq!(generation.settings.engine, Engine::Codex);
+        assert_eq!(generation.settings.engine, RunnerKind::Codex);
         assert!(generation.settings.effort.is_empty() && generation.settings.resume.is_none());
         request["mode"] = json!("rebuild");
         request["settings"]["session_id"] = json!("dedicated-123");
@@ -333,16 +392,27 @@ mod tests {
     }
 
     #[test]
+    fn only_core_runners_accept_a_dedicated_session() {
+        for kind in ["muse", "agy", "copilot", "grok", "cursor"] {
+            let mut request = source();
+            request["settings"] = json!({"kind":kind,"model":"example","session_id":""});
+            assert!(Generation::parse(request.clone()).is_ok(), "{kind}");
+            request["settings"]["session_id"] = json!("dedicated-123");
+            assert!(Generation::parse(request).is_err(), "{kind}");
+        }
+    }
+
+    #[test]
     fn summary_model_catalog_uses_only_the_current_pane_and_supported_engine() {
         let mut options = source();
         assert!(CatalogRequest::parse(options.clone()).is_err());
         options.as_object_mut().unwrap().remove("session_id");
         options["kind"] = json!("codex");
         let catalog = CatalogRequest::parse(options.clone()).unwrap();
-        assert_eq!(catalog.engine, Engine::Codex);
+        assert_eq!(catalog.engine, RunnerKind::Codex);
         assert_eq!(catalog.run_id, Uuid::from_u128(3));
         for (field, value) in [
-            ("kind", json!("copilot")),
+            ("kind", json!("unknown")),
             ("run_id", json!(Uuid::nil())),
             ("path", json!("models_cache.json")),
         ] {

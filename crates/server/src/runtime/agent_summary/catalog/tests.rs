@@ -565,3 +565,133 @@ async fn codex_direct_probe_rejects_parent_managed_child_and_never_sends_mutatio
     }
     peer.await.unwrap();
 }
+
+#[tokio::test]
+async fn muse_catalog_keeps_owner_after_caller_abort_and_shares_pending_refresh() {
+    const CHILD: &str = "SODA_TEST_MUSE_CATALOG_CACHE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let bin = root.path().join("bin");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&bin).unwrap();
+        executable(
+            &bin.join("muse"),
+            r##"#!/usr/bin/python3
+import json, os, sys, time
+from pathlib import Path
+root = Path(__file__).parent
+assert sys.argv[1:] == ['serve', '--disable-shell', '--disable-write']
+assert os.environ.get('MUSE_NO_AUTO_UPDATE') == '1'
+assert os.environ.get('MUSE_LOGIN') == '0'
+assert not any(k.startswith(('SODA_', 'SODACTL_')) for k in os.environ)
+with (root / 'calls').open('a') as out:
+    out.write('started\n')
+request = json.loads(sys.stdin.readline())
+assert request['id'] == 1 and request['method'] == 'initialize'
+print(json.dumps({'jsonrpc':'2.0','id':1,'result':{}}), flush=True)
+notice = json.loads(sys.stdin.readline())
+assert notice['method'] == 'initialized' and notice['params'] == {}
+request = json.loads(sys.stdin.readline())
+assert request['id'] == 2 and request['method'] == 'model/list' and request['params'] == {}
+(root / 'awaiting').write_text('1')
+deadline = time.monotonic() + 7
+while not (root / 'release').exists():
+    if time.monotonic() >= deadline:
+        raise TimeoutError('release not observed')
+    time.sleep(0.01)
+print(json.dumps({'jsonrpc':'2.0','id':2,'result':{'models':[{'modelId':'fixture-model','displayLabel':'Fixture','variants':['high']}]}}), flush=True)
+"##,
+        );
+        let name = concat!(
+            module_path!(),
+            "::muse_catalog_keeps_owner_after_caller_abort_and_shares_pending_refresh"
+        );
+        let (_, name) = name.split_once("::").unwrap();
+        let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--test-threads=1"])
+            .env(CHILD, root.path())
+            .env("HOME", &home)
+            .env("PATH", &bin)
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("MUSE_AUTH_PATH")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let status = tokio::time::timeout(Duration::from_secs(20), child.wait())
+            .await
+            .expect("isolated catalog test timed out")
+            .unwrap();
+        assert!(status.success(), "isolated catalog test failed: {status}");
+        return;
+    }
+
+    let root = PathBuf::from(std::env::var_os(CHILD).unwrap());
+    let bin = root.join("bin");
+    let catalog = Catalog::default();
+    let first_catalog = catalog.clone();
+    let first =
+        tokio::spawn(async move { first_catalog.read_refresh(RunnerKind::Muse, true).await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !bin.join("awaiting").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("first metadata request did not reach model/list");
+    first.abort();
+    assert!(matches!(first.await, Err(error) if error.is_cancelled()));
+
+    let second_catalog = catalog.clone();
+    let (entered, started) = tokio::sync::oneshot::channel();
+    let second = tokio::spawn(async move {
+        let _ = entered.send(());
+        second_catalog.read_refresh(RunnerKind::Muse, true).await
+    });
+    started.await.unwrap();
+    assert!(
+        !second.is_finished(),
+        "second refresh should wait for the in-flight query"
+    );
+    assert_eq!(
+        fs::read_to_string(bin.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    fs::write(bin.join("release"), b"1").unwrap();
+    let options = tokio::time::timeout(Duration::from_secs(5), second)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        encoded(options)["models"],
+        json!([{"id":"fixture-model","label":"Fixture","efforts":["high"]}])
+    );
+    let cached = catalog.read_refresh(RunnerKind::Muse, false).await.unwrap();
+    assert_eq!(encoded(cached)["source"], "cli");
+    assert_eq!(
+        fs::read_to_string(bin.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    let refreshed = tokio::time::timeout(
+        Duration::from_secs(5),
+        catalog.read_refresh(RunnerKind::Muse, true),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(encoded(refreshed)["models"][0]["id"], "fixture-model");
+    assert_eq!(
+        fs::read_to_string(bin.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+}

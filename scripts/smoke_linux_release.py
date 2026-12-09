@@ -27,6 +27,17 @@ def tracked(repo, commit, path):
 
 def extract(archive, directory, commit, repo):
     names = {"bin/soda", "bin/sodactl", "INSTALL.md", "manifest.json"}
+    source_files = subprocess.check_output(
+        ["git", "-C", repo, "ls-tree", "-r", "--name-only", commit,
+         "libexec/sodashitsu/cursor-summary/"], timeout=10, text=True,
+    ).splitlines()
+    adapter = {"libexec/sodashitsu/cursor-summary/" + name for name in
+               ("worker.mjs", "runtime.mjs", "package.json", "package-lock.json")}
+    # An older baseline archive need not contain the optional adapter. Validate
+    # the exact resources declared by each tested source revision.
+    if source_files:
+        assert adapter.issubset(source_files)
+        names.update(adapter)
     with tarfile.open(archive, "r:gz") as package:
         members = package.getmembers()
         package_root, separator, _ = members[0].name.partition("/")
@@ -51,6 +62,8 @@ def extract(archive, directory, commit, repo):
     assert (release / "INSTALL.md").read_bytes() == tracked(
         repo, manifest["instructionsCommit"], "docs/linux-release.md",
     )
+    for name in names & adapter:
+        assert (release / name).read_bytes() == tracked(repo, commit, name)
     assert all(os.access(release / "bin" / name, os.X_OK) for name in ("soda", "sodactl"))
     return release / "bin", manifest
 

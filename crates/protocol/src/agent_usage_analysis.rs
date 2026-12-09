@@ -1,10 +1,21 @@
-use crate::{agent_report::Engine, agent_usage_insights, json};
+use crate::{agent_summary::RunnerKind, agent_usage_insights, json};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
+fn report_runner(kind: &str) -> Option<RunnerKind> {
+    match RunnerKind::parse(kind)? {
+        runner @ (RunnerKind::Claude
+        | RunnerKind::Codex
+        | RunnerKind::Muse
+        | RunnerKind::Agy
+        | RunnerKind::Copilot) => Some(runner),
+        _ => None,
+    }
+}
+
 pub struct Settings {
-    pub engine: Engine,
+    pub engine: RunnerKind,
     pub model: Option<String>,
 }
 pub struct Request {
@@ -27,7 +38,7 @@ impl Request {
         {
             return None;
         }
-        let engine = Engine::parse(settings["kind"].as_str()?)?;
+        let engine = report_runner(settings["kind"].as_str()?)?;
         let model = match &settings["model"] {
             Value::Null => None,
             Value::String(s) => {
@@ -442,7 +453,7 @@ impl Document {
 impl Reply {
     pub fn encode(&self, id: u32) -> Result<String, json::Error> {
         if self.version != 1
-            || !matches!(self.kind.as_str(), "claude" | "codex")
+            || report_runner(&self.kind).is_none()
             || !self.document.valid()
             || self.text != self.document.text()
             || self.updated_at_ms > agent_usage_insights::MAX_SAFE
@@ -504,7 +515,17 @@ mod tests {
                 cost_usd: Some(4_864_000_000_000.0),
             },
         };
-        assert!(reply.encode(1).is_ok());
+        for kind in ["claude", "codex", "muse", "agy", "copilot"] {
+            reply.kind = kind.into();
+            let encoded = reply.encode(1).unwrap();
+            let wire: Value = serde_json::from_str(&encoded).unwrap();
+            assert_eq!(wire["result"]["kind"], kind);
+        }
+        for kind in ["grok", "cursor", "unknown"] {
+            reply.kind = kind.into();
+            assert!(reply.encode(1).is_err());
+        }
+        reply.kind = "codex".into();
         reply.metrics.sub_ratio = Some(100.01);
         assert!(reply.encode(1).is_err());
         reply.metrics.sub_ratio = None;
@@ -537,6 +558,19 @@ mod tests {
         let good =
             json!({"settings":{"kind":"codex","model":null},"account_key":null,"insights":null});
         assert!(Request::parse(good.clone()).is_some());
+        for kind in ["claude", "codex", "muse", "agy", "copilot"] {
+            let mut request = good.clone();
+            request["settings"]["kind"] = json!(kind);
+            assert_eq!(
+                Request::parse(request).unwrap().settings.engine.as_str(),
+                kind
+            );
+        }
+        for kind in ["grok", "cursor"] {
+            let mut request = good.clone();
+            request["settings"]["kind"] = json!(kind);
+            assert!(Request::parse(request).is_none());
+        }
         for key in ["settings", "account_key", "insights"] {
             let mut bad = good.clone();
             bad.as_object_mut().unwrap().remove(key);
@@ -548,7 +582,7 @@ mod tests {
             assert!(Request::parse(bad).is_none());
         }
         let mut bad = good.clone();
-        bad["settings"]["kind"] = json!("copilot");
+        bad["settings"]["kind"] = json!("unknown");
         assert!(Request::parse(bad).is_none());
         let mut bad = good;
         bad["settings"]["model"] = json!("--danger");

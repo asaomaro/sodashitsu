@@ -94,25 +94,12 @@ pub(super) async fn dispatch(
     };
     match request.method {
         Method::AgentUsageAnalysisGenerate => {
-            let Some(mut params) = request.params else {
+            let Some(params) = request.params else {
                 return reject(id, "invalid_request", socket, shared, lease).await;
             };
-            // Validate the entire request even for a known unsupported provider.
-            // Otherwise malformed settings could be misclassified as unavailable.
-            let unsupported = params
-                .get("settings")
-                .and_then(|v| v.get("kind"))
-                .and_then(Value::as_str)
-                .is_some_and(|kind| matches!(kind, "copilot" | "muse" | "agy"));
-            if unsupported {
-                params["settings"]["kind"] = Value::String("claude".into());
-            }
             let Some(parsed) = agent_usage_analysis::Request::parse(params) else {
                 return reject(id, "invalid_request", socket, shared, lease).await;
             };
-            if unsupported {
-                return reject(id, "unavailable", socket, shared, lease).await;
-            }
             if slot.is_some() {
                 return reject(id, "capacity", socket, shared, lease).await;
             }

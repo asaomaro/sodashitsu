@@ -234,7 +234,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const input=params as ParamsOf<'agent.usage_report'>;
       if(Boolean(input.history)!==Boolean(input.insights))throw new OperationError('unavailable');
       const kind=input.settings.kind;
-      if(kind!=='claude'&&kind!=='codex')throw new OperationError('unavailable');
+      if(kind!=='claude'&&kind!=='codex'&&kind!=='muse'&&kind!=='agy'&&kind!=='copilot')throw new OperationError('unavailable');
       const insights=input.insights && input.history ? {...input.history,...input.insights} : null;
       return await client.generateUsageReport({kind,model:input.settings.model,accountKey:input.accountKey??null,insights},current,new AbortController().signal) as ResultOf<M>;
     }
@@ -258,11 +258,10 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     }
     if (method === 'agent.model_options') {
       const input = params as ParamsOf<'agent.model_options'>;
-      if (input.kind !== 'claude' && input.kind !== 'codex') throw new OperationError('unavailable');
       const connection = client.connectionId, current = () => !!connection && client.connectionId === connection;
       if (!current()) throw new OperationError('stale_connection');
       const catalog = await client.readSummaryModelOptions(input.kind, input.refresh === true, current);
-      return { models:catalog.models, source:catalog.source, fetchedAt:catalog.checked_at_ms, message:'' } as ResultOf<M>;
+      return { models:catalog.models, source:catalog.source, fetchedAt:catalog.checked_at_ms, message:catalog.source==='reference'?'Copilot CLI 0.0.362の公開定義を基にした参考候補です。現在の契約の候補とeffortは未取得です。':'' } as ResultOf<M>;
     }
     if(method==='agent.kinds') {
       const input=params as ParamsOf<'agent.kinds'>,workspace=input.workspaceId,tab=input.tabId;

@@ -1,6 +1,7 @@
 //! Independent bounded, read-only model catalog for the serving machine.
 mod claude;
 pub(in crate::runtime) mod codex;
+mod extra;
 mod metadata;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,9 @@ use sodashitsu_persist::{
     Kind,
     operation::{OperationPool, Outcome},
 };
+#[cfg(test)]
 use sodashitsu_protocol::agent_report::Engine;
+use sodashitsu_protocol::agent_summary::RunnerKind;
 use std::{
     path::PathBuf,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -24,14 +27,28 @@ pub(in crate::runtime) fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(12)
 }
 
-#[derive(Default)]
+#[derive(Clone)]
 pub(in crate::runtime) struct Catalog {
     operations: OperationPool,
+    extra_cache: std::sync::Arc<[tokio::sync::Mutex<Option<(Instant, Options)>>; 5]>,
     #[cfg(test)]
-    fixture: std::sync::Mutex<Option<(PathBuf, PathBuf)>>,
+    fixture: std::sync::Arc<std::sync::Mutex<Option<(PathBuf, PathBuf)>>>,
 }
 
-#[derive(Serialize)]
+impl Default for Catalog {
+    fn default() -> Self {
+        Self {
+            operations: OperationPool::new(),
+            extra_cache: std::sync::Arc::new(std::array::from_fn(|_| {
+                tokio::sync::Mutex::new(None)
+            })),
+            #[cfg(test)]
+            fixture: Default::default(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
 pub(in crate::runtime) struct Options {
     kind: &'static str,
     source: &'static str,
@@ -40,7 +57,52 @@ pub(in crate::runtime) struct Options {
 }
 
 impl Catalog {
-    pub(in crate::runtime) async fn read(&self, engine: Engine) -> Result<Options, Failure> {
+    pub(in crate::runtime) async fn read(
+        &self,
+        engine: impl Into<RunnerKind>,
+    ) -> Result<Options, Failure> {
+        self.read_refresh(engine.into(), false).await
+    }
+
+    pub(in crate::runtime) async fn read_refresh(
+        &self,
+        engine: RunnerKind,
+        refresh: bool,
+    ) -> Result<Options, Failure> {
+        let index = match engine {
+            RunnerKind::Muse => Some(0),
+            RunnerKind::Agy => Some(1),
+            RunnerKind::Copilot => Some(2),
+            RunnerKind::Grok => Some(3),
+            RunnerKind::Cursor => Some(4),
+            _ => None,
+        };
+        if let Some(index) = index {
+            let started = Instant::now();
+            let catalog = self.clone();
+            return tokio::spawn(async move {
+                let mut cache = catalog.extra_cache[index].lock().await;
+                if let Some((at, options)) = cache.as_ref() {
+                    let ttl = if options.models.is_empty() {
+                        Duration::from_secs(5)
+                    } else {
+                        Duration::from_secs(300)
+                    };
+                    if at.elapsed() < ttl && (!refresh || *at >= started) {
+                        return Ok(options.clone());
+                    }
+                }
+                let options = catalog.read_uncached(engine).await?;
+                *cache = Some((Instant::now(), options.clone()));
+                Ok(options)
+            })
+            .await
+            .map_err(|_| Failure::Internal)?;
+        }
+        self.read_uncached(engine).await
+    }
+
+    async fn read_uncached(&self, engine: RunnerKind) -> Result<Options, Failure> {
         let (claude_executable, codex_home) = self.locations();
         let operation = self
             .operations
@@ -48,13 +110,13 @@ impl Catalog {
                 let mut source = "unavailable";
                 let mut rows = None;
                 match engine {
-                    Engine::Claude => {
+                    RunnerKind::Claude => {
                         rows = claude::read(context, &claude_executable);
                         if rows.as_ref().is_some_and(|rows| !rows.is_empty()) {
                             source = "cli";
                         }
                     }
-                    Engine::Codex => {
+                    RunnerKind::Codex => {
                         if let Some(local) = codex_home
                             .as_deref()
                             .and_then(|home| codex::Local::open(context, home))
@@ -70,6 +132,31 @@ impl Catalog {
                             }
                         }
                     }
+                    RunnerKind::Muse | RunnerKind::Agy | RunnerKind::Grok | RunnerKind::Cursor => {
+                        rows = extra::read(context, engine);
+                        if rows.as_ref().is_some_and(|rows| !rows.is_empty()) {
+                            source = "cli";
+                        }
+                    }
+                    RunnerKind::Copilot => {
+                        // Fixed TypeScript reference catalog, not a live account query.
+                        rows = Some(
+                            [
+                                "claude-sonnet-4.5",
+                                "claude-sonnet-4",
+                                "claude-haiku-4.5",
+                                "gpt-5",
+                                "gpt-5.1",
+                                "gpt-5.1-codex-mini",
+                                "gpt-5.1-codex",
+                                "gemini-3-pro-preview",
+                            ]
+                            .into_iter()
+                            .filter_map(|id| metadata::candidate(engine, id, id, &[]))
+                            .collect(),
+                        );
+                        source = "reference";
+                    }
                 }
                 Ok(Options::new(engine, source, rows.unwrap_or_default()))
             })
@@ -82,8 +169,18 @@ impl Catalog {
             })?;
         match operation.wait().await {
             Outcome::Finished(Ok(options)) => Ok(options),
-            Outcome::TimedOut(_) => Ok(Options::new(engine, "unavailable", Vec::new())),
-            Outcome::Cancelled(_) => Err(Failure::Cancelled),
+            Outcome::TimedOut(cancellation) => {
+                if engine.core().is_none() {
+                    cancellation.settled().await;
+                }
+                Ok(Options::new(engine, "unavailable", Vec::new()))
+            }
+            Outcome::Cancelled(cancellation) => {
+                if engine.core().is_none() {
+                    cancellation.settled().await;
+                }
+                Err(Failure::Cancelled)
+            }
             _ => Err(Failure::Internal),
         }
     }
@@ -106,7 +203,7 @@ impl Catalog {
 }
 
 impl Options {
-    fn new(engine: Engine, source: &'static str, models: Vec<metadata::Model>) -> Self {
+    fn new(engine: RunnerKind, source: &'static str, models: Vec<metadata::Model>) -> Self {
         Self {
             kind: engine.as_str(),
             source,

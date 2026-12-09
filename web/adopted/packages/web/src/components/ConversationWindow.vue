@@ -133,7 +133,6 @@ async function generate(mode: "update" | "rebuild" = "update") {
   if (!owner) return;
   const source = conversationSource(owner.source);
   const selected = settings.summarySettings;
-  if (selected.kind !== 'claude' && selected.kind !== 'codex') return;
   summaryAbort = new AbortController();
   let readBack = false;
   busy.value = true;

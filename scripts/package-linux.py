@@ -16,6 +16,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-unknown-linux-gnu"
 PROGRAMS = ("soda", "sodactl")
+CURSOR_ADAPTER = "libexec/sodashitsu/cursor-summary/"
+CURSOR_FILES = ("worker.mjs", "runtime.mjs", "package.json", "package-lock.json")
+
+
+def cursor_adapter(source):
+    """Ship our adapter only; the SDK is an explicit optional user install."""
+    return {CURSOR_ADAPTER + name: (source / CURSOR_ADAPTER / name).read_bytes()
+            for name in CURSOR_FILES}
 
 
 def revision_commit(revision):
@@ -67,7 +75,7 @@ def add_file(archive, name, data, mode):
     archive.addfile(member, BytesIO(data))
 
 
-def write_archive(directory, name, binaries, instructions, metadata):
+def write_archive(directory, name, binaries, instructions, metadata, adapter):
     output = directory / (name + ".tar.gz")
     if output.exists():
         raise FileExistsError(f"archive already exists: {output}")
@@ -78,6 +86,8 @@ def write_archive(directory, name, binaries, instructions, metadata):
               tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive):
             for program, data in binaries.items():
                 add_file(archive, f"{name}/bin/{program}", data, 0o755)
+            for path, data in adapter.items():
+                add_file(archive, f"{name}/{path}", data, 0o644)
             manifest = json.dumps(metadata, ensure_ascii=False, indent=2).encode() + b"\n"
             add_file(archive, f"{name}/manifest.json", manifest, 0o644)
             add_file(archive, f"{name}/INSTALL.md", instructions, 0o644)
@@ -107,15 +117,17 @@ def main():
         fixed_source(commit, source)
         # Git archives carry commit timestamps. A shared Cargo target could
         # consider an older exported source up to date against another revision.
+        adapter = cursor_adapter(source)
         binaries, rustc = build(source, source / "target")
-        files = {"INSTALL.md": instructions, **{f"bin/{name}": data for name, data in binaries.items()}}
+        files = {"INSTALL.md": instructions, **{f"bin/{name}": data for name, data in binaries.items()},
+                 **adapter}
         metadata = {
             "sourceCommit": commit, "target": TARGET, "profile": "release", "rustc": rustc,
             "instructionsCommit": instructions_commit,
             "files": {name: {"bytes": len(data), "sha256": sha256(data).hexdigest()}
                       for name, data in files.items()},
         }
-        print(write_archive(directory, name, binaries, instructions, metadata))
+        print(write_archive(directory, name, binaries, instructions, metadata, adapter))
 
 
 if __name__ == "__main__":

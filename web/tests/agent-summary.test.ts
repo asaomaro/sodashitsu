@@ -14,8 +14,11 @@ describe('summary input source is independent of the runner',()=>{
   expect(()=>conversationSummary({...saved,source_session_id:'ab000000-0000-4000-8000-000000000002'},source)).toThrow();
   expect(()=>conversationSummary({...saved,source_kind:'codex'},source)).toThrow();
  });
- it('does not widen runner settings or its dedicated session ID',()=>{
-  expect(()=>summarySettings({kind:'copilot',model:'fixture',effort:'medium'})).toThrow();
+ it('accepts oneshot runners only without dedicated session IDs',()=>{
+  expect(summarySettings({kind:'copilot',model:'fixture',effort:'medium'}).kind).toBe('copilot');
+  expect(conversationSummary({...saved,kind:'copilot',session_id:null},source).session_id).toBeNull();
+  expect(()=>conversationSummary({...saved,kind:'copilot',session_id:'runner_session'},source)).toThrow();
+  expect(summarySettings({kind:'cursor',model:'',effort:''}).kind).toBe('cursor');
   expect(()=>conversationSummary({...saved,session_id:'../unsafe'},source)).toThrow();
  });
 });

@@ -28,6 +28,17 @@ soda serve --state-dir "$soda_state"
 2. 新しい `bin` を使い、既存の状態を指定して起動します。CLIも同じ新しい `bin` のものを使います。
 3. 起動に失敗したときはエラーを確認し、正常に保存された現行形式の状態を同じ引数で指定して、以前の `bin/soda` を起動できます。以前のバイナリを使うときは、その版が読み込める状態形式を確認してください。
 
+## Cursorで会話や通知を要約する場合
+
+Cursorの要約にはNode.js 22.13以上と任意のCursor SDK 1.3.1が必要です。アーカイブ内の `libexec/sodashitsu/cursor-summary/` で、利用者が次のコマンドを一度実行して依存を導入します。基盤の起動時や要約時に自動インストールは行いません。SDKとその依存本体はアーカイブに同梱しません。
+
+```sh
+cd /absolute/sodashitsu-linux-x86_64-コミット/libexec/sodashitsu/cursor-summary
+npm ci --ignore-scripts
+```
+
+認証には `CURSOR_API_KEY` またはSDK専用の `~/.cursor/sdk/auth.json` を使います。通常のCursor CLIログインは自動流用しません。SDK未導入・認証なしの場合は、その要約実行先を利用できないと表示します。他の機能は利用できます。要約にはモデルを明示的に選びます。モデル候補の取得に用いる `cursor-agent --list-models` と、SDKによる要約生成は別の処理です。
+
 ## ソースからアーカイブを作る
 
 GNU Linux x86_64の開発環境で、Git、Python 3.12以上、リポジトリが指定するRustを用意します。

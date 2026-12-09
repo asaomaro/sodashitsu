@@ -1,4 +1,6 @@
 //! Noninteractive Claude and Codex processes dedicated to summary generation.
+mod cursor;
+pub(super) mod oneshot;
 pub(super) mod process;
 mod settings;
 #[cfg(test)]
@@ -12,7 +14,9 @@ use sodashitsu_persist::{
     file::{BoundedFile, ParentDir, ReadPolicy},
     operation::{Context, OperationPool},
 };
-use sodashitsu_protocol::agent_report::{Engine, SessionId};
+#[cfg(test)]
+use sodashitsu_protocol::agent_report::Engine;
+use sodashitsu_protocol::{agent_report::SessionId, agent_summary::RunnerKind};
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command},
@@ -61,7 +65,7 @@ struct Fixture {
 
 pub(super) struct Output {
     pub text: String,
-    pub session_id: SessionId,
+    pub session_id: Option<SessionId>,
 }
 
 impl Executor {
@@ -78,8 +82,11 @@ impl Executor {
 
     /// Keep the private Codex configuration refresh serialized even if its
     /// caller is abandoned while a file replacement is already in progress.
-    pub(super) async fn prepare(self: &Arc<Self>, engine: Engine) -> Result<(), Failure> {
-        if engine != Engine::Codex {
+    pub(super) async fn prepare(
+        self: &Arc<Self>,
+        engine: impl Into<RunnerKind>,
+    ) -> Result<(), Failure> {
+        if engine.into() != RunnerKind::Codex {
             return Ok(());
         }
         let executor = self.clone();
@@ -106,19 +113,35 @@ impl Executor {
         prompt: &[u8],
         spawn: impl FnOnce(Command, Option<&SessionId>) -> Result<(Child, Instant), Failure>,
     ) -> Result<Output, Failure> {
-        if resume.is_some_and(|id| !super::sessions::valid_dedicated_id(settings.engine, id)) {
+        if resume.is_some_and(|id| {
+            settings
+                .engine
+                .core()
+                .is_none_or(|engine| !super::sessions::valid_dedicated_id(engine, id))
+        }) {
             return Err(Failure::Invalid);
         }
         let settings = normalized(settings)?;
+        if settings.engine == RunnerKind::Cursor && settings.model.is_empty() {
+            return Err(Failure::Invalid);
+        }
         let directory = tempfile::Builder::new()
             .prefix("soda-summary-")
             .tempdir_in(&self.work_root)
             .map_err(|_| Failure::Config)?;
-        let mut command = self.command(settings.engine);
-        command.current_dir(directory.path());
-        clean_environment(&mut command);
+        if settings.engine == RunnerKind::Cursor {
+            return cursor::run(context, &settings, prompt, directory.path(), spawn);
+        }
+        let mut command = if settings.engine.core().is_some() {
+            let mut command = self.command(settings.engine);
+            command.current_dir(directory.path());
+            clean_environment(&mut command);
+            command
+        } else {
+            oneshot::command(context, &settings, prompt, directory.path())?
+        };
         let expected = match settings.engine {
-            Engine::Claude => {
+            RunnerKind::Claude => {
                 let id = match resume {
                     Some(id) => id.clone(),
                     None => SessionId::parse(
@@ -131,7 +154,7 @@ impl Executor {
                 claude_args(&mut command, &settings, &id, resume.is_some());
                 Some(id)
             }
-            Engine::Codex => {
+            RunnerKind::Codex => {
                 command.env("CODEX_HOME", &self.codex_home);
                 codex_args(
                     &mut command,
@@ -141,6 +164,8 @@ impl Executor {
                 );
                 resume.cloned()
             }
+            RunnerKind::Muse | RunnerKind::Agy | RunnerKind::Copilot | RunnerKind::Grok => None,
+            RunnerKind::Cursor => return Err(Failure::ModelUnavailable),
         };
         let input = process::sealed_input(prompt).map_err(process_failure)?;
         let captured = process::capture(context, command, input, |command| {
@@ -151,10 +176,15 @@ impl Executor {
             return Err(cli_failure(&captured));
         }
         let output = match settings.engine {
-            Engine::Claude => claude_output(&captured.stdout),
-            Engine::Codex => codex_output(context, directory.path(), &captured.stdout),
+            RunnerKind::Claude => claude_output(&captured.stdout),
+            RunnerKind::Codex => codex_output(context, directory.path(), &captured.stdout),
+            RunnerKind::Muse | RunnerKind::Agy | RunnerKind::Copilot | RunnerKind::Grok => {
+                oneshot::output(settings.engine, &captured.stdout)
+            }
+            RunnerKind::Cursor => return Err(Failure::ModelUnavailable),
         }?;
-        if expected.is_some_and(|id| id != output.session_id) || output.text.trim().is_empty() {
+        if expected.is_some_and(|id| Some(id) != output.session_id) || output.text.trim().is_empty()
+        {
             return Err(Failure::Failed);
         }
         process::ensure_running(context, captured.deadline).map_err(process_failure)?;
@@ -179,10 +209,10 @@ impl Executor {
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex")))
     }
 
-    fn command(&self, engine: Engine) -> Command {
+    fn command(&self, engine: RunnerKind) -> Command {
         #[cfg(test)]
         if let Some(fixture) = self.fixture.lock().unwrap().as_ref() {
-            return Command::new(&fixture.programs[usize::from(engine == Engine::Codex)]);
+            return Command::new(&fixture.programs[usize::from(engine == RunnerKind::Codex)]);
         }
         Command::new(engine.as_str())
     }
@@ -191,15 +221,20 @@ impl Executor {
 pub(super) fn normalized(settings: &Settings) -> Result<Settings, Failure> {
     let mut settings = settings.clone();
     let efforts: &[&str] = match settings.engine {
-        Engine::Claude => &["", "low", "medium", "high", "xhigh", "max"],
-        Engine::Codex => &[
+        RunnerKind::Claude => &["", "low", "medium", "high", "xhigh", "max"],
+        RunnerKind::Codex | RunnerKind::Muse => &[
             "", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
         ],
+        RunnerKind::Agy => &["", "low", "medium", "high", "xhigh", "max"],
+        RunnerKind::Copilot | RunnerKind::Grok => &[
+            "", "none", "minimal", "low", "medium", "high", "xhigh", "max",
+        ],
+        RunnerKind::Cursor => &[""],
     };
     if !settings.valid() || !efforts.contains(&settings.effort.as_str()) {
         return Err(Failure::Invalid);
     }
-    if settings.engine == Engine::Codex {
+    if settings.engine == RunnerKind::Codex {
         let lower = settings.model.to_ascii_lowercase();
         if lower.strip_prefix("gpt-").is_some_and(|model| {
             model.starts_with(|character: char| character.is_ascii_digit())
@@ -297,7 +332,7 @@ fn claude_output(stdout: &[u8]) -> Result<Output, Failure> {
     }
     Ok(Output {
         text: parsed.result,
-        session_id: SessionId::parse(&parsed.session_id).ok_or(Failure::Failed)?,
+        session_id: Some(SessionId::parse(&parsed.session_id).ok_or(Failure::Failed)?),
     })
 }
 
@@ -344,7 +379,7 @@ fn codex_output(context: &Context, directory: &Path, stdout: &[u8]) -> Result<Ou
         })?;
     Ok(Output {
         text: String::from_utf8(body).map_err(|_| Failure::Failed)?,
-        session_id,
+        session_id: Some(session_id),
     })
 }
 

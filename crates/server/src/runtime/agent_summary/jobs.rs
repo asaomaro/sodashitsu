@@ -699,7 +699,7 @@ impl Job {
                     .claim(
                         &self.shared.files,
                         Key {
-                            engine: settings.engine,
+                            engine: settings.engine.core().ok_or(Error::InvalidInput)?,
                             session: id.clone(),
                         },
                         &record.key,
@@ -733,10 +733,14 @@ impl Job {
                     &prompt,
                     |command, id| {
                         let deadline = context.deadline() - executor::TIMEOUT;
-                        let key = id.map(|id| Key {
-                            engine,
-                            session: id.clone(),
-                        });
+                        let key = match (id, engine.core()) {
+                            (Some(id), Some(engine)) => Some(Key {
+                                engine,
+                                session: id.clone(),
+                            }),
+                            (None, _) => None,
+                            _ => return Err(executor::Failure::Invalid),
+                        };
                         if key.as_ref().is_some_and(|key| original.matches_runner(key)) {
                             return Err(executor::Failure::Invalid);
                         }
@@ -782,41 +786,46 @@ impl Job {
                 return Err(Error::Internal);
             }
         };
-        if record.key.matches_runner(&Key {
-            engine,
-            session: output.session_id.clone(),
-        }) {
-            return Err(Error::InvalidInput);
-        }
         let created_at = agents::now().map_err(failure)?;
-        let issued = Key {
-            engine,
-            session: output.session_id.clone(),
+        let (session, generation) = match (engine.core(), output.session_id) {
+            (Some(engine), Some(session)) => {
+                let issued = Key {
+                    engine,
+                    session: session.clone(),
+                };
+                if record.key.matches_runner(&issued) {
+                    return Err(Error::InvalidInput);
+                }
+                let idle = self.shared.panes.watch_summary_id(issued.clone()).await?;
+                #[cfg(test)]
+                let issue_service = service.clone();
+                let admission = authority.clone();
+                let waiting = waiting.clone();
+                let generation = service
+                    .sessions
+                    .record_current(
+                        &self.shared.files,
+                        issued,
+                        dedicated.as_ref(),
+                        Some(idle),
+                        move || {
+                            #[cfg(test)]
+                            if let Some(pause) = issue_service.take_pause(Point::BeforeIssue) {
+                                wait_for_test(pause)?;
+                            }
+                            admission.publish(|| {
+                                waiting.has_changed().map(|_| ()).map_err(|_| Error::Closed)
+                            })?
+                        },
+                    )
+                    .await?;
+                (Some(session), Some(generation))
+            }
+            (None, None) => (None, None),
+            _ => return Err(Error::InvalidInput),
         };
-        let idle = self.shared.panes.watch_summary_id(issued.clone()).await?;
-        #[cfg(test)]
-        let issue_service = service.clone();
-        let admission = authority.clone();
-        let waiting = waiting.clone();
-        let generation = service
-            .sessions
-            .record_current(
-                &self.shared.files,
-                issued,
-                dedicated.as_ref(),
-                Some(idle),
-                move || {
-                    #[cfg(test)]
-                    if let Some(pause) = issue_service.take_pause(Point::BeforeIssue) {
-                        wait_for_test(pause)?;
-                    }
-                    admission
-                        .publish(|| waiting.has_changed().map(|_| ()).map_err(|_| Error::Closed))?
-                },
-            )
-            .await?;
         record.execution = Some(super::record::Execution {
-            session: output.session_id,
+            session,
             generation,
             created_at,
         });
@@ -1260,10 +1269,14 @@ impl Service {
                     }
                     Ok(
                         executor.run(context, &settings, None, &prompt, |command, id| {
-                            let key = id.map(|id| Key {
-                                engine: settings.engine,
-                                session: id.clone(),
-                            });
+                            let key = match (id, settings.engine.core()) {
+                                (Some(id), Some(engine)) => Some(Key {
+                                    engine,
+                                    session: id.clone(),
+                                }),
+                                (None, _) => None,
+                                _ => return Err(executor::Failure::Invalid),
+                            };
                             if key.as_ref().is_some_and(|key| original.matches_runner(key)) {
                                 return Err(executor::Failure::Invalid);
                             }

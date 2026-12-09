@@ -101,16 +101,13 @@ impl Screen {
                     let input =
                         ModelOptionsRequest::parse(request.params.ok_or(Error::InvalidInput)?)
                             .map_err(|_| Error::InvalidInput)?;
-                    // Both values trigger the same fresh CLI attempt; the catalog
-                    // reports local-cache when the current live probe is unavailable.
-                    let _refresh = input.refresh;
                     let service = shared.agent_summaries.clone();
                     let work_grant = grant.clone();
                     let (mut tx, rx) = oneshot::channel();
                     tokio::spawn(async move {
                         let result = tokio::select! {
                             _ = tx.closed() => return,
-                            result = service.catalog.read(input.engine) => result,
+                            result = service.catalog.read_refresh(input.engine, input.refresh) => result,
                         };
                         let result = result
                             .map_err(|error| match error {

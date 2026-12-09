@@ -75,7 +75,6 @@ const reportAvailable=computed(()=>!!native && pageVisible.value && view.screen=
 async function generate() {
   if (!conn || !native || reportBusy.value || screen.value !== 'report' || !pageVisible.value ||
       view.screen !== 'dashboard' || view.connectionState !== 'open' || machines.selectedId !== LOCAL_MACHINE_ID) return;
-  if (reportKind.value !== 'claude' && reportKind.value !== 'codex') { reportError.value='このエージェントは未対応です。'; return; }
   const key=accountKey.value || null, insights=insightSelection.value ? {...insightSelection.value} : null;
   const kind=reportKind.value, selectedModel=model.value.trim(), machine=machines.selectedId;
   const accountLabel=key ? usage.accounts.find(a=>a.accountKey===key)?.label : undefined;
@@ -144,7 +143,7 @@ watch([screen,pageVisible,()=>view.screen,()=>view.connectionState,()=>machines.
           <label
             >分析エージェント<select v-model="reportKind" :disabled="reportBusy">
               <option value="codex">Codex</option>
-              <option value="claude">Claude Code</option><option value="muse" disabled>Muse Code（未対応）</option><option value="agy" disabled>Antigravity CLI（未対応）</option><option value="copilot" disabled>GitHub Copilot CLI（未対応）</option>
+              <option value="claude">Claude Code</option><option value="muse">Muse Code</option><option value="agy">Antigravity CLI</option><option value="copilot">GitHub Copilot CLI</option>
             </select></label
           ><label
             >モデル<input

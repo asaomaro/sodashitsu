@@ -124,6 +124,46 @@ pub(in crate::runtime::agent_summary) fn capture_metadata(
     Ok(stdout)
 }
 
+pub(in crate::runtime::agent_summary) fn capture_exchange(
+    context: &Context,
+    mut command: Command,
+    request: &[u8],
+    limit: usize,
+    require_success: bool,
+    mut advance: impl FnMut(&[u8], &mut std::process::ChildStdin) -> bool,
+) -> Result<Vec<u8>, Failure> {
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    context.ensure_live().map_err(Failure::Context)?;
+    let mut child = command.spawn().map_err(|_| Failure::Io)?;
+    let input = child.stdin.take();
+    let mut group = ChildGroup::new(child);
+    let result = (|| {
+        let mut input = input.ok_or(Failure::Io)?;
+        input.write_all(request).map_err(|_| Failure::Io)?;
+        read_pipes(
+            context,
+            &mut group,
+            context.deadline(),
+            Some(limit),
+            |bytes| advance(bytes, &mut input),
+        )
+    })();
+    let settled = group
+        .finish_after_group(wait_for_group)
+        .map_err(|_| Failure::Io);
+    let (stdout, _) = result?;
+    let status = settled?;
+    if require_success && !status.success() {
+        return Err(Failure::Io);
+    }
+    context.ensure_live().map_err(Failure::Context)?;
+    Ok(stdout)
+}
+
 pub(super) fn ensure_running(context: &Context, deadline: Instant) -> Result<(), Failure> {
     context.ensure_live().map_err(Failure::Context)?;
     if Instant::now() >= deadline {

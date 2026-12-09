@@ -30,7 +30,7 @@ enum Query {
         sodashitsu_protocol::session_tools::ReportRef,
         crate::runtime::session_tools::Change,
     ),
-    Catalog(Engine),
+    Catalog(wire_summary::RunnerKind),
 }
 
 struct SummaryQuery {
@@ -1553,10 +1553,10 @@ fn summary_issuance(
     let execution = record.execution.as_ref()?;
     Some((
         agent_summary::record::Key {
-            engine: record.settings.engine,
-            session: execution.session.clone(),
+            engine: record.settings.engine.core()?,
+            session: execution.session.clone()?,
         },
-        execution.generation,
+        execution.generation?,
     ))
 }
 
