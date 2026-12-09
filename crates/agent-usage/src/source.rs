@@ -26,6 +26,7 @@ mod copilot;
 mod copilot_usage;
 mod export;
 mod grok_cursor;
+mod grok_usage;
 mod history;
 mod native_history;
 mod provider_agy_descriptors;
@@ -78,6 +79,7 @@ pub struct Sources {
     agy: Option<PathBuf>,
     muse: Option<PathBuf>,
     grok: Option<PathBuf>,
+    grok_usage: grok_usage::Cache,
     cursor: Option<PathBuf>,
     muse_usage: muse_usage::Cache,
     agy_usage: agy_usage::Cache,
@@ -193,6 +195,7 @@ impl Sources {
             claude,
             codex,
             grok,
+            grok_usage: grok_usage::Cache::default(),
             cursor,
             copilot,
             copilot_usage: copilot_usage::Cache::default(),

@@ -68,6 +68,7 @@ struct WorkCollection {
     evidence: Vec<sodashitsu_protocol::agent_usage_analysis::Evidence>,
     scopes: Vec<BindingScope>,
     readings: Vec<serde_json::Value>,
+    numeric_scopes: Vec<(usize, BindingScope)>,
     numeric_partial: bool,
     partial: bool,
 }
@@ -85,6 +86,7 @@ async fn collect_work(
         evidence: Vec::new(),
         scopes: Vec::new(),
         readings: Vec::new(),
+        numeric_scopes: Vec::new(),
         numeric_partial: roots.len() > 64,
         partial: false,
     };
@@ -124,16 +126,28 @@ async fn collect_work(
                 continue;
             }
         };
-        match shared
-            .agent_usage
-            .read_current(scope.clone(), deadline)
-            .await
-        {
+        let numeric_target = shared.agents.bind(caller.clone(), request);
+        let numeric_scope = match numeric_target {
+            Ok(target) => {
+                tokio::time::timeout_at(deadline.into(), shared.panes.usage_scope(target, None))
+                    .await
+                    .ok()
+                    .and_then(std::result::Result::ok)
+            }
+            Err(_) => None,
+        };
+        let numeric_read = match numeric_scope {
+            Some(scope) => shared.agent_usage.read_current(scope, deadline).await,
+            None => Err(agents::Failure::Changed),
+        };
+        match numeric_read {
             Ok((reading, numeric_scope)) => {
                 if let Ok(encoded) = reading.encode(root.workspace, root.pane, root.run) {
                     if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&encoded) {
                         if numeric_scope
-                            .publish_report(connection, None, || Ok(()))
+                            .publish_report(connection, None, || {
+                                numeric_scope.publish_usage(|| Ok(()))
+                            })
                             .is_ok()
                         {
                             if let Some(row) = value.as_object_mut() {
@@ -147,6 +161,11 @@ async fn collect_work(
                                 row.insert("label".into(), serde_json::json!(label));
                             }
                             if value["status"] == "recorded" {
+                                if numeric_scope.has_cursor_numbers() {
+                                    result
+                                        .numeric_scopes
+                                        .push((result.readings.len(), numeric_scope));
+                                }
                                 result.readings.push(value);
                             }
                         } else {
@@ -615,7 +634,7 @@ impl Service {
         } else {
             None
         };
-        let work = collect_work(
+        let mut work = collect_work(
             &shared,
             caller,
             &roots,
@@ -624,6 +643,30 @@ impl Service {
             deadline,
         )
         .await;
+        let mut rejected = std::collections::BTreeSet::new();
+        work.numeric_scopes.retain(|(index, scope)| {
+            let valid = scope
+                .publish_report(&connection, None, || scope.publish_usage(|| Ok(())))
+                .is_ok();
+            if !valid {
+                rejected.insert(*index);
+            }
+            valid
+        });
+        if !rejected.is_empty() {
+            work.numeric_partial = true;
+            work.readings = work
+                .readings
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, value)| (!rejected.contains(&index)).then_some(value))
+                .collect();
+        }
+        let numeric_scopes: Vec<_> = work
+            .numeric_scopes
+            .into_iter()
+            .map(|(_, scope)| scope)
+            .collect();
         let history_has_data = history.as_ref().is_some_and(|v| {
             v["totals"]["calls"].as_u64().unwrap_or(0) > 0
                 || v["totals"]["tools"].as_u64().unwrap_or(0) > 0
@@ -645,6 +688,7 @@ impl Service {
                 shared.panes.source(),
                 connection,
                 work.scopes,
+                numeric_scopes,
                 reservation.live.clone(),
             )
             .map_err(failure)?,

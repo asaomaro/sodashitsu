@@ -104,6 +104,7 @@ const costNote = computed(() => {
   const u = usage.value;
   if (!u || u.costUsd === undefined) return null;
   if (u.costBasis === "cost-state" && u.costAsOf !== undefined) return `${formatAgo(u.costAsOf, now.value)}の時点`;
+  if (u.source === "grok-usage") return "Grok の報告値";
   if (u.costBasis === "reported") return "見積り";
   return null;
 });

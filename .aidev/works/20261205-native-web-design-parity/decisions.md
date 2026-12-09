@@ -629,3 +629,12 @@ D120分析応答の追加補正: WS拒否を外した通常v2ではCLI生成ま�
 - 範囲: 本文・履歴・メモ/既存要約のsource接続を同じT4利用単位として進める。core Engine2・期間分析5・要約Runner7は維持。数値/children/ToDo/fork/graph通知の未対応は明示unavailable、本文readerの追加だけで完了扱いにしない。現在は私有提案準備中で未採用。新画面・新しい汎用FS基盤・旧形式救済は作らない。
 
 D121統合時の一次補正: 固定PastSessions.vueの種類フィルターは5種類のみだった。私有案が追加したGrok/Cursorのoptionと当該Vue差分は採用せず、元の「すべて」の一覧・検索→選択→別pane再開を維持する。本文timestampは原典同様created_atのbounded任意文字列であり、新たなRFC parser/正規化は作らない。IDは型検証後のraw文字列を保持する既存契約で、各groupのexact UUIDを直接probeする。履歴側の私有lowercase正規化も撤回しexact比較へ揃える。Grokは本文fileを選ぶ前にUUID directoryの複数groupを拒否し、一覧も空directoryを含む同じ判定に揃えた。Cursorは原典どおり有効な現在fileで集計する。
+
+## D122: Grok台帳とCursor親フックの現在利用量を既存画面・分析資料へつなぐ
+- 背景: D121をd08d6dbfでcommit/pushし、Grok/Cursorの現在本文と履歴再開を通常candidate/既存Vueで確認済み。利用量はまだUnavailableである。rootは固定TSのgrokUsage/grokAdapter/cursorHookUsage、hook producer、executionSettings、usage report資料収集を一次照合した。Solの私有設計v5をrootが読解し、独立設計点検の通信上限・世代/初回受理・失効・画面投影と配置証拠の具体指摘を反映した。
+- 決定: Grokは同じexact UUID locatorの閉じたusage.json leafと安定FD、safe整数/累計/報告ticksだけを取得する。内部ticksをu64で検査し、正の報告額だけRustで固定倍率からcost_usdへ変換する。Webと既存分析のcurrent_usageは同じ公開値を使う。dominant modelから現在モデルを推測せず、費用0/欠測から金額を作らない。
+- Cursor: 親afterAgentResponse専用のRust CLI/typed IPCを既存1024byte内に実encodeし、本文・tool引数を載せない。現在親の許可済みrun/session/generationをcapture前のHub受付で束縛し、必要時だけ既存ReportGenerationを初期化、peer/image/前面を採用時にも再確認する。使用量の報告から親Startを作らずlineageを消費しない。pure重複/checked集計を既存agent-usage crateのvendor専用部へ、状態所有は現在reportのHubへ置く。4096上限/同世代異値/overflowはnumeric invalidを維持し、欠測を0にしない。
+- 公開: 可視時poll/既存現在source照会、HTTP/CLIと既存分析資料を再用。numeric snapshotのinvalid/親退役を公開までフェンスし、通常加算ではreportを失効させない。分析の採用数値行は既存64行内で配置/epochの証拠も保持し、本文12枠や同一gateのロックを増やさない。既存ダッシュボード/情報へflat effortと出所付き設定、Grok報告値/部分を同じ欄で出す。period5/core2/runner7、新画面・定期timer・汎用FS基盤・永続化・旧形式救済は追加しない。
+- 設定/検証: Cursorのdesired current-setはstart/afterの2登録で点検し、必要な登録の欠落を通常のNeedsUpdateとして既存更新で補う。旧形式専用の移行処理は作らない。まずprotocol/domain/CLI/codecの短い対象試験、続いて既存server所有/公開と既存Vue代表をまとめて検証する。実vendorのafter payload/祖先形・自然発火は制御fixtureと区別する。正式T4の受入は残差全体の完了後。
+
+D122一次確認の補足: installed Cursor公開bundleの純hooks validatorはroot versionのJS number整数>=1を要求する。新規configはversion:1、存在する無効versionは拒否し、有効な既存versionを保持する。D121通常binaryの実設定画面から新規導入した実出力がversion欠如で拒否される負対照を取得した。これは現在の設定生成の不具合修正であり、旧設定の救済readerや移行処理を追加する理由にはしない。plugin loaderのvalidator呼出しとbundled hook writerは静的に確認したが、実Cursorの自然発火とは区別する。

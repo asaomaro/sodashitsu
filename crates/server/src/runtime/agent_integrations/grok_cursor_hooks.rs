@@ -58,6 +58,82 @@ fn owned(value: &Value, provider: Provider) -> bool {
                 .all(|expected| actual.next() == Some(expected))
         })
 }
+const CURSOR_AFTER: &str = "sodactl agent report-hook --engine cursor --after";
+fn cursor_after() -> Value {
+    json!({"type":"command","command":CURSOR_AFTER})
+}
+
+fn cursor_inspect(root: &Value) -> Result<(bool, bool), ()> {
+    let obj = root.as_object().ok_or(())?;
+    if !obj
+        .get("version")
+        .and_then(Value::as_f64)
+        .is_some_and(|v| v.is_finite() && v >= 1.0 && v.fract() == 0.0)
+    {
+        return Err(());
+    }
+    let Some(hooks) = obj.get("hooks") else {
+        return Ok((false, false));
+    };
+    let hooks = hooks.as_object().ok_or(())?;
+    let mut present = [false, false];
+    for (index, (event, entry)) in [
+        ("sessionStart", Provider::Cursor.entry()),
+        ("afterAgentResponse", cursor_after()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some(items) = hooks.get(event) else {
+            continue;
+        };
+        for item in items.as_array().ok_or(())? {
+            if !item.is_object() {
+                return Err(());
+            }
+            if owned(item, Provider::Cursor) {
+                if *item != entry || present[index] {
+                    return Err(());
+                }
+                present[index] = true;
+            }
+        }
+    }
+    Ok((present[0], present[1]))
+}
+fn cursor_edit(mut root: Value, install: bool) -> Result<Option<Value>, ()> {
+    let (start, after) = cursor_inspect(&root)?;
+    if (install && start && after) || (!install && !start && !after) {
+        return Ok(None);
+    }
+    let hooks = root
+        .as_object_mut()
+        .ok_or(())?
+        .entry("hooks")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or(())?;
+    for (event, entry, present) in [
+        ("sessionStart", Provider::Cursor.entry(), start),
+        ("afterAgentResponse", cursor_after(), after),
+    ] {
+        if install && !present {
+            hooks
+                .entry(event)
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .ok_or(())?
+                .push(entry);
+        } else if !install && present {
+            hooks
+                .get_mut(event)
+                .and_then(Value::as_array_mut)
+                .ok_or(())?
+                .retain(|item| *item != entry);
+        }
+    }
+    Ok(Some(root))
+}
 fn inspect(root: &Value, provider: Provider) -> Result<usize, ()> {
     let root = root.as_object().ok_or(())?;
     let Some(hooks) = root.get("hooks") else {
@@ -102,6 +178,14 @@ fn inspect(root: &Value, provider: Provider) -> Result<usize, ()> {
     Ok(count)
 }
 pub(super) fn classify(root: &Value, provider: Provider) -> HookStatus {
+    if matches!(provider, Provider::Cursor) {
+        return match cursor_inspect(root) {
+            Ok((true, true)) => HookStatus::Installed,
+            Ok((false, false)) => HookStatus::NotInstalled,
+            Ok(_) => HookStatus::NeedsUpdate,
+            Err(()) => HookStatus::Unknown,
+        };
+    }
     match inspect(root, provider) {
         Ok(0) => HookStatus::NotInstalled,
         Ok(1) => HookStatus::Installed,
@@ -109,6 +193,9 @@ pub(super) fn classify(root: &Value, provider: Provider) -> HookStatus {
     }
 }
 fn edit(mut root: Value, provider: Provider, install: bool) -> Result<Option<Value>, ()> {
+    if matches!(provider, Provider::Cursor) {
+        return cursor_edit(root, install);
+    }
     let count = inspect(&root, provider)?;
     if (install && count == 1) || (!install && count == 0) {
         return Ok(None);
@@ -198,6 +285,8 @@ pub(in crate::runtime) async fn change(
             let name = Path::new(provider.filename());
             let before = super::statusline_storage::snapshot(ctx, &parent, name, MAX)?;
             let root = match before.bytes.as_deref() {
+                None if !install => return Ok(false),
+                None if matches!(provider, Provider::Cursor) => json!({"version":1}),
                 None => json!({}),
                 Some(bytes) => json::parse(
                     bytes,
@@ -263,6 +352,44 @@ mod tests {
         let bad =
             json!({"hooks":{"SessionStart":[{"matcher":"*","hooks":[Provider::Grok.entry()]}]}});
         assert_eq!(classify(&bad, Provider::Grok), HookStatus::Unknown);
+    }
+    #[test]
+    fn cursor_update_requires_valid_version_and_preserves_unrelated() {
+        let start = Provider::Cursor.entry();
+        let before = json!({"version":2,"hooks":{"sessionStart":[start],"afterAgentResponse":[{"command":"echo user"}],"subagentStop":[{"command":"keep"}]},"setting":"keep"});
+        assert_eq!(classify(&before, Provider::Cursor), HookStatus::NeedsUpdate);
+        let updated = edit(before.clone(), Provider::Cursor, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(classify(&updated, Provider::Cursor), HookStatus::Installed);
+        assert_eq!(updated["version"], 2);
+        assert_eq!(
+            updated["hooks"]["subagentStop"],
+            before["hooks"]["subagentStop"]
+        );
+        assert!(
+            edit(updated.clone(), Provider::Cursor, true)
+                .unwrap()
+                .is_none()
+        );
+        let removed = edit(updated, Provider::Cursor, false).unwrap().unwrap();
+        assert_eq!(
+            removed["hooks"]["afterAgentResponse"],
+            json!([{"command":"echo user"}])
+        );
+        for invalid in [
+            json!({}),
+            json!({"version":0}),
+            json!({"version":1.5}),
+            json!({"version":"1"}),
+        ] {
+            assert_eq!(classify(&invalid, Provider::Cursor), HookStatus::Unknown);
+            assert!(edit(invalid, Provider::Cursor, true).is_err());
+        }
+        let fresh = edit(json!({"version":1}), Provider::Cursor, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(classify(&fresh, Provider::Cursor), HookStatus::Installed);
     }
     #[tokio::test]
     async fn fixed_parents_reject_intermediate_symlinks_without_outside_creation() {

@@ -49,11 +49,16 @@ async fn bounded_turn_proof<T: Send + 'static>(
 }
 
 /// The constructor is confined to the socket handler after checking its peer.
+pub(super) struct CursorTicket {
+    pub(super) revision: uuid::Uuid,
+    pub(super) origin: Arc<ReportOrigin>,
+}
 pub(super) struct Authenticated {
     request: Request,
     deadline: Instant,
     report_origin: Option<Arc<ReportOrigin>>,
     completion_origin: Option<Arc<ReportOrigin>>,
+    cursor_ticket: Option<CursorTicket>,
 }
 
 impl Authenticated {
@@ -63,9 +68,23 @@ impl Authenticated {
             deadline,
             report_origin: None,
             completion_origin: None,
+            cursor_ticket: None,
         }
     }
 
+    pub(super) fn set_cursor_ticket(&mut self, ticket: CursorTicket) {
+        self.cursor_ticket = Some(ticket);
+    }
+    pub(super) fn take_cursor_ticket(&mut self) -> Option<CursorTicket> {
+        self.cursor_ticket.take()
+    }
+    #[cfg(test)]
+    pub(super) fn use_cursor_ticket_origin_for_test(&mut self) {
+        self.report_origin = self
+            .cursor_ticket
+            .as_ref()
+            .map(|ticket| ticket.origin.clone());
+    }
     pub(super) fn report_origin(&self) -> Option<Arc<ReportOrigin>> {
         self.report_origin.clone()
     }
@@ -461,6 +480,18 @@ async fn connection(
         let result = match request {
             Some(request) => {
                 let mut authenticated = Authenticated::new(request, deadline);
+                if matches!(
+                    &authenticated.request.operation,
+                    Operation::CursorUsageReport(_)
+                ) {
+                    authenticated = match shared.panes.cursor_ticket(authenticated).await {
+                        Ok(authenticated) => authenticated,
+                        Err(error) => {
+                            let _ = outbound.write_all(&Reply::Rejected(error).encode()).await;
+                            return;
+                        }
+                    };
+                }
                 let is_turn = matches!(
                     &authenticated.request.operation,
                     Operation::AgentReport(Event::CodexTurn { .. } | Event::ClaudeTurn { .. })
@@ -475,6 +506,7 @@ async fn connection(
                     Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),
                     Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(AgentKind::Claude),
                     Operation::AgentUsageReport(_) => Some(AgentKind::Claude),
+                    Operation::CursorUsageReport(_) => Some(AgentKind::Cursor),
                     _ => None,
                 };
                 let _initial = if let Some(engine) = engine

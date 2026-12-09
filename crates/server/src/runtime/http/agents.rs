@@ -161,12 +161,14 @@ async fn usage(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Byte
         }
         let target = bind_request(&shared, &headers, &body)?;
         let request = target.request();
-        let scope = shared.panes.binding_scope(target).await?;
-        let reading = shared.agent_usage.read(scope, deadline).await?;
-        let body = reading
-            .encode(request.workspace_id(), request.pane_id(), request.run_id())
-            .map_err(|_| Failure::Internal)?;
-        Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+        let scope = shared.panes.usage_scope(target, None).await?;
+        let (reading, scope) = shared.agent_usage.read_current(scope, deadline).await?;
+        scope.publish_usage_http(|| {
+            let body = reading
+                .encode(request.workspace_id(), request.pane_id(), request.run_id())
+                .map_err(|_| Failure::Internal)?;
+            Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+        })
     }
     .await;
     result.unwrap_or_else(error)

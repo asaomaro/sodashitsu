@@ -224,7 +224,7 @@ Copilot CLIが渡す `session_id` または `sessionId` を使います。両方
 
 ### Grok CLI・Cursor Agent（候補画面）
 
-候補の連携設定から親会話の開始フックを導入・解除できます。Grokはサーバーの `HOME/.grok/hooks/soda-agent-report.json` の `hooks.SessionStart` に入れ子のコマンドを、Cursorは `HOME/.cursor/hooks.json` の `hooks.sessionStart` にコマンドを登録します。実行するコマンドは `sodactl agent report-hook --engine grok` または `--engine cursor` です。他のフックは保持し、内容を安全に識別できない場合は変更を拒否します。静的な導入済み表示は、実CLIでの発火・到達の確認を意味しません。
+候補の連携設定から親会話の開始フックを導入・解除できます。Grokはサーバーの `HOME/.grok/hooks/soda-agent-report.json` の `hooks.SessionStart` に入れ子のコマンドを、Cursorは `HOME/.cursor/hooks.json` の `hooks.sessionStart` に開始コマンド、`hooks.afterAgentResponse` に `sodactl agent report-hook --engine cursor --after` を登録します。新規設定には `version: 1` を出力します。有効な設定に開始コマンドだけがある場合は「更新が必要」となり、更新で利用量の報告を追加します。実行するコマンドは `sodactl agent report-hook --engine grok` または `--engine cursor` です。他のフックは保持し、内容を安全に識別できない場合は変更を拒否します。静的な導入済み表示は、実CLIでの発火・到達の確認を意味しません。
 
 本文は、Grokではサーバーに設定した `GROK_HOME`（既定 `HOME/.grok`）の `sessions/<group>/<UUID>/chat_history.jsonl`、Cursorでは `CURSOR_DATA_DIR`（既定 `HOME/.cursor`）の `projects/<group>/agent-transcripts/<UUID>/<UUID>.jsonl` を読みます。CLIとサーバーで同じ保存先を使ってください。同じ会話を一意に確認できない場合や探索上限に達した場合は取得しません。Cursorの旧配置は読みません。
 

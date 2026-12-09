@@ -1193,10 +1193,17 @@ pub(super) fn start(
                 return summarize(shared, caller, connection, location, summary).await;
             }
             let target = shared.agents.bind(caller, location)?;
-            let scope = shared
-                .panes
-                .conversation_scope(target, shared.actor.as_ref())
-                .await?;
+            let scope = if matches!(query, Query::Usage) {
+                shared
+                    .panes
+                    .usage_scope(target, shared.actor.as_ref())
+                    .await?
+            } else {
+                shared
+                    .panes
+                    .conversation_scope(target, shared.actor.as_ref())
+                    .await?
+            };
             let mut subject = if matches!(query, Query::Catalog(_)) {
                 publication::Subject::Run
             } else {
@@ -1217,6 +1224,7 @@ pub(super) fn start(
                     (page.encode(id), scope)
                 }
                 Query::Usage => {
+                    subject = publication::Subject::AgentUsage;
                     let (reading, scope) = shared.agent_usage.read_current(scope, deadline).await?;
                     (
                         reading.encode_reply(

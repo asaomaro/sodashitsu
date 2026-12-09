@@ -3474,8 +3474,8 @@ async fn direct_root_resume_hook_takeover_and_exec_retirement(
 int main(int n,char **v) {
  if(n!=3 || strcmp(v[1],"ARGUMENT_PLACEHOLDER") || getpid()!=getpgrp() || getsid(0)!=getpid()) return 2;
  FILE *f=fopen("agy-root-ready","w"); if(!f)return 3; fclose(f);
- const char *names[]={"agy-same","agy-next"};
- for(int i=0;i<2;i++) {
+ const char *names[]={"agy-same","agy-next","cursor-first","cursor-conflict"};
+ for(int i=0;i<2+2*IS_CURSOR;i++) {
   char path[80]; snprintf(path,sizeof(path),"%s-trigger",names[i]);
   while(access(path,F_OK)) usleep(10000);
   pid_t p=fork(); if(p==0) { execl("/usr/bin/python3","python3","agy-hook.py",names[i],(char*)0); _exit(4); }
@@ -3484,7 +3484,7 @@ int main(int n,char **v) {
  while(access("agy-exec",F_OK)) usleep(10000);
  execl("/bin/sleep","sleep","30",(char*)0); return 7;
 }
-"#.replace("ARGUMENT_PLACEHOLDER", argument)).unwrap();
+"#.replace("ARGUMENT_PLACEHOLDER", argument).replace("IS_CURSOR", if engine == ReportedEngine::Cursor { "1" } else { "0" })).unwrap();
     fs::write(
         f.root.join("agy-hook.py"),
         r#"import os,pathlib,socket,sys
@@ -3524,12 +3524,12 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
         .unwrap()
         .parse()
         .unwrap();
-    let workspace: Uuid = resumed["result"]["workspace_id"]
+    let mut workspace: Uuid = resumed["result"]["workspace_id"]
         .as_str()
         .unwrap()
         .parse()
         .unwrap();
-    let target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+    let mut target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
     timeout(Duration::from_secs(7), async {
         while !f.root.join("agy-root-ready").exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -3619,6 +3619,128 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
             .unwrap();
         assert_eq!(after["agent"]["session_id"], id, "{after}");
         assert_eq!(after["agent"]["source"], "startup", "{after}");
+    }
+    if engine == ReportedEngine::Cursor {
+        use crate::runtime::{lifecycle::RunSendGate, panes::UsageReportAuthority};
+        use sodashitsu_protocol::cursor_usage_report::{Counters, GenerationId, Report};
+        let report = |output| {
+            Invocation::CursorUsageReport(Report {
+                session: CursorSessionId::parse(NEXT).unwrap(),
+                generation: GenerationId::parse("same-generation").unwrap(),
+                counters: Some(Counters {
+                    input: 100,
+                    output,
+                    cache_read: 10,
+                    cache_write: 5,
+                }),
+                model: None,
+                effort: None,
+            })
+        };
+        claim.operation = report(20);
+        fs::write(f.root.join("cursor-first-claim"), claim.encode()).unwrap();
+        fs::write(f.root.join("cursor-first-trigger"), b"").unwrap();
+        timeout(Duration::from_secs(7), async {
+            while !f.root.join("cursor-first-reply").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            Reply::parse(&fs::read(f.root.join("cursor-first-reply")).unwrap()).unwrap(),
+            Reply::ReportAccepted(claim.target)
+        );
+        let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        let numeric_scope = |workspace| {
+            let shared = &shared;
+            let f = &f;
+            async move {
+                let req = sodashitsu_agent_observation::Request::new(workspace, pane, run).unwrap();
+                let caller = shared.agents.caller(f.secret()).unwrap();
+                shared
+                    .panes
+                    .usage_scope(shared.agents.bind(caller, req).unwrap(), None)
+                    .await
+                    .unwrap()
+            }
+        };
+        let held = numeric_scope(workspace).await;
+        assert!(held.has_cursor_numbers());
+        assert_eq!(held.cursor_usage().unwrap().tokens.unwrap().total, 120);
+        let moved_authority = UsageReportAuthority::new(
+            shared.panes.source(),
+            grant.clone(),
+            vec![],
+            vec![held],
+            std::sync::Arc::new(RunSendGate::default()),
+        )
+        .unwrap();
+        assert!(moved_authority.publish(|| Ok(())).is_ok());
+        let created = shared
+            .panes
+            .call(
+                f.secret(),
+                Operation::Create {
+                    cwd: f.root.to_str().unwrap().into(),
+                    shell: "/bin/cat".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let next_workspace: Uuid = serde_json::from_value(created["workspace_id"].clone()).unwrap();
+        shared
+            .panes
+            .call(
+                f.secret(),
+                Operation::Edit(sodashitsu_domain::Edit::MoveTerminalPane {
+                    source: pane,
+                    workspace_id: next_workspace,
+                    tab_id: None,
+                    reserved_id: Uuid::new_v4(),
+                }),
+            )
+            .await
+            .unwrap();
+        timeout(Duration::from_secs(3), moved_authority.ended())
+            .await
+            .unwrap();
+        assert!(moved_authority.publish(|| Ok(())).is_err());
+        workspace = next_workspace;
+        target = json!({"workspace_id":workspace,"pane_id":pane,"run_id":run});
+        let held = numeric_scope(workspace).await;
+        assert!(held.has_cursor_numbers());
+        let authority = UsageReportAuthority::new(
+            shared.panes.source(),
+            grant,
+            vec![],
+            vec![held],
+            std::sync::Arc::new(RunSendGate::default()),
+        )
+        .unwrap();
+        assert!(authority.publish(|| Ok(())).is_ok());
+        claim.operation = report(21);
+        fs::write(f.root.join("cursor-conflict-claim"), claim.encode()).unwrap();
+        fs::write(f.root.join("cursor-conflict-trigger"), b"").unwrap();
+        timeout(Duration::from_secs(7), async {
+            while !f.root.join("cursor-conflict-reply").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            Reply::parse(&fs::read(f.root.join("cursor-conflict-reply")).unwrap()).unwrap(),
+            Reply::ReportAccepted(claim.target)
+        );
+        timeout(Duration::from_secs(3), authority.ended())
+            .await
+            .unwrap();
+        assert!(authority.publish(|| Ok(())).is_err());
+        let after = numeric_scope(workspace).await;
+        assert!(!after.has_cursor_numbers());
+        drop(lease);
     }
     fs::write(f.root.join("agy-exec"), b"").unwrap();
     timeout(Duration::from_secs(10), async {

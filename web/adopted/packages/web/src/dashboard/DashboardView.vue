@@ -236,6 +236,7 @@ function costNote(r: DashboardRow): string | null {
   const u = r.usage;
   if (u === null || u.costUsd === undefined) return null;
   if (u.costBasis === "cost-state" && u.costAsOf !== undefined) return `${formatAgo(u.costAsOf, now.value)}の時点`;
+  if (u.source === "grok-usage") return u.costPartial ? "Grok の報告値（一部のみ）" : "Grok の報告値";
   if (u.costBasis === "reported") return "見積り";
   return null;
 }

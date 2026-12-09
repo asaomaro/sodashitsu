@@ -153,6 +153,62 @@ impl MuseUsage {
     }
 }
 
+fn provider_tokens_valid(t: Tokens) -> bool {
+    t.valid()
+        && t.input
+            .checked_add(t.cache_read)
+            .and_then(|n| n.checked_add(t.cache_write))
+            .and_then(|n| n.checked_add(t.output))
+            == Some(t.total)
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrokUsage {
+    pub tokens: Tokens,
+    pub cost_ticks: Option<u64>,
+    pub cost_partial: bool,
+    pub updated_at: i64,
+}
+impl GrokUsage {
+    fn valid(&self) -> bool {
+        provider_tokens_valid(self.tokens)
+            && self.cost_ticks.is_none_or(|n| n <= MAX_TOKENS)
+            && self.updated_at >= 0
+            && self.updated_at.unsigned_abs() <= MAX_TOKENS
+    }
+    fn wire(self) -> Value {
+        let mut value = json!({"engine":"grok","basis":"cumulative","model":null,"tokens":self.tokens.wire(),"breakdown":null,"context":null,"updated_at":self.updated_at});
+        if let Some(ticks) = self.cost_ticks.filter(|n| *n > 0) {
+            value["cost_usd"] = json!(ticks as f64 / 10_000_000_000.0);
+        }
+        if self.cost_partial {
+            value["cost_partial"] = json!(true);
+        }
+        value
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CursorUsage {
+    pub model: Option<crate::cursor_usage_report::ModelLabel>,
+    pub effort: Option<crate::cursor_usage_report::Effort>,
+    pub tokens: Option<Tokens>,
+    pub updated_at: i64,
+}
+impl CursorUsage {
+    fn valid(&self) -> bool {
+        (self.tokens.is_some() || self.model.is_some() || self.effort.is_some())
+            && self.tokens.is_none_or(provider_tokens_valid)
+            && self.updated_at >= 0
+            && self.updated_at.unsigned_abs() <= MAX_TOKENS
+    }
+    fn wire(self) -> Value {
+        let mut value = json!({"engine":"cursor","basis":"transcript","source":"hook","model":self.model.as_ref().map(|m|m.as_str()),"tokens":self.tokens.map(Tokens::wire),"breakdown":null,"context":null,"updated_at":self.updated_at});
+        if let Some(effort) = self.effort {
+            value["effort"] = json!(effort.as_str());
+        }
+        value
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Usage {
     Transcript {
@@ -252,6 +308,12 @@ pub enum State {
         scanning: bool,
         updates_stopped: bool,
     },
+    Grok {
+        usage: Option<GrokUsage>,
+    },
+    Cursor {
+        usage: Option<CursorUsage>,
+    },
     Unreported,
     Unavailable,
     NotRecorded,
@@ -284,6 +346,7 @@ impl Reading {
             return Err(wire::Error::InvalidJson);
         }
         let mut progress = None;
+        let partial = self.partial || matches!(&self.state, State::Cursor { usage: Some(_) });
         let (status, usage) = match self.state {
             State::Recorded(value) if value.valid() => ("recorded", value.wire()),
             State::Recorded(_) => return Err(wire::Error::InvalidJson),
@@ -323,12 +386,22 @@ impl Reading {
                     None => ("not_recorded", Value::Null),
                 }
             }
+            State::Grok { usage } => match usage {
+                Some(value) if value.valid() => ("recorded", value.wire()),
+                Some(_) => return Err(wire::Error::InvalidJson),
+                None => ("not_recorded", Value::Null),
+            },
+            State::Cursor { usage } => match usage {
+                Some(value) if value.valid() => ("recorded", value.wire()),
+                Some(_) => return Err(wire::Error::InvalidJson),
+                None => ("not_recorded", Value::Null),
+            },
             State::Unreported => ("unreported", Value::Null),
             State::Unavailable => ("unavailable", Value::Null),
             State::NotRecorded => ("not_recorded", Value::Null),
         };
         let mut result = json!({"version":1,"workspace_id":workspace,"pane_id":pane,"run_id":run,
-                                "status":status,"usage":usage,"partial":self.partial});
+                                "status":status,"usage":usage,"partial":partial});
         if let Some((scanning, updates_stopped)) = progress {
             result["scanning"] = json!(scanning);
             result["updates_stopped"] = json!(updates_stopped);
@@ -352,6 +425,46 @@ fn encode(value: &Value, max_depth: usize) -> Result<String, wire::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grok_cost_is_converted_once_and_cursor_metadata_has_no_numeric_zero() {
+        let id = Uuid::from_u128(1);
+        let grok = Reading {
+            state: State::Grok {
+                usage: Some(GrokUsage {
+                    tokens: Tokens {
+                        input: 85,
+                        output: 20,
+                        cache_read: 10,
+                        cache_write: 5,
+                        reasoning: Some(2),
+                        total: 120,
+                    },
+                    cost_ticks: Some(1_000_000_000),
+                    cost_partial: true,
+                    updated_at: 5,
+                }),
+            },
+            partial: false,
+        };
+        let value: Value = serde_json::from_str(&grok.encode(id, id, id).unwrap()).unwrap();
+        assert_eq!(value["usage"]["cost_usd"], json!(0.1));
+        assert_eq!(value["usage"]["cost_partial"], true);
+        let cursor = Reading {
+            state: State::Cursor {
+                usage: Some(CursorUsage {
+                    model: Some(crate::cursor_usage_report::ModelLabel::parse("モデル").unwrap()),
+                    effort: None,
+                    tokens: None,
+                    updated_at: 5,
+                }),
+            },
+            partial: false,
+        };
+        let value: Value = serde_json::from_str(&cursor.encode(id, id, id).unwrap()).unwrap();
+        assert_eq!(value["partial"], true);
+        assert!(value["usage"]["tokens"].is_null());
+    }
+
     #[test]
     fn muse_recorded_usage_has_no_context_or_credit() {
         let id = Uuid::from_u128(1);

@@ -127,6 +127,21 @@ impl Broker {
                 scope,
             ));
         }
+        if matches!(
+            scope.check_report()?,
+            Parent::Reported {
+                engine: ReportedEngine::Cursor,
+                ..
+            }
+        ) {
+            let reading = Reading {
+                state: State::Cursor {
+                    usage: scope.cursor_usage(),
+                },
+                partial: true,
+            };
+            return Ok((reading, scope));
+        }
         self.read_record(
             scope,
             deadline,
@@ -135,7 +150,8 @@ impl Broker {
                 ReportedEngine::Copilot => sources.read_copilot(context, session),
                 ReportedEngine::Agy => sources.read_agy(context, session),
                 ReportedEngine::Muse => sources.read_muse(context, session),
-                ReportedEngine::Grok | ReportedEngine::Cursor => Ok(Reading {
+                ReportedEngine::Grok => sources.read_grok(context, session),
+                ReportedEngine::Cursor => Ok(Reading {
                     state: State::Unavailable,
                     partial: false,
                 }),

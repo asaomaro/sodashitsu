@@ -16,6 +16,8 @@ pub(in crate::runtime) struct BindingScope {
     report: State,
     report_origin: Option<(Arc<ReportOrigin>, ObservationProbe)>,
     directory_probe: ObservationProbe,
+    cursor_usage: Option<sodashitsu_protocol::agent_usage::CursorUsage>,
+    cursor_numeric_gate: Option<Weak<RunSendGate>>,
 }
 
 impl BindingScope {
@@ -100,9 +102,54 @@ impl BindingScope {
             report,
             report_origin,
             directory_probe,
+            cursor_usage: None,
+            cursor_numeric_gate: None,
         }
     }
 
+    pub(super) fn with_cursor_usage(
+        mut self,
+        value: Option<sodashitsu_protocol::agent_usage::CursorUsage>,
+        gate: &Arc<RunSendGate>,
+    ) -> Self {
+        if value.as_ref().is_some_and(|v| v.tokens.is_some()) {
+            self.cursor_numeric_gate = Some(Arc::downgrade(gate));
+        }
+        self.cursor_usage = value;
+        self
+    }
+    pub(in crate::runtime) fn has_cursor_numbers(&self) -> bool {
+        self.cursor_numeric_gate.is_some()
+    }
+    pub(in crate::runtime) fn cursor_usage(
+        &self,
+    ) -> Option<sodashitsu_protocol::agent_usage::CursorUsage> {
+        self.cursor_usage.clone()
+    }
+    pub(in crate::runtime) fn publish_usage_http<T>(
+        &self,
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.target.with_current(|| {
+            self.check_provider_origin()?;
+            let generation = self.generation.upgrade().ok_or(Failure::Changed)?;
+            let _run = self.run.lock_current().ok_or(Failure::Changed)?;
+            generation
+                .while_open(|| self.publish_usage(effect))
+                .ok_or(Failure::Changed)?
+        })
+    }
+    pub(in crate::runtime) fn publish_usage<T>(
+        &self,
+        effect: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        if let Some(gate) = &self.cursor_numeric_gate {
+            let gate = gate.upgrade().ok_or(Failure::Changed)?;
+            gate.while_open(effect).ok_or(Failure::Changed)?
+        } else {
+            effect()
+        }
+    }
     pub(in crate::runtime) fn directory_probe(&self) -> ObservationProbe {
         self.directory_probe.clone()
     }
@@ -498,6 +545,7 @@ pub(in crate::runtime) struct UsageReportAuthority {
     source: super::Source,
     connection: ConnectionGrant,
     scopes: Vec<BindingScope>,
+    numeric_scopes: Vec<BindingScope>,
     epochs: Vec<(uuid::Uuid, u64)>,
     live: Arc<RunSendGate>,
 }
@@ -506,9 +554,10 @@ impl UsageReportAuthority {
         source: super::Source,
         connection: ConnectionGrant,
         mut scopes: Vec<BindingScope>,
+        numeric_scopes: Vec<BindingScope>,
         live: Arc<RunSendGate>,
     ) -> Result<Self> {
-        if scopes.len() > 12 {
+        if scopes.len() > 12 || numeric_scopes.len() > 64 {
             return Err(Failure::Invalid);
         }
         scopes.sort_by_key(|s| s.observation_request().run_id());
@@ -531,7 +580,7 @@ impl UsageReportAuthority {
             unique.push(scope);
         }
         let mut epochs = std::collections::BTreeMap::new();
-        for scope in &unique {
+        for scope in unique.iter().chain(numeric_scopes.iter()) {
             let id = scope.observation_request().workspace_id();
             let epoch = scope.workspace_epoch();
             if epochs
@@ -545,6 +594,7 @@ impl UsageReportAuthority {
             source,
             connection,
             scopes: unique,
+            numeric_scopes,
             epochs: epochs.into_iter().collect(),
             live,
         })
@@ -552,11 +602,14 @@ impl UsageReportAuthority {
     pub(in crate::runtime) fn publish<T>(&self, effect: impl FnOnce() -> Result<T>) -> Result<T> {
         self.source
             .with_workspace_epochs(&self.epochs, |document| {
-                for scope in &self.scopes {
+                for scope in self.scopes.iter().chain(self.numeric_scopes.iter()) {
                     scope.check_snapshot(document)?;
                 }
                 self.connection
                     .publish(|| {
+                        for scope in &self.numeric_scopes {
+                            scope.check_provider_origin()?;
+                        }
                         let generations: Vec<_> = self
                             .scopes
                             .iter()
@@ -570,6 +623,24 @@ impl UsageReportAuthority {
                         for generation in &generations {
                             guards.push(generation.lock_open().ok_or(Failure::Changed)?);
                         }
+                        let mut numeric = self
+                            .numeric_scopes
+                            .iter()
+                            .map(|scope| {
+                                scope
+                                    .cursor_numeric_gate
+                                    .as_ref()
+                                    .ok_or(Failure::Changed)?
+                                    .upgrade()
+                                    .ok_or(Failure::Changed)
+                            })
+                            .collect::<Result<Vec<_>>>()?;
+                        numeric.sort_by_key(|gate| Arc::as_ptr(gate) as usize);
+                        numeric.dedup_by(|a, b| Arc::ptr_eq(a, b));
+                        let mut numeric_guards = Vec::with_capacity(numeric.len());
+                        for gate in &numeric {
+                            numeric_guards.push(gate.lock_open().ok_or(Failure::Changed)?);
+                        }
                         let _live = self.live.lock_open().ok_or(Failure::Cancelled)?;
                         effect()
                     })
@@ -582,21 +653,30 @@ impl UsageReportAuthority {
             return;
         };
         let reports = async {
-            if self.scopes.is_empty() {
-                std::future::pending::<()>().await
-            } else {
-                let waits = self
-                    .scopes
-                    .iter()
-                    .map(|s| {
-                        Box::pin(async move {
-                            tokio::select! {
-                                _ = s.report_ended() => {},
-                                _ = s.notice_workspace_ended() => {},
-                            }
-                        })
+            let waits = self
+                .scopes
+                .iter()
+                .chain(self.numeric_scopes.iter())
+                .map(|scope| {
+                    Box::pin(async move {
+                        tokio::select! {
+                            _ = scope.report_ended() => {},
+                            _ = scope.notice_workspace_ended() => {},
+                            _ = async {
+                                if let Some(gate) = scope.cursor_numeric_gate.as_ref() {
+                                    match gate.upgrade() {
+                                        Some(gate) => gate.ended().await,
+                                        None => {},
+                                    }
+                                } else { std::future::pending::<()>().await; }
+                            } => {},
+                        }
                     })
-                    .collect::<Vec<_>>();
+                })
+                .collect::<Vec<_>>();
+            if waits.is_empty() {
+                std::future::pending::<()>().await;
+            } else {
                 let _ = futures_util::future::select_all(waits).await;
             }
         };

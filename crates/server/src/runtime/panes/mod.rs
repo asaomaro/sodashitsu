@@ -387,6 +387,7 @@ pub(super) enum ReportKind {
     Parent,
     Subagents,
     WorkBinding,
+    Usage,
     Child {
         id: sodashitsu_protocol::subagent_report::Id,
         revision: Uuid,
@@ -686,6 +687,17 @@ enum Job {
     PromptWrite(hub::prompt_input::Write),
     #[cfg(target_os = "linux")]
     ScheduledPromptTarget(Uuid, oneshot::Sender<Result<ScheduledTarget>>),
+    #[cfg(target_os = "linux")]
+    CursorTicket(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<
+            std::result::Result<
+                super::pane_invocation::Authenticated,
+                sodashitsu_protocol::pane_invocation::Failure,
+            >,
+        >,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
     #[cfg(target_os = "linux")]
     CurrentInvocation(
         super::pane_invocation::Authenticated,
@@ -1135,6 +1147,19 @@ impl Hub {
     }
     pub(in crate::runtime) fn agent_context(&self) -> Arc<super::agents::Context> {
         self.agents.clone()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn cursor_ticket(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+    ) -> std::result::Result<
+        super::pane_invocation::Authenticated,
+        sodashitsu_protocol::pane_invocation::Failure,
+    > {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        self.queue_invocation(authenticated, Job::CursorTicket)?
+            .await
+            .unwrap_or(Err(Failure::Unavailable))
     }
     #[cfg(target_os = "linux")]
     pub(super) async fn current_invocation(
@@ -1812,6 +1837,24 @@ impl Hub {
         result.blocking_recv().map_err(|_| Error::Closed)?
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn usage_scope(
+        &self,
+        target: super::agents::Target,
+        actor: Option<&super::bridge::realm::Actor>,
+    ) -> super::agents::Result<BindingScope> {
+        if let Some(actor) = actor {
+            if !target.is_terminal_session(actor) {
+                return Err(super::agents::Failure::Unauthorized);
+            }
+        } else if !target.is_local_session() {
+            return Err(super::agents::Failure::Unauthorized);
+        }
+        match self.read_report_job(target, ReportKind::Usage).await? {
+            ReportSnapshot::WorkBinding(scope) => Ok(scope),
+            _ => Err(super::agents::Failure::Internal),
+        }
+    }
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn conversation_scope(
         &self,

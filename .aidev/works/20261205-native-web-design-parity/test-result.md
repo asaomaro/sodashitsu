@@ -2467,3 +2467,38 @@ Timeout:  5000ms
 
 - `grok-cursor-server-tests-v1` exit0/806.712秒/log SHA `55521a8538df42784af9219580c2203219a20f97a0d12cbab4c3f66ee28203a1`。新server libtestをrelease/lockedで一回buildし保存、SHA `e255683a478630c67bb6507035fca1653d3a15a7a6686f81c5026b3b2b54906a`。Cargoが報告した実行体pathと保存元の一致、新D121試験名の収録を確認してから実行。hook設定/安全parent3、両provider履歴・固定argv/cwd/新pane/run1、Grok/Cursor rootのhook優先・exec退役・旧run拒否1、共用AGY1・Muse1・Copilot1の計8件成功。実UID/PTY/子peerによる制御fixtureで、vendor起動・自然フックの実測ではない。一般入力権限が増えないassertも保持した。
 - D121の対象検証はusage214/protocol242/tasks87、CLI hook9、process有効PTY6、Web271と上記server8、通常pair/既存Vueの両providerで成功。締切補正後のsource1件だけ同じ対象を補完再確認した。正式T4全体点検・committed別worktree smoke・埋込配布切替・他OS/PC/実vendorと、Grok/Cursor利用量・子/ToDo/fork/完了の残差は継続。重み受入率82.7%/完全67.2%は据置き。
+
+
+## D122 途中検証（サーバー・GUI正例は未了）
+対象HEAD d08d6dbf上のowned D122 domain/protocol/CLI/Web差分と、元からの非対象11path WIP。全体受入/進捗加点は行わない。証跡は私有LP=local-work-inspection-primary、UP=next-t4-grok-cursor-usage。
+
+- `grok-cursor-usage-install-negative-v1` exit0/15.421秒/log SHA `d228c5fcce0aafbadfe5015d9a08a7a7001e679913e18a395893acdec6a81b26`。D121保存済み通常pair/採用Vueから隔離HOMEにCursor新規導入。実生成hooks.jsonをinstalled公開bundleの外部require無し純hooks module validatorへ渡し、version欠如の拒否とversion:1だけ追加した場合の合格を確認。実Cursorや実資格情報は実行・読取りしていない。`/tmp/smm-t4-tests-v1/soda-agy-gui-1Zsy59/result.json`。
+
+```text
+installed: {isValid:false, errors:["Config version must be a number"]}
+withVersion1: {isValid:true, errors:[]}
+hasVersion:false
+```
+
+- `grok-cursor-usage-domain-checks-v1` exit0/100.846秒/log SHA `a95cbca0d079b4d9f5d9409d0d9b2218eaacfcc4c27472df84d37e4be8ba7a3e`。protocol --no-default-features release/locked check成功、agent-usage219/protocol244=463件成功。
+- `grok-cursor-usage-domain-checks-v2` exit0/117.584秒/log SHA `66eafed93ee58d44243f63f5760b3b008a99ef7070a29387724bf8fa0d34103c`。空report拒否修正後のprotocol対象2件、Cursor集計4件成功。追加はprotocol1/usage1で、再実行を新件数に重複加算しない。CLI対象試験は後続。
+- `grok-cursor-usage-web-checks-v1` exit0/22.551秒/log SHA `58494828fa0782c1fcfdf2f4be7d1468e9923f123192c1409735b48465459735`。candidate native-usage11/Web codec6=17件とvue-tsc --noEmit -p tsconfig.candidate.json成功。実画面/通信正例ではない。
+
+- `grok-cursor-usage-type-cli-v1` exit0/183.020秒/log SHA `213759f06c2883b1c5c139254f4fb18775796b69bc7b1baf38a67bc62723a487`。server/sodactl --tests release/locked型検査成功、実CLI hook対象11件成功（空観測拒否と1024byte envelopeを含む）。後続の専用server試験だけにsocket close/reopenを追加し、重いserver libtestの一度のビルドで再確認する。
+- `grok-cursor-usage-web-build-v1` exit0/2.638秒/log SHA `d7088d6d8005c193acf79c3331fe25a46b1a3fbc9b1cd6337dad6cd3070466c8`。候補Vite build成功、UP/candidate-v1固定entry `index-Dzgj4U9T.js`。型検査は直前Web checkで済んだ同じWeb source、ここでは再実行しない。
+
+- `grok-cursor-usage-native-build-v1` exit0/555.034秒/log SHA `f546abdecc662077c1798421937e11b0e919068b92deb5b8229f20d775ffcfe3`。通常release/locked soda+sodactl build、UP/release-v1へ保存。soda SHA `0686709cc20de2586608d1ba166ceb21d9bb9a88b988ac15d5be2bb3f837357b`、sodactl SHA `b842456632bf3e195089f8b8f502f39bf78e73d28d755ed180e79c2fa8d4e818`、Cursor optional sidecar4resourcesは前checkpointと同じ、SDKなし。
+- `grok-cursor-usage-gui-grok-v1` exit0/15.461秒/log SHA `30a454cf344313ca3a56e1e1b28916498ea2a3850d8483d2d784554c0acba5dd`。同じ通常pair/候補Vueでペイン情報とダッシュボードの120トークン・台帳USD0.10/Grok報告値、同pane別sessionへの切替後に旧数値/費用が消えることを実DOMで確認。`/tmp/smm-t4-tests-v1/soda-agy-gui-yKrvKp/result.json`、dashboard画像をrootが開いた。
+- `grok-cursor-usage-gui-cursor-v1` exit0/15.450秒/log SHA `43638bdf4d082e1e1a7590323c290ab4a5a0f525371fb38669fb248118c6ea06`。同pair/候補Vue、実foreground C actorの子から実Rust CLIへraw after JSONをpipeし、ペイン情報/ダッシュボードの120・fixture-model/high effort、費用未提供と同pane別sessionの旧値消去を実DOMで確認。`/tmp/smm-t4-tests-v1/soda-agy-gui-6EIymo/result.json`、dashboard画像をrootが開いた。両代表JS errors0、実vendor token生成/全画素一致/他PC/OSの証拠ではない。
+- `grok-cursor-usage-install-positive-v1` exit0/15.482秒/log SHA `a724da3a644d4fa0acf52d2a461f3073a64b8c3db8a0629f4b8328b9a724a5ff`。D121負対照と同じ既存設定画面のfresh導入flowで、新通常pairの実生成hooks.jsonがinstalled公開moduleの純validatorに合格、version1とstart/after2commandを確認。`/tmp/smm-t4-tests-v1/soda-agy-gui-Ems8xp/result.json`、設定画像をrootが開いた。実Cursor自然hook発火は測定しない。
+
+```text
+installed: {isValid:true, errors:[]}
+hasVersion:true
+```
+
+scoped rustfmt26件、strict aidev verify、coverage13/13、progress --check、diff --check成功。server libtestを1度build中のためD122checkpointはまだcommitせず、正式T4や全体受入は更新しない。
+
+D122限定検証の完了: `grok-cursor-usage-server-tests-v1` exit0/804.963秒/log SHA `42ef4ae1680d2b674447cfc30633ebe935caf1a0090cdbe90b4a971ad375fe05`。server libtestをrelease/lockedで1度build（13分13秒）、Cargoが出した2b0e actualartifactをUP/bin/server-tests-v1へ保存。SHA `d6cc130f7bdd03c7dbb7b54bb38fd0bacc113a0c426c8f563a9f37d919092718`、追加試験2名をbinary bytes内で確認してから同binaryだけを実行した。hooks4、専用Cursor peer1、direct-root lifetime2、既存利用量IO/WS/HTTP/取消6、分析cancel1＝14件すべて成功。専用peerはstart前socket close→実C actor/Python子の開始報告→別session拒否→正after→再接続の初回Usage120、保持WS相当/HTTP構築gateの数値invalid拒否とmetadata-only再読を確認。ticket helperはHubの同世代正例→同ID別report世代拒否だけを証明する。更新したroot lifetimeは同runのworkspace移動で旧numeric-only authorityを失効し、新scopeの同generation異値で実行取消待ち/公開を失効、execと旧runも確認した。fork lineage直接case/実vendor自然発火はこのfixtureに含まれない。
+
+D122は通常candidate/既存Vueと対象domain/protocol/CLI/Web/serverで限定checkpointを満たした。T4全体の残差、cross/fresh final、committed別worktree smoke、埋込配布切替、T6/T7とmain統合は未了のまま、受入重み82.7%/完全67.2%は据置き。

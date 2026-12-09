@@ -1,6 +1,6 @@
 # 現在のペインの利用状況
 
-LinuxのRustサーバーで、通常ログインのCookieを使う `POST /api/v1/agents/usage` から、現在のClaude Code・Codex・GitHub Copilot CLI・Antigravity CLI・Muse Codeの会話で観測できた利用量を取得できます。リクエストは `Content-Type: application/json` と現行のワークスペース、ペイン、runの完全なIDを使います。
+LinuxのRustサーバーで、通常ログインのCookieを使う `POST /api/v1/agents/usage` から、現在のClaude Code・Codex・GitHub Copilot CLI・Antigravity CLI・Muse Code・Grok CLI・Cursor Agentの会話で観測できた利用量を取得できます。リクエストは `Content-Type: application/json` と現行のワークスペース、ペイン、runの完全なIDを使います。
 
 ```json
 {"workspace_id":"0452ef55-ed70-4f22-9fd7-0c2b457f8f2e","pane_id":"b968dff2-ec10-4c20-8e91-ae553a22111c","run_id":"34ea47d7-caad-4239-b464-c906359ef450"}
@@ -8,7 +8,7 @@ LinuxのRustサーバーで、通常ログインのCookieを使う `POST /api/v1
 
 | 応答 | 条件 |
 | --- | --- |
-| `recorded` | 現在の報告に対応する記録から数値を取得した |
+| `recorded` | 現在の報告に対応する数値、またはCursorのモデル・effortを取得した |
 | `unreported` | 現在のペインで親会話がまだ報告されていない、または親会話の報告が終了した |
 | `unavailable` | 対応する記録が見つからない、または安全に開けない |
 | `not_recorded` | 読めた範囲に有効なトークン値がない |
@@ -27,9 +27,15 @@ GitHub Copilot CLIは `basis: "transcript"` で、完結した `session.usage_re
 
 Antigravity CLIは `basis: "transcript"` で、完結した `PLANNER_RESPONSE` の `DONE` 行を `step_index` と `created_at` の組で重複なく合計します。入力値はキャッシュ分を引かず、そのまま入力・出力・キャッシュ読み込みを合計します。記録のない数値を0として補わず、実際の0は表示します。文脈使用率・料金・利用枠は推定しません。
 
+Grok CLIの候補画面では `basis: "cumulative"` で同じ会話の `usage.json` を読みます。通常入力からキャッシュ読み書きを引き、推論は独立欄に示します。費用は台帳の正の報告額だけをUSDで表示し、価格表から推定しません。「一部のみ」は台帳の費用の一部取得を示します。時刻は台帳の更新時刻で、現在のモデル・文脈使用率・利用枠は推定しません。
+
+Cursor Agentの候補画面では、開始フックに加えて `afterAgentResponse` で報告された親会話の分だけを合計します。操舵室のサーバー起動後に観測した値で、会話全体やアカウント全体の累計ではありません。常に `partial: true`、`source: "hook"`、`basis: "transcript"` です。数値がなくモデル・effortだけを確認できた場合は `tokens: null` とし、0を補いません。重複した生成は再加算せず、同じ生成の矛盾・数値範囲超過・4096生成の上限では、その親会話の数値表示を停止します。費用・文脈使用率・利用枠は提供しません。
+
 ## 記録の場所と上限
 
 Claude Codeはサーバー起動時のHOMEの `.claude/projects` および絶対パスの `CLAUDE_CONFIG_DIR` 以下の `projects` を参照します。Codexは絶対パスの `CODEX_HOME` またはHOMEの `.codex` 以下の `sessions` を参照し、記録の先頭にある会話IDを照合します。GitHub Copilot CLIは絶対パスの `COPILOT_HOME` またはHOMEの `.copilot` の `session-state/<会話UUID>/events.jsonl` を使い、先頭の開始イベントと現在の会話UUIDを照合します。サーバーと同じ実行ユーザーが所有し、他ユーザーが書き込めない物理ディレクトリと単一リンクの通常ファイルが対象です。
+
+Grokの台帳は会話本文と同じ保存先の `sessions/<group>/<会話UUID>/usage.json`、2MiB以内です。本文ファイルがなくても台帳だけを読み取れます。同じ会話UUIDが複数groupにあれば取得しません。Cursorの集計は現在の親プロセス・会話・runに結び付けたメモリ上の値で、親が変わると破棄します。画面の切断だけでは同じ親の集計を破棄しません。
 
 読み取りは要求時にだけ行います。会話表示と共有する物理読取り枠は同時2件で、各要求の期限は4秒です。同じWebSocketの会話・利用状況は合わせて1件ずつ処理します。Claudeの親は先頭2MiB、子は最大16件で各512KiB、Codexは先頭の会話ID確認と末尾2MiBを読みます。応答に会話ID、ログの場所、会話文を含めません。記録は読み取り専用です。集計対象はペインの会話です。
 

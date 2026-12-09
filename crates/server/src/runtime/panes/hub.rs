@@ -238,6 +238,8 @@ struct ReservedProjectInvocation {
 struct ReportGeneration {
     gate: Arc<RunSendGate>,
     revision: Uuid,
+    cursor: sodashitsu_agent_usage::cursor::Accumulator,
+    cursor_gate: Arc<RunSendGate>,
 }
 
 #[cfg(target_os = "linux")]
@@ -246,6 +248,8 @@ impl Default for ReportGeneration {
         Self {
             gate: Arc::default(),
             revision: Uuid::new_v4(),
+            cursor: Default::default(),
+            cursor_gate: Arc::default(),
         }
     }
 }
@@ -719,6 +723,7 @@ impl Slot {
         self.cancel_completion();
         if let Some(generation) = self.report_generation.take() {
             generation.gate.close();
+            generation.cursor_gate.close();
         }
     }
 
@@ -4202,18 +4207,59 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
-            Job::CurrentInvocation(authenticated, reply, _permit) => {
+            Job::CursorTicket(mut authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let result = (|| {
+                        let request = authenticated.request();
+                        let pane_invocation::Operation::CursorUsageReport(report) =
+                            &request.operation
+                        else {
+                            return Err(Failure::InvalidRequest);
+                        };
+                        let slot = self.invocation_slot(request)?;
+                        if !matches!(slot.report.parent(), agent_report::State::Reported { engine: agent_report::ReportedEngine::Cursor, session, .. } if session.as_str() == report.session.as_str())
+                        {
+                            return Err(Failure::StalePane);
+                        }
+                        let origin = slot.report_origin.clone().ok_or(Failure::StalePane)?;
+                        if !slot
+                            .handle
+                            .as_ref()
+                            .is_some_and(|h| origin.report_is_foreground(&h.directory_probe()))
+                        {
+                            return Err(Failure::StalePane);
+                        }
+                        let revision = slot
+                            .report_generation
+                            .get_or_insert_with(ReportGeneration::default)
+                            .revision;
+                        Ok(super::super::pane_invocation::CursorTicket { revision, origin })
+                    })();
+                    let result = result.map(|ticket| {
+                        authenticated.set_cursor_ticket(ticket);
+                        authenticated
+                    });
+                    let _ = reply.send(result);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::CurrentInvocation(mut authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
                     && self.clients.status() == Status::Running
                 {
                     let deadline = authenticated.deadline();
+                    let cursor_ticket = authenticated.take_cursor_ticket();
                     let report_origin = authenticated.report_origin();
                     let completion_origin = authenticated.completion_origin();
                     let request = authenticated.into_request();
                     let quota_report = matches!(
                         &request.operation,
                         pane_invocation::Operation::AgentUsageReport(_)
+                            | pane_invocation::Operation::CursorUsageReport(_)
                     );
                     let result =
                         if matches!(request.operation, pane_invocation::Operation::Split { .. }) {
@@ -4222,7 +4268,7 @@ impl State {
                                 Err(error) => Reply::Rejected(error),
                             }
                         } else {
-                            self.invoke(request, report_origin, completion_origin)
+                            self.invoke(request, report_origin, completion_origin, cursor_ticket)
                         };
                     let lineage = match result {
                         Reply::ReportAccepted(_) if quota_report => None,
@@ -4355,6 +4401,7 @@ impl State {
         request: pane_invocation::Request,
         report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
         completion_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
+        cursor_ticket: Option<super::super::pane_invocation::CursorTicket>,
     ) -> Reply {
         let auto_enabled = matches!(
             &request.operation,
@@ -4407,6 +4454,39 @@ impl State {
             | pane_invocation::Operation::ProjectMemoryObserve
             | pane_invocation::Operation::ProjectMemoryWrite => {
                 Reply::Rejected(Failure::InvalidRequest)
+            }
+            pane_invocation::Operation::CursorUsageReport(report) => {
+                let (Some(ticket), Some(origin)) = (cursor_ticket, report_origin) else {
+                    return Reply::Rejected(Failure::StalePane);
+                };
+                let valid = matches!(slot.report.parent(), agent_report::State::Reported { engine: agent_report::ReportedEngine::Cursor, session, .. } if session.as_str() == report.session.as_str())
+                    && slot.report_origin.as_ref().is_some_and(|current| {
+                        current.same_process(&ticket.origin) && current.same_process(&origin)
+                    })
+                    && slot.handle.as_ref().is_some_and(|handle| {
+                        origin.report_is_foreground(&handle.directory_probe())
+                    })
+                    && slot
+                        .report_generation
+                        .as_ref()
+                        .is_some_and(|generation| generation.revision == ticket.revision);
+                if !valid {
+                    return Reply::Rejected(Failure::StalePane);
+                }
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .and_then(|d| i64::try_from(d.as_millis()).ok());
+                let Some(now) = now else {
+                    return Reply::Rejected(Failure::Unavailable);
+                };
+                let generation = slot.report_generation.as_mut().expect("validated");
+                if generation.cursor.apply(&report, now)
+                    == sodashitsu_agent_usage::cursor::Apply::Invalidated
+                {
+                    generation.cursor_gate.close();
+                }
+                Reply::ReportAccepted(request.target)
             }
             pane_invocation::Operation::AgentUsageReport(report) => {
                 let Some(origin) = report_origin else {
@@ -5436,6 +5516,7 @@ impl State {
                     ReportSnapshot::Subagents(slot.report.children(), revision)
                 }
                 kind @ (ReportKind::WorkBinding
+                | ReportKind::Usage
                 | ReportKind::Child { .. }
                 | ReportKind::ChildUsage { .. }) => {
                     let running = match &kind {
@@ -5483,7 +5564,7 @@ impl State {
                     let generation = slot
                         .report_generation
                         .get_or_insert_with(ReportGeneration::default);
-                    let scope = BindingScope::new(
+                    let mut scope = BindingScope::new(
                         job.target.clone(),
                         run,
                         Arc::downgrade(&generation.gate),
@@ -5492,6 +5573,20 @@ impl State {
                         origin,
                         handle.directory_probe(),
                     );
+                    if matches!(&kind, ReportKind::Usage)
+                        && matches!(
+                            slot.report.parent(),
+                            agent_report::State::Reported {
+                                engine: agent_report::ReportedEngine::Cursor,
+                                ..
+                            }
+                        )
+                    {
+                        scope = scope.with_cursor_usage(
+                            generation.cursor.snapshot(),
+                            &generation.cursor_gate,
+                        );
+                    }
                     if let ReportKind::ChildUsage { id, started_at, .. } = &kind {
                         let current = slot.report.child_started_at(id);
                         let actual = current.flatten();

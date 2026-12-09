@@ -114,3 +114,13 @@ D120実行補完: server新binaryの関連73 distinct成功、初回のstate初�
 - 初回型検査でhook Providerの可視性不足2件を検出、runtime内だけへ公開範囲を補正。Web型検査でcurrent reportの5種重複unionを検出、既存ConversationSourceをmap/投影/返却型で共有する補正を行った。まだ実行中の検証は受入件数へ加算しない。
 
 D121実行補完: 通常pairと採用Vueで両providerの現在本文→元All検索→一回再開→新pane/run/実argv/cwd/同ID本文を確認。日時Shouldは旧assetsのtime1/期待0失敗→同binary/同driverで修正assets成功、rootが3画像を開き、date-review-v3で未解決0。新serverの追加/関連8件も成功し、Source報告と一般入力・forkの境界を維持。正式T4全体reviewの代替にはしない。
+
+
+## D122 限定点検（実装・検証中）
+- domain-review-v1はMust2。root先行発見のprotocol json feature条件漏れを既存構成と同じcfgへ修正し、default featureの型検査を確認した。
+- [must][conv:-] 空のCursor after観測がgeneration上限を消費し、数値を一度も報告しない通常afterの繰返しでsticky invalidへ到達する / 固定TS cursorTurnFieldsの空観測拒否をroot照合、CLI/raw・budget後・独立decoder・直接typed Accumulatorの入口でhas_observationを共有して拒否。4097空観測後に正常数値を採用する対象試験を追加し成功。domain-review-v2で追加Must/Should0。
+- server-review-v1は本文なしCursor数値行の最終foreground再照合をMust、数値invalid時のrunning runner取消遅延をShould。修正私有案を準備中、サーバー側は未採用・未検証である。正式T4 taskcheck/cross/fresh finalとは区別する。
+
+D122 server修正の限定再点検: numeric-only scopeのprovider originを最終同期発行でも検査し、endedはreport/配置/numeric gateを監視するよう修正。server-review-v2で未解決Must/Should0。追加専用peer試験のheadless表現を独立点検し、開始前に実socketをclose、正after採用後に再接続して初回Usageを要求するfixtureへ修正、server-tests-review-v2で追加Must/Should0。socket close直後のserver lease破棄を別assertした証拠やticket helperの二度目kernel captureの証拠とはしない。
+
+D122実行補完: 同じ通常pair/採用VueでGrok/Cursorの数値・費用／モデル／effortとsource切替消去、Cursor設定versionの実生成物による負対照→正例、更新後server14件が成功。source freezeを守り、domain/protocolの短検証・独立修正点検後に重いbuildを各1度だけ行った。未解決Must/Should0の限定checkpointとしてcommitする。work全体の独立最終reviewを済ませたとは扱わない。

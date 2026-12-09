@@ -18,6 +18,9 @@ mod binding_storage;
 #[path = "agent_conversation_ws.rs"]
 mod conversation_ws;
 #[cfg(target_os = "linux")]
+#[path = "cursor_usage.rs"]
+mod cursor_usage;
+#[cfg(target_os = "linux")]
 #[path = "custom_commands_ws.rs"]
 mod custom_commands_ws;
 #[path = "agent_fork_ws.rs"]

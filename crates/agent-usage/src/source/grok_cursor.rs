@@ -7,6 +7,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Copy)]
+pub(super) enum Leaf {
+    Conversation,
+    GrokUsage,
+}
+
 pub(super) fn visit<T>(
     context: &Context,
     search: &mut Search,
@@ -14,8 +20,33 @@ pub(super) fn visit<T>(
     engine: ReportedEngine,
     session: &SessionId,
     maximum: u64,
+    use_record: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    visit_leaf(
+        context,
+        search,
+        root,
+        engine,
+        session,
+        maximum,
+        Leaf::Conversation,
+        use_record,
+    )
+}
+
+pub(super) fn visit_leaf<T>(
+    context: &Context,
+    search: &mut Search,
+    root: Option<&Path>,
+    engine: ReportedEngine,
+    session: &SessionId,
+    maximum: u64,
+    leaf: Leaf,
     mut use_record: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
+    if matches!(leaf, Leaf::GrokUsage) && engine != ReportedEngine::Grok {
+        return Ok(None);
+    }
     if !matches!(engine, ReportedEngine::Grok | ReportedEngine::Cursor)
         || engine.parse_session(session.as_str()).is_none()
     {
@@ -68,7 +99,9 @@ pub(super) fn visit<T>(
                 return Ok(None);
             }
         }
-        let filename = if engine == ReportedEngine::Grok {
+        let filename = if matches!(leaf, Leaf::GrokUsage) {
+            PathBuf::from("usage.json")
+        } else if engine == ReportedEngine::Grok {
             PathBuf::from("chat_history.jsonl")
         } else {
             PathBuf::from(format!("{}.jsonl", session.as_str()))

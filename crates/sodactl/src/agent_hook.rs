@@ -9,7 +9,8 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
-    if args.len() != 4 || args[2] != "--engine" {
+    let after = args.len() == 5 && args[4] == "--after";
+    if !(args.len() == 4 || after) || args[2] != "--engine" || (after && args[3] != "cursor") {
         return Err(Failure::input(
             "expected sodactl agent report-hook --engine claude|codex|copilot|agy|muse|grok|cursor",
         ));
@@ -25,7 +26,11 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
         })
         .ok_or_else(|| Failure::input("unknown agent hook engine"))?;
     #[cfg(target_os = "linux")]
-    linux::report(engine);
+    if after {
+        linux::report_after();
+    } else {
+        linux::report(engine);
+    }
     #[cfg(not(target_os = "linux"))]
     let _ = engine;
     Ok(())
@@ -275,6 +280,177 @@ mod linux {
         parse_hook(&input, engine, limit)
     }
 
+    fn hook_truthy(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Null => false,
+            serde_json::Value::Bool(v) => *v,
+            serde_json::Value::Number(v) => v.as_f64().is_some_and(|n| n != 0.0),
+            serde_json::Value::String(v) => !v.is_empty(),
+            serde_json::Value::Array(_) | serde_json::Value::Object(_) => true,
+        }
+    }
+    fn parse_after(input: &[u8]) -> Option<sodashitsu_protocol::cursor_usage_report::Report> {
+        use sodashitsu_protocol::{
+            agent_report::CursorSessionId,
+            cursor_usage_report::{Counters, Effort, GenerationId, ModelLabel, Report},
+        };
+        let value = parse(
+            input,
+            Limits {
+                input_bytes: INPUT_BYTES,
+                output_bytes: INPUT_BYTES,
+                max_depth: 16,
+                max_nodes: 2048,
+            },
+        )
+        .ok()?;
+        let row = value.as_object()?;
+        for key in ["subagent_id", "agent_id"] {
+            if row.get(key).is_some_and(|v| !v.is_null()) {
+                return None;
+            }
+        }
+        let id = row
+            .get("conversation_id")?
+            .as_str()
+            .filter(|id| !id.is_empty())?;
+        for key in ["session_id", "sessionId"] {
+            if let Some(value) = row.get(key).filter(|v| hook_truthy(v)) {
+                if value.as_str() != Some(id) {
+                    return None;
+                }
+            }
+        }
+        if row
+            .get("parent_conversation_id")
+            .is_some_and(|value| !value.is_null() && value.as_str() != Some(id))
+        {
+            return None;
+        }
+        let session = CursorSessionId::parse(id)?;
+        let generation = GenerationId::parse(row.get("generation_id")?.as_str()?)?;
+        let keys = [
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
+        ];
+        let count = keys.iter().filter(|key| row.contains_key(**key)).count();
+        let counters = if count == 0 {
+            None
+        } else if count == 4 {
+            let counters = Counters {
+                input: row.get(keys[0])?.as_u64()?,
+                output: row.get(keys[1])?.as_u64()?,
+                cache_read: row.get(keys[2])?.as_u64()?,
+                cache_write: row.get(keys[3])?.as_u64()?,
+            };
+            if !counters.valid() {
+                return None;
+            }
+            Some(counters)
+        } else {
+            return None;
+        };
+        let raw_model = row
+            .get("model_id")
+            .filter(|v| hook_truthy(v))
+            .or_else(|| row.get("model"))
+            .and_then(|v| v.as_str());
+        let model = raw_model.and_then(|value| {
+            let clean = value
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect::<String>();
+            let mut text = clean.trim().to_owned();
+            while text.len() > 200 || text.encode_utf16().count() > 200 {
+                text.pop()?;
+            }
+            ModelLabel::parse(text.trim())
+        });
+        let effort = row
+            .get("model_params")
+            .and_then(|v| v.as_array())
+            .filter(|v| v.len() <= 32)
+            .and_then(|params| {
+                let matches = params
+                    .iter()
+                    .filter(|p| p["id"] == "effort")
+                    .collect::<Vec<_>>();
+                if matches.len() != 1 {
+                    return None;
+                }
+                Effort::parse(matches[0]["value"].as_str()?)
+            });
+        let report = Report {
+            session,
+            generation,
+            counters,
+            model,
+            effort,
+        };
+        report.has_observation().then_some(report)
+    }
+    pub(super) fn report_after() {
+        let deadline = Instant::now() + DEADLINE;
+        let Some((address, mut request)) = pane_invocation::linux::scope() else {
+            return;
+        };
+        let Some(input) = nonblocking_pipe(io::stdin().as_fd()) else {
+            return;
+        };
+        let Some(bytes) = read_input(input.as_fd(), deadline, INPUT_BYTES) else {
+            return;
+        };
+        let Some(report) = parse_after(&bytes) else {
+            return;
+        };
+        if !fit_after(&mut request, report) {
+            return;
+        }
+        let _ = pane_invocation::linux::call(&address, &request, deadline);
+    }
+
+    fn fit_after(
+        request: &mut sodashitsu_protocol::pane_invocation::Request,
+        mut report: sodashitsu_protocol::cursor_usage_report::Report,
+    ) -> bool {
+        use sodashitsu_protocol::pane_invocation::LINE_BYTES;
+        let model = report.model.take();
+        let effort = report.effort.take();
+        request.operation = Operation::CursorUsageReport(report);
+        if request.encode().len() > LINE_BYTES {
+            return false;
+        }
+        if let Some(model) = model {
+            let mut candidate = model.as_str().to_owned();
+            loop {
+                if let Operation::CursorUsageReport(report) = &mut request.operation {
+                    report.model = sodashitsu_protocol::cursor_usage_report::ModelLabel::parse(
+                        candidate.trim(),
+                    );
+                }
+                if request.encode().len() <= LINE_BYTES {
+                    break;
+                }
+                if candidate.pop().is_none() {
+                    break;
+                }
+            }
+        }
+        if let Some(effort) = effort {
+            if let Operation::CursorUsageReport(report) = &mut request.operation {
+                report.effort = Some(effort);
+            }
+            if request.encode().len() > LINE_BYTES {
+                if let Operation::CursorUsageReport(report) = &mut request.operation {
+                    report.effort = None;
+                }
+            }
+        }
+        matches!(&request.operation, Operation::CursorUsageReport(report) if report.has_observation())
+    }
+
     fn environment_route(present: [bool; 4], muse_start: bool) -> u8 {
         if present.iter().all(|v| *v) {
             1
@@ -350,6 +526,50 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn cursor_after_rejects_empty_input_and_empty_fitted_report() {
+            use sodashitsu_protocol::pane_invocation::{Capability, Request, Target};
+            use uuid::Uuid;
+            let id = "12345678-1234-4234-8234-123456789abc";
+            let mut row = serde_json::json!({"conversation_id":id,"generation_id":"g"});
+            assert!(parse_after(row.to_string().as_bytes()).is_none());
+            row["model_id"] = serde_json::json!("fixture");
+            let mut report = parse_after(row.to_string().as_bytes()).unwrap();
+            report.model = None;
+            let mut request = Request::status(
+                Target {
+                    pane_id: Uuid::from_u128(1),
+                    run_id: Uuid::from_u128(2),
+                },
+                Capability::new([1; 32]),
+            );
+            assert!(!fit_after(&mut request, report));
+        }
+
+        #[test]
+        fn cursor_after_requires_parent_and_fits_actual_envelope() {
+            use sodashitsu_protocol::pane_invocation::{Capability, LINE_BYTES, Request, Target};
+            use uuid::Uuid;
+            let id = "12345678-1234-4234-8234-123456789abc";
+            let mut row = serde_json::json!({"conversation_id":id,"session_id":id,"generation_id":"g".repeat(128),"input_tokens":100,"output_tokens":20,"cache_read_tokens":10,"cache_write_tokens":5,"model_id":"界".repeat(100),"model_params":[{"id":"effort","value":"high"}]});
+            let report = parse_after(row.to_string().as_bytes()).unwrap();
+            let mut request = Request::status(
+                Target {
+                    pane_id: Uuid::from_u128(1),
+                    run_id: Uuid::from_u128(2),
+                },
+                Capability::new([1; 32]),
+            );
+            assert!(fit_after(&mut request, report));
+            let wire = request.encode();
+            assert!(wire.len() <= LINE_BYTES);
+            assert!(Request::parse(&wire).is_some());
+            row.as_object_mut().unwrap().remove("conversation_id");
+            assert!(parse_after(row.to_string().as_bytes()).is_none());
+            row["conversation_id"] = serde_json::json!(id);
+            row["session_id"] = serde_json::json!("12345678-1234-4234-8234-123456789abd");
+            assert!(parse_after(row.to_string().as_bytes()).is_none());
+        }
         #[test]
         fn new_provider_hook_rejects_conflicting_session_keys() {
             let id = "12345678-1234-4234-8234-123456789abc";

@@ -12,3 +12,13 @@ describe('native usage',()=>{
 it('requires AGY transcript progress with null context and no credits',()=>{const usage={...base.usage,engine:'agy',breakdown:null,context:null};const value={...base,scanning:true,updates_stopped:false,usage};expect(agentUsage(value,target).usage?.engine).toBe('agy');for(const bad of [{...value,usage:{...usage,context:{tokens:1,window:null}}},{...value,usage:{...usage,credits:{unit:'aic',amount:1}}},{...base,usage}])expect(()=>agentUsage(bad,target)).toThrow();});
 
 it('validates Muse transcript without context or credits',()=>{const usage={...base.usage,engine:'muse',breakdown:null,context:null};const value={...base,scanning:true,updates_stopped:false,usage};expect(agentUsage(value,target).usage?.engine).toBe('muse');for(const bad of [{...value,usage:{...usage,context:{tokens:1,window:null}}},{...value,usage:{...usage,credits:{unit:'aic',amount:1}}},{...base,usage}])expect(()=>agentUsage(bad,target)).toThrow();});
+
+it('accepts Grok reported USD and Cursor metadata-only while rejecting false numeric claims',()=>{
+ const grok={...base,usage:{engine:'grok',basis:'cumulative',model:null,tokens,breakdown:null,context:null,updated_at:1,cost_usd:0.1,cost_partial:true}};
+ expect(agentUsage(grok,target).usage).toMatchObject({cost_usd:0.1,cost_partial:true});
+ const cursor={...base,usage:{engine:'cursor',basis:'transcript',source:'hook',model:'モデル',effort:'high',tokens:null,breakdown:null,context:null,updated_at:1}};
+ expect(agentUsage(cursor,target).usage).toMatchObject({tokens:null,source:'hook',effort:'high'});
+ expect(()=>agentUsage({...cursor,partial:false},target)).toThrow();
+ expect(()=>agentUsage({...grok,usage:{...grok.usage,cost_usd:0}},target)).toThrow();
+ expect(()=>agentUsage({...cursor,usage:{...cursor.usage,tokens:{...tokens,total:11}}},target)).toThrow();
+});

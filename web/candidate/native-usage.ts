@@ -8,12 +8,14 @@ function counts(t:Tokens):UsageTokenCounts {return {input:t.input,output:t.outpu
 export function nativeUsage(r:UsageReading):AgentUsage|null {
   const u=r.usage;if(r.status!=='recorded'||!u)return null;
   const context=u.context;
-  return {paneId:r.pane_id,kind:u.engine,model:u.model,tokens:{basis:u.basis,...counts(u.tokens)},
-    source:u.engine==='claude'?'transcript':u.engine==='codex'?'rollout':u.engine==='copilot'?'copilot-events':u.engine==='agy'?'agy-transcript':'muse-events',
+  return {paneId:r.pane_id,kind:u.engine,model:u.model,tokens:{basis:u.basis,...(u.tokens?counts(u.tokens):{})},
+    source:u.engine==='claude'?'transcript':u.engine==='codex'?'rollout':u.engine==='copilot'?'copilot-events':u.engine==='agy'?'agy-transcript':u.engine==='muse'?'muse-events':u.engine==='grok'?'grok-usage':'hook',
     ...(u.updated_at===null?{}:{updatedAt:u.updated_at}),partial:r.partial,
     ...(r.scanning===undefined?{}:{scanning:r.scanning,updatesStopped:r.updates_stopped}),
     ...(u.breakdown?{breakdown:{main:counts(u.breakdown.main),subagents:{...counts(u.breakdown.subagents),...(u.breakdown.subagents.files===null?{}:{files:u.breakdown.subagents.files})}}}:{}),
     ...(context?{contextTokens:context.tokens,...(context.window===null?{}:{contextWindowTokens:context.window,contextUsedPct:Math.min(100,100*context.tokens/context.window)})}:{}),
+    ...(u.cost_usd===undefined?{}:{costUsd:u.cost_usd,costBasis:'reported' as const,...(u.updated_at===null?{}:{costAsOf:u.updated_at})}),...(u.cost_partial?{costPartial:true}:{}),
+    ...(u.effort?{reasoningEffort:u.effort,executionSettings:{reasoningEffort:{value:u.effort,source:'hook' as const,basis:'hook' as const,...(u.updated_at===null?{}:{observedAt:u.updated_at})}}}:{}),
     ...(u.credits?{credits:u.credits}:{}),...(u.premium_requests===undefined?{}:{premiumRequests:u.premium_requests})};
 }
 export interface UsageOwnerTarget {pane:UsageTarget;source:ConversationSource;current:()=>boolean}
