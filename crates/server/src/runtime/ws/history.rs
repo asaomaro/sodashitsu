@@ -258,26 +258,20 @@ pub(super) fn start(
                     )
                 }
                 Action::Insights(params, deadline) => {
-                    if matches!(params.kind.as_deref(), Some("muse" | "agy")) {
-                        let encoded =
-                            serde_json::to_string(&json!({"id":id,"error":{"code":"unsupported"}}))
-                                .map_err(|_| Failure::Internal)?;
-                        (encoded, Some(deadline), None)
-                    } else {
-                        let labels = current_workspace_labels(&shared)?;
-                        let snapshot = shared
-                            .agent_usage
-                            .insights(
-                                shared.files.clone(),
-                                connection.clone(),
-                                params,
-                                labels,
-                                deadline,
-                            )
-                            .await?;
-                        let encoded = snapshot.encode(id).map_err(|_| Failure::Internal)?;
-                        (encoded, Some(deadline), Some(PublicationScope::Insights))
-                    }
+                    let labels = current_workspace_labels(&shared)?;
+                    let snapshot = shared
+                        .agent_usage
+                        .insights(
+                            shared.files.clone(),
+                            connection.clone(),
+                            params,
+                            labels,
+                            shared.operator_requests.launch_path(),
+                            deadline,
+                        )
+                        .await?;
+                    let encoded = snapshot.encode(id).map_err(|_| Failure::Internal)?;
+                    (encoded, Some(deadline), Some(PublicationScope::Insights))
                 }
                 Action::Accounts(deadline) => {
                     let snapshot = shared

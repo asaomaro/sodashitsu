@@ -550,6 +550,7 @@ impl Service {
                         connection.clone(),
                         query.clone(),
                         workspace_labels.clone(),
+                        shared.operator_requests.launch_path(),
                         deadline,
                     )
                     .await

@@ -30,6 +30,7 @@ pub(in crate::runtime) enum ForkResult {
 #[derive(Clone, Copy)]
 enum Operation {
     View,
+    Read,
     Fork { command_id: Uuid },
 }
 #[derive(Debug)]
@@ -83,6 +84,51 @@ pub(in crate::runtime) fn view_child_effort(
     )
     .ok()?;
     child_effort(&result, &child)
+}
+pub(in crate::runtime) fn read_insight_tools(
+    ctx: &Context,
+    search: &std::ffi::OsStr,
+    home: &Path,
+    session: &sodashitsu_protocol::agent_report::MuseSessionId,
+    remaining: Duration,
+) -> Option<sodashitsu_agent_usage::insights::MuseProjection> {
+    let private = tempfile::Builder::new()
+        .prefix("soda-muse-insights-")
+        .tempdir()
+        .ok()?;
+    let config = private.path().join("config");
+    std::fs::create_dir(&config).ok()?;
+    std::fs::create_dir(config.join("muse")).ok()?;
+    let limit = remaining.min(Duration::from_millis(1200));
+    let deadline = Instant::now().checked_add(limit)?;
+    let cancel = sodashitsu_tasks::Cancellation::new(limit).ok()?;
+    let launcher = sodashitsu_tasks::InitialLaunch::interactive(
+        private.path(),
+        sodashitsu_protocol::agent_kind::AgentKind::Muse,
+        search,
+        &cancel,
+    )
+    .ok()?;
+    launcher.revalidate(search, &cancel).ok()?;
+    ctx.ensure_live().ok()?;
+    let projection = match exchange(
+        ctx,
+        launcher.program(),
+        home,
+        launcher.cwd(),
+        Some(&config),
+        session.as_str(),
+        Operation::Read,
+        deadline,
+        None,
+    ) {
+        Ok(value) => sodashitsu_agent_usage::insights::muse_projection(session, &value),
+        Err(_) => sodashitsu_agent_usage::insights::MuseProjection {
+            tools: Vec::new(),
+            limited: true,
+        },
+    };
+    Some(projection)
 }
 fn child_effort(result: &Value, child: &str) -> Option<&'static str> {
     let events = result.get("events")?.as_array()?;
@@ -350,6 +396,9 @@ fn exchange(
                         Operation::View => line(
                             json!({"jsonrpc":"2.0","id":2,"method":"view/page","params":{"sessionId":session,"direction":"backward","limit":256,"maxBytes":262144}}),
                         ),
+                        Operation::Read => line(
+                            json!({"jsonrpc":"2.0","id":2,"method":"session/read","params":{"sessionId":session,"excludeItems":false}}),
+                        ),
                         Operation::Fork { command_id } => line(
                             json!({"jsonrpc":"2.0","id":2,"method":"session/fork","params":{"sessionId":session,"commandId":command_id,"excludeItems":true}}),
                         ),
@@ -537,6 +586,52 @@ for chunk in (row[:cut],row[cut:]): sys.stdout.buffer.write(chunk);sys.stdout.bu
             child_effort(&result, "22222222-2222-4222-8222-222222222222"),
             Some("high")
         );
+    }
+    #[tokio::test]
+    async fn insight_read_uses_fixed_request_and_checked_projection() {
+        use sodashitsu_persist::operation::{OperationPool, Outcome};
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("muse");
+        std::fs::write(&script, r##"#!/usr/bin/python3
+import json,sys
+assert json.loads(sys.stdin.readline())['method']=='initialize'
+print(json.dumps({'jsonrpc':'2.0','id':1,'result':{}}),flush=True)
+assert json.loads(sys.stdin.readline())['method']=='initialized'
+r=json.loads(sys.stdin.readline()); assert r['method']=='session/read' and r['params']['excludeItems'] is False
+print(json.dumps({'jsonrpc':'2.0','id':2,'result':{'session':{'sessionId':r['params']['sessionId']},'history':{'mode':'inline','items':[]}}}),flush=True)
+"##).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let root = dir.path().to_owned();
+        let outcome = OperationPool::new()
+            .start(Duration::from_secs(4), move |ctx| {
+                let value = exchange(
+                    ctx,
+                    &script,
+                    &root,
+                    &root,
+                    Some(&root),
+                    "01991b28-c400-7000-8000-000000000001",
+                    Operation::Read,
+                    Instant::now() + Duration::from_secs(2),
+                    None,
+                )
+                .ok();
+                Ok(value)
+            })
+            .unwrap()
+            .wait()
+            .await;
+        let Outcome::Finished(Ok(Some(value))) = outcome else {
+            panic!("fixture failed")
+        };
+        let id = sodashitsu_protocol::agent_report::MuseSessionId::parse(
+            "01991b28-c400-7000-8000-000000000001",
+        )
+        .unwrap();
+        let projected = sodashitsu_agent_usage::insights::muse_projection(&id, &value);
+        assert!(!projected.limited);
+        assert!(projected.tools.is_empty());
     }
     #[tokio::test]
     async fn fork_distinguishes_denied_gate_from_sent_without_response() {

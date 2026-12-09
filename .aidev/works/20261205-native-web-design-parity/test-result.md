@@ -2386,3 +2386,19 @@ D118の通常候補: `agy-history-native-build-v1` exit0/533.608秒/log SHA `304
 D118の実PTY/WS回帰: `agy-history-server-tests-v1` exit0/790.788秒/log SHA `ae3a77e2eb495f969bf0187e3336d6b437378bc07e0b1a96d61d208975fa9e45`。保存test binary `next-t4-agy-history/bin/server-tests-v1` SHA `6dadc2e9a5113dd022ae1b46650677e8ea42ae44af7446d33af5a839d1244903`。新AGY1件・共用Muse2件・Copilot1件の全4件が成功。
 - AGYの実`agent_resume`で直接PTY rootを起動し、既存observeからSource Resumeを得る。同一IDと別IDの認証済み子peerのreportをStartupとして優先し、旧argvで復活させない。同じPIDが別の実行体へexecした後、確定観測で会話報告が失効する。一般foreground入力predicateを許可せず、forkはwrong_engine、新runで旧runの参照を拒否することを確認。
 - フックはcontrolled raw socket claimで、vendor CLI自身の自然発火ではない。通常GUIは既存sodactl report-hook経路を通す。Linux私有fixtureの受入であり、全OS/実AGYアカウント/正式T4/cross/fresh final/committed別worktree smokeの通過ではない。
+
+
+## D119 期間利用分析の5種接続
+- 基準HEAD f0543836。製品16path（Rust14/Web2）の案をroot全読、Sol設計v3・Terra実装v2を採用。採用前の独立点検で、Muse履歴を途中offsetに結び付ける問題を検出。完全行EOF/!skippingでのみ試行するよう修正し、巡回とcallback Noneの1slice1回も補正、修正差分の再点検は未解決must/should0。
+- `period-providers-domain-tests-v1` exit0/108.410秒/log SHA `c7bb91fcf999ec2bb4b427cc35402730b057903a100434eb0381320f0a53320e`。agent-usage全210件（既存3種と現利用量の共有parser、5種cursor、2MiB/未完→EOF、疎なmask、callback None・順送り、tool/session上限/秘匿）とprotocol対象1件が成功。private試作段階で発見した問題の修正であり、新機能の各guardを変異させる試験は行わない。
+- `period-providers-web-short-v1` exit0/20.118秒/log SHA `d7dac8910a291dd040ea4ad62bd9bc1585354f69de987cb6e56276ed70f59c50`。追加5種codec1件・既存wire2件とvue-tsc成功。新fixtureが要求のnullable filterまで応答へ混ぜていた点をrootが実行前に修正。
+- `period-providers-server-check-v1` exit0/101.157秒/log SHA `9104df28d283a6325ec5d3b8849b5fb5cc53281bed4a271d204303065a95b9c0`。新MSP/SQLite unitを含むserver --tests型検査成功。unit実行ではない。
+- `period-providers-web-build-v1` exit0/3.031秒/log SHA `4d000d56b677455f710bd05d50ade0ddf45c59f91bad4aac5110101dbc29e14a`。採用Vue候補をbuildしprivate candidate-dist-v1へ保存、entry index-5-Muk0W3.js。画面構成やCSSは変更せず、wire codecを5種に揃えた。
+- 通常binary/実GUI/SQLiteの実確認は以下に記録。serverの追加unit `muse_msp::tests::insight_read_uses_fixed_request_and_checked_projection` と `agent_usage::insights::index_slice::tests::projected_muse_tool_does_not_persist_arguments_or_raw_id` の実行は正式T4でまとめる（D119では型検査済みのみ）。
+
+- `period-providers-native-build-v1` exit0/519.301秒/log SHA `bf865fdc76f99a1449c356201e08f0fa96fe15ed352c944f47a192ed2abd4fd1`。保存通常server `next-t4-period-providers/bin/soda-period-v1` SHA `d92e8a435f9ef1858fd810c83e98c4612cd5b2041e6b60b948432c25eab22552`。CLIは変更なし。
+- `period-providers-gui-v1` exit1/29.060秒/log SHA `d99d792668a9a59d93014b14a640f5485f1c39889f418d0f3156c21a0733a7b6`。5種取得・Muse120とツールの表示・AGY55とツール1件までは成功、AGY絞込で既存Vueのdetailsが作り直されて閉じた後、試験がBashを開かず可視と期待して失敗。rootはfailure.pngと既存Vueのdetails/再取得制御を確認した。
+- `period-providers-gui-v2` exit0/35.183秒/log SHA `801b350df70df99ed94c3e6d54fdbe33ae8e2aa6f17500ac5ddeda39c2def859`。同じ通常server/assets/fixture/期待数値を使い、閉じたツール内訳を明示して開く操作だけ試験へ補完。5種・Muse120・AGY55・両ツール表・AGY追記70・画面再入・CSV/JSON成功、browser errors0。Rootは成功画像muse-period.png/agy-period.pngを開き、Muse成功1件とAGY結果未取得1件の違い、役割不明と数値を確認した。fixture `/tmp/smm-t4-tests-v1/soda-insights-R1FAre`。
+- 同じGUIの後、実DBをPython sqlite3のmode=roで読み、user_version2、events15/sessions5/cursors5/settings7行を確認。本文/コマンドのfixture秘密・Muse引数・生itemId・絶対fixture pathが全4表に存在しないことをassertし、safe結果だけsqlite-check.jsonに保存。DBを変更しない。MuseのtoolCall応答はcontrolled MSP fixtureで、実vendorのtoolCall実証ではない。
+- 事前の実Muse1.4.25-R9361.1のread-only試行 `muse-period-vendor-read-shape-v1` は私有HOME/echo/emptyで、同session・result.history inline/3items/0toolsを確認（exit0/1.110秒/log SHA `75b77d04a3aa903f3c2be1c9edbf46f9a742ab2e9cd517897a128fdda2f58091`）。実アカウント/料金利用なし。
+- 既存11pathの別所有WIPが残る候補での限定確認であり、正式T4/committed別worktree smoke/全画素/他PC/全OSの受入とはしない。新server unit2件の実行は前記どおり正式T4へ集約する。

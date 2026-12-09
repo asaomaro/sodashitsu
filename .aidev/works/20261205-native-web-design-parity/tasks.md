@@ -252,3 +252,8 @@ D117限定チェックポイント: Copilot現在会話から同場所/新worktr
 D118のT4追加対象: 既存履歴再開→直接起動agent→正規hook→現在会話の接続。`pty/linux/observation`とserverのreport origin/寿命の前面照合を、shellの一般job境界を保って補う。既存Vue/CLIの要求・argv/cwd・pane/run選択は変更せず、修正前に失敗した同じ隔離GUIで会話本文まで確認する。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。正式T4は未チェック。
 
 D118限定チェックポイント: AGY履歴の一回再開→新pane/run・固定引数/実cwd→元の会話本文を既存Vueで表示する通常操作を確認。ACK後一回のCLIフックでStartupを確認し、修正前の同じassert失敗→修正後成功を記録。新実PTY/WSで引数由来参照・正規報告優先・実体交代失効と旧run拒否、共用Muse/Copilotの関連3件も成功。一般入力/forkの権限は増やさず、捕捉失敗時のfail-closedを文書化。正式T4と進捗台帳は残差全体の完了後に同期する。
+
+
+D119のT4追加対象: 既存UsageInsightsPanel/UsageAnalyticsPanelの期間・種類・親子/ツール・CSV/JSONを維持し、`agent-usage/{insights,source/insights,muse,agy}`とserverの単一数値index/broker/muse_msp/既存history・report導線、protocol/Web codecを5種へ接続する。数値parser共用・型付きMuse投影・EOF/offset/再試行/公平性・同取引保存・本文/args非保存を短い対象試験で先行確認し、通常binary/assetsと隔離GUIで操作を確認する。独立点検は保存/cursor/プロトコル・所有の境界が対象。AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4。新画面/旧索引救済は追加しない、正式T4は残差全体の完了後。
+
+D119限定チェックポイント: 現利用量と共有した数値検査・5種cursor/公平性・Muse EOF/1回/再試行・AGY toolsを210 domain/1 protocol/Web3/型で確認。通常candidateと既存Vueで5種・種類別数値/ツール・追記/再入/CSV/JSON、実SQLiteの本文/引数/生ID/絶対path非保存を確認。Source/取引の現行保存のみで移行処理なし。追加server unit実行と正式T4全体受入は残実装とまとめる。全体率は据置き。

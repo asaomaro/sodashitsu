@@ -7,6 +7,59 @@ use sodashitsu_protocol::{
 use std::collections::BTreeSet;
 const LIMIT: u64 = 1_000_000_000_000;
 const DEDUP_LIMIT: usize = 100_000;
+pub(crate) struct NumericRow<'a> {
+    pub id: &'a str,
+    pub at_ms: i64,
+    pub input: u64,
+    pub output: u64,
+    pub cache: u64,
+    pub model: Option<Model>,
+}
+pub(crate) fn numeric_row<'a>(
+    row: &'a serde_json::Value,
+    session: &SessionId,
+) -> Option<NumericRow<'a>> {
+    if !crate::conversation::muse_matches(row, session)
+        || row["payload_type"] != "runtime.session"
+        || row["payload"]["kind"] != "run"
+        || row["payload"]["event"]["kind"] != "goal_usage_attribution"
+    {
+        return None;
+    }
+    let at_ms = row["recorded_at"]
+        .as_i64()
+        .filter(|v| v.unsigned_abs() <= MAX_TOKENS)?
+        .div_euclid(1000);
+    if at_ms.unsigned_abs() > MAX_TOKENS {
+        return None;
+    }
+    let rec = &row["payload"]["event"]["record"];
+    let q = &rec["quantity"];
+    if rec["schema_version"] != 1
+        || rec["usage_family"] != "provider"
+        || q["reported"] != true
+        || q["unit"] != "tokens"
+    {
+        return None;
+    }
+    let id = rec["usage_id"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 256)?;
+    let input = q["input_tokens"].as_u64().filter(|v| *v <= LIMIT)?;
+    let output = q["output_tokens"].as_u64().filter(|v| *v <= LIMIT)?;
+    let cache = match q.get("cached_tokens") {
+        None | Some(serde_json::Value::Null) => 0,
+        Some(v) => v.as_u64().filter(|v| *v <= input)?,
+    };
+    Some(NumericRow {
+        id,
+        at_ms,
+        input,
+        output,
+        cache,
+        model: model(rec.get("model")),
+    })
+}
 #[derive(Clone, Default)]
 pub struct Muse {
     tokens: Tokens,
@@ -22,52 +75,20 @@ impl Muse {
             return;
         }
         let Some(row) = parse_line(line) else { return };
-        if !crate::conversation::muse_matches(&row, session)
-            || row["payload_type"] != "runtime.session"
-            || row["payload"]["kind"] != "run"
-            || row["payload"]["event"]["kind"] != "goal_usage_attribution"
-        {
-            return;
-        }
-        let Some(time) = row["recorded_at"]
-            .as_i64()
-            .filter(|v| v.unsigned_abs() <= MAX_TOKENS)
-            .map(|v| v.div_euclid(1000))
-            .filter(|v| v.unsigned_abs() <= MAX_TOKENS)
-        else {
+        let Some(usage) = numeric_row(&row, session) else {
             return;
         };
-        let rec = &row["payload"]["event"]["record"];
-        let q = &rec["quantity"];
-        if rec["schema_version"] != 1
-            || rec["usage_family"] != "provider"
-            || q["reported"] != true
-            || q["unit"] != "tokens"
-        {
-            return;
-        }
-        let Some(id) = rec["usage_id"]
-            .as_str()
-            .filter(|s| !s.is_empty() && s.len() <= 256)
-        else {
-            return;
-        };
+        let NumericRow {
+            id,
+            at_ms: time,
+            input,
+            output,
+            cache,
+            model: observed_model,
+        } = usage;
         if self.ids.contains(id) {
             return;
         }
-        let (Some(input), Some(output)) = (
-            q["input_tokens"].as_u64().filter(|v| *v <= LIMIT),
-            q["output_tokens"].as_u64().filter(|v| *v <= LIMIT),
-        ) else {
-            return;
-        };
-        let cache = match q.get("cached_tokens") {
-            None | Some(serde_json::Value::Null) => 0,
-            Some(v) => match v.as_u64().filter(|v| *v <= input) {
-                Some(v) => v,
-                None => return,
-            },
-        };
         if self.ids.len() >= DEDUP_LIMIT {
             self.capped = true;
             return;
@@ -115,7 +136,7 @@ impl Muse {
         self.tokens.output = out;
         self.tokens.cache_read = read;
         self.tokens.total = total;
-        if let Some(m) = model(rec.get("model")) {
+        if let Some(m) = observed_model {
             self.model = Some(m);
         }
         self.latest = self.latest.max(Some(time));

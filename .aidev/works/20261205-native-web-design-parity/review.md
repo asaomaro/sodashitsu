@@ -81,3 +81,11 @@ D117追加WSの実行結果: 修正後のnative C fixtureで新Copilot1・共用
 - 静的点検で未解決must/shouldなし。実型/WS/通常GUIの結果は以下の実行補完とtest-resultを参照。正式T4/task間/fresh finalは後続。
 
 D118限定点検の実行補完: 修正した新WSを含む型検査と実行で、AGY1/Muse2/Copilot1が成功。一般rootを入力jobとしないPTY試験、観測全88件、通常GUI/SourceStartupを区別するGUIも成功し、rootが成功画像2枚を確認した。記録したscope/限界のままD118を着地させ、正式T4全体点検は継続する。
+
+
+## D119 限定点検（正式T4全体点検の前）
+- [must][conv:-] 新しいMuse投影を元recordの途中offsetで採用し得る / 採用前に完全行EOFかつ!skippingへ限定、2MiB超/末尾未完ではcallback0・完全EOFで1の試験を追加し、修正差分の独立再点検で解消。
+- Root全読で設計の残bit巡回とcallback None時の1回制約を補完、最大2つの未完種類と最後のkindの次へ進むように修正。疎なmaskとNone応答時の別fileへの順送りを含む210件で成功。独立の修正点検は未解決must/should0。
+- 数値parserは現利用量から共有し、AGY親子の不明をMainと推定しない。DBは同名schema2と未知版拒否のみで、旧版移行や別索引を追加していない。Web試験は既存のinclude対象に含まれる。正式T4/cross/fresh finalは後続。
+
+D119実行補完: Source210/protocol1/Web3/型検査・通常build、既存Vueの5種・絞込/両ツール/追記/再入/出力と実SQLite非保存のGUIが成功。絞込で閉じるdetailsへ試験が追従しなかった点をprivate driverだけ補正し、製品・候補は同一。Rootは成功画像2枚とSQL safe結果を確認。新server unitは型検査済みで実行は正式T4に集約、正式全体点検は継続。

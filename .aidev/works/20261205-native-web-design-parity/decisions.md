@@ -596,3 +596,13 @@ D117の実機確認に基づく補足: Copilot 1.0.105の自然SessionStartは�
 - 範囲: 同じT4利用単位の履歴再開・現在会話参照を対象とし、既存Vueの再構成や移行コードを追加しない。controlled actorの証拠と実vendor検証を区別し、正式T4全体受入や進捗率への加点は未了のまま。
 
 D118の最小接続方針: 固定TSの`ProcessMatcher::agentResumeSessionId`と`SessionService`の個体一度の採用を一次照合し、AGYも`--conversation UUID`から現在会話を参照する既存機能と確認した。既存Muse/Copilotの有界worker→ResumeCandidate→ownerのrun/epoch確認→Hubの個体消費/画像比較へAGYを加える。内部Source::Resumeと外部AgyStartは区別し、正規hook受理で古い候補を失効する。hook由来の会話は同じ実行体のargv変化だけで消さず、次の確定観測で異実行体/別provider/Otherと確認した場合に退役させる。既存の一般job判定・入力actor/image/frame guardは広げない。追加worker API/定期処理/TTLは作らず、exec検出が次の確定観測時であることを制限として明記する。Sol v2とTerra実装案をrootが全読採用し、限定点検・対象試験・通常GUIで確認した。
+
+
+## D119: Muse・AGYの期間利用分析を既存ダッシュボードへ接続する
+- 背景: D118をf0543836でcommit/pushし、T4の残差である期間分析の5種類対応へ進む。固定TSのUsageInsights/extraEvents/museSessionと既存Vueの期間・種類・ツール・CSV/JSONの導線をrootが一次照合した。現在のRustは3種の数値索引、要求/画面は5種で、Muse/AGYは未接続。新画面を追加しない。
+- 決定: 現利用量の1行検査を共用し、Museの確定provider数量（入力からcache控除）とAGYのDONE planner数量（cache別成分）、AGY tool_callsの先頭64件、既知Activity markerを既存の数値索引へ投影する。AGY親子の所属を推測せずRole Unknown、Museのtop-level親探索だけMain。数値の重複は元の成分最大、Codex累計控除と既存3種を維持する。
+- Museツール: raw tool markerは手掛かりだけとし、現在のMuse実行体への固定session/readとexcludeItems:falseを使う。session IDを検証し、result.historyのinline/snapshot先頭500から型付きTool/ToolResultだけを取得。生本文/args/output/RPCを索引へ渡さない。既存ChildGroup/IO/SQLite取引を使い、完全行のEOFとFD/name/offsetの前後照合、1slice1回、上限1.2秒、offset変化か限定応答の60秒後に可視要求で再試行する。未試行を試行済みにしない。
+- 保存と巡回: 同じ単一usage-insights.sqlite/sidecarを現行schema2・5位置へ変更。空DBの版0は通常初期化、現行2以外は一律未知版として拒否し、旧版専用read/reset/convert/rename/delete・並行索引を作らない。既存nativeの通常保存と未知版拒否の方針に従う。最大2つの未完種類ずつ公平に進み、長いCopilot headerの既存専用sliceを維持する。
+- 一次根拠/検証: rootはMuse実1.4.25-R9361.1を私有HOME/echo/empty/read-onlyで動かし、固定session/readの同session・inline応答形を確認（toolCallを含む実応答は未検証）。Sol設計v3とTerra実装案をroot全読し、独立点検の途中offsetの全history採用を採用前に修正。対象Source/parser/index/codecと既存Vueの5種・絞込・追記・ツール・出力を同じ利用単位で確認する。正式T4全体受入・進捗加点はまだ行わない。
+
+D119の途中検証範囲: 新しい走査・正規化・cursor・公平性・投影はagent-usageの対象一式とprotocol/Webで検証し、serverは全testsの型検査・通常binary・既存Vueの実GUIと実SQLite非保存確認を行う。ChildGroup/取引commit/認証所有の既存実装は変更していないため、同じworkのserver libtestの大きな再buildを毎チェックポイントで反復せず、今回追加したMSP/SQLite unitの実行は残るT4実装とまとめて正式T4検証で行う。型検査をunitの実行と数えず、未実行の一覧を維持する。現段階の限定着地を正式T4受入へ読み替えない。

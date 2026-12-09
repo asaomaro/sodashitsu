@@ -19,6 +19,8 @@ fn kind(k: insights::Kind) -> &'static str {
         insights::Kind::Claude => "claude",
         insights::Kind::Codex => "codex",
         insights::Kind::Copilot => "copilot",
+        insights::Kind::Muse => "muse",
+        insights::Kind::Agy => "agy",
     }
 }
 fn model_key(k: insights::Kind, model: &str) -> String {
@@ -570,7 +572,7 @@ fn query_limited(
         partial = true
     }
     let mut coverage = Vec::new();
-    for name in ["claude", "codex", "copilot"] {
+    for name in ["claude", "codex", "copilot", "muse", "agy"] {
         use rusqlite::OptionalExtension;
         let raw: Option<String> = tx
             .query_row(
@@ -633,7 +635,7 @@ fn query_limited(
         partial,
         collecting: slice.collecting,
         retained_from,
-        unsupported_kinds: vec!["muse".into(), "agy".into()],
+        unsupported_kinds: vec![],
         activity,
         totals: totals_group,
         previous,

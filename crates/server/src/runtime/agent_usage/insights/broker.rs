@@ -78,6 +78,7 @@ impl Broker {
         grant: ConnectionGrant,
         request: Request,
         labels: std::collections::BTreeMap<String, String>,
+        search: std::ffi::OsString,
         deadline: Instant,
     ) -> Result<Snapshot> {
         let range = super::time_range::Range::parse(&request).map_err(|e| match e {
@@ -101,7 +102,7 @@ impl Broker {
             let _reader = reader;
             let _physical = physical;
             worker
-                .run_insights(files, grant, request, labels, range, deadline, send)
+                .run_insights(files, grant, request, labels, range, search, deadline, send)
                 .await;
         });
         receive.await.unwrap_or(Err(Failure::Internal))
@@ -113,6 +114,7 @@ impl Broker {
         request: Request,
         labels: std::collections::BTreeMap<String, String>,
         range: super::time_range::Range,
+        search: std::ffi::OsString,
         deadline: Instant,
         mut send: oneshot::Sender<Result<Snapshot>>,
     ) {
@@ -180,8 +182,29 @@ impl Broker {
                 let mut opened = opened;
                 super::index_slice::evict(ctx, &f, &g, &mut opened, &q, &range, &labels, now)
             } else {
+                let mut muse_reader =
+                    |session: &sodashitsu_protocol::agent_report::MuseSessionId,
+                     remaining: Duration| {
+                        crate::runtime::muse_msp::read_insight_tools(
+                            ctx,
+                            &search,
+                            sources.muse_data_home()?,
+                            session,
+                            remaining,
+                        )
+                    };
                 super::index_slice::ingest(
-                    ctx, &f, &g, sources, opened, &q, &range, &labels, now, soft,
+                    ctx,
+                    &f,
+                    &g,
+                    sources,
+                    opened,
+                    &q,
+                    &range,
+                    &labels,
+                    now,
+                    soft,
+                    &mut muse_reader,
                 )
             };
             if let Ok(mut pending) = full.lock() {

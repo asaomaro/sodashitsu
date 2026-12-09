@@ -72,7 +72,7 @@ CREATE INDEX IF NOT EXISTS events_session_at_id ON events(session,at,id);\
 CREATE INDEX IF NOT EXISTS events_session_kind_at ON events(session,kind,at);\
 CREATE TABLE IF NOT EXISTS cursors(file_key TEXT PRIMARY KEY, session TEXT NOT NULL, data TEXT NOT NULL);\
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);\
-PRAGMA user_version=1;";
+PRAGMA user_version=2;";
 fn put_slice(tx: &Transaction<'_>, slice: &InsightsSlice, floor: i64) -> Result<()> {
     for session in &slice.reset_sessions {
         tx.execute("DELETE FROM events WHERE session=?1", [session])
@@ -182,6 +182,8 @@ fn put_slice(tx: &Transaction<'_>, slice: &InsightsSlice, floor: i64) -> Result<
             insights::Kind::Claude => "claude",
             insights::Kind::Codex => "codex",
             insights::Kind::Copilot => "copilot",
+            insights::Kind::Muse => "muse",
+            insights::Kind::Agy => "agy",
         };
         let key = format!("coverage:{kind}");
         tx.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,json(coverage)?]).map_err(sql)?;
@@ -201,6 +203,10 @@ pub fn ingest(
     labels: &std::collections::BTreeMap<String, String>,
     now_ms: i64,
     soft_deadline: std::time::Instant,
+    muse_reader: &mut dyn FnMut(
+        &sodashitsu_protocol::agent_report::MuseSessionId,
+        std::time::Duration,
+    ) -> Option<insights::MuseProjection>,
 ) -> Result<sodashitsu_protocol::agent_usage_insights::Snapshot> {
     ctx.ensure_live()?;
     grant.check().map_err(|_| failure())?;
@@ -228,13 +234,14 @@ pub fn ingest(
             .map_err(sql)?;
         tx.execute("INSERT INTO settings(key,value) VALUES('retention_floor',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[floor.to_string()]).map_err(sql)?;
         let mut resume = Resume { tx: &tx };
-        let slice = sources.read_insights_slice(
+        let slice = sources.read_insights_slice_with_muse(
             ctx,
             &mut resume,
             SliceLimits {
                 soft_deadline,
                 retention_floor_ms: floor,
             },
+            Some(muse_reader),
         )?;
         put_slice(&tx, &slice, floor)?;
         let snapshot = super::aggregate::query(
@@ -448,5 +455,78 @@ mod tests {
             tx.commit().unwrap();
         }
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn projected_muse_tool_does_not_persist_arguments_or_raw_id() {
+        let id = sodashitsu_protocol::agent_report::MuseSessionId::parse(
+            "01991b28-c400-7000-8000-000000000001",
+        )
+        .unwrap();
+        let value = serde_json::json!({"session":{"sessionId":id.as_str()},"history":{"mode":"inline","items":[{"kind":"toolCall","itemId":"PRIVATE_CALL_ID","tool":"Bash","args":"{\"command\":\"PRIVATE_COMMAND\"}","recordedAt":"2026-01-01T00:00:00Z","status":"completed"}]}});
+        let projected = insights::muse_projection(&id, &value);
+        let session = Session {
+            id: "session-hash".into(),
+            label: "01991b28".into(),
+            first_observed_ms: None,
+            kind: AgentKind::Muse,
+            account: "account".into(),
+            account_label: "account".into(),
+            project: "project".into(),
+            project_label: "project".into(),
+            role: Role::Main,
+            parent: None,
+        };
+        let events = projected
+            .tools
+            .into_iter()
+            .map(|t| Event {
+                id: t.key,
+                session: session.id.clone(),
+                at_ms: t.at_ms,
+                model: "不明".into(),
+                payload: match t.payload {
+                    insights::MuseToolPayload::Tool {
+                        name,
+                        category,
+                        inferred,
+                        nested,
+                        status,
+                    } => Payload::Tool {
+                        name,
+                        category,
+                        inferred,
+                        nested,
+                        status,
+                    },
+                    insights::MuseToolPayload::ToolResult { status } => {
+                        Payload::ToolResult { status }
+                    }
+                },
+            })
+            .collect();
+        let slice = InsightsSlice {
+            sessions: vec![session],
+            events,
+            cursors: vec![],
+            reset_sessions: vec![],
+            coverage: vec![],
+            positions: Positions::default(),
+            collecting: false,
+            partial: false,
+        };
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        let tx = db.transaction().unwrap();
+        tx.execute_batch(SCHEMA).unwrap();
+        put_slice(&tx, &slice, 0).unwrap();
+        let stored: String = tx
+            .query_row("SELECT group_concat(data) FROM events", [], |r| r.get(0))
+            .unwrap();
+        assert!(!stored.contains("PRIVATE_COMMAND"));
+        assert!(!stored.contains("PRIVATE_CALL_ID"));
+        assert_eq!(
+            tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
     }
 }

@@ -13,7 +13,7 @@ where
 }
 fn remaining_mask<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
     let value = u8::deserialize(deserializer)?;
-    if value & !7 != 0 {
+    if value & !31 != 0 {
         return Err(serde::de::Error::custom("invalid kind mask"));
     }
     Ok(value)
@@ -25,6 +25,8 @@ pub enum Kind {
     Claude,
     Codex,
     Copilot,
+    Muse,
+    Agy,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -120,6 +122,12 @@ pub struct Cursor {
     pub previous: Option<Sample>,
     pub invalid: u64,
     pub oversized: u64,
+    pub muse_hint: bool,
+    #[serde(deserialize_with = "required_option")]
+    pub muse_offset: Option<u64>,
+    #[serde(deserialize_with = "required_option")]
+    pub muse_attempt_ms: Option<i64>,
+    pub muse_limited: bool,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,19 +156,51 @@ pub struct Coverage {
 #[serde(deny_unknown_fields)]
 pub struct Positions {
     pub next_kind: Kind,
-    pub next_files: [Option<String>; 3],
+    pub next_files: [Option<String>; 5],
     #[serde(deserialize_with = "remaining_mask")]
     pub remaining_mask: u8,
+    #[serde(deserialize_with = "required_option")]
+    pub muse_probe_after: Option<String>,
 }
 impl Default for Positions {
     fn default() -> Self {
         Self {
             next_kind: Kind::Claude,
-            next_files: [None, None, None],
-            remaining_mask: 7,
+            next_files: [None, None, None, None, None],
+            remaining_mask: 31,
+            muse_probe_after: None,
         }
     }
 }
+/// Sanitized tool events only; never contains transcript text or tool arguments.
+pub enum MuseToolPayload {
+    Tool {
+        name: String,
+        category: String,
+        inferred: bool,
+        nested: bool,
+        status: Status,
+    },
+    ToolResult {
+        status: Status,
+    },
+}
+pub struct MuseTool {
+    pub key: String,
+    pub at_ms: i64,
+    pub payload: MuseToolPayload,
+}
+pub struct MuseProjection {
+    pub tools: Vec<MuseTool>,
+    pub limited: bool,
+}
+pub fn muse_projection(
+    session: &sodashitsu_protocol::agent_report::MuseSessionId,
+    value: &serde_json::Value,
+) -> MuseProjection {
+    project::muse_projection(session, value)
+}
+
 pub struct SliceLimits {
     pub soft_deadline: Instant,
     pub retention_floor_ms: i64,

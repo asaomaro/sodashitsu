@@ -95,7 +95,7 @@ pub fn open(ctx: &Context, files: &StateFiles, grant: &ConnectionGrant) -> Resul
             let version: i64 = connection
                 .query_row("PRAGMA user_version", [], |row| row.get(0))
                 .map_err(|_| invalid())?;
-            if version != 0 && version != 1 {
+            if version != 0 && version != 2 {
                 return Err(invalid());
             }
             if version == 0 {

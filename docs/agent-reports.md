@@ -167,7 +167,7 @@ Claude Codeは下の親フック、Codexは既存の完了確認を使い、同�
 
 開始フックの `conversationId` にUUIDが必要です。報告元の祖先にいる実際のAGYプロセスとペインの前面を確認して受理します。終了・前面の喪失を確認すると現在の報告を退役し、以後は新しい開始報告が必要です。画面の会話購読中は約1秒ごとにこの失効を確認します。判定できない一時的な観測失敗だけでは報告を消しません。
 
-会話と履歴は `~/.gemini/antigravity-cli/brain/<会話UUID>/.system_generated/logs/transcript.jsonl` の `USER_INPUT` と `PLANNER_RESPONSE` を読みます。履歴からの再開は固定の `agy --conversation <会話UUID>` です。記録は読み取り専用です。AGYのターン終了による自動要約、利用枠・ステータスライン・期間分析・forkは別の対応範囲です。
+会話と履歴は `~/.gemini/antigravity-cli/brain/<会話UUID>/.system_generated/logs/transcript.jsonl` の `USER_INPUT` と `PLANNER_RESPONSE` を読みます。履歴からの再開は固定の `agy --conversation <会話UUID>` です。記録は読み取り専用です。期間の数値とツール内訳は[利用分析](agent-usage.md)で確認できます。AGYのターン終了による自動要約、利用枠・ステータスライン・forkは別の対応範囲です。
 
 実際の前面のAGYが単独の `--conversation <会話UUID>` で起動した場合は、その実行体で一度だけ会話を参照し、報告の根拠を `resume` と表示します。正規の開始フックは同じIDでも優先し、以後の引数で上書きしません。履歴からAGY自身を端末のルートとして直接起動した場合も、起動時に確保した所有プロセスの証拠を使って報告を確認します。この証拠から一般の端末入力やforkを許可しません。
 

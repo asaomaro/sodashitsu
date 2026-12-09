@@ -17,6 +17,8 @@ pub(crate) fn session_key(kind: Kind, account: &str, raw: &str) -> String {
             Kind::Claude => "claude",
             Kind::Codex => "codex",
             Kind::Copilot => "copilot",
+            Kind::Muse => "muse",
+            Kind::Agy => "agy",
         },
         hash(raw)
     )
@@ -263,6 +265,319 @@ fn tool(
         }
     }
 }
+pub(super) fn muse_projection(
+    session_id: &sodashitsu_protocol::agent_report::MuseSessionId,
+    value: &Value,
+) -> super::MuseProjection {
+    let mut out = super::MuseProjection {
+        tools: Vec::new(),
+        limited: false,
+    };
+    if value["session"]["sessionId"].as_str() != Some(session_id.as_str()) {
+        out.limited = true;
+        return out;
+    }
+    let history = &value["history"];
+    let items = if history["mode"] == "inline" {
+        history["items"].as_array()
+    } else {
+        history["snapshot"]["state"]["items"].as_array()
+    };
+    if history["mode"] == "anchoredSnapshot" {
+        out.limited = true;
+    }
+    let Some(items) = items else {
+        out.limited = true;
+        return out;
+    };
+    if items.len() > 500 {
+        out.limited = true;
+    }
+    let dummy = Session {
+        id: "muse-projection".into(),
+        label: "x".into(),
+        first_observed_ms: None,
+        kind: Kind::Muse,
+        account: "x".into(),
+        account_label: "x".into(),
+        project: "x".into(),
+        project_label: "x".into(),
+        role: Role::Main,
+        parent: None,
+    };
+    let cursor = Cursor {
+        file_key: "x".into(),
+        session: "x".into(),
+        device: 0,
+        inode: 0,
+        size: 0,
+        mtime_sec: 0,
+        mtime_nsec: 0,
+        ctime_sec: 0,
+        ctime_nsec: 0,
+        offset: 0,
+        head_hash: String::new(),
+        header_hash: String::new(),
+        checkpoint_hash: String::new(),
+        skipping: false,
+        model: "不明".into(),
+        previous: None,
+        invalid: 0,
+        oversized: 0,
+        muse_hint: false,
+        muse_offset: None,
+        muse_attempt_ms: None,
+        muse_limited: false,
+    };
+    for item in items.iter().take(500) {
+        if item["kind"] != "toolCall" {
+            continue;
+        }
+        let (Some(id), Some(name), Some(at)) = (
+            valid_id(item["itemId"].as_str()),
+            item["tool"].as_str(),
+            crate::timestamp(&item["recordedAt"]),
+        ) else {
+            out.limited = true;
+            continue;
+        };
+        let input = item["args"]
+            .as_str()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or(Value::Null);
+        let mut events = Vec::new();
+        tool(&dummy, &cursor, &mut events, id, name, &input, at);
+        if out
+            .tools
+            .len()
+            .saturating_add(events.len())
+            .saturating_add(1)
+            > 8192
+        {
+            out.limited = true;
+            break;
+        }
+        for event in events {
+            if let Payload::Tool {
+                name,
+                category,
+                inferred,
+                nested,
+                status,
+            } = event.payload
+            {
+                out.tools.push(super::MuseTool {
+                    key: event.id,
+                    at_ms: at,
+                    payload: super::MuseToolPayload::Tool {
+                        name,
+                        category,
+                        inferred,
+                        nested,
+                        status,
+                    },
+                });
+            }
+        }
+        let status = match item["status"].as_str() {
+            Some("completed") => Some(Status::Success),
+            Some("failed") => Some(Status::Failed),
+            _ => None,
+        };
+        if let Some(status) = status {
+            out.tools.push(super::MuseTool {
+                key: hash(&format!("{}:tool:{id}", dummy.id)),
+                at_ms: at,
+                payload: super::MuseToolPayload::ToolResult { status },
+            });
+        }
+    }
+    out
+}
+
+pub(crate) fn muse_events(
+    session: &Session,
+    cursor: &Cursor,
+    projection: super::MuseProjection,
+    events: &mut Vec<Event>,
+) {
+    let mut cursor = cursor.clone();
+    cursor.model = "不明".into();
+    for tool in projection.tools {
+        let payload = match tool.payload {
+            super::MuseToolPayload::Tool {
+                name,
+                category,
+                inferred,
+                nested,
+                status,
+            } => Payload::Tool {
+                name,
+                category,
+                inferred,
+                nested,
+                status,
+            },
+            super::MuseToolPayload::ToolResult { status } => Payload::ToolResult { status },
+        };
+        push(session, &cursor, events, &tool.key, tool.at_ms, payload);
+    }
+}
+
+pub(crate) fn provider_line(
+    session: &mut Session,
+    cursor: &mut Cursor,
+    row: &Value,
+    raw_id: &str,
+    events: &mut Vec<Event>,
+) {
+    match session.kind {
+        Kind::Muse => {
+            let Some(id) = sodashitsu_protocol::agent_report::SessionId::parse(raw_id) else {
+                return;
+            };
+            if crate::conversation::muse_matches(row, &id)
+                && row["payload_type"] == "runtime.session.metadata"
+                && row["payload"]["kind"] == "metadata"
+            {
+                if let Some(cwd) = row["payload"]["record"]["workspace_root"].as_str() {
+                    safe_project(session, cwd);
+                }
+            }
+            if crate::conversation::muse_matches(row, &id)
+                && row["payload_type"] == "runtime.session"
+                && row["payload"]["kind"] == "run"
+            {
+                if let (Some(kind @ ("started" | "terminal")), Some(raw), Some(at)) = (
+                    row["payload"]["event"]["kind"].as_str(),
+                    valid_id(row["id"].as_str()),
+                    row["recorded_at"]
+                        .as_i64()
+                        .filter(|v| {
+                            v.unsigned_abs() <= sodashitsu_protocol::agent_usage::MAX_TOKENS
+                        })
+                        .map(|v| v.div_euclid(1000)),
+                ) {
+                    session.first_observed_ms =
+                        Some(session.first_observed_ms.map_or(at, |old| old.min(at)));
+                    push(
+                        session,
+                        cursor,
+                        events,
+                        &format!("activity:{raw}"),
+                        at,
+                        Payload::Activity { name: kind.into() },
+                    );
+                }
+            }
+            if let Some(v) = crate::muse::numeric_row(row, &id) {
+                cursor.model = v
+                    .model
+                    .map(|m| m.as_str().to_owned())
+                    .unwrap_or_else(|| "不明".into());
+                session.first_observed_ms = Some(
+                    session
+                        .first_observed_ms
+                        .map_or(v.at_ms, |old| old.min(v.at_ms)),
+                );
+                push(
+                    session,
+                    cursor,
+                    events,
+                    &format!("usage:{}", v.id),
+                    v.at_ms,
+                    Payload::Response {
+                        counts: Counts {
+                            input: v.input - v.cache,
+                            output: v.output,
+                            cache_read: v.cache,
+                            cache_write: 0,
+                        },
+                        explicit_codex: false,
+                    },
+                );
+            }
+        }
+        Kind::Agy => {
+            cursor.model = crate::model(row.get("model"))
+                .map(|m| m.as_str().to_owned())
+                .unwrap_or_else(|| "不明".into());
+            if let Some(cwd) = row["cwd"].as_str() {
+                safe_project(session, cwd);
+            }
+            if let (Some(kind @ ("USER_INPUT" | "PLANNER_RESPONSE")), Some(at)) =
+                (row["type"].as_str(), crate::timestamp(&row["created_at"]))
+            {
+                if let Some(raw) =
+                    valid_id(row["id"].as_str().or_else(|| row["created_at"].as_str()))
+                {
+                    session.first_observed_ms =
+                        Some(session.first_observed_ms.map_or(at, |old| old.min(at)));
+                    push(
+                        session,
+                        cursor,
+                        events,
+                        &format!("activity:{kind}:{raw}"),
+                        at,
+                        Payload::Activity { name: kind.into() },
+                    );
+                }
+            }
+            if let Some(v) = crate::agy::numeric_row(row) {
+                cursor.model = v
+                    .model
+                    .map(|m| m.as_str().to_owned())
+                    .unwrap_or_else(|| "不明".into());
+                session.first_observed_ms = Some(
+                    session
+                        .first_observed_ms
+                        .map_or(v.at_ms, |old| old.min(v.at_ms)),
+                );
+                push(
+                    session,
+                    cursor,
+                    events,
+                    &format!("usage:{}:{}", v.step, v.created),
+                    v.at_ms,
+                    Payload::Response {
+                        counts: Counts {
+                            input: v.input,
+                            output: v.output,
+                            cache_read: v.cache,
+                            cache_write: 0,
+                        },
+                        explicit_codex: false,
+                    },
+                );
+            }
+            if row["type"] == "PLANNER_RESPONSE" && row["status"] == "DONE" {
+                if let (Some(step), Some(at), Some(calls)) = (
+                    row["step_index"]
+                        .as_u64()
+                        .filter(|n| *n <= sodashitsu_protocol::agent_usage::MAX_TOKENS),
+                    crate::timestamp(&row["created_at"]),
+                    row["tool_calls"].as_array(),
+                ) {
+                    for (index, item) in calls.iter().take(64).enumerate() {
+                        if let Some(name) = item["name"].as_str() {
+                            tool(
+                                session,
+                                cursor,
+                                events,
+                                &format!("step:{step}:{index}"),
+                                name,
+                                &item["args"],
+                                at,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        _ => line(session, cursor, row, events),
+    }
+}
+
 pub(crate) fn line(
     session: &mut Session,
     cursor: &mut Cursor,
@@ -474,6 +789,7 @@ pub(crate) fn line(
             }
         }
         Kind::Codex => codex(session, cursor, row, events, at),
+        Kind::Muse | Kind::Agy => unreachable!("provider_line handles these providers"),
     }
 }
 fn codex(session: &Session, cursor: &mut Cursor, row: &Value, events: &mut Vec<Event>, at: i64) {
@@ -651,7 +967,7 @@ fn codex(session: &Session, cursor: &mut Cursor, row: &Value, events: &mut Vec<E
 mod tests {
     use super::*;
     use serde_json::json;
-    fn fixture(kind: Kind) -> (Session, Cursor) {
+    pub(super) fn fixture(kind: Kind) -> (Session, Cursor) {
         let session = Session {
             id: "hashed".into(),
             label: "12345678".into(),
@@ -688,6 +1004,10 @@ mod tests {
             }),
             invalid: 0,
             oversized: 0,
+            muse_hint: false,
+            muse_offset: None,
+            muse_attempt_ms: None,
+            muse_limited: false,
         };
         (session, cursor)
     }
@@ -791,5 +1111,87 @@ mod tests {
                 }
             }
         ));
+    }
+}
+
+#[cfg(test)]
+mod provider_projection_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn muse_tool_reply_is_scoped_bounded_and_sanitized() {
+        let id = sodashitsu_protocol::agent_report::MuseSessionId::parse(
+            "01991b28-c400-7000-8000-000000000001",
+        )
+        .unwrap();
+        let item = json!({"kind":"toolCall","itemId":"call-1","tool":"Bash","args":"{\"command\":\"PRIVATE_COMMAND\"}","recordedAt":"2026-01-01T00:00:00Z","status":"completed"});
+        let mut reply =
+            json!({"session":{"sessionId":id.as_str()},"history":{"mode":"inline","items":[item]}});
+        let value = muse_projection(&id, &reply);
+        assert!(!value.limited);
+        assert_eq!(value.tools.len(), 2);
+        assert_eq!(value.tools[0].key, value.tools[1].key);
+        assert!(matches!(
+            &value.tools[0].payload,
+            super::super::MuseToolPayload::Tool { .. }
+        ));
+        assert!(matches!(
+            &value.tools[1].payload,
+            super::super::MuseToolPayload::ToolResult {
+                status: Status::Success
+            }
+        ));
+        if let super::super::MuseToolPayload::Tool { name, category, .. } = &value.tools[0].payload
+        {
+            assert!(!name.contains("PRIVATE_COMMAND"));
+            assert!(!category.contains("PRIVATE_COMMAND"));
+        } else {
+            panic!("missing tool")
+        }
+        reply["session"]["sessionId"] = json!("01991b28-c400-7000-8000-000000000002");
+        let wrong = muse_projection(&id, &reply);
+        assert!(wrong.limited);
+        assert!(wrong.tools.is_empty());
+        reply["session"]["sessionId"] = json!(id.as_str());
+        let items = reply["history"]["items"].as_array_mut().unwrap();
+        let first = items[0].clone();
+        items.resize(501, first);
+        let capped = muse_projection(&id, &reply);
+        assert!(capped.limited);
+        assert!(capped.tools.len() <= 1000);
+    }
+    #[test]
+    fn agy_tools_are_independent_of_numeric_fields_and_keep_original_index() {
+        let mut cursor = super::tests::fixture(Kind::Agy).1;
+        let mut session = super::tests::fixture(Kind::Agy).0;
+        let calls: Vec<Value> = (0..66)
+            .map(|i| {
+                if i == 1 {
+                    json!({"args":{}})
+                } else {
+                    json!({"name":"Bash","args":{"command":"private"}})
+                }
+            })
+            .collect();
+        let row = json!({"type":"PLANNER_RESPONSE","status":"DONE","step_index":3,"created_at":"2026-01-01T00:00:00Z","tool_calls":calls});
+        let mut events = Vec::new();
+        provider_line(&mut session, &mut cursor, &row, "unused", &mut events);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|v| matches!(&v.payload, Payload::Tool { .. }))
+                .count(),
+            63
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|v| matches!(&v.payload, Payload::Response { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|v| v.id == hash(&format!("{}:tool:step:3:2", session.id)))
+        );
     }
 }

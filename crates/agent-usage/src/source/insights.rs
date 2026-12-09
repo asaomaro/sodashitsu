@@ -38,10 +38,18 @@ fn index(kind: Kind) -> usize {
         Kind::Claude => 0,
         Kind::Codex => 1,
         Kind::Copilot => 2,
+        Kind::Muse => 3,
+        Kind::Agy => 4,
     }
 }
 fn kind(i: usize) -> Kind {
-    [Kind::Claude, Kind::Codex, Kind::Copilot][i % 3]
+    [
+        Kind::Claude,
+        Kind::Codex,
+        Kind::Copilot,
+        Kind::Muse,
+        Kind::Agy,
+    ][i % 5]
 }
 fn valid_id(s: &str) -> bool {
     crate::account_cost::session(s)
@@ -77,6 +85,8 @@ fn session(
         Kind::Claude => "Claude",
         Kind::Codex => "Codex",
         Kind::Copilot => "Copilot",
+        Kind::Muse => "Muse",
+        Kind::Agy => "AGY",
     };
     let id = project::session_key(kind, &account, raw);
     Session {
@@ -285,6 +295,83 @@ fn copilot_files(
     }
     Ok(())
 }
+fn agy_files(
+    ctx: &Context,
+    search: &mut Search,
+    path: Option<&Path>,
+    out: &mut Vec<Candidate>,
+) -> Result<()> {
+    let Some(path) = path else {
+        return Ok(());
+    };
+    let Some(root) = search.root(ctx, path)? else {
+        return Ok(());
+    };
+    for name in search.names(ctx, &root)? {
+        let Some(id) = name
+            .to_str()
+            .and_then(sodashitsu_protocol::agent_report::AgySessionId::parse)
+        else {
+            continue;
+        };
+        let raw = id.as_str().to_owned();
+        let Some(dir) = directory(ctx, search, &root, Path::new(&name))? else {
+            continue;
+        };
+        let Some(system) = directory(ctx, search, &dir, Path::new(".system_generated"))? else {
+            continue;
+        };
+        let Some(logs) = directory(ctx, search, &system, Path::new("logs"))? else {
+            continue;
+        };
+        candidate(
+            ctx,
+            search,
+            out,
+            &logs,
+            OsString::from("transcript.jsonl"),
+            raw.clone(),
+            session(Kind::Agy, path, &raw, Role::Unknown, None, "不明"),
+        )?;
+    }
+    Ok(())
+}
+fn muse_files(
+    ctx: &Context,
+    search: &mut Search,
+    path: Option<&Path>,
+    out: &mut Vec<Candidate>,
+) -> Result<()> {
+    let Some(path) = path else {
+        return Ok(());
+    };
+    codex::days(ctx, search, Some(path), |search, day, names| {
+        for name in names {
+            let Some(id) = name
+                .to_str()
+                .and_then(sodashitsu_protocol::agent_report::MuseSessionId::parse)
+            else {
+                continue;
+            };
+            let raw = id.as_str().to_owned();
+            let Some(dir) = directory(ctx, search, day, Path::new(&name))? else {
+                continue;
+            };
+            candidate(
+                ctx,
+                search,
+                out,
+                &dir,
+                OsString::from("session.jsonl"),
+                raw.clone(),
+                session(Kind::Muse, path, &raw, Role::Main, None, "不明"),
+            )?;
+        }
+        Ok(None::<()>)
+    })?;
+    Ok(())
+}
+
 fn fresh(candidate: &Candidate) -> Cursor {
     let m = candidate.meta;
     Cursor {
@@ -311,6 +398,10 @@ fn fresh(candidate: &Candidate) -> Cursor {
         }),
         invalid: 0,
         oversized: 0,
+        muse_hint: false,
+        muse_offset: None,
+        muse_attempt_ms: None,
+        muse_limited: false,
     }
 }
 fn fingerprint(
@@ -360,6 +451,85 @@ fn reset_session(result: &mut InsightsSlice, id: &str) {
     result.collecting = true;
     result.partial = true;
 }
+pub type MuseReader<'a> = dyn FnMut(
+        &sodashitsu_protocol::agent_report::MuseSessionId,
+        std::time::Duration,
+    ) -> Option<crate::insights::MuseProjection>
+    + 'a;
+fn muse_due(cursor: &Cursor, now: i64) -> bool {
+    cursor.muse_hint
+        && (cursor.muse_offset != Some(cursor.offset)
+            || (cursor.muse_limited
+                && cursor
+                    .muse_attempt_ms
+                    .is_some_and(|at| now.saturating_sub(at) >= 60_000)))
+}
+fn muse_attempt(
+    ctx: &Context,
+    search: &mut Search,
+    record: &Record<'_, '_>,
+    candidate: &Candidate,
+    cursor: &mut Cursor,
+    session: &Session,
+    events: &mut Vec<crate::insights::Event>,
+    limits: &SliceLimits,
+    reader: &mut Option<&mut MuseReader<'_>>,
+    called: &mut bool,
+    now: i64,
+    available: usize,
+) -> Result<bool> {
+    if *called || cursor.offset != candidate.meta.len || cursor.skipping || !muse_due(cursor, now) {
+        return Ok(false);
+    }
+    let Some(remaining) = limits
+        .soft_deadline
+        .checked_duration_since(std::time::Instant::now())
+    else {
+        return Ok(false);
+    };
+    if remaining < std::time::Duration::from_millis(1400) {
+        return Ok(false);
+    }
+    let Some(callback) = reader.as_deref_mut() else {
+        return Ok(false);
+    };
+    let Some(id) = sodashitsu_protocol::agent_report::MuseSessionId::parse(&candidate.raw_id)
+    else {
+        return Ok(false);
+    };
+    if !record.still_named(ctx, search)? {
+        return Ok(false);
+    }
+    let Some(before) = fingerprint(ctx, search, record, cursor.offset)? else {
+        return Ok(false);
+    };
+    *called = true;
+    let Some(projection) = callback(
+        &id,
+        remaining.saturating_sub(std::time::Duration::from_millis(200)),
+    ) else {
+        return Ok(false);
+    };
+    ctx.ensure_live()?;
+    if !record.still_named(ctx, search)?
+        || fingerprint(ctx, search, record, cursor.offset)?.as_ref() != Some(&before)
+    {
+        return Err(sodashitsu_persist::Error::new(
+            sodashitsu_persist::Kind::IdentityChanged,
+            sodashitsu_persist::Stage::Read,
+        ));
+    }
+    cursor.muse_attempt_ms = Some(now);
+    cursor.muse_offset = Some(cursor.offset);
+    let mut projection = projection;
+    if projection.tools.len() > available {
+        projection.tools.truncate(available);
+        projection.limited = true;
+    }
+    cursor.muse_limited = projection.limited;
+    project::muse_events(session, cursor, projection, events);
+    Ok(true)
+}
 impl Sources {
     pub fn read_insights_slice(
         &self,
@@ -367,10 +537,25 @@ impl Sources {
         resume: &mut dyn InsightsResume,
         limits: SliceLimits,
     ) -> Result<InsightsSlice> {
+        self.read_insights_slice_with_muse(ctx, resume, limits, None)
+    }
+    pub fn read_insights_slice_with_muse(
+        &self,
+        ctx: &Context,
+        resume: &mut dyn InsightsResume,
+        limits: SliceLimits,
+        mut muse_reader: Option<&mut MuseReader<'_>>,
+    ) -> Result<InsightsSlice> {
         ctx.ensure_live()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_millis()).ok())
+            .unwrap_or(0);
+        let mut muse_called = false;
         let mut positions = resume.positions()?;
         if positions.remaining_mask == 0 {
-            positions.remaining_mask = 7;
+            positions.remaining_mask = 31;
         }
         let start = index(positions.next_kind);
         let mut result = InsightsSlice {
@@ -385,8 +570,10 @@ impl Sources {
         };
         let mut global_bytes = 0;
         let mut exclusive = false;
-        for rotation in 0..2 {
-            if exclusive {
+        let mut processed = 0usize;
+        let mut last_kind = None;
+        for rotation in 0..5 {
+            if exclusive || processed == 2 {
                 break;
             }
             let k = kind(start + rotation);
@@ -398,6 +585,8 @@ impl Sources {
             if positions.remaining_mask & (1 << ki) == 0 {
                 continue;
             }
+            processed += 1;
+            last_kind = Some(k);
             let reset_count = result.reset_sessions.len();
             match k {
                 Kind::Claude => claude(ctx, &mut search, &self.claude, &mut files)?,
@@ -405,12 +594,26 @@ impl Sources {
                 Kind::Copilot => {
                     copilot_files(ctx, &mut search, self.copilot.as_deref(), &mut files)?
                 }
+                Kind::Muse => muse_files(ctx, &mut search, self.muse.as_deref(), &mut files)?,
+                Kind::Agy => agy_files(ctx, &mut search, self.agy.as_deref(), &mut files)?,
             }
             search.partial |= match k {
                 Kind::Claude => self.invalid_claude_root,
                 Kind::Codex => self.invalid_codex_root,
-                Kind::Copilot => false,
+                Kind::Copilot | Kind::Muse | Kind::Agy => false,
             };
+            if k == Kind::Muse {
+                if search.partial || search.changed {
+                    files.clear();
+                }
+                let mut counts = std::collections::BTreeMap::<String, usize>::new();
+                for file in &files {
+                    *counts.entry(file.raw_id.clone()).or_default() += 1;
+                }
+                let duplicate = counts.values().any(|n| *n > 1);
+                files.retain(|file| counts.get(&file.raw_id) == Some(&1));
+                search.partial |= duplicate;
+            }
             files.sort_by(|a, b| a.file_key.cmp(&b.file_key));
             let mut coverage = Coverage {
                 kind: k,
@@ -426,6 +629,11 @@ impl Sources {
             if let Some(next) = &positions.next_files[ki] {
                 let split = files.partition_point(|f| f.file_key < *next);
                 files.rotate_left(split);
+            } else if k == Kind::Muse {
+                if let Some(previous) = &positions.muse_probe_after {
+                    let split = files.partition_point(|f| f.file_key <= *previous);
+                    files.rotate_left(split);
+                }
             }
             let mut changed = 0;
             for candidate in &files {
@@ -505,14 +713,13 @@ impl Sources {
                         continue;
                     };
                     if long {
-                        if rotation == 0 {
+                        if processed == 1 {
                             kind_limit = READ_BYTES;
                             exclusive = true;
                         } else {
                             coverage.pending += 1;
                             result.collecting = true;
                             positions.next_files[ki] = Some(candidate.file_key.clone());
-                            positions.next_kind = k;
                             break;
                         }
                     }
@@ -578,6 +785,57 @@ impl Sources {
                     cursor = fresh(candidate);
                 }
                 if cursor.offset >= candidate.meta.len {
+                    let value = if had_cursor && !reset {
+                        resume
+                            .session(&cursor.session)?
+                            .filter(|value| {
+                                value.id == candidate.session.id
+                                    && value.kind == candidate.session.kind
+                                    && value.account == candidate.session.account
+                            })
+                            .ok_or_else(|| {
+                                sodashitsu_persist::Error::new(
+                                    sodashitsu_persist::Kind::ConditionChanged,
+                                    sodashitsu_persist::Stage::Read,
+                                )
+                            })?
+                    } else {
+                        candidate.session.clone()
+                    };
+                    let mut tool_events = Vec::new();
+                    let was_called = muse_called;
+                    let attempted = if k == Kind::Muse {
+                        muse_attempt(
+                            ctx,
+                            &mut search,
+                            &record,
+                            candidate,
+                            &mut cursor,
+                            &value,
+                            &mut tool_events,
+                            &limits,
+                            &mut muse_reader,
+                            &mut muse_called,
+                            now,
+                            EVENTS.saturating_sub(result.events.len()),
+                        )?
+                    } else {
+                        false
+                    };
+                    coverage.limited |= cursor.muse_limited || muse_due(&cursor, now);
+                    if !was_called && muse_called {
+                        positions.muse_probe_after = Some(candidate.file_key.clone());
+                    }
+                    if attempted {
+                        parent.verify_current(ctx)?;
+                        result.events.extend(
+                            tool_events
+                                .into_iter()
+                                .filter(|e| e.at_ms >= limits.retention_floor_ms),
+                        );
+                        result.sessions.push(value);
+                        result.cursors.push(cursor.clone());
+                    }
                     if reset && record.still_named(ctx, &mut search)? {
                         reset_session(&mut result, &cursor.session);
                         result.sessions.push(candidate.session.clone());
@@ -591,8 +849,13 @@ impl Sources {
                     .min(READ_BYTES.saturating_sub(global_bytes + search.bytes))
                     .min(WINDOW + 2 * CHECK);
                 // Reserve two fingerprints; no cursor may publish without them.
+                let reserve = if k == Kind::Muse {
+                    4 * CHECK
+                } else {
+                    2 * CHECK
+                };
                 let count = (candidate.meta.len - cursor.offset)
-                    .min(budget.saturating_sub(2 * CHECK) as u64)
+                    .min(budget.saturating_sub(reserve) as u64)
                     as usize;
                 if count == 0 {
                     coverage.pending += 1;
@@ -654,9 +917,28 @@ impl Sources {
                     }
                     if let Some(row) = crate::parse_line(part.strip_suffix(b"\n").unwrap()) {
                         let mut row_events = Vec::new();
+                        if k == Kind::Muse
+                            && row["payload_type"] == "runtime.session"
+                            && row["payload"]["kind"] == "run"
+                            && sodashitsu_protocol::agent_report::SessionId::parse(
+                                &candidate.raw_id,
+                            )
+                            .is_some_and(|id| crate::conversation::muse_matches(&row, &id))
+                        {
+                            let event = row["payload"]["event"]["kind"].as_str().unwrap_or("");
+                            if event.starts_with("tool_") || event == "todo_snapshot_updated" {
+                                cursor.muse_hint = true;
+                            }
+                        }
                         let mut next_value = value.clone();
                         let mut next_cursor = cursor.clone();
-                        project::line(&mut next_value, &mut next_cursor, &row, &mut row_events);
+                        project::provider_line(
+                            &mut next_value,
+                            &mut next_cursor,
+                            &row,
+                            &candidate.raw_id,
+                            &mut row_events,
+                        );
                         if row_events.len() > EVENTS {
                             cursor.invalid += 1;
                             coverage.limited = true;
@@ -680,6 +962,31 @@ impl Sources {
                     }
                 }
                 cursor.offset += consumed as u64;
+                if k == Kind::Muse {
+                    let available = EVENTS
+                        .saturating_sub(result.events.len())
+                        .saturating_sub(local_events.len());
+                    let was_called = muse_called;
+                    let attempted = muse_attempt(
+                        ctx,
+                        &mut search,
+                        &record,
+                        candidate,
+                        &mut cursor,
+                        &value,
+                        &mut local_events,
+                        &limits,
+                        &mut muse_reader,
+                        &mut muse_called,
+                        now,
+                        available,
+                    )?;
+                    if !was_called && muse_called {
+                        positions.muse_probe_after = Some(candidate.file_key.clone());
+                    }
+                    let _ = attempted;
+                    coverage.limited |= cursor.muse_limited || muse_due(&cursor, now);
+                }
                 if !record.still_named(ctx, &mut search)? {
                     coverage.missing += 1;
                     continue;
@@ -746,10 +1053,8 @@ impl Sources {
             }
             result.coverage.push(coverage);
         }
-        if exclusive {
-            positions.next_kind = kind(start + 1);
-        } else if positions.next_kind == kind(start) {
-            positions.next_kind = kind(start + 2);
+        if let Some(last) = last_kind {
+            positions.next_kind = kind(index(last) + 1);
         }
         result.collecting = positions.remaining_mask != 0;
         result.positions = positions;

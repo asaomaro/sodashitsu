@@ -4,6 +4,44 @@ use sodashitsu_protocol::agent_usage::{AgyUsage, MAX_TOKENS, Model, Reading, Sta
 use std::collections::BTreeSet;
 const RECORD_LIMIT: u64 = 1_000_000_000_000;
 const DEDUP_LIMIT: usize = 100_000;
+pub(crate) struct NumericRow<'a> {
+    pub step: u64,
+    pub created: &'a str,
+    pub at_ms: i64,
+    pub input: u64,
+    pub output: u64,
+    pub cache: u64,
+    pub model: Option<Model>,
+}
+pub(crate) fn numeric_row(row: &serde_json::Value) -> Option<NumericRow<'_>> {
+    if row["type"] != "PLANNER_RESPONSE" || row["status"] != "DONE" {
+        return None;
+    }
+    let step = row["step_index"].as_u64().filter(|v| *v <= MAX_TOKENS)?;
+    let created = row["created_at"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.chars().count() <= 100)?;
+    let at_ms = timestamp(&row["created_at"])?;
+    let input = row["input_tokens"]
+        .as_u64()
+        .filter(|v| *v <= RECORD_LIMIT)?;
+    let output = row["output_tokens"]
+        .as_u64()
+        .filter(|v| *v <= RECORD_LIMIT)?;
+    let cache = match row.get("cache_read_tokens") {
+        None | Some(serde_json::Value::Null) => 0,
+        Some(v) => v.as_u64().filter(|v| *v <= RECORD_LIMIT)?,
+    };
+    Some(NumericRow {
+        step,
+        created,
+        at_ms,
+        input,
+        output,
+        cache,
+        model: model(row.get("model")),
+    })
+}
 #[derive(Clone, Default)]
 pub struct Agy {
     tokens: Tokens,
@@ -19,34 +57,18 @@ impl Agy {
             return;
         }
         let Some(row) = parse_line(line) else { return };
-        if row["type"] != "PLANNER_RESPONSE" || row["status"] != "DONE" {
-            return;
-        }
-        let Some(step) = row["step_index"].as_u64().filter(|v| *v <= MAX_TOKENS) else {
+        let Some(usage) = numeric_row(&row) else {
             return;
         };
-        let Some(created) = row["created_at"]
-            .as_str()
-            .filter(|s| !s.is_empty() && s.chars().count() <= 100)
-        else {
-            return;
-        };
-        let Some(time) = timestamp(&row["created_at"]) else {
-            return;
-        };
-        let (Some(input), Some(output)) = (
-            row["input_tokens"].as_u64().filter(|v| *v <= RECORD_LIMIT),
-            row["output_tokens"].as_u64().filter(|v| *v <= RECORD_LIMIT),
-        ) else {
-            return;
-        };
-        let cache = match row.get("cache_read_tokens") {
-            None | Some(serde_json::Value::Null) => 0,
-            Some(value) => match value.as_u64().filter(|v| *v <= RECORD_LIMIT) {
-                Some(v) => v,
-                None => return,
-            },
-        };
+        let NumericRow {
+            step,
+            created,
+            at_ms: time,
+            input,
+            output,
+            cache,
+            model: observed_model,
+        } = usage;
         let key = (step, created.to_owned());
         if self.seen.contains(&key) {
             return;
@@ -62,7 +84,7 @@ impl Agy {
         self.seen.insert(key);
         self.recorded = true;
         self.tokens = next;
-        if let Some(model) = model(row.get("model")) {
+        if let Some(model) = observed_model {
             self.model = Some(model);
         }
         self.latest = self.latest.max(Some(time));
