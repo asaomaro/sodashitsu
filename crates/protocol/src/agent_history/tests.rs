@@ -1,8 +1,9 @@
 use super::*;
+use crate::agent_report::Engine;
 
 fn session(engine: Engine, id: &str, title: &str, cwd: Option<String>) -> Session {
     Session {
-        engine,
+        engine: engine.into(),
         session_id: ResumeSessionId::parse(id).unwrap(),
         title: title.to_owned(),
         cwd,
@@ -102,7 +103,7 @@ fn requests_reject_unknown_fields_nulls_and_cli_shaped_identifiers() {
     });
     let request = ResumeRequest::parse(requested.clone()).unwrap();
     assert_eq!(request.session_id.as_str(), "session-1");
-    assert_eq!(request.engine, Engine::Claude);
+    assert_eq!(request.engine, Engine::Claude.into());
     for (field, value) in [
         ("session_id", json!("--help")),
         ("session_id", json!("path/record.jsonl")),
@@ -132,4 +133,43 @@ fn catalogue_does_not_advertise_an_unusable_resume_id() {
     }))
     .unwrap();
     assert_eq!(request.session_id.as_session_id().as_str(), "current-id");
+}
+
+#[test]
+fn copilot_uuid_is_validated_for_its_kind() {
+    let id = "f273b50f-f048-4947-81e0-68c86d4f239d";
+    let request = json!({"workspace_id":Uuid::from_u128(1),"pane_id":Uuid::from_u128(2),"run_id":Uuid::from_u128(3),"kind":"copilot","session_id":id});
+    assert!(ResumeRequest::parse(request.clone()).is_ok());
+    for bad in ["--help", "f273b50f", "00000000-0000-0000-0000-000000000000"] {
+        let mut v = request.clone();
+        v["session_id"] = json!(bad);
+        assert!(ResumeRequest::parse(v).is_err());
+    }
+    let rows = Catalogue {
+        sessions: vec![
+            Session {
+                engine: ReportedEngine::Copilot,
+                session_id: ResumeSessionId::parse(id).unwrap(),
+                title: "Copilot task".into(),
+                cwd: None,
+                updated_at: 2,
+            },
+            session(Engine::Claude, "claude-id", "other", None),
+        ],
+        partial: false,
+    };
+    assert_eq!(
+        listing(&rows, json!({}))["sessions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        listing(&rows, json!({"kind":"copilot","query":"TASK"}))["sessions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }

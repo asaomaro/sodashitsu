@@ -1,6 +1,7 @@
+mod report;
 use super::{
     executor::{self, Executor},
-    record::{Key, Record, Settings},
+    record::{Key, Record, Settings, SourceKey},
     sessions::Sessions,
 };
 use crate::runtime::{
@@ -10,6 +11,7 @@ use crate::runtime::{
     lifecycle::{ConnectionGrant, RunSendGate},
     panes::BindingScope,
 };
+pub(in crate::runtime) use report::{ReportJob, ReportPrepared};
 use sodashitsu_agent_observation::Request;
 use sodashitsu_agent_usage::SummaryInput;
 use sodashitsu_persist::operation::{OperationPool, Outcome};
@@ -49,12 +51,19 @@ type Pause = (oneshot::Sender<()>, std::sync::mpsc::Receiver<()>);
 #[derive(Default)]
 struct Slots {
     stopping: bool,
-    reserved: Vec<(Key, Arc<RunSendGate>)>,
+    reserved: Vec<(SourceKey, Arc<RunSendGate>)>,
+    report: Option<Arc<RunSendGate>>,
+}
+
+impl Slots {
+    fn logical_full(&self) -> bool {
+        self.reserved.len() + usize::from(self.report.is_some()) >= 2
+    }
 }
 
 struct Reservation {
     service: Arc<Service>,
-    key: Key,
+    key: SourceKey,
     live: Arc<RunSendGate>,
 }
 
@@ -73,6 +82,7 @@ impl Drop for Reservation {
 }
 
 pub(in crate::runtime) enum SpawnAuthority {
+    Report(Arc<crate::runtime::panes::UsageReportAuthority>),
     Conversation(Arc<Authority>),
     Notification(
         Arc<crate::runtime::panes::NoticeSummaryAuthority>,
@@ -82,6 +92,7 @@ pub(in crate::runtime) enum SpawnAuthority {
 impl SpawnAuthority {
     pub(in crate::runtime) fn publish<R>(&self, effect: impl FnOnce() -> R) -> Result<R> {
         match self {
+            Self::Report(a) => a.publish(|| Ok(effect())).map_err(failure),
             Self::Conversation(a) => a.publish(effect),
             Self::Notification(a, verified) => {
                 a.publish_verified(*verified, effect).map_err(failure)
@@ -104,9 +115,14 @@ pub(in crate::runtime) enum Plan {
 
 pub(in crate::runtime) struct Authority {
     scope: Arc<BindingScope>,
-    connection: ConnectionGrant,
-    actor: Option<WeakActor>,
+    access: Access,
     live: Arc<RunSendGate>,
+}
+
+#[derive(Clone)]
+enum Access {
+    Manual(ConnectionGrant, Option<WeakActor>),
+    Auto(super::settings::SummarySettingsStore, uuid::Uuid),
 }
 
 impl Authority {
@@ -115,12 +131,19 @@ impl Authority {
     }
 
     pub(in crate::runtime) fn publish<R>(&self, effect: impl FnOnce() -> R) -> Result<R> {
-        self.scope
-            .publish_report(&self.connection, self.actor.as_ref(), || {
-                let _live = self.live.lock_open().ok_or(agents::Failure::Cancelled)?;
-                Ok(effect())
-            })
-            .map_err(failure)
+        match &self.access {
+            Access::Manual(connection, actor) => self
+                .scope
+                .publish_report(connection, actor.as_ref(), || {
+                    let _live = self.live.lock_open().ok_or(agents::Failure::Cancelled)?;
+                    Ok(effect())
+                })
+                .map_err(failure),
+            Access::Auto(settings, revision) => self
+                .scope
+                .publish_auto(settings, *revision, &self.live, effect)
+                .map_err(failure),
+        }
     }
 
     async fn read_ended(&self, mut waiting: watch::Receiver<()>) {
@@ -131,7 +154,14 @@ impl Authority {
     }
 
     async fn ended(&self) {
-        let Ok(mut cancelled) = self.connection.cancellation() else {
+        if let Access::Auto(settings, revision) = &self.access {
+            tokio::select! { _ = self.live.ended() => {}, _ = self.scope.report_ended() => {}, _ = self.scope.notice_workspace_ended() => {}, _ = settings.revision_ended(*revision) => {} }
+            return;
+        }
+        let Access::Manual(connection, actor) = &self.access else {
+            return;
+        };
+        let Ok(mut cancelled) = connection.cancellation() else {
             return;
         };
         tokio::select! {
@@ -139,7 +169,7 @@ impl Authority {
             _ = self.scope.report_ended() => {},
             _ = cancelled.wait_for(|cancelled| *cancelled) => {},
             _ = async {
-                if let Some(actor) = &self.actor { actor.ended().await; }
+                if let Some(actor) = actor { actor.ended().await; }
                 else { std::future::pending::<()>().await; }
             } => {},
         }
@@ -208,8 +238,7 @@ struct Completion {
 struct Job {
     shared: Arc<Shared>,
     reservation: Reservation,
-    connection: ConnectionGrant,
-    actor: Option<WeakActor>,
+    access: Access,
 }
 
 impl Service {
@@ -283,12 +312,15 @@ impl Service {
     fn take_pause(&self, point: Point) -> Option<Pause> {
         self.pauses.lock().unwrap()[point as usize].take()
     }
-    fn reserve(self: &Arc<Self>, key: Key) -> Result<Reservation> {
+    fn reserve(self: &Arc<Self>, key: SourceKey) -> Result<Reservation> {
+        if !key.valid() {
+            return Err(Error::InvalidInput);
+        }
         let mut slots = self.slots.lock().map_err(|_| Error::Internal)?;
         if slots.stopping {
             return Err(Error::Closed);
         }
-        if slots.reserved.len() >= 2 || slots.reserved.iter().any(|(source, _)| source == &key) {
+        if slots.logical_full() || slots.reserved.iter().any(|(source, _)| source == &key) {
             return Err(Error::Busy);
         }
         let live = Arc::new(RunSendGate::default());
@@ -300,10 +332,57 @@ impl Service {
         })
     }
 
+    pub(in crate::runtime) fn start_auto(
+        self: &Arc<Self>,
+        shared: Arc<Shared>,
+        scope: BindingScope,
+        expected: (sodashitsu_protocol::agent_report::Engine, SessionId),
+        revision: uuid::Uuid,
+        saved: sodashitsu_protocol::agent_summary::SavedSettings,
+    ) -> Result<()> {
+        if !saved.auto_update {
+            return Err(Error::Conflict);
+        }
+        let settings = Settings::from_saved(&saved)?;
+        let report = scope.check_report().map_err(failure)?;
+        if !matches!(report, Report::Reported { engine: ReportedEngine::Core(engine), session, .. } if *engine == expected.0 && *session == expected.1)
+        {
+            return Err(Error::Conflict);
+        }
+        let reservation = self.reserve(SourceKey {
+            engine: expected.0.into(),
+            session: expected.1,
+        })?;
+        let access = Access::Auto(shared.summary_settings.clone(), revision);
+        let job = Job {
+            shared,
+            reservation,
+            access,
+        };
+        job.qualify(scope.clone()).publish(|| ())?;
+        let (plan_send, plan_receive) = oneshot::channel();
+        let (waiting_owner, waiting) = watch::channel(());
+        tokio::spawn(job.run(scope, Mode::Update(settings), plan_send, waiting));
+        tokio::spawn(async move {
+            let _waiting_owner = waiting_owner;
+            match plan_receive.await {
+                Ok(Ok(Plan::Cached(_))) => Ok(()),
+                Ok(Ok(Plan::Generate(input))) => input.execute(None).await.map(|_| ()),
+                Ok(Ok(Plan::Missing(_))) => Err(Error::NotFound),
+                Ok(Err(error)) => Err(error),
+                Err(_) => Err(Error::Closed),
+            }
+        });
+        Ok(())
+    }
+
     pub(in crate::runtime) async fn drain(&self) -> Result<()> {
         {
             let mut slots = self.slots.lock().map_err(|_| Error::Internal)?;
             slots.stopping = true;
+            if let Some(live) = &slots.report {
+                live.close();
+            }
             for (_, live) in &slots.reserved {
                 live.close();
             }
@@ -321,9 +400,8 @@ impl Service {
             if self
                 .slots
                 .lock()
-                .map_err(|_| Error::Internal)?
-                .reserved
-                .is_empty()
+                .map_err(|_| Error::Internal)
+                .map(|s| s.reserved.is_empty() && s.report.is_none())?
                 && self
                     .notices
                     .lock()
@@ -387,10 +465,7 @@ impl Service {
         if source.is_some_and(|(expected, id)| expected != *engine || id != *session) {
             return Err(Error::Conflict);
         }
-        let ReportedEngine::Core(engine) = engine else {
-            return Err(Error::NotFound);
-        };
-        let reservation = self.reserve(Key {
+        let reservation = self.reserve(SourceKey {
             engine: *engine,
             session: session.clone(),
         })?;
@@ -398,8 +473,7 @@ impl Service {
         let job = Job {
             shared,
             reservation,
-            connection,
-            actor,
+            access: Access::Manual(connection, actor),
         };
         let (_waiting, waiting) = watch::channel(());
         tokio::spawn(job.run(scope, mode, reply, waiting));
@@ -411,8 +485,7 @@ impl Job {
     fn qualify(&self, scope: BindingScope) -> Arc<Authority> {
         Arc::new(Authority {
             scope: Arc::new(scope),
-            connection: self.connection.clone(),
-            actor: self.actor.clone(),
+            access: self.access.clone(),
             live: self.reservation.live.clone(),
         })
     }
@@ -626,7 +699,7 @@ impl Job {
                     .claim(
                         &self.shared.files,
                         Key {
-                            engine: settings.engine,
+                            engine: settings.engine.core().ok_or(Error::InvalidInput)?,
                             session: id.clone(),
                         },
                         &record.key,
@@ -660,11 +733,15 @@ impl Job {
                     &prompt,
                     |command, id| {
                         let deadline = context.deadline() - executor::TIMEOUT;
-                        let key = id.map(|id| Key {
-                            engine,
-                            session: id.clone(),
-                        });
-                        if key.as_ref() == Some(&original) {
+                        let key = match (id, engine.core()) {
+                            (Some(id), Some(engine)) => Some(Key {
+                                engine,
+                                session: id.clone(),
+                            }),
+                            (None, _) => None,
+                            _ => return Err(executor::Failure::Invalid),
+                        };
+                        if key.as_ref().is_some_and(|key| original.matches_runner(key)) {
                             return Err(executor::Failure::Invalid);
                         }
                         panes
@@ -709,38 +786,46 @@ impl Job {
                 return Err(Error::Internal);
             }
         };
-        if record.key.engine == engine && record.key.session == output.session_id {
-            return Err(Error::InvalidInput);
-        }
         let created_at = agents::now().map_err(failure)?;
-        let issued = Key {
-            engine,
-            session: output.session_id.clone(),
+        let (session, generation) = match (engine.core(), output.session_id) {
+            (Some(engine), Some(session)) => {
+                let issued = Key {
+                    engine,
+                    session: session.clone(),
+                };
+                if record.key.matches_runner(&issued) {
+                    return Err(Error::InvalidInput);
+                }
+                let idle = self.shared.panes.watch_summary_id(issued.clone()).await?;
+                #[cfg(test)]
+                let issue_service = service.clone();
+                let admission = authority.clone();
+                let waiting = waiting.clone();
+                let generation = service
+                    .sessions
+                    .record_current(
+                        &self.shared.files,
+                        issued,
+                        dedicated.as_ref(),
+                        Some(idle),
+                        move || {
+                            #[cfg(test)]
+                            if let Some(pause) = issue_service.take_pause(Point::BeforeIssue) {
+                                wait_for_test(pause)?;
+                            }
+                            admission.publish(|| {
+                                waiting.has_changed().map(|_| ()).map_err(|_| Error::Closed)
+                            })?
+                        },
+                    )
+                    .await?;
+                (Some(session), Some(generation))
+            }
+            (None, None) => (None, None),
+            _ => return Err(Error::InvalidInput),
         };
-        let idle = self.shared.panes.watch_summary_id(issued.clone()).await?;
-        #[cfg(test)]
-        let issue_service = service.clone();
-        let admission = authority.clone();
-        let waiting = waiting.clone();
-        let generation = service
-            .sessions
-            .record_current(
-                &self.shared.files,
-                issued,
-                dedicated.as_ref(),
-                Some(idle),
-                move || {
-                    #[cfg(test)]
-                    if let Some(pause) = issue_service.take_pause(Point::BeforeIssue) {
-                        wait_for_test(pause)?;
-                    }
-                    admission
-                        .publish(|| waiting.has_changed().map(|_| ()).map_err(|_| Error::Closed))?
-                },
-            )
-            .await?;
         record.execution = Some(super::record::Execution {
-            session: output.session_id,
+            session,
             generation,
             created_at,
         });
@@ -1092,7 +1177,10 @@ impl Service {
             }
         }
         // Only include a cache whose cursor still belongs to this exact conversation.
-        let key = Key { engine, session };
+        let key = SourceKey {
+            engine: engine.into(),
+            session,
+        };
         let cache_authority = authority.clone();
         if let Ok(Some(record)) = shared
             .files
@@ -1112,7 +1200,7 @@ impl Service {
                     authority.ended(),
                     move |sources, context, _, session| {
                         verify_notice_read(context, &cursor_authority)?;
-                        sources.verify_summary_cursor(context, engine, session, &cursor)
+                        sources.verify_summary_cursor(context, engine.into(), session, &cursor)
                     },
                 )
                 .await;
@@ -1181,11 +1269,15 @@ impl Service {
                     }
                     Ok(
                         executor.run(context, &settings, None, &prompt, |command, id| {
-                            let key = id.map(|id| Key {
-                                engine: settings.engine,
-                                session: id.clone(),
-                            });
-                            if key.as_ref() == Some(&original) {
+                            let key = match (id, settings.engine.core()) {
+                                (Some(id), Some(engine)) => Some(Key {
+                                    engine,
+                                    session: id.clone(),
+                                }),
+                                (None, _) => None,
+                                _ => return Err(executor::Failure::Invalid),
+                            };
+                            if key.as_ref().is_some_and(|key| original.matches_runner(key)) {
                                 return Err(executor::Failure::Invalid);
                             }
                             panes

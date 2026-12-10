@@ -1,7 +1,7 @@
 //! Wire contracts for searching and resuming past conversations.
 use crate::{
     agent_conversation::FRAME_BYTES,
-    agent_report::{Engine, SessionId},
+    agent_report::{ReportedEngine, SessionId},
     json::{self as wire, Limits},
 };
 use serde::Deserialize;
@@ -18,7 +18,7 @@ fn default_limit() -> usize {
 }
 
 pub struct ListRequest {
-    engine: Option<Engine>,
+    engine: Option<ReportedEngine>,
     query: String,
     limit: usize,
 }
@@ -44,7 +44,7 @@ impl ListRequest {
         let engine = raw
             .kind
             .as_deref()
-            .map(|value| Engine::parse(value).ok_or(wire::Error::InvalidJson))
+            .map(|value| ReportedEngine::parse(value).ok_or(wire::Error::InvalidJson))
             .transpose()?;
         Ok(Self {
             engine,
@@ -92,7 +92,7 @@ pub struct ResumeRequest {
     pub workspace_id: Uuid,
     pub pane_id: Uuid,
     pub run_id: Uuid,
-    pub engine: Engine,
+    pub engine: ReportedEngine,
     pub session_id: ResumeSessionId,
 }
 
@@ -114,18 +114,22 @@ impl ResumeRequest {
         {
             return Err(wire::Error::InvalidJson);
         }
+        let engine = ReportedEngine::parse(&raw.kind).ok_or(wire::Error::InvalidJson)?;
+        engine
+            .parse_session(&raw.session_id)
+            .ok_or(wire::Error::InvalidJson)?;
         Ok(Self {
             workspace_id: raw.workspace_id,
             pane_id: raw.pane_id,
             run_id: raw.run_id,
-            engine: Engine::parse(&raw.kind).ok_or(wire::Error::InvalidJson)?,
+            engine,
             session_id: ResumeSessionId::parse(&raw.session_id).ok_or(wire::Error::InvalidJson)?,
         })
     }
 }
 
 pub struct Session {
-    pub engine: Engine,
+    pub engine: ReportedEngine,
     pub session_id: ResumeSessionId,
     pub title: String,
     pub cwd: Option<String>,
@@ -143,6 +147,13 @@ impl Catalogue {
         let mut remaining = FRAME_BYTES - ENVELOPE_BYTES;
         let mut partial = self.partial;
         for session in self.sessions.iter().filter(|row| request.matches(row)) {
+            if session
+                .engine
+                .parse_session(session.session_id.as_str())
+                .is_none()
+            {
+                return Err(wire::Error::InvalidJson);
+            }
             if sessions.len() == request.limit {
                 partial = true;
                 break;

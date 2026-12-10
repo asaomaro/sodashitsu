@@ -50,6 +50,7 @@ impl Workspace {
                 zoomed_pane_id: None,
                 layout: Layout::Pane { pane_id: pane },
                 views: vec![],
+                app_perspective: None,
                 panes: vec![Pane {
                     id: pane,
                     label: None,
@@ -77,7 +78,25 @@ pub struct Tab {
     pub layout: Layout,
     pub panes: Vec<Pane>,
     pub views: Vec<ViewBinding>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_perspective"
+    )]
+    pub app_perspective: Option<AppPerspective>,
 }
+fn present_perspective<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<AppPerspective>, D::Error> {
+    AppPerspective::deserialize(d).map(Some)
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppPerspective {
+    App,
+    Terminal,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pane {

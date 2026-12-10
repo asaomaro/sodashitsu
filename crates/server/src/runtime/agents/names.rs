@@ -119,6 +119,32 @@ impl Names {
             .find(|row| row.target.pane_id == pane && row.target.run_id == run && now < row.expires)
             .cloned()
     }
+    /// A presentation-only scalar for an independently fresh display observation.
+    /// This does not extend the input proof or authorize a name resolution. The
+    /// caller must already have verified the current run, membership and observed
+    /// instance; a changed instance or workspace needs the ordinary rebind path.
+    pub fn display_name(&self, target: Target, kind: Kind) -> Option<AgentName> {
+        self.0
+            .lock()
+            .ok()?
+            .iter()
+            .find(|row| row.target == target && row.kind == kind)
+            .map(|row| row.name)
+    }
+    /// Caller already holds Source, connection, run, report and actor gates.
+    /// Keep the assignment stable through the short nonblocking PTY write.
+    pub(in crate::runtime) fn with_assigned<T>(
+        &self,
+        target: Target,
+        kind: Kind,
+        name: AgentName,
+        effect: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let rows = self.0.lock().ok()?;
+        rows.iter()
+            .any(|row| row.target == target && row.kind == kind && row.name == name)
+            .then(effect)
+    }
     pub fn active(&self, request: Request) -> Option<Named> {
         let now = Instant::now();
         self.0
@@ -288,6 +314,49 @@ impl Names {
                 .find(|name| !table.start_conflicts(*name, target, now))
                 .ok_or(NameReason::Capacity)?,
         };
+        table.starts.push(StartReservation {
+            operation_id,
+            name,
+            target,
+            kind: kind.into(),
+            deadline,
+            grant: StartGrant::Caller(grant),
+            run: None,
+            state: StartState::Reserved,
+        });
+        Ok(name)
+    }
+
+    /// Atomically choose and reserve a fork name in the existing Names table.
+    pub fn reserve_fork_start(
+        &self,
+        operation_id: Uuid,
+        target: StartTarget,
+        kind: AgentKind,
+        source_name: Option<AgentName>,
+        source_pane: Uuid,
+        grant: crate::runtime::caller::CallerGrant,
+        deadline: Instant,
+    ) -> std::result::Result<AgentName, NameReason> {
+        let mut table = self.0.lock().map_err(|_| NameReason::Internal)?;
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(NameReason::Deadline);
+        }
+        if table.starts.len() >= sodashitsu_domain::MAX_PANES {
+            return Err(NameReason::Capacity);
+        }
+        if table.starts.iter().any(|record| {
+            record.target.pane_id == target.pane_id
+                && record.target.run_id == target.run_id
+                && record.occupies(now)
+        }) {
+            return Err(NameReason::RunChanged);
+        }
+        let name = fork_name_candidates(source_name, source_pane)
+            .into_iter()
+            .find(|name| !table.start_conflicts(*name, target, now))
+            .ok_or(NameReason::Capacity)?;
         table.starts.push(StartReservation {
             operation_id,
             name,
@@ -585,6 +654,24 @@ impl Names {
     }
 }
 
+fn fork_name_candidates(source: Option<AgentName>, pane: Uuid) -> Vec<AgentName> {
+    let base = source
+        .map(|name| name.as_str().to_owned())
+        .unwrap_or_else(|| format!("fork-{}", &pane.simple().to_string()[..6]));
+    (1..=99)
+        .filter_map(|n| {
+            let suffix = match (source.is_some(), n) {
+                (true, 1) => "-fork".to_owned(),
+                (false, 1) => String::new(),
+                (true, _) => format!("-fork-{n}"),
+                (false, _) => format!("-f-{n}"),
+            };
+            let head = &base[..base.len().min(32 - suffix.len())];
+            AgentName::parse(&format!("{head}{suffix}"))
+        })
+        .collect()
+}
+
 #[derive(Clone)]
 pub(in crate::runtime) struct StartReservation {
     pub operation_id: Uuid,
@@ -627,4 +714,185 @@ pub(in crate::runtime) enum StartState {
     Bound { agent_id: Uuid },
     Failed { error: NameFailure },
     GraphFailed { reason: NameReason },
+}
+
+#[cfg(test)]
+mod display_name_tests {
+    use super::*;
+    use sodashitsu_pty::{Geometry, Limits, Pty, SpawnSpec};
+    use std::{collections::BTreeMap, time::Duration};
+
+    #[tokio::test]
+    async fn display_name_is_exact_and_does_not_refresh_expired_input_proof() {
+        let pty = Pty::spawn(
+            SpawnSpec {
+                program: "/bin/sleep".into(),
+                args: vec!["30".into()],
+                cwd: "/tmp".into(),
+                env: BTreeMap::new(),
+                geometry: Geometry::default(),
+            },
+            Limits::default(),
+        )
+        .unwrap();
+        let probe = pty.observation_probe();
+        let (foreground, image) = tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let deadline = Instant::now() + Duration::from_secs(1);
+                if let Ok(mut sample) = probe.sample(deadline) {
+                    let foreground = sample.foreground();
+                    if sample.pin_images(deadline).is_ok()
+                        && let Some(image) = sample
+                            .into_processes()
+                            .into_iter()
+                            .find_map(|mut process| process.take_input_image())
+                    {
+                        break (foreground, image);
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let names = Names::default();
+        let target = Target::new(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        )
+        .unwrap();
+        let name = AgentName::parse("first").unwrap();
+        let renamed = AgentName::parse("second").unwrap();
+        let expired = Instant::now() - Duration::from_secs(1);
+        let request = Request::new(target.workspace_id, target.pane_id, target.run_id).unwrap();
+        names
+            .set(
+                target,
+                Some(name),
+                Kind::Claude,
+                foreground,
+                image.clone(),
+                expired,
+                42,
+                Weak::new(),
+            )
+            .unwrap();
+        assert!(names.active(request).is_none());
+        assert_eq!(names.display_name(target, Kind::Claude), Some(name));
+        assert_eq!(
+            names.with_assigned(target, Kind::Claude, name, || 7),
+            Some(7)
+        );
+        assert_eq!(
+            names.with_assigned(target, Kind::Claude, renamed, || 7),
+            None
+        );
+        for other in [
+            Target {
+                workspace_id: Uuid::new_v4(),
+                ..target
+            },
+            Target {
+                pane_id: Uuid::new_v4(),
+                ..target
+            },
+            Target {
+                run_id: Uuid::new_v4(),
+                ..target
+            },
+            Target {
+                agent_id: Uuid::new_v4(),
+                ..target
+            },
+        ] {
+            assert_eq!(names.display_name(other, Kind::Claude), None);
+        }
+        assert_eq!(names.display_name(target, Kind::Codex), None);
+        {
+            let table = names.0.lock().unwrap();
+            assert_eq!(table[0].expires, expired);
+            assert_eq!(table[0].expires_at, 42);
+        }
+        names
+            .set(
+                target,
+                Some(renamed),
+                Kind::Claude,
+                foreground,
+                image.clone(),
+                expired,
+                42,
+                Weak::new(),
+            )
+            .unwrap();
+        assert_eq!(names.display_name(target, Kind::Claude), Some(renamed));
+        assert_eq!(names.with_assigned(target, Kind::Claude, name, || 7), None);
+        assert_eq!(
+            names.with_assigned(target, Kind::Claude, renamed, || 8),
+            Some(8)
+        );
+        assert!(names.active(request).is_none());
+        names
+            .set(
+                target,
+                None,
+                Kind::Claude,
+                foreground,
+                image,
+                expired,
+                42,
+                Weak::new(),
+            )
+            .unwrap();
+        assert_eq!(names.display_name(target, Kind::Claude), None);
+        assert_eq!(
+            names.with_assigned(target, Kind::Claude, renamed, || 9),
+            None
+        );
+        assert!(names.active(request).is_none());
+        pty.stop();
+        tokio::time::timeout(Duration::from_secs(4), pty.exit_observer().wait())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod fork_name_tests {
+    use super::*;
+
+    #[test]
+    fn fork_candidates_preserve_suffixes_and_uuid_fallback() {
+        let pane = Uuid::parse_str("abcdef12-0000-4000-8000-000000000001").unwrap();
+        let named =
+            fork_name_candidates(AgentName::parse("abcdefghijklmnopqrstuvwxyzabcdef"), pane);
+        assert_eq!(named.len(), 99);
+        assert_eq!(
+            named
+                .iter()
+                .map(AgentName::as_str)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            99
+        );
+        assert_eq!(named[0].as_str(), "abcdefghijklmnopqrstuvwxyza-fork");
+        assert_eq!(named[1].as_str(), "abcdefghijklmnopqrstuvwxy-fork-2");
+        assert!(named.iter().all(|name| name.as_str().len() <= 32));
+        let plain = fork_name_candidates(None, pane);
+        assert_eq!(plain.len(), 99);
+        assert_eq!(
+            plain
+                .iter()
+                .map(AgentName::as_str)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            99
+        );
+        assert_eq!(plain[0].as_str(), "fork-abcdef");
+        assert_eq!(plain[1].as_str(), "fork-abcdef-f-2");
+        assert_eq!(plain[98].as_str(), "fork-abcdef-f-99");
+    }
 }

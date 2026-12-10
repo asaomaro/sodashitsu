@@ -10,6 +10,17 @@ pub(crate) struct Token {
     pub generation: Uuid,
     pub verifier: Verifier,
     pub issued_ms: u64,
+    #[serde(default)]
+    pub totp_devices: Vec<TotpDevice>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TotpDevice {
+    pub id: Uuid,
+    pub label: String,
+    pub secret: [u8; 20],
+    pub last_counter: u64,
+    pub created_ms: u64,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +79,22 @@ impl AuthData {
         if matches!(&wire.credential,Credential::Active { record: token } if token.generation.is_nil())
         {
             return Err(Error::InvalidData);
+        }
+        if let Credential::Active { record } = &wire.credential {
+            if record.totp_devices.len() > 8 {
+                return Err(Error::LimitExceeded);
+            }
+            let mut ids = HashSet::new();
+            for device in &record.totp_devices {
+                if device.id.is_nil()
+                    || !ids.insert(device.id)
+                    || device.label.trim().is_empty()
+                    || device.label.encode_utf16().count() > 64
+                    || device.label.trim() != device.label
+                {
+                    return Err(Error::InvalidData);
+                }
+            }
         }
         let mut seen = HashSet::new();
         for s in &wire.sessions {

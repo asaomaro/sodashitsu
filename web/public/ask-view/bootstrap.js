@@ -18,6 +18,8 @@
       let action;
       if (event.key === 'Escape') action = 'escape';
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) action = 'focus';
+      if (event.altKey && event.key === 'PageUp') action = 'prev';
+      if (event.altKey && event.key === 'PageDown') action = 'next';
       if (!action) return;
       event.preventDefault();
       send({ type: 'key', action });

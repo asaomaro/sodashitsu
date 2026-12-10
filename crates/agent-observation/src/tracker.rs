@@ -12,6 +12,51 @@ mod timeline;
 pub use timeline::GraphState;
 use timeline::Timeline;
 
+/// Display-only state derived from accepted observations. It conveys no authority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayState {
+    pub agent: Agent,
+    pub since_ms: u64,
+    pub completion_seq: u64,
+    pub seen_seq: u64,
+    pub captured_at: Instant,
+}
+
+struct DisplayTimeline {
+    timeline: Timeline,
+    state: DisplayState,
+}
+
+impl DisplayTimeline {
+    fn new(agent: Agent, captured: Instant, observed_at: u64) -> Self {
+        Self {
+            timeline: Timeline::default(),
+            state: DisplayState {
+                agent: Agent::new(agent.id(), agent.kind(), Evidence::None).expect("valid agent"),
+                since_ms: observed_at,
+                completion_seq: 0,
+                seen_seq: 0,
+                captured_at: captured,
+            },
+        }
+    }
+
+    fn record(&mut self, run: Uuid, agent: Agent, captured: Instant, observed_at: u64) {
+        self.timeline.record(run, agent, captured);
+        if let Some(snapshot) = self.timeline.snapshot(captured) {
+            let next = Agent::new(agent.id(), agent.kind(), snapshot.evidence)
+                .expect("valid agent")
+                .with_name(agent.name());
+            if self.state.agent.state() != next.state() {
+                self.state.since_ms = observed_at;
+            }
+            self.state.agent = next;
+            self.state.completion_seq = snapshot.completed.min(limits::SAFE_INTEGER);
+            self.state.captured_at = captured;
+        }
+    }
+}
+
 /// Safe summary only. No grant, terminal text, process IDs or model-readiness claim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation {
@@ -56,6 +101,13 @@ pub struct PreparedObservation {
 }
 
 impl PreparedObservation {
+    #[cfg(target_os = "linux")]
+    pub fn matches_process(&self, process: &sodashitsu_pty::ProcessObservation) -> bool {
+        self.process
+            .as_ref()
+            .is_some_and(|current| current.process.same_process(process))
+    }
+
     pub fn observation(&self) -> Observation {
         self.observation
     }
@@ -109,6 +161,7 @@ pub struct Tracker {
     probe: ObservationProbe,
     current: Option<Current>,
     graph: Option<Box<Timeline>>,
+    display: Option<DisplayTimeline>,
 }
 impl Tracker {
     pub fn new(run: Uuid, probe: ObservationProbe) -> Result<Self> {
@@ -120,6 +173,7 @@ impl Tracker {
             probe,
             current: None,
             graph: None,
+            display: None,
         })
     }
     pub fn run_id(&self) -> Uuid {
@@ -127,6 +181,7 @@ impl Tracker {
     }
     pub fn invalidate(&mut self) {
         self.current.take();
+        self.display = None;
         if let Some(timeline) = &mut self.graph {
             timeline.clear();
         }
@@ -161,6 +216,60 @@ impl Tracker {
         let snapshot = self.graph.as_ref()?.snapshot(now)?;
         let current = self.current.as_ref()?;
         (current.id == snapshot.agent_id && now < current.expires).then_some(snapshot)
+    }
+
+    /// Record only a validated ordinary or graph read, never an input proof.
+    pub fn adopt_display(&mut self, agent: Agent, captured: Instant, observed_at: u64) {
+        if observed_at == 0
+            || observed_at > limits::SAFE_INTEGER - limits::FRESH_MS
+            || !self
+                .current
+                .as_ref()
+                .is_some_and(|current| current.id == agent.id())
+        {
+            return;
+        }
+        if self
+            .display
+            .as_ref()
+            .is_none_or(|display| display.state.agent.id() != agent.id())
+        {
+            self.display = Some(DisplayTimeline::new(agent, captured, observed_at));
+        } else if self
+            .display
+            .as_ref()
+            .is_some_and(|display| captured <= display.state.captured_at)
+        {
+            return;
+        }
+        self.display.as_mut().expect("display initialized").record(
+            self.run,
+            agent,
+            captured,
+            observed_at,
+        );
+    }
+
+    pub fn display_state(&self, now: Instant) -> Option<DisplayState> {
+        let display = self.display.as_ref()?;
+        let current = self.current.as_ref()?;
+        (current.id == display.state.agent.id()
+            && now < current.expires
+            && display.timeline.snapshot(now).is_some())
+        .then_some(display.state)
+    }
+
+    pub fn mark_display_seen(&mut self, instance: Uuid, sequence: u64, now: Instant) -> bool {
+        let Some(state) = self.display_state(now) else {
+            return false;
+        };
+        if state.agent.id() != instance || sequence > state.completion_seq {
+            return false;
+        }
+        if let Some(display) = &mut self.display {
+            display.state.seen_seq = display.state.seen_seq.max(sequence);
+        }
+        true
     }
     pub fn next_deadline(&self) -> Option<Instant> {
         self.current.as_ref().map(|c| {
@@ -319,3 +428,67 @@ impl Tracker {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn display_preserves_since_and_counts_only_confirmed_transition() {
+        let start = Instant::now();
+        let run = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let agent = |evidence| Agent::new(id, Kind::Codex, evidence).unwrap();
+        let mut display = DisplayTimeline::new(agent(Evidence::ScreenWorking), start, 100);
+        display.record(run, agent(Evidence::ScreenWorking), start, 100);
+        assert_eq!(display.state.agent.state(), crate::State::Unknown);
+        display.record(
+            run,
+            agent(Evidence::ScreenWorking),
+            start + Duration::from_secs(3),
+            103,
+        );
+        assert_eq!(display.state.since_ms, 103);
+        display.record(
+            run,
+            agent(Evidence::ScreenWorking),
+            start + Duration::from_secs(4),
+            104,
+        );
+        assert_eq!(display.state.since_ms, 103);
+        display.record(
+            run,
+            agent(Evidence::ScreenIdle),
+            start + Duration::from_secs(4) + Duration::from_millis(1),
+            99,
+        );
+        assert_eq!(
+            (display.state.since_ms, display.state.completion_seq),
+            (99, 1)
+        );
+        display.record(
+            run,
+            agent(Evidence::ScreenIdle),
+            start + Duration::from_secs(4) + Duration::from_millis(2),
+            105,
+        );
+        assert_eq!(
+            (display.state.since_ms, display.state.completion_seq),
+            (99, 1)
+        );
+        // A gap breaks continuity, but does not synthesize another completion.
+        display.record(
+            run,
+            agent(Evidence::ScreenWorking),
+            start + Duration::from_secs(10),
+            110,
+        );
+        display.record(
+            run,
+            agent(Evidence::ScreenIdle),
+            start + Duration::from_secs(13),
+            113,
+        );
+        assert_eq!(display.state.completion_seq, 1);
+    }
+}

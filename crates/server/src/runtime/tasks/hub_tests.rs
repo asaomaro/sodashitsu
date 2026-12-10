@@ -169,6 +169,9 @@ print('TASK_RUN')
                 AppEdit::Create {
                     workspace_id: wid,
                     extension_key: "user:fixture".into(),
+                    label: "App".into(),
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
                 },
                 1,
             )
@@ -1471,6 +1474,9 @@ async fn operator_prompt_confines_content_to_a_live_launch_and_immutable_receipt
             AppEdit::Create {
                 workspace_id: pending.workspace_id.as_uuid(),
                 extension_key: f.context.app_declarations().key().into(),
+                label: "App".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
             },
             2,
         )

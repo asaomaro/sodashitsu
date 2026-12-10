@@ -115,7 +115,7 @@ try {
   await expect(dialog.getByText('設定を保存しました。')).toBeVisible();
   const savedRequest = messages.findLast(row => row.method === 'agent_summary_settings_set');
   assert.deepEqual(savedRequest.params, { expected_revision: null, settings: {
-    kind: 'claude', model: 'local-saved-model', effort: '', notification_summary: false,
+    kind: 'claude', model: 'local-saved-model', effort: '', notification_summary: false, auto_update: false,
   } });
   await dialog.getByRole('button', { name: '閉じる' }).click();
   await expect(dialog).not.toBeVisible();
@@ -138,7 +138,7 @@ try {
       ws.send(JSON.stringify({ id, method, params }));
     });
     const current = await call(1, 'agent_summary_settings_get', {});
-    const settings = { kind: 'claude', model: 'local-other-model', effort: '', notification_summary: true };
+    const settings = { kind: 'claude', model: 'local-other-model', effort: '', notification_summary: true, auto_update: true };
     const updated = await call(2, 'agent_summary_settings_set', { expected_revision: current.revision, settings });
     ws.close();
     return { current, updated, settings };
@@ -154,10 +154,14 @@ try {
   await dialog.getByRole('button', { name: '現在の設定を読み直す' }).click();
   await expect(localModel).toHaveValue('local-other-model');
   await expect(notification).toBeChecked();
+  await localModel.fill('local-preserve-auto');
+  await dialog.getByRole('button', { name: '設定を保存' }).click();
+  await expect(dialog.getByText('設定を保存しました。')).toBeVisible();
+  assert.equal(messages.findLast(row => row.method === 'agent_summary_settings_set').params.settings.auto_update, true);
   await dialog.getByRole('button', { name: '閉じる' }).click();
   await expect(dialog).not.toBeVisible();
   await open();
-  await expect(dialog.getByText('local-other-model', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('local-preserve-auto', { exact: false })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: '閉じる' })).toBeFocused();
   await page.keyboard.press('Tab');

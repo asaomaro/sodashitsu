@@ -9,9 +9,8 @@ use crate::{
 };
 use sodashitsu_management_client::{
     CallError,
-    agent_fork::{Location, Notice, Preview, Stage, Start, Unavailable},
+    agent_fork::{ForkEngine, Location, Notice, Preview, Stage, Start, Unavailable},
 };
-use sodashitsu_protocol::agent_report::Engine;
 use std::{borrow::Cow, future::Future, time::Duration};
 use tokio::{
     task::JoinHandle,
@@ -231,12 +230,20 @@ impl Viewer<'_> {
                 Wait::Exit(exit) => return Ok(Some(exit)),
             };
         let (label, hint) = match engine {
-            Engine::Claude => (
+            ForkEngine::Claude => (
                 "Claude",
                 "Same directory: Enter confirms, Esc cancels\nW worktree",
             ),
-            Engine::Codex => (
+            ForkEngine::Codex => (
                 "Codex",
+                "Same directory: Enter confirms, Esc cancels\nW worktree",
+            ),
+            ForkEngine::Muse => (
+                "Muse",
+                "Same directory: Enter confirms, Esc cancels\nW worktree",
+            ),
+            ForkEngine::Copilot => (
+                "Copilot",
                 "Same directory: Enter confirms, Esc cancels\nW worktree",
             ),
         };
@@ -466,6 +473,7 @@ fn unavailable(reason: Unavailable) -> &'static str {
         Unavailable::UnsupportedShell => "This shell cannot run a fork",
         Unavailable::WorkingDirectoryUnavailable => "Could not confirm the current directory",
         Unavailable::ExecutableUnavailable => "Agent executable not found for the child",
+        Unavailable::NameUnavailable => "No fork agent name is available",
     }
 }
 

@@ -21,10 +21,10 @@ use std::{
 
 static ACTIVE_REPOSITORIES: Mutex<BTreeSet<(u64, u64)>> = Mutex::new(BTreeSet::new());
 
-struct RepositoryLease((u64, u64));
+pub(super) struct RepositoryLease((u64, u64));
 
 impl RepositoryLease {
-    fn acquire(identity: Identity) -> Option<Self> {
+    pub(super) fn acquire(identity: Identity) -> Option<Self> {
         let key = (identity.device, identity.inode);
         let mut active = ACTIVE_REPOSITORIES.lock().ok()?;
         active.insert(key).then_some(Self(key))
@@ -89,6 +89,26 @@ pub(super) fn create(
     request: Request<'_>,
     git: &Tool,
     authorize_directory: impl FnOnce(&Path) -> Result<()>,
+    start_git: impl FnMut(DirectorySpawn<'_>) -> Result<Child>,
+) -> Result<Effect> {
+    create_with_intent(
+        context,
+        cwd,
+        request,
+        git,
+        false,
+        authorize_directory,
+        start_git,
+    )
+}
+
+pub(super) fn create_with_intent(
+    context: &Context,
+    cwd: &ParentDir<'_>,
+    request: Request<'_>,
+    git: &Tool,
+    allow_existing: bool,
+    authorize_directory: impl FnOnce(&Path) -> Result<()>,
     mut start_git: impl FnMut(DirectorySpawn<'_>) -> Result<Child>,
 ) -> Result<Effect> {
     let branch = request.branch;
@@ -100,7 +120,7 @@ pub(super) fn create(
     if details.checkout_revision.as_deref() != Some(request.revision) {
         return Ok(CheckoutRejection::Changed.into());
     }
-    if details.branch_exists == Some(true) {
+    if details.branch_exists == Some(true) && !allow_existing {
         return Ok(CheckoutRejection::BranchExists.into());
     }
     if details.target_occupied == Some(true) {
@@ -148,18 +168,22 @@ pub(super) fn create(
     }
     let mut started = false;
     let mut apply = || {
-        let head = evidence.head.as_str();
-        for step in [
-            CheckoutStep::Register { branch, head },
-            CheckoutStep::Materialize { head },
-        ] {
+        let head = evidence.selected_head.as_str();
+        let register = if details.branch_exists == Some(true) {
+            CheckoutStep::RegisterExisting { branch }
+        } else {
+            CheckoutStep::Register { branch, head }
+        };
+        for step in [register, CheckoutStep::Materialize { head }] {
             let command = CheckoutCommand::prepare(context, &source, &common, &target, git, step)?;
             cwd.verify_current(context).map_err(io_failure)?;
             state.verify_current(context).map_err(io_failure)?;
             common.verify_current(context).map_err(io_failure)?;
             target.verify_current(context).map_err(io_failure)?;
-            if matches!(step, CheckoutStep::Register { .. })
-                && !origin_matches(context, git, cwd, &common, &metadata, head)?
+            if matches!(
+                step,
+                CheckoutStep::Register { .. } | CheckoutStep::RegisterExisting { .. }
+            ) && !origin_matches(context, git, cwd, &common, &metadata, &evidence.head)?
             {
                 return Err(Failure::Changed);
             }

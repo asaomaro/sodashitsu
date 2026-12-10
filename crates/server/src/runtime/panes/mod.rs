@@ -1,4 +1,20 @@
 #[cfg(target_os = "linux")]
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::runtime) struct WorkspaceCloseRequest {
+    pub workspace_id: uuid::Uuid,
+    pub action: WorkspaceCloseAction,
+}
+#[cfg(target_os = "linux")]
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub(in crate::runtime) enum WorkspaceCloseAction {
+    InspectClose {},
+    CloseConfirmed { digest: [u8; 32] },
+    InspectLinked {},
+    CloseLinked { digest: [u8; 32] },
+}
+#[cfg(target_os = "linux")]
 mod display_author;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use display_author::DisplayAuthor;
@@ -22,7 +38,13 @@ mod hub;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::agent_start::Receipts as StartReceipts;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use hub::fork_child::{ForkChild, ForkReservation, ForkSource};
+pub(in crate::runtime) use hub::fork_child::{
+    ForkChild, ForkMspWrite, ForkReservation, ForkSource,
+};
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use hub::graph_remote_input;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use hub::remote_approval_recipients;
 #[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "linux")]
@@ -162,7 +184,9 @@ use crate::auth::{AuthService, Secret};
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::desktop_conversation::ActionTarget as DesktopActionTarget;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use owner::{BindingRun, GraphSelection, PinnedActor};
+pub(in crate::runtime) use hub::graph_remote_input::RemoteSourceAuthority;
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use owner::{BindingRun, GraphDeliveryProof, GraphSelection, PinnedActor};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
 use std::{path::Path, sync::Arc};
@@ -172,7 +196,7 @@ use tokio::{
 };
 use uuid::Uuid;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use work_binding::BindingScope;
+pub(in crate::runtime) use work_binding::{BindingScope, UsageReportAuthority};
 
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
@@ -182,7 +206,20 @@ pub(super) enum TerminalTabEdit {
     Split(sodashitsu_domain::Direction),
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+pub(super) enum GridAction {
+    Acquire(Geometry),
+    Update(Geometry),
+    Release,
+}
+
 pub(super) enum Operation {
+    #[cfg(target_os = "linux")]
+    TerminalLaunch(
+        sodashitsu_protocol::terminal_launch::Request,
+        ConnectionGrant,
+    ),
     Create {
         cwd: String,
         shell: String,
@@ -217,13 +254,38 @@ pub(super) enum Operation {
         ConnectionGrant,
     ),
     #[cfg(target_os = "linux")]
+    RunCustomCommand(
+        sodashitsu_protocol::custom_commands::Run,
+        ConnectionGrant,
+        Arc<super::custom_commands::Service>,
+    ),
+    #[cfg(target_os = "linux")]
+    CloseCustomPopup(Uuid, ConnectionGrant),
+    #[cfg(target_os = "linux")]
     ManageTerminalWorkspace(
         sodashitsu_protocol::local_tui::WorkspaceManagementRequest,
         ConnectionGrant,
     ),
     #[cfg(target_os = "linux")]
+    ManageWebWorkspaceClose(WorkspaceCloseRequest, ConnectionGrant),
+    #[cfg(target_os = "linux")]
     ManageTerminalTab(
         sodashitsu_protocol::local_tui::TabManagementRequest,
+        ConnectionGrant,
+    ),
+    #[cfg(target_os = "linux")]
+    WorkspaceOrganization(sodashitsu_protocol::workspace_organization::Request),
+    #[cfg(target_os = "linux")]
+    WorkspaceOrganizationItems(ConnectionGrant),
+    #[cfg(target_os = "linux")]
+    WorktreeManagement(
+        sodashitsu_protocol::worktree_management::Request,
+        ConnectionGrant,
+        Arc<crate::runtime::git_history::Broker>,
+    ),
+    #[cfg(target_os = "linux")]
+    WorkspaceOrganizationItem(
+        sodashitsu_protocol::workspace_organization::Request,
         ConnectionGrant,
     ),
     Remove(Uuid),
@@ -231,6 +293,26 @@ pub(super) enum Operation {
     App(crate::runtime::apps::control::AppJob),
     Info(Uuid),
     Status(Uuid),
+    #[cfg(target_os = "linux")]
+    ResourceRoots(ConnectionGrant, oneshot::Sender<Vec<ResourceRoot>>),
+    #[cfg(target_os = "linux")]
+    DisplaySubscribe(
+        sodashitsu_protocol::agent_display::Pane,
+        ConnectionGrant,
+        oneshot::Sender<(
+            tokio::sync::watch::Receiver<owner::observation::DisplayValue>,
+            BindingRun,
+        )>,
+    ),
+    #[cfg(target_os = "linux")]
+    DisplaySeen(sodashitsu_protocol::agent_display::Seen, ConnectionGrant),
+    #[cfg(target_os = "linux")]
+    DisplayInterest(
+        Vec<sodashitsu_protocol::agent_display::Pane>,
+        ConnectionGrant,
+        crate::runtime::caller::CallerGrant,
+        std::sync::Weak<()>,
+    ),
     #[cfg(target_os = "linux")]
     GraphRead(ConnectionGrant),
     #[cfg(target_os = "linux")]
@@ -243,6 +325,8 @@ pub(super) enum Operation {
     DesktopStop(DesktopActionTarget),
     Input(Uuid, Uuid, ConnectionGrant, Vec<u8>),
     Resize(Uuid, Uuid, ConnectionGrant, Geometry),
+    #[cfg(target_os = "linux")]
+    Grid(Uuid, Uuid, ConnectionGrant, Uuid, GridAction),
     Observe(
         Uuid,
         Uuid,
@@ -257,12 +341,17 @@ impl Operation {
             self,
             Self::Info(_)
                 | Self::Status(_)
+                | Self::ResourceRoots(..)
+                | Self::DisplaySubscribe(..)
+                | Self::DisplaySeen(..)
+                | Self::DisplayInterest(..)
                 | Self::GraphRead(_)
                 | Self::ConfirmProjection(..)
                 | Self::Stop(..)
                 | Self::DesktopStop(..)
                 | Self::Input(..)
                 | Self::Resize(..)
+                | Self::Grid(..)
                 | Self::Observe(..)
                 | Self::UploadRun(..)
         )
@@ -293,17 +382,36 @@ pub(in crate::runtime) enum GraphSettingsRequest {
     },
 }
 #[cfg(target_os = "linux")]
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum ReportKind {
     Parent,
     Subagents,
     WorkBinding,
+    Usage,
+    Child {
+        id: sodashitsu_protocol::subagent_report::Id,
+        revision: Uuid,
+        require_active: bool,
+    },
+    ChildUsage {
+        id: sodashitsu_protocol::subagent_report::Id,
+        revision: Uuid,
+        started_at: Option<u64>,
+        require_active: bool,
+    },
 }
 #[cfg(target_os = "linux")]
 pub(super) enum ReportSnapshot {
     Parent(sodashitsu_protocol::agent_report::State),
-    Subagents(sodashitsu_protocol::subagent_report::Snapshot),
+    Subagents(sodashitsu_protocol::subagent_report::Snapshot, Option<Uuid>),
     WorkBinding(BindingScope),
+    Child(BindingScope, bool),
+    ChildUsage(
+        BindingScope,
+        Option<u64>,
+        bool,
+        Option<sodashitsu_protocol::agent_report::ChildUsageProof>,
+    ),
 }
 #[cfg(target_os = "linux")]
 struct ReportRead {
@@ -313,6 +421,24 @@ struct ReportRead {
     reply: oneshot::Sender<super::agents::Result<ReportSnapshot>>,
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) struct GraphRemoteGuard {
+    lane: Uuid,
+    send: mpsc::Sender<Job>,
+}
+#[cfg(target_os = "linux")]
+impl Drop for GraphRemoteGuard {
+    fn drop(&mut self) {
+        let send = self.send.clone();
+        let lane = self.lane;
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                let _ = send.send(Job::GraphRemoteRelease(lane)).await;
+            });
+        }
+    }
+}
+
 enum Job {
     #[cfg(target_os = "linux")]
     DesktopSelection(
@@ -337,6 +463,22 @@ enum Job {
         reply: oneshot::Sender<Result<bool>>,
     },
     #[cfg(target_os = "linux")]
+    PrepareRemoteApprovalReply(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<hub::approval_reply::RemotePrepared>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
+    AdmitRemoteApprovalReply(
+        super::pane_invocation::Authenticated,
+        hub::approval_reply::RemoteRoute,
+        PinnedActor,
+        sodashitsu_agent_observation::Kind,
+        Arc<sodashitsu_pty::InputGate>,
+        oneshot::Sender<hub::approval_reply::RemoteAdmitted>,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
+    #[cfg(target_os = "linux")]
     PrepareApprovalReply(
         super::pane_invocation::Authenticated,
         Arc<sodashitsu_pty::InputGate>,
@@ -350,6 +492,114 @@ enum Job {
         oneshot::Sender<hub::approval_reply::AdmittedReply>,
         tokio::sync::OwnedSemaphorePermit,
     ),
+    #[cfg(target_os = "linux")]
+    RemoteDelegateAction {
+        link: Uuid,
+        id: Uuid,
+        live: Arc<super::lifecycle::RunSendGate>,
+        action: hub::graph_jobs::DelegateAction,
+        reply:
+            oneshot::Sender<Result<Option<Arc<graph_delivery::remote_pair::RemoteApprovalWrite>>>>,
+    },
+    #[cfg(target_os = "linux")]
+    StageRemoteApproval {
+        key: hub::remote_approval_recipients::RecipientKey,
+        row: hub::remote_approval_recipients::Recipient,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    #[cfg(target_os = "linux")]
+    DeliveredRemoteApproval {
+        key: hub::remote_approval_recipients::RecipientKey,
+        stream: Uuid,
+        gate: Arc<super::lifecycle::RunSendGate>,
+        proof: hub::graph_remote_input::DeliveredRecipientProof,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    #[cfg(target_os = "linux")]
+    CommitRemoteApproval {
+        key: hub::remote_approval_recipients::RecipientKey,
+        stream: Uuid,
+        gate: Arc<super::lifecycle::RunSendGate>,
+        fresh: PinnedActor,
+        kind: sodashitsu_agent_observation::Kind,
+        deadline: std::time::Instant,
+        relay: oneshot::Sender<hub::remote_approval_recipients::RemoteDecision>,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    #[cfg(target_os = "linux")]
+    RetireRemoteApproval {
+        key: hub::remote_approval_recipients::RecipientKey,
+        stream: Uuid,
+        gate: Arc<super::lifecycle::RunSendGate>,
+        reply: oneshot::Sender<bool>,
+    },
+    #[cfg(all(test, target_os = "linux"))]
+    RemoteApprovalContainsForTest(
+        hub::remote_approval_recipients::RecipientKey,
+        oneshot::Sender<bool>,
+    ),
+    #[cfg(target_os = "linux")]
+    GraphRemoteApprovalKey(hub::graph_remote_input::RemoteKeyAdmission),
+    #[cfg(target_os = "linux")]
+    GraphRemoteRefresh,
+    #[cfg(target_os = "linux")]
+    GraphRemoteProjection {
+        grant: ConnectionGrant,
+        reply: oneshot::Sender<Result<Vec<super::machines::graph_catalog::Projection>>>,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteObserved {
+        machine: Uuid,
+        worker: Uuid,
+        pane: Uuid,
+        sample: Option<(
+            sodashitsu_protocol::graph_agent::Sample,
+            super::machines::graph_proof::RemoteProof,
+        )>,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteUnavailable {
+        machine: Uuid,
+        worker: Uuid,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteInput(hub::graph_remote_input::Admission),
+    #[cfg(target_os = "linux")]
+    GraphRemoteTail(hub::graph_remote_input::TailAdmission),
+    #[cfg(target_os = "linux")]
+    GraphRemoteDemand {
+        lane: Uuid,
+        panes: Vec<Uuid>,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+        reply: oneshot::Sender<Result<u64>>,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteRelease(Uuid),
+    #[cfg(target_os = "linux")]
+    GraphRemoteSample {
+        lane: Uuid,
+        pane: Uuid,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+        reply: oneshot::Sender<
+            Result<
+                Option<(
+                    u64,
+                    super::agents::Target,
+                    super::agents::GraphObservation,
+                    Option<sodashitsu_agent_observation::DisplayState>,
+                )>,
+            >,
+        >,
+    },
+    #[cfg(target_os = "linux")]
+    GraphRemoteSelect {
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+        run: sodashitsu_protocol::graph_agent::Run,
+        reply: oneshot::Sender<Result<GraphSelection>>,
+    },
     #[cfg(target_os = "linux")]
     GraphOrdered {
         routing: hub::operator_jobs::PublicationRouting,
@@ -437,6 +687,17 @@ enum Job {
     PromptWrite(hub::prompt_input::Write),
     #[cfg(target_os = "linux")]
     ScheduledPromptTarget(Uuid, oneshot::Sender<Result<ScheduledTarget>>),
+    #[cfg(target_os = "linux")]
+    CursorTicket(
+        super::pane_invocation::Authenticated,
+        oneshot::Sender<
+            std::result::Result<
+                super::pane_invocation::Authenticated,
+                sodashitsu_protocol::pane_invocation::Failure,
+            >,
+        >,
+        tokio::sync::OwnedSemaphorePermit,
+    ),
     #[cfg(target_os = "linux")]
     CurrentInvocation(
         super::pane_invocation::Authenticated,
@@ -530,6 +791,10 @@ pub(super) struct SessionToolsProof {
     epoch: u64,
     run: BindingRun,
     generation: std::sync::Weak<super::lifecycle::RunSendGate>,
+    provider_origin: Option<(
+        std::sync::Arc<super::pane_invocation::ReportOrigin>,
+        sodashitsu_pty::ObservationProbe,
+    )>,
 }
 #[cfg(target_os = "linux")]
 impl SessionToolsProof {
@@ -548,7 +813,18 @@ impl SessionToolsProof {
                 }
                 let generation = self.generation.upgrade()?;
                 let _run = self.run.lock_current()?;
-                generation.while_open(effect)
+                generation
+                    .while_open(|| {
+                        if self
+                            .provider_origin
+                            .as_ref()
+                            .is_some_and(|(origin, probe)| !origin.report_is_foreground(probe))
+                        {
+                            return None;
+                        }
+                        Some(effect())
+                    })
+                    .flatten()
             })
             .ok()
             .flatten()
@@ -622,13 +898,52 @@ pub(super) enum GraphRevision {
     ReadbackRequired,
 }
 
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) use owner::observation::DisplayValue;
+
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+pub(in crate::runtime) struct ResourceRoot {
+    pub workspace: Uuid,
+    pub pane: Uuid,
+    pub run: Uuid,
+    pub pid: u32,
+    pub label: String,
+    pub agent: tokio::sync::watch::Receiver<DisplayValue>,
+    pub probe: sodashitsu_pty::ObservationProbe,
+    pub binding: BindingRun,
+}
+#[cfg(target_os = "linux")]
+impl ResourceRoot {
+    pub fn is_agent(&self) -> bool {
+        self.agent_identity().is_some()
+    }
+    pub fn agent_identity(&self) -> Option<(Uuid, std::time::Instant)> {
+        let DisplayValue::Observed(state, _) = *self.agent.borrow() else {
+            return None;
+        };
+        std::time::Instant::now()
+            .checked_duration_since(state.captured_at)
+            .filter(|age| {
+                *age < std::time::Duration::from_millis(
+                    sodashitsu_agent_observation::limits::FRESH_MS,
+                )
+            })?;
+        Some((state.agent.id(), state.captured_at))
+    }
+}
+
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
+    #[cfg(target_os = "linux")]
+    auto_shared: Arc<std::sync::OnceLock<std::sync::Weak<super::Shared>>>,
     #[cfg(target_os = "linux")]
     live: mpsc::Sender<AuthenticatedJob>,
     #[cfg(target_os = "linux")]
     operator_publications: Arc<std::sync::Mutex<usize>>,
     source: Source,
+    #[cfg(target_os = "linux")]
+    popup_notices: tokio::sync::broadcast::Sender<(Uuid, serde_json::Value)>,
     auth: AuthService,
     clients: Arc<Clients>,
     agents: Arc<super::agents::Context>,
@@ -640,6 +955,10 @@ pub(super) struct Hub {
     graph_limits: tokio::sync::broadcast::Sender<LimitEvent>,
     #[cfg(target_os = "linux")]
     graph_revision: tokio::sync::watch::Sender<GraphRevision>,
+    #[cfg(target_os = "linux")]
+    graph_remote_events: tokio::sync::broadcast::Sender<(u64, Uuid, Option<(Uuid, Uuid)>)>,
+    #[cfg(target_os = "linux")]
+    graph_remote_hard: tokio::sync::watch::Sender<Uuid>,
     #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
     #[cfg(target_os = "linux")]
@@ -686,6 +1005,10 @@ pub(super) fn preflight(document: &SessionDocument) -> Result<()> {
     Ok(())
 }
 impl Hub {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::runtime) fn queued_capacity_for_test(&self) -> usize {
+        self.send.capacity()
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn internal_stop_for_test(&self, pane: uuid::Uuid) {
         let (reply, receive) = oneshot::channel();
@@ -738,6 +1061,10 @@ impl Hub {
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
         #[cfg(target_os = "linux")]
+        let auto_shared = state.auto_shared.clone();
+        #[cfg(target_os = "linux")]
+        let popup_notices = state.popup_notices.clone();
+        #[cfg(target_os = "linux")]
         let notice_changes = state.notice_changes.clone();
         #[cfg(target_os = "linux")]
         let graph_results = state.graph_result_publisher();
@@ -745,6 +1072,10 @@ impl Hub {
         let graph_limits = state.graph_limits.clone();
         #[cfg(target_os = "linux")]
         let graph_revision = state.graph_revision.clone();
+        #[cfg(target_os = "linux")]
+        let graph_remote_events = state.graph_remote_events.clone();
+        #[cfg(target_os = "linux")]
+        let graph_remote_hard = state.graph_remote_hard.clone();
         #[cfg(target_os = "linux")]
         let operator_publications = state.operator_publications.clone();
         #[cfg(not(target_os = "linux"))]
@@ -755,10 +1086,14 @@ impl Hub {
         Ok(Self {
             send,
             #[cfg(target_os = "linux")]
+            auto_shared,
+            #[cfg(target_os = "linux")]
             live,
             #[cfg(target_os = "linux")]
             operator_publications,
             source,
+            #[cfg(target_os = "linux")]
+            popup_notices,
             auth,
             clients,
             agents,
@@ -770,6 +1105,10 @@ impl Hub {
             graph_limits,
             #[cfg(target_os = "linux")]
             graph_revision,
+            #[cfg(target_os = "linux")]
+            graph_remote_events,
+            #[cfg(target_os = "linux")]
+            graph_remote_hard,
             #[cfg(target_os = "linux")]
             invocation_jobs: Arc::new(tokio::sync::Semaphore::new(16)),
             #[cfg(all(test, target_os = "linux"))]
@@ -800,8 +1139,27 @@ impl Hub {
     pub fn source(&self) -> Source {
         self.source.clone()
     }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn bind_auto_shared(&self, shared: &Arc<super::Shared>) -> Result<()> {
+        self.auto_shared
+            .set(Arc::downgrade(shared))
+            .map_err(|_| Error::Internal)
+    }
     pub(in crate::runtime) fn agent_context(&self) -> Arc<super::agents::Context> {
         self.agents.clone()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn cursor_ticket(
+        &self,
+        authenticated: super::pane_invocation::Authenticated,
+    ) -> std::result::Result<
+        super::pane_invocation::Authenticated,
+        sodashitsu_protocol::pane_invocation::Failure,
+    > {
+        use sodashitsu_protocol::pane_invocation::Failure;
+        self.queue_invocation(authenticated, Job::CursorTicket)?
+            .await
+            .unwrap_or(Err(Failure::Unavailable))
     }
     #[cfg(target_os = "linux")]
     pub(super) async fn current_invocation(
@@ -1210,6 +1568,8 @@ impl Hub {
             return Err(Failure::Unauthorized);
         }
         admission.target().check()?;
+        #[cfg(target_os = "linux")]
+        let report_target = admission.target().clone();
         let (reply, receive) = oneshot::channel();
         self.send
             .try_send(Job::Agent(super::agents::Job {
@@ -1220,7 +1580,19 @@ impl Hub {
                 mpsc::error::TrySendError::Full(_) => Failure::Busy,
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
             })?;
-        receive.await.map_err(|_| Failure::Internal)?
+        let observed = receive.await.map_err(|_| Failure::Internal)??;
+        #[cfg(target_os = "linux")]
+        if report_target.is_local_session()
+            && matches!(
+                observed.status(),
+                sodashitsu_agent_observation::Status::Observed
+                    | sodashitsu_agent_observation::Status::Unrecognized
+            )
+        {
+            self.read_report_job(report_target, ReportKind::Parent)
+                .await?;
+        }
+        Ok(observed)
     }
     #[cfg(target_os = "linux")]
     pub(super) async fn read_agent_report(
@@ -1272,12 +1644,135 @@ impl Hub {
             .map_err(|_| Failure::Cancelled)?
     }
     #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn refresh_graph_remote(&self) -> Result<()> {
+        self.send
+            .send(Job::GraphRemoteRefresh)
+            .await
+            .map_err(|_| Error::Closed)
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_remote_projection(
+        &self,
+        grant: ConnectionGrant,
+    ) -> Result<Vec<super::machines::graph_catalog::Projection>> {
+        if !grant.is_normal_for(&self.clients) {
+            return Err(Error::Unauthorized);
+        }
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphRemoteProjection { grant, reply })
+            .map_err(|_| Error::Busy)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_remote_hard(&self) -> tokio::sync::watch::Receiver<Uuid> {
+        self.graph_remote_hard.subscribe()
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_remote_events(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<(u64, Uuid, Option<(Uuid, Uuid)>)> {
+        self.graph_remote_events.subscribe()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_remote_demand(
+        &self,
+        lane: Uuid,
+        panes: Vec<Uuid>,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+    ) -> Result<u64> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphRemoteDemand {
+                lane,
+                panes,
+                grant,
+                actor,
+                reply,
+            })
+            .map_err(|_| Error::Busy)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) fn graph_remote_guard(&self, lane: Uuid) -> GraphRemoteGuard {
+        GraphRemoteGuard {
+            lane,
+            send: self.send.clone(),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_remote_sample(
+        &self,
+        lane: Uuid,
+        pane: Uuid,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+    ) -> Result<
+        Option<(
+            u64,
+            super::agents::Target,
+            super::agents::GraphObservation,
+            Option<sodashitsu_agent_observation::DisplayState>,
+        )>,
+    > {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphRemoteSample {
+                lane,
+                pane,
+                grant,
+                actor,
+                reply,
+            })
+            .map_err(|_| Error::Busy)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_remote_selection(
+        &self,
+        grant: ConnectionGrant,
+        actor: crate::runtime::bridge::realm::WeakActor,
+        run: sodashitsu_protocol::graph_agent::Run,
+    ) -> Result<GraphSelection> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Job::GraphRemoteSelect {
+                grant,
+                actor,
+                run,
+                reply,
+            })
+            .map_err(|_| Error::Busy)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn binding_scope(
         &self,
         target: super::agents::Target,
     ) -> super::agents::Result<BindingScope> {
         match self
             .read_agent_report(target, ReportKind::WorkBinding)
+            .await?
+        {
+            ReportSnapshot::WorkBinding(scope) => Ok(scope),
+            _ => Err(super::agents::Failure::Internal),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn graph_delivery_binding_scope(
+        &self,
+        target: super::agents::Target,
+    ) -> super::agents::Result<BindingScope> {
+        if target.graph_delivery_proof().is_none() {
+            return Err(super::agents::Failure::Unauthorized);
+        }
+        match self
+            .read_report_job(target, ReportKind::WorkBinding)
             .await?
         {
             ReportSnapshot::WorkBinding(scope) => Ok(scope),
@@ -1342,6 +1837,24 @@ impl Hub {
         result.blocking_recv().map_err(|_| Error::Closed)?
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn usage_scope(
+        &self,
+        target: super::agents::Target,
+        actor: Option<&super::bridge::realm::Actor>,
+    ) -> super::agents::Result<BindingScope> {
+        if let Some(actor) = actor {
+            if !target.is_terminal_session(actor) {
+                return Err(super::agents::Failure::Unauthorized);
+            }
+        } else if !target.is_local_session() {
+            return Err(super::agents::Failure::Unauthorized);
+        }
+        match self.read_report_job(target, ReportKind::Usage).await? {
+            ReportSnapshot::WorkBinding(scope) => Ok(scope),
+            _ => Err(super::agents::Failure::Internal),
+        }
+    }
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn conversation_scope(
         &self,
@@ -1543,6 +2056,12 @@ impl Hub {
         receive.await.map_err(|_| Error::Internal)?
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn popup_notices(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<(Uuid, serde_json::Value)> {
+        self.popup_notices.subscribe()
+    }
     pub async fn call(&self, secret: Secret, operation: Operation) -> Result<serde_json::Value> {
         if self.clients.status() != Status::Running {
             return Err(Error::Closed);

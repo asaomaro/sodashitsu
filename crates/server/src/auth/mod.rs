@@ -21,5 +21,5 @@ mod worker;
 pub use model::TestEnvironment;
 pub use operation::Operation;
 pub use ports::{AuthStorage, NoopRevocations, RevocationSink, StorageFuture};
-pub use state::{AuthService, Command, Health, Options, Reply};
+pub use state::{AuthService, Command, Health, LoginSettings, Options, Reply};
 pub const MAX_AUTH_INTENTS: usize = 32;

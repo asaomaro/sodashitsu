@@ -15,6 +15,170 @@ use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 const WAIT: Duration = Duration::from_secs(7);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn completion_retries_when_owner_is_already_observing() {
+    use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
+    let fixture = Fixture::new().await;
+    fixture.show_composer().await;
+    let shared = &fixture.http.server.shared;
+    let context = shared.agents.clone();
+    let initial_reads = context.physical_reads_for_test();
+    let session = SessionId::parse("completion-owner-busy").unwrap();
+    let send_physical = |event| {
+        let mut request = Request::status(
+            fixture.reporter.target,
+            Capability::new(*fixture.reporter.capability.bytes()),
+        );
+        request.operation = Operation::AgentReport(event);
+        fs::write(fixture.directory.join("report-pending"), request.encode()).unwrap();
+        fs::rename(
+            fixture.directory.join("report-pending"),
+            fixture.directory.join("report-request"),
+        )
+        .unwrap();
+    };
+    let response = || async {
+        let path = fixture.directory.join("report-response");
+        until(|| path.exists()).await;
+        let reply = Reply::parse(&fs::read(&path).unwrap()).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(reply, Reply::ReportAccepted(fixture.reporter.target));
+    };
+    send_physical(Event::Start {
+        engine: Engine::Codex,
+        session: session.clone(),
+        source: EventSource::Startup,
+    });
+    response().await;
+    let request =
+        sodashitsu_agent_observation::Request::new(fixture.workspace, fixture.pane, fixture.run)
+            .unwrap();
+    let caller = context.caller(fixture.http.secret()).unwrap();
+    let admission = context
+        .admit(context.bind(caller, request).unwrap())
+        .unwrap();
+    let (gate, release) = context.pause_next_read_for_test();
+    let panes = shared.panes.clone();
+    let first = tokio::spawn(async move { panes.observe_agent(admission).await });
+    gate.entered().await;
+    for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
+        send_physical(Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("owner-busy").unwrap(),
+            activity,
+        });
+        response().await;
+    }
+    let stop_accepted = Instant::now();
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    assert!(
+        !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+    );
+    release.send(()).unwrap();
+    let _ = first.await.unwrap();
+    tokio::time::timeout(Duration::from_millis(650), async {
+        while !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(stop_accepted.elapsed() < Duration::from_millis(1500));
+    assert!(context.physical_reads_for_test() > initial_reads);
+    fixture.http.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn completion_busy_retries_after_real_slots_release_before_original_deadline() {
+    use sodashitsu_protocol::pane_invocation::{Capability, Operation, Reply, Request};
+
+    let fixture = Fixture::new().await;
+    fixture.show_composer().await;
+    let shared = &fixture.http.server.shared;
+    let context = shared.agents.clone();
+    let initial_reads = context.physical_reads_for_test();
+    let session = SessionId::parse("completion-admission-busy").unwrap();
+    let send_physical = |event| {
+        let mut request = Request::status(
+            fixture.reporter.target,
+            Capability::new(*fixture.reporter.capability.bytes()),
+        );
+        request.operation = Operation::AgentReport(event);
+        fs::write(fixture.directory.join("report-pending"), request.encode()).unwrap();
+        fs::rename(
+            fixture.directory.join("report-pending"),
+            fixture.directory.join("report-request"),
+        )
+        .unwrap();
+    };
+    let response = || async {
+        let path = fixture.directory.join("report-response");
+        until(|| path.exists()).await;
+        let reply = Reply::parse(&fs::read(&path).unwrap()).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(reply, Reply::ReportAccepted(fixture.reporter.target));
+    };
+    send_physical(Event::Start {
+        engine: Engine::Codex,
+        session: session.clone(),
+        source: EventSource::Startup,
+    });
+    response().await;
+    let request =
+        sodashitsu_agent_observation::Request::new(fixture.workspace, fixture.pane, fixture.run)
+            .unwrap();
+    let caller = context.caller(fixture.http.secret()).unwrap();
+    let a = context
+        .admit(context.bind(caller.clone(), request).unwrap())
+        .unwrap();
+    let b = context
+        .admit(context.bind(caller, request).unwrap())
+        .unwrap();
+    for activity in [CodexTurnActivity::Submitted, CodexTurnActivity::Stopped] {
+        send_physical(Event::CodexTurn {
+            session: session.clone(),
+            turn: TurnId::parse("busy").unwrap(),
+            activity,
+        });
+        response().await;
+    }
+    let stop_accepted = Instant::now();
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    assert_eq!(context.physical_reads_for_test(), initial_reads);
+    // A due Busy retry must not spin and starve the Hub's normal control queue.
+    let candidate = tokio::time::timeout(
+        Duration::from_millis(150),
+        fixture.panes().completion_candidate_for_test(fixture.pane),
+    )
+    .await
+    .unwrap();
+    assert_eq!(candidate, Some(true));
+    drop(a);
+    drop(b);
+    tokio::time::timeout(Duration::from_millis(650), async {
+        while !fixture
+            .panes()
+            .completion_ready_for_test(fixture.pane)
+            .await
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // The test succeeds before the original 1500 ms proof window could expire.
+    assert!(stop_accepted.elapsed() < Duration::from_millis(1500));
+    assert_eq!(context.physical_reads_for_test(), initial_reads + 1);
+    fixture.http.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn notification_reply_rejects_changed_screen_before_first_byte() {
     for mode in [0, 1, 2, 3, 4, 5] {
         notification_reply_changed_screen_case(mode).await;

@@ -39,6 +39,18 @@ fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/css; charset=utf-8",
             include_bytes!("../../../../web/dist/assets/app.css"),
         ),
+        "/assets/microphoneWorklet.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/dist/assets/microphoneWorklet.js"),
+        ),
+        "/theme-boot.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/public/theme-boot.js"),
+        ),
+        "/logo.svg" => (
+            "image/svg+xml",
+            include_bytes!("../../../../web/public/logo.svg"),
+        ),
         "/display/static.html" => (
             "text/html; charset=utf-8",
             include_bytes!("../../../../web/dist/display/static.html"),
@@ -80,7 +92,7 @@ fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/plain; charset=utf-8",
             include_bytes!("../../../../web/public/ask-view/vendor/LICENSE-mermaid.txt"),
         ),
-        "/fonts/nerd-symbols.ttf" => (
+        "/fonts/nerd-symbols.ttf" | "/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf" => (
             "font/ttf",
             include_bytes!("../../../../web/public/fonts/nerd-symbols.ttf"),
         ),
@@ -167,6 +179,9 @@ mod tests {
             "/",
             "/assets/app.js",
             "/assets/app.css",
+            "/assets/microphoneWorklet.js",
+            "/theme-boot.js",
+            "/logo.svg",
             "/display/static.html",
             "/display/script.html",
             "/ask-view/html.html",
@@ -179,6 +194,7 @@ mod tests {
             "/ask-view/vendor/LICENSE-marked.txt",
             "/ask-view/vendor/LICENSE-mermaid.txt",
             "/fonts/nerd-symbols.ttf",
+            "/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf",
             "/licenses/web.txt",
         ] {
             let (_, bytes) = lookup(path).unwrap();
@@ -186,7 +202,11 @@ mod tests {
         }
         let (_, html) = lookup("/").unwrap();
         let html = std::str::from_utf8(html).unwrap();
-        assert!(html.contains("/assets/app.js") && html.contains("/assets/app.css"));
+        assert!(
+            html.contains("/theme-boot.js")
+                && html.contains("/assets/app.js")
+                && html.contains("/assets/app.css")
+        );
         assert!(!html.contains("/src/") && !html.contains("localhost"));
         for path in [
             "/index.html",

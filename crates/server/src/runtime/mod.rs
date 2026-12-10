@@ -13,11 +13,19 @@ mod assets;
 pub(crate) mod bridge;
 mod caller;
 #[cfg(target_os = "linux")]
+mod cdp_share;
+#[cfg(target_os = "linux")]
 mod child_group;
 #[cfg(target_os = "linux")]
 mod clipboard_images;
 #[cfg(target_os = "linux")]
+mod copilot_fork;
+#[cfg(target_os = "linux")]
+mod custom_commands;
+#[cfg(target_os = "linux")]
 mod desktop_conversation;
+#[cfg(target_os = "linux")]
+mod desktop_share;
 mod displays;
 #[cfg(target_os = "linux")]
 mod dropped_files;
@@ -29,6 +37,8 @@ mod http;
 mod lifecycle;
 #[cfg(target_os = "linux")]
 mod machines;
+#[cfg(target_os = "linux")]
+mod muse_msp;
 #[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "linux")]
@@ -49,6 +59,8 @@ mod questions;
 #[cfg(target_os = "linux")]
 mod reminders;
 #[cfg(target_os = "linux")]
+mod resource_monitor;
+#[cfg(target_os = "linux")]
 mod schedules;
 #[cfg(target_os = "linux")]
 mod session_tools;
@@ -56,12 +68,15 @@ mod storage;
 mod tasks;
 #[cfg(target_os = "linux")]
 mod terminal_files;
+mod terminal_theme;
 #[cfg(all(test, target_os = "linux"))]
 mod test_graph_pty;
 mod tls;
 mod transport;
 #[cfg(target_os = "linux")]
 pub mod voice;
+#[cfg(target_os = "linux")]
+mod web_preferences;
 mod work;
 #[cfg(target_os = "linux")]
 mod work_binding;
@@ -157,6 +172,7 @@ struct Shared {
     #[cfg(target_os = "linux")]
     agent_integrations: agent_integrations::Service,
     auth: AuthService,
+    login_attempts: Arc<tokio::sync::Mutex<http::LoginAttempts>>,
     clients: Arc<Clients>,
     files: Arc<StateFiles>,
     panes: Arc<panes::Hub>,
@@ -192,7 +208,19 @@ struct Shared {
     #[cfg(target_os = "linux")]
     summary_settings: agent_summary::settings::SummarySettingsStore,
     #[cfg(target_os = "linux")]
+    web_preferences: web_preferences::store::WebPreferencesStore,
+    #[cfg(target_os = "linux")]
+    desktop_settings: desktop_share::settings::DesktopSettingsStore,
+    #[cfg(target_os = "linux")]
+    desktop_owner: Arc<desktop_share::Owner>,
+    #[cfg(target_os = "linux")]
+    cdp: Arc<cdp_share::Service>,
+    #[cfg(target_os = "linux")]
+    custom_commands: Arc<custom_commands::Service>,
+    #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
+    #[cfg(target_os = "linux")]
+    resource_monitor: Arc<resource_monitor::Broker>,
     #[cfg(target_os = "linux")]
     session_tools: Arc<session_tools::Service>,
     #[cfg(target_os = "linux")]
@@ -372,9 +400,21 @@ impl Server {
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
         #[cfg(target_os = "linux")]
+        let custom_commands = custom_commands::Service::load(files.clone()).await?;
+        #[cfg(target_os = "linux")]
+        let web_preferences =
+            web_preferences::store::WebPreferencesStore::load(files.clone(), clients.clone())
+                .await?;
+        #[cfg(target_os = "linux")]
         let summary_settings =
             agent_summary::settings::SummarySettingsStore::load(files.clone(), clients.clone())
                 .await?;
+        #[cfg(target_os = "linux")]
+        let desktop_settings =
+            desktop_share::settings::DesktopSettingsStore::load(files.clone(), clients.clone())
+                .await?;
+        #[cfg(target_os = "linux")]
+        let cdp = cdp_share::Service::load(files.clone()).await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
         }
@@ -457,6 +497,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         #[cfg(target_os = "linux")]
+        let resource_monitor = resource_monitor::Broker::new(clients.clone());
+        #[cfg(target_os = "linux")]
         let session_tools = session_tools::Service::new(files.clone(), clients.clone());
         #[cfg(target_os = "linux")]
         let questions = questions::Broker::new(clients.clone(), agents.clone());
@@ -485,6 +527,9 @@ impl Server {
         let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
             #[cfg(target_os = "linux")]
+            custom_commands,
+            login_attempts: Arc::default(),
+            #[cfg(target_os = "linux")]
             agent_integrations: agent_integrations::Service::new(),
             agents,
             #[cfg(target_os = "linux")]
@@ -492,7 +537,17 @@ impl Server {
             #[cfg(target_os = "linux")]
             summary_settings,
             #[cfg(target_os = "linux")]
+            web_preferences,
+            #[cfg(target_os = "linux")]
+            desktop_settings,
+            #[cfg(target_os = "linux")]
+            desktop_owner: Arc::new(desktop_share::Owner::default()),
+            #[cfg(target_os = "linux")]
+            cdp,
+            #[cfg(target_os = "linux")]
             agent_usage,
+            #[cfg(target_os = "linux")]
+            resource_monitor,
             #[cfg(target_os = "linux")]
             session_tools,
             #[cfg(target_os = "linux")]
@@ -559,6 +614,8 @@ impl Server {
             bridge_realms: Arc::new(std::sync::OnceLock::new()),
         });
         #[cfg(target_os = "linux")]
+        shared.panes.bind_auto_shared(&shared)?;
+        #[cfg(target_os = "linux")]
         let (bridge, local_tui) = match bridge::service::start(shared.clone()).await {
             Ok(bridge) => bridge,
             Err(error) => return Err(failed_machine_start(shared.clone(), None, None, error).await),
@@ -595,6 +652,16 @@ impl Server {
                 return Err(failed_machine_start(shared.clone(), Some(bridge), None, error).await);
             }
         };
+        #[cfg(target_os = "linux")]
+        if let Err(error) = shared.panes.refresh_graph_remote().await {
+            return Err(failed_machine_start(
+                shared.clone(),
+                Some(bridge),
+                Some(machine_owner),
+                error,
+            )
+            .await);
+        }
         let owned = shared.clone();
         let manager = tokio::spawn(async move {
             let _guard = guard;

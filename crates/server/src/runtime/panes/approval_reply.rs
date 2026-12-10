@@ -28,6 +28,30 @@ type InputResult = crate::runtime::Result<PendingInput>;
 pub(in crate::runtime::panes) type PreparedReply = Result<(Authenticated, Staged)>;
 pub(in crate::runtime::panes) type AdmittedReply = Result<oneshot::Receiver<InputResult>>;
 
+pub(in crate::runtime::panes) struct RemoteRoute {
+    key: super::remote_approval_recipients::RecipientKey,
+    owner_gate: Arc<crate::runtime::lifecycle::RunSendGate>,
+    deadline: Instant,
+    mode: RemoteRouteMode,
+}
+enum RemoteRouteMode {
+    Hosted {
+        stream: uuid::Uuid,
+        original: super::graph_remote_input::DeliveredRecipientProof,
+    },
+    Local {
+        link: uuid::Uuid,
+        original: PinnedActor,
+        kind: Kind,
+        scope: Arc<crate::runtime::panes::graph_delivery::remote_pair::RemoteApprovalWrite>,
+    },
+}
+pub(in crate::runtime::panes) type RemotePrepared = Result<(Authenticated, Option<RemoteRoute>)>;
+pub(in crate::runtime::panes) type RemoteAdmitted = Result<(
+    oneshot::Sender<super::remote_approval_recipients::RemoteDecision>,
+    PinnedActor,
+)>;
+
 pub(in crate::runtime::panes) struct Staged {
     offer: ApprovalOffer,
     scope: Arc<GraphWrite>,
@@ -46,6 +70,69 @@ impl Hub {
         authenticated: Authenticated,
         gate: Arc<InputGate>,
     ) -> Result<Outcome> {
+        let (authenticated, remote) = self
+            .queue_invocation(authenticated, |request, reply, permit| {
+                Job::PrepareRemoteApprovalReply(request, reply, permit)
+            })?
+            .await
+            .map_err(|_| Failure::Unavailable)??;
+        if let Some(remote) = remote {
+            let deadline = authenticated
+                .deadline()
+                .into_std()
+                .checked_sub(RECEIPT_GRACE)
+                .ok_or(Failure::Unavailable)?
+                .min(remote.deadline);
+            let (fresh, kind) = match &remote.mode {
+                RemoteRouteMode::Hosted { original, .. } => self
+                    .fresh_recipient_for_reply(original, deadline)
+                    .await
+                    .map_err(failure)?,
+                RemoteRouteMode::Local {
+                    original,
+                    kind,
+                    scope,
+                    ..
+                } => (
+                    self.mixed_approval_recipient_fresh(scope, original, *kind, deadline)
+                        .await
+                        .map_err(failure)?,
+                    *kind,
+                ),
+            };
+            let Operation::ApprovalReply(request_decision) = authenticated.request().operation
+            else {
+                return Err(Failure::InvalidRequest);
+            };
+            let (sender, fresh) = self
+                .queue_invocation(authenticated, |request, reply, permit| {
+                    Job::AdmitRemoteApprovalReply(
+                        request,
+                        remote,
+                        fresh,
+                        kind,
+                        gate.clone(),
+                        reply,
+                        permit,
+                    )
+                })?
+                .await
+                .map_err(|_| Failure::OutcomeUnknown)??;
+            let (reply, receive) = oneshot::channel();
+            let decision = sender.send(super::remote_approval_recipients::RemoteDecision {
+                decision: request_decision.decision(),
+                input_gate: gate,
+                fresh,
+                deadline,
+                reply,
+            });
+            decision.map_err(|_| Failure::OutcomeUnknown)?;
+            return tokio::time::timeout_at(deadline.into(), receive)
+                .await
+                .map_err(|_| Failure::OutcomeUnknown)?
+                .map_err(|_| Failure::OutcomeUnknown)?
+                .map_err(failure);
+        }
         let (authenticated, staged) = self
             .queue_invocation(authenticated, |request, reply, permit| {
                 Job::PrepareApprovalReply(request, gate.clone(), reply, permit)
@@ -144,7 +231,139 @@ impl State {
             return Err(Failure::InvalidRequest);
         };
         self.invocation_slot(request)?;
+        let key = super::remote_approval_recipients::RecipientKey {
+            pane: request.target.pane_id,
+            run: request.target.run_id,
+            offer: approval.id(),
+        };
+        let hosted = self.remote_approval_recipients.contains(key);
+        let pending = self
+            .pending_local_approval
+            .as_ref()
+            .is_some_and(|(actual, _)| *actual == key);
+        let delivered =
+            self.graph_delivery
+                .approval_key_count(approval.id(), request.target, Instant::now());
+        if namespace_conflict(delivered, hosted, pending) {
+            return Err(Failure::Conflict);
+        }
         Ok(approval)
+    }
+
+    pub(super) fn prepare_remote_approval_reply(
+        &mut self,
+        authenticated: Authenticated,
+    ) -> RemotePrepared {
+        let request = self.approval_request(&authenticated)?;
+        let target = authenticated.request().target;
+        let key = super::remote_approval_recipients::RecipientKey {
+            pane: target.pane_id,
+            run: target.run_id,
+            offer: request.id(),
+        };
+        if self.remote_approval_recipients.contains(key) {
+            let (stream, owner_gate, original, deadline) = self
+                .remote_approval_recipients
+                .prepare(key)
+                .ok_or(Failure::NotFound)?;
+            return Ok((
+                authenticated,
+                Some(RemoteRoute {
+                    key,
+                    owner_gate,
+                    deadline,
+                    mode: RemoteRouteMode::Hosted { stream, original },
+                }),
+            ));
+        }
+        let Some((link, owner_gate, original, kind, deadline)) = self
+            .graph_delivery
+            .local_remote_approval(request.id(), target, Instant::now())
+        else {
+            return Ok((authenticated, None));
+        };
+        let scope = self
+            .remote_delegate_action(
+                link,
+                request.id(),
+                &owner_gate,
+                super::graph_jobs::DelegateAction::Refresh,
+            )
+            .map_err(failure)?
+            .ok_or(Failure::Conflict)?;
+        Ok((
+            authenticated,
+            Some(RemoteRoute {
+                key,
+                owner_gate,
+                deadline,
+                mode: RemoteRouteMode::Local {
+                    link,
+                    original,
+                    kind,
+                    scope,
+                },
+            }),
+        ))
+    }
+    pub(super) fn admit_remote_approval_reply(
+        &mut self,
+        authenticated: &Authenticated,
+        route: RemoteRoute,
+        fresh: PinnedActor,
+        kind: Kind,
+        gate: &Arc<InputGate>,
+    ) -> RemoteAdmitted {
+        let request = self.approval_request(authenticated)?;
+        let target = authenticated.request().target;
+        let key = super::remote_approval_recipients::RecipientKey {
+            pane: target.pane_id,
+            run: target.run_id,
+            offer: request.id(),
+        };
+        if key != route.key || !gate.is_current() || Instant::now() >= route.deadline {
+            return Err(Failure::Conflict);
+        }
+        let sender = match route.mode {
+            RemoteRouteMode::Hosted { stream, .. } => self
+                .remote_approval_recipients
+                .admit(key, stream, &route.owner_gate, &fresh, kind, gate)
+                .map_err(failure)?,
+            RemoteRouteMode::Local {
+                link,
+                original,
+                kind: expected,
+                ..
+            } => {
+                if kind != expected
+                    || !fresh.current()
+                    || !fresh.image.same_image(&original.image)
+                    || Instant::now() >= fresh.expires
+                {
+                    return Err(Failure::Conflict);
+                }
+                let scope = self
+                    .remote_delegate_action(
+                        link,
+                        key.offer,
+                        &route.owner_gate,
+                        super::graph_jobs::DelegateAction::Refresh,
+                    )
+                    .map_err(failure)?
+                    .ok_or(Failure::Conflict)?;
+                if scope
+                    .with_current(|| gate.is_current() && fresh.current())
+                    .unwrap_or(false)
+                    == false
+                {
+                    return Err(Failure::Conflict);
+                }
+                self.graph_delivery
+                    .admit_local_remote_approval(link, key.offer, &route.owner_gate, Instant::now())
+                    .ok_or(Failure::Conflict)?
+            }
+        };
+        Ok((sender, fresh))
     }
 
     pub(super) fn prepare_approval_reply(
@@ -218,7 +437,7 @@ impl State {
         let candidate = current.offer.scope.candidate();
         let slot = self
             .slots
-            .get_mut(&candidate.link.from)
+            .get_mut(&candidate.link.from.local().ok_or(Failure::Conflict)?)
             .filter(|slot| slot.active_run(candidate.source.run_id))
             .ok_or(Failure::Conflict)?;
         if slot
@@ -247,6 +466,27 @@ impl State {
         self.graph_delivery
             .consume_approval_reply(candidate.link.id);
         Ok(received)
+    }
+}
+
+/// All forms of the same (pane, run, offer) share one namespace. Staged
+/// hosted rows count for conflicts even though they are not CLI targets.
+fn namespace_conflict(delivered: usize, hosted: bool, pending: bool) -> bool {
+    pending || delivered.saturating_add(usize::from(hosted)) > 1
+}
+
+#[cfg(test)]
+mod namespace_tests {
+    use super::namespace_conflict;
+    #[test]
+    fn ambiguous_delivered_and_hosted_or_pending_are_fail_closed() {
+        assert!(!namespace_conflict(0, false, false));
+        assert!(!namespace_conflict(1, false, false));
+        assert!(!namespace_conflict(0, true, false));
+        assert!(namespace_conflict(2, false, false)); // local-local and mixed-local in either order
+        assert!(namespace_conflict(1, true, false));
+        assert!(namespace_conflict(0, false, true));
+        assert!(namespace_conflict(1, false, true));
     }
 }
 

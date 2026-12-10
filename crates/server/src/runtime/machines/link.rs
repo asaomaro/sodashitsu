@@ -169,6 +169,9 @@ impl Handle {
     pub(super) fn available_requests(&self) -> usize {
         self.slots.available_permits()
     }
+    pub(super) fn same_link(&self, other: &Self) -> bool {
+        self.stop.same_channel(&other.stop) && self.closed.same_channel(&other.closed)
+    }
     pub fn info(&self) -> &Info {
         &self.info
     }
@@ -477,3 +480,22 @@ fn start_wire_id(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+pub(in crate::runtime) fn test_pair_link() -> (Handle, WireOwner, tokio::net::UnixStream) {
+    use sodashitsu_machines::wire::{Decoder, Encoder};
+    let (a, b) = tokio::net::UnixStream::pair().unwrap();
+    let nonce = Uuid::new_v4();
+    let (h, owner, events) =
+        mux::start(Box::new(a), nonce, Decoder::new(), Encoder::new()).unwrap();
+    let (h, owner) = start_wire(
+        Uuid::new_v4(),
+        vec!["graph-agent-v1".into()],
+        nonce,
+        h,
+        owner,
+        events,
+    )
+    .unwrap();
+    (h, owner, b)
+}

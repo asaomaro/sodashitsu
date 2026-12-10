@@ -8,11 +8,23 @@ pub(super) mod approval_reply;
 #[path = "current_split.rs"]
 mod current_split;
 #[cfg(target_os = "linux")]
+#[path = "custom_commands.rs"]
+mod custom_commands;
+#[cfg(target_os = "linux")]
+#[path = "custom_commands_popup.rs"]
+mod custom_commands_popup;
+#[cfg(target_os = "linux")]
 #[path = "fork_child.rs"]
 pub(super) mod fork_child;
 #[cfg(target_os = "linux")]
 #[path = "graph_lineage.rs"]
 mod graph_lineage;
+#[cfg(target_os = "linux")]
+#[path = "graph_remote_input.rs"]
+pub(in crate::runtime) mod graph_remote_input;
+#[cfg(target_os = "linux")]
+#[path = "graph_remote_peers.rs"]
+mod graph_remote_peers;
 #[cfg(target_os = "linux")]
 #[path = "pane_arrangement.rs"]
 mod pane_arrangement;
@@ -23,13 +35,25 @@ mod pane_management;
 #[path = "pane_transfer.rs"]
 mod pane_transfer;
 #[cfg(target_os = "linux")]
+#[path = "remote_approval_recipients.rs"]
+pub(in crate::runtime) mod remote_approval_recipients;
+#[cfg(target_os = "linux")]
 #[path = "tab_management.rs"]
 mod tab_management;
+#[cfg(target_os = "linux")]
+#[path = "terminal_launch.rs"]
+mod terminal_launch;
 #[path = "topology.rs"]
 mod topology;
 #[cfg(target_os = "linux")]
 #[path = "workspace_management.rs"]
 mod workspace_management;
+#[cfg(target_os = "linux")]
+#[path = "workspace_organization.rs"]
+mod workspace_organization;
+#[cfg(target_os = "linux")]
+#[path = "worktree_management.rs"]
+mod worktree_management;
 #[cfg(target_os = "linux")]
 use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
@@ -85,6 +109,123 @@ struct PaneRun {
     capability: Option<Capability>,
 }
 
+// Retry only Busy before an observation is admitted. Keep the original
+// completion deadline and avoid scheduling an already-due busy loop.
+#[cfg(target_os = "linux")]
+fn retry_completion_admission(
+    started: &std::sync::atomic::AtomicBool,
+    retry_at: &mut Option<Instant>,
+    now: Instant,
+    deadline: Instant,
+) {
+    *retry_at = Some((now + std::time::Duration::from_millis(100)).min(deadline));
+    started.store(false, std::sync::atomic::Ordering::Release);
+}
+
+#[cfg(target_os = "linux")]
+enum CompletionFlight {
+    BeforeCaptureBusy,
+    Confirmed(Option<Instant>),
+}
+
+#[cfg(target_os = "linux")]
+struct AutoTicket {
+    request: sodashitsu_agent_observation::Request,
+    revision: Uuid,
+    workspace_epoch: u64,
+    engine: agent_report::Engine,
+    session: agent_report::SessionId,
+    due: tokio::time::Instant,
+}
+
+#[cfg(target_os = "linux")]
+struct ClaudeCompletionCandidate<P> {
+    session: agent_report::SessionId,
+    prompt: Uuid,
+    origin: P,
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod auto_candidate_tests {
+    use super::*;
+    #[test]
+    fn only_confirmed_completion_consumes_matching_submit() {
+        let session =
+            agent_report::SessionId::parse("11111111-1111-4111-8111-111111111111").unwrap();
+        let prompt = Uuid::from_u128(10);
+        let mut pending = Some(ClaudeCompletionCandidate {
+            session: session.clone(),
+            prompt,
+            origin: 4u8,
+        });
+        assert!(
+            ClaudeCompletionCandidate::matched(
+                &pending,
+                &session,
+                Uuid::from_u128(11),
+                Some(&4),
+                |a, b| a == b
+            )
+            .is_none()
+        );
+        assert!(
+            ClaudeCompletionCandidate::matched(&pending, &session, prompt, Some(&5), |a, b| a == b)
+                .is_none()
+        );
+        assert_eq!(
+            ClaudeCompletionCandidate::matched(&pending, &session, prompt, Some(&4), |a, b| a == b),
+            Some(4)
+        );
+        // A non-idle observation does not consume the candidate; a later Stop can retry.
+        assert_eq!(
+            ClaudeCompletionCandidate::matched(&pending, &session, prompt, Some(&4), |a, b| a == b),
+            Some(4)
+        );
+        pending.take(); // successful, current completion has settled
+        assert!(
+            ClaudeCompletionCandidate::matched(&pending, &session, prompt, Some(&4), |a, b| a == b)
+                .is_none()
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl<P: Clone> ClaudeCompletionCandidate<P> {
+    fn matched(
+        slot: &Option<Self>,
+        session: &agent_report::SessionId,
+        prompt: Uuid,
+        proof: Option<&P>,
+        same: impl FnOnce(&P, &P) -> bool,
+    ) -> Option<P> {
+        slot.as_ref()
+            .filter(|candidate| {
+                candidate.session == *session
+                    && candidate.prompt == prompt
+                    && proof.is_some_and(|p| same(&candidate.origin, p))
+            })
+            .map(|candidate| candidate.origin.clone())
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct DisplayInterest {
+    panes: Vec<sodashitsu_protocol::agent_display::Pane>,
+    grant: ConnectionGrant,
+    caller: crate::runtime::caller::CallerGrant,
+    scope: std::sync::Weak<()>,
+}
+#[cfg(target_os = "linux")]
+struct DisplayPending {
+    pane: Uuid,
+    target: crate::runtime::agents::Target,
+    grant: ConnectionGrant,
+    scope: std::sync::Weak<()>,
+    receive: tokio::sync::oneshot::Receiver<
+        crate::runtime::agents::Result<sodashitsu_agent_observation::Reply>,
+    >,
+}
+
 #[cfg(target_os = "linux")]
 struct ReservedProjectInvocation {
     run: Uuid,
@@ -97,6 +238,8 @@ struct ReservedProjectInvocation {
 struct ReportGeneration {
     gate: Arc<RunSendGate>,
     revision: Uuid,
+    cursor: sodashitsu_agent_usage::cursor::Accumulator,
+    cursor_gate: Arc<RunSendGate>,
 }
 
 #[cfg(target_os = "linux")]
@@ -105,8 +248,52 @@ impl Default for ReportGeneration {
         Self {
             gate: Arc::default(),
             revision: Uuid::new_v4(),
+            cursor: Default::default(),
+            cursor_gate: Arc::default(),
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+struct PendingQuota {
+    report: sodashitsu_protocol::agent_usage_report::Report,
+    origin: Arc<super::super::pane_invocation::ReportOrigin>,
+    run: Uuid,
+    next: tokio::time::Instant,
+    retry: u8,
+}
+#[cfg(target_os = "linux")]
+fn quota_session_matches(raw: &str, expected: Uuid) -> bool {
+    // SessionId preserves case and may hold non-UUID provider IDs. Accept only
+    // the standard hyphenated UUID form, comparing UUID values symmetrically.
+    raw.len() == 36
+        && Uuid::parse_str(raw)
+            .is_ok_and(|parsed| parsed == expected && raw.eq_ignore_ascii_case(&parsed.to_string()))
+}
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn quota_session_requires_standard_uuid_with_case_insensitive_identity() {
+    let id = Uuid::parse_str("abcdefab-cdef-4abc-8def-abcdefabcdef").unwrap();
+    assert!(quota_session_matches(
+        "abcdefab-cdef-4abc-8def-abcdefabcdef",
+        id
+    ));
+    assert!(quota_session_matches(
+        "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF",
+        id
+    ));
+    assert!(!quota_session_matches(
+        "abcdefabcdef4abc8defabcdefabcdef",
+        id
+    ));
+    assert!(!quota_session_matches("not-a-uuid", id));
+}
+
+#[cfg(target_os = "linux")]
+enum QuotaVerdict {
+    Accept,
+    Hold,
+    Reject,
 }
 
 struct Slot {
@@ -128,6 +315,16 @@ struct Slot {
     #[cfg(target_os = "linux")]
     report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
     #[cfg(target_os = "linux")]
+    resume_consumed: Vec<Arc<super::super::pane_invocation::ReportOrigin>>,
+    #[cfg(target_os = "linux")]
+    resume_full: bool,
+    #[cfg(target_os = "linux")]
+    resume_image: Option<sodashitsu_pty::ProcessImage>,
+    #[cfg(target_os = "linux")]
+    agy_hook_image: Option<(agent_report::ReportedEngine, sodashitsu_pty::ProcessImage)>,
+    #[cfg(target_os = "linux")]
+    pending_quota: Option<PendingQuota>,
+    #[cfg(target_os = "linux")]
     completion_start: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
     #[cfg(target_os = "linux")]
     completion_candidate: Option<
@@ -135,6 +332,13 @@ struct Slot {
     >,
     #[cfg(target_os = "linux")]
     completion_check: Option<Arc<super::CompletionScope>>,
+    #[cfg(target_os = "linux")]
+    completion_retry_at: Option<Instant>,
+    #[cfg(target_os = "linux")]
+    auto_pending: Option<AutoTicket>,
+    #[cfg(target_os = "linux")]
+    claude_completion:
+        Option<ClaudeCompletionCandidate<Arc<super::super::pane_invocation::ReportOrigin>>>,
     #[cfg(target_os = "linux")]
     lineage_parent: Option<pane_invocation::Target>,
     #[cfg(target_os = "linux")]
@@ -174,11 +378,27 @@ impl Slot {
             #[cfg(target_os = "linux")]
             report_origin: None,
             #[cfg(target_os = "linux")]
+            resume_consumed: Vec::new(),
+            #[cfg(target_os = "linux")]
+            resume_full: false,
+            #[cfg(target_os = "linux")]
+            resume_image: None,
+            #[cfg(target_os = "linux")]
+            agy_hook_image: None,
+            #[cfg(target_os = "linux")]
+            pending_quota: None,
+            #[cfg(target_os = "linux")]
             completion_start: None,
             #[cfg(target_os = "linux")]
             completion_candidate: None,
             #[cfg(target_os = "linux")]
             completion_check: None,
+            #[cfg(target_os = "linux")]
+            completion_retry_at: None,
+            #[cfg(target_os = "linux")]
+            auto_pending: None,
+            #[cfg(target_os = "linux")]
+            claude_completion: None,
             #[cfg(target_os = "linux")]
             lineage_parent: None,
             #[cfg(target_os = "linux")]
@@ -206,6 +426,8 @@ impl Slot {
         self.handle = Some(handle);
         #[cfg(target_os = "linux")]
         {
+            self.resume_consumed.clear();
+            self.resume_full = false;
             self.capability = run.capability;
             self.project_invocation = None;
             self.lineage_parent = None;
@@ -214,10 +436,265 @@ impl Slot {
     }
 
     #[cfg(target_os = "linux")]
+    fn consume_resume(&mut self, origin: Arc<super::super::pane_invocation::ReportOrigin>) -> bool {
+        if self.resume_full
+            || self
+                .resume_consumed
+                .iter()
+                .any(|old| old.same_birth(&origin))
+        {
+            return false;
+        }
+        self.resume_consumed.retain(|old| !old.exited());
+        if self.resume_consumed.len() >= 64 {
+            self.resume_full = true;
+            return false;
+        }
+        self.resume_consumed.push(origin);
+        true
+    }
+
+    // Called only after an owner observation has completed, before taking
+    // source/publication guards. Failed or inconclusive checks never attach.
+    #[cfg(target_os = "linux")]
+    fn poll_resume(&mut self) {
+        let retired = self.resume_image.is_some()
+            && self.report_origin.as_ref().is_some_and(|origin| {
+                self.handle.as_ref().is_some_and(|handle| {
+                    matches!(
+                        origin.report_foreground_status(&handle.directory_probe()),
+                        Ok(false)
+                    )
+                })
+            });
+        if retired {
+            self.clear_report();
+        }
+        let Some(handle) = self.handle.as_ref() else {
+            return;
+        };
+        let Some(candidate) = handle.take_resume_candidate() else {
+            return;
+        };
+        if !self.active_run(candidate.run)
+            || candidate.epoch != handle.resume_epoch()
+            || Instant::now() >= candidate.expires
+        {
+            return;
+        }
+        let probe = handle.directory_probe();
+        if let Some((kind, old)) = &self.agy_hook_image {
+            let changed = match &candidate.evidence {
+                super::super::agents::ResumeEvidence::Other => true,
+                super::super::agents::ResumeEvidence::Provider { session, image, .. } => {
+                    !matches!(
+                        (kind, session),
+                        (
+                            agent_report::ReportedEngine::Agy,
+                            sodashitsu_agent_observation::ResumeSession::Agy(_)
+                        ) | (
+                            agent_report::ReportedEngine::Grok,
+                            sodashitsu_agent_observation::ResumeSession::Grok(_)
+                        ) | (
+                            agent_report::ReportedEngine::Cursor,
+                            sodashitsu_agent_observation::ResumeSession::Cursor(_)
+                        )
+                    ) || !old.same_image(image)
+                }
+            };
+            if changed {
+                self.clear_report();
+            } else {
+                return;
+            }
+        }
+        let (session, image, origin) = match candidate.evidence {
+            super::super::agents::ResumeEvidence::Other => {
+                if self.resume_image.is_some() {
+                    self.clear_report();
+                }
+                return;
+            }
+            super::super::agents::ResumeEvidence::Provider {
+                session,
+                image,
+                origin,
+                ..
+            } => (session, image, origin),
+        };
+        if !origin.report_is_foreground(&probe) {
+            return;
+        }
+        if self
+            .resume_image
+            .as_ref()
+            .is_some_and(|old| !old.same_image(&image))
+        {
+            self.clear_report();
+        }
+        if self.resume_image.is_some()
+            && self
+                .report_origin
+                .as_ref()
+                .is_some_and(|old| old.same_birth(&origin))
+        {
+            let changed = match (self.report.parent(), &session) {
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Muse,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Muse(Some(next)),
+                ) => session.as_str() != next.as_str(),
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Copilot,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Copilot(Some(next)),
+                ) => session.as_str() != next.as_str(),
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Agy,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Agy(Some(next)),
+                ) => session.as_str() != next.as_str(),
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Grok,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Grok(Some(next)),
+                ) => session.as_str() != next.as_str(),
+                (
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Cursor,
+                        session,
+                        ..
+                    },
+                    sodashitsu_agent_observation::ResumeSession::Cursor(Some(next)),
+                ) => session.as_str() != next.as_str(),
+                _ => true,
+            };
+            if changed {
+                self.clear_report();
+            }
+            return;
+        }
+        if matches!(
+            &session,
+            sodashitsu_agent_observation::ResumeSession::Agy(None)
+                | sodashitsu_agent_observation::ResumeSession::Muse(None)
+                | sodashitsu_agent_observation::ResumeSession::Copilot(None)
+                | sodashitsu_agent_observation::ResumeSession::Grok(None)
+                | sodashitsu_agent_observation::ResumeSession::Cursor(None)
+        ) {
+            return;
+        }
+        if !matches!(self.report.parent(), agent_report::State::Unreported)
+            || !self.consume_resume(origin.clone())
+        {
+            return;
+        }
+        self.revoke_report();
+        match session {
+            sodashitsu_agent_observation::ResumeSession::Agy(Some(session)) => {
+                self.report.apply_agy_resume(session);
+            }
+            sodashitsu_agent_observation::ResumeSession::Grok(Some(session)) => {
+                self.report.apply_grok_resume(session);
+            }
+            sodashitsu_agent_observation::ResumeSession::Cursor(Some(session)) => {
+                self.report.apply_cursor_resume(session);
+            }
+            sodashitsu_agent_observation::ResumeSession::Muse(Some(session)) => {
+                self.report.apply_at(
+                    agent_report::Event::MuseStart {
+                        session,
+                        source: agent_report::Source::Resume,
+                    },
+                    None,
+                );
+            }
+            sodashitsu_agent_observation::ResumeSession::Copilot(Some(session)) => {
+                self.report.apply_copilot_resume(session);
+            }
+            _ => unreachable!(),
+        }
+        self.report_origin = Some(origin);
+        self.resume_image = Some(image);
+    }
+
+    #[cfg(target_os = "linux")]
     fn active_run(&self, run: Uuid) -> bool {
         self.run_id == Some(run)
             && !self.stop_pending
             && self.handle.as_ref().is_some_and(Handle::accepts_invocation)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn quota_verdict(
+        &self,
+        run: Uuid,
+        report: &sodashitsu_protocol::agent_usage_report::Report,
+        origin: &super::super::pane_invocation::ReportOrigin,
+    ) -> QuotaVerdict {
+        if !self.active_run(run) {
+            return QuotaVerdict::Reject;
+        }
+        let Some(handle) = &self.handle else {
+            return QuotaVerdict::Reject;
+        };
+        match origin.foreground_status(&handle.directory_probe()) {
+            Ok(false) => return QuotaVerdict::Reject,
+            Err(_) => return QuotaVerdict::Hold,
+            Ok(true) => {}
+        }
+        match self.report.parent() {
+            agent_report::State::Reported {
+                engine: agent_report::ReportedEngine::Core(agent_report::Engine::Claude),
+                session,
+                ..
+            } if quota_session_matches(session.as_str(), report.session_id) => {
+                let Some(current) = &self.report_origin else {
+                    return QuotaVerdict::Hold;
+                };
+                if !origin.same_process(current) {
+                    return QuotaVerdict::Reject;
+                }
+                match current.foreground_status(&handle.directory_probe()) {
+                    Ok(true) => QuotaVerdict::Accept,
+                    Ok(false) => QuotaVerdict::Reject,
+                    Err(_) => QuotaVerdict::Hold,
+                }
+            }
+            _ => QuotaVerdict::Hold,
+        }
+    }
+    #[cfg(target_os = "linux")]
+    fn quota_tick(&mut self, now: tokio::time::Instant) {
+        let Some(mut pending) = self.pending_quota.take() else {
+            return;
+        };
+        if pending.next > now {
+            self.pending_quota = Some(pending);
+            return;
+        }
+        match self.quota_verdict(pending.run, &pending.report, &pending.origin) {
+            QuotaVerdict::Accept => self.agents.quota.note(self.pane.id, &pending.report),
+            QuotaVerdict::Hold if pending.retry < 2 => {
+                pending.retry += 1;
+                pending.next =
+                    now + std::time::Duration::from_secs(if pending.retry == 1 { 3 } else { 8 });
+                self.pending_quota = Some(pending);
+            }
+            QuotaVerdict::Hold | QuotaVerdict::Reject => {}
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -233,17 +710,26 @@ impl Slot {
 
     #[cfg(target_os = "linux")]
     fn revoke_report(&mut self) {
+        if let Some(handle) = &self.handle {
+            handle.invalidate_resume_candidate();
+        }
+        self.resume_image = None;
+        self.agy_hook_image = None;
+        self.auto_pending = None;
+        self.claude_completion = None;
         self.report_origin = None;
         self.completion_start = None;
         self.completion_candidate = None;
         self.cancel_completion();
         if let Some(generation) = self.report_generation.take() {
             generation.gate.close();
+            generation.cursor_gate.close();
         }
     }
 
     #[cfg(target_os = "linux")]
     fn cancel_completion(&mut self) {
+        self.completion_retry_at = None;
         self.notices.retire_completed();
         if let Some(scope) = self.completion_check.take() {
             scope.cancel();
@@ -254,6 +740,8 @@ impl Slot {
     fn clear_report(&mut self) {
         self.revoke_prompt();
         self.revoke_report();
+        self.pending_quota = None;
+        self.agents.quota.retire_pane(self.pane.id);
         self.prompt_session_changed = false;
         self.report = agent_report::Reports::default();
         self.notices.retire_waiting();
@@ -346,10 +834,13 @@ impl Slot {
 pub(super) struct State {
     stops: tokio::task::JoinSet<()>,
     #[cfg(target_os = "linux")]
+    pub(super) auto_shared: Arc<std::sync::OnceLock<std::sync::Weak<crate::runtime::Shared>>>,
+    #[cfg(target_os = "linux")]
     completion_flights: tokio::task::JoinSet<(
         Uuid,
         Arc<super::CompletionScope>,
-        Option<std::time::Instant>,
+        CompletionFlight,
+        (Uuid, u64),
     )>,
     source: Source,
     files: Arc<StateFiles>,
@@ -364,11 +855,72 @@ pub(super) struct State {
     #[cfg(target_os = "linux")]
     graph_worktrees: Worktrees,
     #[cfg(target_os = "linux")]
+    launch_defaults: terminal_launch::LaunchDefaults,
+    #[cfg(target_os = "linux")]
+    theme_launch: bool,
+    #[cfg(target_os = "linux")]
+    command_spawn: Option<custom_commands::CommandSpawn>,
+    #[cfg(target_os = "linux")]
+    command_panes: BTreeMap<Uuid, custom_commands::TransientPane>,
+    #[cfg(target_os = "linux")]
+    command_exits: tokio::task::JoinSet<(Uuid, Uuid)>,
+    #[cfg(target_os = "linux")]
+    command_popups: BTreeMap<Uuid, custom_commands_popup::Popup>,
+    #[cfg(target_os = "linux")]
+    popup_used: BTreeMap<Uuid, std::collections::BTreeSet<Uuid>>,
+    #[cfg(target_os = "linux")]
+    popup_exits: tokio::task::JoinSet<(Uuid, Uuid, Uuid, Uuid)>,
+    #[cfg(target_os = "linux")]
+    popup_connections: tokio::task::JoinSet<Uuid>,
+    #[cfg(target_os = "linux")]
+    pub(super) popup_notices: tokio::sync::broadcast::Sender<(Uuid, serde_json::Value)>,
+    #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
+    #[cfg(target_os = "linux")]
+    graph_remote_demands: BTreeMap<Uuid, HashSet<Uuid>>,
+    #[cfg(target_os = "linux")]
+    graph_remote_samples: BTreeMap<
+        Uuid,
+        (
+            u64,
+            crate::runtime::agents::Target,
+            Option<crate::runtime::agents::GraphObservation>,
+        ),
+    >,
+    #[cfg(target_os = "linux")]
+    graph_remote_sequence: u64,
+    #[cfg(target_os = "linux")]
+    graph_remote_peers: BTreeMap<Uuid, graph_remote_peers::Peer>,
+    #[cfg(target_os = "linux")]
+    graph_remote_tasks: tokio::task::JoinSet<()>,
+    #[cfg(target_os = "linux")]
+    graph_remote_tail_lock: Arc<tokio::sync::Semaphore>,
+    #[cfg(target_os = "linux")]
+    graph_remote_proofs:
+        BTreeMap<graph_links::Endpoint, crate::runtime::machines::graph_proof::RemoteProof>,
+    #[cfg(target_os = "linux")]
+    graph_remote_values: BTreeMap<graph_links::Endpoint, sodashitsu_protocol::graph_agent::Sample>,
+    #[cfg(target_os = "linux")]
+    pub(super) graph_remote_events:
+        tokio::sync::broadcast::Sender<(u64, Uuid, Option<(Uuid, Uuid)>)>,
+    #[cfg(target_os = "linux")]
+    pub(super) graph_remote_hard: tokio::sync::watch::Sender<Uuid>,
     #[cfg(target_os = "linux")]
     graph_sampling: GraphSampling,
     #[cfg(target_os = "linux")]
+    display_interests: BTreeMap<Uuid, DisplayInterest>,
+    #[cfg(target_os = "linux")]
+    display_pending: Option<DisplayPending>,
+    #[cfg(target_os = "linux")]
+    display_last: Option<Uuid>,
+    #[cfg(target_os = "linux")]
+    display_due: Option<tokio::time::Instant>,
+    #[cfg(target_os = "linux")]
     graph_delivery: GraphDelivery,
+    #[cfg(target_os = "linux")]
+    remote_approval_recipients: remote_approval_recipients::Recipients,
+    #[cfg(target_os = "linux")]
+    pending_local_approval: Option<(remote_approval_recipients::RecipientKey, Arc<RunSendGate>)>,
     #[cfg(target_os = "linux")]
     graph_flight: Option<graph_jobs::ActiveFlight>,
     #[cfg(target_os = "linux")]
@@ -518,6 +1070,49 @@ impl State {
                 .map_err(|_| Error::Internal);
         }
         if let GraphSettingsRequest::Update { patch, deadline } = request {
+            let required = patch.catalog_requirements();
+            let catalog = if required.is_empty() {
+                None
+            } else {
+                let shared = self
+                    .auto_shared
+                    .get()
+                    .and_then(std::sync::Weak::upgrade)
+                    .ok_or(Error::Unavailable)?;
+                let manager = shared
+                    .machines
+                    .get()
+                    .ok_or(Error::Unavailable)?
+                    .manager
+                    .clone();
+                let machines = required
+                    .iter()
+                    .filter_map(|endpoint| match endpoint {
+                        graph_links::Endpoint::Remote { machine_id, .. } => Some(*machine_id),
+                        graph_links::Endpoint::Local(_) => None,
+                    })
+                    .collect();
+                let snapshot = self
+                    .graph_io(
+                        live,
+                        crate::runtime::machines::graph_catalog::snapshot_for(
+                            manager,
+                            Some(machines),
+                        ),
+                    )
+                    .await?;
+                if !Arc::ptr_eq(&current, &self.current()?) {
+                    return Err(Error::Conflict);
+                }
+                Some(snapshot)
+            };
+            let live_remote = catalog
+                .as_ref()
+                .map_or_else(HashSet::new, |catalog| catalog.live());
+            let catalog_guards = catalog
+                .as_ref()
+                .map(|catalog| catalog.guards_for(&required).ok_or(Error::Conflict))
+                .transpose()?;
             let topology = if patch.moves_nodes() {
                 self.graph_topology(&current, deadline, live).await?
             } else {
@@ -525,26 +1120,46 @@ impl State {
             };
             let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
             let (candidate, bytes) = saved
-                .apply_with_frame_guard(patch, &terminals, &graph_node_ids(&current), &topology)
+                .apply_for_graph_with_frame_guard(
+                    patch,
+                    &terminals,
+                    &graph_node_ids(&current),
+                    &live_remote,
+                    &topology,
+                )
                 .map_err(graph_movement_error)?;
             let pending = self
                 .graph_flight
                 .as_ref()
                 .and_then(graph_jobs::ActiveFlight::reservation);
-            let lowered = candidate.lowered_limits_from(saved, &terminals, pending);
+            let active = self.mixed_active_endpoints();
+            let lowered = candidate.lowered_limits_from_endpoints(saved, &active, pending);
             if !topology.is_empty() {
                 self.require_graph_topology(&current, &topology, deadline, live)
                     .await?;
             }
             // The Hub retains the same topology and revision through this check.
             // An accepted save continues even if its response can no longer be sent.
-            self.save_graph_settings(candidate, bytes, &grant, deadline, live)
-                .await?;
+            if let Some(guards) = catalog_guards {
+                self.save_graph_settings_catalog(candidate, bytes, &grant, deadline, guards, live)
+                    .await?;
+            } else {
+                self.save_graph_settings(candidate, bytes, &grant, deadline, live)
+                    .await?;
+            }
             self.publish_lowered_graph_limits(lowered, grant.id());
         }
         grant.check()?;
         let saved = self.graph_links.as_ref().ok_or(Error::Internal)?;
-        serde_json::to_value(saved.view(&terminals)).map_err(|_| Error::Internal)
+        let mut value =
+            serde_json::to_value(saved.settings_view(&terminals)).map_err(|_| Error::Internal)?;
+        if !saved.remote_nodes().is_empty() {
+            value.as_object_mut().ok_or(Error::Internal)?.insert(
+                "remote_nodes".into(),
+                serde_json::to_value(saved.remote_nodes()).map_err(|_| Error::Internal)?,
+            );
+        }
+        Ok(value)
     }
 
     #[cfg(target_os = "linux")]
@@ -777,10 +1392,20 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn graph_observation<'a>(&self, current: &'a SessionDocument) -> super::graph::Observation<'a> {
-        super::graph::observe(current, |pane| {
+        let mut observation = super::graph::observe(current, |pane| {
             let slot = self.slots.get(&pane)?;
             let run = slot.run_id.filter(|run| slot.active_run(*run))?;
             let mut result = super::graph::Run::from_report(run, &slot.report);
+            if matches!(result.agent, Some("agy" | "muse"))
+                && !slot.report_origin.as_ref().is_some_and(|origin| {
+                    slot.handle
+                        .as_ref()
+                        .is_some_and(|handle| origin.is_foreground(&handle.directory_probe()))
+                })
+            {
+                result.agent = None;
+                result.subagents = None;
+            }
             if let Some(row) = self.agents.names.active_run(pane, run)
                 && current.snapshot().workspaces.iter().any(|w| {
                     w.id == row.target.workspace_id
@@ -804,7 +1429,9 @@ impl State {
                 }
             }
             Some(result)
-        })
+        });
+        observation.exclude_panes(&self.command_panes.keys().copied().collect());
+        observation
     }
 
     #[cfg(target_os = "linux")]
@@ -822,6 +1449,41 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    async fn save_graph_settings_catalog(
+        &mut self,
+        candidate: graph_links::Document,
+        bytes: Vec<u8>,
+        grant: &ConnectionGrant,
+        deadline: std::time::Instant,
+        guards: crate::runtime::machines::graph_catalog::CatalogGuards,
+        live: &mut mpsc::Receiver<AuthenticatedJob>,
+    ) -> Result<()> {
+        grant.publish(|| check_graph_deadline(deadline))??;
+        if guards.with_current(|| ()).is_none() {
+            return Err(Error::Conflict);
+        }
+        let files = self.files.clone();
+        match self
+            .graph_io(
+                live,
+                files.save_graph_links(bytes, None, None, Some(guards)),
+            )
+            .await
+        {
+            Ok(()) => {
+                self.publish_graph_links(Some(candidate));
+                Ok(())
+            }
+            Err(error) => {
+                if error == Error::OutcomeUnknown {
+                    self.publish_graph_links(None);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     async fn persist_graph_settings(
         &mut self,
         candidate: graph_links::Document,
@@ -832,7 +1494,10 @@ impl State {
     ) -> Result<()> {
         let files = self.files.clone();
         match self
-            .graph_io(live, files.save_graph_links(bytes, lineage_runs, admission))
+            .graph_io(
+                live,
+                files.save_graph_links(bytes, lineage_runs, admission, None),
+            )
             .await
         {
             Ok(()) => {
@@ -858,7 +1523,7 @@ impl State {
     ) -> Result<()> {
         let files = self.files.clone();
         match self
-            .graph_io(live, files.save_graph_links(bytes, Some(runs), None))
+            .graph_io(live, files.save_graph_links(bytes, Some(runs), None, None))
             .await
         {
             Ok(()) => {
@@ -934,7 +1599,8 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn refresh_graph_owners(&mut self) {
-        let current = self.graph_delivery.observation_owners();
+        let mut current = self.graph_delivery.observation_owners();
+        current.extend(self.graph_remote_demands.values().flatten().copied());
         for pane in current.symmetric_difference(&self.graph_owners) {
             if let Some(handle) = self.slots.get(pane).and_then(|slot| slot.handle.as_ref()) {
                 handle.watch_graph(current.contains(pane));
@@ -948,7 +1614,11 @@ impl State {
     fn refresh_graph_sampling(&mut self) {
         self.graph_sampling
             .replace(self.graph_owners.iter().copied().filter(|id| {
-                self.graph_delivery.samples_pane(*id)
+                (self.graph_delivery.samples_pane(*id)
+                    || self
+                        .graph_remote_demands
+                        .values()
+                        .any(|panes| panes.contains(id)))
                     && self
                         .slots
                         .get(id)
@@ -958,13 +1628,209 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn reconcile_graph_delivery(&mut self, previous: Option<&graph_links::Document>) {
-        self.graph_delivery.reconcile(
+        let mut active: HashSet<_> = self
+            .slots
+            .keys()
+            .copied()
+            .map(graph_links::Endpoint::Local)
+            .collect();
+        active.extend(
+            self.graph_remote_proofs
+                .iter()
+                .filter_map(|(endpoint, proof)| proof.with_current(|| ()).map(|_| *endpoint)),
+        );
+        self.graph_delivery.reconcile_endpoints(
             previous.or(self.graph_links.as_ref()),
             self.graph_links.as_ref(),
-            &self.slots.keys().copied().collect(),
+            &active,
             std::time::Instant::now(),
         );
         self.refresh_graph_owners();
+        self.sync_graph_remote_peers();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sync_graph_remote_peers(&mut self) {
+        while self.graph_remote_tasks.try_join_next().is_some() {}
+        let mut desired: BTreeMap<Uuid, std::collections::BTreeSet<Uuid>> = BTreeMap::new();
+        if let Some(graph) = &self.graph_links {
+            for node in graph.remote_nodes() {
+                if let graph_links::Endpoint::Remote {
+                    machine_id,
+                    pane_id,
+                } = node.key
+                {
+                    desired.entry(machine_id).or_default().insert(pane_id);
+                }
+            }
+        }
+        let retired: Vec<_> = self
+            .graph_remote_peers
+            .iter()
+            .filter(|(machine, peer)| desired.get(machine) != Some(&peer.panes))
+            .map(|(machine, _)| *machine)
+            .collect();
+        for machine in retired {
+            if let Some(peer) = self.graph_remote_peers.remove(&machine) {
+                for pane in &peer.panes {
+                    let endpoint = graph_links::Endpoint::Remote {
+                        machine_id: machine,
+                        pane_id: *pane,
+                    };
+                    let removed = self.graph_remote_proofs.remove(&endpoint).is_some();
+                    self.graph_remote_values.remove(&endpoint);
+                    if removed {
+                        self.graph_remote_hard.send_replace(Uuid::new_v4());
+                    }
+                    self.graph_delivery
+                        .remote_unavailable(endpoint, std::time::Instant::now());
+                }
+            }
+        }
+        self.graph_remote_proofs
+            .retain(|endpoint, _| match endpoint {
+                graph_links::Endpoint::Remote {
+                    machine_id,
+                    pane_id,
+                } => desired
+                    .get(machine_id)
+                    .is_some_and(|panes| panes.contains(pane_id)),
+                graph_links::Endpoint::Local(_) => false,
+            });
+        self.graph_remote_values
+            .retain(|endpoint, _| self.graph_remote_proofs.contains_key(endpoint));
+        let Some(shared) = self.auto_shared.get().and_then(std::sync::Weak::upgrade) else {
+            return;
+        };
+        let Some(machines) = shared.machines.get() else {
+            return;
+        };
+        let Some(send) = self.graph_job_route.clone() else {
+            return;
+        };
+        for (machine, panes) in desired {
+            if self.graph_remote_peers.contains_key(&machine) {
+                continue;
+            }
+            let Ok(worker) = sodashitsu_domain::new_id() else {
+                continue;
+            };
+            self.graph_remote_peers.insert(
+                machine,
+                graph_remote_peers::start(
+                    &mut self.graph_remote_tasks,
+                    machines.manager.clone(),
+                    machine,
+                    worker,
+                    panes,
+                    self.graph_remote_tail_lock.clone(),
+                    self.graph_remote_hard.clone(),
+                    send.clone(),
+                ),
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn remote_graph_update(
+        &mut self,
+        machine: Uuid,
+        worker: Uuid,
+        pane: Uuid,
+        sample: Option<(
+            sodashitsu_protocol::graph_agent::Sample,
+            crate::runtime::machines::graph_proof::RemoteProof,
+        )>,
+    ) {
+        use sodashitsu_agent_observation::{Evidence, GraphState};
+        let Some(peer) = self.graph_remote_peers.get(&machine) else {
+            return;
+        };
+        if peer.worker != worker || !peer.panes.contains(&pane) {
+            return;
+        }
+        let endpoint = graph_links::Endpoint::Remote {
+            machine_id: machine,
+            pane_id: pane,
+        };
+        let now = std::time::Instant::now();
+        match sample {
+            Some((sample, proof))
+                if sample.run.pane_id == pane && proof.with_current(|| ()).is_some() =>
+            {
+                let newly_available = !self.graph_remote_proofs.contains_key(&endpoint);
+                let Some(captured_at) =
+                    proof
+                        .expires()
+                        .checked_sub(std::time::Duration::from_millis(
+                            sodashitsu_agent_observation::limits::FRESH_MS,
+                        ))
+                else {
+                    return;
+                };
+                let hard = self.graph_remote_values.get(&endpoint).is_some_and(|old| {
+                    old.run.run_id != sample.run.run_id
+                        || old.run.agent_id != sample.run.agent_id
+                        || old.run.workspace_id != sample.run.workspace_id
+                        || old.run.tab_id != sample.run.tab_id
+                }) || self
+                    .graph_remote_proofs
+                    .get(&endpoint)
+                    .is_some_and(|old| old.identity() != proof.identity());
+                self.graph_remote_proofs.insert(endpoint, proof);
+                self.graph_remote_values.insert(endpoint, sample.clone());
+                if hard {
+                    self.graph_remote_hard.send_replace(Uuid::new_v4());
+                }
+                if newly_available {
+                    self.reconcile_graph_delivery(None);
+                }
+                let evidence = match sample.evidence {
+                    sodashitsu_protocol::graph_agent::Evidence::Idle => Evidence::ScreenIdle,
+                    sodashitsu_protocol::graph_agent::Evidence::Working => Evidence::ScreenWorking,
+                    sodashitsu_protocol::graph_agent::Evidence::Blocked => Evidence::ScreenBlocked,
+                    sodashitsu_protocol::graph_agent::Evidence::Unknown => Evidence::None,
+                };
+                self.graph_delivery.observe_endpoint(
+                    endpoint,
+                    Some(crate::runtime::agents::GraphObservation {
+                        state: GraphState {
+                            run_id: sample.run.run_id,
+                            agent_id: sample.run.agent_id,
+                            evidence,
+                            completed: sample.completed,
+                            approval_round: sample.approval_round,
+                            captured_at,
+                        },
+                        kind: sample.kind,
+                    }),
+                    now,
+                );
+                self.kick_graph_delivery();
+            }
+            _ => {
+                self.graph_remote_values.remove(&endpoint);
+                if self.graph_remote_proofs.remove(&endpoint).is_some() {
+                    self.graph_remote_hard.send_replace(Uuid::new_v4());
+                    self.graph_delivery.remote_unavailable(endpoint, now);
+                    self.reconcile_graph_delivery(None);
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn remote_graph_unavailable(&mut self, machine: Uuid, worker: Uuid) {
+        let Some(peer) = self.graph_remote_peers.get(&machine) else {
+            return;
+        };
+        if peer.worker != worker {
+            return;
+        }
+        let panes: Vec<_> = peer.panes.iter().copied().collect();
+        for pane in panes {
+            self.remote_graph_update(machine, worker, pane, None);
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -997,6 +1863,56 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn graph_observed(&mut self, result: graph_sampling::Settled) {
+        let pane = result.target.request().pane_id();
+        if result.target.check().is_ok() {
+            if let Some(slot) = self
+                .slots
+                .get_mut(&pane)
+                .filter(|slot| slot.active_run(result.target.request().run_id()))
+            {
+                slot.poll_resume();
+            }
+        }
+        if self
+            .graph_remote_demands
+            .values()
+            .any(|panes| panes.contains(&pane))
+            && result.target.check().is_ok()
+        {
+            if let Some(sequence) = self.graph_remote_sequence.checked_add(1) {
+                let changed =
+                    self.graph_remote_samples
+                        .get(&pane)
+                        .is_none_or(|(_, _, previous)| match (previous, result.observation) {
+                            (Some(old), Some(new)) => {
+                                old.state.run_id != new.state.run_id
+                                    || old.state.agent_id != new.state.agent_id
+                                    || old.state.completed != new.state.completed
+                                    || old.state.approval_round != new.state.approval_round
+                                    || old.state.evidence != new.state.evidence
+                                    || old.kind != new.kind
+                            }
+                            (None, None) => false,
+                            _ => true,
+                        });
+                let sequence = if changed {
+                    self.graph_remote_sequence = sequence;
+                    sequence
+                } else {
+                    self.graph_remote_sequence
+                };
+                self.graph_remote_samples
+                    .insert(pane, (sequence, result.target.clone(), result.observation));
+                if changed {
+                    let identity = result
+                        .observation
+                        .map(|value| (value.state.run_id, value.state.agent_id));
+                    let _ = self.graph_remote_events.send((sequence, pane, identity));
+                }
+            } else {
+                self.graph_remote_samples.clear();
+            }
+        }
         if !self.graph_delivery.observe_settled(
             &self.graph_owners,
             &result.target,
@@ -1010,6 +1926,12 @@ impl State {
 
     #[cfg(target_os = "linux")]
     fn forget_graph_run(&mut self, pane: Uuid) {
+        if self.graph_remote_samples.remove(&pane).is_some() {
+            if let Some(sequence) = self.graph_remote_sequence.checked_add(1) {
+                self.graph_remote_sequence = sequence;
+                let _ = self.graph_remote_events.send((sequence, pane, None));
+            }
+        }
         self.graph_sampling.remove(pane);
         self.graph_delivery
             .observe(pane, None, std::time::Instant::now());
@@ -1059,20 +1981,220 @@ impl State {
     }
 
     #[cfg(target_os = "linux")]
+    fn display_sample(&mut self) {
+        use crate::runtime::agents::{Job, ObservationReply};
+        self.display_interests.retain(|_, interest| {
+            interest.scope.upgrade().is_some()
+                && interest.grant.check().is_ok()
+                && interest.caller.check().is_ok()
+        });
+        self.display_due = Some(tokio::time::Instant::now() + crate::runtime::agents::RUN_INTERVAL);
+        if self.display_pending.as_ref().is_some_and(|pending| {
+            pending.scope.upgrade().is_none()
+                || pending.grant.check().is_err()
+                || self.graph_sampling.contains(pending.pane)
+        }) {
+            self.display_pending = None;
+        }
+        if self.display_pending.is_some() {
+            return;
+        }
+        let Ok(document) = self.current() else {
+            return;
+        };
+        let slots = &self.slots;
+        self.display_interests.retain(|_, interest| {
+            interest.panes.retain(|pane| {
+                Self::workspace_for_pane(&document, pane.pane_id).ok() == Some(pane.workspace_id)
+                    && slots
+                        .get(&pane.pane_id)
+                        .is_some_and(|slot| slot.active_run(pane.run_id))
+            });
+            !interest.panes.is_empty()
+        });
+        let mut candidates = BTreeMap::new();
+        for interest in self.display_interests.values() {
+            for pane in &interest.panes {
+                let current = Self::workspace_for_pane(&document, pane.pane_id).ok()
+                    == Some(pane.workspace_id)
+                    && self
+                        .slots
+                        .get(&pane.pane_id)
+                        .is_some_and(|slot| slot.active_run(pane.run_id));
+                if current && !self.graph_sampling.contains(pane.pane_id) {
+                    candidates.entry(pane.pane_id).or_insert((
+                        *pane,
+                        interest.caller.clone(),
+                        interest.grant.clone(),
+                        interest.scope.clone(),
+                    ));
+                }
+            }
+        }
+        if candidates.len() == 1 {
+            self.display_due =
+                Some(tokio::time::Instant::now() + crate::runtime::agents::RUN_INTERVAL * 2);
+        }
+        let selected = self
+            .display_last
+            .and_then(|last| {
+                candidates
+                    .range((std::ops::Bound::Excluded(last), std::ops::Bound::Unbounded))
+                    .next()
+            })
+            .or_else(|| candidates.first_key_value());
+        let Some((pane_id, (pane, caller, grant, scope))) = selected else {
+            return;
+        };
+        self.display_last = Some(*pane_id);
+        if Self::workspace_for_pane(&document, pane.pane_id).ok() != Some(pane.workspace_id) {
+            return;
+        }
+        let Some(slot) = self.slots.get(&pane.pane_id) else {
+            return;
+        };
+        if !slot.active_run(pane.run_id) {
+            return;
+        }
+        let Some(owner) = slot.handle.as_ref() else {
+            return;
+        };
+        let Ok(request) = sodashitsu_agent_observation::Request::new(
+            pane.workspace_id,
+            pane.pane_id,
+            pane.run_id,
+        ) else {
+            return;
+        };
+        let Ok(target) =
+            self.agents
+                .bind_display(caller.clone(), request, grant.clone(), scope.clone())
+        else {
+            return;
+        };
+        let Ok(admission) = self.agents.admit(target.clone()) else {
+            return;
+        };
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        self.display_pending = Some(DisplayPending {
+            pane: pane.pane_id,
+            target,
+            grant: grant.clone(),
+            scope: scope.clone(),
+            receive,
+        });
+        owner.observe_agent(Job {
+            admission,
+            reply: ObservationReply::Display(reply, scope.clone(), grant.clone()),
+        });
+    }
+
+    #[cfg(target_os = "linux")]
     fn completion_deadline(&self) -> Option<tokio::time::Instant> {
         self.slots
             .values()
-            .filter_map(|slot| slot.completion_check.as_ref())
-            .filter_map(|scope| {
+            .filter_map(|slot| slot.completion_check.as_ref().map(|scope| (slot, scope)))
+            .filter_map(|(slot, scope)| {
                 if scope.is_ready() {
                     None
                 } else if scope.started.load(std::sync::atomic::Ordering::Acquire) {
                     Some(scope.deadline.into())
                 } else {
-                    Some(scope.due.into())
+                    Some(slot.completion_retry_at.unwrap_or(scope.due).into())
                 }
             })
             .min()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn auto_deadline(&self) -> Option<tokio::time::Instant> {
+        self.slots
+            .values()
+            .filter_map(|slot| slot.auto_pending.as_ref().map(|job| job.due))
+            .min()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn auto_tick(&mut self) {
+        let Some(shared) = self.auto_shared.get().and_then(std::sync::Weak::upgrade) else {
+            for slot in self.slots.values_mut() {
+                slot.auto_pending = None;
+            }
+            return;
+        };
+        let now = tokio::time::Instant::now();
+        for slot in self.slots.values_mut() {
+            if !slot
+                .auto_pending
+                .as_ref()
+                .is_some_and(|ticket| ticket.due <= now)
+            {
+                continue;
+            }
+            let Some(mut ticket) = slot.auto_pending.take() else {
+                continue;
+            };
+            if !slot.active_run(ticket.request.run_id())
+                || slot
+                    .report_generation
+                    .as_ref()
+                    .is_none_or(|g| g.revision != ticket.revision)
+            {
+                continue;
+            }
+            let Ok(snapshot) = shared.summary_settings.auto_snapshot() else {
+                continue;
+            };
+            let (Some(revision), Some(saved)) = (snapshot.revision, snapshot.settings) else {
+                continue;
+            };
+            if !saved.auto_update {
+                continue;
+            }
+            let target = match self.agents.bind_auto_summary(ticket.request) {
+                Ok(target) => target,
+                Err(crate::runtime::agents::Failure::Busy) => {
+                    ticket.due = now + std::time::Duration::from_secs(1);
+                    slot.auto_pending = Some(ticket);
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            if target.workspace_epoch() != ticket.workspace_epoch {
+                continue;
+            }
+            let Some(handle) = slot.handle.as_ref() else {
+                continue;
+            };
+            let Some(generation) = slot.report_generation.as_ref() else {
+                continue;
+            };
+            let scope = super::BindingScope::new(
+                target,
+                handle.binding_run(),
+                Arc::downgrade(&generation.gate),
+                generation.revision,
+                slot.report.parent().clone(),
+                slot.report_origin
+                    .clone()
+                    .map(|origin| (origin, handle.directory_probe())),
+                handle.directory_probe(),
+            );
+            match shared.agent_summaries.start_auto(
+                shared.clone(),
+                scope,
+                (ticket.engine, ticket.session.clone()),
+                revision,
+                saved,
+            ) {
+                Ok(_job) => {}
+                Err(Error::Busy) => {
+                    ticket.due = now + std::time::Duration::from_secs(1);
+                    slot.auto_pending = Some(ticket);
+                }
+                Err(_) => {}
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -1086,8 +2208,9 @@ impl State {
                 let scope = slot.completion_check.as_ref()?;
                 (!scope.is_ready()
                     && (now >= scope.deadline
-                        || (!scope.started.load(Ordering::Acquire) && now >= scope.due)))
-                    .then_some(*pane)
+                        || (!scope.started.load(Ordering::Acquire)
+                            && now >= slot.completion_retry_at.unwrap_or(scope.due))))
+                .then_some(*pane)
             })
             .collect();
         for pane in panes {
@@ -1097,6 +2220,19 @@ impl State {
             let Some(scope) = slot.completion_check.clone() else {
                 continue;
             };
+            if scope.kind() == sodashitsu_agent_observation::Kind::Claude {
+                let enabled = self
+                    .auto_shared
+                    .get()
+                    .and_then(std::sync::Weak::upgrade)
+                    .and_then(|shared| shared.summary_settings.auto_snapshot().ok())
+                    .and_then(|snapshot| snapshot.settings)
+                    .is_some_and(|settings| settings.auto_update);
+                if !enabled {
+                    slot.cancel_completion();
+                    continue;
+                }
+            }
             if now >= scope.deadline {
                 slot.cancel_completion();
                 continue;
@@ -1114,28 +2250,59 @@ impl State {
             let Ok(workspace) = Self::workspace_for_pane(&document, pane) else {
                 continue;
             };
+            let Ok((_, workspace_epoch)) = self.source.workspace_version(workspace) else {
+                continue;
+            };
             let Ok(request) = sodashitsu_agent_observation::Request::new(workspace, pane, run)
             else {
                 continue;
             };
-            let Ok(admission) = self
+            let admission = match self
                 .agents
                 .bind_completion(scope.clone(), request)
                 .and_then(|target| self.agents.admit(target))
-            else {
-                continue;
+            {
+                Ok(admission) => admission,
+                Err(crate::runtime::agents::Failure::Busy) => {
+                    if let Some(slot) = self.slots.get_mut(&pane) {
+                        retry_completion_admission(
+                            &scope.started,
+                            &mut slot.completion_retry_at,
+                            now,
+                            scope.deadline,
+                        );
+                    }
+                    continue;
+                }
+                Err(_) => continue,
             };
+            if let Some(slot) = self.slots.get_mut(&pane) {
+                slot.completion_retry_at = None;
+            }
             let Some(owner) = self.slots.get(&pane).and_then(|slot| slot.handle.as_ref()) else {
                 continue;
             };
             let (reply, receive) = tokio::sync::oneshot::channel();
             owner.observe_agent(crate::runtime::agents::Job {
                 admission,
-                reply: crate::runtime::agents::ObservationReply::Caller(reply),
+                reply: crate::runtime::agents::ObservationReply::Completion(reply),
             });
             let agents = self.agents.clone();
             self.completion_flights.spawn(async move {
-                let observed = receive.await.is_ok_and(|result| result.is_ok());
+                let observed = match receive.await {
+                    Ok(crate::runtime::agents::CompletionObservation::BeforeCaptureBusy) => {
+                        return (
+                            pane,
+                            scope,
+                            CompletionFlight::BeforeCaptureBusy,
+                            (workspace, workspace_epoch),
+                        );
+                    }
+                    Ok(crate::runtime::agents::CompletionObservation::Result(result)) => {
+                        result.is_ok()
+                    }
+                    Err(_) => false,
+                };
                 let confirmed = if observed {
                     match scope.image_for_confirmation() {
                         Some(image) => {
@@ -1152,7 +2319,12 @@ impl State {
                 if confirmed.is_some() {
                     agents.before_completion_adoption_for_test().await;
                 }
-                (pane, scope, confirmed)
+                (
+                    pane,
+                    scope,
+                    CompletionFlight::Confirmed(confirmed),
+                    (workspace, workspace_epoch),
+                )
             });
         }
     }
@@ -1162,8 +2334,26 @@ impl State {
         &mut self,
         pane: Uuid,
         scope: Arc<super::CompletionScope>,
-        verified: Option<std::time::Instant>,
+        result: CompletionFlight,
+        observed_workspace: (Uuid, u64),
     ) {
+        let workspace = self
+            .current()
+            .ok()
+            .and_then(|doc| Self::workspace_for_pane(&doc, pane).ok())
+            .and_then(|id| {
+                self.source
+                    .workspace_version(id)
+                    .ok()
+                    .map(|(_, epoch)| (id, epoch))
+            });
+        let auto_enabled = self
+            .auto_shared
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .and_then(|shared| shared.summary_settings.auto_snapshot().ok())
+            .and_then(|snapshot| snapshot.settings)
+            .is_some_and(|settings| settings.auto_update);
         let Some(slot) = self.slots.get_mut(&pane) else {
             return;
         };
@@ -1174,19 +2364,80 @@ impl State {
         {
             return;
         }
+        let verified = match result {
+            CompletionFlight::BeforeCaptureBusy => {
+                let now = Instant::now();
+                if now < scope.deadline && scope.with_current(|| ()).is_some() {
+                    retry_completion_admission(
+                        &scope.started,
+                        &mut slot.completion_retry_at,
+                        now,
+                        scope.deadline,
+                    );
+                } else {
+                    slot.cancel_completion();
+                }
+                return;
+            }
+            CompletionFlight::Confirmed(verified) => verified,
+        };
         if !verified.is_some_and(|at| scope.settle(at)) {
             slot.cancel_completion();
             return;
         }
-        if scope
-            .with_current(|| {
-                slot.notices
-                    .begin_completed(scope.clone(), scope.occurred_at)
-            })
-            .is_none()
+        if scope.kind() == sodashitsu_agent_observation::Kind::Claude {
+            slot.claude_completion.take();
+        }
+        if scope.kind() == sodashitsu_agent_observation::Kind::Codex
+            && scope
+                .with_current(|| {
+                    slot.notices
+                        .begin_completed(scope.clone(), scope.occurred_at)
+                })
+                .is_none()
         {
             slot.cancel_completion();
         }
+        if !auto_enabled {
+            return;
+        }
+        let Some((workspace, workspace_epoch)) = workspace else {
+            return;
+        };
+        if (workspace, workspace_epoch) != observed_workspace {
+            return;
+        }
+        let Some(run) = slot.run_id.filter(|run| slot.active_run(*run)) else {
+            return;
+        };
+        let Ok(request) = sodashitsu_agent_observation::Request::new(workspace, pane, run) else {
+            return;
+        };
+        let agent_report::State::Reported {
+            engine: agent_report::ReportedEngine::Core(engine),
+            session,
+            ..
+        } = slot.report.parent()
+        else {
+            return;
+        };
+        let engine = *engine;
+        let session = session.clone();
+        let revision = slot
+            .report_generation
+            .get_or_insert_with(ReportGeneration::default)
+            .revision;
+        let ticket = AutoTicket {
+            request,
+            revision,
+            workspace_epoch,
+            engine,
+            session,
+            due: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+        };
+        let _ = scope.with_current(|| {
+            slot.auto_pending = Some(ticket);
+        });
     }
 
     #[cfg(target_os = "linux")]
@@ -1240,6 +2491,8 @@ impl State {
         Ok(Self {
             stops: tokio::task::JoinSet::new(),
             #[cfg(target_os = "linux")]
+            auto_shared: Arc::new(std::sync::OnceLock::new()),
+            #[cfg(target_os = "linux")]
             completion_flights: tokio::task::JoinSet::new(),
             source,
             files,
@@ -1254,11 +2507,63 @@ impl State {
             #[cfg(target_os = "linux")]
             graph_worktrees: Worktrees::new(),
             #[cfg(target_os = "linux")]
+            launch_defaults: terminal_launch::LaunchDefaults::capture(),
+            #[cfg(target_os = "linux")]
+            theme_launch: false,
+            #[cfg(target_os = "linux")]
+            command_spawn: None,
+            #[cfg(target_os = "linux")]
+            command_panes: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            command_exits: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            command_popups: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            popup_used: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            popup_exits: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            popup_connections: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            popup_notices: tokio::sync::broadcast::channel(128).0,
+            #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_demands: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_samples: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_sequence: 1,
+            #[cfg(target_os = "linux")]
+            graph_remote_peers: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_tasks: tokio::task::JoinSet::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_tail_lock: Arc::new(tokio::sync::Semaphore::new(1)),
+            #[cfg(target_os = "linux")]
+            graph_remote_proofs: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_values: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            graph_remote_events: tokio::sync::broadcast::channel(128).0,
+            #[cfg(target_os = "linux")]
+            graph_remote_hard: tokio::sync::watch::channel(Uuid::new_v4()).0,
             #[cfg(target_os = "linux")]
             graph_sampling: GraphSampling::default(),
             #[cfg(target_os = "linux")]
+            display_interests: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            display_pending: None,
+            #[cfg(target_os = "linux")]
+            display_last: None,
+            #[cfg(target_os = "linux")]
+            display_due: None,
+            #[cfg(target_os = "linux")]
             graph_delivery: GraphDelivery::default(),
+            #[cfg(target_os = "linux")]
+            remote_approval_recipients: remote_approval_recipients::Recipients::default(),
+            #[cfg(target_os = "linux")]
+            pending_local_approval: None,
             #[cfg(target_os = "linux")]
             graph_flight: None,
             #[cfg(target_os = "linux")]
@@ -1523,11 +2828,65 @@ impl State {
         })
     }
     async fn launch(&self, pane: &Pane, run: &PaneRun) -> Result<Handle> {
+        let mut spec = self.interactive_spawn(pane, run)?;
+        #[cfg(target_os = "linux")]
+        let command = self
+            .command_spawn
+            .as_ref()
+            .filter(|command| command.pane == pane.id);
+        #[cfg(target_os = "linux")]
+        if let Some(command) = command {
+            spec.program = "/bin/sh".into();
+            spec.args = vec!["-c".into(), command.definition.command.clone().into()];
+            spec.env.extend(command.environment.clone());
+            spec.geometry = command.geometry;
+        }
+        let theme = {
+            #[cfg(target_os = "linux")]
+            let enabled = self.theme_launch;
+            #[cfg(not(target_os = "linux"))]
+            let enabled = false;
+            enabled.then(|| {
+                owner::ThemeBinding::new(
+                    self.clients.clone(),
+                    self.auth.clone(),
+                    self.source.clone(),
+                    pane.id,
+                    run.id,
+                )
+            })
+        };
+        #[cfg(target_os = "linux")]
+        if let Some(command) = command {
+            let mut prepared =
+                owner::prepare_start(self.spawns.clone(), self.render_budget.clone()).await?;
+            if let Some(theme) = theme {
+                prepared = prepared.with_theme(theme)?;
+            }
+            let command = command.clone();
+            return prepared
+                .activate_checked(spec, self.files.clone(), None, move || {
+                    if !command.grant.normal_session()
+                        || command
+                            .source
+                            .as_ref()
+                            .is_some_and(|source| !source.is_current())
+                    {
+                        return Err(Error::Unauthorized);
+                    }
+                    command
+                        .service
+                        .resolve(command.revision, &command.definition.id)?;
+                    Ok(())
+                })
+                .await;
+        }
         owner::start(
-            self.interactive_spawn(pane, run)?,
+            spec,
             self.files.clone(),
             self.spawns.clone(),
             self.render_budget.clone(),
+            theme,
         )
         .await
     }
@@ -1846,12 +3205,41 @@ impl State {
     }
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
-            Operation::Edit(edit) => self.edit(edit).await,
+            Operation::Edit(edit) => {
+                #[cfg(target_os = "linux")]
+                if let sodashitsu_domain::Edit::ClosePane { pane_id } = &edit {
+                    let document = self.current()?;
+                    let change = self.plan_close_pane(&document, *pane_id)?;
+                    return self.apply_change(document, change).await;
+                }
+                self.edit(edit).await
+            }
+            #[cfg(target_os = "linux")]
+            Operation::TerminalLaunch(request, grant) => self.terminal_launch(request, grant).await,
+            #[cfg(target_os = "linux")]
+            Operation::WorkspaceOrganization(..)
+            | Operation::WorkspaceOrganizationItems(..)
+            | Operation::WorkspaceOrganizationItem(..)
+            | Operation::WorktreeManagement(..) => Err(Error::Internal),
             Operation::App(job) => {
                 #[cfg(test)]
                 job.before_select().await;
                 let (expected, revision) = self.source.current_with_revision()?;
-                let report = match job.select(&expected, revision, now()?) {
+                #[cfg(target_os = "linux")]
+                let worker = if let Some(workspace_id) = job.create_workspace() {
+                    self.app_worker(&expected, workspace_id).await.map(Some)
+                } else {
+                    Ok(None)
+                };
+                #[cfg(not(target_os = "linux"))]
+                let worker: Result<Option<(String, String)>> = if job.create_workspace().is_some() {
+                    Err(Error::Unavailable)
+                } else {
+                    Ok(None)
+                };
+                let report = match worker
+                    .and_then(|worker| job.select(&expected, revision, now()?, worker))
+                {
                     Ok(change) => self.apply_change_report(expected, change).await,
                     Err(error) => super::AppReport {
                         result: Err(error),
@@ -1884,8 +3272,21 @@ impl State {
                 self.manage_terminal_pane(request, grant).await
             }
             #[cfg(target_os = "linux")]
+            Operation::RunCustomCommand(request, grant, service) => {
+                self.run_custom_command(request, grant, service).await
+            }
+            #[cfg(target_os = "linux")]
+            Operation::CloseCustomPopup(launch, grant) => {
+                self.popup_close(&grant, launch).await?;
+                Ok(json!({"closed":true}))
+            }
+            #[cfg(target_os = "linux")]
             Operation::ManageTerminalWorkspace(request, grant) => {
                 self.manage_terminal_workspace(request, grant).await
+            }
+            #[cfg(target_os = "linux")]
+            Operation::ManageWebWorkspaceClose(request, grant) => {
+                self.manage_web_workspace_close(request, grant).await
             }
             #[cfg(target_os = "linux")]
             Operation::ManageTerminalTab(request, grant) => {
@@ -1981,6 +3382,119 @@ impl State {
                     .await
             }
             #[cfg(target_os = "linux")]
+            Operation::ResourceRoots(grant, reply) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let document = self.current()?;
+                let mut roots = Vec::new();
+                for workspace in &document.snapshot().workspaces {
+                    for tab in &workspace.tabs {
+                        for pane in &tab.panes {
+                            let Some(slot) = self.slots.get(&pane.id) else {
+                                continue;
+                            };
+                            let Some(run) = slot.run_id.filter(|run| slot.active_run(*run)) else {
+                                continue;
+                            };
+                            let Some(owner) = slot.handle.as_ref() else {
+                                continue;
+                            };
+                            roots.push(super::ResourceRoot {
+                                workspace: workspace.id,
+                                pane: pane.id,
+                                run,
+                                pid: owner.pid(),
+                                agent: owner.display_watch(),
+                                label: pane
+                                    .label
+                                    .as_deref()
+                                    .unwrap_or("端末")
+                                    .chars()
+                                    .filter(|c| !c.is_control())
+                                    .take(80)
+                                    .collect(),
+                                probe: owner.directory_probe(),
+                                binding: owner.binding_run(),
+                            });
+                        }
+                    }
+                }
+                grant.check()?;
+                let _ = reply.send(roots);
+                Ok(json!({}))
+            }
+            #[cfg(target_os = "linux")]
+            Operation::DisplaySubscribe(pane, grant, reply) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let document = self.current()?;
+                if Self::workspace_for_pane(&document, pane.pane_id)? != pane.workspace_id {
+                    return Err(Error::Conflict);
+                }
+                let slot = self.slots.get(&pane.pane_id).ok_or(Error::NotFound)?;
+                if !slot.active_run(pane.run_id) {
+                    return Err(Error::Conflict);
+                }
+                let owner = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                let receiver = owner.display_watch();
+                grant.check()?;
+                let _ = reply.send((receiver, owner.binding_run()));
+                Ok(json!({}))
+            }
+            #[cfg(target_os = "linux")]
+            Operation::DisplaySeen(seen, grant) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let document = self.current()?;
+                if Self::workspace_for_pane(&document, seen.pane.pane_id)? != seen.pane.workspace_id
+                {
+                    return Err(Error::Conflict);
+                }
+                let slot = self.slots.get(&seen.pane.pane_id).ok_or(Error::NotFound)?;
+                if !slot.active_run(seen.pane.run_id) {
+                    return Err(Error::Conflict);
+                }
+                let owner = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                owner
+                    .display_seen(
+                        grant,
+                        self.source.clone(),
+                        seen.pane,
+                        seen.instance_id,
+                        seen.completion_seq,
+                    )
+                    .await?;
+                Ok(json!({"seen":true}))
+            }
+            #[cfg(target_os = "linux")]
+            Operation::DisplayInterest(panes, grant, caller, scope) => {
+                if !grant.is_normal_for(&self.clients) {
+                    return Err(Error::Unauthorized);
+                }
+                grant.check()?;
+                let id = grant.id();
+                if panes.is_empty() {
+                    self.display_interests.remove(&id);
+                } else {
+                    self.display_interests.insert(
+                        id,
+                        DisplayInterest {
+                            panes,
+                            grant,
+                            caller,
+                            scope,
+                        },
+                    );
+                }
+                Ok(json!({}))
+            }
+            #[cfg(target_os = "linux")]
             Operation::GraphRead(grant) => {
                 if !grant.is_normal_for(&self.clients) {
                     return Err(Error::Unauthorized);
@@ -2024,6 +3538,21 @@ impl State {
             }
             Operation::Observe(id, run, grant, reply) => {
                 grant.check()?;
+                #[cfg(target_os = "linux")]
+                if self.popup_matches(&grant, id, run) {
+                    let observed = self.popup_observe(&grant, id, run).await;
+                    let _ = reply.send(observed);
+                    return Ok(json!({"subscribed":true}));
+                }
+                let theme_binding = grant.normal_session().then(|| {
+                    owner::ThemeBinding::new(
+                        self.clients.clone(),
+                        self.auth.clone(),
+                        self.source.clone(),
+                        id,
+                        run,
+                    )
+                });
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.refresh().await?;
                 if slot.run_id != Some(run) {
@@ -2031,6 +3560,12 @@ impl State {
                 }
                 let mut observed = None;
                 if let Some(handle) = &slot.handle {
+                    if let Some(binding) = theme_binding {
+                        handle.bind_theme(binding).map_err(|error| match error {
+                            Error::Closed if handle.observing() => Error::Busy,
+                            error => error,
+                        })?;
+                    }
                     match handle.observe().await {
                         Err(Error::Closed) => {
                             if handle.observing() {
@@ -2067,13 +3602,20 @@ impl State {
             Operation::DesktopStop(..) => Err(Error::Internal),
             Operation::Input(id, run, grant, bytes) => {
                 grant.check()?;
+                #[cfg(target_os = "linux")]
+                if self.popup_matches(&grant, id, run) {
+                    let accepted = self.popup_input(grant, id, run, bytes).await?;
+                    return Ok(json!({"accepted_bytes":accepted}));
+                }
                 if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
                     return Err(Error::Conflict);
                 }
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.refresh().await?;
                 let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                let activity_connection = grant.id();
                 let accepted = handle.input(grant, bytes).await?;
+                self.clients.themes.activity(activity_connection);
                 #[cfg(target_os = "linux")]
                 {
                     slot.revoke_prompt();
@@ -2086,14 +3628,54 @@ impl State {
             }
             Operation::Resize(id, run, grant, geometry) => {
                 grant.check()?;
+                let tab = self
+                    .current()?
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .flat_map(|workspace| &workspace.tabs)
+                    .find(|tab| tab.panes.iter().any(|pane| pane.id == id))
+                    .map(|tab| tab.id)
+                    .ok_or(Error::Conflict)?;
                 if self.slots.get(&id).ok_or(Error::NotFound)?.run_id != Some(run) {
                     return Err(Error::Conflict);
                 }
                 let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
                 slot.refresh().await?;
                 let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
-                handle.resize(grant, geometry).await?;
-                Ok(json!({"resized":true}))
+                let ticket = self.clients.themes.ticket(grant.id(), id, run, tab);
+                let resized = handle.resize(grant.clone(), geometry).await?;
+                if resized
+                    && grant.check().is_ok()
+                    && let Some(ticket) = ticket
+                {
+                    self.clients.themes.resized(ticket);
+                }
+                Ok(json!({"resized":resized,"deferred":!resized}))
+            }
+            #[cfg(target_os = "linux")]
+            Operation::Grid(id, run, grant, lease, action) => {
+                if !grant.normal_session() || lease.is_nil() {
+                    return Err(Error::Unauthorized);
+                }
+                if !self
+                    .current()?
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .flat_map(|w| &w.tabs)
+                    .any(|t| t.panes.iter().any(|p| p.id == id))
+                {
+                    return Err(Error::Conflict);
+                }
+                let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
+                if slot.run_id != Some(run) {
+                    return Err(Error::Conflict);
+                }
+                slot.refresh().await?;
+                let handle = slot.handle.as_ref().ok_or(Error::Conflict)?;
+                let (status, generation) = handle.grid(grant, lease, action).await?;
+                Ok(json!({"status":status,"generation":generation.to_string()}))
             }
         }
     }
@@ -2108,6 +3690,32 @@ impl State {
             #[cfg(target_os = "linux")]
             Job::DesktopPrompt(prompt) => self.desktop_prompt(prompt),
             #[cfg(target_os = "linux")]
+            Job::PrepareRemoteApprovalReply(authenticated, reply, _permit) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.prepare_remote_approval_reply(authenticated));
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::AdmitRemoteApprovalReply(
+                authenticated,
+                route,
+                fresh,
+                kind,
+                gate,
+                reply,
+                _permit,
+            ) => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.admit_remote_approval_reply(
+                        &authenticated,
+                        route,
+                        fresh,
+                        kind,
+                        &gate,
+                    ));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::PrepareApprovalReply(authenticated, gate, reply, _permit) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.prepare_approval_reply(authenticated, &gate));
@@ -2118,6 +3726,278 @@ impl State {
                 if !reply.is_closed() {
                     let _ = reply.send(self.admit_approval_reply(&authenticated, admission));
                 }
+            }
+            #[cfg(target_os = "linux")]
+            Job::RemoteDelegateAction {
+                link,
+                id,
+                live,
+                action,
+                reply,
+            } => {
+                let _ = reply.send(self.remote_delegate_action(link, id, &live, action));
+            }
+            #[cfg(target_os = "linux")]
+            Job::StageRemoteApproval { key, row, reply } => {
+                let active = self
+                    .slots
+                    .get(&key.pane)
+                    .is_some_and(|slot| slot.active_run(key.run));
+                let local_pending = self
+                    .pending_local_approval
+                    .as_ref()
+                    .is_some_and(|(pending, _)| *pending == key);
+                let local_delivered = self.graph_delivery.has_approval_key(
+                    key.offer,
+                    sodashitsu_protocol::pane_invocation::Target {
+                        pane_id: key.pane,
+                        run_id: key.run,
+                    },
+                    std::time::Instant::now(),
+                );
+                let result =
+                    if self.clients.status() != Status::Running || !active || reply.is_closed() {
+                        Err(Error::Conflict)
+                    } else {
+                        self.remote_approval_recipients.stage(
+                            key,
+                            row,
+                            local_pending || local_delivered,
+                        )
+                    };
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::DeliveredRemoteApproval {
+                key,
+                stream,
+                gate,
+                proof,
+                reply,
+            } => {
+                let result = if self.clients.status() != Status::Running || reply.is_closed() {
+                    Err(Error::Conflict)
+                } else {
+                    self.remote_approval_recipients
+                        .delivered(key, stream, &gate, proof)
+                };
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::CommitRemoteApproval {
+                key,
+                stream,
+                gate,
+                fresh,
+                kind,
+                deadline,
+                relay,
+                reply,
+            } => {
+                let result = if self.clients.status() != Status::Running || reply.is_closed() {
+                    Err(Error::Conflict)
+                } else {
+                    self.remote_approval_recipients
+                        .commit(key, stream, &gate, &fresh, kind, deadline, relay)
+                };
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::RetireRemoteApproval {
+                key,
+                stream,
+                gate,
+                reply,
+            } => {
+                let _ = reply.send(self.remote_approval_recipients.retire(key, stream, &gate));
+            }
+            #[cfg(all(test, target_os = "linux"))]
+            Job::RemoteApprovalContainsForTest(key, reply) => {
+                let _ = reply.send(self.remote_approval_recipients.contains(key));
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteProjection { grant, reply } => {
+                let result = grant.publish(|| {
+                    let now = std::time::Instant::now();
+                    let mut values = Vec::new();
+                    for (endpoint, sample) in &self.graph_remote_values {
+                        let graph_links::Endpoint::Remote {
+                            machine_id,
+                            pane_id,
+                        } = *endpoint
+                        else {
+                            continue;
+                        };
+                        let Some(proof) = self.graph_remote_proofs.get(endpoint) else {
+                            continue;
+                        };
+                        if proof.with_current(|| ()).is_none() {
+                            continue;
+                        }
+                        let Some(remaining) = proof.expires().checked_duration_since(now) else {
+                            continue;
+                        };
+                        let remaining_ms =
+                            u64::try_from(remaining.as_millis()).unwrap_or(0).min(5000);
+                        if remaining_ms == 0 {
+                            continue;
+                        }
+                        values.push(crate::runtime::machines::graph_catalog::Projection {
+                            machine_id,
+                            workspace_id: sample.run.workspace_id,
+                            tab_id: sample.run.tab_id,
+                            pane_id,
+                            identity: proof.identity(),
+                            agent: crate::runtime::machines::graph_catalog::AgentProjection {
+                                run_id: sample.run.run_id,
+                                id: sample.run.agent_id,
+                                kind: sample.kind,
+                                state: sample.evidence,
+                                completed: sample.completed,
+                                remaining_ms,
+                                display: sample.display.clone(),
+                            },
+                        });
+                    }
+                    values
+                });
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteApprovalKey(input) => self.graph_remote_approval_key(input),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteRefresh => self.sync_graph_remote_peers(),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteObserved {
+                machine,
+                worker,
+                pane,
+                sample,
+            } => self.remote_graph_update(machine, worker, pane, sample),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteUnavailable { machine, worker } => {
+                self.remote_graph_unavailable(machine, worker)
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteInput(input) => self.graph_remote_input(input),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteTail(input) => self.graph_remote_tail(input),
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteDemand {
+                lane,
+                panes,
+                grant,
+                actor,
+                reply,
+            } => {
+                let result = grant
+                    .publish_with_attachment(Some(&actor), || {
+                        if lane.is_nil()
+                            || panes.len() > sodashitsu_protocol::graph_agent::MAX_PANES
+                            || panes.iter().any(Uuid::is_nil)
+                        {
+                            return Err(Error::InvalidInput);
+                        }
+                        self.graph_remote_demands
+                            .insert(lane, panes.into_iter().collect());
+                        self.refresh_graph_owners();
+                        Ok(self.graph_remote_sequence)
+                    })
+                    .and_then(|result| result);
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteRelease(lane) => {
+                self.graph_remote_demands.remove(&lane);
+                self.graph_remote_samples.retain(|pane, _| {
+                    self.graph_remote_demands
+                        .values()
+                        .any(|panes| panes.contains(pane))
+                });
+                self.refresh_graph_owners();
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteSample {
+                lane,
+                pane,
+                grant,
+                actor,
+                reply,
+            } => {
+                let result = if !self
+                    .graph_remote_demands
+                    .get(&lane)
+                    .is_some_and(|panes| panes.contains(&pane))
+                {
+                    Err(Error::Unauthorized)
+                } else if let Some((sequence, target, Some(sample))) =
+                    self.graph_remote_samples.get(&pane)
+                {
+                    target
+                        .with_current(|| {
+                            grant
+                                .publish_with_attachment(Some(&actor), || {
+                                    let display = self
+                                        .slots
+                                        .get(&pane)
+                                        .and_then(|slot| slot.handle.as_ref())
+                                        .and_then(|owner| {
+                                            owner.graph_display_for(sample.state, sample.kind)
+                                        });
+                                    Some((*sequence, target.clone(), *sample, display))
+                                })
+                                .map_err(crate::runtime::agents::runtime)
+                        })
+                        .map_err(agent_keys::observation_error)
+                } else {
+                    grant.publish_with_attachment(Some(&actor), || None)
+                };
+                let _ = reply.send(result);
+            }
+            #[cfg(target_os = "linux")]
+            Job::GraphRemoteSelect {
+                grant,
+                actor,
+                run,
+                reply,
+            } => {
+                // Keep Source before the connection guard, as in BindingScope::publish_run.
+                let result = self
+                    .source
+                    .with_current_document(|document| {
+                        grant.publish_with_attachment(Some(&actor), || {
+                            let found = document.snapshot().workspaces.iter().any(|workspace| {
+                                workspace.id == run.workspace_id
+                                    && workspace.tabs.iter().any(|tab| {
+                                        tab.id == run.tab_id
+                                            && tab.panes.iter().any(|pane| {
+                                                pane.id == run.pane_id
+                                                    && pane.content.terminal().is_some()
+                                            })
+                                    })
+                            });
+                            if !found {
+                                return Err(Error::NotFound);
+                            }
+                            let slot = self.slots.get(&run.pane_id).ok_or(Error::NotFound)?;
+                            if !slot.active_run(run.run_id) {
+                                return Err(Error::Conflict);
+                            }
+                            let request = sodashitsu_agent_observation::Request::new(
+                                run.workspace_id,
+                                run.pane_id,
+                                run.run_id,
+                            )
+                            .map_err(|_| Error::InvalidInput)?;
+                            slot.handle
+                                .as_ref()
+                                .and_then(|owner| owner.graph_selection(request))
+                                .ok_or(Error::Conflict)
+                        })
+                    })
+                    .and_then(|result| result)
+                    .and_then(|result| result);
+                let _ = reply.send(result);
             }
             #[cfg(target_os = "linux")]
             Job::GraphOrdered { routing, reply } => {
@@ -2327,15 +4207,98 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
-            Job::CurrentInvocation(authenticated, reply, _permit) => {
+            Job::CursorTicket(mut authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let result = (|| {
+                        let request = authenticated.request();
+                        let slot = self.invocation_slot(request)?;
+                        let session_ok = match (&request.operation, slot.report.parent()) {
+                            (
+                                pane_invocation::Operation::CursorUsageReport(report),
+                                agent_report::State::Reported {
+                                    engine: agent_report::ReportedEngine::Cursor,
+                                    session,
+                                    ..
+                                },
+                            ) => session.as_str() == report.session.as_str(),
+                            (
+                                pane_invocation::Operation::CursorChildReport(report),
+                                agent_report::State::Reported {
+                                    engine: agent_report::ReportedEngine::Cursor,
+                                    session,
+                                    ..
+                                },
+                            ) => match report {
+                                sodashitsu_protocol::cursor_child_report::Report::Observation {
+                                    child,
+                                    parent,
+                                    ..
+                                } => {
+                                    child.as_str() != session.as_str()
+                                        && parent
+                                            .as_ref()
+                                            .is_none_or(|p| p.as_str() == session.as_str())
+                                }
+                                sodashitsu_protocol::cursor_child_report::Report::Stop {
+                                    parent,
+                                    child,
+                                    ..
+                                } => {
+                                    parent.as_str() == session.as_str()
+                                        && child.as_str() != session.as_str()
+                                }
+                            },
+                            (
+                                pane_invocation::Operation::CursorUsageReport(_)
+                                | pane_invocation::Operation::CursorChildReport(_),
+                                _,
+                            ) => false,
+                            _ => return Err(Failure::InvalidRequest),
+                        };
+                        if !session_ok {
+                            return Err(Failure::StalePane);
+                        }
+                        let origin = slot.report_origin.clone().ok_or(Failure::StalePane)?;
+                        if !slot
+                            .handle
+                            .as_ref()
+                            .is_some_and(|h| origin.report_is_foreground(&h.directory_probe()))
+                        {
+                            return Err(Failure::StalePane);
+                        }
+                        let revision = slot
+                            .report_generation
+                            .get_or_insert_with(ReportGeneration::default)
+                            .revision;
+                        Ok(super::super::pane_invocation::CursorTicket { revision, origin })
+                    })();
+                    let result = result.map(|ticket| {
+                        authenticated.set_cursor_ticket(ticket);
+                        authenticated
+                    });
+                    let _ = reply.send(result);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::CurrentInvocation(mut authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
                     && self.clients.status() == Status::Running
                 {
                     let deadline = authenticated.deadline();
+                    let cursor_ticket = authenticated.take_cursor_ticket();
                     let report_origin = authenticated.report_origin();
                     let completion_origin = authenticated.completion_origin();
                     let request = authenticated.into_request();
+                    let quota_report = matches!(
+                        &request.operation,
+                        pane_invocation::Operation::AgentUsageReport(_)
+                            | pane_invocation::Operation::CursorUsageReport(_)
+                            | pane_invocation::Operation::CursorChildReport(_)
+                    );
                     let result =
                         if matches!(request.operation, pane_invocation::Operation::Split { .. }) {
                             match self.split_current(request, deadline).await {
@@ -2343,9 +4306,10 @@ impl State {
                                 Err(error) => Reply::Rejected(error),
                             }
                         } else {
-                            self.invoke(request, report_origin, completion_origin)
+                            self.invoke(request, report_origin, completion_origin, cursor_ticket)
                         };
                     let lineage = match result {
+                        Reply::ReportAccepted(_) if quota_report => None,
                         Reply::ReportAccepted(child) => {
                             self.take_ready_lineage(child).map(|parent| (child, parent))
                         }
@@ -2475,7 +4439,21 @@ impl State {
         request: pane_invocation::Request,
         report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
         completion_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
+        cursor_ticket: Option<super::super::pane_invocation::CursorTicket>,
     ) -> Reply {
+        let auto_enabled = matches!(
+            &request.operation,
+            pane_invocation::Operation::AgentReport(agent_report::Event::ClaudeTurn {
+                activity: agent_report::ClaudeTurnActivity::Stopped,
+                ..
+            })
+        ) && self
+            .auto_shared
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .and_then(|shared| shared.summary_settings.auto_snapshot().ok())
+            .and_then(|snapshot| snapshot.settings)
+            .is_some_and(|settings| settings.auto_update);
         let pending_summary = match &request.operation {
             pane_invocation::Operation::AgentReport(agent_report::Event::Start {
                 engine,
@@ -2515,11 +4493,194 @@ impl State {
             | pane_invocation::Operation::ProjectMemoryWrite => {
                 Reply::Rejected(Failure::InvalidRequest)
             }
+            pane_invocation::Operation::CursorUsageReport(report) => {
+                let (Some(ticket), Some(origin)) = (cursor_ticket, report_origin) else {
+                    return Reply::Rejected(Failure::StalePane);
+                };
+                let valid = matches!(slot.report.parent(), agent_report::State::Reported { engine: agent_report::ReportedEngine::Cursor, session, .. } if session.as_str() == report.session.as_str())
+                    && slot.report_origin.as_ref().is_some_and(|current| {
+                        current.same_process(&ticket.origin) && current.same_process(&origin)
+                    })
+                    && slot.handle.as_ref().is_some_and(|handle| {
+                        origin.report_is_foreground(&handle.directory_probe())
+                    })
+                    && slot
+                        .report_generation
+                        .as_ref()
+                        .is_some_and(|generation| generation.revision == ticket.revision);
+                if !valid {
+                    return Reply::Rejected(Failure::StalePane);
+                }
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .and_then(|d| i64::try_from(d.as_millis()).ok());
+                let Some(now) = now else {
+                    return Reply::Rejected(Failure::Unavailable);
+                };
+                let generation = slot.report_generation.as_mut().expect("validated");
+                if generation.cursor.apply(&report, now)
+                    == sodashitsu_agent_usage::cursor::Apply::Invalidated
+                {
+                    generation.cursor_gate.close();
+                }
+                Reply::ReportAccepted(request.target)
+            }
+            pane_invocation::Operation::CursorChildReport(report) => {
+                let (Some(ticket), Some(origin)) = (cursor_ticket, report_origin) else {
+                    return Reply::Rejected(Failure::StalePane);
+                };
+                let session_ok = match slot.report.parent() {
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Cursor,
+                        session,
+                        ..
+                    } => match &report {
+                        sodashitsu_protocol::cursor_child_report::Report::Observation {
+                            child,
+                            parent,
+                            ..
+                        } => {
+                            child.as_str() != session.as_str()
+                                && parent
+                                    .as_ref()
+                                    .is_none_or(|p| p.as_str() == session.as_str())
+                        }
+                        sodashitsu_protocol::cursor_child_report::Report::Stop {
+                            parent,
+                            child,
+                            ..
+                        } => {
+                            parent.as_str() == session.as_str()
+                                && child.as_str() != session.as_str()
+                        }
+                    },
+                    _ => false,
+                };
+                let valid = session_ok
+                    && slot.report_origin.as_ref().is_some_and(|current| {
+                        current.same_process(&ticket.origin) && current.same_process(&origin)
+                    })
+                    && slot.handle.as_ref().is_some_and(|handle| {
+                        origin.report_is_foreground(&handle.directory_probe())
+                    })
+                    && slot
+                        .report_generation
+                        .as_ref()
+                        .is_some_and(|generation| generation.revision == ticket.revision);
+                if !valid {
+                    return Reply::Rejected(Failure::StalePane);
+                }
+                slot.agents.cursor_children.offer(ticket.revision, report);
+                Reply::ReportAccepted(request.target)
+            }
+            pane_invocation::Operation::AgentUsageReport(report) => {
+                let Some(origin) = report_origin else {
+                    return Reply::Rejected(Failure::StalePane);
+                };
+                // Every new report supersedes the previous held report for this pane.
+                slot.pending_quota = None;
+                match slot.quota_verdict(request.target.run_id, &report, &origin) {
+                    QuotaVerdict::Accept => {
+                        slot.agents.quota.note(slot.pane.id, &report);
+                        Reply::ReportAccepted(request.target)
+                    }
+                    QuotaVerdict::Hold => {
+                        slot.pending_quota = Some(PendingQuota {
+                            report,
+                            origin,
+                            run: request.target.run_id,
+                            next: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+                            retry: 0,
+                        });
+                        Reply::ReportAccepted(request.target)
+                    }
+                    QuotaVerdict::Reject => Reply::Rejected(Failure::StalePane),
+                }
+            }
             pane_invocation::Operation::AgentReport(event) => {
+                // A new provider's start must be tied to its actual foreground
+                // process before it can retire or replace any current report.
+                let root_provider = match &event {
+                    agent_report::Event::AgyStart { .. } => Some(agent_report::ReportedEngine::Agy),
+                    agent_report::Event::GrokStart { .. } => {
+                        Some(agent_report::ReportedEngine::Grok)
+                    }
+                    agent_report::Event::CursorStart { .. } => {
+                        Some(agent_report::ReportedEngine::Cursor)
+                    }
+                    _ => None,
+                };
+                let provider_origin = if matches!(
+                    &event,
+                    agent_report::Event::AgyStart { .. }
+                        | agent_report::Event::MuseStart { .. }
+                        | agent_report::Event::GrokStart { .. }
+                        | agent_report::Event::CursorStart { .. }
+                ) {
+                    let Some(origin) = report_origin.as_ref().filter(|origin| {
+                        slot.handle.as_ref().is_some_and(|handle| {
+                            origin.report_is_foreground(&handle.directory_probe())
+                        })
+                    }) else {
+                        return Reply::Rejected(Failure::StalePane);
+                    };
+                    Some(origin.clone())
+                } else {
+                    None
+                };
+                if matches!(
+                    &event,
+                    agent_report::Event::MuseStart { .. }
+                        | agent_report::Event::AgyStart { .. }
+                        | agent_report::Event::GrokStart { .. }
+                        | agent_report::Event::CursorStart { .. }
+                ) {
+                    if let Some(handle) = &slot.handle {
+                        handle.invalidate_resume_candidate();
+                    }
+                    if let Some(origin) = provider_origin.as_ref() {
+                        slot.consume_resume(origin.clone());
+                    }
+                }
+                // Copilot reports remain accepted without a captured origin.
+                // Only a verified foreground origin can authorize fork.
+                let copilot_start = matches!(&event, agent_report::Event::CopilotStart { .. });
+                let copilot_origin = copilot_start
+                    .then(|| {
+                        report_origin
+                            .as_ref()
+                            .filter(|origin| {
+                                slot.handle.as_ref().is_some_and(|handle| {
+                                    origin.is_foreground(&handle.directory_probe())
+                                })
+                            })
+                            .cloned()
+                    })
+                    .flatten();
+                if let Some(origin) = copilot_origin.as_ref() {
+                    if let Some(handle) = &slot.handle {
+                        handle.invalidate_resume_candidate();
+                    }
+                    slot.consume_resume(origin.clone());
+                }
+                let copilot_process_changed = copilot_start
+                    && match (&slot.report_origin, &copilot_origin) {
+                        (Some(previous), Some(current)) => !previous.same_process(current),
+                        (None, None) => false,
+                        _ => true,
+                    };
+                let provider_process_changed = provider_origin.as_ref().is_some_and(|origin| {
+                    slot.report_origin
+                        .as_ref()
+                        .is_some_and(|previous| !origin.same_process(previous))
+                });
                 if let Some(gate) = pending_summary {
                     gate.close();
                 }
-                let changes_parent = slot.report.changes_parent(&event);
+                let changes_parent = slot.report.changes_parent(&event)
+                    || provider_process_changed
+                    || copilot_process_changed;
                 let is_start = matches!(event, agent_report::Event::Start { .. });
                 let turn = match &event {
                     agent_report::Event::CodexTurn {
@@ -2527,6 +4688,14 @@ impl State {
                         turn,
                         activity,
                     } => Some((session.clone(), turn.clone(), *activity)),
+                    _ => None,
+                };
+                let claude_turn = match &event {
+                    agent_report::Event::ClaudeTurn {
+                        session,
+                        prompt,
+                        activity,
+                    } => Some((session.clone(), *prompt, *activity)),
                     _ => None,
                 };
                 let sees_waiting = matches!(
@@ -2545,10 +4714,29 @@ impl State {
                                 state: agent_report::InputActivity::Resumed,
                                 ..
                             }
+                            | agent_report::Event::ClaudeTurn {
+                                activity: agent_report::ClaudeTurnActivity::Submitted,
+                                ..
+                            }
                     );
                 let replaces_session = changes_parent
                     && !matches!(slot.report.parent(), agent_report::State::Unreported);
                 if changes_parent {
+                    slot.agents.quota.retire_pane(slot.pane.id);
+                    let pending_matches_new = match (&slot.pending_quota, &event) {
+                        (
+                            Some(pending),
+                            agent_report::Event::Start {
+                                engine: agent_report::Engine::Claude,
+                                session,
+                                ..
+                            },
+                        ) => quota_session_matches(session.as_str(), pending.report.session_id),
+                        _ => false,
+                    };
+                    if !pending_matches_new {
+                        slot.pending_quota = None;
+                    }
                     slot.revoke_report();
                 }
                 let revokes_prompt = changes_parent
@@ -2561,11 +4749,85 @@ impl State {
                                     | agent_report::CodexTurnActivity::Continued,
                                 ..
                             }
+                            | agent_report::Event::ClaudeTurn {
+                                activity: agent_report::ClaudeTurnActivity::Submitted,
+                                ..
+                            }
                     );
-                if slot.report.apply(event) {
+                let received_at_ms = if matches!(
+                    &event,
+                    agent_report::Event::Subagent {
+                        event: sodashitsu_protocol::subagent_report::Event::Start { .. },
+                        ..
+                    }
+                ) {
+                    crate::runtime::agents::now().ok().filter(|time| {
+                        *time <= sodashitsu_protocol::subagent_report::MAX_TIMESTAMP_MS
+                    })
+                } else {
+                    None
+                };
+                if slot.report.apply_at(event, received_at_ms) {
                     if clears_waiting {
                         slot.completion_candidate = None;
+                        slot.claude_completion = None;
+                        slot.auto_pending = None;
                         slot.cancel_completion();
+                    }
+                    if let Some((session, prompt, activity)) = claude_turn {
+                        let proof = report_origin
+                            .as_ref()
+                            .filter(|origin| {
+                                slot.handle.as_ref().is_some_and(|handle| {
+                                    let probe = handle.directory_probe();
+                                    origin.is_foreground(&probe)
+                                        && slot.report_origin.as_ref().is_some_and(|start| {
+                                            start.is_foreground(&probe)
+                                                && origin.same_process(start)
+                                        })
+                                })
+                            })
+                            .cloned();
+                        match activity {
+                            agent_report::ClaudeTurnActivity::Submitted => {
+                                slot.claude_completion =
+                                    proof.map(|origin| ClaudeCompletionCandidate {
+                                        session,
+                                        prompt,
+                                        origin,
+                                    });
+                            }
+                            agent_report::ClaudeTurnActivity::Stopped => {
+                                let checking =
+                                    slot.completion_check.as_ref().is_some_and(|scope| {
+                                        scope.kind() == sodashitsu_agent_observation::Kind::Claude
+                                            && std::time::Instant::now() < scope.deadline()
+                                    });
+                                if let Some(origin) = ClaudeCompletionCandidate::matched(
+                                    &slot.claude_completion,
+                                    &session,
+                                    prompt,
+                                    proof.as_ref(),
+                                    |a, b| a.same_process(b),
+                                ) {
+                                    if !auto_enabled {
+                                        slot.claude_completion = None;
+                                    } else if !checking
+                                        && let Some(handle) = slot.handle.as_ref()
+                                        && let Ok(occurred_at) = crate::runtime::agents::now()
+                                    {
+                                        slot.completion_retry_at = None;
+                                        slot.completion_check = Some(super::CompletionScope::new(
+                                            handle.binding_run(),
+                                            handle.directory_probe(),
+                                            origin,
+                                            occurred_at,
+                                            sodashitsu_agent_observation::Kind::Claude,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                     }
                     if let Some((session, turn, activity)) = turn {
                         if matches!(
@@ -2573,6 +4835,7 @@ impl State {
                             agent_report::CodexTurnActivity::Submitted
                                 | agent_report::CodexTurnActivity::Continued
                         ) {
+                            slot.auto_pending = None;
                             slot.cancel_completion();
                         }
                         let proof = report_origin
@@ -2616,11 +4879,13 @@ impl State {
                             && let Some(handle) = slot.handle.as_ref()
                             && let Ok(occurred_at) = crate::runtime::agents::now()
                         {
+                            slot.completion_retry_at = None;
                             slot.completion_check = Some(super::CompletionScope::new(
                                 handle.binding_run(),
                                 handle.directory_probe(),
                                 candidate.proof().clone(),
                                 occurred_at,
+                                sodashitsu_agent_observation::Kind::Codex,
                             ));
                         }
                     }
@@ -2637,6 +4902,7 @@ impl State {
                                 .is_some_and(|previous| !origin.same_process(previous))
                             {
                                 // No borrowed proof can authorize a replacement process.
+                                slot.agents.quota.retire_pane(slot.pane.id);
                                 slot.revoke_report();
                             }
                             slot.report_origin = Some(origin.clone());
@@ -2648,6 +4914,25 @@ impl State {
                                 })
                             })
                         });
+                    }
+                    if let Some(origin) = provider_origin {
+                        slot.agy_hook_image = root_provider.and_then(|kind| {
+                            slot.handle
+                                .as_ref()
+                                .and_then(|handle| {
+                                    origin.report_root_image(&handle.directory_probe())
+                                })
+                                .map(|image| (kind, image))
+                        });
+                        slot.resume_image = None; // The accepted hook supersedes argv-derived evidence.
+                        // These providers have no Codex completion or turn authority.
+                        slot.report_origin = Some(origin);
+                    }
+                    if copilot_start {
+                        if copilot_origin.is_some() {
+                            slot.resume_image = None;
+                        }
+                        slot.report_origin = copilot_origin;
                     }
                     slot.prompt_session_changed |= replaces_session;
                     if clears_waiting {
@@ -3095,6 +5380,26 @@ impl State {
             } => (*engine, session.clone()),
             _ => return Err(Failure::NotFound),
         };
+        let provider_origin = if matches!(
+            engine,
+            agent_report::ReportedEngine::Agy
+                | agent_report::ReportedEngine::Muse
+                | agent_report::ReportedEngine::Grok
+                | agent_report::ReportedEngine::Cursor
+        ) {
+            let origin = slot.report_origin.clone().ok_or(Failure::StalePane)?;
+            let probe = slot
+                .handle
+                .as_ref()
+                .ok_or(Failure::StalePane)?
+                .directory_probe();
+            if !origin.report_is_foreground(&probe) {
+                return Err(Failure::StalePane);
+            }
+            Some((origin, probe))
+        } else {
+            None
+        };
         let generation = slot
             .report_generation
             .get_or_insert_with(ReportGeneration::default);
@@ -3111,6 +5416,7 @@ impl State {
             epoch,
             run,
             generation: Arc::downgrade(&generation.gate),
+            provider_origin,
         };
         proof.publish(|| ()).ok_or(Failure::StalePane)?;
         Ok(proof)
@@ -3209,6 +5515,16 @@ impl State {
         if overdue() || self.clients.status() != Status::Running {
             return;
         }
+        if job.target.check().is_ok() {
+            let request = job.target.request();
+            if let Some(slot) = self
+                .slots
+                .get_mut(&request.pane_id())
+                .filter(|slot| slot.active_run(request.run_id()))
+            {
+                slot.poll_resume();
+            }
+        }
         let result = job.target.with_current(|| {
             if overdue() {
                 return Err(Failure::Cancelled);
@@ -3219,10 +5535,112 @@ impl State {
                 .get_mut(&request.pane_id())
                 .filter(|slot| slot.active_run(request.run_id()))
                 .ok_or(Failure::Changed)?;
+            // Retire the observed provider generation on positive foreground-loss
+            // evidence so the next source watch can wait on an unreported pane.
+            // An inconclusive process probe does not erase a valid report.
+            if matches!(
+                slot.report.parent(),
+                agent_report::State::Reported {
+                    engine: agent_report::ReportedEngine::Agy
+                        | agent_report::ReportedEngine::Muse
+                        | agent_report::ReportedEngine::Grok
+                        | agent_report::ReportedEngine::Cursor,
+                    ..
+                }
+            ) && slot.report_origin.as_ref().is_none_or(|origin| {
+                slot.handle.as_ref().is_none_or(|handle| {
+                    matches!(
+                        origin.report_foreground_status(&handle.directory_probe()),
+                        Ok(false)
+                    )
+                })
+            }) {
+                slot.clear_report();
+            }
             Ok(match job.kind {
-                ReportKind::Parent => ReportSnapshot::Parent(slot.report.parent().clone()),
-                ReportKind::Subagents => ReportSnapshot::Subagents(slot.report.children()),
-                ReportKind::WorkBinding => {
+                ReportKind::Parent => {
+                    let requires_origin = matches!(
+                        slot.report.parent(),
+                        sodashitsu_protocol::agent_report::State::Reported {
+                            engine: sodashitsu_protocol::agent_report::ReportedEngine::Agy
+                                | sodashitsu_protocol::agent_report::ReportedEngine::Muse
+                                | sodashitsu_protocol::agent_report::ReportedEngine::Grok
+                                | sodashitsu_protocol::agent_report::ReportedEngine::Cursor,
+                            ..
+                        }
+                    );
+                    let foreground = !requires_origin
+                        || slot.report_origin.as_ref().is_some_and(|origin| {
+                            slot.handle.as_ref().is_some_and(|handle| {
+                                origin.report_is_foreground(&handle.directory_probe())
+                            })
+                        });
+                    ReportSnapshot::Parent(if requires_origin && !foreground {
+                        sodashitsu_protocol::agent_report::State::Unreported
+                    } else {
+                        slot.report.parent().clone()
+                    })
+                }
+                ReportKind::Subagents => {
+                    let revision = if matches!(
+                        slot.report.parent(),
+                        sodashitsu_protocol::agent_report::State::Reported {
+                            engine: sodashitsu_protocol::agent_report::ReportedEngine::Core(
+                                sodashitsu_protocol::agent_report::Engine::Claude
+                            ),
+                            ..
+                        }
+                    ) {
+                        Some(
+                            slot.report_generation
+                                .get_or_insert_with(ReportGeneration::default)
+                                .revision,
+                        )
+                    } else {
+                        None
+                    };
+                    ReportSnapshot::Subagents(slot.report.children(), revision)
+                }
+                kind @ (ReportKind::WorkBinding
+                | ReportKind::Usage
+                | ReportKind::Child { .. }
+                | ReportKind::ChildUsage { .. }) => {
+                    let running = match &kind {
+                        ReportKind::Child {
+                            id,
+                            revision,
+                            require_active,
+                        }
+                        | ReportKind::ChildUsage {
+                            id,
+                            revision,
+                            require_active,
+                            ..
+                        } => {
+                            let generation =
+                                slot.report_generation.as_ref().ok_or(Failure::Changed)?;
+                            if generation.revision != *revision
+                                || !matches!(
+                                    slot.report.parent(),
+                                    sodashitsu_protocol::agent_report::State::Reported {
+                                        engine:
+                                            sodashitsu_protocol::agent_report::ReportedEngine::Core(
+                                                sodashitsu_protocol::agent_report::Engine::Claude
+                                            ),
+                                        ..
+                                    }
+                                )
+                            {
+                                return Err(Failure::Changed);
+                            }
+                            let running = slot.report.child_is_active(id);
+                            if *require_active && !running {
+                                return Err(Failure::NotFound);
+                            }
+                            running
+                        }
+                        _ => false,
+                    };
                     let handle = slot.handle.as_ref().ok_or(Failure::Changed)?;
                     let run = handle.binding_run();
                     let origin = slot
@@ -3232,7 +5650,7 @@ impl State {
                     let generation = slot
                         .report_generation
                         .get_or_insert_with(ReportGeneration::default);
-                    ReportSnapshot::WorkBinding(BindingScope::new(
+                    let mut scope = BindingScope::new(
                         job.target.clone(),
                         run,
                         Arc::downgrade(&generation.gate),
@@ -3240,7 +5658,36 @@ impl State {
                         slot.report.parent().clone(),
                         origin,
                         handle.directory_probe(),
-                    ))
+                    );
+                    if matches!(&kind, ReportKind::Usage)
+                        && matches!(
+                            slot.report.parent(),
+                            agent_report::State::Reported {
+                                engine: agent_report::ReportedEngine::Cursor,
+                                ..
+                            }
+                        )
+                    {
+                        scope = scope.with_cursor_usage(
+                            generation.cursor.snapshot(),
+                            &generation.cursor_gate,
+                        );
+                    }
+                    if let ReportKind::ChildUsage { id, started_at, .. } = &kind {
+                        let current = slot.report.child_started_at(id);
+                        let actual = current.flatten();
+                        if started_at.is_some() && current.is_some() && actual != *started_at {
+                            return Err(Failure::Changed);
+                        }
+                        let established = started_at.or(actual);
+                        let proof =
+                            established.map(|at| slot.report.child_usage_proof(id, at, running));
+                        ReportSnapshot::ChildUsage(scope, established, running, proof)
+                    } else if matches!(kind, ReportKind::Child { .. }) {
+                        ReportSnapshot::Child(scope, running)
+                    } else {
+                        ReportSnapshot::WorkBinding(scope)
+                    }
                 }
             })
         });
@@ -3269,10 +5716,65 @@ impl State {
             let _ = job.reply.send(result);
             return;
         }
+        #[cfg(target_os = "linux")]
+        let operation = match job.operation {
+            Operation::WorktreeManagement(request, grant, broker) => {
+                let result = if self.clients.status() == Status::Running
+                    && self.auth.verify_normal_session(&job.secret)
+                {
+                    self.manage_worktree(request, job.secret, grant, broker)
+                        .await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            Operation::WorkspaceOrganizationItems(grant) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.read_organization_items(job.secret, grant).await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            Operation::WorkspaceOrganizationItem(request, grant) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.organize_workspace_granted(request, job.secret, grant)
+                        .await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            Operation::WorkspaceOrganization(request) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.organize_workspace(request, job.secret).await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            operation => operation,
+        };
+        #[cfg(not(target_os = "linux"))]
+        let operation = job.operation;
         let result = if self.clients.status() == Status::Fault {
             Err(Error::Persistence)
         } else if self.auth.verify_session(Some(&job.secret)) {
-            self.execute(job.operation).await
+            self.execute(operation).await
         } else {
             Err(Error::Unauthorized)
         };
@@ -3356,9 +5858,41 @@ pub(super) async fn run(
     }
     while state.clients.status() == Status::Running {
         #[cfg(target_os = "linux")]
+        let display_deadline =
+            if !state.display_interests.is_empty() || state.display_pending.is_some() {
+                Some(state.display_due.unwrap_or_else(tokio::time::Instant::now))
+            } else {
+                None
+            };
+        #[cfg(not(target_os = "linux"))]
+        let display_deadline = None;
+        #[cfg(target_os = "linux")]
         let completion_deadline = state.completion_deadline();
+        #[cfg(target_os = "linux")]
+        let auto_deadline = state.auto_deadline();
+        #[cfg(target_os = "linux")]
+        let quota_deadline = state
+            .slots
+            .values()
+            .filter_map(|slot| slot.pending_quota.as_ref().map(|p| p.next))
+            .min();
+        #[cfg(not(target_os = "linux"))]
+        let quota_deadline: Option<tokio::time::Instant> = None;
         #[cfg(not(target_os = "linux"))]
         let completion_deadline: Option<tokio::time::Instant> = None;
+        #[cfg(not(target_os = "linux"))]
+        let auto_deadline: Option<tokio::time::Instant> = None;
+        #[cfg(target_os = "linux")]
+        let display_result = async {
+            match &mut state.display_pending {
+                Some(pending) => {
+                    let _ = (&mut pending.receive).await;
+                }
+                None => std::future::pending().await,
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
+        let display_result = std::future::pending::<()>();
         #[cfg(target_os = "linux")]
         let graph_deadline = if state.graph_flight.is_none() {
             state.graph_sampling.deadline(tokio::time::Instant::now())
@@ -3389,6 +5923,30 @@ pub(super) async fn run(
         #[cfg(not(target_os = "linux"))]
         let flight = std::future::pending::<()>();
         #[cfg(target_os = "linux")]
+        let has_popup_connections = !state.popup_connections.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_popup_connections = false;
+        #[cfg(target_os = "linux")]
+        let popup_connection = state.popup_connections.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let popup_connection = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
+        let has_popup_exits = !state.popup_exits.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_popup_exits = false;
+        #[cfg(target_os = "linux")]
+        let popup_exit = state.popup_exits.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let popup_exit = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
+        let has_command_exits = !state.command_exits.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_command_exits = false;
+        #[cfg(target_os = "linux")]
+        let command_exit = state.command_exits.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let command_exit = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
         let has_completion_flights = !state.completion_flights.is_empty();
         #[cfg(not(target_os = "linux"))]
         let has_completion_flights = false;
@@ -3396,18 +5954,61 @@ pub(super) async fn run(
         let completion_result = state.completion_flights.join_next();
         #[cfg(not(target_os = "linux"))]
         let completion_result = std::future::pending::<()>();
+        #[cfg(target_os = "linux")]
+        let has_graph_remote_tasks = !state.graph_remote_tasks.is_empty();
+        #[cfg(not(target_os = "linux"))]
+        let has_graph_remote_tasks = false;
+        #[cfg(target_os = "linux")]
+        let graph_remote_task = state.graph_remote_tasks.join_next();
+        #[cfg(not(target_os = "linux"))]
+        let graph_remote_task = std::future::pending::<()>();
         tokio::select! {
             biased;
             _ = status.changed() => {}
+            result = graph_remote_task, if has_graph_remote_tasks => { let _ = result; }
+            _ = display_result => {
+                #[cfg(target_os = "linux")]
+                {
+                    if let Some(pending) = state.display_pending.as_ref().filter(|pending| {
+                        pending.scope.upgrade().is_some() && pending.grant.check().is_ok() && pending.target.check().is_ok()
+                    }) {
+                        let request = pending.target.request();
+                        if let Some(slot) = state.slots.get_mut(&request.pane_id()).filter(|slot| slot.active_run(request.run_id())) { slot.poll_resume(); }
+                    }
+                    state.display_pending = None;
+                }
+            }
+            _ = wait_for_graph_sample(display_deadline), if display_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                { state.display_sample(); }
+            }
             result = state.stops.join_next(), if !state.stops.is_empty() => {
                 if matches!(result, Some(Err(_))) {
                     state.clients.fault();
                 }
             }
+            result = popup_connection, if has_popup_connections => {
+                #[cfg(target_os = "linux")]
+                match result { Some(Ok(connection)) => { if state.popup_owner_left(connection).await.is_err() { state.clients.fault(); } }, Some(Err(_)) => state.clients.fault(), None => {} }
+                #[cfg(not(target_os = "linux"))]
+                let _ = result;
+            }
+            result = popup_exit, if has_popup_exits => {
+                #[cfg(target_os = "linux")]
+                match result { Some(Ok((connection,launch,pane,run))) => { if state.popup_exited(connection,launch,pane,run).await.is_err() { state.clients.fault(); } }, Some(Err(_)) => state.clients.fault(), None => {} }
+                #[cfg(not(target_os = "linux"))]
+                let _ = result;
+            }
+            result = command_exit, if has_command_exits => {
+                #[cfg(target_os = "linux")]
+                match result { Some(Ok((pane,run))) => state.command_exited(pane,run).await, Some(Err(_)) => state.clients.fault(), None => {} }
+                #[cfg(not(target_os = "linux"))]
+                let _ = result;
+            }
             result = completion_result, if has_completion_flights => {
                 #[cfg(target_os = "linux")]
                 match result {
-                    Some(Ok((pane, scope, observed))) => state.completion_settled(pane, scope, observed),
+                    Some(Ok((pane, scope, observed, workspace))) => state.completion_settled(pane, scope, observed, workspace),
                     Some(Err(_)) => state.clients.fault(),
                     None => {},
                 }
@@ -3437,15 +6038,48 @@ pub(super) async fn run(
                 #[cfg(target_os = "linux")]
                 state.graph_sample();
             }
+            _ = wait_for_graph_sample(quota_deadline), if quota_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                {
+                    for slot in state.slots.values_mut() {
+                        slot.quota_tick(tokio::time::Instant::now());
+                    }
+                }
+            }
             _ = wait_for_graph_sample(completion_deadline), if completion_deadline.is_some() => {
                 #[cfg(target_os = "linux")]
                 state.completion_tick();
+            }
+            _ = wait_for_graph_sample(auto_deadline), if auto_deadline.is_some() => {
+                #[cfg(target_os = "linux")]
+                state.auto_tick();
             }
             job = receive.recv() => {
                 let Some(job) = job else { break; };
                 state.job(job, &mut live).await;
             }
             Some(job) = live.recv() => state.authenticated_job(job).await,
+        }
+    }
+    // Revoke staged/active recipient entry points before closing the Hub queue
+    // or joining any worker; a worker observing Stopping plus a closed queue
+    // may treat the missing cleanup ACK as a synchronously retired map entry.
+    #[cfg(target_os = "linux")]
+    {
+        state.graph_delivery.stop_remote_approvals();
+        state.remote_approval_recipients.shutdown();
+        if let Some(flight) = state.graph_flight.take() {
+            flight.revoke_for_shutdown();
+            // Own the pending result until it resolves. Dropping the completed
+            // progress then releases any queued worker handle; a local tracked
+            // input continues to its own receipt before this task finishes.
+            state.graph_remote_tasks.spawn(async move {
+                let mut flight = Some(flight);
+                let _ = graph_jobs::completed(&mut flight).await;
+            });
+        }
+        if let Some((_, gate)) = state.pending_local_approval.take() {
+            gate.close();
         }
     }
     receive.close();
@@ -3456,12 +6090,21 @@ pub(super) async fn run(
     while let Some(job) = live.recv().await {
         state.authenticated_job(job).await;
     }
+    #[cfg(target_os = "linux")]
+    {
+        state.graph_remote_peers.clear();
+        while state.graph_remote_tasks.join_next().await.is_some() {}
+    }
     for slot in state.slots.values() {
         if let Some(handle) = &slot.handle {
             handle.stop();
         }
     }
     let mut complete = true;
+    #[cfg(target_os = "linux")]
+    if state.popup_shutdown().await.is_err() {
+        complete = false;
+    }
     for slot in state.slots.values_mut() {
         if slot.retire().await.is_err() {
             complete = false;
@@ -3496,7 +6139,7 @@ pub(super) mod operator_jobs;
 pub(super) mod agent_keys;
 #[cfg(target_os = "linux")]
 #[path = "graph_jobs.rs"]
-mod graph_jobs;
+pub(super) mod graph_jobs;
 
 #[path = "task_jobs.rs"]
 mod task_jobs;

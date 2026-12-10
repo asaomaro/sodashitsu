@@ -1,4 +1,5 @@
 mod agents;
+mod login_settings;
 #[cfg(target_os = "linux")]
 mod pane_arrangement;
 #[cfg(target_os = "linux")]
@@ -10,12 +11,20 @@ mod pane_transfer;
 #[path = "http/tab_management.rs"]
 mod tab_management;
 #[cfg(target_os = "linux")]
+mod web_management;
+#[cfg(target_os = "linux")]
 #[path = "http/workspace_management.rs"]
 mod workspace_management;
+#[cfg(target_os = "linux")]
+#[path = "http/workspace_organization.rs"]
+mod workspace_organization;
+#[cfg(target_os = "linux")]
+mod worktree_management;
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
 mod artifacts;
+mod browser_context;
 #[cfg(target_os = "linux")]
 mod clipboard_image;
 mod displays;
@@ -32,6 +41,7 @@ mod reminders;
 mod schedules;
 #[cfg(target_os = "linux")]
 mod terminal_files;
+mod terminal_launch;
 mod work;
 use super::{Shared, lifecycle::Status, ws};
 use crate::auth::{Command, Reply, Secret};
@@ -108,7 +118,12 @@ fn valid_origin(request: &Request, shared: &Shared) -> bool {
     {
         return false;
     }
-    if request.uri().query().is_some() {
+    if request.uri().query().is_some()
+        && !(cfg!(target_os = "linux")
+            && request.method() == axum::http::Method::GET
+            && request.uri().path() == "/desktop-cdp"
+            && request.uri().query() == Some("role=bridge"))
+    {
         return false;
     }
     if let Some(authority) = request.uri().authority()
@@ -273,9 +288,12 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     };
     let status = response.status();
     let allow = response.headers().get(header::ALLOW).cloned();
+    let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
         #[cfg(target_os = "linux")]
-        let machine = tab_management::sanitize(&response)
+        let machine = workspace_organization::sanitize(&response)
+            .or_else(|| worktree_management::sanitize(&response))
+            .or_else(|| tab_management::sanitize(&response))
             .or_else(|| pane_transfer::sanitize(&response))
             .or_else(|| machines::sanitize(&response))
             .or_else(|| reminders::sanitize(&response))
@@ -304,9 +322,10 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
             .insert(header::CONNECTION, "close".parse().unwrap());
     }
     if status == StatusCode::TOO_MANY_REQUESTS {
-        response
-            .headers_mut()
-            .insert(header::RETRY_AFTER, "1".parse().unwrap());
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            retry_after.unwrap_or_else(|| "1".parse().unwrap()),
+        );
     }
     if artifact {
         artifacts::secure_headers(&mut response);
@@ -315,10 +334,42 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
 }
 async fn receive_body(request: Request, next: Next) -> Response {
     let limit = if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::GET
+        && matches!(
+            request.uri().path(),
+            "/api/v1/desktop-share" | "/api/v1/cdp-view" | "/desktop-cdp"
+        ) {
+        0
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == sodashitsu_protocol::worktree_management::PATH
+    {
+        sodashitsu_protocol::worktree_management::MAX_BODY_BYTES
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/workspace-organization"
+    {
+        512 * 1024
+    } else if cfg!(target_os = "linux")
         && request.method() == axum::http::Method::POST
         && request.uri().path() == "/api/v1/terminal/move-pane/screen"
     {
         1024
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/pane-management"
+    {
+        sodashitsu_protocol::local_tui::MANAGE_PANE_BODY_BYTES
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/workspace-management"
+    {
+        sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_BODY_BYTES
+    } else if cfg!(target_os = "linux")
+        && request.method() == axum::http::Method::POST
+        && request.uri().path() == "/api/v1/tab-management"
+    {
+        sodashitsu_protocol::local_tui::MANAGE_TAB_BODY_BYTES
     } else if cfg!(target_os = "linux")
         && request.method() == axum::http::Method::POST
         && (request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_TAB_PATH
@@ -379,46 +430,7 @@ async fn bounded_body(request: Request, next: Next, limit: usize) -> Response {
         }
     }
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Login {
-    token: String,
-}
-async fn login(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
-    if !shared.clients.login_allowed() {
-        return failure(StatusCode::TOO_MANY_REQUESTS);
-    }
-    let content_type = single(&headers, "content-type").and_then(|value| value.split(';').next());
-    if content_type != Some("application/json") {
-        return failure(StatusCode::BAD_REQUEST);
-    }
-    let Ok(login) = serde_json::from_slice::<Login>(&body) else {
-        return failure(StatusCode::BAD_REQUEST);
-    };
-    let Ok(token) = Secret::parse(&login.token) else {
-        return failure(StatusCode::UNAUTHORIZED);
-    };
-    let Ok(mut operation) = shared.auth.submit(Command::Login { token }) else {
-        return failure(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    match operation.wait().await {
-        Ok(Reply::Login {
-            session_id: Some(id),
-        }) if shared.clients.status() == Status::Running => {
-            let Ok(cookie) = shared.auth.cookies().build_set(&id, shared.access.secure) else {
-                return failure(StatusCode::SERVICE_UNAVAILABLE);
-            };
-            let Ok(cookie) = cookie.parse::<axum::http::HeaderValue>() else {
-                return failure(StatusCode::SERVICE_UNAVAILABLE);
-            };
-            let mut response = Json(json!({"authenticated":true})).into_response();
-            response.headers_mut().insert(header::SET_COOKIE, cookie);
-            response
-        }
-        Ok(Reply::Login { session_id: None }) => failure(StatusCode::UNAUTHORIZED),
-        _ => failure(StatusCode::SERVICE_UNAVAILABLE),
-    }
-}
+pub(super) use login_settings::LoginAttempts;
 async fn logout(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Bytes) -> Response {
     if !body.is_empty() {
         return failure(StatusCode::BAD_REQUEST);
@@ -475,7 +487,45 @@ async fn extensions(
     if !body.is_empty() {
         return failure(StatusCode::BAD_REQUEST);
     }
-    Json(shared.extensions.view()).into_response()
+    extension_response(shared.extensions.bounded_view())
+}
+async fn extension_package_candidates(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    let Some(secret) = session(&headers, &shared) else {
+        return failure(StatusCode::UNAUTHORIZED);
+    };
+    if !shared.auth.verify_normal_session(&secret) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() || uri.query().is_some() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    extension_response(
+        shared
+            .extensions
+            .call(secret, super::extensions::Operation::PackageDiscover)
+            .await,
+    )
+}
+async fn extension_approvals(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    extension_response(shared.extensions.approvals())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -486,6 +536,13 @@ struct ExtensionKey {
 #[serde(deny_unknown_fields)]
 struct ExtensionOperationId {
     operation_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtensionPackageWrite {
+    operation_id: String,
+    key: String,
+    digest: String,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -561,6 +618,39 @@ async fn extension_operation(
                 Err(error) => return operation_error(error),
             };
             return extension_response(shared.extensions.operation(&secret, id));
+        }
+        "package-install" | "package-enable" => {
+            let input = match extension_json::<ExtensionPackageWrite>(&headers, &body) {
+                Ok(input) => input,
+                Err(error) => return operation_error(error),
+            };
+            let request = (|| -> super::Result<super::extensions::PackageRequest> {
+                extension_key(&input.key)?;
+                let operation_id = target(&input.operation_id)?;
+                let digest = sodashitsu_extension_host::trust::Digest::from_hex(&input.digest)
+                    .ok_or(super::Error::InvalidInput)?;
+                let connection = target(
+                    single(&headers, "soda-connection-id").ok_or(super::Error::InvalidInput)?,
+                )?;
+                let grant = shared
+                    .clients
+                    .connection(&shared.auth, secret.clone(), connection)?;
+                if !grant.normal_session() {
+                    return Err(super::Error::Unauthorized);
+                }
+                Ok(super::extensions::PackageRequest {
+                    operation_id,
+                    key: input.key,
+                    digest,
+                    grant,
+                    enable: action == "package-enable",
+                    binding: None,
+                })
+            })();
+            match request {
+                Ok(request) => super::extensions::Operation::Package(request),
+                Err(error) => return operation_error(error),
+            }
         }
         "change" => {
             let input = match extension_json::<ExtensionChange>(&headers, &body) {
@@ -1039,6 +1129,24 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = Router::new()
         .route(
+            sodashitsu_protocol::worktree_management::PATH,
+            post(worktree_management::manage),
+        )
+        .route(web_management::PANE_PATH, post(web_management::pane))
+        .route(
+            web_management::WORKSPACE_PATH,
+            post(web_management::workspace),
+        )
+        .route(web_management::TAB_PATH, post(web_management::tab))
+        .route(
+            sodashitsu_protocol::workspace_organization::PATH,
+            get(workspace_organization::available).post(workspace_organization::manage),
+        )
+        .route(
+            "/api/v1/workspace-organization/items",
+            get(workspace_organization::items),
+        )
+        .route(
             sodashitsu_protocol::local_tui::ARRANGE_PANE_PATH,
             post(pane_arrangement::manage),
         )
@@ -1059,6 +1167,14 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
 pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
     complete_router(
         Router::new()
+            .route(
+                sodashitsu_protocol::workspace_organization::PATH,
+                get(workspace_organization::available).post(workspace_organization::manage),
+            )
+            .route(
+                "/api/v1/workspace-organization/items",
+                get(workspace_organization::items),
+            )
             .route(
                 sodashitsu_protocol::local_tui::MOVE_PANE_PATH,
                 post(pane_transfer::manage),
@@ -1105,6 +1221,18 @@ pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
 fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = router
+        .route("/api/v1/cdp-view", get(super::cdp_share::viewer))
+        .route("/desktop-cdp", get(super::cdp_share::bridge))
+        .route(
+            "/api/v1/desktop-share",
+            get(super::desktop_share::websocket),
+        )
+        .route(
+            "/api/v1/desktop-settings",
+            get(super::desktop_share::get_settings)
+                .post(super::desktop_share::set_settings)
+                .layer(axum::extract::DefaultBodyLimit::max(8192)),
+        )
         .merge(terminal_files::routes())
         .merge(machines::routes())
         .merge(clipboard_image::routes())
@@ -1120,18 +1248,33 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .route("/display-artifacts/{*rest}", any(artifacts::serve))
         .route("/assets/app.js", get(super::assets::serve))
         .route("/assets/app.css", get(super::assets::serve))
+        .route("/assets/microphoneWorklet.js", get(super::assets::serve))
+        .route("/theme-boot.js", get(super::assets::serve))
+        .route("/logo.svg", get(super::assets::serve))
         .route("/display/static.html", get(super::assets::serve))
         .route("/display/script.html", get(super::assets::serve))
         .route("/ask-view/{*path}", get(super::assets::serve))
         .route("/fonts/nerd-symbols.ttf", get(super::assets::serve))
+        .route(
+            "/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf",
+            get(super::assets::serve),
+        )
         .route("/licenses/web.txt", get(super::assets::serve))
         .route(
             "/health",
             get(|| async { Json(json!({"product":"sodashitsu","api_version":1,"ready":true})) }),
         )
-        .route("/api/v1/login", post(login))
+        .route("/api/v1/login", post(login_settings::login))
+        .route(
+            "/api/v1/login-settings",
+            get(login_settings::get).post(login_settings::post),
+        )
         .route("/api/v1/logout", post(logout))
         .route("/api/v1/session", get(get_session))
+        .route(
+            sodashitsu_protocol::browser_context::PATH,
+            get(browser_context::get),
+        )
         .route("/api/v1/state", get(state))
         .route("/api/v1/apps/catalog", post(apps::catalog))
         .route("/api/v1/apps/change", post(apps::change))
@@ -1143,6 +1286,11 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             post(apps::plugin_operation),
         )
         .route("/api/v1/extensions", get(extensions))
+        .route("/api/v1/extensions/approvals", get(extension_approvals))
+        .route(
+            "/api/v1/extensions/package-candidates",
+            get(extension_package_candidates),
+        )
         .route("/api/v1/extensions/{action}", post(extension_operation))
         .route(
             "/api/v1/extension-registrations/{action}",
@@ -1154,6 +1302,12 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             post(displays::preferences),
         )
         .route("/api/v1/ws", get(websocket))
+        .route(
+            sodashitsu_protocol::terminal_launch::PATH,
+            post(terminal_launch::create).layer(axum::extract::DefaultBodyLimit::max(
+                sodashitsu_protocol::terminal_launch::MAX_BODY,
+            )),
+        )
         .route("/api/v1/workspaces", post(create_workspace))
         .route("/api/v1/workspace-operations", post(workspace_operation))
         .route(

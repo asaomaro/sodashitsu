@@ -1,5 +1,5 @@
 //! Geometry for the current pane graph, in world coordinates.
-use crate::GRAPH_COORDINATE_LIMIT;
+use crate::{GRAPH_COORDINATE_LIMIT, graph_links::Endpoint};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -75,6 +75,7 @@ impl Top {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum FrameId<'a> {
     Workspace(Uuid),
+    Machine(Uuid),
     Worktree(&'a str),
 }
 
@@ -282,6 +283,62 @@ pub fn overlap_increases<'a>(
 ) -> Vec<OverlapIncrease<'a>> {
     let previous = overlap_areas(topology, before, 0.0);
     overlap_areas(topology, after, 0.0)
+        .into_iter()
+        .filter_map(|((first, second), after)| {
+            let before = previous.get(&(first, second)).copied().unwrap_or_default();
+            (after > before).then_some(OverlapIncrease {
+                first,
+                second,
+                before,
+                after,
+            })
+        })
+        .collect()
+}
+
+/// Compare the same current local topology and retained remote-node structure on
+/// both sides. Remote machines remain frames even while their peer is offline.
+pub fn graph_overlap_increases<'a>(
+    topology: &'a [Top],
+    before: &Positions,
+    after: &Positions,
+    before_remote: &BTreeMap<Endpoint, Point>,
+    after_remote: &BTreeMap<Endpoint, Point>,
+) -> Vec<OverlapIncrease<'a>> {
+    use std::collections::BTreeSet;
+    let machines: BTreeSet<_> = after_remote
+        .keys()
+        .filter_map(|key| match key {
+            Endpoint::Remote { machine_id, .. } => Some(*machine_id),
+            Endpoint::Local(_) => None,
+        })
+        .collect();
+    let areas = |local: &Positions, remote: &BTreeMap<Endpoint, Point>| {
+        let mut groups: Vec<_> = topology.iter().map(|top| top_frames(top, local)).collect();
+        groups.extend(machines.iter().map(|machine_id| {
+            let points = after_remote
+                .keys()
+                .filter_map(|key| match key {
+                    Endpoint::Remote {
+                        machine_id: current,
+                        ..
+                    } if current == machine_id => remote.get(key).copied(),
+                    _ => None,
+                })
+                .filter(|point| point.is_bounded());
+            enclosing_points(points).map(|rect| TopFrames {
+                outer: Frame {
+                    id: FrameId::Machine(*machine_id),
+                    parent: None,
+                    rect,
+                },
+                children: Vec::new(),
+            })
+        }));
+        areas_from_groups(groups.len(), |_| true, |index| groups[index].as_ref(), 0.0)
+    };
+    let previous = areas(before, before_remote);
+    areas(after, after_remote)
         .into_iter()
         .filter_map(|((first, second), after)| {
             let before = previous.get(&(first, second)).copied().unwrap_or_default();

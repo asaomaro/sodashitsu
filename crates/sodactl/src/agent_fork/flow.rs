@@ -418,11 +418,11 @@ mod notice_tests {
     }
 
     #[tokio::test]
-    async fn same_directory_start_uses_the_confirmed_preview_for_both_engines() {
+    async fn same_directory_start_uses_the_confirmed_preview_for_each_fork_engine() {
         let id = Uuid::from_u128;
         let source = Child::new(id(1), id(2), id(3)).unwrap();
         let child = Child::new(id(1), id(4), id(5)).unwrap();
-        for engine in ["claude", "codex"] {
+        for engine in ["claude", "codex", "muse", "copilot"] {
             let (socket, peer) = pair(true, welcome(), async move |mut peer| {
                 let request = peer.next().await.unwrap().unwrap().into_text().unwrap();
                 assert_eq!(
@@ -547,6 +547,7 @@ fn unavailable(reason: Unavailable) -> &'static str {
         Unavailable::ExecutableUnavailable => {
             "the agent executable could not be opened for the child terminal"
         }
+        Unavailable::NameUnavailable => "no fork agent name is available",
     }
 }
 

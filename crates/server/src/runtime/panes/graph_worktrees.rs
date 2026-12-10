@@ -40,14 +40,14 @@ pub(super) struct Target {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum LocationSource {
+pub(super) enum LocationSource {
     Configured,
     Osc7,
     Foreground,
 }
 
 impl Target {
-    fn directory(&self, deadline: Instant) -> (PathBuf, LocationSource) {
+    pub(super) fn directory(&self, deadline: Instant) -> (PathBuf, LocationSource) {
         if let Some(terminal) = &self.terminal
             && let Ok(directory) = terminal.working_directory(deadline)
         {
@@ -65,6 +65,7 @@ impl Target {
         context: &Context,
         previous: Option<Cached>,
         located: oneshot::Sender<(PathBuf, LocationSource)>,
+        strict: bool,
     ) -> Reading {
         let (directory, source) = self.directory(context.deadline());
         // Each request selects the best available source. Its later rechecks
@@ -83,7 +84,11 @@ impl Target {
         }
         // Keep the verified directory even if Git consumes the rest of the budget.
         let _ = located.send((directory.clone(), source));
-        let result = git.identify(context, &directory);
+        let result = if strict {
+            git.identify_worktree(context, &directory)
+        } else {
+            git.identify(context, &directory)
+        };
         let (after, after_source) = self.directory(context.deadline());
         let verified = after_source >= source;
         let stable = after == directory && verified;
@@ -126,6 +131,11 @@ struct Cached {
     source: LocationSource,
     identity: Option<WorktreeIdentity>,
     rescan_at: Instant,
+    strict_directory: PathBuf,
+    strict_identity: Option<WorktreeIdentity>,
+    strict_confirmed: bool,
+    strict_rescan_at: Instant,
+    strict_source: LocationSource,
 }
 
 struct Entry {
@@ -133,15 +143,18 @@ struct Entry {
     cached: Cached,
     rank: u64,
     ranked_worktree: Option<PathBuf>,
+    strict_rank: u64,
+    strict_ranked_worktree: Option<PathBuf>,
 }
 
 pub(super) struct Worktrees {
     git: Probe,
-    operations: OperationPool,
+    pub(super) operations: OperationPool,
     rechecks: OperationPool,
     entries: BTreeMap<Uuid, Entry>,
     next_rank: u64,
     cursor: usize,
+    strict_cursor: usize,
 }
 
 impl Worktrees {
@@ -153,6 +166,7 @@ impl Worktrees {
             entries: BTreeMap::new(),
             next_rank: 0,
             cursor: 0,
+            strict_cursor: 0,
         }
     }
 
@@ -241,6 +255,23 @@ impl Worktrees {
         targets: &[Target],
         deadline: Instant,
     ) -> Option<impl Future<Output = Vec<Reading>> + use<>> {
+        self.start_inner(targets, deadline, false)
+    }
+
+    pub(super) fn start_strict(
+        &mut self,
+        targets: &[Target],
+        deadline: Instant,
+    ) -> Option<impl Future<Output = Vec<Reading>> + use<>> {
+        self.start_inner(targets, deadline, true)
+    }
+
+    fn start_inner(
+        &mut self,
+        targets: &[Target],
+        deadline: Instant,
+        strict: bool,
+    ) -> Option<impl Future<Output = Vec<Reading>> + use<>> {
         let current: std::collections::BTreeSet<_> = targets
             .iter()
             .map(|target| target.origin.workspace)
@@ -255,12 +286,20 @@ impl Worktrees {
                     .entries
                     .get(&target.origin.workspace)
                     .filter(|entry| entry.origin == target.origin);
-                if target.terminal.is_none()
+                if !strict
+                    && target.terminal.is_none()
                     && previous.is_some_and(|entry| entry.cached.rescan_at > now)
                 {
                     return None;
                 }
-                Some((target.clone(), previous.map(|entry| entry.cached.clone())))
+                Some((
+                    target.clone(),
+                    if strict {
+                        None
+                    } else {
+                        previous.map(|entry| entry.cached.clone())
+                    },
+                ))
             })
             .collect();
         let timeout = deadline.saturating_duration_since(now).min(QUERY_BUDGET);
@@ -268,9 +307,14 @@ impl Worktrees {
             return None;
         }
         // Rotate the starting point when slow workspaces consume a whole budget.
-        let start = self.cursor % pending.len();
+        let cursor = if strict {
+            &mut self.strict_cursor
+        } else {
+            &mut self.cursor
+        };
+        let start = *cursor % pending.len();
         pending.rotate_left(start);
-        self.cursor = self.cursor.wrapping_add(1);
+        *cursor = cursor.wrapping_add(1);
         let git = self.git.clone();
         let operations = self.operations.clone();
         let deadline = now + timeout;
@@ -285,7 +329,7 @@ impl Worktrees {
                         let (located, mut directory) = oneshot::channel();
                         let operation = operations
                             .start(left, move |context| {
-                                Ok(target.discover(&git, context, previous, located))
+                                Ok(target.discover(&git, context, previous, located, strict))
                             })
                             .ok()?;
                         match operation.wait().await {
@@ -311,6 +355,12 @@ impl Worktrees {
     }
 
     pub(super) fn adopt(&mut self, readings: Vec<Reading>, targets: &[Target]) {
+        self.adopt_inner(readings, targets, false);
+    }
+    pub(super) fn adopt_strict(&mut self, readings: Vec<Reading>, targets: &[Target]) {
+        self.adopt_inner(readings, targets, true);
+    }
+    fn adopt_inner(&mut self, readings: Vec<Reading>, targets: &[Target], strict: bool) {
         let by_workspace: BTreeMap<_, _> = readings
             .into_iter()
             .map(|reading| (reading.origin.workspace, reading))
@@ -326,6 +376,63 @@ impl Worktrees {
                 continue;
             };
             let previous = self.entries.get(&id);
+            if strict {
+                let prior = previous.filter(|entry| entry.origin == reading.origin);
+                let strict_prior =
+                    prior.filter(|entry| entry.cached.strict_directory == reading.directory);
+                let confirmed = reading.result.is_ok();
+                let identity = reading.result.ok().flatten();
+                let strict_ranked_worktree =
+                    identity.as_ref().map(|i| i.worktree.clone()).or_else(|| {
+                        if confirmed {
+                            None
+                        } else {
+                            strict_prior.and_then(|entry| entry.strict_ranked_worktree.clone())
+                        }
+                    });
+                let strict_rank = if let Some(entry) = strict_prior
+                    && entry.strict_ranked_worktree == strict_ranked_worktree
+                {
+                    entry.strict_rank
+                } else if let Some(entry) = prior
+                    && entry.ranked_worktree == strict_ranked_worktree
+                {
+                    entry.rank
+                } else {
+                    self.next_rank = self.next_rank.saturating_add(1);
+                    self.next_rank
+                };
+                let mut cached = prior.map(|entry| entry.cached.clone()).unwrap_or(Cached {
+                    directory: reading.directory.clone(),
+                    source: reading.source,
+                    identity: None,
+                    rescan_at: Instant::now(),
+                    strict_directory: reading.directory.clone(),
+                    strict_identity: None,
+                    strict_confirmed: false,
+                    strict_rescan_at: Instant::now(),
+                    strict_source: reading.source,
+                });
+                cached.strict_directory = reading.directory.clone();
+                cached.strict_identity = identity;
+                cached.strict_confirmed = confirmed;
+                cached.strict_rescan_at = reading.rescan_at;
+                cached.strict_source = reading.source;
+                let rank = prior.map_or(strict_rank, |entry| entry.rank);
+                let ranked_worktree = prior.and_then(|entry| entry.ranked_worktree.clone());
+                self.entries.insert(
+                    id,
+                    Entry {
+                        origin: reading.origin,
+                        cached,
+                        rank,
+                        ranked_worktree,
+                        strict_rank,
+                        strict_ranked_worktree,
+                    },
+                );
+                continue;
+            }
             let unavailable = reading.result.is_err();
             let identity = reading.result.unwrap_or_else(|_| {
                 previous
@@ -351,17 +458,41 @@ impl Worktrees {
                 self.next_rank = self.next_rank.saturating_add(1);
                 self.next_rank
             };
+            let previous_strict = previous.filter(|entry| entry.origin == reading.origin);
+            let strict_rank = previous_strict.map_or(rank, |entry| entry.strict_rank);
+            let strict_ranked_worktree =
+                previous_strict.and_then(|entry| entry.strict_ranked_worktree.clone());
+            let strict_identity =
+                previous_strict.and_then(|entry| entry.cached.strict_identity.clone());
+            let strict_confirmed = previous_strict.is_some_and(|entry| {
+                entry.cached.strict_confirmed && entry.cached.strict_directory == reading.directory
+            });
+            let strict_directory = previous_strict.map_or_else(
+                || reading.directory.clone(),
+                |entry| entry.cached.strict_directory.clone(),
+            );
+            let strict_rescan_at =
+                previous_strict.map_or(Instant::now(), |entry| entry.cached.strict_rescan_at);
+            let strict_source =
+                previous_strict.map_or(reading.source, |entry| entry.cached.strict_source);
             self.entries.insert(
                 id,
                 Entry {
                     origin: reading.origin,
                     rank,
                     ranked_worktree,
+                    strict_rank,
+                    strict_ranked_worktree,
                     cached: Cached {
                         directory: reading.directory,
                         source: reading.source,
                         identity,
                         rescan_at: reading.rescan_at,
+                        strict_directory,
+                        strict_identity,
+                        strict_confirmed,
+                        strict_rescan_at,
+                        strict_source,
                     },
                 },
             );
@@ -435,6 +566,7 @@ impl Worktrees {
                 if location.directory != entry.cached.directory {
                     entry.cached.directory = location.directory;
                     entry.cached.identity = None;
+                    entry.cached.strict_confirmed = false;
                     entry.cached.rescan_at = Instant::now();
                     changed = true;
                 }
@@ -443,7 +575,182 @@ impl Worktrees {
         (changed, unchecked.is_empty())
     }
 
+    pub(super) fn observe_strict_locations(
+        &mut self,
+        locations: Vec<Location>,
+        targets: &[Target],
+    ) -> (bool, bool) {
+        let mut unchecked: BTreeMap<_, _> = targets
+            .iter()
+            .filter(|target| target.terminal.is_some())
+            .map(|target| (target.origin.workspace, &target.origin))
+            .collect();
+        let mut changed = false;
+        for location in locations {
+            let id = location.origin.workspace;
+            if unchecked.get(&id) == Some(&&location.origin)
+                && let Some(entry) = self.entries.get_mut(&id)
+                && location.origin == entry.origin
+                && location.source >= entry.cached.strict_source
+            {
+                unchecked.remove(&id);
+                if location.directory != entry.cached.strict_directory {
+                    entry.cached.strict_confirmed = false;
+                    changed = true;
+                }
+            }
+        }
+        (changed, unchecked.is_empty())
+    }
+
+    pub(super) fn invalidate_strict_certainty(&mut self, targets: &[Target]) {
+        for target in targets {
+            if let Some(entry) = self.entries.get_mut(&target.origin.workspace) {
+                entry.cached.strict_confirmed = false;
+            }
+        }
+    }
+
+    pub(super) fn strict_facts(
+        &self,
+        targets: &[Target],
+    ) -> Option<Vec<sodashitsu_protocol::workspace_organization::WorkspaceFact>> {
+        let mut representatives = BTreeMap::<&Path, (u64, Uuid)>::new();
+        for target in targets {
+            let entry = self.entries.get(&target.origin.workspace)?;
+            if entry.origin != target.origin
+                || !entry.cached.strict_confirmed
+                || entry.cached.strict_rescan_at <= Instant::now()
+            {
+                return None;
+            }
+            if let Some(identity) = &entry.cached.strict_identity {
+                let candidate = (entry.strict_rank, target.origin.workspace);
+                representatives
+                    .entry(&identity.worktree)
+                    .and_modify(|prior| *prior = (*prior).min(candidate))
+                    .or_insert(candidate);
+            }
+        }
+        Some(
+            targets
+                .iter()
+                .map(|target| {
+                    let entry = &self.entries[&target.origin.workspace];
+                    let identity = entry.cached.strict_identity.as_ref();
+                    let key =
+                        |p: &Path| URL_SAFE_NO_PAD.encode(Sha256::digest(p.as_os_str().as_bytes()));
+                    sodashitsu_protocol::workspace_organization::WorkspaceFact {
+                        workspace_id: target.origin.workspace,
+                        repo_key: identity.map(|i| key(&i.common)),
+                        worktree_key: identity.map(|i| key(&i.worktree)),
+                        is_main: identity.map(|i| i.common == i.worktree),
+                        representative: identity.is_none_or(|i| {
+                            representatives
+                                .get(i.worktree.as_path())
+                                .is_some_and(|(_, id)| *id == target.origin.workspace)
+                        }),
+                        branch: None,
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// Bind the selected strict worktree records to the current metadata directories.
+    /// Paths stay inside the worker; only a digest crosses into the confirmation.
+    pub(super) async fn strict_metadata_evidence(
+        &self,
+        targets: &[Target],
+        selected: &[Uuid],
+    ) -> Result<[u8; 32], Failure> {
+        let mut records = Vec::with_capacity(selected.len());
+        for id in selected {
+            let target = targets
+                .iter()
+                .find(|target| target.origin.workspace == *id)
+                .ok_or(Failure::Changed)?;
+            let entry = self.entries.get(id).ok_or(Failure::Changed)?;
+            if entry.origin != target.origin
+                || !entry.cached.strict_confirmed
+                || entry.cached.strict_rescan_at <= Instant::now()
+            {
+                return Err(Failure::Changed);
+            }
+            let identity = entry
+                .cached
+                .strict_identity
+                .clone()
+                .ok_or(Failure::Changed)?;
+            records.push((target.clone(), identity));
+        }
+        let git = self.git.clone();
+        let operation = self
+            .operations
+            .start(Duration::from_secs(2), move |context| {
+                let result = (|| -> std::result::Result<[u8; 32], Failure> {
+                    use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+                    let mut hash = Sha256::new();
+                    hash.update(b"sodashitsu:linked-workspace-metadata:v1\0");
+                    for (target, expected) in records {
+                        let (directory, source) = target.directory(context.deadline());
+                        let common = ParentDir::open_with_policy(
+                            context,
+                            &expected.common,
+                            DirectoryPolicy::project(),
+                        )
+                        .map_err(|_| Failure::Changed)?;
+                        let worktree = ParentDir::open_with_policy(
+                            context,
+                            &expected.worktree,
+                            DirectoryPolicy::project(),
+                        )
+                        .map_err(|_| Failure::Changed)?;
+                        if git.identify_worktree(context, &directory)? != Some(expected.clone()) {
+                            return Err(Failure::Changed);
+                        }
+                        common
+                            .verify_current(context)
+                            .map_err(|_| Failure::Changed)?;
+                        worktree
+                            .verify_current(context)
+                            .map_err(|_| Failure::Changed)?;
+                        if target.directory(context.deadline()) != (directory, source) {
+                            return Err(Failure::Changed);
+                        }
+                        hash.update(target.origin.workspace.as_bytes());
+                        for metadata in [common.identity(), worktree.identity()] {
+                            hash.update(metadata.device.to_be_bytes());
+                            hash.update(metadata.inode.to_be_bytes());
+                        }
+                    }
+                    Ok(hash.finalize().into())
+                })();
+                Ok(result)
+            })
+            .map_err(|_| Failure::Failed)?;
+        match operation.wait().await {
+            Outcome::Finished(Ok(result)) => result,
+            _ => Err(Failure::Failed),
+        }
+    }
+
     pub(super) fn topology(&self, document: &SessionDocument, targets: &[Target]) -> Vec<Top> {
+        self.topology_inner(document, targets, false)
+    }
+    pub(super) fn strict_topology(
+        &self,
+        document: &SessionDocument,
+        targets: &[Target],
+    ) -> Vec<Top> {
+        self.topology_inner(document, targets, true)
+    }
+    fn topology_inner(
+        &self,
+        document: &SessionDocument,
+        targets: &[Target],
+        strict: bool,
+    ) -> Vec<Top> {
         let mut representatives = BTreeMap::<&Path, (u64, Uuid)>::new();
         let mut identities = BTreeMap::new();
         for target in targets {
@@ -452,10 +759,21 @@ impl Worktrees {
                 .entries
                 .get(&id)
                 .filter(|entry| entry.origin == target.origin)
-                && let Some(identity) = &entry.cached.identity
+                && let Some(identity) = if strict {
+                    &entry.cached.strict_identity
+                } else {
+                    &entry.cached.identity
+                }
             {
                 identities.insert(id, identity);
-                let candidate = (entry.rank, id);
+                let candidate = (
+                    if strict {
+                        entry.strict_rank
+                    } else {
+                        entry.rank
+                    },
+                    id,
+                );
                 representatives
                     .entry(&identity.worktree)
                     .and_modify(|prior| *prior = (*prior).min(candidate))
@@ -538,6 +856,191 @@ mod tests {
                 Top::Workspace(_) => None,
             })
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn strict_facts_distinguish_non_repo_and_failed_probe() {
+        let workspace = Workspace::single("/outside".into(), "/bin/sh".into()).unwrap();
+        let target = target(&workspace);
+        let mut trees = Worktrees::new();
+        trees.adopt_strict(
+            vec![Reading {
+                origin: target.origin.clone(),
+                directory: target.origin.opened.clone(),
+                source: LocationSource::Configured,
+                result: Ok(None),
+                rescan_at: Instant::now() + RESCAN,
+            }],
+            std::slice::from_ref(&target),
+        );
+        assert!(
+            trees.strict_facts(std::slice::from_ref(&target)).unwrap()[0]
+                .repo_key
+                .is_none()
+        );
+        trees.adopt_strict(
+            vec![Reading {
+                origin: target.origin.clone(),
+                directory: target.origin.opened.clone(),
+                source: LocationSource::Configured,
+                result: Err(Failure::Changed),
+                rescan_at: Instant::now() + RESCAN,
+            }],
+            std::slice::from_ref(&target),
+        );
+        assert!(trees.strict_facts(std::slice::from_ref(&target)).is_none());
+        assert!(!trees.entries[&workspace.id].cached.strict_confirmed);
+    }
+
+    #[test]
+    fn strict_directory_change_preserves_graph_cache_on_success_and_failure() {
+        let workspace = Workspace::single("/original".into(), "/bin/sh".into()).unwrap();
+        let target = target(&workspace);
+        let targets = std::slice::from_ref(&target);
+        let mut trees = Worktrees::new();
+        trees.adopt(
+            vec![reading(&target, "/repo/.git/worktrees/original")],
+            targets,
+        );
+        let entry = &trees.entries[&workspace.id];
+        let original = (
+            entry.cached.directory.clone(),
+            entry.cached.identity.clone(),
+            entry.cached.rescan_at,
+            entry.rank,
+            entry.ranked_worktree.clone(),
+        );
+        for succeeds in [true, false] {
+            let result = if succeeds {
+                Ok(Some(WorktreeIdentity {
+                    common: "/repo/.git".into(),
+                    worktree: "/repo/.git/worktrees/other".into(),
+                }))
+            } else {
+                Err(Failure::Changed)
+            };
+            trees.adopt_strict(
+                vec![Reading {
+                    origin: target.origin.clone(),
+                    directory: "/other".into(),
+                    source: LocationSource::Configured,
+                    result,
+                    rescan_at: Instant::now() + RESCAN,
+                }],
+                targets,
+            );
+            let entry = &trees.entries[&workspace.id];
+            assert_eq!(
+                (
+                    entry.cached.directory.clone(),
+                    entry.cached.identity.clone(),
+                    entry.cached.rescan_at,
+                    entry.rank,
+                    entry.ranked_worktree.clone()
+                ),
+                original
+            );
+            assert_eq!(entry.cached.strict_directory, PathBuf::from("/other"));
+            assert_eq!(trees.strict_facts(targets).is_some(), succeeds);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn strict_probe_identifies_unborn_repo_without_changing_graph_cache() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("soda-unborn-strict-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        crate::runtime::git_history::tests::fixture_git(&root, &["init", "-q"]);
+        let workspace = Workspace::single(root.to_str().unwrap().into(), "/bin/sh".into()).unwrap();
+        let targets = [target(&workspace)];
+        let mut snapshot = Snapshot::empty(0);
+        snapshot.workspaces.push(workspace.clone());
+        let document = SessionDocument::new(snapshot).unwrap();
+        let mut trees = Worktrees::new();
+        let read = trees
+            .start(&targets, Instant::now() + Duration::from_secs(2))
+            .unwrap()
+            .await;
+        trees.adopt(read, &targets);
+        let before = trees.topology(&document, &targets);
+        let rank = trees.entries[&workspace.id].rank;
+        assert!(trees.entries[&workspace.id].cached.identity.is_none());
+        trees.invalidate_strict_certainty(&targets);
+        let read = trees
+            .start_strict(&targets, Instant::now() + Duration::from_secs(2))
+            .unwrap()
+            .await;
+        trees.adopt_strict(read, &targets);
+        let facts = trees.strict_facts(&targets).unwrap();
+        assert!(facts[0].repo_key.is_some());
+        assert_eq!(facts[0].is_main, Some(true));
+        assert_eq!(trees.topology(&document, &targets), before);
+        assert_eq!(trees.entries[&workspace.id].rank, rank);
+        assert!(trees.entries[&workspace.id].cached.identity.is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn linked_metadata_evidence_changes_when_same_path_is_recreated() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("soda-linked-metadata-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        crate::runtime::git_history::tests::fixture_git(&root, &["init", "-q"]);
+        let workspace = Workspace::single(root.to_str().unwrap().into(), "/bin/sh".into()).unwrap();
+        let targets = [target(&workspace)];
+        let mut trees = Worktrees::new();
+        let read = trees
+            .start_strict(&targets, Instant::now() + Duration::from_secs(2))
+            .unwrap()
+            .await;
+        trees.adopt_strict(read, &targets);
+        let before = trees
+            .strict_metadata_evidence(&targets, &[workspace.id])
+            .await
+            .unwrap();
+        fs::rename(root.join(".git"), root.join("saved-git")).unwrap();
+        crate::runtime::git_history::tests::fixture_git(&root, &["init", "-q"]);
+        let after = trees
+            .strict_metadata_evidence(&targets, &[workspace.id])
+            .await
+            .unwrap();
+        assert_ne!(before, after);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn strict_failed_probe_never_reuses_prior_confirmed_cache() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let root = std::env::temp_dir().join(format!("soda-failed-strict-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let git = root.join("git");
+        fs::write(&git, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
+        let workspace = Workspace::single(root.to_str().unwrap().into(), "/bin/sh".into()).unwrap();
+        let targets = [target(&workspace)];
+        let mut trees = Worktrees::new();
+        trees.git = Probe::detect(Some(root.as_os_str()));
+        trees.adopt_strict(
+            vec![Reading {
+                origin: targets[0].origin.clone(),
+                directory: root.clone(),
+                source: LocationSource::Configured,
+                result: Ok(None),
+                rescan_at: Instant::now() + RESCAN,
+            }],
+            &targets,
+        );
+        assert!(trees.strict_facts(&targets).is_some());
+        for _ in 0..2 {
+            trees.invalidate_strict_certainty(&targets);
+            let read = trees
+                .start_strict(&targets, Instant::now() + Duration::from_secs(2))
+                .unwrap()
+                .await;
+            trees.adopt_strict(read, &targets);
+            assert!(trees.strict_facts(&targets).is_none());
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

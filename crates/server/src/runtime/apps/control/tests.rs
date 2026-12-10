@@ -182,11 +182,13 @@ fn outcome(v: &Value) -> Value {
     serde_json::from_str::<Value>(v["result_json"].as_str().unwrap()).unwrap()["outcome"].clone()
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn actual_hub_creates_moves_removes_views_sets_project_and_closes_apps_without_pty() {
+async fn actual_hub_creates_worker_and_switches_without_spawning_a_second_process() {
     let f = Fixture::new(false).await;
     let selection = f.selection();
     let create = f
-        .change(json!({"kind":"create","workspace_id":f.workspace,"selection":selection}))
+        .change(
+            json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":selection}),
+        )
         .await;
     let made = outcome(&create);
     let pane = Id::parse(made["pane_id"].as_str().unwrap()).unwrap();
@@ -197,6 +199,43 @@ async fn actual_hub_creates_moves_removes_views_sets_project_and_closes_apps_wit
         .panes
         .call(f.secret.clone(), Operation::Status(pane.as_uuid()))
         .await;
+    let created_doc = f.server.shared.panes.current().unwrap();
+    let created_tab = created_doc.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id.to_string() == tab.as_str().unwrap())
+        .unwrap();
+    assert_eq!(created_tab.label, "App");
+    let worker = created_tab.focused_pane_id;
+    assert_ne!(worker, pane.as_uuid());
+    assert_eq!(
+        created_tab
+            .panes
+            .iter()
+            .filter(|p| p.content.terminal().is_some())
+            .count(),
+        1
+    );
+    let before = f
+        .server
+        .shared
+        .panes
+        .call(f.secret.clone(), Operation::Status(worker))
+        .await
+        .unwrap();
+    let switched = f
+        .change(json!({"kind":"set_perspective","tab_id":tab,"perspective":"terminal"}))
+        .await;
+    let after = f
+        .server
+        .shared
+        .panes
+        .call(f.secret.clone(), Operation::Status(worker))
+        .await
+        .unwrap();
+    assert_eq!(before["status"], "running");
+    assert_eq!(before["run_id"], after["run_id"]);
+    assert_eq!(before["pid"], after["pid"]);
     let view=f.change(json!({"kind":"add_view","tab_id":tab,"pane_id":pane,"view_id":"details","target":"tab","placement":"right","selection":selection})).await;
     let instance = outcome(&view)["instance_id"].clone();
     let moved=f.change(json!({"kind":"move_view","instance_id":instance,"placement":"float","selection":selection})).await;
@@ -217,13 +256,19 @@ async fn actual_hub_creates_moves_removes_views_sets_project_and_closes_apps_wit
     let disk =
         SessionDocument::parse(&std::fs::read(f.path.join("session.json")).unwrap()).unwrap();
     f.finish().await;
-    for v in [create, view, moved, removed, project, closed] {
+    for v in [create, switched, view, moved, removed, project, closed] {
         assert_eq!(v["status"], "succeeded");
         assert_eq!(v["effect"], "applied");
     }
     assert_eq!(no_pty, Err(Error::NotFound));
     assert_eq!(placement, sodashitsu_domain::ViewPlacement::Float);
-    assert_eq!(current.snapshot().workspaces[0].tabs.len(), 1);
+    assert_eq!(current.snapshot().workspaces[0].tabs.len(), 2);
+    let remaining = current.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id.to_string() == tab.as_str().unwrap())
+        .unwrap();
+    assert!(remaining.app_perspective.is_none());
     assert_eq!(*current, disk);
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -233,7 +278,9 @@ async fn stale_revision_digest_and_unsupported_declaration_reject_before_actual_
     let mut selection = f.selection();
     selection["digest"] = json!("0".repeat(64));
     let digest = f
-        .change(json!({"kind":"create","workspace_id":f.workspace,"selection":selection}))
+        .change(
+            json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":selection}),
+        )
         .await;
     let mut stale = serde_json::to_value(
         f.request(json!({"kind":"set_project","workspace_id":f.workspace,"project_dir":null})),
@@ -259,11 +306,11 @@ async fn stale_revision_digest_and_unsupported_declaration_reject_before_actual_
 async fn explicit_project_requirement_is_checked_at_config_selection_and_not_inferred_from_cwd() {
     let f = Fixture::new(true).await;
     let denied = f
-        .change(json!({"kind":"create","workspace_id":f.workspace,"selection":f.selection()}))
+        .change(json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}))
         .await;
     let project=f.change(json!({"kind":"set_project","workspace_id":f.workspace,"project_dir":f.path.to_str().unwrap()})).await;
     let allowed = f
-        .change(json!({"kind":"create","workspace_id":f.workspace,"selection":f.selection()}))
+        .change(json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}))
         .await;
     f.finish().await;
     assert_eq!(denied["status"], "rejected");
@@ -290,8 +337,9 @@ async fn expired_actual_connection_is_rechecked_in_the_hub_after_queue_acceptanc
         .clients
         .connection(&f.server.shared.auth, f.secret.clone(), lease.id())
         .unwrap();
-    let request =
-        f.request(json!({"kind":"create","workspace_id":f.workspace,"selection":f.selection()}));
+    let request = f.request(
+        json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}),
+    );
     let id = request.operation_id();
     f.server
         .shared
@@ -312,8 +360,9 @@ async fn expired_actual_connection_is_rechecked_in_the_hub_after_queue_acceptanc
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn same_known_intent_is_never_replayed_after_the_source_revision_advances() {
     let f = Fixture::new(false).await;
-    let request =
-        f.request(json!({"kind":"create","workspace_id":f.workspace,"selection":f.selection()}));
+    let request = f.request(
+        json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}),
+    );
     let id = request.operation_id();
     f.submit(request.clone()).unwrap();
     let first = f.wait(id).await;
@@ -330,8 +379,9 @@ async fn shutdown_waits_for_caller_independent_actual_app_save_before_joining_jo
  {
     let f = Fixture::new(false).await;
     let (entered, release) = f.server.shared.files.pause_next_domain_save();
-    let request =
-        f.request(json!({"kind":"create","workspace_id":f.workspace,"selection":f.selection()}));
+    let request = f.request(
+        json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}),
+    );
     let id = request.operation_id();
     let broker = f.server.shared.apps.clone();
     let source = f.server.shared.panes.source();
@@ -373,8 +423,9 @@ async fn shutdown_waits_for_caller_independent_actual_app_save_before_joining_jo
 async fn actual_replaced_save_with_cleanup_failure_is_published_and_journal_never_reports_none() {
     let f = Fixture::new(false).await;
     let (entered, release) = f.server.shared.files.pause_next_domain_prepared();
-    let request =
-        f.request(json!({"kind":"create","workspace_id":f.workspace,"selection":f.selection()}));
+    let request = f.request(
+        json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}),
+    );
     let id = request.operation_id();
     f.submit(request).unwrap();
     entered.await.unwrap();
@@ -411,15 +462,20 @@ async fn actual_replaced_save_with_cleanup_failure_is_published_and_journal_neve
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn offline_bindings_can_remove_views_change_project_and_close_app_tab_without_live_author() {
+async fn offline_bindings_can_switch_perspective_and_close_app_tab_without_live_author() {
     let f = Fixture::new(false).await;
     let selection = f.selection();
     let create = f
-        .change(json!({"kind":"create","workspace_id":f.workspace,"selection":selection}))
+        .change(
+            json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":selection}),
+        )
         .await;
     let made = outcome(&create);
     let view=f.change(json!({"kind":"add_view","tab_id":made["tab_id"],"pane_id":made["pane_id"],"view_id":"details","target":"tab","placement":"right","selection":selection})).await;
     f.disable().await;
+    let switched = f
+        .change(json!({"kind":"set_perspective","tab_id":made["tab_id"],"perspective":"terminal"}))
+        .await;
     let removed = f
         .change(json!({"kind":"remove_view","instance_id":outcome(&view)["instance_id"]}))
         .await;
@@ -438,7 +494,7 @@ async fn offline_bindings_can_remove_views_change_project_and_close_app_tab_with
         .tabs
         .len();
     f.finish().await;
-    for v in [removed, project, closed] {
+    for v in [switched, removed, project, closed] {
         assert_eq!(v["status"], "succeeded");
         assert_eq!(v["effect"], "applied");
     }
@@ -448,8 +504,9 @@ async fn offline_bindings_can_remove_views_change_project_and_close_app_tab_with
 async fn admitted_save_finishes_after_its_author_stops_and_retains_an_inactive_binding() {
     let f = Fixture::new(false).await;
     let (entered, release) = f.server.shared.files.pause_next_domain_save();
-    let request =
-        f.request(json!({"kind":"create","workspace_id":f.workspace,"selection":f.selection()}));
+    let request = f.request(
+        json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}),
+    );
     let id = request.operation_id();
     f.submit(request).unwrap();
     entered.await.unwrap();
@@ -472,8 +529,9 @@ async fn admitted_save_finishes_after_its_author_stops_and_retains_an_inactive_b
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn known_result_remains_read_only_when_the_actual_hub_queue_has_no_free_slot() {
     let f = Fixture::new(false).await;
-    let request =
-        f.request(json!({"kind":"create","workspace_id":f.workspace,"selection":f.selection()}));
+    let request = f.request(
+        json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}),
+    );
     let id = request.operation_id();
     f.submit(request.clone()).unwrap();
     let first = f.wait(id).await;
@@ -495,11 +553,19 @@ async fn actual_session_only_topology_http_cannot_bypass_app_or_view_admission()
     let f = Fixture::new(false).await;
     let selection = f.selection();
     let create = f
-        .change(json!({"kind":"create","workspace_id":f.workspace,"selection":selection}))
+        .change(
+            json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":selection}),
+        )
         .await;
     let made = outcome(&create);
     let before = f.server.shared.panes.current().unwrap();
     let terminal_tab = before.snapshot().workspaces[0].tabs[0].id;
+    let app_worker = before.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id.to_string() == made["tab_id"].as_str().unwrap())
+        .unwrap()
+        .focused_pane_id;
     let view=f.change(json!({"kind":"add_view","tab_id":terminal_tab,"pane_id":f.pane,"view_id":"details","target":"tab","placement":"right","selection":selection})).await;
     assert_eq!(view["status"], "succeeded");
     let before = f.server.shared.panes.current().unwrap();
@@ -513,6 +579,7 @@ async fn actual_session_only_topology_http_cannot_bypass_app_or_view_admission()
     let mut statuses = Vec::new();
     for body in [
         json!({"op":"close_pane","pane_id":made["pane_id"]}),
+        json!({"op":"close_pane","pane_id":app_worker}),
         json!({"op":"close_tab","tab_id":made["tab_id"],"expected_pane_ids":null}),
         json!({"op":"close_pane","pane_id":f.pane}),
     ] {
@@ -551,4 +618,190 @@ async fn actual_session_only_topology_http_cannot_bypass_app_or_view_admission()
     assert_eq!(removed, reqwest::StatusCode::CONFLICT);
     assert!(unchanged);
     assert_eq!(closed["status"], "succeeded");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_create_save_never_publishes_half_the_app_and_worker() {
+    let f = Fixture::new(false).await;
+    let before = f.server.shared.panes.current().unwrap();
+    let (entered, release) = f.server.shared.files.pause_next_domain_save();
+    let request = f.request(
+        json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()}),
+    );
+    let id = request.operation_id();
+    f.submit(request).unwrap();
+    entered.await.unwrap();
+    let mut disk = serde_json::to_value(&*before).unwrap();
+    disk["snapshot"]["saved_ms"] = json!(u64::MAX);
+    std::fs::write(
+        f.path.join("session.json"),
+        serde_json::to_vec(&disk).unwrap(),
+    )
+    .unwrap();
+    drop(release);
+    let receipt = f.wait(id).await;
+    let after = f.server.shared.panes.current().unwrap();
+    assert!(Arc::ptr_eq(&before, &after));
+    assert_ne!(receipt["status"], "succeeded");
+    drop(f.lease);
+    let _ = f.server.shutdown().await;
+    std::fs::remove_dir_all(f.path).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn create_rejects_missing_project_without_falling_back_to_home_or_current() {
+    let f = Fixture::new(false).await;
+    let missing = f.path.join("missing-project");
+    let project = f.change(json!({"kind":"set_project","workspace_id":f.workspace,"project_dir":missing.to_str().unwrap()})).await;
+    assert_eq!(project["status"], "succeeded");
+    let before = f.server.shared.panes.current().unwrap();
+    let create = f.change(json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":f.selection()})).await;
+    let after = f.server.shared.panes.current().unwrap();
+    assert_eq!(create["status"], "rejected");
+    assert_eq!(create["effect"], "none");
+    assert!(Arc::ptr_eq(&before, &after));
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn last_worker_close_through_apps_removes_tab_and_stops_worker() {
+    let f = Fixture::new(false).await;
+    let selection = f.selection();
+    let created = f
+        .change(
+            json!({"kind":"create","label":"App","workspace_id":f.workspace,"selection":selection}),
+        )
+        .await;
+    let made = outcome(&created);
+    let before = f.server.shared.panes.current().unwrap();
+    let tab = before.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id.to_string() == made["tab_id"].as_str().unwrap())
+        .unwrap();
+    let worker = tab.focused_pane_id;
+    let app = Id::parse(made["pane_id"].as_str().unwrap())
+        .unwrap()
+        .as_uuid();
+    assert_eq!(
+        f.server
+            .shared
+            .panes
+            .call(f.secret.clone(), Operation::Status(worker))
+            .await
+            .unwrap()["status"],
+        "running"
+    );
+    let closed = f
+        .change(json!({"kind":"close_pane","pane_id":worker}))
+        .await;
+    assert_eq!(closed["status"], "succeeded");
+    let after = f.server.shared.panes.current().unwrap();
+    assert!(
+        !after.snapshot().workspaces[0]
+            .tabs
+            .iter()
+            .any(|t| t.id.to_string() == made["tab_id"].as_str().unwrap())
+    );
+    assert_eq!(
+        f.server
+            .shared
+            .panes
+            .call(f.secret.clone(), Operation::Status(worker))
+            .await,
+        Err(Error::NotFound)
+    );
+    assert_eq!(
+        f.server
+            .shared
+            .panes
+            .call(f.secret.clone(), Operation::Status(app))
+            .await,
+        Err(Error::NotFound)
+    );
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn builtin_app_and_views_use_real_journal_without_extension_context() {
+    let f = Fixture::new(false).await;
+    f.disable().await;
+    let no_project = f
+        .change(json!({"kind":"create_builtin","workspace_id":f.workspace,"label":"開発"}))
+        .await;
+    assert_eq!(no_project["status"], "rejected");
+    let project = f.change(json!({"kind":"set_project","workspace_id":f.workspace,"project_dir":f.path.to_str().unwrap()})).await;
+    assert_eq!(project["status"], "succeeded");
+    let created = f
+        .change(json!({"kind":"create_builtin","workspace_id":f.workspace,"label":"開発"}))
+        .await;
+    assert_eq!(created["status"], "succeeded");
+    let made = outcome(&created);
+    let tab = made["tab_id"].clone();
+    let pane = made["pane_id"].clone();
+    let document = f.server.shared.panes.current().unwrap();
+    let actual = document.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .find(|t| t.id.to_string() == tab.as_str().unwrap())
+        .unwrap();
+    assert_eq!(actual.label, "開発");
+    assert_eq!(
+        actual
+            .panes
+            .iter()
+            .filter(|p| p.content.terminal().is_some())
+            .count(),
+        1
+    );
+    assert!(actual.panes.iter().any(|p| matches!(&p.content, PaneContent::App { binding } if binding.extension_key == BUILTIN_WORKSPACE)));
+    let invalid = f.change(json!({"kind":"add_builtin_view","tab_id":tab,"pane_id":pane,"view_id":"files","placement":"top"})).await;
+    assert_eq!(invalid["status"], "rejected");
+    let added = f.change(json!({"kind":"add_builtin_view","tab_id":tab,"pane_id":pane,"view_id":"files","placement":"left"})).await;
+    assert_eq!(added["status"], "succeeded");
+    let instance = outcome(&added)["instance_id"].clone();
+    let invalid_move = f
+        .change(json!({"kind":"move_builtin_view","instance_id":instance,"placement":"bottom"}))
+        .await;
+    assert_eq!(invalid_move["status"], "rejected");
+    let moved = f
+        .change(json!({"kind":"move_builtin_view","instance_id":instance,"placement":"right"}))
+        .await;
+    assert_eq!(moved["status"], "succeeded");
+    let current = f.server.shared.panes.current().unwrap();
+    let view = current.snapshot().workspaces[0]
+        .tabs
+        .iter()
+        .flat_map(|t| &t.views)
+        .find(|v| v.id.to_string() == instance.as_str().unwrap())
+        .unwrap();
+    assert_eq!(view.extension_key, BUILTIN_WORKSPACE);
+    assert_eq!(view.target, sodashitsu_domain::ViewTarget::Tab);
+    assert_eq!(view.placement, sodashitsu_domain::ViewPlacement::Right);
+    let switched = f
+        .change(json!({"kind":"set_perspective","tab_id":tab,"perspective":"terminal"}))
+        .await;
+    let removed = f
+        .change(json!({"kind":"remove_view","instance_id":instance}))
+        .await;
+    let cleared = f
+        .change(json!({"kind":"set_project","workspace_id":f.workspace,"project_dir":null}))
+        .await;
+    let closed = f.change(json!({"kind":"close_tab","tab_id":tab})).await;
+    for result in [switched, removed, cleared, closed] {
+        assert_eq!(result["status"], "succeeded");
+    }
+    f.finish().await;
+}
+
+#[test]
+fn builtin_definition_rejects_unknown_and_cross_definition_placements() {
+    use sodashitsu_domain::ViewPlacement::*;
+    assert!(builtin_view("files", Left));
+    assert!(!builtin_view("files", Bottom));
+    assert!(builtin_view("file", Bottom));
+    assert!(builtin_view("git-graph", Bottom));
+    assert!(!builtin_view("git-graph", Left));
+    assert!(builtin_view("git-diff", Right));
+    assert!(!builtin_view("development", Right));
 }

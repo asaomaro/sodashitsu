@@ -195,6 +195,7 @@ pub(super) struct CheckoutCommand<'a, 'op> {
 #[derive(Clone, Copy)]
 pub(super) enum CheckoutStep<'a> {
     Register { branch: &'a str, head: &'a str },
+    RegisterExisting { branch: &'a str },
     Materialize { head: &'a str },
 }
 
@@ -250,6 +251,13 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
                     .arg(head);
                 (source, true)
             }
+            CheckoutStep::RegisterExisting { branch } => {
+                command
+                    .args(["worktree", "add", "--no-checkout", "--"])
+                    .arg(target.path())
+                    .arg(branch);
+                (source, true)
+            }
             CheckoutStep::Materialize { head } => {
                 // The merge form refuses to overwrite an untracked destination.
                 command.args(["read-tree", "-m", "-u", head]);
@@ -281,6 +289,88 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
         let (status, _) = collect_status(context, child, 16 * 1024)?;
         Ok(status)
     }
+}
+
+pub(super) fn remove_checkout(
+    context: &Context,
+    git: &Tool,
+    common: &ParentDir<'_>,
+    target: &ParentDir<'_>,
+    target_parent: &ParentDir<'_>,
+    admin: &ParentDir<'_>,
+    admin_parent: &ParentDir<'_>,
+    force: bool,
+    start: impl FnOnce(DirectorySpawn<'_>) -> Result<Child>,
+) -> Result<(ExitStatus, Vec<u8>)> {
+    let tool = match git {
+        Tool::System(tool) => tool,
+        #[cfg(test)]
+        _ => return Err(Failure::Unsupported),
+    };
+    let binary_dir = tool.path.parent().ok_or(Failure::MissingGit)?;
+    let mut command = Command::new(&tool.path);
+    command
+        .env_clear()
+        .envs([
+            ("LC_ALL", "C"),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_ALLOW_PROTOCOL", ""),
+            ("GIT_NO_LAZY_FETCH", "1"),
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GIT_OPTIONAL_LOCKS", "0"),
+        ])
+        .env("PATH", binary_dir)
+        .env("GIT_EXEC_PATH", binary_dir)
+        .args([
+            "--no-pager",
+            "--no-replace-objects",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "submodule.recurse=false",
+            "--git-dir=.",
+            "worktree",
+            "remove",
+        ]);
+    if force {
+        command.args(["--force", "--force"]);
+    }
+    command
+        .arg("--")
+        .arg(target.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    // SAFETY: duplicate the already configured stdout pipe to stderr in the child.
+    unsafe {
+        command.pre_exec(|| {
+            if nix::libc::dup2(nix::libc::STDOUT_FILENO, nix::libc::STDERR_FILENO) < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        });
+    }
+    confinement::configure_remove(
+        context,
+        &mut command,
+        tool,
+        common,
+        target,
+        target_parent,
+        admin,
+        admin_parent,
+    )?;
+    let child = start(
+        common
+            .prepare_spawn(context, &mut command)
+            .map_err(io_failure)?,
+    )?;
+    collect_status(context, child, 16 * 1024)
 }
 
 fn run_git(
@@ -369,6 +459,34 @@ fn configure_worktree(command: &mut Command, worktree: &Worktree<'_, '_>) -> Res
         });
     }
     Ok(())
+}
+
+pub(super) fn graph(
+    context: &Context,
+    directory: &ParentDir<'_>,
+    pathspec: Option<&Path>,
+    git: &Tool,
+) -> Result<Vec<u8>> {
+    run(context, directory, git, |command| {
+        command.args([
+            "log",
+            "--graph",
+            "--format=%H %s %d",
+            "--decorate",
+            "--all",
+            "--no-color",
+            "--no-show-signature",
+            "--no-notes",
+            "--no-patch",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--encoding=UTF-8",
+            "-n",
+            "150",
+            "--",
+        ]);
+        command.arg(pathspec.unwrap_or_else(|| Path::new(".")));
+    })
 }
 
 pub(super) fn log(

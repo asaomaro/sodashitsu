@@ -176,6 +176,9 @@ impl Fixture {
                 AppEdit::Create {
                     workspace_id: workspace,
                     extension_key: contexts[0].app_declarations().key().into(),
+                    label: "App".into(),
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
                 },
                 1,
             )
@@ -221,6 +224,9 @@ impl Fixture {
                 AppEdit::Create {
                     workspace_id: self.workspace,
                     extension_key: self.contexts[index].app_declarations().key().into(),
+                    label: "App".into(),
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
                 },
                 3,
             )

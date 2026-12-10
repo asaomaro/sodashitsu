@@ -1,3 +1,14 @@
+pub(super) mod agy_hooks;
+pub(super) mod grok_cursor_hooks;
+pub(super) mod muse_hooks;
+mod statusline_command;
+mod statusline_edit;
+pub(super) mod statusline_owner;
+mod statusline_plan;
+mod statusline_state;
+mod statusline_status;
+mod statusline_storage;
+pub(super) mod statusline_workflow;
 use serde_json::Value;
 use sodashitsu_persist::{
     Kind,
@@ -17,7 +28,8 @@ use std::{
 #[derive(Clone)]
 pub(super) struct RootSources {
     pub(super) path: Option<OsString>,
-    pub(super) files: [Option<PathBuf>; 3],
+    pub(super) muse_anchor: Option<(PathBuf, bool)>,
+    pub(super) files: [Option<PathBuf>; 7],
 }
 impl RootSources {
     fn valid(path: &Path) -> bool {
@@ -41,8 +53,23 @@ impl RootSources {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|p| Self::valid(p));
+        let muse_anchor = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            Some(value) => {
+                let path = PathBuf::from(value);
+                Self::valid(&path).then_some((path, false))
+            }
+            None => home.clone().map(|path| (path, true)),
+        };
+        let muse_file = muse_anchor.as_ref().map(|(anchor, default)| {
+            if *default {
+                anchor.join(".config/muse/settings.json")
+            } else {
+                anchor.join("muse/settings.json")
+            }
+        });
         Self {
             path: std::env::var_os("PATH"),
+            muse_anchor,
             files: [
                 Self::config(
                     "CLAUDE_CONFIG_DIR",
@@ -57,6 +84,14 @@ impl RootSources {
                     ".copilot",
                     "hooks/soda-agent-report.json",
                 ),
+                home.as_deref().map(|p| p.join(".gemini/config/hooks.json")),
+                muse_file,
+                home.as_deref()
+                    .map(|p| p.join(".grok/hooks/soda-agent-report.json"))
+                    .filter(|p| Self::valid(p)),
+                home.as_deref()
+                    .map(|p| p.join(".cursor/hooks.json"))
+                    .filter(|p| Self::valid(p)),
             ],
         }
     }
@@ -65,6 +100,7 @@ impl RootSources {
 pub(super) struct Service {
     sources: RootSources,
     pub pool: OperationPool,
+    pub statusline_owner: statusline_owner::Owner,
     #[cfg(test)]
     pub override_sources: std::sync::Arc<std::sync::Mutex<Option<RootSources>>>,
 }
@@ -73,8 +109,30 @@ impl Service {
         Self {
             sources: RootSources::capture(),
             pool: OperationPool::new(),
+            statusline_owner: Default::default(),
             #[cfg(test)]
             override_sources: Default::default(),
+        }
+    }
+    pub(super) fn agy_path(&self) -> Option<PathBuf> {
+        self.sources().files[3].clone()
+    }
+    pub(super) fn grok_path(&self) -> Option<PathBuf> {
+        self.sources().files[5].clone()
+    }
+    pub(super) fn cursor_path(&self) -> Option<PathBuf> {
+        self.sources().files[6].clone()
+    }
+    pub(super) fn muse_anchor(&self) -> Option<(PathBuf, bool)> {
+        self.sources().muse_anchor.clone()
+    }
+    pub(super) fn statusline_paths(&self) -> Option<statusline_workflow::Paths> {
+        paths_for(&self.sources())
+    }
+    pub async fn drain(&self) {
+        self.statusline_owner.drain().await;
+        while self.pool.in_flight() != 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
     }
     pub fn sources(&self) -> RootSources {
@@ -345,7 +403,27 @@ fn hook(ctx: &Context, path: &Option<PathBuf>, kind: usize) -> HookStatus {
         Ok(v) => v,
         Err(_) => return HookStatus::Unknown,
     };
-    classify(&value, kind)
+    if kind == 3 {
+        agy_hooks::classify(&value)
+    } else if kind == 4 {
+        muse_hooks::classify(&value)
+    } else if kind == 5 {
+        grok_cursor_hooks::classify(&value, grok_cursor_hooks::Provider::Grok)
+    } else if kind == 6 {
+        grok_cursor_hooks::classify(&value, grok_cursor_hooks::Provider::Cursor)
+    } else {
+        classify(&value, kind)
+    }
+}
+fn paths_for(sources: &RootSources) -> Option<statusline_workflow::Paths> {
+    let settings = sources.files[0].clone()?;
+    let sidecar = settings
+        .parent()?
+        .join(".sodashitsu-statusline")
+        .join("state.json");
+    RootSources::valid(&settings).then_some(())?;
+    RootSources::valid(&sidecar).then_some(())?;
+    Some(statusline_workflow::Paths { settings, sidecar })
 }
 pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::Result<Status> {
     ctx.ensure_live()?;
@@ -357,8 +435,19 @@ pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::
         claude: one(0, "claude"),
         codex: one(1, "codex"),
         copilot: one(2, "copilot"),
+        agy: one(3, "agy"),
+        muse: one(4, "muse"),
+        grok: one(5, "grok"),
+        cursor: one(6, "cursor-agent"),
     };
-    ctx.publish_read(|| Status { agents })
+    let status_line = paths_for(sources).map_or(
+        sodashitsu_protocol::statusline_wrap::State::Invalid,
+        |paths| statusline_status::read(ctx, &paths.settings, &paths.sidecar),
+    );
+    ctx.publish_read(|| Status {
+        agents,
+        status_line,
+    })
 }
 
 #[cfg(test)]
@@ -449,10 +538,15 @@ mod tests {
         symlink(&config, &link).unwrap();
         let sources = RootSources {
             path: Some(dir.as_os_str().to_owned()),
+            muse_anchor: None,
             files: [
                 Some(config.clone()),
                 Some(link.clone()),
                 Some(dir.join("missing")),
+                None,
+                None,
+                None,
+                None,
             ],
         };
         let pool = OperationPool::new();
@@ -531,7 +625,16 @@ mod tests {
         std::fs::write(&duplicate, b"{\"hooks\":{},\"hooks\":{}}").unwrap();
         let sources = RootSources {
             path: Some(root.path().as_os_str().to_owned()),
-            files: [Some(large), Some(directory), Some(duplicate)],
+            muse_anchor: None,
+            files: [
+                Some(large),
+                Some(directory),
+                Some(duplicate),
+                None,
+                None,
+                None,
+                None,
+            ],
         };
         let result = OperationPool::new()
             .start(std::time::Duration::from_secs(2), move |ctx| {

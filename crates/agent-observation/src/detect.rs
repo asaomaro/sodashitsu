@@ -17,7 +17,22 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
             None => "",
         };
         let qwen_lines;
-        let lines = if kind == Kind::Qwen {
+        let muse_lines;
+        let lines = if kind == Kind::Muse {
+            match &screen.muse_window {
+                crate::screen::MuseWindow::NotApplicable => &screen.lines,
+                crate::screen::MuseWindow::Unavailable => return Evidence::None,
+                crate::screen::MuseWindow::Complete(prefix) => {
+                    muse_lines = prefix
+                        .iter()
+                        .chain(&screen.prior_lines)
+                        .chain(&screen.lines)
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    &muse_lines
+                }
+            }
+        } else if kind == Kind::Qwen {
             qwen_lines = screen
                 .prior_lines
                 .iter()
@@ -188,6 +203,256 @@ pub fn editable_composer(kind: Kind, screen: &Screen) -> bool {
         }
         _ => false,
     }
+}
+
+/// A strictly scoped Muse fork-notice composer proof. `filled` is used only
+/// to keep the existing split-write gate alive after notice bytes are echoed.
+/// This does not authorize a general prompt or any other agent operation.
+pub fn muse_fork_composer(screen: &Screen, filled: bool) -> bool {
+    let state = detect(Kind::Muse, screen);
+    if !screen.composer_geometry || screen.cursor.0 < 2 {
+        return false;
+    }
+    match state {
+        Evidence::ScreenIdle => {}
+        Evidence::None if filled && !matches!(screen.progress, Some(ProgressHint::Active)) => {}
+        _ => return false,
+    }
+    let row = screen.cursor.1;
+    let lines = &screen.lines;
+    let Some(top) = lines[..row].iter().rposition(|line| rule(line)) else {
+        return false;
+    };
+    let Some(bottom) = (row + 1..lines.len()).find(|&i| rule(&lines[i])) else {
+        return false;
+    };
+    if conflicting_output(&lines[..top]) || top + 1 >= bottom {
+        return false;
+    }
+    // The generic Muse idle manifest is intentionally weaker than authorization.
+    // In particular, a trust dialog may coexist with an old visible composer.
+    let blockers = [
+        "trust and continue",
+        "enter to select",
+        "enter to toggle",
+        "tab for an optional note",
+        "enter confirm",
+        "enter save",
+        "esc go back",
+        "space toggle",
+        "type filter",
+        "allow this stage once",
+        "always allow in this workspace",
+        "allow once",
+        "allow for this session",
+        "yes, proceed",
+        "yes, don't ask again this session",
+        "esc to interrupt",
+        "esc to cancel",
+    ];
+    if lines.iter().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        blockers.iter().any(|marker| lower.contains(marker))
+    }) {
+        return false;
+    }
+    if lines.iter().any(|line| {
+        line.to_ascii_lowercase()
+            .contains("do you trust this workspace?")
+    }) && lines
+        .iter()
+        .any(|line| line.to_ascii_lowercase().contains("use up/down"))
+    {
+        return false;
+    }
+    let prompt = lines[top + 1].as_str();
+    if !(prompt == "❯" || prompt.starts_with("❯ ")) {
+        return false;
+    }
+    if !indented_input(&lines[top + 2..bottom]) {
+        return false;
+    }
+    if !filled && (row != top + 1 || screen.cursor.0 != 2 || prompt != "❯" || bottom != row + 1) {
+        return false;
+    }
+    let foot = footer(&lines[bottom + 1..]);
+    let [status] = foot.as_slice() else {
+        return false;
+    };
+    let Some((model, rest)) = status.split_once(" · ") else {
+        return false;
+    };
+    let Some((cwd, permission)) = rest.rsplit_once(" · ") else {
+        return false;
+    };
+    !model.trim().is_empty()
+        && !cwd.trim().is_empty()
+        && matches!(permission, "Read only" | "Auto-review")
+}
+
+/// Fork-only proof of the observed Copilot composer; it grants no general input authority.
+pub fn copilot_fork_composer(screen: &Screen, filled: bool) -> bool {
+    if !screen.composer_geometry
+        || screen.cursor.0 < 2
+        || matches!(screen.progress, Some(ProgressHint::Active))
+        || matches!(
+            detect(Kind::Copilot, screen),
+            Evidence::ScreenWorking | Evidence::ScreenBlocked
+        )
+    {
+        return false;
+    }
+    let row = screen.cursor.1;
+    let lines = &screen.lines;
+    let Some(top) = lines[..row].iter().rposition(|line| rule(line)) else {
+        return false;
+    };
+    let Some(bottom) = (row + 1..lines.len()).find(|&i| rule(&lines[i])) else {
+        return false;
+    };
+    if top + 1 >= bottom || conflicting_output(&lines[..top]) {
+        return false;
+    }
+    let blockers = [
+        "esc cancel",
+        "esc to cancel",
+        "esc again to cancel",
+        "esc interrupt",
+        "esc to interrupt",
+        "enter to select",
+        "enter to confirm",
+        "enter to submit",
+        "enter accept",
+        "do you trust",
+        "trust and continue",
+        "sign in",
+        "log in",
+        "authentication required",
+        "authorize",
+        "permission required",
+        "waiting for background agents",
+        "◎ working",
+        "○ working",
+    ];
+    if lines.iter().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        blockers.iter().any(|marker| lower.contains(marker))
+    }) {
+        return false;
+    }
+    let prompt = lines[top + 1].as_str();
+    if !(prompt == "❯" || prompt.starts_with("❯ ")) || !indented_input(&lines[top + 2..bottom])
+    {
+        return false;
+    }
+    if !filled && (row != top + 1 || screen.cursor.0 != 2 || prompt != "❯" || bottom != row + 1) {
+        return false;
+    }
+    let foot = footer(&lines[bottom + 1..]);
+    let [status] = foot.as_slice() else {
+        return false;
+    };
+    copilot_fork_footer(status, filled)
+}
+
+fn copilot_fork_footer(status: &str, filled: bool) -> bool {
+    let stems: &[&str] = if filled {
+        &["Interactive · Manual Approval · @ files · # issues"]
+    } else {
+        &[
+            "Interactive · Manual Approval · / commands · ? help · tab next tab",
+            "Interactive · Manual Approval · / commands · tab next tab",
+        ]
+    };
+    let mut candidates = Vec::new();
+    for stem in stems {
+        candidates.push((*stem).to_owned());
+        candidates.push(format!("← open sidebar · {stem}"));
+    }
+    // A clipped operation hint alone is never a model caption.
+    if candidates.iter().any(|full| full.starts_with(status)) {
+        return false;
+    }
+    let required = if filled {
+        "Interactive · Manual Approval · @"
+    } else {
+        "Interactive · Manual Approval · /"
+    };
+    let mut longest: Option<usize> = None;
+    for full in &candidates {
+        for (end, _) in full
+            .char_indices()
+            .chain(std::iter::once((full.len(), '\0')))
+        {
+            let left = full[..end].trim_end();
+            let stripped = left.strip_prefix("← open sidebar · ").unwrap_or(left);
+            if !stripped.starts_with(required) || left.is_empty() {
+                continue;
+            }
+            if status
+                .strip_prefix(left)
+                .is_some_and(|tail| tail.starts_with(' ') && !tail.trim().is_empty())
+                && longest.is_none_or(|n| left.len() > n)
+            {
+                longest = Some(left.len());
+            }
+        }
+    }
+    let Some(end) = longest else {
+        return false;
+    };
+    let right = status[end..].trim();
+    copilot_fork_model_caption(right)
+}
+
+fn copilot_fork_model_caption(value: &str) -> bool {
+    fn model_id(value: &str) -> bool {
+        let mut bytes = value.bytes();
+        bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
+            && bytes
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'/'))
+            && ![
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "max",
+                "help",
+                "commands",
+                "files",
+                "issues",
+                "tab",
+                "next",
+                "auto",
+                "agent",
+                "premium",
+                "tier",
+                "interactive",
+                "manual",
+                "approval",
+                "sidebar",
+            ]
+            .iter()
+            .any(|word| value.eq_ignore_ascii_case(word))
+    }
+    fn model_label(value: &str) -> bool {
+        !value.is_empty()
+            && value.split_ascii_whitespace().all(model_id)
+            && value.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b' ' | b'.' | b'_' | b'-' | b':' | b'/')
+            })
+    }
+    if let Some(model) = value.strip_prefix("Auto → ") {
+        return model_label(model.trim());
+    }
+    if let Some((model, effort)) = value.rsplit_once(" · ") {
+        return matches!(
+            effort,
+            "None" | "Minimal" | "Low" | "Medium" | "High" | "Extra High" | "Max"
+        ) && model_label(model);
+    }
+    model_id(value)
 }
 
 fn indented_input(rows: &[String]) -> bool {

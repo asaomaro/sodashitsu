@@ -29,6 +29,9 @@ struct RevisionSubscription {
     grant: ConnectionGrant,
     receive: watch::Receiver<GraphRevision>,
     last_sent: GraphRevision,
+    observations_due: tokio::time::Instant,
+    catalog: crate::runtime::machines::metadata::GraphSubscription,
+    remote_hard: watch::Receiver<Uuid>,
 }
 
 struct Slot<T> {
@@ -51,6 +54,7 @@ pub(in crate::runtime::ws) enum Event {
     History(Delivery<RunEvent>),
     Limit(Delivery<LimitEvent>),
     Revision(Option<Uuid>),
+    Catalog(Uuid, &'static str),
 }
 
 pub(in crate::runtime::ws) enum Delivery<T> {
@@ -164,6 +168,10 @@ impl Screen {
             if self.revision.is_some() {
                 return reject(id, Error::Busy, socket, shared, lease).await;
             }
+            let catalog = match shared.machines.get().ok_or(())?.metadata.graph_subscribe() {
+                Ok(catalog) => catalog,
+                Err(error) => return reject(id, error, socket, shared, lease).await,
+            };
             let mut receive = match shared.panes.subscribe_graph_revision(&grant) {
                 Ok(receive) => receive,
                 Err(error) => return reject(id, error, socket, shared, lease).await,
@@ -175,6 +183,7 @@ impl Screen {
                     id,
                     grant: grant.clone(),
                     max_bytes: STATE_BYTES,
+                    guard: None,
                     result: Ok(json!({ "subscription_id": subscription_id, "state": state })),
                 },
                 socket,
@@ -187,6 +196,9 @@ impl Screen {
                 grant,
                 receive,
                 last_sent: state,
+                observations_due: tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+                catalog,
+                remote_hard: shared.panes.graph_remote_hard(),
             });
             return Ok(());
         } else {
@@ -209,19 +221,13 @@ impl Screen {
                 grant,
                 result,
                 max_bytes: STATE_BYTES,
+                guard: None,
             },
             socket,
             shared,
             lease,
         )
         .await
-    }
-
-    async fn next_revision(active: &mut Option<RevisionSubscription>) -> Option<Uuid> {
-        let Some(active) = active else {
-            return pending().await;
-        };
-        active.receive.changed().await.ok().map(|()| active.id)
     }
 
     async fn deliver_revision(
@@ -262,11 +268,58 @@ impl Screen {
         Ok(())
     }
 
+    async fn next_revision_or_catalog(active: &mut Option<RevisionSubscription>) -> Event {
+        let Some(active) = active else {
+            return pending().await;
+        };
+        tokio::select! {
+            result = active.receive.changed() => Event::Revision(result.ok().map(|()| active.id)),
+            change = active.catalog.changed() => match change {
+                Some(crate::runtime::machines::metadata::GraphChange::Hard) => Event::Catalog(active.id, "catalog"),
+                Some(crate::runtime::machines::metadata::GraphChange::Refresh) => Event::Catalog(active.id, "catalog_refresh"),
+                None => Event::Revision(None),
+            },
+            result = active.remote_hard.changed() => if result.is_ok() { Event::Catalog(active.id, "catalog") } else { Event::Revision(None) },
+            _ = tokio::time::sleep_until(active.observations_due) => Event::Catalog(active.id, "observations"),
+        }
+    }
+    async fn deliver_catalog(
+        &mut self,
+        id: Uuid,
+        scope: &'static str,
+        socket: &mut WebSocket,
+        shared: &Shared,
+        lease: &mut ClientLease,
+    ) -> Result<(), ()> {
+        let Some(active) = self.revision.as_mut().filter(|active| active.id == id) else {
+            return Ok(());
+        };
+        wait_writer(socket, lease).await?;
+        let encoded = encode(
+            &json!({ "event": "graph_remote_catalog_changed", "subscription_id": id, "scope": scope }),
+            EVENT_BYTES,
+        )?;
+        let queued = publication::queue_connection(
+            socket,
+            shared,
+            active.grant.clone(),
+            Instant::now() + SEND_TIME,
+            encoded,
+        )
+        .map_err(|_| ())??;
+        queued.flush(socket, lease).await?;
+        if scope == "observations" {
+            active.observations_due =
+                tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+        }
+        Ok(())
+    }
+
     pub(in crate::runtime::ws) async fn next(&mut self) -> Event {
         tokio::select! {
             item = self.history.next() => Event::History(item),
             item = self.limits.next() => Event::Limit(item),
-            item = Self::next_revision(&mut self.revision) => Event::Revision(item),
+            item = Self::next_revision_or_catalog(&mut self.revision) => item,
         }
     }
 
@@ -286,6 +339,9 @@ impl Screen {
             }
             Event::Limit(item) => self.limits.deliver(item, socket, shared, lease).await,
             Event::Revision(item) => self.deliver_revision(item, socket, shared, lease).await,
+            Event::Catalog(id, scope) => {
+                self.deliver_catalog(id, scope, socket, shared, lease).await
+            }
         }
     }
 }
@@ -319,6 +375,7 @@ impl<T: Clone + GraphEvent> Slot<T> {
                     id,
                     grant: grant.clone(),
                     max_bytes: STATE_BYTES,
+                    guard: None,
                     result: Ok(json!({ "subscription_id": subscription })),
                 },
                 socket,
@@ -349,6 +406,7 @@ impl<T: Clone + GraphEvent> Slot<T> {
                 id,
                 grant,
                 max_bytes: STATE_BYTES,
+                guard: None,
                 result: Ok(json!({ "completed": true })),
             },
             socket,

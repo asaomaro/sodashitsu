@@ -40,7 +40,7 @@ interface Fixture {
   renderer: { render(value: unknown): void; close(): void }; events: unknown[];
 }
 const render = (page: Page, content: string, format = 'html') => page.evaluate(({ content, format }) => {
-  (window as unknown as Fixture).renderer.render({ type: 'render', content, format });
+  (window as unknown as Fixture).renderer.render({ type: 'render', appearance:{dark:true,vars:{'--soda-bg':'#123456'},buttonTheme:'none',buttonCss:'',scrollbarCss:''}, content, format });
 }, { content, format });
 describe('static DOM producer', () => {
   it('renders text literally and Markdown through the sanitizer with current headings/tables/code', async () => {
@@ -48,6 +48,7 @@ describe('static DOM producer', () => {
       await render(page, '<img src=x onerror="window.leak=1">', 'text');
       expect(await page.locator('#root').textContent()).toBe('<img src=x onerror="window.leak=1">');
       expect(await page.locator('#root img').count()).toBe(0);
+      expect(await page.locator('#root > pre.soda-text').textContent()).toBe('<img src=x onerror="window.leak=1">');
     });
     await fixture(async page => {
       await render(page, '# 見出し\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```js\nconst x = 1;\n```\n<img src="https://evil.test/x" onerror="window.leak=1">', 'markdown');
@@ -63,7 +64,7 @@ describe('static DOM producer', () => {
         <p id="safe" style="color: red; padding: 4px; background-image:url(https://evil.test/img);position:fixed;inset:0;--x:url(https://evil.test/custom);width:var(--x)" onclick="window.leak=1">safe</p>
         <img id="remote" src="https://evil.test/img" srcset="https://evil.test/b 2x" onerror="window.leak=1"><img id="svg" src="data:image/svg+xml;base64,PHN2Zz4=">
         <a href="https://evil.test/a" ping="https://evil.test/ping" target="_top">external</a><a href="#safe">local</a><input autofocus formaction="https://evil.test" type="file"><form action="https://evil.test"><button>submit</button></form>`);
-      expect(await page.locator('#root script,iframe,object,embed,meta,base,link,style,svg,math,video,source,meter').count()).toBe(0);
+      expect(await page.locator('#root').locator('script,iframe,object,embed,meta,base,link,style,svg,math,video,source,meter').count()).toBe(0);
       const state = await page.locator('#safe').evaluate(element => ({ color: (element as HTMLElement).style.color, padding: (element as HTMLElement).style.padding,
         background: (element as HTMLElement).style.backgroundImage, position: (element as HTMLElement).style.position, onclick: element.getAttribute('onclick') }));
       expect(state).toEqual({ color: 'red', padding: '4px', background: '', position: '', onclick: null });

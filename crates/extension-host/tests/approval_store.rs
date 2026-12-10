@@ -257,3 +257,102 @@ async fn invalid_decision_fields_never_create_records() {
     );
     assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 0);
 }
+
+#[tokio::test]
+async fn conditional_record_revoke_reads_latest_under_lease_and_keeps_replacement() {
+    use sodashitsu_extension_host::trust::{Change, project_key, record_fingerprint};
+    let temp = Temp::new();
+    let pool = OperationPool::new();
+    let store = ApprovalStore::new(temp.0.clone(), pool.clone());
+    written(store.decide_denied("/repo".into(), "hello".into(), digest(), 1))
+        .await
+        .unwrap();
+    let before = finish(store.load()).await.unwrap().document;
+    let expected = record_fingerprint(before.find("/repo", "hello").unwrap());
+    let key = project_key("/repo", "hello").unwrap();
+    let replacement = before
+        .plan(Change::Deny {
+            root: "/repo",
+            id: "hello",
+            digest: digest(),
+            at_ms: 2,
+        })
+        .unwrap();
+    assert_ne!(
+        expected,
+        record_fingerprint(replacement.find("/repo", "hello").unwrap())
+    );
+    let root = temp.0.clone();
+    let bytes = replacement.to_json().unwrap();
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (release, gate) = std::sync::mpsc::channel();
+    let holder = pool
+        .start(Duration::from_secs(10), move |ctx| {
+            let parent = ParentDir::open(ctx, &root)?;
+            let lease =
+                LockLease::acquire(ctx, &parent, Path::new(FILE_NAME), LockOptions::default())?;
+            let _ = entered.send(());
+            let _ = gate.recv();
+            fs::write(root.join(FILE_NAME), bytes).unwrap();
+            lease.release()
+        })
+        .unwrap();
+    ready.await.unwrap();
+    let pending = store.revoke_record(key.clone(), expected).unwrap();
+    release.send(()).unwrap();
+    assert!(matches!(holder.wait().await, Outcome::Finished(Ok(()))));
+    assert_eq!(
+        written(Ok(pending)).await.unwrap_err(),
+        StoreError::ApprovalChanged
+    );
+    let current = finish(store.load()).await.unwrap().document;
+    assert_eq!(current, replacement);
+    let current_fingerprint = record_fingerprint(current.find("/repo", "hello").unwrap());
+    assert!(
+        written(store.revoke_record(key.clone(), current_fingerprint))
+            .await
+            .unwrap()
+            .changed
+    );
+    assert_eq!(
+        written(store.revoke_record(key, current_fingerprint))
+            .await
+            .unwrap_err(),
+        StoreError::ApprovalChanged
+    );
+}
+
+#[test]
+fn whole_record_fingerprint_distinguishes_denial_previous_even_at_same_time_and_digest() {
+    use sodashitsu_extension_host::trust::{Change, Document, record_fingerprint};
+    let entry = entry();
+    let digest = fingerprint(Some("/repo"), &entry).unwrap();
+    let none = Document::default()
+        .plan(Change::Deny {
+            root: "/repo",
+            id: "hello",
+            digest,
+            at_ms: 42,
+        })
+        .unwrap();
+    let approved = Document::default()
+        .plan(Change::Approve {
+            root: "/repo",
+            entry: &entry,
+            expected: digest,
+            at_ms: 1,
+        })
+        .unwrap();
+    let previous = approved
+        .plan(Change::Deny {
+            root: "/repo",
+            id: "hello",
+            digest,
+            at_ms: 42,
+        })
+        .unwrap();
+    assert_ne!(
+        record_fingerprint(none.find("/repo", "hello").unwrap()),
+        record_fingerprint(previous.find("/repo", "hello").unwrap())
+    );
+}

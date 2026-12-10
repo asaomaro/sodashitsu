@@ -14,7 +14,7 @@ export class ResizeScheduler {
   private generation = 0;
   private epoch: number | undefined;
   private disposed = false;
-  constructor(private readonly send: (pane: UUID, run: UUID, ...size: Size) => Promise<void>,
+  constructor(private readonly send: (pane: UUID, run: UUID, ...size: Size) => Promise<void | 'resized' | 'deferred'>,
     private readonly error: (error: unknown, pane: UUID, run: UUID) => void) {}
   view(owners: ReadonlyMap<UUID, UUID>, epoch: number): void {
     if (owners.size > 64) throw new Error('resize observation limit');
@@ -47,9 +47,9 @@ export class ResizeScheduler {
       this.jobs.delete(pane);
       if (this.owners.get(pane)?.generation !== job.generation) continue;
       this.active++; this.inFlight.set(pane, job);
-      void this.send(job.pane, job.run, ...job.size).then(() => {
+      void this.send(job.pane, job.run, ...job.size).then(result => {
         const owner = this.owners.get(pane);
-        if (!this.disposed && owner?.generation === job.generation) owner.success = job.size;
+        if (!this.disposed && owner?.generation === job.generation) owner.success = result === 'deferred' ? undefined : job.size;
       }, error => {
         const owner = this.owners.get(pane);
         if (owner?.generation === job.generation) owner.success = undefined;

@@ -6,7 +6,8 @@ export type GraphRevisionState =
 
 export type GraphRevisionUpdate =
   | GraphRevisionState
-  | { kind: 'unavailable' | 'authentication_required' };
+  | { kind: 'unavailable' | 'authentication_required' }
+  | { kind: 'catalog_changed'; scope:'catalog'|'catalog_refresh'|'observations' };
 
 interface GraphRevisionPacket {
   subscription: UUID;

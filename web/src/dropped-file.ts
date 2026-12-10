@@ -15,6 +15,7 @@ export interface DroppedFileInput {
   readonly locality?: Locality;
   readonly cancel?: AbortSignal;
   readonly progress?: (state: string) => void;
+  readonly onFinished?: () => void;
   readonly run: UUID;
   readonly beganAt: number;
   readonly scope: AbortSignal;

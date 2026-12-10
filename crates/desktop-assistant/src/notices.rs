@@ -981,7 +981,7 @@ mod tests {
     #[test]
     fn settings_are_strict_and_confirmed_events_win_over_initial_reply() {
         let valid = json!({"revision": Uuid::from_u128(7), "settings": {
-            "kind": "codex", "model": "model", "effort": "", "notification_summary": true
+            "kind": "codex", "model": "model", "effort": "", "notification_summary": true, "auto_update": false
         }});
         assert!(settings_snapshot(json!({"revision": null, "settings": null})).is_some());
         for invalid in [

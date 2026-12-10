@@ -744,3 +744,524 @@ fn transfer_inserts_right_and_preserves_remaining_layout() {
     );
     assert!(serde_json::from_str::<Edit>(&format!(r#"{{"op":"move_terminal_pane","source":"{pane}","workspace_id":"{wid}","tab_id":null,"reserved_id":"{split_id}"}}"#)).is_err());
 }
+
+#[test]
+fn workspace_organization_preserves_structure_and_orders_members() {
+    let (doc, first, _, _) = initial();
+    let second = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let third = Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+    let (second_id, third_id) = (second.id, third.id);
+    let mut snapshot = doc.snapshot().clone();
+    snapshot.workspaces.extend([second, third]);
+    let doc = SessionDocument::new(snapshot).unwrap();
+    let original = doc.snapshot().clone();
+    let group = new_id().unwrap();
+    let organize =
+        |doc: &SessionDocument, op| doc.plan(Edit::WorkspaceOrganization(op), 42).unwrap();
+    let doc = organize(
+        &doc,
+        OrganizationEdit::CreateGroup {
+            group_id: group,
+            label: "組".into(),
+        },
+    )
+    .document;
+    let destination = || {
+        Some(OrganizationDestination {
+            group_id: group,
+            expected_label: "組".into(),
+        })
+    };
+    let doc = organize(
+        &doc,
+        OrganizationEdit::SetMembership {
+            workspace_id: first,
+            expected_group_id: None,
+            destination: destination(),
+        },
+    )
+    .document;
+    let doc = organize(
+        &doc,
+        OrganizationEdit::SetMembership {
+            workspace_id: second_id,
+            expected_group_id: None,
+            destination: destination(),
+        },
+    )
+    .document;
+    let change = organize(
+        &doc,
+        OrganizationEdit::MoveWorkspace {
+            workspace_id: second_id,
+            expected_group_id: Some(group),
+            direction: OrganizationDirection::Previous,
+            expected_neighbor_id: Some(first),
+        },
+    );
+    assert!(change.added.is_empty() && change.removed.is_empty());
+    let doc = change.document;
+    assert_eq!(doc.snapshot().focus, original.focus);
+    for old in &original.workspaces {
+        let new = doc
+            .snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == old.id)
+            .unwrap();
+        assert_eq!(new.tabs, old.tabs);
+        assert_eq!(new.active_tab_id, old.active_tab_id);
+    }
+    assert!(
+        doc.plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::DeleteGroup {
+                group_id: group,
+                expected_label: "組".into(),
+                expected_member_ids: vec![first, second_id]
+            }),
+            1
+        )
+        .is_err()
+    );
+    let change = organize(
+        &doc,
+        OrganizationEdit::DeleteGroup {
+            group_id: group,
+            expected_label: "組".into(),
+            expected_member_ids: vec![second_id, first],
+        },
+    );
+    assert_eq!(
+        change
+            .document
+            .snapshot()
+            .workspaces
+            .iter()
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        vec![third_id, second_id, first]
+    );
+    assert!(change.document.snapshot().groups.is_empty());
+    let edge = organize(
+        &change.document,
+        OrganizationEdit::MoveWorkspace {
+            workspace_id: third_id,
+            expected_group_id: None,
+            direction: OrganizationDirection::Previous,
+            expected_neighbor_id: None,
+        },
+    );
+    assert!(matches!(
+        edge.outcome,
+        EditOutcome::Updated { updated: false }
+    ));
+    assert!(
+        change
+            .document
+            .plan(
+                Edit::WorkspaceOrganization(OrganizationEdit::MoveWorkspace {
+                    workspace_id: third_id,
+                    expected_group_id: None,
+                    direction: OrganizationDirection::Next,
+                    expected_neighbor_id: None
+                }),
+                1
+            )
+            .is_err()
+    );
+    assert!(
+        doc.plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::CreateGroup {
+                group_id: first,
+                label: "duplicate".into()
+            }),
+            1
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn workspace_organization_not_decoded_by_generic_edit() {
+    let value = serde_json::json!({"op":"workspace_organization", "group_id":new_id().unwrap(), "label":"x"});
+    assert!(serde_json::from_value::<Edit>(value).is_err());
+    let value =
+        serde_json::json!({"op":"rename_workspace", "workspace_id":new_id().unwrap(), "label":"x"});
+    assert!(serde_json::from_value::<Edit>(value).is_ok());
+}
+
+#[test]
+fn workspace_organization_rejects_non_rfc_v4() {
+    let (doc, _, _, _) = initial();
+    let group_id = Uuid::parse_str("00000000-0000-4000-0000-000000000001").unwrap();
+    assert!(matches!(
+        doc.plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::CreateGroup {
+                group_id,
+                label: "invalid variant".into(),
+            }),
+            1,
+        ),
+        Err(EditError::InvalidInput)
+    ));
+}
+
+#[test]
+fn ungrouped_position_survives_current_document_and_organization_edits() {
+    let (doc, _, _, _) = initial();
+    let a = new_id().unwrap();
+    let b = Uuid::parse_str("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb").unwrap();
+    let c = new_id().unwrap();
+    let edit = |doc: &SessionDocument, op| {
+        doc.plan(Edit::WorkspaceOrganization(op), 42)
+            .unwrap()
+            .document
+    };
+    let doc = edit(
+        &doc,
+        OrganizationEdit::CreateGroup {
+            group_id: a,
+            label: "a".into(),
+        },
+    );
+    let mut doc = edit(
+        &doc,
+        OrganizationEdit::CreateGroup {
+            group_id: b,
+            label: "b".into(),
+        },
+    );
+    doc.set_ungrouped_before_group_id(Some(b)).unwrap();
+    for invalid in [
+        b.to_string().to_uppercase(),
+        format!("{{{b}}}"),
+        format!("urn:uuid:{b}"),
+    ] {
+        let mut public: serde_json::Value =
+            serde_json::from_slice(&doc.to_json().unwrap()).unwrap();
+        public["ungrouped_before_group_id"] = serde_json::Value::String(invalid.clone());
+        assert!(SessionDocument::parse(&serde_json::to_vec(&public).unwrap()).is_err());
+        let mut stored: serde_json::Value =
+            serde_json::from_slice(&doc.to_storage_json().unwrap()).unwrap();
+        stored["ungrouped_before_group_id"] = serde_json::Value::String(invalid);
+        assert!(SessionDocument::parse_storage(&serde_json::to_vec(&stored).unwrap()).is_err());
+    }
+    assert!(
+        doc.set_ungrouped_before_group_id(Some(new_id().unwrap()))
+            .is_err()
+    );
+    assert_eq!(
+        SessionDocument::parse(&doc.to_json().unwrap()).unwrap(),
+        doc
+    );
+    assert_eq!(
+        SessionDocument::parse_storage(&doc.to_storage_json().unwrap()).unwrap(),
+        doc
+    );
+    let mut invalid: serde_json::Value = serde_json::from_slice(&doc.to_json().unwrap()).unwrap();
+    invalid["ungrouped_before_group_id"] = serde_json::json!(new_id().unwrap());
+    assert!(SessionDocument::parse(&serde_json::to_vec(&invalid).unwrap()).is_err());
+    let doc = edit(
+        &doc,
+        OrganizationEdit::CreateGroup {
+            group_id: c,
+            label: "c".into(),
+        },
+    );
+    assert_eq!(
+        doc.snapshot()
+            .groups
+            .iter()
+            .map(|g| g.id)
+            .collect::<Vec<_>>(),
+        vec![a, c, b]
+    );
+    let doc = edit(
+        &doc,
+        OrganizationEdit::MoveGroup {
+            group_id: b,
+            direction: OrganizationDirection::Previous,
+            expected_neighbor_id: Some(c),
+        },
+    );
+    assert_eq!(doc.ungrouped_before_group_id(), Some(c));
+    let doc = edit(
+        &doc,
+        OrganizationEdit::DeleteGroup {
+            group_id: c,
+            expected_label: "c".into(),
+            expected_member_ids: vec![],
+        },
+    );
+    assert_eq!(doc.ungrouped_before_group_id(), None);
+    assert_eq!(
+        SessionDocument::parse_storage(&doc.to_storage_json().unwrap()).unwrap(),
+        doc
+    );
+}
+
+#[test]
+fn organization_item_membership_and_order_are_atomic() {
+    let (doc, a, _, _) = initial();
+    let b = Workspace::single("/tmp/b".into(), "/bin/sh".into()).unwrap();
+    let c = Workspace::single("/tmp/c".into(), "/bin/sh".into()).unwrap();
+    let (bid, cid) = (b.id, c.id);
+    let mut s = doc.snapshot().clone();
+    s.workspaces.extend([b, c]);
+    let doc = SessionDocument::new(s).unwrap();
+    let projection = OrganizationProjection {
+        items: vec![
+            OrganizationProjectedItem {
+                workspace_id: a,
+                members: vec![a, bid],
+            },
+            OrganizationProjectedItem {
+                workspace_id: cid,
+                members: vec![cid],
+            },
+        ],
+        containers: vec![OrganizationContainer {
+            group_id: None,
+            items: vec![a, cid],
+        }],
+    };
+    let group = new_id().unwrap();
+    let change = doc
+        .plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::CreateGroupForItem {
+                group_id: group,
+                label: "work".into(),
+                workspace_id: bid,
+                projection: projection.clone(),
+            }),
+            42,
+        )
+        .unwrap();
+    assert!(change.added.is_empty() && change.removed.is_empty());
+    let created = change.document;
+    assert_eq!(created.snapshot().focus, doc.snapshot().focus);
+    assert_eq!(
+        created
+            .snapshot()
+            .workspaces
+            .iter()
+            .filter(|w| w.group_id == Some(group))
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        vec![a, bid]
+    );
+    assert_eq!(
+        SessionDocument::parse_storage(&created.to_storage_json().unwrap()).unwrap(),
+        created
+    );
+    let split_projection = OrganizationProjection {
+        items: projection.items.clone(),
+        containers: vec![
+            OrganizationContainer {
+                group_id: Some(group),
+                items: vec![a],
+            },
+            OrganizationContainer {
+                group_id: None,
+                items: vec![cid],
+            },
+        ],
+    };
+    assert!(
+        created
+            .plan(
+                Edit::WorkspaceOrganization(OrganizationEdit::MoveItemBefore {
+                    item: OrganizationItem::Workspace(a),
+                    before: Some(OrganizationItem::Workspace(cid)),
+                    projection: split_projection.clone(),
+                }),
+                43
+            )
+            .is_err()
+    );
+    let moved = created
+        .plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::SetItemMembership {
+                workspace_id: bid,
+                destination: None,
+                projection: split_projection,
+            }),
+            44,
+        )
+        .unwrap()
+        .document;
+    assert_eq!(
+        moved
+            .snapshot()
+            .workspaces
+            .iter()
+            .filter(|w| w.group_id.is_none())
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        vec![cid, a, bid]
+    );
+    let projection = OrganizationProjection {
+        items: projection.items,
+        containers: vec![OrganizationContainer {
+            group_id: None,
+            items: vec![cid, a],
+        }],
+    };
+    let unchanged = moved
+        .plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::MoveItemBefore {
+                item: OrganizationItem::Workspace(cid),
+                before: Some(OrganizationItem::Workspace(a)),
+                projection: projection.clone(),
+            }),
+            45,
+        )
+        .unwrap();
+    assert!(matches!(
+        unchanged.outcome,
+        EditOutcome::Updated { updated: false }
+    ));
+    let reordered = moved
+        .plan(
+            Edit::WorkspaceOrganization(OrganizationEdit::MoveItemBefore {
+                item: OrganizationItem::Workspace(bid),
+                before: Some(OrganizationItem::Workspace(cid)),
+                projection: projection.clone(),
+            }),
+            45,
+        )
+        .unwrap();
+    assert_eq!(
+        reordered
+            .document
+            .snapshot()
+            .workspaces
+            .iter()
+            .map(|w| w.id)
+            .collect::<Vec<_>>(),
+        vec![a, bid, cid]
+    );
+    assert!(
+        moved
+            .plan(
+                Edit::WorkspaceOrganization(OrganizationEdit::MoveItemBefore {
+                    item: OrganizationItem::Workspace(a),
+                    before: Some(OrganizationItem::Workspace(bid)),
+                    projection,
+                }),
+                45
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn close_workspaces_is_one_validated_change_and_preserves_other_focus() {
+    let (first, first_id, _, first_pane) = initial();
+    let second = first
+        .plan(
+            Edit::AddWorkspace {
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap();
+    let second_id = second.document.snapshot().workspaces[1].id;
+    let second_pane = second.document.snapshot().workspaces[1].tabs[0].panes[0].id;
+    let third = second
+        .document
+        .plan(
+            Edit::AddWorkspace {
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            2,
+        )
+        .unwrap();
+    let third_id = third.document.snapshot().workspaces[2].id;
+    let before = third.document.to_json().unwrap();
+    let focus = third.document.snapshot().focus.clone();
+    for invalid in [
+        vec![],
+        vec![first_id, first_id],
+        vec![first_id, new_id().unwrap()],
+    ] {
+        assert!(
+            third
+                .document
+                .plan(
+                    Edit::CloseWorkspaces {
+                        workspace_ids: invalid
+                    },
+                    3
+                )
+                .is_err()
+        );
+        assert_eq!(third.document.to_json().unwrap(), before);
+    }
+    let closed = third
+        .document
+        .plan(
+            Edit::CloseWorkspaces {
+                workspace_ids: vec![second_id, first_id],
+            },
+            3,
+        )
+        .unwrap();
+    assert!(closed.added.is_empty());
+    assert_eq!(closed.removed, vec![first_pane, second_pane]);
+    assert_eq!(closed.document.snapshot().workspaces.len(), 1);
+    assert_eq!(closed.document.snapshot().workspaces[0].id, third_id);
+    assert_eq!(closed.document.snapshot().focus, focus);
+    let last = closed
+        .document
+        .plan(
+            Edit::CloseWorkspaces {
+                workspace_ids: vec![third_id],
+            },
+            4,
+        )
+        .unwrap();
+    assert!(last.document.snapshot().workspaces.is_empty());
+    assert!(last.document.snapshot().focus.is_none());
+    assert!(
+        serde_json::from_value::<Edit>(
+            serde_json::json!({"op":"close_workspaces","workspace_ids":[first_id]})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn command_pane_close_restores_zoom_without_stealing_background_focus() {
+    let (original, workspace, _, origin) = initial();
+    let opened = original
+        .plan(
+            Edit::SplitCommandPane {
+                pane_id: origin,
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            },
+            1,
+        )
+        .unwrap();
+    let command = opened.added[0].id;
+    assert_eq!(tab(&opened.document).zoomed_pane_id, Some(command));
+    let background = add(&opened.document, workspace).document;
+    let focus = background.snapshot().focus.clone();
+    let closed = background
+        .plan(
+            Edit::CloseCommandPane {
+                pane_id: command,
+                origin,
+                previous_zoom: None,
+            },
+            2,
+        )
+        .unwrap();
+    assert_eq!(closed.removed, vec![command]);
+    assert_eq!(closed.document.snapshot().focus, focus);
+    assert_eq!(tab(&closed.document).zoomed_pane_id, None);
+    assert_eq!(tab(&closed.document).focused_pane_id, origin);
+}

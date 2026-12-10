@@ -100,6 +100,7 @@ struct State {
     login: Window,
 }
 pub(super) struct Clients {
+    pub(super) themes: Arc<super::terminal_theme::Registry>,
     state: Mutex<State>,
     status: watch::Sender<Status>,
     changed: Notify,
@@ -157,6 +158,7 @@ impl Clients {
         let (status, _) = watch::channel(Status::Running);
         let (revocations, _) = watch::channel(());
         Arc::new(Self {
+            themes: Arc::new(super::terminal_theme::Registry::new()),
             state: Mutex::new(State {
                 status: Status::Running,
                 clients: BTreeMap::new(),
@@ -244,12 +246,15 @@ impl Clients {
                 preview_closing: watch::channel(false).0,
             },
         );
-        Ok(ClientLease {
+        let lease = ClientLease {
             clients: self.clone(),
             id,
             secret,
             receiver,
-        })
+        };
+        drop(state);
+        self.themes.register(id);
+        Ok(lease)
     }
     pub fn connection(
         self: &Arc<Self>,
@@ -265,6 +270,19 @@ impl Clients {
         };
         grant.check()?;
         Ok(grant)
+    }
+    pub(super) fn theme_connection_current(&self, id: Uuid, auth: &AuthService) -> bool {
+        let Ok(state) = self.state.lock() else {
+            return false;
+        };
+        let Some(entry) = state.clients.get(&id) else {
+            return false;
+        };
+        state.status == Status::Running
+            && !*entry.cancelled.borrow()
+            && auth
+                .with_current_session_owner(&entry.verifier, || ())
+                .is_some()
     }
     pub fn is_live_connection(&self, value: &str) -> bool {
         let Ok(id) = Uuid::parse_str(value) else {
@@ -339,6 +357,9 @@ pub(super) struct ConnectionGrant {
 impl ConnectionGrant {
     pub fn id(&self) -> Uuid {
         self.id
+    }
+    pub(super) fn normal_session(&self) -> bool {
+        self.check().is_ok() && self.auth.verify_normal_session(&self.secret)
     }
     #[cfg(target_os = "linux")]
     pub(super) fn close_preview_lease(&self) {
@@ -532,6 +553,7 @@ impl Drop for ClientLease {
             .unwrap_or_else(|e| e.into_inner())
             .clients
             .remove(&self.id);
+        self.clients.themes.remove(self.id);
         self.clients.changed.notify_waiters();
     }
 }

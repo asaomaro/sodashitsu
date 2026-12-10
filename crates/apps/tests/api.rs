@@ -22,7 +22,8 @@ fn strict_config_variants_roundtrip_without_generating_replacement_target_ids() 
     let tab = id();
     let instance = id();
     for change in [
-        json!({"kind":"create","workspace_id":workspace,"selection":selection()}),
+        json!({"kind":"create","label":"App","workspace_id":workspace,"selection":selection()}),
+        json!({"kind":"set_perspective","tab_id":tab,"perspective":"terminal"}),
         json!({"kind":"add_view","tab_id":tab,"pane_id":pane,"view_id":"side","target":"tab","placement":"float","selection":selection()}),
         json!({"kind":"remove_view","instance_id":instance}),
         json!({"kind":"move_view","instance_id":instance,"placement":"band-top","selection":selection()}),
@@ -43,7 +44,8 @@ fn strict_config_variants_roundtrip_without_generating_replacement_target_ids() 
 }
 #[test]
 fn config_fields_selection_and_revision_are_required_current_values() {
-    let base = config(json!({"kind":"create","workspace_id":id(),"selection":selection()}));
+    let base =
+        config(json!({"kind":"create","label":"App","workspace_id":id(),"selection":selection()}));
     for path in ["", "/change", "/change/selection"] {
         for key in base.pointer(path).unwrap().as_object().unwrap().keys() {
             let mut bad = base.clone();
@@ -218,7 +220,7 @@ fn public_schema_and_result_json_preserve_uint64_through_outer_json_strings() {
 #[test]
 fn debug_does_not_disclose_config_keys_paths_or_call_params() {
     let request = ConfigRequest::from_value(config(
-        json!({"kind":"create","workspace_id":id(),"selection":selection()}),
+        json!({"kind":"create","label":"App","workspace_id":id(),"selection":selection()}),
     ))
     .unwrap();
     let path = ConfigRequest::from_value(config(
@@ -255,4 +257,42 @@ fn semantic_key_is_a_required_immutable_reference_and_instance_is_a_current_sele
     let selector =
         Selector::from_value(json!({"kind":"instance","id":"abcd","instance_id":null})).unwrap();
     assert_eq!(selector.kind(), SelectorKind::Instance);
+}
+
+#[test]
+fn perspective_change_is_strictly_tagged_and_requires_a_valid_tab_and_mode() {
+    let tab = id();
+    for mode in ["app", "terminal"] {
+        let value = config(json!({"kind":"set_perspective","tab_id":tab,"perspective":mode}));
+        assert_eq!(
+            serde_json::to_value(ConfigRequest::from_value(value.clone()).unwrap()).unwrap(),
+            value
+        );
+    }
+    for bad in [json!(null), json!("unknown"), json!(false)] {
+        assert!(
+            ConfigRequest::from_value(config(
+                json!({"kind":"set_perspective","tab_id":tab,"perspective":bad})
+            ))
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn builtin_configuration_is_strict_and_has_no_fake_selection() {
+    for change in [
+        json!({"kind":"create_builtin","workspace_id":id(),"label":"開発"}),
+        json!({"kind":"add_builtin_view","tab_id":id(),"pane_id":id(),"view_id":"files","placement":"left"}),
+        json!({"kind":"move_builtin_view","instance_id":id(),"placement":"float"}),
+    ] {
+        let request = config(change);
+        assert_eq!(
+            serde_json::to_value(ConfigRequest::from_value(request.clone()).unwrap()).unwrap(),
+            request
+        );
+    }
+    assert!(ConfigRequest::from_value(config(json!({"kind":"add_builtin_view","tab_id":id(),"pane_id":id(),"view_id":"development","placement":"left"}))).is_err());
+    assert!(ConfigRequest::from_value(config(json!({"kind":"add_builtin_view","tab_id":id(),"pane_id":id(),"view_id":"files","target":"pane","placement":"left"}))).is_err());
+    assert!(ConfigRequest::from_value(config(json!({"kind":"create_builtin","workspace_id":id(),"label":"開発","selection":selection()}))).is_err());
 }

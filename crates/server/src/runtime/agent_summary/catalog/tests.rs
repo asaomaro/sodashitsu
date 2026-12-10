@@ -10,6 +10,9 @@ use std::{
 };
 use tokio_tungstenite::tungstenite::{Message, accept};
 
+// These tests share the production-wide two-channel admission limit.
+use super::codex::TEST_CONTROL_LOCK as CODEX_CHANNEL_TEST;
+
 fn encoded(options: Options) -> Value {
     serde_json::to_value(options).unwrap()
 }
@@ -105,6 +108,7 @@ assert not sys.stdin.readline(), 'unexpected prompt or session request'
 
 #[tokio::test]
 async fn model_catalog_codex_existing_socket_uses_only_bounded_read_requests() {
+    let _test_channel = CODEX_CHANNEL_TEST.lock().await;
     let root = tempfile::tempdir().unwrap();
     let home = root.path();
     let listener = control_fixture(home);
@@ -160,6 +164,7 @@ async fn model_catalog_codex_existing_socket_uses_only_bounded_read_requests() {
 
 #[tokio::test]
 async fn model_catalog_codex_cache_is_machine_local_bounded_and_nofollow() {
+    let _test_channel = CODEX_CHANNEL_TEST.lock().await;
     let local = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let cache = |slug| {
@@ -246,6 +251,7 @@ time.sleep(60)
 
 #[tokio::test]
 async fn model_catalog_codex_reserves_time_for_cache_after_slow_live_pages() {
+    let _test_channel = CODEX_CHANNEL_TEST.lock().await;
     let root = tempfile::tempdir().unwrap();
     let home = root.path();
     let listener = control_fixture(home);
@@ -293,4 +299,399 @@ async fn model_catalog_codex_reserves_time_for_cache_after_slow_live_pages() {
     assert_eq!(options["source"], "local-cache", "{options}");
     assert_eq!(options["models"][0]["id"], "fallback");
     peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn codex_child_status_only_reads_loaded_threads_and_never_infers_flags() {
+    let _test_channel = CODEX_CHANNEL_TEST.lock().await;
+    use sodashitsu_persist::operation::{OperationPool, Outcome};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const FIRST: &str = "22222222-2222-4222-8222-222222222222";
+    const SECOND: &str = "33333333-3333-4333-8333-333333333333";
+    const THIRD: &str = "44444444-4444-4444-8444-444444444444";
+    let home = tempfile::tempdir().unwrap();
+    let listener = control_fixture(home.path());
+    let peer = tokio::task::spawn_blocking(move || {
+        let mut ws = accept(accept_fixture(&listener)).unwrap();
+        let init: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(init["method"], "initialize");
+        assert_eq!(
+            init["params"]["clientInfo"]["name"],
+            "sodashitsu-subagent-status"
+        );
+        ws.send(Message::Text(
+            json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+        let note: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(note["method"], "initialized");
+        let loaded: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(loaded["method"], "thread/loaded/list");
+        ws.send(Message::Text(
+            json!({"id":loaded["id"],"result":{"data":[PARENT,FIRST,SECOND,THIRD]}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+        for (id, status) in [
+            (FIRST, json!({"type":"active","activeFlags":[]})),
+            (SECOND, json!({"type":"idle"})),
+            (THIRD, json!({"type":"active","activeFlags":["waiting"]})),
+        ] {
+            let request: Value =
+                serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(request["method"], "thread/read");
+            assert_eq!(
+                request["params"],
+                json!({"threadId":id,"includeTurns":false})
+            );
+            ws.send(Message::Text(
+                json!({"id":request["id"],"result":{"thread":{"id":id,"status":status}}})
+                    .to_string()
+                    .into(),
+            ))
+            .unwrap();
+        }
+        assert!(ws.read().is_err()); // No mutations, discovery or model requests.
+    });
+    let path = home.path().to_owned();
+    let operation = OperationPool::new()
+        .start(Duration::from_secs(4), move |ctx| {
+            Ok(codex::child_status(
+                ctx,
+                &path,
+                PARENT,
+                &[FIRST.into(), SECOND.into(), THIRD.into()],
+            ))
+        })
+        .unwrap();
+    match operation.wait().await {
+        Outcome::Finished(Ok(states)) => assert_eq!(states, vec!["working", "idle", "unknown"]),
+        other => panic!("{other:?}"),
+    }
+    peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn codex_child_status_rejects_daemon_replacement_and_does_not_discover_home() {
+    let _test_channel = CODEX_CHANNEL_TEST.lock().await;
+    use sodashitsu_persist::operation::{OperationPool, Outcome};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let home = tempfile::tempdir().unwrap();
+    let listener = control_fixture(home.path());
+    let pid_file = home.path().join("app-server-daemon/daemon.pid");
+    let peer = tokio::task::spawn_blocking(move || {
+        let mut ws = accept(accept_fixture(&listener)).unwrap();
+        let init: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        ws.send(Message::Text(
+            json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+        let _ = ws.read().unwrap();
+        let loaded: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        ws.send(Message::Text(
+            json!({"id":loaded["id"],"result":{"data":[PARENT,CHILD]}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+        let read: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(read["method"], "thread/read");
+        fs::write(pid_file, format!("{} ", json!({"pid":std::process::id()}))).unwrap();
+        ws.send(Message::Text(
+            json!({"id":read["id"],"result":{"thread":{"id":CHILD,"status":{"type":"idle"}}}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+    });
+    let path = home.path().to_owned();
+    let absent = path.join("no-configured-home");
+    let operation = OperationPool::new()
+        .start(Duration::from_secs(4), move |ctx| {
+            let missing = codex::child_status(ctx, &absent, PARENT, &[CHILD.into()]);
+            let replaced = codex::child_status(ctx, &path, PARENT, &[CHILD.into()]);
+            Ok((missing, replaced))
+        })
+        .unwrap();
+    match operation.wait().await {
+        Outcome::Finished(Ok((missing, replaced))) => {
+            assert_eq!(missing, vec!["unknown"]);
+            assert_eq!(replaced, vec!["unknown"]);
+        }
+        other => panic!("{other:?}"),
+    }
+    peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn codex_child_status_rejects_changed_socket_link() {
+    let _test_channel = CODEX_CHANNEL_TEST.lock().await;
+    use sodashitsu_persist::operation::{OperationPool, Outcome};
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let home = tempfile::tempdir().unwrap();
+    let listener = control_fixture(home.path());
+    let control = home
+        .path()
+        .join("app-server-control/app-server-control.sock");
+    let other = home.path().join("replacement.sock");
+    let replacement = UnixListener::bind(&other).unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o600)).unwrap();
+    let peer = tokio::task::spawn_blocking(move || {
+        let _replacement = replacement;
+        let mut ws = accept(accept_fixture(&listener)).unwrap();
+        let init: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        ws.send(Message::Text(
+            json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+        let _ = ws.read().unwrap();
+        let loaded: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        ws.send(Message::Text(
+            json!({"id":loaded["id"],"result":{"data":[PARENT,CHILD]}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+        let read: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        fs::remove_file(&control).unwrap();
+        symlink(other, control).unwrap();
+        ws.send(Message::Text(
+            json!({"id":read["id"],"result":{"thread":{"id":CHILD,"status":{"type":"idle"}}}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+    });
+    let path = home.path().to_owned();
+    let operation = OperationPool::new()
+        .start(Duration::from_secs(4), move |ctx| {
+            Ok(codex::child_status(ctx, &path, PARENT, &[CHILD.into()]))
+        })
+        .unwrap();
+    match operation.wait().await {
+        Outcome::Finished(Ok(states)) => assert_eq!(states, vec!["unknown"]),
+        other => panic!("{other:?}"),
+    }
+    peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn codex_empty_children_do_not_open_control_socket() {
+    let _test_channel = CODEX_CHANNEL_TEST.lock().await;
+    use sodashitsu_persist::operation::{OperationPool, Outcome};
+    let home = tempfile::tempdir().unwrap();
+    let listener = control_fixture(home.path());
+    let path = home.path().to_owned();
+    let operation = OperationPool::new()
+        .start(Duration::from_secs(4), move |ctx| {
+            Ok(codex::child_status(
+                ctx,
+                &path,
+                "11111111-1111-4111-8111-111111111111",
+                &[],
+            ))
+        })
+        .unwrap();
+    match operation.wait().await {
+        Outcome::Finished(Ok(states)) => assert!(states.is_empty()),
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        listener
+            .accept()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+    );
+}
+
+#[tokio::test]
+async fn codex_direct_probe_rejects_parent_managed_child_and_never_sends_mutation() {
+    use sodashitsu_persist::operation::{OperationPool, Outcome};
+    let _test_channel = CODEX_CHANNEL_TEST.lock().await;
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let home = tempfile::tempdir().unwrap();
+    let listener = control_fixture(home.path());
+    let child_path = home.path().join("owned-child.jsonl");
+    let observed_path = child_path.clone();
+    let peer = tokio::task::spawn_blocking(move || {
+        let mut ws = accept(accept_fixture(&listener)).unwrap();
+        let init: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(init["method"], "initialize");
+        assert_eq!(
+            init["params"]["clientInfo"]["name"],
+            "sodashitsu-subagent-input"
+        );
+        ws.send(Message::Text(
+            json!({"id":init["id"],"result":{"userAgent":"fixture"}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+        let note: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(note["method"], "initialized");
+        let loaded: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(loaded["method"], "thread/loaded/list");
+        ws.send(Message::Text(
+            json!({"id":loaded["id"],"result":{"data":[PARENT,CHILD]}})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+        let read: Value = serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(read["method"], "thread/read");
+        ws.send(Message::Text(json!({"id":read["id"],"result":{"thread":{"id":CHILD,"path":observed_path,"canAcceptDirectInput":false,"status":{"type":"idle"}}}}).to_string().into())).unwrap();
+        assert!(ws.read().is_err());
+    });
+    let path = home.path().to_owned();
+    let op = OperationPool::new()
+        .start(Duration::from_secs(4), move |ctx| {
+            Ok(codex::DirectChannel::open(ctx, &path)
+                .and_then(|mut ch| ch.probe(PARENT, CHILD, &child_path))
+                .is_none())
+        })
+        .unwrap();
+    match op.wait().await {
+        Outcome::Finished(Ok(rejected)) => assert!(rejected),
+        other => panic!("{other:?}"),
+    }
+    peer.await.unwrap();
+}
+
+#[tokio::test]
+async fn muse_catalog_keeps_owner_after_caller_abort_and_shares_pending_refresh() {
+    const CHILD: &str = "SODA_TEST_MUSE_CATALOG_CACHE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let bin = root.path().join("bin");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&bin).unwrap();
+        executable(
+            &bin.join("muse"),
+            r##"#!/usr/bin/python3
+import json, os, sys, time
+from pathlib import Path
+root = Path(__file__).parent
+assert sys.argv[1:] == ['serve', '--disable-shell', '--disable-write']
+assert os.environ.get('MUSE_NO_AUTO_UPDATE') == '1'
+assert os.environ.get('MUSE_LOGIN') == '0'
+assert not any(k.startswith(('SODA_', 'SODACTL_')) for k in os.environ)
+with (root / 'calls').open('a') as out:
+    out.write('started\n')
+request = json.loads(sys.stdin.readline())
+assert request['id'] == 1 and request['method'] == 'initialize'
+print(json.dumps({'jsonrpc':'2.0','id':1,'result':{}}), flush=True)
+notice = json.loads(sys.stdin.readline())
+assert notice['method'] == 'initialized' and notice['params'] == {}
+request = json.loads(sys.stdin.readline())
+assert request['id'] == 2 and request['method'] == 'model/list' and request['params'] == {}
+(root / 'awaiting').write_text('1')
+deadline = time.monotonic() + 7
+while not (root / 'release').exists():
+    if time.monotonic() >= deadline:
+        raise TimeoutError('release not observed')
+    time.sleep(0.01)
+print(json.dumps({'jsonrpc':'2.0','id':2,'result':{'models':[{'modelId':'fixture-model','displayLabel':'Fixture','variants':['high']}]}}), flush=True)
+"##,
+        );
+        let name = concat!(
+            module_path!(),
+            "::muse_catalog_keeps_owner_after_caller_abort_and_shares_pending_refresh"
+        );
+        let (_, name) = name.split_once("::").unwrap();
+        let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--test-threads=1"])
+            .env(CHILD, root.path())
+            .env("HOME", &home)
+            .env("PATH", &bin)
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("MUSE_AUTH_PATH")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let status = tokio::time::timeout(Duration::from_secs(20), child.wait())
+            .await
+            .expect("isolated catalog test timed out")
+            .unwrap();
+        assert!(status.success(), "isolated catalog test failed: {status}");
+        return;
+    }
+
+    let root = PathBuf::from(std::env::var_os(CHILD).unwrap());
+    let bin = root.join("bin");
+    let catalog = Catalog::default();
+    let first_catalog = catalog.clone();
+    let first =
+        tokio::spawn(async move { first_catalog.read_refresh(RunnerKind::Muse, true).await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !bin.join("awaiting").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("first metadata request did not reach model/list");
+    first.abort();
+    assert!(matches!(first.await, Err(error) if error.is_cancelled()));
+
+    let second_catalog = catalog.clone();
+    let (entered, started) = tokio::sync::oneshot::channel();
+    let second = tokio::spawn(async move {
+        let _ = entered.send(());
+        second_catalog.read_refresh(RunnerKind::Muse, true).await
+    });
+    started.await.unwrap();
+    assert!(
+        !second.is_finished(),
+        "second refresh should wait for the in-flight query"
+    );
+    assert_eq!(
+        fs::read_to_string(bin.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    fs::write(bin.join("release"), b"1").unwrap();
+    let options = tokio::time::timeout(Duration::from_secs(5), second)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        encoded(options)["models"],
+        json!([{"id":"fixture-model","label":"Fixture","efforts":["high"]}])
+    );
+    let cached = catalog.read_refresh(RunnerKind::Muse, false).await.unwrap();
+    assert_eq!(encoded(cached)["source"], "cli");
+    assert_eq!(
+        fs::read_to_string(bin.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    let refreshed = tokio::time::timeout(
+        Duration::from_secs(5),
+        catalog.read_refresh(RunnerKind::Muse, true),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(encoded(refreshed)["models"][0]["id"], "fixture-model");
+    assert_eq!(
+        fs::read_to_string(bin.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
 }

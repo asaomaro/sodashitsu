@@ -364,3 +364,70 @@ async fn full_owner_queue_never_reserves_an_unaccepted_registration_intent() {
     );
     h.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn package_install_is_owned_and_can_be_looked_up_after_the_reply() {
+    use super::super::package_management::{Request, Roots};
+    use sodashitsu_extension_host::trust::Digest;
+    use sodashitsu_extension_package::{Builder, Manifest};
+    let h = Harness::new(None).await;
+    h.ready().await;
+    let manifest = Manifest::parse(json!({"schema_version":1,"id":"fixture","version":"1.0.0","name":"Fixture","description":"inert","execution":{"kind":"native","entry":"program","target":{"os":"linux","arch":std::env::consts::ARCH}},"files":[{"path":"program","executable":true}]}).to_string().as_bytes()).unwrap();
+    let mut builder = Builder::new(manifest);
+    builder.push("program", b"inert").unwrap();
+    let file = h.path.join("fixture.sodaplugin");
+    std::fs::write(&file, builder.finish().unwrap()).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let view = h
+        .host
+        .package_cache
+        .discover(
+            &h.host.controller,
+            &h.a,
+            &Roots::fixture(h.path.clone()),
+            || true,
+        )
+        .await
+        .unwrap();
+    let candidate = &view["candidates"][0];
+    let key = candidate["key"].as_str().unwrap().to_owned();
+    let digest = Digest::from_hex(candidate["digest"].as_str().unwrap()).unwrap();
+    let id = sodashitsu_domain::new_id().unwrap();
+    let request = Request {
+        operation_id: id,
+        key: key.clone(),
+        digest,
+        grant: h.leases[0].grant(&h.auth).unwrap(),
+        enable: false,
+        binding: None,
+    };
+    let reply = h
+        .host
+        .call(h.a.clone(), Operation::Package(request))
+        .await
+        .unwrap();
+    assert_eq!(
+        reply["change"],
+        json!({"kind":"package_install","target":{"scope":"user"}})
+    );
+    assert_eq!(h.host.operation(&h.b, id), Err(Error::NotFound));
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let receipt = h.host.operation(&h.a, id).unwrap();
+            if matches!(
+                receipt["status"].as_str(),
+                Some("succeeded" | "failed" | "rejected" | "cancelled" | "timed_out")
+            ) {
+                break receipt;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(result["status"], "succeeded", "{result}");
+    assert_eq!(result["artifact"]["state"], "complete");
+    assert_eq!(result["result"]["id"], "fixture");
+    assert_eq!(result["result"]["enabled"], false);
+    h.finish().await;
+}

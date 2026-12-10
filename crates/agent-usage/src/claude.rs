@@ -1,4 +1,4 @@
-use crate::{READ_BYTES, lines, model, number, optional_number};
+use crate::{READ_BYTES, lines, model, number, optional_number, timestamp};
 use serde_json::Value;
 use sodashitsu_protocol::agent_usage::{MAX_TOKENS, Model, Reading, State, Tokens, Usage};
 use std::collections::HashSet;
@@ -13,6 +13,8 @@ pub struct Claude {
     seen: HashSet<String>,
     scanned: usize,
     partial: bool,
+    updated_at: Option<i64>,
+    subagent_files: Option<u64>,
 }
 
 fn identify<'a>(event: &'a Value, message: &'a Value) -> Option<&'a str> {
@@ -115,9 +117,14 @@ impl Claude {
         }
         *group = updated;
         self.seen.insert(id.to_owned());
+        self.updated_at = self.updated_at.max(timestamp(&event["timestamp"]));
         if !subagent && let Some(model) = model(message.get("model")) {
             self.model = Some(model);
         }
+    }
+
+    pub(crate) fn set_subagent_files(&mut self, files: u64) {
+        self.subagent_files = Some(files);
     }
 
     pub fn finish(self) -> Reading {
@@ -127,6 +134,8 @@ impl Claude {
                 tokens,
                 main: self.main,
                 subagents: self.subagents,
+                subagent_files: self.subagent_files,
+                updated_at: self.updated_at,
             }),
             _ => State::NotRecorded,
         };
@@ -170,6 +179,7 @@ mod tests {
             tokens,
             main,
             subagents,
+            ..
         }) = reading.state
         else {
             panic!("missing usage");
@@ -225,5 +235,44 @@ mod tests {
                 partial: true
             }
         );
+    }
+
+    #[test]
+    fn timestamp_comes_only_from_accepted_unique_usage_and_does_not_use_torn_tail() {
+        let mut counts = Claude::default();
+        let mut accepted = line("first", "main", "model", 1);
+        accepted["timestamp"] = json!("2026-01-02T00:00:00Z");
+        let mut duplicate = accepted.clone();
+        duplicate["timestamp"] = json!("2099-01-01T00:00:00Z");
+        let mut foreign = line("foreign", "other", "model", 1);
+        foreign["timestamp"] = json!("2099-01-01T00:00:00Z");
+        let mut synthetic = line("synthetic", "main", "<synthetic>", 1);
+        synthetic["timestamp"] = json!("2099-01-01T00:00:00Z");
+        let mut older = line("older", "main", "model", 1);
+        older["timestamp"] = json!("2025-01-01T00:00:00Z");
+        let mut invalid = line("invalid", "main", "model", 1);
+        invalid["timestamp"] = json!("not a timestamp");
+        let torn = line("torn", "main", "model", 1);
+        counts.scan(
+            format!("{accepted}\n{duplicate}\n{foreign}\n{synthetic}\n{older}\n{invalid}\n{torn}")
+                .as_bytes(),
+            "main",
+            false,
+        );
+        let result = counts.finish();
+        assert!(result.partial);
+        let State::Recorded(Usage::Transcript {
+            updated_at,
+            subagent_files,
+            tokens,
+            ..
+        }) = result.state
+        else {
+            panic!("missing usage");
+        };
+        assert_eq!(updated_at, timestamp(&accepted["timestamp"]));
+        assert!(updated_at.is_some());
+        assert_eq!(subagent_files, None);
+        assert_eq!(tokens.total, 24);
     }
 }

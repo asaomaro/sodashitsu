@@ -3,7 +3,11 @@ use crate::{CONTAINER_BYTES, Manifest, Package, PackageHeader};
 use serde::Serialize;
 use sodashitsu_extension_host::{
     registration::{Entry, PackageRef, RegistrationEdit},
-    store::edit::{edit_in, inspect_in},
+    store::{
+        StoreError, StoreResult, WriteOperation, WriteReport,
+        edit::{edit_in, inspect_in},
+    },
+    trust::{self, Digest},
 };
 use sodashitsu_persist::{
     Kind, Stage,
@@ -51,6 +55,28 @@ impl ArtifactMonitor {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).state = state;
     }
 }
+#[derive(Clone)]
+pub enum PackageResult {
+    Install(InstallReport),
+    Change(ChangeReport),
+}
+#[derive(Clone)]
+pub struct PackageMonitor {
+    pub artifact: Option<ArtifactMonitor>,
+    result: Arc<Mutex<Option<PackageResult>>>,
+}
+impl PackageMonitor {
+    pub fn result(&self) -> Option<PackageResult> {
+        self.result
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+    fn set(&self, value: PackageResult) {
+        *self.result.lock().unwrap_or_else(|p| p.into_inner()) = Some(value);
+    }
+}
+
 pub struct Accepted<T> {
     pub operation: Operation<Result<T>>,
     pub artifact: ArtifactMonitor,
@@ -62,7 +88,7 @@ impl<T> fmt::Debug for Accepted<T> {
             .finish_non_exhaustive()
     }
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct InstallReport {
     pub id: String,
     pub version: String,
@@ -120,7 +146,7 @@ pub enum Action {
     Disable,
     Remove,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct ChangeReport {
     pub id: String,
     pub install_id: String,
@@ -211,12 +237,110 @@ impl Store {
         let monitor = artifact.clone();
         let hooks = self.hooks.clone();
         let operation = self.writer.start(&self.pool, self.timeout, move |ctx| {
-            managed::lift(install(ctx, &location, &input, &monitor, &hooks))
+            managed::lift(install(
+                ctx,
+                &location,
+                &Input::Path(input),
+                None,
+                &monitor,
+                &hooks,
+            ))
         })?;
         Ok(Accepted {
             operation,
             artifact,
         })
+    }
+    /// Trusted registration path: source identity and the native package digest
+    /// must have been captured from one verified discovery read.
+    pub fn install_for_registration(
+        &self,
+        location: &ConfigLocation,
+        source: super::CheckedSource,
+    ) -> StoreResult<(WriteOperation, PackageMonitor)> {
+        artifact::validate_location(location).map_err(StoreError::from)?;
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(|_| {
+            StoreError::from(sodashitsu_persist::Error::new(
+                Kind::Entropy,
+                Stage::Operation,
+            ))
+        })?;
+        bytes[6] = (bytes[6] & 15) | 0x40;
+        bytes[8] = (bytes[8] & 63) | 0x80;
+        let artifact = ArtifactMonitor(Arc::new(Mutex::new(ArtifactReport {
+            install_id: uuid::Uuid::from_bytes(bytes).to_string(),
+            state: ArtifactState::NotCreated,
+        })));
+        let monitor = PackageMonitor {
+            artifact: Some(artifact.clone()),
+            result: Arc::new(Mutex::new(None)),
+        };
+        let worker_monitor = monitor.clone();
+        let hooks = self.hooks.clone();
+        let location = location.clone();
+        let expected = source.package_digest;
+        let operation = self
+            .writer
+            .start(&self.pool, self.timeout, move |ctx| {
+                let result = install(
+                    ctx,
+                    &location,
+                    &Input::Checked(source),
+                    Some(expected),
+                    &artifact,
+                    &hooks,
+                );
+                match result {
+                    Ok(report) => {
+                        worker_monitor.set(PackageResult::Install(report));
+                        Ok(Ok(WriteReport { changed: true }))
+                    }
+                    Err(Error::Persistence(e)) => Err(e),
+                    Err(e) => Ok(Err(store_error(e))),
+                }
+            })
+            .map_err(StoreError::from)?;
+        Ok((WriteOperation::from_trusted_operation(operation), monitor))
+    }
+    /// Enable only a current registration with this root-aware trust digest;
+    /// this digest is distinct from the native package hash.
+    pub fn enable_for_registration(
+        &self,
+        location: &ConfigLocation,
+        id: ManagedId,
+        expected_registration_digest: Digest,
+    ) -> StoreResult<(WriteOperation, PackageMonitor)> {
+        artifact::validate_location(location).map_err(StoreError::from)?;
+        let monitor = PackageMonitor {
+            artifact: None,
+            result: Arc::new(Mutex::new(None)),
+        };
+        let worker_monitor = monitor.clone();
+        let hooks = self.hooks.clone();
+        let location = location.clone();
+        let operation = self
+            .writer
+            .start(&self.pool, self.timeout, move |ctx| {
+                match change(
+                    ctx,
+                    &location,
+                    &id,
+                    Action::Enable,
+                    Some(expected_registration_digest),
+                    &hooks,
+                ) {
+                    Ok(report) => {
+                        let changed = report.changed;
+                        worker_monitor.set(PackageResult::Change(report));
+                        Ok(Ok(WriteReport { changed }))
+                    }
+                    Err(Error::Persistence(e)) => Err(e),
+                    Err(e) => Ok(Err(store_error(e))),
+                }
+            })
+            .map_err(StoreError::from)?;
+        Ok((WriteOperation::from_trusted_operation(operation), monitor))
     }
     pub fn list(
         &self,
@@ -237,7 +361,7 @@ impl Store {
         artifact::validate_location(&location)?;
         let hooks = self.hooks.clone();
         self.writer.start(&self.pool, self.timeout, move |ctx| {
-            managed::lift(change(ctx, &location, &id, action, &hooks))
+            managed::lift(change(ctx, &location, &id, action, None, &hooks))
         })
     }
 }
@@ -248,6 +372,20 @@ impl fmt::Debug for Store {
             .field("in_flight", &self.pool.in_flight())
             .finish_non_exhaustive()
     }
+}
+fn store_error(error: Error) -> StoreError {
+    match error {
+        Error::Persistence(e) => StoreError::from(e),
+        Error::Registration(e) => e,
+        Error::Conflict => StoreError::ConfigurationChanged,
+        Error::Format(_) | Error::NotManaged | Error::Integrity | Error::Scope => {
+            StoreError::InvalidInput
+        }
+    }
+}
+enum Input {
+    Path(PathBuf),
+    Checked(super::CheckedSource),
 }
 fn final_error(error: Error) -> sodashitsu_persist::Error {
     match error {
@@ -274,7 +412,8 @@ fn current_edit(
 fn install(
     ctx: &Context,
     location: &ConfigLocation,
-    input: &Path,
+    input: &Input,
+    expected_package_digest: Option<Digest>,
     monitor: &ArtifactMonitor,
     hooks: &Hooks,
 ) -> Result<InstallReport> {
@@ -282,17 +421,23 @@ fn install(
     let before = inspect_in(ctx, location)?;
     root.verify_current(ctx)?;
     hooks.after_source();
-    let bytes = BoundedFile::open(
-        ctx,
-        input,
-        ReadPolicy {
-            max_bytes: CONTAINER_BYTES,
-            expected_uid: None,
-            forbidden_mode: 0o022,
-        },
-    )?
-    .read_stable(ctx)?;
+    let bytes = match input {
+        Input::Path(path) => BoundedFile::open(
+            ctx,
+            path,
+            ReadPolicy {
+                max_bytes: CONTAINER_BYTES,
+                expected_uid: None,
+                forbidden_mode: 0o022,
+            },
+        )?
+        .read_stable(ctx)?,
+        Input::Checked(source) => source.read(ctx)?,
+    };
     let package = Package::parse(&bytes)?;
+    if expected_package_digest.is_some_and(|expected| package.digest() != expected.to_hex()) {
+        return Err(Error::Conflict);
+    }
     let id = monitor.snapshot().install_id;
     let entry = package.manifest().bind(
         &artifact::payload_path(location, &id),
@@ -452,8 +597,14 @@ fn change(
     location: &ConfigLocation,
     id: &ManagedId,
     action: Action,
+    expected_registration_digest: Option<Digest>,
     hooks: &Hooks,
 ) -> Result<ChangeReport> {
+    let root = if expected_registration_digest.is_some() {
+        Some(artifact::root(ctx, location)?)
+    } else {
+        None
+    };
     let before = inspect_in(ctx, location)?;
     let entry = before
         .document()
@@ -463,6 +614,16 @@ fn change(
         .ok_or(Error::Registration(
             sodashitsu_extension_host::store::StoreError::EntryMissing,
         ))?;
+    if let Some(expected) = expected_registration_digest {
+        let scope_root = match location {
+            ConfigLocation::User { .. } => None,
+            ConfigLocation::Project { root } => Some(root.to_str().ok_or(Error::Scope)?),
+        };
+        if trust::fingerprint(scope_root, entry).map_err(|_| Error::Scope)? != expected {
+            return Err(Error::Conflict);
+        }
+        root.as_ref().expect("checked root").verify_current(ctx)?;
+    }
     let reference = entry.package().ok_or(Error::NotManaged)?;
     if action != Action::Disable
         && !entry

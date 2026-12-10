@@ -5,6 +5,10 @@ type FrameFailure = 'unavailable' | 'navigated';
 interface Callbacks {
   action(action: FrameAction): void;
   failure(reason: FrameFailure, wasFocused: boolean): void;
+  dark?: boolean;
+  pending?(): void;
+  rendered?(): void;
+  navigation?(action: 'prev' | 'next'): void;
 }
 
 const LABEL = '成果物の隔離表示';
@@ -50,6 +54,7 @@ export class QuestionArtifactFrame {
     // document.write emits one extra load. Accept it only if the original
     // document can still answer over its existing port after that event.
     if (this.#mode === 'html' && this.#sent && this.#loadCount === 2 && this.#port) {
+      this.#callbacks.pending?.();
       const probe = this.#documentProbe = crypto.randomUUID();
       this.#probeDeadline = window.setTimeout(() => this.#fail('navigated'), 1500);
       try { this.#port.postMessage({ type: 'document-probe', probe }); }
@@ -77,7 +82,7 @@ export class QuestionArtifactFrame {
     this.#source = null;
     this.#sent = true;
     try {
-      this.#port.postMessage({ type: 'render', source, dark: true });
+      this.#port.postMessage({ type: 'render', source, dark: this.#callbacks.dark ?? true });
     } catch {
       this.#fail('unavailable');
     }
@@ -89,9 +94,11 @@ export class QuestionArtifactFrame {
     if (data.type === 'rendered') {
       this.#rendered = true;
       window.clearTimeout(this.#deadline);
+      if (this.#documentProbe === null) this.#callbacks.rendered?.();
     } else if (data.type === 'document-proof' && this.#documentProbe !== null && data.probe === this.#documentProbe) {
       this.#documentProbe = null;
       window.clearTimeout(this.#probeDeadline);
+      if (this.#rendered) this.#callbacks.rendered?.();
     } else if (data.type === 'retired') {
       this.#fail('navigated');
     } else if (data.type === 'failed') {
@@ -99,6 +106,9 @@ export class QuestionArtifactFrame {
     } else if (data.type === 'key' && this.#rendered && this.#documentProbe === null &&
         (data.action === 'escape' || data.action === 'focus')) {
       this.#callbacks.action(data.action);
+    } else if (data.type === 'key' && this.#rendered && this.#documentProbe === null &&
+        (data.action === 'prev' || data.action === 'next')) {
+      this.#callbacks.navigation?.(data.action);
     }
   };
 

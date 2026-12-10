@@ -49,7 +49,9 @@ describe('readonly agent snapshot contract',()=>{
   for(const kind of expected) expect(localGraph(graph(kind),100)[0]!.tabs[0]!.panes[0]!.named_agent?.kind).toBe(kind);
   expect(()=>localGraph(graph('unknown'))).toThrow(ProtocolError);
   expect(()=>localGraph(graph('qwen','qwen'))).toThrow(ProtocolError);
-  for(const reported of ['claude','codex','copilot']) expect(localGraph(graph('qwen',reported))[0]!.tabs[0]!.panes[0]!.agent).toBe(reported);
+  for(const reported of ['claude','codex','copilot','agy','muse']) expect(localGraph(graph('qwen',reported))[0]!.tabs[0]!.panes[0]!.agent).toBe(reported);
+  const agy=graph('agy','agy');agy.workspaces[0]!.tabs[0]!.panes[0]!.subagents={count:0,count_incomplete:false} as never;
+  expect(()=>localGraph(agy)).toThrow(ProtocolError);
  });
  it('accepts only a valid optional current name',()=>{
   expect(agentSnapshot({...snapshot(),agent:{...snapshot().agent,name:'worker_1'}}).agent?.name).toBe('worker_1');

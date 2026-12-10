@@ -1,8 +1,34 @@
+import {graphRemoteCatalog,graphRemoteObservations,type GraphRemoteObservation,type GraphRemoteCatalog} from './graph-remote-catalog';
+import {desktopSettings,type DesktopSettings,type DesktopPolicy} from './desktop-settings';
+import type { MachineTransport } from './machine-scope';
+import { packageCandidates, packageReceipt, type PackageCandidate, type PackageReceipt, type PackageTarget } from './extension-packages';
+import { usageReportParams, usageReportReply, type NativeReportRequest } from './usage-report';
+import type { UsageReport } from '@sodashitsu/protocol';
+import { insightParams, usageInsights } from './usage-insights';
+import type { UsageInsights, UsageInsightsParams } from '@sodashitsu/protocol';
+import { decodeIntegrationStatus, decodeMutation, type NativeIntegrationStatus } from './native-statusline';
+import { childControl, childSend, type ChildControl, type ChildSend } from './child-control';
+import { accountSnapshot, accountCost, accountCostKey, type AccountSnapshot, type AccountCost } from './agent-usage-accounts';
+import { codexChildren, codexHistory, type CodexChildren } from './codex-children';
+import { childUsage, type ChildUsageResult } from './child-usage';
+import { childId, childPage, childSelection, type ChildPage } from './child-transcript';
+import { agentSubagents, subagentTarget, type SubagentSnapshot } from './agent-subagents';
+import { resourceMonitor, systemResources } from './resource-monitor';
+import { agentUsage, usageTarget, type UsageReading, type UsageTarget } from './agent-usage';
+import { displayRows, displayTarget as agentDisplayTarget, type DisplayRow, type DisplayTarget as AgentDisplayTarget } from './agent-display';
+import { conversationCursor, conversationIdentity, conversationPage, conversationRequest, type ConversationCursor, type ConversationPage, type ConversationSource as PageSource } from './agent-conversation';
+import { organizationBody, organizationRejection, organizationSuccess, type OrganizationRequest } from './workspace-organization';
+import { startParams,startReceipt,startNameStatus,type StartReceipt,type NameStatus } from './native-agent-start';
+import { commandCatalog, commandResult, type CommandCatalog, type CommandResult } from './custom-commands';
+import { organizationItems, type OrganizationItems } from './organization-items';
+import { worktreeBody, worktreeReply, worktreeRejection, worktreeUnknown, type WorktreeRequest, type WorktreeReply } from './worktree-management';
+import { launchBody, launchReply, type LaunchIntent, type LaunchCwd, type LaunchReply } from './terminal-launch';
+import { isWebField, webPreferences, type WebPatch, type WebPreferences } from './web-preferences';
 import { rejected as arrangementRejected, result as arrangementResult } from './pane-arrangement';
 import { rejected as transferRejected, result as transferResult } from './pane-transfer';
-import { notes as parseNotes, todos as parseTodos, toolsSubscription, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
+import { notes as parseNotes, todos as parseTodos, toolsSubscription, reportRef, type ReportRef, type NoteFields, type Notes, type Todos } from './session-tools';
 import { parseInfo, parseResolve, parsePrepared, parseAction, parseTerminalError, validateCandidates, TerminalFileError, type TerminalFilePort, type Candidate as TerminalCandidate, type ResolveResult, type Locality, type Purpose, type ActionResult, type OpenResult } from './terminal-file-api';
-import {GIT_REPLY_BYTES,gitJSON,gitRequest,gitHistory,gitChanges,gitDiff,gitErrorCode,type GitHistory,type GitChanges,type GitDiff,type GitMode} from './git';
+import {GIT_REPLY_BYTES,gitJSON,gitRequest,gitHistory,gitGraph,gitChanges,gitDiff,gitErrorCode,type GitHistory,type GitGraph,type GitChanges,type GitDiff,type GitMode} from './git';
 import { historyCatalogue, historyChild, historyQuery, historyResumeParams, type HistoryCatalogue, type HistoryChild, type HistoryQuery, type HistorySession } from './agent-history';
 import { conversationSource, conversationSummary, summaryCatalog, summaryEngine, summaryPane, summarySettings,
   summarySourceChanged, summarySubscription, summarySettingsSnapshot, summarySettingsChanged, savedSummarySettings, type SavedSummarySettings, type SummarySettingsSnapshot, type ConversationSource, type ConversationSummary, type SummaryCatalog,
@@ -16,7 +42,7 @@ import { previewAccepted, previewApps, previewBinding, previewEndpoint, previewF
   type PreviewHelperProof, type PreviewMethod, type PreviewOffer, type PreviewRemoteView,
   type PreviewTarget, type PreviewView } from './preview';
 import {WORK_SMALL_BYTES,WORK_LARGE_BYTES,workBody,workCatalogue,workErrorCode,workJSON,verifiedWorkRead,workKind,workResource,type WorkCatalogue,type WorkRead,type WorkKind} from './work-inspection';
-import {AGENT_REPLY_BYTES,AGENT_ERROR_BYTES,agentBody,agentJSON,agentErrorCode,agentTarget,correlatedAgent,type AgentTarget,type AgentSnapshot} from './agent-observation';
+import {AGENT_REPLY_BYTES,AGENT_ERROR_BYTES,agentBody,agentJSON,agentErrorCode,agentTarget,agentName,correlatedAgent,type AgentTarget,type AgentSnapshot} from './agent-observation';
 import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,fileBody,fileErrorCode,fileJSON,fileList,fileScope,fileSearch,fileWriteStatus,verifiedFileRead,
   type FileRequest,type FileScope,type FileList,type FileRead,type FileSearch,type FileSearchMode,type FileWriteStatus} from './files';
 import { appCatalog,appJSON,appKey,appMutationBody,appOperation,publicOperations,APP_CATALOG_BYTES,APP_RESPONSE_BYTES,type AppCatalog,type AppDomain,type AppIntent,type AppOperation,type PublicOperations } from './apps';
@@ -25,9 +51,9 @@ import { machineJSON, machinePacket, type MachinePacket } from './machine-model'
 import { OPERATOR_LAUNCH, OPERATOR_LIST, OPERATOR_PAGE_BYTES, OPERATOR_RECEIPT_BYTES,
   operatorJSON, operatorPage, operatorReceipt, operatorReference, operatorSelection,
   type OperatorPage, type OperatorReceipt, type OperatorReference, type OperatorSelection } from './machine-operator';
-import { catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
-  type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
-import { document, exitReport, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, uuid,
+import { approvalHistory, catalog, candidate, change, digest, extensionKey, extensionLog, operationRecord,
+  type ApprovalHistory, type Catalog, type Candidate, type Change, type ExtensionLog, type OperationRecord } from './extensions';
+import { document, exitReport, integer, object, packetValue, paneStatus, parseJSON, ProtocolError, TerminalModel, text, uuid,
   type Document, type PaneStatus, type Snapshot, type UUID } from './protocol';
 import { registrationBody, registrationEdit, registrationRecord, registrationSource, registrationTarget, sameRegistrationTarget, matchesRegistration,
   type RegistrationTarget, type RegistrationEdit, type RegistrationSource, type RegistrationRecord } from './registrations';
@@ -36,10 +62,20 @@ import { displayAck, displayCapabilities, displayFrame, displayFrameReply, displ
   type DisplayCapabilities, type DisplayIntent, type DisplayOperation, type DisplayOperationKind, type DisplayPacket,
   type DisplayPreferences, type DisplayTarget } from './displays';
 
+export interface TerminalTheme {
+  appearance: 'dark' | 'light';
+  foreground: readonly [number, number, number];
+  background: readonly [number, number, number];
+  cursor: readonly [number, number, number];
+  ansi: readonly (readonly [number, number, number])[];
+  fit_suppressed: boolean;
+}
+
 import {
   questionAccepted, questionChanged, questionList, questionMediaChunk, questionMediaRequest, questionRead, questionResponse,
   type PendingQuestion, type QuestionSubmission, type QuestionSummary,
 } from './pane-questions';
+import type { QuestionRequestScope } from './question-screen';
 import {
   clipboardChunkBytes, clipboardChunkData, clipboardImageBytes, clipboardImagePath, clipboardPathReply,
   clipboardReplyBytes, type ClipboardImageInput,
@@ -51,7 +87,7 @@ import {
 import { graphArrangement, localGraph, type GraphArrangement, type GraphMove, type GraphWorkspace } from './agent-graph';
 import { graphLinks, type GraphLinkPatch, type GraphLinks } from './graph-links';
 import { graphForkOrigins, type GraphForkOrigins } from './graph-fork-origins';
-import { graphHistory, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
+import { graphHistory, graphHistoryAll, graphRunPacket, type GraphRun, type GraphRunUpdate } from './graph-history';
 import { graphLimitPacket, graphLimitSubscription, type GraphLimitNotice, type GraphLimitPacket } from './graph-limit-notice';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionUpdate } from './graph-revision';
 import { paneAdd, paneOptions, paneReceipt, type PaneAdd, type PaneOptions, type PaneReceipt } from './graph-pane';
@@ -59,13 +95,21 @@ import { GraphPaneRejected } from './graph-pane-operation';
 import { desktopAgentPane, type DesktopAgentTarget } from './desktop-agent-target';
 import { pasteInput } from './keyboard';
 import {
-  currentNoticeMatches, liveNotices, notificationPacket, notificationReceipt, sharedDecisions,
-  type Decision, type DecisionReceipt, type LiveNotices, type Notice, type NotificationPacket, type SharedDecisions,
+  currentNoticeMatches, inboxNotices, liveNotices, notificationPacket, notificationReceipt, sharedDecisions,
+  type Decision, type DecisionReceipt, type InboxNotices, type LiveNotices, type Notice, type NotificationPacket, type SharedDecisions,
 } from './notifications';
 
 export type Phase = 'auth_required' | 'connecting' | 'ready' | 'reconnecting' | 'protocol_error' | 'offline';
+export interface BrowserContext {
+  server_version: string;
+  host: { os: 'linux' | 'windows' | 'darwin' | 'other'; hostname: string | null };
+  terminal: { default_scrollback_lines: number };
+}
 export class OperationError extends Error {
   constructor(readonly code: string) { super(code); }
+}
+export class LoginHttpError extends OperationError {
+  constructor(readonly status: number, readonly retryAfter: string | null) { super('login_http_error'); }
 }
 export interface Socket {
   readyState: number;
@@ -103,6 +147,7 @@ export interface Hooks {
   status: (pane: UUID, status: PaneStatus | null) => void;
   render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>;
   notice: (code: string) => void;
+  agentDisplayChanged?: (subscription: UUID, rows: DisplayRow[]) => void;
   graphLimit?: (connection: UUID, notice: GraphLimitNotice) => void;
   graphLimitRetired?: (connection: UUID) => void;
   questionsChanged?: () => void;
@@ -116,6 +161,9 @@ export interface Hooks {
   machinesUnavailable?: () => void;
   machineMonitor?: boolean;
   inlineImages?: boolean;
+  webPreferencesChanged?: () => void;
+  customCommandsChanged?: (catalog: CommandCatalog) => void;
+  customPopupClosed?: (launch: UUID, exit: number | null) => void;
 }
 interface Pending {
   resolve: (value: unknown) => void;
@@ -126,11 +174,16 @@ interface Pending {
   maxBytes?: number;
   graphPane?: boolean;
 }
+interface EmbeddedSink {
+  current: () => boolean; render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>; lost: () => void;
+  painted: boolean; closed: boolean; task: Promise<void> | null; latest: Snapshot | null; last: Snapshot | null; cancelled: Promise<void>; cancel: () => void;
+}
 interface Entry {
   model: TerminalModel; status: PaneStatus | null; subscribed: boolean;
   draining: boolean; painted: boolean; failed: boolean; ready: Promise<void>; settle: () => void;
   cancelled: Promise<void>; cancel: () => void;
   provisional?: { readonly token: object; readonly render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>; readonly current: () => boolean };
+  embedded?: Set<EmbeddedSink>;
   handover?: { readonly render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>; readonly current: () => boolean };
 }
 interface GraphLimitWatch {
@@ -158,6 +211,7 @@ interface InstalledGraphRevisionWatch {
 }
 interface InputJob {
   bytes: Uint8Array; epoch: number; pane: UUID; run: UUID;
+  popup?: object; embedded?: EmbeddedSink;
   image?: ImageInput; file?: FileInput; guard?: () => boolean;
 }
 interface FileInput {
@@ -170,7 +224,7 @@ interface ClipboardTarget {
   workspace: UUID;
 }
 interface ImageInput {
-  request: ClipboardImageInput; read: Promise<Blob | null>;
+  request: ClipboardImageInput; read: Promise<Blob | {kind:'text'; text:string} | null>;
   controller: AbortController; cancelled: Promise<void>;
   remote?: ClipboardTarget;
 }
@@ -225,12 +279,37 @@ function relayError(status: number, raw: string, busyCode: ObservationBusy | und
   return new OperationError(fixed[1]);
 }
 /** One connection, a bounded visible set and a separate local input owner. Never replays mutations. */
+export interface CheckedPromptTarget {workspace_id:string;pane_id:string;run_id:string;agent_id:string;source:ReportRef;tab_id:string;project_dir:string;name:string}
+export type CheckedPromptOutcome = 'written'|'partial'|'unwritten'|'unknown';
+export function checkedPromptText(value:string):string {
+  text(value,8192);
+  const bytes=new TextEncoder().encode(value).length;
+  if(!value.trim()||bytes>8192||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(value))throw new ProtocolError();
+  return value;
+}
+export function checkedPromptReceipt(value:unknown,target:CheckedPromptTarget,input:string):CheckedPromptOutcome {
+  const row=object(value,['target','expected_bytes','write']);
+  const found=object(row.target,['workspace_id','pane_id','run_id','agent_id']);
+  for(const key of ['workspace_id','pane_id','run_id','agent_id'] as const)if(uuid(found[key])!==target[key])throw new ProtocolError();
+  const length=new TextEncoder().encode(checkedPromptText(input)).length;
+  const expected=row.expected_bytes===null?null:integer(row.expected_bytes,1,8205);
+  if(expected!==null&&expected!==length+1&&expected!==length+13)throw new ProtocolError();
+  const raw=row.write as Record<string,unknown>|null, outcome=raw?.outcome;
+  if(outcome==='unwritten'||outcome==='unknown'){object(raw,['outcome']);return outcome;}
+  if(outcome!=='written'&&outcome!=='partial')throw new ProtocolError();
+  const write=object(raw,['outcome','bytes']),bytes=integer(write.bytes,1,8205);
+  if(expected===null||(outcome==='written'?bytes!==expected:bytes>=expected))throw new ProtocolError();
+  return outcome;
+}
+
 export class Client {
   phase: Phase = 'offline';
   state: Document | null = null;
   readonly statuses = new Map<UUID, PaneStatus>();
   get status(): PaneStatus | null { return this.active ? this.statuses.get(this.active) ?? null : null; }
   private connection: UUID | null = null;
+  /** Server-issued identity of this live socket, or null once it is retired. */
+  get connectionId(): UUID | null { return this.connection; }
   private socket: Socket | null = null;
   private renderConnection: () => boolean = () => false;
   private epoch = 0;
@@ -249,6 +328,8 @@ export class Client {
   private controls: Promise<unknown> = Promise.resolve();
   private graphRequests: Promise<void> = Promise.resolve();
   private graphRequestCount = 0;
+  private graphRemoteReads:Partial<Record<'catalog'|'observations',{epoch:number}>> = {};
+  private preferencesPending: object | null = null;
   private graphLimitEnabled = false;
   private graphLimitWatch: GraphLimitWatch | undefined;
   private graphWatch: GraphWatch | undefined;
@@ -271,11 +352,41 @@ export class Client {
   private machinePending = false;
   private machineRetry: ReturnType<typeof setTimeout> | null = null;
   private machineRetries = 0;
-  private readonly env: Environment;
+  private env: Environment;
+  private readonly rootEnvironment: Environment;
+  private targetTransport: MachineTransport | null = null;
+  private realmGeneration = 0;
+  private retiring: object | null = null;
   constructor(private readonly hooks: Hooks, env?: Environment, private readonly terminalTarget?: DesktopAgentTarget) {
     this.env = env ?? defaultEnvironment();
+    this.rootEnvironment = this.env;
+  }
+  /** Synchronously retire the visible realm before any reactive selection changes. */
+  retireTarget(): object {
+    if (this.hooks.machineMonitor || this.terminalTarget || this.rootEnvironment.binding || this.retiring)
+      throw new OperationError('invalid_request');
+    const token = {}; this.retiring = token; this.realmGeneration++;
+    this.stopped = true; this.clear('outcome_unknown');
+    this.visible.clear(); this.active = null; this.viewRevision++; this.statuses.clear();
+    this.state = null; this.targetTransport?.dispose(); this.targetTransport = null;
+    this.phaseTo('offline');
+    return token;
+  }
+  /** Install only the destination authorized by the matching retirement commit. */
+  installTarget(token: object, target: {kind:'local'} | {kind:'machine'; transport:MachineTransport}): void {
+    if (this.retiring !== token) throw new OperationError('stale_connection');
+    this.env = target.kind === 'local' ? this.rootEnvironment : target.transport.environment;
+    this.targetTransport = target.kind === 'machine' ? target.transport : null;
+    this.retiring = null;
   }
   private phaseTo(value: Phase): void { this.phase = value; this.hooks.phase(value); }
+  async terminalTheme(theme: TerminalTheme): Promise<void> {
+    const epoch = this.epoch, connection = this.connection;
+    const current = () => epoch === this.epoch && connection !== null && this.connection === connection && this.phase === 'ready';
+    if (!current()) throw new OperationError('stale_connection');
+    await this.control('terminal_theme', theme, value => { object(value, []); },
+      () => { if (!current()) throw new OperationError('stale_connection'); }, current);
+  }
   private setStatus(pane: UUID, value: PaneStatus | null): void {
     if (value) this.statuses.set(pane, value); else this.statuses.delete(pane);
     const lostTransferRun = (job: InputJob | null) => {
@@ -330,37 +441,109 @@ export class Client {
     this.clearMachineRetry();
     if (hadMachineSubscription) this.hooks.machinesReset?.();
   }
-  dispose(): void { this.stopped = true; this.clear('outcome_unknown'); this.phaseTo('offline'); }
+  dispose(): void { this.stopped = true; this.realmGeneration++; this.retiring = null; this.clear('outcome_unknown'); this.targetTransport?.dispose(); this.targetTransport = null; this.phaseTo('offline'); }
   async start(): Promise<void> {
+    if (this.retiring) throw new OperationError('stale_connection');
     this.stopped = false; this.attempt = 0; this.clear('outcome_unknown');
     this.phaseTo('connecting'); await this.open(this.epoch);
   }
   async login(token: string): Promise<void> {
-    const result = object(await this.http('/api/v1/login', { method: 'POST', body: JSON.stringify({ token }), headers: { 'Content-Type': 'application/json' } }), ['authenticated']);
-    if (result.authenticated !== true) throw new ProtocolError();
+    const realm = this.realmGeneration, env = this.env;
+    await this.authenticate(token);
+    if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
     await this.start();
+  }
+  /** Authenticate without opening a socket, for callers that own the connect step. */
+  async authenticate(token: string, method: 'token' | 'otp' | 'totp' = 'token'): Promise<void> {
+    const realm = this.realmGeneration, env = this.env;
+    const raw = await this.http('/api/v1/login', { method: 'POST', body: JSON.stringify(method === 'token' ? { token } : { token, method }), headers: { 'Content-Type': 'application/json' } }, undefined, { loginStatus: true });
+    if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
+    const result = object(raw, ['authenticated']);
+    if (result.authenticated !== true) throw new ProtocolError();
+  }
+  async browserContext(): Promise<BrowserContext> {
+    this.requireReady();
+    const epoch = this.epoch, connection = this.connection;
+    const value = object(await this.http('/api/v1/browser-context'), ['server_version', 'host', 'terminal']);
+    if (epoch !== this.epoch || !connection || connection !== this.connection || this.phase !== 'ready') throw new OperationError('stale_connection');
+    const host = object(value.host, ['os', 'hostname']), terminal = object(value.terminal, ['default_scrollback_lines']);
+    if (host.os !== 'linux' && host.os !== 'windows' && host.os !== 'darwin' && host.os !== 'other') throw new ProtocolError();
+    const hostname = host.hostname === null ? null : text(host.hostname, 4096);
+    return { server_version: text(value.server_version, 4096), host: { os: host.os, hostname },
+      terminal: { default_scrollback_lines: integer(terminal.default_scrollback_lines, 0, 10000) } };
+  }
+  async getDesktopSettings():Promise<DesktopSettings> {
+    const generation=this.machineOperatorGeneration;
+    if(generation===null)throw new OperationError('stale_connection');
+    const raw=await this.http('/api/v1/desktop-settings',{},undefined,{maximum:4096,expectedStatus:200});
+    if(this.machineOperatorGeneration!==generation)throw new OperationError('stale_connection');
+    return desktopSettings(raw);
+  }
+  async setDesktopSettings(revision:UUID|null,policy:DesktopPolicy):Promise<DesktopSettings> {
+    const generation=this.machineOperatorGeneration;
+    if(generation===null)throw new OperationError('stale_connection');
+    if(revision!==null)uuid(revision);
+    if(typeof policy.enabled!=='boolean'||typeof policy.allowInput!=='boolean'||typeof policy.allowClipboard!=='boolean'||Object.keys(policy).length!==3)throw new OperationError('invalid_input');
+    let raw:unknown;
+    try {raw=await this.http('/api/v1/desktop-settings',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:revision,policy})},undefined,{maximum:4096,expectedStatus:200});}
+    catch(error){if(error instanceof ProtocolError)throw new OperationError('outcome_unknown');throw error;}
+    if(this.machineOperatorGeneration!==generation)throw new OperationError('outcome_unknown');
+    try{return desktopSettings(raw);}catch{throw new OperationError('outcome_unknown');}
+  }
+  async getWebPreferences(): Promise<WebPreferences> {
+    const current = this.localManagementConnection();
+    if (!current()) throw new OperationError('stale_connection');
+    const value = await this.control('web_preferences_get', {}, undefined, () => {
+      if (!current()) throw new OperationError('stale_connection');
+    }, current);
+    if (!current()) throw new OperationError('stale_connection');
+    return webPreferences(value);
+  }
+  async patchWebPreferences(patch: WebPatch): Promise<WebPreferences> {
+    const current = this.localManagementConnection();
+    if (!current()) throw new OperationError('stale_connection');
+    if (this.preferencesPending) throw new OperationError('busy');
+    if (patch.expected_revision !== null) uuid(patch.expected_revision);
+    const keys = Object.keys(patch.set);
+    if ((!keys.length && !patch.reset.length) || keys.some(k => !isWebField(k) || patch.set[k as keyof typeof patch.set] == null) ||
+        patch.reset.some(k => !isWebField(k) || keys.includes(k)) || new Set(patch.reset).size !== patch.reset.length ||
+        new TextEncoder().encode(JSON.stringify({ id: 2147483647, method: 'web_preferences_patch', params: patch })).length > 256 * 1024)
+      throw new OperationError('invalid_input');
+    const pending = {}; this.preferencesPending = pending;
+    try {
+      const value = await this.control('web_preferences_patch', patch, undefined, () => {
+        if (!current()) throw new OperationError('stale_connection');
+      });
+      if (!current()) throw new OperationError('outcome_unknown');
+      try { return webPreferences(value); } catch { throw new OperationError('outcome_unknown'); }
+    } finally { if (this.preferencesPending === pending) this.preferencesPending = null; }
   }
   async logout(): Promise<void> {
     // A failed logout must not claim that the server revoked its cookie.
-    const result = object(await this.http('/api/v1/logout', { method: 'POST' }), ['authenticated']);
+    const realm = this.realmGeneration, env = this.env;
+    const raw = await this.http('/api/v1/logout', { method: 'POST' });
+    if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
+    const result = object(raw, ['authenticated']);
     if (result.authenticated !== false) throw new ProtocolError();
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
-  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy; timeout?:number } = {}): Promise<unknown> {
+  private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy; timeout?:number; loginStatus?:boolean } = {}): Promise<unknown> {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), observation.timeout ?? 12000);
     const mutating=Boolean(init.method)&&!observation.readOnly;
     const uncertain = mutating ? 'outcome_unknown' : 'unavailable';
-    const binding = this.env.binding?.(), epoch = this.epoch;
+    const env = this.env, realm = this.realmGeneration, binding = env.binding?.(), epoch = this.epoch;
     const checkBinding = () => {
-      if (this.env.binding && (epoch !== this.epoch || binding !== this.env.binding())) {
+      if (realm !== this.realmGeneration || env !== this.env || (env.binding && (epoch !== this.epoch || binding !== env.binding()))) {
         throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
       }
     };
     let finished = false;
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
-      const response = await this.env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-      const scopedFailure = !response.ok && this.env.binding !== undefined;
+      const response = await env.fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      if (!response.ok && observation.loginStatus) { await response.body?.cancel().catch(() => {}); checkBinding(); throw new LoginHttpError(response.status, response.headers.get('retry-after')); }
+      if (observation.expectedStatus === 204 && response.status === 204) { checkBinding(); return undefined; }
+      const scopedFailure = !response.ok && env.binding !== undefined;
       const jsonResponse = response.headers.get('content-type')?.split(';')[0] === 'application/json';
       if (!response.ok && !observation.error && (!scopedFailure || !jsonResponse)) {
         await response.body?.cancel().catch(() => {});
@@ -393,19 +576,21 @@ export class Client {
       return observation.parse ? observation.parse(raw,maximum) : parseJSON(raw, maximum);
     } catch (error) {
       checkBinding();
-      if (mutating && this.env.binding && error instanceof ProtocolError) throw new OperationError('outcome_unknown');
+      if (mutating && env.binding && error instanceof ProtocolError) throw new OperationError('outcome_unknown');
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
       throw new OperationError(uncertain);
     } finally { finished = true; clearTimeout(timer); }
   }
   private async open(epoch: number): Promise<void> {
+    const env = this.env, realm = this.realmGeneration;
     try {
       const auth = object(await this.http('/api/v1/session'), ['authenticated']);
       if (auth.authenticated !== true) throw new ProtocolError();
-      if (epoch !== this.epoch || this.stopped) return;
-      const binding = this.env.binding?.();
-      const socket = this.env.socket(); this.socket = socket;
-      const connection = () => epoch === this.epoch && this.socket === socket && binding !== null && binding === this.env.binding?.();
+      if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env || this.stopped) return;
+      const binding = env.binding?.();
+      if (binding === null) throw new OperationError('stale_connection');
+      const socket = env.socket(); this.socket = socket;
+      const connection = () => epoch === this.epoch && realm === this.realmGeneration && env === this.env && this.socket === socket && binding !== null && binding === env.binding?.();
       this.renderConnection = connection;
       let chain = Promise.resolve(), queuedBytes = 0, queuedFrames = 0;
       this.welcomeTimer = setTimeout(() => this.lost(epoch), 5000);
@@ -496,8 +681,40 @@ export class Client {
       }
     });
   }
+  private displayScope: { id: UUID; targets: AgentDisplayTarget[]; current: () => boolean } | undefined;
+  private gridListeners = new Set<(pane:UUID,run:UUID,generation:bigint)=>void>();
+  onPaneGridChanged(listener:(pane:UUID,run:UUID,generation:bigint)=>void):()=>void {this.gridListeners.add(listener);return ()=>this.gridListeners.delete(listener);}
+  private gridGeneration(value:unknown):bigint {
+    if(typeof value!=='string'||!/^(0|[1-9][0-9]{0,19})$/.test(value))throw new ProtocolError();
+    const n=BigInt(value);if(n>18446744073709551615n)throw new ProtocolError();return n;
+  }
   private async receive(raw: string, epoch: number, wireBytes: number, connection: () => boolean): Promise<void> {
     const parsed = parseJSON(raw);
+    if (parsed && typeof parsed==='object' && !Array.isArray(parsed) && (parsed as Record<string,unknown>).event==='pane_grid_changed') {
+      if(!connection())return;const event=object(parsed,['event','pane_id','run_id','generation']);
+      const pane=uuid(event.pane_id),run=uuid(event.run_id),generation=this.gridGeneration(event.generation);
+      if(!this.entries.has(pane))return;
+      for(const listener of this.gridListeners)listener(pane,run,generation);return;
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'custom_commands_changed') {
+      const event = object(parsed, ['event', 'catalog']);
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      this.hooks.customCommandsChanged?.(commandCatalog(event.catalog)); return;
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'custom_command_popup_closed') {
+      const event = object(parsed, ['event','launch_id','pane_id','run_id','exit_code']);
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      const launch = uuid(event.launch_id); uuid(event.pane_id); uuid(event.run_id);
+      const exit = event.exit_code === null ? null : integer(event.exit_code, -2147483648, 2147483647);
+      this.hooks.customPopupClosed?.(launch, exit); return;
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'web_preferences_changed') {
+      const event = object(parsed, ['event', 'revision']);
+      if (event.revision !== null) uuid(event.revision);
+      if (!this.connection || this.env.binding) throw new ProtocolError();
+      this.hooks.webPreferencesChanged?.();
+      return;
+    }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'schedules_changed') {
       const event = object(parsed, ['event', 'revision']);
       const revision = integer(event.revision, 0, Number.MAX_SAFE_INTEGER);
@@ -514,6 +731,14 @@ export class Client {
     if (graphRun) {
       if (!this.connection || this.env.binding) throw new ProtocolError();
       this.receiveGraphRun(graphRun);
+      return;
+    }
+    if ((parsed as {event?:unknown}|null)?.event === 'graph_remote_catalog_changed') {
+      if(wireBytes>4096 || !this.connection || this.env.binding)throw new ProtocolError();
+      const event=object(parsed,['event','subscription_id','scope']);const id=uuid(event.subscription_id);
+      if(event.scope!=='catalog'&&event.scope!=='catalog_refresh'&&event.scope!=='observations')throw new ProtocolError();
+      const installed=this.installedGraphRevisionWatch;
+      if(installed?.subscription===id && this.currentGraphRevisionWatch(installed.watch))installed.watch.deliver({kind:'catalog_changed',scope:event.scope},'event');
       return;
     }
     const graphRevision = graphRevisionPacket(parsed, wireBytes);
@@ -539,6 +764,12 @@ export class Client {
     if (machines) {
       if (!this.connection || !this.hooks.machines) throw new ProtocolError();
       if (this.machineOverview && this.machineSubscribed) this.hooks.machines(machines);
+      return;
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'agent_display_changed') {
+      if (wireBytes > 1024 * 1024) throw new ProtocolError();
+      const event = object(parsed, ['event','subscription_id','rows']); const id=uuid(event.subscription_id), scope=this.displayScope;
+      if (scope?.id === id && scope.current()) this.hooks.agentDisplayChanged?.(id, displayRows(event.rows,scope.targets));
       return;
     }
     const settingsChange = summarySettingsChanged(parsed);
@@ -627,15 +858,24 @@ export class Client {
     if (snapshot) {
       let timer: ReturnType<typeof setTimeout> | undefined, painted: boolean, finished = false;
       const deadline = performance.now() + 2500;
-      const handover = entry.handover;
-      const provisional = !handover && !this.visible.has(value.pane_id) ? entry.provisional : undefined;
+      let handover = entry.handover;
+      let provisional = !handover && !this.visible.has(value.pane_id) ? entry.provisional : undefined;
+      const embedded = !handover && !provisional && !this.visible.has(value.pane_id) ? [...entry.embedded ?? []].find(s => !s.closed && s.current()) : undefined;
+      if (!handover && !provisional && !embedded && !this.visible.has(value.pane_id)) {
+        entry.draining=true;entry.cancel();entry.settle();
+        this.send({id:0,method:'pane_ack',params:{pane_id:value.pane_id,run_id:value.run_id,sequence:value.sequence}});
+        void this.reconcile().catch(()=>{});return;
+      }
+      let ordinaryPaint = !embedded;
+      for (const sink of entry.embedded ?? []) if (sink !== embedded) this.paintEmbedded(entry, sink, snapshot);
       const current = () => !finished && performance.now() < deadline && connection() &&
         this.entries.get(value.pane_id) === entry && !entry.draining && !entry.failed &&
         entry.status?.run_id === value.run_id && entry.model.current === snapshot &&
         (handover ? entry.handover === handover && handover.current() : provisional
-          ? entry.provisional === provisional && provisional.current() : this.visible.has(value.pane_id));
+          ? entry.provisional === provisional && provisional.current() : embedded ? !!entry.embedded?.has(embedded) && !embedded.closed && embedded.current() : this.visible.has(value.pane_id));
       try { painted = await Promise.race([handover ? handover.render(snapshot, current)
         : provisional ? provisional.render(snapshot, current)
+        : embedded ? Promise.race([this.paintEmbedded(entry, embedded, snapshot).then(() => embedded.last === snapshot && current()), embedded.cancelled.then(() => false)])
         : this.hooks.render(snapshot, current), entry.cancelled.then(() => false), new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new ProtocolError()), 2500);
       })]); } finally { finished = true; if (timer) clearTimeout(timer); }
@@ -643,13 +883,45 @@ export class Client {
       // A destroyed component is not a successful paint. Visible failures close
       // the connection rather than leaving an unacknowledged pane accepting keys.
       if (!painted && (entry.provisional && !entry.provisional.current() || entry.handover && !entry.handover.current())) {
-        entry.provisional = undefined; entry.handover = undefined; entry.draining = true; entry.cancel(); entry.settle();
-        this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
-        void this.reconcile().catch(() => {});
-        return;
+        entry.provisional = undefined; entry.handover = undefined; handover=undefined; provisional=undefined; entry.painted=false;
+        if (!entry.embedded?.size && !this.visible.has(value.pane_id)) {
+          entry.draining = true; entry.cancel(); entry.settle();
+          this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
+          void this.reconcile().catch(() => {}); return;
+        }
+      }
+      if (!painted && !provisional && !handover) {
+        const replacement = !this.visible.has(value.pane_id) ? [...entry.embedded ?? []].find(s => s !== embedded && !s.closed && s.current()) : undefined;
+        if (replacement) {
+          const valid = () => connection() && this.entries.get(value.pane_id) === entry && !entry.draining &&
+            entry.model.current === snapshot && !!entry.embedded?.has(replacement) && !replacement.closed && replacement.current();
+          let retryTimer: ReturnType<typeof setTimeout> | undefined;
+          try { await Promise.race([this.paintEmbedded(entry, replacement, snapshot), replacement.cancelled,
+            new Promise<void>(resolve => {retryTimer=setTimeout(resolve,Math.max(0,deadline-performance.now()));})]); }
+          finally {if(retryTimer)clearTimeout(retryTimer);}
+          painted = performance.now()<deadline && replacement.last === snapshot && valid();ordinaryPaint=false;
+          if (painted) replacement.painted = true;
+        } else if (this.visible.has(value.pane_id)) {
+          let retryFinished=false, retryTimer:ReturnType<typeof setTimeout>|undefined;
+          const valid = () => !retryFinished && performance.now()<deadline && connection() && this.entries.get(value.pane_id) === entry && !entry.draining &&
+            entry.model.current === snapshot && this.visible.has(value.pane_id);
+          try {
+            painted = await Promise.race([this.hooks.render({...snapshot, reset:true}, valid), entry.cancelled.then(()=>false),
+              new Promise<boolean>(resolve=>{retryTimer=setTimeout(()=>resolve(false),Math.max(0,deadline-performance.now()));})]);
+            painted = painted && valid();
+          } finally {retryFinished=true;if(retryTimer)clearTimeout(retryTimer);}
+          if(!connection() || epoch!==this.epoch || entry.draining || this.entries.get(value.pane_id)!==entry)return;
+          ordinaryPaint=true;
+          if (painted) entry.painted = true;
+        } else {
+          entry.draining = true; entry.cancel(); entry.settle();
+          this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
+          void this.reconcile().catch(() => {}); return;
+        }
       }
       if (!painted) throw new ProtocolError();
-      if (!entry.handover) entry.painted = true;
+      if (embedded && embedded.last === snapshot) embedded.painted = !embedded.closed && embedded.current();
+      if (!entry.handover && ordinaryPaint) entry.painted = true;
       entry.settle();
       this.send({ id: 0, method: 'pane_ack', params: { pane_id: value.pane_id, run_id: value.run_id, sequence: value.sequence } });
       if (this.displayPane === value.pane_id) this.displayPane = null;
@@ -693,7 +965,7 @@ export class Client {
         }
         this.pending.delete(id);
         const stale = current !== undefined && !current();
-        if (stale || method === 'graph_limit_watch' || method === 'graph_fork_origins_get'
+        if (stale || method === 'graph_remote_catalog_get' || method === 'graph_limit_watch' || method === 'graph_fork_origins_get'
           || method === 'agent_fork_status' || method === 'agent_fork_notice_status') {
           // Monotonic request IDs let retired requests ignore their late replies.
           if (this.expiredRequests.size >= 64) {
@@ -708,7 +980,7 @@ export class Client {
         // A late reply cannot be paired safely. Renew the epoch without replay.
         this.lost(this.epoch);
       }, timeoutMs);
-      const maxBytes = method.startsWith('graph_pane_') ? 8192 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
+      const maxBytes = method.startsWith('web_preferences_') ? 256 * 1024 + 1024 : method.startsWith('graph_pane_') ? 8192 : method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage_accounts' ? 256 * 1024 : method === 'agent_usage_analysis_generate' ? 1024 * 1024 : method === 'agent_usage_insights' ? 1024 * 1024 : method === 'agent_usage_account_cost' ? 65536 : method === 'agent_usage' ? 8192 : method === 'agent_prompt_checked' ? 1024 : method === 'child_control' || method === 'child_send' ? 2048 : method === 'child_usage_read' ? 65536 : method === 'codex_subagents' ? 128 * 1024 : method === 'child_history' ? 1024 * 1024 : method === 'agent_session_todos' ? 512 * 1024 : method === 'agent_session_notes' || method === 'agent_session_note_save' || method === 'agent_session_note_delete' ? 784 * 1024 : method === 'agent_sessions' || method === 'agent_conversation' || method === 'child_transcript_read' || method === 'agent_display_watch' ? 1024 * 1024 : method === 'agent_resume' ? 2048 : undefined;
       this.pending.set(id, { resolve, reject, timer, apply, current, maxBytes, graphPane: method.startsWith('graph_pane_') });
       try {
         const frame = { id, method, ...(params === undefined ? {} : { params }) };
@@ -718,6 +990,42 @@ export class Client {
       } catch (error) { this.pending.delete(id); clearTimeout(timer); reject(error); }
     });
   }
+  async readIntegrations(current: () => boolean): Promise<NativeIntegrationStatus> {
+    if (!current()) throw new OperationError('stale_connection');
+    const raw = await this.request('agent_integrations_status', {}, undefined, current);
+    if (!current()) throw new OperationError('stale_connection');
+    return decodeIntegrationStatus(raw);
+  }
+  async changeStatusline(action: 'install' | 'uninstall', current: () => boolean) {
+    if (!current()) throw new OperationError('stale_connection');
+    let sent = false;
+    try {
+      const raw = await this.request(action === 'install' ? 'agent_statusline_install' : 'agent_statusline_uninstall',
+        {}, undefined, current, 30_000, undefined, undefined, () => { sent = true; });
+      if (!current()) throw new OperationError('outcome_unknown');
+      try { return decodeMutation(raw); } catch { throw new OperationError('outcome_unknown'); }
+    } catch (error) {
+      if (sent && (!current() || error instanceof ProtocolError || error instanceof OperationError &&
+          ['outcome_unknown', 'stale_connection', 'unavailable'].includes(error.code)))
+        throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
+  async changeAgentHook(kind: 'agy' | 'muse' | 'grok' | 'cursor', action: 'install' | 'uninstall', current: () => boolean) {
+    if (!current()) throw new OperationError('stale_connection');
+    let sent = false;
+    try {
+      const raw = await this.request('agent_hook_change',
+        {kind,action}, undefined, current, 30_000, undefined, undefined, () => { sent = true; });
+      if (!current()) throw new OperationError('outcome_unknown');
+      try { return decodeMutation(raw); } catch { throw new OperationError('outcome_unknown'); }
+    } catch (error) {
+      if (sent && (!current() || error instanceof ProtocolError || error instanceof OperationError &&
+          ['outcome_unknown', 'stale_connection', 'unavailable'].includes(error.code)))
+        throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
   private control(
     method: string, params?: unknown, apply?: (result: unknown) => void, beforeSend?: () => void,
     current?: () => boolean, afterSend?: (id: number) => void, onSlowReply?: () => void, attempted?: () => void,
@@ -725,11 +1033,11 @@ export class Client {
     if (this.controlCount >= 32) return Promise.reject(new OperationError('busy'));
     this.controlCount++; const epoch = this.epoch;
     const helperOperation = method.startsWith('preview_helper_');
-    const releaseAfterSend = helperOperation || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
-      || method === 'notification_live_subscribe' || method === 'notification_subscribe'
+    const releaseAfterSend = helperOperation || method === 'agent_start' || method === 'custom_command_run' || method.startsWith('graph_pane_') || method === 'display_subscribe' || method === 'display_frame'
+      || method === 'notification_live_subscribe' || method === 'notification_inbox_subscribe' || method === 'notification_inbox_unsubscribe' || method === 'notification_subscribe'
       || method === 'notification_summary' || method === 'notification_update' || method === 'notification_current' || method === 'notification_confirm_open' || method === 'agent_summary' || method === 'agent_summary_cached'
-      || method === 'agent_summary_models' || method === 'agent_summary_cancel'
-      || method === 'graph_read' || method === 'graph_links_get' || method === 'graph_links_update'
+      || method === 'agent_summary_models' || method === 'agent_summary_model_options' || method === 'agent_summary_cancel'
+      || method === 'graph_read' || method === 'graph_remote_catalog_get' || method === 'graph_links_get' || method === 'graph_links_update'
       || method === 'graph_history' || method === 'graph_history_watch' || method === 'graph_history_unwatch'
       || method === 'graph_settings_watch' || method === 'graph_settings_unwatch'
       || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' || method === 'graph_fork_origins_get'
@@ -738,8 +1046,11 @@ export class Client {
       || method === 'agent_fork_preview' || method === 'agent_fork_start' || method === 'agent_fork_status'
       || method === 'agent_fork_notice_status'
       || method === 'agent_fork_worktree_preview' || method === 'agent_fork_worktree_start'
+      || method === 'agent_usage_accounts' || method === 'agent_usage_analysis_generate' || method === 'agent_usage_analysis_cancel' || method === 'agent_usage_insights' || method === 'agent_usage_account_cost' || method === 'agent_prompt_checked' || method === 'child_control' || method === 'child_send' || method === 'codex_subagents' || method === 'child_history'
+      || method === 'child_history_transcript_open' || method === 'child_history_usage_open'
+      || method === 'child_transcript_open' || method === 'child_transcript_read' || method === 'child_transcript_close' || method === 'child_usage_open' || method === 'child_usage_read'
       || (method === 'state_read' && current !== undefined)
-      || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
+      || method === 'system_resources' || method === 'resource_monitor' || method === 'agent_usage' || method === 'agent_display_watch' || method === 'agent_display_seen' || method === 'agent_conversation' || method === 'agent_conversation_source_watch' || method === 'agent_conversation_source_unwatch' || method.startsWith('agent_session_');
     let sent: (() => void) | undefined;
     const dispatched = releaseAfterSend ? new Promise<void>(resolve => { sent = resolve; }) : null;
     const result = this.controls.then(async () => {
@@ -747,12 +1058,15 @@ export class Client {
       await this.env.sleep(80);
       if (epoch !== this.epoch) throw new OperationError('stale_connection');
       beforeSend?.();
-      const timeout = method.startsWith('graph_pane_') ? 12_000 : method === 'agent_summary' ? 156_000
+      const timeout = method.startsWith('graph_pane_') ? 12_000 : method === 'agent_summary' || method === 'agent_usage_analysis_generate' ? 156_000
+        : method === 'agent_usage_insights' ? 15_000
+        : method === 'child_send' ? 12_500
+        : method === 'agent_start' ? 10_000
         : method === 'agent_resume' ? 25_000
         : method === 'agent_fork_start' ? 25_000
         : method === 'agent_fork_worktree_start' ? 38_000
-        : method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
-        : helperOperation || method === 'agent_summary_models' ? 15_000 : undefined;
+        : method === 'graph_remote_catalog_get' || method === 'graph_links_update' || method === 'graph_arrangement_get' || method === 'graph_arrangement_move' ? 11_000
+        : helperOperation || (method === 'agent_summary_models' || method === 'agent_summary_model_options') ? 15_000 : undefined;
       const reply = this.request(method, params, apply, current, timeout, afterSend, onSlowReply, attempted);
       sent?.();
       const value = await reply;
@@ -808,7 +1122,8 @@ export class Client {
 
   async scheduleHttp(path: string, init: RequestInit, current: () => boolean, maximum: number, status: number,
     disposed?: Promise<void>): Promise<unknown> {
-    if (!current()) throw new OperationError('stale_connection');
+    const realm = this.realmGeneration, env = this.env, isCurrent = () => realm === this.realmGeneration && env === this.env && current();
+    if (!isCurrent()) throw new OperationError('stale_connection');
     const mutating = init.method !== undefined && init.method !== 'GET';
     let retire!: () => void;
     const retired = new Promise<void>(resolve => { retire = resolve; });
@@ -828,10 +1143,10 @@ export class Client {
         }),
         cancellation.then(() => { throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection'); }),
       ]);
-      if (!current()) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
+      if (!isCurrent()) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
       return value;
     } catch (error) {
-      if (!current() || mutating && error instanceof ProtocolError) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
+      if (!isCurrent() || mutating && error instanceof ProtocolError) throw new OperationError(mutating ? 'outcome_unknown' : 'stale_connection');
       throw error;
     } finally {
       this.scheduleRetire.delete(retire);
@@ -844,9 +1159,18 @@ export class Client {
     const connection = this.summaryConnection();
     const valid = () => connection() && (current?.() ?? true);
     let result!: T;
-    await this.control(method, params, reply => { result = parse(reply); },
-      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
-    return result;
+    const deadline = performance.now() + 5000;
+    let attempts = 0;
+    for (;;) {
+      try {
+        await this.control(method, params, reply => { result = parse(reply); },
+          () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+        return result;
+      } catch (error) {
+        if (!(error instanceof OperationError) || error.code !== 'capacity' || !valid() || performance.now() >= deadline || ++attempts >= 20) throw error;
+        await this.env.sleep(150);
+      }
+    }
   }
 
   async readNotificationSummary(notice: Notice, current: () => boolean): Promise<{ status: string; revision: UUID | null; headline?: string }> {
@@ -875,21 +1199,31 @@ export class Client {
     return result;
   }
 
-  async saveSummarySettings(revision: UUID | null, settings: SavedSummarySettings,
-    current: () => boolean): Promise<SummarySettingsSnapshot> {
+  async saveSummarySettings(revision: UUID | null, settings: SavedSummarySettings | null,
+    current: () => boolean, afterSend?: () => void): Promise<SummarySettingsSnapshot> {
     const connection = this.localManagementConnection();
     const valid = () => connection() && current();
     let result!: SummarySettingsSnapshot;
     await this.control('agent_summary_settings_set', { expected_revision: revision === null ? null : uuid(revision),
-      settings: savedSummarySettings(settings) }, reply => { result = summarySettingsSnapshot(reply); },
-      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid);
+      settings: settings === null ? null : savedSummarySettings(settings) }, reply => { result = summarySettingsSnapshot(reply); },
+      () => { if (!valid()) throw new OperationError('stale_connection'); }, valid, afterSend);
     return result;
   }
 
   private async toolsControl<T>(method: string, params: unknown, parse: (v: unknown) => T, current: () => boolean, afterSend?: () => void): Promise<T> {
     const connection = this.localManagementConnection(); const valid = () => connection() && current(); let result!: T;
-    await this.control(method, params, value => { result = parse(value); }, () => { if (!valid()) throw new OperationError('stale_connection'); }, valid, afterSend);
-    return result;
+    const retryRead = method === 'agent_session_tools_watch' || method === 'agent_session_notes' || method === 'agent_session_todos';
+    const deadline = performance.now() + 5000;
+    let attempts = 0;
+    for (;;) {
+      try {
+        await this.control(method, params, value => { result = parse(value); }, () => { if (!valid()) throw new OperationError('stale_connection'); }, valid, afterSend);
+        return result;
+      } catch (error) {
+        if (!retryRead || !(error instanceof OperationError) || error.code !== 'capacity' || !valid() || performance.now() >= deadline || ++attempts >= 20) throw error;
+        await this.env.sleep(150);
+      }
+    }
   }
   watchToolsSource(pane: SummaryPane, subscription: UUID, current: () => boolean): Promise<ReportRef | null> {
     const id=uuid(subscription); return this.toolsControl('agent_session_tools_watch', {...summaryPane(pane),subscription_id:id}, v=>toolsSubscription(v,id),current);
@@ -905,6 +1239,190 @@ export class Client {
   }
   deleteSessionNote(pane: SummaryPane, source: ReportRef, previous: {id:UUID;revision:number}, current: () => boolean, afterSend?: () => void): Promise<Notes> {
     return this.toolsControl('agent_session_note_delete',{...summaryPane(pane),source,previous},v=>parseNotes(v,source),current,afterSend);
+  }
+
+  private resourceFlight: Promise<unknown> | undefined;
+  private async resourceRead<T>(method: 'system_resources' | 'resource_monitor', decode: (value: unknown) => T, current: () => boolean): Promise<T> {
+    const connection=this.localManagementConnection(), valid=()=>connection()&&current();
+    while(this.resourceFlight) { const prior=this.resourceFlight; try { await prior; } catch { /* prior reader owns its result */ } if(!valid())throw new OperationError('stale_connection'); }
+    if(!valid())throw new OperationError('stale_connection');
+    let result!:T;
+    const flight=this.control(method,{},reply=>{result=decode(reply);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    this.resourceFlight=flight;
+    try {await flight;return result;} finally {if(this.resourceFlight===flight)this.resourceFlight=undefined;}
+  }
+  readSystemResources(current: () => boolean) { return this.resourceRead('system_resources',systemResources,current); }
+  readResourceMonitor(current: () => boolean) { return this.resourceRead('resource_monitor',resourceMonitor,current); }
+
+  async readUsageAccounts(current:()=>boolean):Promise<AccountSnapshot> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current();let snapshot!:AccountSnapshot;
+    await this.control('agent_usage_accounts',{},value=>{snapshot=accountSnapshot(value);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return snapshot;
+  }
+
+  async readUsageInsights(input: UsageInsightsParams, current: () => boolean): Promise<UsageInsights> {
+    const params=insightParams(input), connection=this.localManagementConnection(), valid=()=>connection()&&current();
+    if(new TextEncoder().encode(JSON.stringify(params)).length>2048)throw new ProtocolError();
+    if(!valid())throw new OperationError('stale_connection');
+    let result!:UsageInsights;
+    await this.control('agent_usage_insights',params,value=>{result=usageInsights(value,params);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    if(!valid())throw new OperationError('stale_connection');
+    return result;
+  }
+
+  async readUsageAccountCost(key: string, current: () => boolean): Promise<AccountCost> {
+    accountCostKey(key);
+    const connection=this.localManagementConnection(), valid=()=>connection()&&current();
+    if(!valid())throw new OperationError('stale_connection');
+    let result!:AccountCost;
+    await this.control('agent_usage_account_cost',{account_key:key},value=>{result=accountCost(value,key);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    if(!valid())throw new OperationError('stale_connection');
+    return result;
+  }
+
+  async readAgentUsage(input: UsageTarget, current: () => boolean): Promise<UsageReading> {
+    const target=usageTarget(input), connection=this.localManagementConnection(), valid=()=>connection()&&current();
+    let result!:UsageReading;
+    await this.control('agent_usage',target,value=>{result=agentUsage(value,target);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return result;
+  }
+
+  async watchAgentDisplay(subscription: UUID, panes: readonly AgentDisplayTarget[], current: () => boolean): Promise<DisplayRow[]> {
+    const id=uuid(subscription), targets=panes.map(agentDisplayTarget), connection=this.localManagementConnection();
+    if(targets.length>64 || new Set(targets.map(p=>p.pane_id)).size!==targets.length) throw new ProtocolError();
+    const valid=()=>connection()&&current(); if(!valid())throw new OperationError('stale_connection');
+    const scope={id,targets,current:valid}; this.displayScope=scope;
+    let rows!:DisplayRow[];
+    try {
+      await this.control('agent_display_watch',{subscription_id:id,panes:targets},reply=>{const value=object(reply,['subscription_id','rows']);if(uuid(value.subscription_id)!==id)throw new ProtocolError();rows=displayRows(value.rows,targets);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+      return rows;
+    } catch(error) {if(this.displayScope===scope)this.displayScope=undefined;throw error;}
+  }
+  async seenAgentDisplay(target: AgentDisplayTarget, instance: UUID, sequence: number, current: () => boolean): Promise<void> {
+    const pane=agentDisplayTarget(target), instance_id=uuid(instance), completion_seq=integer(sequence,0,Number.MAX_SAFE_INTEGER), connection=this.localManagementConnection();
+    if(Object.values(pane).includes(instance_id))throw new ProtocolError();
+    const valid=()=>connection()&&current();
+    await this.control('agent_display_seen',{...pane,instance_id,completion_seq},reply=>{if(object(reply,['seen']).seen!==true)throw new ProtocolError();},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+  }
+
+  readConversationPage(pane: SummaryPane, source: PageSource, cursor: ConversationCursor | undefined, current: () => boolean): Promise<ConversationPage> {
+    const params = conversationRequest(pane, source, cursor);
+    return this.summaryControl('agent_conversation', params, reply => conversationPage(reply, source, cursor), current);
+  }
+
+  private childReadFlight: Promise<unknown> | undefined;
+  async openChildTranscript(pane: AgentDisplayTarget, agent: string, revision: string, before: () => boolean, current: () => boolean): Promise<string> {
+    const connection=this.localManagementConnection(), valid=()=>connection()&&current(); let selection='';
+    await this.control('child_transcript_open',{...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision)},value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
+    return selection;
+  }
+  async openChildHistory(purpose:'transcript'|'usage', pane:AgentDisplayTarget, agent:string, revision:string, entry:string, before:()=>boolean, current:()=>boolean):Promise<string> {
+    const connection=this.localManagementConnection(), valid=()=>connection()&&current();let selection='';
+    await this.control(purpose==='transcript'?'child_history_transcript_open':'child_history_usage_open',
+      {...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision),entry_id:uuid(entry)},
+      value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
+    return selection;
+  }
+  async readChildTranscript(selection: string, agent: string, cursor: import('./agent-conversation').ConversationCursor | null, current: () => boolean): Promise<ChildPage> {
+    const connection=this.localManagementConnection(), valid=()=>connection()&&current();
+    while(this.childReadFlight) {const previous=this.childReadFlight;try {await previous;} catch {} if(!valid())throw new OperationError('stale_connection');}
+    if(!valid())throw new OperationError('stale_connection');
+    const id=uuid(selection); let result!:ChildPage;
+    const flight=this.control('child_transcript_read',{selection_id:id,...(cursor?{cursor:conversationCursor(cursor)}:{})},value=>{result=childPage(value,id,childId(agent));},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    this.childReadFlight=flight;
+    try {await flight;return result;} finally {if(this.childReadFlight===flight)this.childReadFlight=undefined;}
+  }
+  async openChildUsage(pane: AgentDisplayTarget, agent: string, revision: string, before: () => boolean, current: () => boolean, birthWitness?: string): Promise<string> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current(); let selection='';
+    if (birthWitness !== undefined && !/^[a-f0-9]{64}$/.test(birthWitness)) throw new ProtocolError();
+    await this.control('child_usage_open',{...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision),...(birthWitness === undefined ? {} : {birth_witness:birthWitness})},value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
+    return selection;
+  }
+  async readChildUsage(selection:string, agent:string, current:()=>boolean):Promise<ChildUsageResult> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current();
+    while(this.childReadFlight){const previous=this.childReadFlight;try {await previous;} catch {} if(!valid())throw new OperationError('stale_connection');}
+    if(!valid())throw new OperationError('stale_connection');
+    const id=uuid(selection);let result!:ChildUsageResult;
+    const flight=this.control('child_usage_read',{selection_id:id},value=>{result=childUsage(value,id,childId(agent));},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    this.childReadFlight=flight;
+    try {await flight;return result;} finally {if(this.childReadFlight===flight)this.childReadFlight=undefined;}
+  }
+  async closeChildTranscript(selection: string, current: () => boolean): Promise<void> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current(),id=uuid(selection);
+    await this.control('child_transcript_close',{selection_id:id},value=>{if(childSelection(value)!==id)throw new ProtocolError();},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+  }
+
+  async previewChildControl(pane:AgentDisplayTarget, agent:string, revision:string, before:()=>boolean):Promise<ChildControl> {
+    const connection=this.localManagementConnection(); let result!:ChildControl;
+    await this.control('child_control',{...agentDisplayTarget(pane),agent_id:uuid(agent),report_revision:uuid(revision)},
+      value=>{result=childControl(value);},()=>{if(!connection()||!before())throw new OperationError('stale_connection');},connection);
+    return result;
+  }
+  async sendChildControl(pane:AgentDisplayTarget, agent:string, revision:string, lease:string, request:string, input:string, before:()=>boolean):Promise<ChildSend> {
+    const connection=this.localManagementConnection();
+    if(!input.trim()||input.includes('\0')||input.length>16384 || [...input].some(c=>{const n=c.codePointAt(0)!;return n>=0xd800&&n<=0xdfff;}))throw new ProtocolError();
+    const params={...agentDisplayTarget(pane),agent_id:uuid(agent),report_revision:uuid(revision),lease_id:uuid(lease),request_id:uuid(request),text:input};
+    let result!:ChildSend, dispatched=false;
+    try {
+      await this.control('child_send',params,value=>{result=childSend(value);},
+        ()=>{if(!connection()||!before())throw new OperationError('stale_connection');},connection,()=>{dispatched=true;});
+      return result;
+    } catch(error) {
+      if(dispatched && (error instanceof ProtocolError || error instanceof OperationError && ['outcome_unknown','stale_connection','unavailable'].includes(error.code)))throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
+
+  async checkedParentPrompt(target:CheckedPromptTarget,input:string,before:()=>boolean,sent:()=>void):Promise<CheckedPromptOutcome> {
+    const connection=this.localManagementConnection(),pane=agentTarget({workspace_id:target.workspace_id,pane_id:target.pane_id,run_id:target.run_id}),agent_id=uuid(target.agent_id),source=reportRef(target.source);
+    if(Object.values(pane).includes(agent_id))throw new ProtocolError();
+    const tab_id=uuid(target.tab_id),project_dir=text(target.project_dir,4096),name=agentName(target.name),body=checkedPromptText(input);
+    if(!/^(?:\/|[A-Za-z]:[\\/]|\\\\)/u.test(project_dir)||/[\u0000-\u001f\u007f-\u009f]/u.test(project_dir))throw new ProtocolError();
+    const params={...pane,agent_id,text:body,source,tab_id,project_dir,name};
+    if(new TextEncoder().encode(JSON.stringify({id:1,method:'agent_prompt_checked',params})).length>24576)throw new ProtocolError();
+    let result!:CheckedPromptOutcome, dispatched=false;
+    try {
+      await this.control('agent_prompt_checked',params,value=>{result=checkedPromptReceipt(value,target,body);},
+        ()=>{if(!connection()||!before())throw new OperationError('stale_connection');},connection,()=>{dispatched=true;sent();});
+      return result;
+    } catch(error) {
+      if(dispatched && (error instanceof ProtocolError || error instanceof OperationError && ['outcome_unknown','stale_connection','unavailable'].includes(error.code)))throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
+
+  async readCodexSubagents(input:AgentDisplayTarget, source:Pick<ReportRef,'kind'|'session_id'>, current:()=>boolean):Promise<CodexChildren> {
+    const target=agentDisplayTarget(input),connection=this.localManagementConnection(),valid=()=>connection()&&current();let result!:CodexChildren;
+    await this.control('codex_subagents',target,value=>{result=codexChildren(value,target,source);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return result;
+  }
+  async readChildHistory(input:AgentDisplayTarget, source:ReportRef, offset:number, limit:number, revision:string|undefined, current:()=>boolean):Promise<import('@sodashitsu/protocol').AgentSubagentHistoryResult> {
+    const target=agentDisplayTarget(input),connection=this.localManagementConnection(),valid=()=>connection()&&current();let result!:import('@sodashitsu/protocol').AgentSubagentHistoryResult;
+    const params={...target,report_revision:uuid(source.report_revision),offset:integer(offset,0,256),limit:integer(limit,1,64),...(revision?{revision:uuid(revision)}:{})};
+    await this.control('child_history',params,value=>{result=codexHistory(value,target,source);},()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return result;
+  }
+
+  async readAgentSubagents(input: AgentDisplayTarget, current: () => boolean, cancelled?: Promise<void>): Promise<SubagentSnapshot> {
+    const target = subagentTarget(input), connection = this.localManagementConnection();
+    if (!connection() || !current()) throw new OperationError('stale_connection');
+    const result = await this.http('/api/v1/agents/subagents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(target) }, cancelled, { maximum: 24576, readOnly: true });
+    if (!connection() || !current()) throw new OperationError('stale_connection');
+    return agentSubagents(result, target);
+  }
+
+  async reportedSession(pane: SummaryPane, current: () => boolean): Promise<PageSource | null> {
+    const target = summaryPane(pane), connection = this.localManagementConnection();
+    const result = await this.http('/api/v1/agents/reported', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(target) }, undefined,
+      { maximum: 4096, readOnly: true });
+    if (!connection() || !current()) throw new OperationError('stale_connection');
+    const row = object(result, ['version', 'workspace_id', 'pane_id', 'run_id', 'status', 'agent']);
+    if (row.version !== 1 || row.workspace_id !== target.workspace_id || row.pane_id !== target.pane_id || row.run_id !== target.run_id) throw new ProtocolError();
+    if (row.status === 'unreported' || row.status === 'ended') { if (row.agent !== null) throw new ProtocolError(); return null; }
+    if (row.status !== 'reported') throw new ProtocolError();
+    const agent = object(row.agent, ['engine', 'session_id', 'source']);
+    if (!['startup', 'resume', 'clear', 'compact', 'fork'].includes(agent.source as string)) throw new ProtocolError();
+    return conversationIdentity({kind:agent.engine,session_id:agent.session_id});
   }
 
   watchSummarySource(pane: SummaryPane, subscription: UUID, current: () => boolean): Promise<ConversationSource | null> {
@@ -926,6 +1444,11 @@ export class Client {
       const { summary } = object(reply, ['summary']);
       return summary === null ? null : conversationSummary(summary, origin);
     }, current);
+  }
+
+  readSummaryModelOptions(engine: SummaryEngine, refresh: boolean, current: () => boolean): Promise<SummaryCatalog> {
+    const kind = summaryEngine(engine);
+    return this.summaryControl('agent_summary_model_options', {kind, refresh}, reply => summaryCatalog(reply, kind), current);
   }
 
   readSummaryModels(pane: SummaryPane, engine: SummaryEngine, current: () => boolean): Promise<SummaryCatalog> {
@@ -996,6 +1519,37 @@ export class Client {
     }
   }
 
+  async generateUsageReport(input: NativeReportRequest, current: () => boolean, signal: AbortSignal): Promise<UsageReport> {
+    const params=usageReportParams(input), connection=this.localManagementConnection(), epoch=this.epoch;
+    let id:number|undefined, result!:UsageReport, cancelled=false, timedOut=false;
+    let deadline:ReturnType<typeof setTimeout>|undefined;
+    const valid=()=>connection() && current() && !signal.aborted && !timedOut;
+    const cancel=()=>{
+      if(cancelled||id===undefined||!connection())return;
+      const task=id,pending=this.pending.get(task);if(!pending)return;
+      cancelled=true;clearTimeout(pending.timer);
+      pending.timer=setTimeout(()=>{if(epoch===this.epoch&&this.pending.get(task)===pending)this.lost(epoch);},5000);
+      const pendingOnSocket=()=>connection()&&this.pending.get(task)===pending;
+      void this.control('agent_usage_analysis_cancel',{request_id:task},reply=>{
+        if(typeof object(reply,['cancelled']).cancelled!=='boolean')throw new ProtocolError();
+      },()=>{if(!pendingOnSocket())throw new OperationError('stale_connection');},pendingOnSocket).catch(()=>{});
+    };
+    signal.addEventListener('abort',cancel,{once:true});
+    try {
+      await this.control('agent_usage_analysis_generate',params,reply=>{result=usageReportReply(reply,params.settings.kind);},
+        ()=>{if(!valid())throw new OperationError('stale_connection');},valid,request=>{
+          id=request;deadline=setTimeout(()=>{timedOut=true;cancel();},150_000);if(signal.aborted)cancel();
+        });
+      if(!valid())throw new OperationError('outcome_unknown');
+      return result;
+    } catch(error) {
+      if(timedOut)throw new OperationError('outcome_unknown');
+      if(signal.aborted)throw new OperationError('agent_cancelled');
+      if(id!==undefined&&(!connection()||error instanceof ProtocolError||error instanceof OperationError&&['unavailable','stale_connection','outcome_unknown'].includes(error.code)))throw new OperationError('outcome_unknown');
+      throw error;
+    } finally {clearTimeout(deadline);signal.removeEventListener('abort',cancel);}
+  }
+
   async subscribeLive(workspace: UUID, watch: UUID, current: () => boolean): Promise<LiveNotices> {
     let snapshot!: LiveNotices;
     await this.control('notification_live_subscribe', { workspace_id: workspace, watch_id: watch }, result => {
@@ -1003,6 +1557,25 @@ export class Client {
       if (snapshot.workspace_id !== workspace || snapshot.watch_id !== watch) throw new ProtocolError();
     }, () => this.checkNotificationScope(current), current);
     return snapshot;
+  }
+  async subscribeInbox(watch: UUID, current: () => boolean): Promise<InboxNotices> {
+    uuid(watch);
+    const sameConnection = this.localManagementConnection();
+    const valid = () => sameConnection() && current();
+    let snapshot!: InboxNotices;
+    await this.control('notification_inbox_subscribe', { watch_id: watch }, result => {
+      snapshot = inboxNotices(result);
+      if (snapshot.watch_id !== watch) throw new ProtocolError();
+    }, () => this.checkNotificationScope(valid), valid);
+    return snapshot;
+  }
+  async unsubscribeInbox(watch: UUID, current: () => boolean): Promise<void> {
+    uuid(watch);
+    const sameConnection = this.localManagementConnection();
+    const valid = () => sameConnection() && current();
+    await this.control('notification_inbox_unsubscribe', { watch_id: watch }, result => {
+      if (uuid(object(result, ['watch_id']).watch_id) !== watch) throw new ProtocolError();
+    }, () => this.checkNotificationScope(valid), valid);
   }
   async subscribeDecisions(current: () => boolean): Promise<SharedDecisions> {
     let snapshot!: SharedDecisions;
@@ -1026,6 +1599,166 @@ export class Client {
       matches = currentNoticeMatches(result, notice);
     }, () => this.checkNotificationScope(current), current);
     return matches && current();
+  }
+
+  async customCatalog(reload = false): Promise<CommandCatalog> {
+    const current = this.localManagementConnection(); let catalog!: CommandCatalog;
+    await this.control(reload ? 'custom_commands_reload' : 'custom_commands_list', {}, value => { catalog = commandCatalog(value); },
+      () => { if (!current()) throw new OperationError('stale_connection'); }, current);
+    return catalog;
+  }
+  async runCustom(id: string, revision: UUID, pane: UUID, popup?: { launch_id: UUID; cols: number; rows: number }): Promise<CommandResult> {
+    const current = this.localManagementConnection(), status = this.statuses.get(pane);
+    if (!current() || !status) throw new OperationError('stale_connection');
+    const source = { pane_id: pane, run_id: status.run_id, running: status.status === 'running' };
+    let result!: CommandResult, sent = false;
+    try {
+      await this.control('custom_command_run', { id, revision, source, ...(popup ? { popup } : {}) }, value => { result = commandResult(value); },
+        () => { const now = this.statuses.get(pane); if (!current() || !now || now.run_id !== source.run_id || (now.status === 'running') !== source.running) throw new OperationError('stale_connection'); }, current,
+        () => { sent = true; });
+      if (!current()) throw new OperationError('outcome_unknown');
+      return result;
+    } catch (error) { if (sent && !current()) throw new OperationError('outcome_unknown'); throw error; }
+  }
+  async closeCustomPopup(launch: UUID): Promise<void> {
+    const current = this.localManagementConnection();
+    await this.control('custom_command_popup_close', { launch_id: launch }, value => {
+      if (object(value, ['closed']).closed !== true) throw new ProtocolError();
+    }, () => { if (!current()) throw new OperationError('stale_connection'); }, current);
+  }
+
+  async attachCustomPopup(pane: UUID, run: UUID, current: () => boolean,
+    render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>): Promise<{ input: (bytes: Uint8Array) => void; release: () => void }> {
+    const connection = this.localManagementConnection(), valid = () => connection() && current();
+    if (!valid() || this.entries.has(pane) || this.entries.size >= 64) throw new OperationError('stale_connection');
+    const token = {}; let settle!: () => void, cancel!: () => void;
+    const ready = new Promise<void>(resolve => { settle = resolve; });
+    const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+    const status: PaneStatus = { pane_id:pane,run_id:run,status:'running',pid:null,terminal:null,error:null,exit:null };
+    const entry: Entry = { model:new TerminalModel(),status,subscribed:false,draining:false,painted:false,failed:false,ready,settle,cancelled,cancel,
+      provisional:{token,render,current:valid} };
+    entry.model.expect(pane,run); this.entries.set(pane,entry);
+    const owns = () => valid() && this.entries.get(pane) === entry && entry.provisional?.token === token && !entry.draining;
+    const release = () => {
+      if (this.entries.get(pane) !== entry) return;
+      entry.provisional = undefined;
+      if (entry.embedded?.size) {
+        entry.painted=false;
+        if (this.visible.has(pane) && connection()) void this.view([...this.visible],this.active).catch(()=>{});
+        return;
+      }
+      entry.draining = true; entry.cancel(); entry.settle();
+      if (connection()) void this.reconcile().catch(() => {});
+    };
+    try {
+      await this.control('pane_subscribe', {pane_id:pane,run_id:run}, undefined,
+        () => { if (!owns()) throw new OperationError('stale_connection'); entry.subscribed = true; }, owns);
+      await Promise.race([entry.ready, new Promise<never>((_, reject) => setTimeout(() => reject(new OperationError('unavailable')), 5000))]);
+      if (!owns() || !entry.painted) throw new OperationError('stale_connection');
+      return { input: bytes => this.enqueueInput(pane, bytes, owns, token), release };
+    } catch (error) { release(); throw error; }
+  }
+
+  private failEmbedded(entry:Entry, sink:EmbeddedSink):void {
+    if(sink.closed)return;
+    sink.closed=true;sink.cancel();sink.latest=null;sink.painted=false;entry.embedded?.delete(sink);
+    const pane=entry.status?.pane_id;
+    if(pane && this.entries.get(pane)===entry && !entry.embedded?.size && !this.visible.has(pane) && !entry.provisional && !entry.handover){
+      entry.draining=true;entry.cancel();entry.settle();void this.reconcile().catch(()=>{});
+    }
+    queueMicrotask(()=>sink.lost());
+  }
+
+  /** A bounded, non-ACK secondary paint. Each new snapshot supersedes the pending one. */
+  private paintEmbedded(entry: Entry, sink: EmbeddedSink, snapshot: Snapshot): Promise<void> {
+    if (sink.closed || !sink.current()) return Promise.resolve();
+    sink.latest = snapshot;
+    if (sink.task) return sink.task;
+    const task = (async () => {
+      try {
+        while (sink.latest && !sink.closed && sink.current()) {
+          const next = sink.latest; sink.latest = null;
+          const valid = () => !sink.closed && sink.current() && !!entry.embedded?.has(sink) &&
+            !entry.draining && entry.status?.status === 'running' && entry.status.run_id === next.header.run_id && entry.model.current === next;
+          const painted = await sink.render(next, valid);
+          if (painted && valid()) { sink.painted = true; sink.last = next; }
+          else if (valid()) { this.failEmbedded(entry,sink); break; }
+        }
+      } catch {
+        sink.painted=false; sink.last=null;
+        if(!sink.closed && sink.current())this.failEmbedded(entry,sink);
+      }
+    })();
+    sink.task = task;
+    void task.finally(() => { if (sink.task === task) sink.task = null; });
+    return task;
+  }
+
+  /** Share the pane's model and ACK owner; the caller supplies the current display/focus fence. */
+  async observeEmbeddedTerminal(pane: UUID, run: UUID, current: () => boolean,
+    render: (snapshot: Snapshot, current: () => boolean) => Promise<boolean>, lost: () => void = () => {}): Promise<{ input: (bytes: Uint8Array, focused: () => boolean) => void; release: () => void }> {
+    const connection = this.localManagementConnection(), valid = () => connection() && current();
+    if (!valid()) throw new OperationError('stale_connection');
+    let entry = this.entries.get(pane);
+    if (entry?.draining) { await this.reconcile(); entry = this.entries.get(pane); }
+    if (!valid()) throw new OperationError('stale_connection');
+    const created = !entry;
+    if (!entry) {
+      const reserved = [...this.visible].filter(id => !this.entries.has(id)).length;
+      if (this.entries.size + reserved >= 64) throw new OperationError('observation_limit');
+      let settle!: () => void, cancel!: () => void;
+      const ready = new Promise<void>(resolve => { settle = resolve; });
+      const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+      entry = {model:new TerminalModel(),status:null,subscribed:false,draining:false,painted:false,failed:false,ready,settle,cancelled,cancel};
+      this.entries.set(pane, entry);
+    }
+    const owned = entry; let cancelSink!: () => void;
+    const cancelledSink = new Promise<void>(resolve => { cancelSink=resolve; });
+    const sink: EmbeddedSink = {current:valid,render,lost,painted:false,closed:false,task:null,latest:null,last:null,cancelled:cancelledSink,cancel:cancelSink};
+    (owned.embedded ??= new Set()).add(sink);
+    const release = () => {
+      if (sink.closed) return; sink.closed=true; sink.cancel(); sink.latest=null; sink.painted=false; owned.embedded?.delete(sink);
+      if (this.entries.get(pane)===owned && !owned.embedded?.size && !this.visible.has(pane) && !owned.provisional && !owned.handover) {
+        owned.draining=true; owned.cancel(); owned.settle(); if (connection()) void this.reconcile().catch(() => {});
+      }
+    };
+    const demand = () => connection() && this.entries.get(pane) === owned && !owned.draining && [...owned.embedded ?? []].some(s => !s.closed && s.current());
+    try {
+      if (created) {
+        const status = paneStatus(await this.http(`/api/v1/panes/${pane}/status`, {}, owned.cancelled, {readOnly:true}));
+        if (!demand() || status.pane_id!==pane || status.status!=='running' || status.run_id!==run) throw new OperationError('stale_connection');
+        owned.status=status; this.setStatus(pane,status); owned.model.expect(pane,run);
+        await this.control('pane_subscribe', {pane_id:pane,run_id:run,...(this.hooks.inlineImages ? {inline_images:true} : {})}, undefined,
+          () => {if (!demand()) throw new OperationError('stale_connection'); owned.subscribed=true;}, demand);
+      } else {
+        const status = paneStatus(await this.http(`/api/v1/panes/${pane}/status`, {}, owned.cancelled, {readOnly:true}));
+        // Another holder may have created the entry but still be reading status or subscribing.
+        if (!owned.status) {
+          let timer:ReturnType<typeof setTimeout>|undefined;
+          try { await Promise.race([owned.ready, owned.cancelled,
+            new Promise<void>(resolve=>{timer=setTimeout(resolve,5000);})]); }
+          finally { if(timer)clearTimeout(timer); }
+        }
+        if (!valid() || sink.closed || this.entries.get(pane)!==owned || status.pane_id!==pane || status.status!=='running' || status.run_id!==run || owned.status?.run_id!==run) throw new OperationError('stale_connection');
+        owned.status=status; this.setStatus(pane,status);
+      }
+      await Promise.race([owned.ready, new Promise<never>((_,reject)=>setTimeout(()=>reject(new OperationError('unavailable')),5000))]);
+      if (!valid() || sink.closed || this.entries.get(pane)!==owned || owned.status?.status!=='running' || owned.status.run_id!==run || !owned.model.current) throw new OperationError('stale_connection');
+      if (!sink.painted) {
+        let timer:ReturnType<typeof setTimeout>|undefined;
+        try {await Promise.race([this.paintEmbedded(owned,sink,owned.model.current), sink.cancelled,
+          new Promise<void>(resolve=>{timer=setTimeout(resolve,2500);})]);} finally {if(timer)clearTimeout(timer);}
+      }
+      if(!sink.painted || !valid() || sink.closed)throw new OperationError('stale_connection');
+      return {input:(bytes,focused)=>this.enqueueInput(pane,bytes,focused,undefined,sink),release};
+    } catch (error) {
+      release();
+      if (created && this.entries.get(pane) === owned && !owned.subscribed) {
+        owned.failed=true; owned.draining=true; owned.cancel(); owned.settle();
+        if (connection()) void this.reconcile().catch(() => {});
+      }
+      throw error;
+    }
   }
 
   /** One isolated subscription and paint, without changing active input ownership. */
@@ -1056,7 +1789,13 @@ export class Client {
     const owns = () => valid() && this.entries.get(pane) === entry && entry.provisional?.token === token && !entry.draining;
     const release = () => {
       if (this.entries.get(pane) !== entry || entry.provisional?.token !== token && !(entry.handover && !this.visible.has(pane))) return;
-      entry.provisional = undefined; entry.handover = undefined; entry.draining = true; entry.cancel(); entry.settle();
+      entry.provisional = undefined; entry.handover = undefined;
+      if (entry.embedded?.size) {
+        entry.painted=false;
+        if (this.visible.has(pane) && connection()) void this.view([...this.visible],this.active).catch(()=>{});
+        return;
+      }
+      entry.draining = true; entry.cancel(); entry.settle();
       if (connection()) void this.reconcile().catch(() => {});
     };
     try {
@@ -1077,10 +1816,12 @@ export class Client {
   }
 
   async updateDecision(decision: Decision, current: () => boolean): Promise<DecisionReceipt> {
+    const connection = this.summaryConnection(), socket = this.connection;
+    const physical = () => connection() && socket !== null && this.connection === socket;
     let receipt!: DecisionReceipt;
     await this.control('notification_update', decision, result => {
       receipt = notificationReceipt(result, decision);
-    }, () => this.checkNotificationScope(current), current);
+    }, () => this.checkNotificationScope(() => physical() && current()), physical);
     return receipt;
   }
   private checkNotificationScope(current: () => boolean): void {
@@ -1090,6 +1831,7 @@ export class Client {
   }
   /** Mount visible components first. Completion includes the requested active pane's first paint. */
   async view(panes: UUID[], active: UUID | null): Promise<void> {
+    if (this.retiring) throw new OperationError('stale_connection');
     if (panes.length > 64 || new Set(panes).size !== panes.length) throw new OperationError('observation_limit');
     for (const pane of panes) uuid(pane);
     if (active !== null && !panes.includes(uuid(active))) throw new OperationError('invalid_input');
@@ -1101,19 +1843,40 @@ export class Client {
     const apps = new Set(this.state?.snapshot.workspaces.flatMap(w => w.tabs.flatMap(t => t.panes.filter(p => p.content.kind === 'app').map(p => p.id))) ?? []);
     if (panes.some(pane => apps.has(pane))) throw new OperationError('invalid_input');
     const previous = this.active;
+    const previousVisible = this.visible;
     this.visible = new Set(panes); this.active = active;
+    for (const [pane, entry] of this.entries) if (previousVisible.has(pane) && !this.visible.has(pane) && entry.embedded?.size && !entry.provisional) entry.painted = false;
     const revision = ++this.viewRevision, epoch = this.epoch;
     if (previous !== active) this.discardInput();
-    for (const [pane, entry] of this.entries) if ((!this.visible.has(pane) && !entry.provisional) || entry.failed) {
+    // Visible pane demand has priority over background-only mounts at the shared cap.
+    let excess = [...this.entries].filter(([pane,entry]) => !entry.draining &&
+      (this.visible.has(pane) || !!entry.provisional || !!entry.handover || !!entry.embedded?.size)).length +
+      [...this.visible].filter(pane => !this.entries.has(pane) || this.entries.get(pane)?.draining).length - 64;
+    for (const [pane, entry] of this.entries) {
+      if (excess <= 0) break;
+      if (this.visible.has(pane) || entry.provisional || entry.handover || !entry.embedded?.size) continue;
+      for (const sink of entry.embedded) { sink.closed=true; sink.cancel(); sink.latest=null; sink.painted=false; queueMicrotask(() => sink.lost()); }
+      entry.embedded.clear(); entry.draining=true; entry.cancel(); entry.settle(); excess--;
+    }
+    if (excess > 0) throw new OperationError('observation_limit');
+    for (const [pane, entry] of this.entries) if ((!this.visible.has(pane) && !entry.provisional && !entry.embedded?.size) || entry.failed) {
       entry.draining = true; entry.painted = false; entry.cancel(); entry.settle();
     }
     if (this.phase !== 'ready') return;
     try {
       do { await this.reconcile(); }
       while (revision === this.viewRevision && epoch === this.epoch && this.needsReconcile());
+      for (const pane of this.visible) {
+        const candidate = this.entries.get(pane);
+        if (candidate?.embedded?.size && !candidate.painted && !candidate.handover && candidate.model.current)
+          await this.paintGraphPane(pane, () => revision === this.viewRevision && epoch === this.epoch);
+      }
       const entry = active ? this.entries.get(active) : undefined;
       if (revision === this.viewRevision && epoch === this.epoch && entry?.status?.run_id) {
         await entry.ready;
+        if (!entry.painted && entry.embedded?.size && !entry.handover) {
+          await this.paintGraphPane(active!, () => revision === this.viewRevision && epoch === this.epoch);
+        }
         const handover = entry.handover;
         if (handover) {
           this.setStatus(active!, entry.status);
@@ -1146,15 +1909,65 @@ export class Client {
       throw error;
     }
   }
+  /** Confirm the current view pane after its terminal element moved to a graph window. */
+  async paintGraphPane(pane: UUID, current: () => boolean): Promise<UUID> {
+    const epoch = this.epoch, connection = this.connection, deadline = performance.now() + 2500;
+    const entry = this.entries.get(pane);
+    const valid = () => current() && connection !== null && this.connection === connection && this.epoch === epoch &&
+      this.visible.has(pane) && this.entries.get(pane) === entry && !!entry && !entry.draining && !entry.failed;
+    if (!entry || !valid()) throw new OperationError('stale_connection');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const ready = await Promise.race([entry.ready.then(() => true), entry.cancelled.then(() => false),
+        new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, deadline - performance.now())); })]);
+      if (!ready || !valid() || entry.status?.status !== 'running' || !entry.status.run_id || !entry.model.current) throw new OperationError('stale_connection');
+      const run = entry.status.run_id;
+      // The existing entry may have been painted in a different DOM host.
+      entry.painted = false;
+      for (let attempt = 0; attempt < 32; attempt++) {
+        const snapshot: Snapshot | null = entry.model.current;
+        const remaining = deadline - performance.now();
+        if (!snapshot || remaining <= 0 || !valid() || entry.status?.run_id !== run) throw new OperationError('stale_connection');
+        let finished = false, paintTimer: ReturnType<typeof setTimeout> | undefined;
+        const still = () => !finished && performance.now() < deadline && valid() && entry.status?.run_id === run && entry.model.current === snapshot;
+        let painted: boolean;
+        try {
+          painted = await Promise.race([this.hooks.render({ ...snapshot, reset: true }, still), entry.cancelled.then(() => false),
+            new Promise<boolean>(resolve => { paintTimer = setTimeout(() => resolve(false), remaining); })]);
+        } finally { finished = true; if (paintTimer) clearTimeout(paintTimer); }
+        if (!valid() || entry.status?.run_id !== run || performance.now() >= deadline) throw new OperationError('stale_connection');
+        if (entry.model.current !== snapshot) continue;
+        if (!painted) throw new OperationError('stale_connection');
+        entry.painted = true;
+        return run;
+      }
+      throw new OperationError('stale_connection');
+    } finally { if (timer) clearTimeout(timer); }
+  }
+  /** Complete a notification handover in a visible but non-active pane, without acquiring input. */
+  async completeNotificationHandover(notice: Notice, current: () => boolean): Promise<boolean> {
+    const pane = notice.pane_id, entry = this.entries.get(pane), handover = entry?.handover;
+    if (!current() || !entry || !handover || !this.visible.has(pane) || this.active === pane) return false;
+    const connection = this.connection, epoch = this.epoch;
+    const valid = () => current() && connection !== null && this.connection === connection && this.epoch === epoch &&
+      this.visible.has(pane) && this.active !== pane && this.entries.get(pane) === entry &&
+      !entry.draining && !entry.failed && entry.handover === handover && handover.current() &&
+      entry.status?.status === 'running' && entry.status.run_id === notice.run_id;
+    if (!valid()) throw new OperationError('stale_connection');
+    const run = await this.paintGraphPane(pane, valid);
+    if (!valid() || run !== notice.run_id) throw new OperationError('stale_connection');
+    entry.handover = undefined;
+    return true;
+  }
   private needsReconcile(): boolean {
-    return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional) || [...this.visible].some(pane => !this.entries.has(pane)));
+    return this.phase === 'ready' && ([...this.entries].some(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional && !entry.embedded?.size) || [...this.visible].some(pane => !this.entries.has(pane)));
   }
   private reconcile(): Promise<void> {
     if (this.reconciliation) return this.reconciliation;
     const epoch = this.epoch;
     const task = (async () => {
       while (epoch === this.epoch && this.phase === 'ready') {
-        const removals = [...this.entries].filter(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional);
+        const removals = [...this.entries].filter(([pane, entry]) => entry.draining || !this.visible.has(pane) && !entry.provisional && !entry.embedded?.size);
         // Unsubscribe the actual transaction owner first: 64 paced removals
         // take longer than its 3s ACK deadline, even though all are draining.
         const obsolete = removals.find(([pane]) => pane === this.displayPane) ?? removals[0];
@@ -1225,16 +2038,19 @@ export class Client {
   }
   /** Copy caller bytes now. A rejection discards the whole unsent batch, never silently truncates a paste. */
   input(pane: UUID, bytes: Uint8Array, guard?: () => boolean): void {
+    this.enqueueInput(pane, bytes, guard);
+  }
+  private enqueueInput(pane: UUID, bytes: Uint8Array, guard?: () => boolean, popup?: object, embedded?: EmbeddedSink): void {
     const entry = this.entries.get(pane), status = entry?.status;
-    if (pane !== this.active || this.phase !== 'ready' || entry?.draining || !entry?.painted || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
+    if ((embedded ? !entry?.embedded?.has(embedded) || embedded.closed || !embedded.painted || !embedded.current() || !guard?.() : popup ? entry?.provisional?.token !== popup || !entry.provisional.current() : pane !== this.active) || this.phase !== 'ready' || entry?.draining || (!embedded && !entry?.painted) || status?.status !== 'running' || !status.run_id) throw new OperationError('not_running');
     if (!bytes.length) return;
     const tail = this.inputs.at(-1);
-    const space = tail && tail.guard === guard && !inputTransfer(tail) && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
+    const space = tail && tail.guard === guard && tail.popup === popup && tail.embedded === embedded && !inputTransfer(tail) && tail.epoch === this.epoch && tail.pane === status.pane_id && tail.run === status.run_id ? 8192 - tail.bytes.length : 0;
     const jobs = Math.ceil(Math.max(0, bytes.length - space) / 8192);
     if (bytes.length + this.inputBytes > 65536 || jobs + this.inputs.length + (this.activeInput?.epoch === this.epoch ? 1 : 0) > 32) throw new OperationError('input_limit');
     const joined = Math.min(space, bytes.length);
     if (tail && joined) { const combined = new Uint8Array(tail.bytes.length + joined); combined.set(tail.bytes); combined.set(bytes.subarray(0, joined), tail.bytes.length); tail.bytes = combined; }
-    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id, guard });
+    for (let i = joined; i < bytes.length; i += 8192) this.inputs.push({ bytes: bytes.slice(i, i + 8192), epoch: this.epoch, pane: status.pane_id, run: status.run_id, guard, popup, embedded });
     this.inputBytes += bytes.length;
     if (!this.pumping) void this.pump();
   }
@@ -1257,19 +2073,20 @@ export class Client {
     if (inputTransfer(active) || this.inputs.some(inputTransfer)) throw new OperationError('clipboard_image_busy');
     if (this.inputs.length + Number(active !== null) >= 32) throw new OperationError('input_limit');
     const controller = new AbortController();
+    controller.signal.addEventListener('abort', () => { try { request.onFinished?.(); } catch { /* Cleanup must not stop the input pump. */ } }, { once: true });
     const cancelled = new Promise<void>(resolve => controller.signal.addEventListener('abort', () => resolve(), { once: true }));
     // Initiate the read while handling the clipboard gesture, even when a key
     // sent before it is still awaiting its acknowledgement.
     const reading = new AbortController();
     let finishRead!: () => void;
     const cutoff = new Promise<null>(resolve => { finishRead = () => { reading.abort(); resolve(null); }; });
-    const timer = setTimeout(finishRead, 2000);
+    const timer = request.waitForPermission ? undefined : setTimeout(finishRead, 2000);
     void cancelled.then(finishRead);
-    let clipboard: Promise<Blob | null>;
+    let clipboard: Promise<Blob | {kind:'text'; text:string} | null>;
     try { clipboard = request.read(reading.signal); }
     catch { clipboard = Promise.resolve(null); }
     const read = Promise.race([clipboard.catch(() => null), cutoff])
-      .finally(() => clearTimeout(timer));
+      .finally(() => { if (timer !== undefined) clearTimeout(timer); });
     const job: InputJob = { bytes: new Uint8Array(), epoch: this.epoch, pane, run: status.run_id,
       image: { request, read, controller, cancelled, remote } };
     this.inputs.push(job);
@@ -1285,15 +2102,15 @@ export class Client {
   /** Capture the picker target before opening native UI; reconnects and reattachments invalidate it. */
   terminalFiles(pane: UUID, run: UUID): TerminalFilePort | null {
     const entry = this.entries.get(pane), connection = this.connection, epoch = this.epoch;
-    const binding = this.env.binding?.(), workspace = this.clipboardWorkspace(pane);
+    const env = this.env, realm = this.realmGeneration, binding = env.binding?.(), workspace = this.clipboardWorkspace(pane);
     if (!connection || binding === null || !workspace || this.phase !== 'ready' || this.active !== pane ||
         !entry?.painted || entry.draining || entry.status?.status !== 'running' || entry.status.run_id !== run) return null;
     const remote = binding !== undefined;
-    const sameConnection = () => this.epoch === epoch && this.connection === connection && this.phase === 'ready' &&
-      this.env.binding?.() === binding;
+    const sameConnection = () => this.epoch === epoch && this.realmGeneration === realm && this.env === env && this.connection === connection && this.phase === 'ready' &&
+      env.binding?.() === binding;
     const current = () => sameConnection() && this.active === pane && this.entries.get(pane) === entry && entry.painted &&
       !entry.draining && entry.status?.status === 'running' && entry.status.run_id === run && this.clipboardWorkspace(pane) === workspace;
-    const supported = () => !remote || !!binding && this.env.terminalFileSupported?.(binding) === true;
+    const supported = () => !remote || !!binding && env.terminalFileSupported?.(binding) === true;
     const target = { workspace_id: workspace, pane_id: pane, run_id: run };
     const request = async <T>(action: string, body: unknown, expected: number, decode: (raw: string) => T,
       options: { signal?: AbortSignal; oldOwner?: boolean; latePrepare?: boolean } = {}): Promise<T> => {
@@ -1307,7 +2124,7 @@ export class Client {
       options.signal?.addEventListener('abort', abort, { once: true });
       if (options.signal?.aborted) controller.abort();
       try {
-        const response = await this.env.fetch(`/api/v1/terminal-files/${action}`, { method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
+        const response = await env.fetch(`/api/v1/terminal-files/${action}`, { method:'POST', credentials:'same-origin', cache:'no-store', redirect:'error',
           headers: { 'content-type':'application/json', 'soda-connection-id':connection }, body:encoded, signal:controller.signal });
         if (!sameConnection()) { await response.body?.cancel().catch(() => {}); throw new TerminalFileError('outcome_unknown'); }
         if (!response.headers.get('content-type')?.startsWith('application/json')) throw new ProtocolError();
@@ -1343,7 +2160,7 @@ export class Client {
       open: (id, locality) => { if (remote) return Promise.reject(new TerminalFileError('unsupported')); uuid(id); return request('open',{target,action_id:id,locality},202,raw => parseAction(raw,id,true) as OpenResult); },
       status: id => { uuid(id); return request('status',{target,action_id:id},200,raw => parseAction(raw,id,false,remote) as ActionResult); },
       cancel: id => { uuid(id); return request('cancel',{target,action_id:id},200,raw => parseAction(raw,id,false,remote) as ActionResult,{oldOwner:true}); },
-      downloadUrl: id => { uuid(id); if (!current()) throw new TerminalFileError('stale_connection'); if (!supported()) throw new TerminalFileError('unsupported'); return remote ? this.env.terminalFileDownloadUrl!(binding,id) : `/api/v1/terminal-files/download/${id}`; },
+      downloadUrl: id => { uuid(id); if (!current()) throw new TerminalFileError('stale_connection'); if (!supported()) throw new TerminalFileError('unsupported'); return remote ? env.terminalFileDownloadUrl!(binding,id) : `/api/v1/terminal-files/download/${id}`; },
     };
   }
 
@@ -1377,6 +2194,7 @@ export class Client {
     if (binding && !workspace) throw new OperationError('not_running');
     const remote = binding && workspace ? { binding, workspace, connection: this.connection } : undefined;
     const controller = new AbortController();
+    controller.signal.addEventListener('abort', () => { try { request.onFinished?.(); } catch { /* Cleanup must not stop the input pump. */ } }, { once: true });
     let timer: ReturnType<typeof setTimeout>;
     const stopTimer = () => clearTimeout(timer);
     const job: InputJob = { bytes: new Uint8Array(), epoch: this.epoch, pane, run: request.run,
@@ -1408,7 +2226,7 @@ export class Client {
 
   private inputEntry(job: InputJob): Entry | undefined {
     const entry = this.entries.get(job.pane);
-    if (job.epoch !== this.epoch || job.pane !== this.active || entry?.status?.run_id !== job.run || entry.draining || !entry.painted) return;
+    if (job.epoch !== this.epoch || (job.embedded ? !entry?.embedded?.has(job.embedded) || job.embedded.closed || !job.embedded.painted || !job.embedded.current() || !job.guard?.() : job.popup ? entry?.provisional?.token !== job.popup || !entry.provisional.current() : job.pane !== this.active) || entry?.status?.run_id !== job.run || entry.draining || (!job.embedded && !entry.painted)) return;
     if (inputTransfer(job)?.controller.signal.aborted ||
         job.file && (this.phase !== 'ready' || this.connection !== job.file.connection)) return;
     const remote = job.image?.remote ?? job.file?.remote;
@@ -1476,6 +2294,7 @@ export class Client {
       image.request.onFallback?.();
       return encoder.encode(image.request.fallback ?? '');
     }
+    if (!(blob instanceof Blob)) return encoder.encode(pasteInput(blob.text.replaceAll('\x1b',''), check()));
     if (blob.size > clipboardImageBytes) throw new OperationError('clipboard_image_limit');
     if (!blob.size) throw new OperationError('clipboard_image_invalid');
     let path;
@@ -1657,15 +2476,23 @@ export class Client {
             }
           }
           if (!bytes.length) continue;
+          if (transfer) {
+            if (bytes.length + this.inputBytes > 65536) throw new OperationError('input_limit');
+            job.bytes = bytes; this.inputBytes += bytes.length;
+          }
           if (job.file && performance.now() >= job.file.deadline) {
             this.expireDroppedFile(job);
             continue;
           }
           if (!this.inputEntry(job) || job.file && !job.file.request.modes()) throw new OperationError('input_discarded');
-          let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
-          const data_base64 = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-          const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }, undefined, undefined, 5000, () => { if (job.file) { job.file.sent = true; job.file.stopTimer(); job.file.request.progress?.('sent'); } }), ['accepted_bytes']);
-          if (integer(reply.accepted_bytes, 1, 8192) !== bytes.length) throw new ProtocolError();
+          for (let offset=0; offset<bytes.length; offset+=8192) {
+            if (!this.inputEntry(job)) throw new OperationError('input_discarded');
+            const chunk=bytes.subarray(offset,offset+8192);
+            let binary = ''; for (const byte of chunk) binary += String.fromCharCode(byte);
+            const data_base64 = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+            const reply = object(await this.request('pane_input', { pane_id: job.pane, run_id: job.run, data_base64 }, undefined, undefined, 5000, () => { if (job.file) { job.file.sent = true; job.file.stopTimer(); job.file.request.progress?.('sent'); } }), ['accepted_bytes']);
+            if (integer(reply.accepted_bytes, 1, 8192) !== chunk.length) throw new ProtocolError();
+          }
           job.file?.request.progress?.(job.file.partial ? 'partial_complete' : 'complete');
           // 240/s native allowance; avoid consuming it with key repeat plus small IME chunks.
           await this.env.sleep(5);
@@ -1737,38 +2564,44 @@ export class Client {
     return operatorReceipt(result, ref);
   }
 
-  private async questionControl(method: string, params?: unknown): Promise<unknown> {
+  private async questionControl(method: string, params?: unknown, scope?: QuestionRequestScope, mutation = false): Promise<unknown> {
     const epoch = this.epoch;
     const binding = this.env.binding?.();
+    const connection = this.connection;
     if (this.phase !== 'ready' || !this.hooks.questionsChanged || binding === null) {
       throw new OperationError('unavailable');
     }
-    const result = await this.control(method, params);
-    if (epoch !== this.epoch || binding !== this.env.binding?.()) throw new OperationError('stale_connection');
+    const base = () => epoch === this.epoch && binding === this.env.binding?.() && connection !== null && connection === this.connection && this.phase === 'ready';
+    const check = () => { if (!base() || scope?.current?.() === false) throw new OperationError('stale_connection'); };
+    check();
+    const attempted = () => { check(); scope?.sent?.(); };
+    const result = await this.control(method, params, undefined, check, base, undefined, undefined, attempted);
+    if (!base()) throw new OperationError('stale_connection');
+    if (!mutation && scope?.current?.() === false) throw new OperationError('stale_connection');
     return result;
   }
 
-  async subscribeQuestions(): Promise<QuestionSummary[]> {
-    return questionList(await this.questionControl('question_subscribe'));
+  async subscribeQuestions(scope?: QuestionRequestScope): Promise<QuestionSummary[]> {
+    return questionList(await this.questionControl('question_subscribe', undefined, scope));
   }
 
-  async listQuestions(): Promise<QuestionSummary[]> {
-    return questionList(await this.questionControl('question_list'));
+  async listQuestions(scope?: QuestionRequestScope): Promise<QuestionSummary[]> {
+    return questionList(await this.questionControl('question_list', undefined, scope));
   }
 
-  async readQuestion(entry: QuestionSummary): Promise<PendingQuestion> {
-    return questionRead(await this.questionControl('question_read', { id: entry.id }), entry);
+  async readQuestion(entry: QuestionSummary, scope?: QuestionRequestScope): Promise<PendingQuestion> {
+    return questionRead(await this.questionControl('question_read', { id: entry.id }, scope), entry);
   }
 
-  async readQuestionMedia(entry: PendingQuestion, media: number, offset: number): Promise<Uint8Array> {
+  async readQuestionMedia(entry: PendingQuestion, media: number, offset: number, scope?: QuestionRequestScope): Promise<Uint8Array> {
     const medium = entry.presentation?.media[media];
     if (!medium) throw new ProtocolError();
-    const result = await this.questionControl('question_media_read', questionMediaRequest(entry, medium, offset));
+    const result = await this.questionControl('question_media_read', questionMediaRequest(entry, medium, offset), scope);
     return questionMediaChunk(result, entry, medium, offset);
   }
 
-  async respondQuestion(entry: PendingQuestion, answers?: QuestionSubmission): Promise<void> {
-    questionAccepted(await this.questionControl('question_respond', questionResponse(entry, answers)));
+  async respondQuestion(entry: PendingQuestion, answers?: QuestionSubmission, scope?: QuestionRequestScope): Promise<void> {
+    questionAccepted(await this.questionControl('question_respond', questionResponse(entry, answers), scope, true));
   }
 
   private async previewViewerControl(
@@ -1830,6 +2663,17 @@ export class Client {
     const binding = this.env.binding?.();
     if (epoch !== this.epoch || binding === null) throw new OperationError('stale_connection');
     return { client: this, epoch, binding };
+  }
+
+  /** A preview may outlive terminal subscriptions, so read its real run directly. */
+  async previewPaneStatus(connection:PreviewConnection,pane:UUID,current:()=>boolean):Promise<PaneStatus> {
+    this.assertPreviewConnection(connection);
+    if(!current())throw new OperationError('stale_view');
+    const status=paneStatus(await this.http(`/api/v1/panes/${uuid(pane)}/status`,{},undefined,{readOnly:true}));
+    this.assertPreviewConnection(connection);
+    if(!current())throw new OperationError('stale_view');
+    if(status.pane_id!==pane)throw new ProtocolError();
+    return status;
   }
 
   private assertPreviewConnection(connection: PreviewConnection): void {
@@ -1896,10 +2740,10 @@ export class Client {
   }
 
   registerPreviewApp(connection: PreviewConnection, target: PreviewTarget, input: string,
-    port: number, current: () => boolean): Promise<PreviewApp> {
+    port: number, current: () => boolean, replace = false): Promise<PreviewApp> {
     const scope = previewTarget(target), name = previewName(input.trim());
     const portNumber = integer(port, 1, 65535);
-    return this.previewControl(connection, 'preview_register', { ...scope, name, port: portNumber },
+    return this.previewControl(connection, 'preview_register', { ...scope, name, port: portNumber, ...(replace ? {replace:true} : {}) },
       value => {
         const app = previewRegistered(value, scope);
         if (app.name !== name || app.port !== portNumber) throw new ProtocolError();
@@ -1998,20 +2842,20 @@ export class Client {
   /** Exactly two actual read/cancel owners, shared across all panes and connection generations. */
   async displayContent(input: DisplayTarget, cancelled?: Promise<void>): Promise<string> {
     this.requireReady();
-    const target = displayTarget(input), epoch = this.epoch, connection = this.connection!;
+    const target = displayTarget(input), epoch = this.epoch, realm = this.realmGeneration, env = this.env, connection = this.connection!;
     if (this.displayReads.size >= 2) throw new OperationError('busy');
     const controller = new AbortController(); this.displayReads.add(controller);
     const timer = setTimeout(() => controller.abort(), 12000);
     let finished = false, reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     void cancelled?.then(() => { if (!finished) controller.abort(); });
     try {
-      const response = await this.env.fetch('/api/v1/displays/content', {
+      const response = await env.fetch('/api/v1/displays/content', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection },
         body: JSON.stringify(target), credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
       });
       reader = response.body?.getReader();
       if (!response.ok) throw httpError(response.status, false);
-      if (epoch !== this.epoch || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
+      if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
       const h = response.headers, bytes = h.get('Soda-Display-Bytes');
       if (!reader || h.get('Content-Type') !== 'text/plain; charset=utf-8' || h.get('X-Content-Type-Options') !== 'nosniff'
         || h.get('Cache-Control') !== 'no-store' || uuid(h.get('Soda-Display-Id')) !== target.id
@@ -2021,7 +2865,7 @@ export class Client {
       const decoder = new TextDecoder('utf-8', { fatal: true }); let raw = '', size = 0;
       for (;;) {
         const { done, value } = await reader.read();
-        if (epoch !== this.epoch || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
+        if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env || this.phase !== 'ready' || controller.signal.aborted) throw new OperationError('stale_connection');
         if (done) break;
         size += value.byteLength;
         if (size > expected || size > 2 * 1024 * 1024) throw new ProtocolError();
@@ -2031,6 +2875,7 @@ export class Client {
       if (size !== expected) throw new ProtocolError();
       return raw;
     } catch (error) {
+      if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env) throw new OperationError('stale_connection');
       if (error instanceof OperationError || error instanceof ProtocolError) throw error;
       throw new OperationError('unavailable');
     } finally {
@@ -2072,6 +2917,25 @@ export class Client {
     if (aborted) throw new OperationError('agent_cancelled');
     return correlatedAgent(value, target);
   }
+  async startAgent(target:AgentTarget,engine:string,name:string,current:()=>boolean):Promise<StartReceipt> {
+    const params=startParams(target,engine,name),connection=this.localManagementConnection(),valid=()=>connection()&&current();
+    if(!valid())throw new OperationError('stale_connection');
+    let sent=false,result!:StartReceipt;
+    try {
+      await this.control('agent_start',params,value=>{result=startReceipt(value,target,params.engine);},()=>{if(!valid())throw new OperationError('stale_connection');},valid,()=>{sent=true;});
+      if(!valid())throw new OperationError('outcome_unknown');return result;
+    }catch(error){
+      if(sent && (!(error instanceof OperationError)||['outcome_unknown','stale_connection','unavailable'].includes(error.code)))throw new OperationError('outcome_unknown');
+      if(error instanceof OperationError && error.code==='capacity')throw new OperationError('agent_pane_busy');
+      throw error;
+    }
+  }
+  async agentStartNameStatus(target:AgentTarget,operation:UUID,current:()=>boolean):Promise<NameStatus> {
+    const connection=this.localManagementConnection(),valid=()=>connection()&&current();let status!:NameStatus;
+    await this.control('agent_start_name_status',{operation_id:uuid(operation)},value=>{status=startNameStatus(value,target,operation);},
+      ()=>{if(!valid())throw new OperationError('stale_connection');},valid);
+    return status;
+  }
   async workInspect(workspace: UUID, kind: WorkKind, cancelled?: Promise<void>): Promise<WorkCatalogue> {
     this.requireReady(); const epoch = this.epoch, id = uuid(workspace), agent = workKind(kind);
     const value = await this.http('/api/v1/work/inspect', {method:'POST', headers:{'Content-Type':'application/json'}, body:workBody({kind:'inspect', workspace_id:id, agent})}, cancelled,
@@ -2099,11 +2963,12 @@ export class Client {
     const result=await decode(raw);
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
   }
-  private async gitRead(kind:string,body:string,cancelled?:Promise<void>):Promise<unknown> {
+  private async gitRead(kind:'history'|'graph'|'status'|'commit-diff'|'worktree-diff',body:string,cancelled?:Promise<void>):Promise<unknown> {
     this.requireReady();const epoch=this.epoch;
     const result=await this.http(`/api/v1/files/git-${kind}`,{method:'POST',headers:{'Content-Type':'application/json'},body},cancelled,{maximum:GIT_REPLY_BYTES,readOnly:true,parse:gitJSON,expectedStatus:200,errorMaximum:FILE_SMALL_BYTES,busyCode:'file_busy',error:(status,raw)=>new OperationError(gitErrorCode(status,raw))});
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('stale_connection');return result;
   }
+  async gitGraph(workspace:UUID,cancelled?:Promise<void>):Promise<GitGraph> {const id=uuid(workspace);return gitGraph(await this.gitRead('graph',gitRequest(id,null),cancelled),id);}
   async gitHistory(workspace:UUID,cancelled?:Promise<void>):Promise<GitHistory> {const id=uuid(workspace);return gitHistory(await this.gitRead('history',gitRequest(id,null),cancelled),id);}
   async gitChanges(workspace:UUID,cancelled?:Promise<void>):Promise<GitChanges> {const id=uuid(workspace);return gitChanges(await this.gitRead('status',gitRequest(id,null),cancelled),id);}
   async gitCommitDiff(workspace:UUID,commit:string,path:string|null,cancelled?:Promise<void>):Promise<GitDiff> {const id=uuid(workspace);return gitDiff(await this.gitRead('commit-diff',gitRequest(id,path,commit),cancelled),id,'commit',commit,path);}
@@ -2137,6 +3002,7 @@ export class Client {
     }catch(error){if(error instanceof ProtocolError)throw new OperationError('outcome_unknown');throw error;}
   }
   get appGeneration():number { return this.epoch; }
+  get activePaneId():UUID|null { return this.active; }
   private async appRead(path:string,body:unknown,maximum:number,connectionRequired:boolean,cancelled?:Promise<void>):Promise<unknown> {
     this.requireReady();const epoch=this.epoch,connection=this.connection!;
     const result=await this.http(path,{method:'POST',headers:{'Content-Type':'application/json',...(connectionRequired?{'Soda-Connection-Id':connection}:{})},body:JSON.stringify(body)},cancelled,{maximum,readOnly:true,parse:appJSON,expectedStatus:200});
@@ -2196,30 +3062,57 @@ export class Client {
     return catalog(await this.extensionRead('',undefined,2*1024*1024,cancelled));
   }
   async extensionCandidate(key:string,cancelled?:Promise<void>):Promise<Candidate> {
-    const result=candidate(await this.extensionRead('/candidate',{key:extensionKey(key)},128*1024,cancelled));
+    const result=candidate(await this.extensionRead('/candidate',{key:extensionKey(key)},160*1024,cancelled));
     if(result.key!==key)throw new ProtocolError();return result;
   }
   async extensionLog(key:string,cancelled?:Promise<void>):Promise<ExtensionLog> {
     const result=extensionLog(await this.extensionRead('/log',{key:extensionKey(key)},2*1024*1024,cancelled));
     if(result.key!==key)throw new ProtocolError();return result;
   }
+  async extensionApprovals(cancelled?:Promise<void>):Promise<ApprovalHistory> {
+    return approvalHistory(await this.extensionRead('/approvals',undefined,640*1024,cancelled));
+  }
+  async packageCandidates():Promise<{candidates:PackageCandidate[];limited:boolean}> {
+    return packageCandidates(await this.extensionRead('/package-candidates',undefined,1024*1024));
+  }
+  async packageOperation(id:UUID):Promise<PackageReceipt> {
+    const record=packageReceipt(await this.extensionRead('/operation',{operation_id:uuid(id)},16*1024));
+    if(record.operation_id!==id)throw new ProtocolError();
+    return record;
+  }
+  async changePackage(id:UUID,key:string,expectedDigest:string,kind:'package_install'|'package_enable',target:PackageTarget | {scope:'project'},current:()=>boolean,sent:()=>void):Promise<PackageReceipt> {
+    this.requireReady();const epoch=this.epoch,connection=this.connection!,owner=this.localManagementConnection();
+    if(!owner()||!current())throw new OperationError('stale_connection');
+    const body={operation_id:uuid(id),key:kind==='package_install'?uuid(key):extensionKey(key),digest:digest(expectedDigest)};
+    if(!owner()||!current())throw new OperationError('stale_connection');
+    sent();
+    const raw=await this.http(`/api/v1/extensions/${kind==='package_install'?'package-install':'package-enable'}`,{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection},body:JSON.stringify(body)},undefined,{maximum:16*1024});
+    if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
+    const record=packageReceipt(raw);
+    if(record.operation_id!==id||record.key!==key||record.digest!==expectedDigest||record.change.kind!==kind||record.change.target.scope!==target.scope||(kind==='package_install'&&JSON.stringify(record.change.target)!==JSON.stringify(target)))throw new ProtocolError();
+    return record;
+  }
   async extensionOperation(id:UUID,cancelled?:Promise<void>):Promise<OperationRecord> {
     const result=operationRecord(await this.extensionRead('/operation',{operation_id:uuid(id)},16*1024,cancelled));
     if(result.operation_id!==id)throw new ProtocolError();return result;
   }
-  async changeExtension(id:UUID,target:Pick<Candidate,'key'|'digest'>,intent:Change):Promise<OperationRecord> {
+  async changeExtension(id:UUID,target:Pick<Candidate,'key'|'digest'>,intent:Change,current:()=>boolean=()=>true,sent:()=>void=()=>{}):Promise<OperationRecord> {
     this.requireReady();const epoch=this.epoch,connection=this.connection!;
+    const owner=this.localManagementConnection();if(!owner()||!current())throw new OperationError('stale_connection');
     const body={operation_id:uuid(id),key:extensionKey(target.key),digest:digest(target.digest),change:change(intent)};
+    if(!owner()||!current())throw new OperationError('stale_connection');
+    sent();
     const result=await this.http('/api/v1/extensions/change',{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection},body:JSON.stringify(body)},undefined,{maximum:16*1024});
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
     const record=operationRecord(result);
     if(record.operation_id!==id||record.key!==body.key||record.digest!==body.digest||JSON.stringify(record.change)!==JSON.stringify(body.change))throw new ProtocolError();
     return record;
   }
-  async reloadExtensions():Promise<void> { await this.extensionAction('/reload'); }
-  async restartExtension(key:string):Promise<void> { await this.extensionAction('/restart',{key:extensionKey(key)}); }
-  private async extensionAction(action:string,body?:unknown):Promise<void> {
-    this.requireReady();const epoch=this.epoch;
+  async reloadExtensions(current:()=>boolean=()=>true):Promise<void> { await this.extensionAction('/reload',undefined,current); }
+  async restartExtension(key:string,current:()=>boolean=()=>true):Promise<void> { await this.extensionAction('/restart',{key:extensionKey(key)},current); }
+  private async extensionAction(action:string,body?:unknown,current:()=>boolean=()=>true):Promise<void> {
+    this.requireReady();const epoch=this.epoch, owner=this.localManagementConnection();
+    if(!owner()||!current())throw new OperationError('stale_connection');
     const result=object(await this.http(`/api/v1/extensions${action}`,{method:'POST',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}),['completed']);
     if(epoch!==this.epoch||this.phase!=='ready')throw new OperationError('outcome_unknown');
     if(result.completed!==true)throw new ProtocolError();
@@ -2243,6 +3136,26 @@ export class Client {
     return { id, current };
   }
 
+  async worktree(request:WorktreeRequest, connection:{id:UUID;current:()=>boolean}, current:()=>boolean):Promise<WorktreeReply> {
+    const body=worktreeBody(request), mutating=request.op==='create'||request.op==='remove', valid=()=>connection.current()&&current();
+    const unknown = request.op === 'remove' ? 'worktree_remove_outcome_unknown' : 'worktree_outcome_unknown';
+    if(!valid())throw new OperationError('stale_connection');
+    try {
+      const result=await this.http('/api/v1/worktree-management',{method:'POST',headers:{'Content-Type':'application/json','Soda-Connection-Id':connection.id},body},undefined,
+        {maximum:4*1024*1024,errorMaximum:8192,expectedStatus:200,readOnly:!mutating,error:(status,raw)=>{
+          let code:string|null=null;try{const value=parseJSON(raw,8192);code=worktreeRejection(status,value) ?? worktreeUnknown(status,value,request);if(!code&&status===403&&object(object(value,['error']).error,['code']).code===serviceErrors[403])code='forbidden';}catch{}
+          if (request.op === 'remove' && code === 'dirty') code = 'worktree_dirty';
+          if (request.op === 'remove' && code === 'locked') code = 'worktree_locked';
+          return new OperationError(code??(mutating?unknown:'unavailable'));
+        }});
+      if(!(mutating?connection.current():valid()))throw new OperationError(mutating?unknown:'stale_connection');
+      return worktreeReply(result,request);
+    } catch(error) {
+      if(mutating&&(!connection.current()||error instanceof ProtocolError||error instanceof OperationError&&error.code==='outcome_unknown'))throw new OperationError(unknown);
+      throw error;
+    }
+  }
+
   async transferHttp(path: 'screen' | 'move' | 'arrange', body: unknown, connection: { id: UUID; current: () => boolean }, current: () => boolean, apply = false): Promise<unknown> {
     const valid = () => connection.current() && current();
     if (!valid()) throw new OperationError('stale_connection');
@@ -2257,6 +3170,34 @@ export class Client {
       return path === 'screen' ? value : path === 'arrange' ? arrangementResult(value) : transferResult(value);
     } catch (error) {
       if (apply && (!valid() || error instanceof ProtocolError)) throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
+
+  async managementHttp(kind: 'pane' | 'tab' | 'workspace', body: unknown,
+    connection: { id: UUID; current: () => boolean }, current: () => boolean, apply = false): Promise<unknown> {
+    const valid = () => connection.current() && current();
+    if (!valid()) throw new OperationError('stale_connection');
+    const encoded = JSON.stringify(body);
+    if (new TextEncoder().encode(encoded).length > 128 * 1024) throw new OperationError('invalid_input');
+    try {
+      const value = await this.http(`/api/v1/${kind}-management`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'soda-connection-id': connection.id }, body: encoded }, undefined,
+        { maximum: 128 * 1024, errorMaximum: 8192, expectedStatus: 200, readOnly: !apply,
+          error: (status, raw) => {
+            try {
+              const rejected = object(parseJSON(raw, 8192), ['status', 'code']);
+              const codes: Record<number, string> = { 400: 'invalid_input', 401: 'unauthorized', 409: 'target_changed', 429: 'busy' };
+              if (rejected.status === 'rejected' && rejected.code === codes[status]) return new OperationError(codes[status]!);
+            } catch { /* A malformed or unknown acknowledgement cannot prove the result. */ }
+            return new OperationError(apply ? 'outcome_unknown' : 'unavailable');
+          } });
+      if (!(apply ? connection.current() : valid())) throw new OperationError(apply ? 'outcome_unknown' : 'stale_connection');
+      const reply = object(value, ['status', 'result']);
+      if (reply.status !== 'ok') throw new ProtocolError();
+      return reply.result;
+    } catch (error) {
+      if (apply && (!connection.current() || error instanceof ProtocolError)) throw new OperationError('outcome_unknown');
       throw error;
     }
   }
@@ -2386,6 +3327,30 @@ export class Client {
     return result;
   }
 
+  graphRemoteObservations(current:()=>boolean):Promise<GraphRemoteObservation[]> {
+    return this.graphRemoteRead('observations',{observations_only:true},current,graphRemoteObservations);
+  }
+  graphRemoteCatalog(current:()=>boolean):Promise<GraphRemoteCatalog> {
+    return this.graphRemoteRead('catalog',undefined,current,graphRemoteCatalog);
+  }
+
+  /** Independent bounded read-only slots; neither holds the settings mutation queue. */
+  private async graphRemoteRead<T>(lane:'catalog'|'observations',params:unknown,current:()=>boolean,decode:(value:unknown)=>T):Promise<T> {
+    const epoch=this.epoch, connection=this.connection, existing=this.graphRemoteReads[lane];
+    const valid=()=>!this.env.binding && connection!==null && connection===this.connection && this.epoch===epoch && this.phase==='ready' && current();
+    if(!valid())throw new OperationError('stale_connection');
+    if(existing?.epoch===epoch || this.graphRequestCount>=32)throw new OperationError('busy');
+    const owner={epoch};this.graphRemoteReads[lane]=owner;this.graphRequestCount++;
+    try {
+      let result:T|undefined;
+      const check=()=>{if(!valid())throw new OperationError('stale_connection');};
+      await this.control('graph_remote_catalog_get',params,value=>{result=decode(value);},check,valid);
+      check();if(result===undefined)throw new ProtocolError();return result;
+    } finally {
+      this.graphRequestCount--;if(this.graphRemoteReads[lane]===owner)delete this.graphRemoteReads[lane];
+    }
+  }
+
   graphLinkSettings(current: () => boolean, patch?: GraphLinkPatch, sent?: () => void): Promise<GraphLinks> {
     return this.graphRequest(patch ? 'graph_links_update' : 'graph_links_get', patch, current, graphLinks, sent);
   }
@@ -2403,6 +3368,9 @@ export class Client {
 
   graphLinkHistory(link: UUID, current: () => boolean): Promise<GraphRun[]> {
     return this.graphRequest('graph_history', { link_id: link }, current, value => graphHistory(value, link));
+  }
+  graphAllHistory(current: () => boolean): Promise<{link: UUID; run: GraphRun}[]> {
+    return this.graphRequest('graph_history', { limit:6400 }, current, graphHistoryAll);
   }
 
   graphPaneOptions(workspace_id:UUID, tab_id:UUID, current:()=>boolean):Promise<PaneOptions> {
@@ -2638,6 +3606,34 @@ export class Client {
     watch.deliver({ kind: 'fired', link: event.link, run: event.run });
   }
 
+  async organizationAvailable(current: () => boolean): Promise<boolean> {
+    const realm = this.realmGeneration, env = this.env;
+    if (!current()) return false;
+    try { await this.http('/api/v1/workspace-organization', {}, undefined, {expectedStatus:204,readOnly:true}); return realm === this.realmGeneration && env === this.env && current(); }
+    catch { return false; }
+  }
+  async organizationItems(document: Document, current: () => boolean): Promise<OrganizationItems> {
+    const connection = this.connection, realm = this.realmGeneration, env = this.env;
+    if (!connection || !current()) throw new OperationError('stale_connection');
+    const value = await this.http('/api/v1/workspace-organization/items', { headers: { 'Soda-Connection-Id': connection } }, undefined,
+      { expectedStatus: 200, maximum: 4 * 1024 * 1024, readOnly: true });
+    if (!current() || realm !== this.realmGeneration || env !== this.env || connection !== this.connection) throw new OperationError('stale_connection');
+    return organizationItems(value, document);
+  }
+  async organize(request: OrganizationRequest, current: () => boolean): Promise<'changed'|'unchanged'> {
+    const body = organizationBody(request), realm = this.realmGeneration, env = this.env;
+    const isCurrent = () => realm === this.realmGeneration && env === this.env && current();
+    if (!isCurrent()) throw new OperationError('stale_connection');
+    try {
+      const value = await this.http('/api/v1/workspace-organization', {method:'POST',headers:{'Content-Type':'application/json',...(this.connection ? {'Soda-Connection-Id':this.connection} : {})},body}, undefined,
+        {expectedStatus:200,maximum:4096,errorMaximum:4096,error:(status,raw)=>{let code:string|null=null;try{const value=parseJSON(raw,4096);code=organizationRejection(status,value);if(!code && [401,403,413,429].includes(status)){const e=object(object(value,['error']).error,['code']);if(e.code===serviceErrors[status])code=httpError(status,true).code;}}catch{}return new OperationError(code??'outcome_unknown');}});
+      if (!isCurrent()) throw new OperationError('outcome_unknown');
+      return organizationSuccess(value,request);
+    } catch(error) {
+      if (!isCurrent() || error instanceof ProtocolError) throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
   async refreshState(current?: () => boolean): Promise<void> {
     this.requireReady(); const epoch = this.epoch;
     const beforeSend = current ? () => { if (!current()) throw new OperationError('stale_connection'); } : undefined;
@@ -2663,16 +3659,31 @@ export class Client {
       return { workspace_id: uuid(result.workspace_id), tab_id: uuid(result.tab_id), pane_id: uuid(result.pane_id) };
     });
   }
+  async launch(intent: LaunchIntent, cwd: LaunchCwd): Promise<LaunchReply> {
+    this.requireReady();
+    const connection = this.connection!, epoch = this.epoch, body = launchBody(intent, cwd);
+    try {
+      const result = await this.http('/api/v1/terminal-launch', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection }, body }, undefined,
+        { expectedStatus: 201, maximum: 8192 });
+      if (this.epoch !== epoch || this.connection !== connection || this.phase !== 'ready') throw new OperationError('outcome_unknown');
+      return launchReply(result, intent);
+    } catch (error) {
+      if (error instanceof ProtocolError || this.epoch !== epoch || this.connection !== connection || this.phase !== 'ready')
+        throw new OperationError('outcome_unknown');
+      throw error;
+    }
+  }
   private async workspaceMutation<T>(
     path: string, init: RequestInit, expectedStatus: number, decode: (value: unknown) => T,
     checkLocal = false,
   ): Promise<T> {
-    const epoch = this.epoch;
-    const scoped = this.env.binding !== undefined;
+    const epoch = this.epoch, realm = this.realmGeneration, env = this.env;
+    const scoped = env.binding !== undefined;
     const result = await this.http(path, init, undefined, scoped ? { expectedStatus, parse: machineJSON } : {});
     // A result from a previous view or unusable acknowledgement cannot prove
     // whether the current connection's mutation was applied.
-    if ((scoped || checkLocal) && (epoch !== this.epoch || this.phase !== 'ready')) {
+    if (realm !== this.realmGeneration || env !== this.env || ((scoped || checkLocal) && (epoch !== this.epoch || this.phase !== 'ready'))) {
       throw new OperationError('outcome_unknown');
     }
     try {
@@ -2690,9 +3701,11 @@ export class Client {
   }
   async startPane(pane: UUID): Promise<void> {
     this.requireReady(); uuid(pane);
+    const realm = this.realmGeneration, env = this.env;
     await this.workspaceMutation(`/api/v1/panes/${pane}/start`, { method: 'POST' }, 200, value => {
       if (object(value, ['started']).started !== true) throw new ProtocolError();
     });
+    if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
     await this.refreshPane(pane);
   }
   private fence(pane: UUID, run?: UUID): { path: string; headers: Record<string,string>; epoch: number } {
@@ -2700,26 +3713,53 @@ export class Client {
     if (entry?.draining || !this.visible.has(pane) || run !== undefined && status?.run_id !== run || !status?.run_id || status.status !== 'running' || !this.connection) throw new OperationError('not_running');
     return { path: `/api/v1/panes/${status.pane_id}`, headers: { 'Soda-Connection-Id': this.connection, 'Soda-Run-Id': status.run_id }, epoch: this.epoch };
   }
+  /** Whether this connection has a painted live run that can accept a resize. */
+  canResize(pane: UUID, run: UUID): boolean {
+    const entry = this.entries.get(pane);
+    return this.phase === 'ready' && this.connection !== null && this.visible.has(pane) &&
+      !!entry && !entry.draining && entry.painted && entry.status?.status === 'running' && entry.status.run_id === run;
+  }
   async stopPane(pane: UUID): Promise<void> {
-    const fence = this.fence(pane);
+    const fence = this.fence(pane), scoped = this.env.binding !== undefined;
     await this.workspaceMutation(`${fence.path}/stop`, { method: 'POST', headers: fence.headers }, 200, value => {
       const result = object(value, ['stopped', 'exit']);
       if (result.stopped !== true) throw new ProtocolError();
-      if (this.env.binding) {
+      if (scoped) {
         const exit = exitReport(result.exit);
         if (!exit.leader_reaped || !exit.io_drained || exit.timed_out || exit.group_signal_error) throw new ProtocolError();
       }
     });
     if (fence.epoch === this.epoch) await this.refreshPane(pane);
   }
-  async resize(pane: UUID, run: UUID, cols: number, rows: number, pixel_width: number, pixel_height: number): Promise<void> {
+  async resize(pane: UUID, run: UUID, cols: number, rows: number, pixel_width: number, pixel_height: number): Promise<'resized' | 'deferred'> {
     const fence = this.fence(pane, run);
     for (const value of [cols,rows,pixel_width,pixel_height]) integer(value, 0, 65535);
+    let result: 'resized' | 'deferred' = 'resized';
     await this.workspaceMutation(`${fence.path}/resize`, {
       method: 'POST', headers: { ...fence.headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ cols, rows, pixel_width, pixel_height }),
     }, 200, value => {
-      if (object(value, ['resized']).resized !== true) throw new ProtocolError();
+      const reply = object(value, ['resized', 'deferred']);
+      if (reply.resized === true && reply.deferred === false) result = 'resized';
+      else if (reply.resized === false && reply.deferred === true) result = 'deferred';
+      else throw new ProtocolError();
     });
+    return result;
+  }
+  async paneGrid(pane: UUID, run: UUID, lease: UUID, operation: 'acquire' | 'update' | 'release',
+    geometry: {cols:number;rows:number;pixel_width:number;pixel_height:number} | undefined, current: () => boolean): Promise<{status:'acquired'|'updated'|'released'|'busy'|'stale';generation:bigint}> {
+    uuid(pane); uuid(run); uuid(lease);
+    if ((operation === 'release') !== (geometry === undefined)) throw new OperationError('invalid_input');
+    if (geometry) for (const value of [geometry.cols,geometry.rows,geometry.pixel_width,geometry.pixel_height]) integer(value, 0, 65535);
+    const connection = this.localManagementConnection();
+    const valid = () => connection() && (operation === 'release' || current());
+    let status: 'acquired'|'updated'|'released'|'busy'|'stale' = 'stale', generation=0n;
+    await this.control('pane_grid', {pane_id:pane,run_id:run,lease_id:lease,operation,...(geometry ? {geometry} : {})}, value => {
+      const reply = object(value,['status','generation']), result=reply.status;generation=this.gridGeneration(reply.generation);
+      if (result !== 'acquired' && result !== 'updated' && result !== 'released' && result !== 'busy' && result !== 'stale') throw new ProtocolError();
+      if (result !== 'busy' && result !== 'stale' && result !== ({acquire:'acquired',update:'updated',release:'released'} as const)[operation]) throw new ProtocolError();
+      status = result;
+    }, () => { if (!valid()) throw new OperationError('stale_connection'); }, connection);
+    return {status,generation};
   }
 }

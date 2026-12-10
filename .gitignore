@@ -10,8 +10,11 @@
 __pycache__/
 *.py[cod]
 
-/web/node_modules/
+/web/**/node_modules/
 /web/test-results/
 /web/test-results-file-links-*/
 /web/playwright-report/
 /web/.vite/
+/web/candidate-dist/
+
+/libexec/sodashitsu/cursor-summary/node_modules/

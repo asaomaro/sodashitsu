@@ -9,7 +9,7 @@ use crate::runtime::Error;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use binding::ForkReader;
 pub(in crate::runtime) use binding::{Context, Target};
-pub(in crate::runtime) use resources::{Admission, Read, Resources, Ticket};
+pub(in crate::runtime) use resources::{Admission, Read, Resources, ResumeEvidence, Ticket};
 use std::time::Duration;
 pub(super) const IO_TIMEOUT: Duration = Duration::from_secs(1);
 pub(super) const MAX_ACTIVE: usize = 2;
@@ -33,7 +33,21 @@ pub(in crate::runtime) struct Job {
 pub(in crate::runtime) enum ObservationReply {
     Caller(tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>),
     #[cfg(target_os = "linux")]
+    Completion(tokio::sync::oneshot::Sender<CompletionObservation>),
+    #[cfg(target_os = "linux")]
+    Display(
+        tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>,
+        std::sync::Weak<()>,
+        super::lifecycle::ConnectionGrant,
+    ),
+    #[cfg(target_os = "linux")]
     Graph(tokio::sync::oneshot::Sender<Result<Option<GraphObservation>>>),
+}
+
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) enum CompletionObservation {
+    BeforeCaptureBusy,
+    Result(Result<sodashitsu_agent_observation::Reply>),
 }
 
 /// Only data committed at the actual PTY owner, with no screen or input data.
@@ -48,6 +62,10 @@ impl ObservationReply {
         match self {
             Self::Caller(reply) => reply.is_closed(),
             #[cfg(target_os = "linux")]
+            Self::Completion(reply) => reply.is_closed(),
+            #[cfg(target_os = "linux")]
+            Self::Display(reply, scope, _) => reply.is_closed() || scope.upgrade().is_none(),
+            #[cfg(target_os = "linux")]
             Self::Graph(reply) => reply.is_closed(),
         }
     }
@@ -58,6 +76,12 @@ impl ObservationReply {
     ) -> bool {
         match self {
             Self::Caller(reply) => reply.send(result).is_ok(),
+            #[cfg(target_os = "linux")]
+            Self::Completion(reply) => reply.send(CompletionObservation::Result(result)).is_ok(),
+            #[cfg(target_os = "linux")]
+            Self::Display(reply, scope, grant) => {
+                scope.upgrade().is_some() && grant.check().is_ok() && reply.send(result).is_ok()
+            }
             #[cfg(target_os = "linux")]
             Self::Graph(reply) => reply.send(result.map(|_| None)).is_ok(),
         }
@@ -72,12 +96,33 @@ impl ObservationReply {
         match self {
             Self::Graph(reply) => reply.send(result.map(|_| observation)).is_ok(),
             Self::Caller(reply) => reply.send(result).is_ok(),
+            Self::Completion(reply) => reply.send(CompletionObservation::Result(result)).is_ok(),
+            Self::Display(reply, scope, grant) => {
+                scope.upgrade().is_some() && grant.check().is_ok() && reply.send(result).is_ok()
+            }
         }
+    }
+
+    /// Called only before the physical observation has been started.
+    pub(in crate::runtime) fn reject_before_capture(self, error: Failure) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Self::Completion(reply) = self {
+            let value = if error == Failure::Busy {
+                CompletionObservation::BeforeCaptureBusy
+            } else {
+                CompletionObservation::Result(Err(error))
+            };
+            return reply.send(value).is_ok();
+        } else {
+            return self.send(Err(error));
+        }
+        #[cfg(not(target_os = "linux"))]
+        self.send(Err(error))
     }
 }
 impl Job {
     pub(in crate::runtime) fn reject(self, error: Failure) {
-        let _ = self.reply.send(Err(error));
+        let _ = self.reply.reject_before_capture(error);
     }
 }
 pub(in crate::runtime) fn reply(

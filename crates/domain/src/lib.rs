@@ -3,8 +3,13 @@ pub mod graph_layout;
 pub mod graph_links;
 mod model;
 mod operations;
+mod workspace_organization;
 pub use operations::{
     AppEdit, Change, Edge, Edit, EditError, EditOutcome, TaskPane, nearest_parent_split,
+};
+pub use workspace_organization::{
+    OrganizationContainer, OrganizationDestination, OrganizationDirection, OrganizationEdit,
+    OrganizationItem, OrganizationProjectedItem, OrganizationProjection,
 };
 mod validate;
 pub use model::*;
@@ -51,14 +56,18 @@ pub fn new_id() -> Result<Uuid> {
 struct Wire {
     schema_version: u16,
     snapshot: Snapshot,
+    #[serde(default, deserialize_with = "optional_canonical_uuid")]
+    ungrouped_before_group_id: Option<Uuid>,
 }
 #[derive(Serialize)]
 struct View<'a> {
     schema_version: u16,
     snapshot: &'a Snapshot,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ungrouped_before_group_id: Option<Uuid>,
 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct SessionDocument(Snapshot, Vec<DesktopBinding>);
+pub struct SessionDocument(Snapshot, Vec<DesktopBinding>, Option<Uuid>);
 
 /// Private, persistent desktop ownership metadata. It is deliberately omitted
 /// from the public session representation.
@@ -96,6 +105,20 @@ fn canonical_uuid<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result
     Ok(id)
 }
 
+fn optional_canonical_uuid<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Uuid>, D::Error> {
+    Option::<String>::deserialize(d)?
+        .map(|text| {
+            let id = Uuid::parse_str(&text).map_err(serde::de::Error::custom)?;
+            if id.is_nil() || id.to_string() != text {
+                return Err(serde::de::Error::custom("expected canonical non-nil UUID"));
+            }
+            Ok(id)
+        })
+        .transpose()
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StorageWire {
@@ -103,6 +126,8 @@ struct StorageWire {
     snapshot: Snapshot,
     #[serde(default)]
     desktop_bindings: Vec<DesktopBinding>,
+    #[serde(default, deserialize_with = "optional_canonical_uuid")]
+    ungrouped_before_group_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -111,6 +136,8 @@ struct StorageView<'a> {
     snapshot: &'a Snapshot,
     #[serde(skip_serializing_if = "<[DesktopBinding]>::is_empty")]
     desktop_bindings: &'a [DesktopBinding],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ungrouped_before_group_id: Option<Uuid>,
 }
 impl Serialize for SessionDocument {
     fn serialize<S: serde::Serializer>(
@@ -120,6 +147,7 @@ impl Serialize for SessionDocument {
         View {
             schema_version: 1,
             snapshot: &self.0,
+            ungrouped_before_group_id: self.2,
         }
         .serialize(serializer)
     }
@@ -127,16 +155,19 @@ impl Serialize for SessionDocument {
 impl SessionDocument {
     pub fn new(snapshot: Snapshot) -> Result<Self> {
         validate::snapshot(&snapshot)?;
-        let doc = Self(snapshot, Vec::new());
+        let doc = Self(snapshot, Vec::new(), None);
         // The same serialized byte budget applies to public typed construction.
         doc.write_to(BoundedWriter { data: None, len: 0 })?;
         Ok(doc)
     }
     pub fn empty(saved_ms: u64) -> Self {
-        Self(Snapshot::empty(saved_ms), Vec::new())
+        Self(Snapshot::empty(saved_ms), Vec::new(), None)
     }
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        Self::new(Self::decode_current(bytes)?.snapshot)
+        let wire = Self::decode_current(bytes)?;
+        let mut doc = Self::new(wire.snapshot)?;
+        doc.set_ungrouped_before_group_id(wire.ungrouped_before_group_id)?;
+        Ok(doc)
     }
 
     /// Decode the current on-disk format, including private metadata.
@@ -148,7 +179,27 @@ impl SessionDocument {
         }
         let mut doc = Self::new(wire.snapshot)?;
         doc.set_desktop_bindings(wire.desktop_bindings)?;
+        doc.set_ungrouped_before_group_id(wire.ungrouped_before_group_id)?;
         Ok(doc)
+    }
+
+    pub fn ungrouped_before_group_id(&self) -> Option<Uuid> {
+        self.2
+    }
+
+    pub fn set_ungrouped_before_group_id(&mut self, id: Option<Uuid>) -> Result<()> {
+        if id.is_some_and(|id| !self.0.groups.iter().any(|group| group.id == id)) {
+            return Err(Error::InvalidSession);
+        }
+        let previous = self.2;
+        self.2 = id;
+        if self.write_to(BoundedWriter { data: None, len: 0 }).is_err()
+            || self.to_storage_json().is_err()
+        {
+            self.2 = previous;
+            return Err(Error::LimitExceeded);
+        }
+        Ok(())
     }
 
     pub fn desktop_bindings(&self) -> &[DesktopBinding] {
@@ -185,6 +236,7 @@ impl SessionDocument {
             &StorageView {
                 schema_version: 1,
                 snapshot: &self.0,
+                ungrouped_before_group_id: self.2,
                 desktop_bindings: &bindings,
             },
         )
@@ -203,6 +255,7 @@ impl SessionDocument {
             &StorageView {
                 schema_version: 1,
                 snapshot: &self.0,
+                ungrouped_before_group_id: self.2,
                 desktop_bindings: &self.1,
             },
         )
@@ -254,6 +307,7 @@ impl SessionDocument {
             &View {
                 schema_version: 1,
                 snapshot: &self.0,
+                ungrouped_before_group_id: self.2,
             },
         )
         .map_err(|e| {

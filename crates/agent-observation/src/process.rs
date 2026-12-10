@@ -91,6 +91,32 @@ fn kind(process: &ProcessObservation) -> std::result::Result<Option<Kind>, ()> {
     }
     Ok(found)
 }
+pub(crate) fn agent_boundary(process: &ProcessObservation) -> bool {
+    !matches!(kind(process), Ok(None))
+}
+pub(crate) fn nearest_provider(
+    processes: Vec<ProcessObservation>,
+    expected: Kind,
+) -> Option<ProcessObservation> {
+    let mut nearest = None;
+    for process in &processes {
+        match kind(process) {
+            Ok(Some(kind)) if kind == expected => {
+                nearest = Some(process.pid());
+                break;
+            }
+            Ok(Some(_)) | Err(()) => return None,
+            Ok(None) => {}
+        }
+    }
+    let nearest = nearest?;
+    match select(processes) {
+        Selection::Selected(kind, process) if kind == expected && process.pid() == nearest => {
+            Some(process)
+        }
+        _ => None,
+    }
+}
 pub(crate) fn select(mut processes: Vec<ProcessObservation>) -> Selection {
     if processes.len() > 32 {
         return Selection::Ambiguous;

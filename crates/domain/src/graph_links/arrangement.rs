@@ -149,6 +149,7 @@ impl Document {
                     workspace_id,
                     rect: frame.rect,
                 }),
+                FrameId::Machine(_) => unreachable!("local topology has no machine frame"),
                 FrameId::Worktree(key) => worktree_frames.push(WorktreeFrame {
                     key,
                     workspace_ids: groups[key]

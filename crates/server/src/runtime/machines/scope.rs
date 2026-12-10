@@ -42,6 +42,9 @@ impl Epoch {
             current: watch::channel(true).0,
         })
     }
+    pub fn same_epoch(&self, other: &Self) -> bool {
+        self.current.same_channel(&other.current)
+    }
     pub fn machine(&self) -> Uuid {
         self.machine
     }
@@ -50,6 +53,16 @@ impl Epoch {
     }
     pub fn invalidate(&self) {
         self.current.send_replace(false);
+    }
+    pub(in crate::runtime) fn while_current<T>(
+        &self,
+        publish: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        let current = self.current.borrow();
+        if !*current {
+            return None;
+        }
+        publish()
     }
     pub fn check(&self) -> Result<()> {
         if *self.current.borrow() {

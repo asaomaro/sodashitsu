@@ -273,3 +273,54 @@ fn notification_suffix_limits_and_reports_missing_lines() {
     );
     assert!(excerpt.partial && excerpt.earlier_omitted);
 }
+
+#[test]
+fn muse_uses_only_matching_session_stream_rows() {
+    let id = SessionId::parse("01991b28-c400-7000-8000-000000000001").unwrap();
+    let mut value = json!({"schema_version":1,"payload_schema_version":1,"stream":{"kind":"session","id":id.as_str()},"recorded_at":1792000000000000i64,"payload_type":"runtime.user_intent.accepted","payload":{"surface":"main","semantic_kind":{"kind":"chat"},"source_session_id":id.as_str(),"model_messages":[{"content":[{"kind":"text","text":"依頼"}]}]}});
+    assert_eq!(muse_message_text(&value, &id).unwrap().1, "依頼");
+    value["stream"]["id"] = json!("01991b28-c400-7000-8000-000000000002");
+    assert!(muse_message_text(&value, &id).is_none());
+    value["stream"]["id"] = json!(id.as_str());
+    value["payload_schema_version"] = json!(2);
+    assert!(muse_message_text(&value, &id).is_none());
+}
+
+#[test]
+fn grok_and_cursor_accept_only_their_user_and_assistant_text_blocks() {
+    let grok = serde_json::json!({"type":"user","content":[{"type":"text","text":"first"},{"type":"tool","text":"private"},{"type":"text","text":"second"}]});
+    assert_eq!(grok_message_text(&grok).unwrap().1, "first\nsecond");
+    let mut synthetic = grok.clone();
+    synthetic["synthetic_reason"] = serde_json::json!("tool");
+    assert!(grok_message_text(&synthetic).is_none());
+    synthetic["synthetic_reason"] = serde_json::json!("human");
+    assert!(grok_message_text(&synthetic).is_some());
+    let cursor = serde_json::json!({"role":"assistant","message":{"content":[{"type":"text","text":"answer"},{"type":"other","text":"hidden"}]}});
+    assert_eq!(cursor_message_text(&cursor).unwrap().1, "answer");
+    let blocks = (0..65)
+        .map(|_| serde_json::json!({"type":"text","text":"x"}))
+        .collect::<Vec<_>>();
+    let bounded = serde_json::json!({"role":"user","message":{"content":blocks}});
+    assert_eq!(cursor_message_text(&bounded).unwrap().1.lines().count(), 64);
+}
+
+#[test]
+fn new_source_created_at_is_only_a_bounded_optional_string() {
+    let id = "12345678-1234-4234-8234-123456789abc";
+    for engine in [ReportedEngine::Grok, ReportedEngine::Cursor] {
+        let session = engine.parse_session(id).unwrap();
+        let mut row = if engine == ReportedEngine::Grok {
+            serde_json::json!({"type":"assistant","content":"answer"})
+        } else {
+            serde_json::json!({"role":"assistant","message":{"content":[{"type":"text","text":"answer"}]}})
+        };
+        assert_eq!(record(&row, engine, &session, 0).unwrap().0.at, None);
+        row["created_at"] = serde_json::json!("not-normalized");
+        assert_eq!(
+            record(&row, engine, &session, 0).unwrap().0.at.as_deref(),
+            Some("not-normalized")
+        );
+        row["created_at"] = serde_json::json!("x".repeat(101));
+        assert_eq!(record(&row, engine, &session, 0).unwrap().0.at, None);
+    }
+}

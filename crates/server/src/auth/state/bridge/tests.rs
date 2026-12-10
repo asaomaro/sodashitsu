@@ -272,6 +272,7 @@ async fn bridge_and_persistent_session_budgets_do_not_evict_each_other() {
                 generation: id(9000),
                 verifier: verifier(&Secret::from_bytes([9; 32])),
                 issued_ms: 1000,
+                totp_devices: vec![],
             },
         },
         sessions: Vec::new(),

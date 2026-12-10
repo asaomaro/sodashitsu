@@ -329,6 +329,81 @@ impl Broker {
             self.wake.notify_one();
         }
     }
+    /// Small current-run counts for the extension settings catalog. The initial
+    /// observation holds only the display lock; each final check follows the
+    /// existing Registry -> Source -> display lock order.
+    pub(in crate::runtime) fn extension_display_counts(&self) -> Option<BTreeMap<Id, usize>> {
+        if self.clients.status() != Status::Running {
+            return None;
+        }
+        let expected = self.source.current().ok()?;
+        let candidates = {
+            let state = self.state.lock().ok()?;
+            let now = self.now().ok()?;
+            let mut candidates = Vec::new();
+            for target in state.targets.values().copied() {
+                let snapshot = match state.model.observe(target, now) {
+                    Ok(snapshot) => snapshot,
+                    Err(
+                        sodashitsu_display::Error::NotFound
+                        | sodashitsu_display::Error::ScriptDisabled,
+                    ) => continue,
+                    Err(_) => return None,
+                };
+                let metadata = snapshot.metadata();
+                if metadata.owner().scope() == Scope::Pane {
+                    continue;
+                }
+                let Some(context) = state.contexts.get(&metadata.owner().id()) else {
+                    continue;
+                };
+                let allow = (metadata.format() == sodashitsu_display::Format::ScriptHtml)
+                    .then_some(Allow::ScriptHtml);
+                candidates.push((target, metadata.owner().id(), context.clone(), allow));
+            }
+            candidates
+        };
+        self.source.with_current(&expected, || ()).ok()?;
+        let mut counts = BTreeMap::new();
+        for (target, owner_id, context, allow) in candidates {
+            let Ok(binding) = workspace(&expected, target.pane()) else {
+                continue;
+            };
+            let current = context.authority.with_pane_binding(
+                &target.pane().to_string(),
+                &binding,
+                allow,
+                || {
+                    self.source.with_current(&expected, || {
+                        if self.clients.status() != Status::Running {
+                            return None;
+                        }
+                        let state = self.state.lock().ok()?;
+                        let now = self.now().ok()?;
+                        match state.model.observe(target, now) {
+                            Ok(snapshot) => Some(
+                                snapshot.metadata().owner().id() == owner_id
+                                    && snapshot.metadata().owner().scope() != Scope::Pane
+                                    && state.contexts.contains_key(&owner_id),
+                            ),
+                            Err(
+                                sodashitsu_display::Error::NotFound
+                                | sodashitsu_display::Error::ScriptDisabled,
+                            ) => Some(false),
+                            Err(_) => None,
+                        }
+                    })
+                },
+            );
+            match current {
+                Err(_) => continue, // run or its pane binding was revoked
+                Ok(Err(_)) | Ok(Ok(None)) => return None,
+                Ok(Ok(Some(false))) => continue,
+                Ok(Ok(Some(true))) => *counts.entry(owner_id).or_insert(0) += 1,
+            }
+        }
+        Some(counts)
+    }
     pub fn display_features(&self, context: &RunContext) -> Business<Value> {
         let expected = self.source.current().map_err(runtime_error)?;
         context.authority.with_scoped_panes(|panes|self.source.with_current(&expected,|| {

@@ -1,14 +1,45 @@
 //! Find an authorized conversation's records below server-selected roots.
+mod account_cost;
+mod agy;
+mod agy_usage;
+mod insights;
+mod muse;
+mod muse_child_observation;
+mod muse_usage;
+pub use account_cost::{AccountCostObservation, AccountCostScan};
+pub use muse_child_observation::MuseChildObservation;
+mod child_transcript;
+mod child_usage;
+pub use child_usage::ChildUsageScan;
 mod claude;
 mod codex;
+mod codex_accounts;
+pub use codex_accounts::{CodexAccountsObservation, CodexAccountsScan};
+mod codex_child;
+mod codex_child_turn;
+pub use codex_child_turn::{CodexChildTurnObservation, CodexChildTurnScan};
+mod codex_children;
+pub use codex_child::{CodexChildControl, CodexChildUsageScan};
+pub use codex_children::{CodexParentPage, CodexParentScan};
 mod conversation;
 mod copilot;
 mod copilot_usage;
 mod export;
+mod grok_cursor;
+mod grok_usage;
 mod history;
 mod native_history;
+mod provider_agy_descriptors;
+mod provider_children;
+mod provider_selected;
+pub use provider_children::{
+    ProviderChild, ProviderChildRef, ProviderParentPage, ProviderParentScan, ProviderTerminal,
+};
+pub use provider_selected::ProviderChildUsageScan;
+mod report_excerpt;
 mod summary;
 mod todos;
+pub use report_excerpt::{ReportExcerpt, ReportMessage, ReportTodo};
 
 pub use export::{rewrite_verified_transfer, verify_archived_transfer, verify_transfer};
 pub use history::ResumeRecord;
@@ -45,6 +76,14 @@ pub struct Sources {
     claude: Vec<PathBuf>,
     codex: Option<PathBuf>,
     copilot: Option<PathBuf>,
+    agy: Option<PathBuf>,
+    muse: Option<PathBuf>,
+    grok: Option<PathBuf>,
+    grok_usage: grok_usage::Cache,
+    cursor: Option<PathBuf>,
+    cursor_chats: Option<PathBuf>,
+    muse_usage: muse_usage::Cache,
+    agy_usage: agy_usage::Cache,
     copilot_usage: copilot_usage::Cache,
     claude_project_name: Option<OsString>,
     invalid_claude_root: bool,
@@ -58,12 +97,70 @@ pub struct Sources {
 }
 
 impl Sources {
+    /// Internal home of the selected Copilot session-state root.
+    pub fn copilot_home(&self) -> Option<&Path> {
+        use std::os::unix::ffi::OsStrExt;
+        let home = self.copilot.as_deref()?.parent()?;
+        let bytes = home.as_os_str().as_bytes();
+        (home.is_absolute()
+            && bytes.len() <= 4096
+            && !bytes.contains(&0)
+            && !home
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir)))
+        .then_some(home)
+    }
+    /// Configured data home for the internal Muse provider process; never a client-supplied path.
+    pub fn muse_data_home(&self) -> Option<&Path> {
+        use std::os::unix::ffi::OsStrExt;
+        let data = self.muse.as_deref()?.parent()?.parent()?;
+        let bytes = data.as_os_str().as_bytes();
+        (data.is_absolute()
+            && bytes.len() <= 4096
+            && !bytes.contains(&0)
+            && !data
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir)))
+        .then_some(data)
+    }
+    /// Configured Codex home for the server-selected sessions root.
+    pub fn codex_home(&self) -> Option<&Path> {
+        if self.invalid_codex_root {
+            None
+        } else {
+            self.codex.as_deref().and_then(Path::parent)
+        }
+    }
+
     pub fn from_environment() -> Self {
         let mut sources = Self::new(
             env::var_os("HOME").map(PathBuf::from),
             env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
             env::var_os("CODEX_HOME").map(PathBuf::from),
         );
+        if let Some(data) = env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+            let data = PathBuf::from(data);
+            sources.muse = data.is_absolute().then(|| data.join("muse/sessions"));
+        }
+        if let Some(home) = env::var_os("GROK_HOME").filter(|path| !path.is_empty()) {
+            let home = PathBuf::from(home);
+            sources.grok = home.is_absolute().then(|| home.join("sessions"));
+        }
+        if let Some(home) = env::var_os("CURSOR_DATA_DIR").filter(|path| !path.is_empty()) {
+            let home = PathBuf::from(home);
+            sources.cursor = home.is_absolute().then(|| home.join("projects"));
+        }
+        if let Some(cfg) = env::var_os("CURSOR_CONFIG_DIR")
+            .filter(|v| v.to_str().is_some_and(|s| !s.trim().is_empty()))
+        {
+            let cfg = PathBuf::from(cfg);
+            sources.cursor_chats = cfg.is_absolute().then(|| cfg.join("chats"));
+        } else if let Some(xdg) = env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| v.to_str().is_some_and(|s| !s.trim().is_empty()))
+        {
+            let xdg = PathBuf::from(xdg);
+            sources.cursor_chats = xdg.is_absolute().then(|| xdg.join("cursor/chats"));
+        }
         sources.claude_project_name = env::var_os("CLAUDE_CODE_PROJECT_DIR_NAME");
         if let Some(home) = env::var_os("COPILOT_HOME").filter(|path| !path.is_empty()) {
             let home = PathBuf::from(home);
@@ -94,6 +191,15 @@ impl Sources {
         let copilot = home
             .as_ref()
             .map(|path| path.join(".copilot/session-state"));
+        let agy = home
+            .as_ref()
+            .map(|path| path.join(".gemini/antigravity-cli/brain"));
+        let muse = home
+            .as_ref()
+            .map(|path| path.join(".local/share/muse/sessions"));
+        let grok = home.as_ref().map(|path| path.join(".grok/sessions"));
+        let cursor = home.as_ref().map(|path| path.join(".cursor/projects"));
+        let cursor_chats = home.as_ref().map(|path| path.join(".cursor/chats"));
         let codex = codex_home
             .filter(|path| path.is_absolute())
             .or_else(|| home.map(|path| path.join(".codex")))
@@ -101,8 +207,16 @@ impl Sources {
         Self {
             claude,
             codex,
+            grok,
+            grok_usage: grok_usage::Cache::default(),
+            cursor,
+            cursor_chats,
             copilot,
             copilot_usage: copilot_usage::Cache::default(),
+            agy,
+            agy_usage: agy_usage::Cache::default(),
+            muse,
+            muse_usage: muse_usage::Cache::default(),
             claude_project_name: None,
             invalid_claude_root,
             invalid_codex_root,
@@ -113,6 +227,14 @@ impl Sources {
             #[cfg(feature = "test-support")]
             after_catalogue_open: std::sync::Mutex::new(None),
         }
+    }
+
+    pub fn cursor_projects_root(&self) -> Option<&Path> {
+        self.cursor.as_deref()
+    }
+
+    pub fn cursor_chats_root(&self) -> Option<&Path> {
+        self.cursor_chats.as_deref()
     }
 
     pub fn read(&self, context: &Context, engine: Engine, session: &SessionId) -> Result<Reading> {
@@ -153,6 +275,21 @@ struct Search {
 }
 
 impl Search {
+    fn has_budget(
+        &self,
+        reserve_bytes: usize,
+        reserve_dirs: usize,
+        reserve_names: usize,
+        reserve_time: std::time::Duration,
+    ) -> bool {
+        READ_BYTES.saturating_sub(self.bytes) >= reserve_bytes
+            && DIRECTORIES.saturating_sub(self.visited) >= reserve_dirs
+            && NAMES.saturating_sub(self.names) >= reserve_names
+            && self.cutoff.is_none_or(|cutoff| {
+                cutoff.saturating_duration_since(Instant::now()) >= reserve_time
+            })
+    }
+
     fn within_cutoff(&mut self) -> bool {
         if self.cutoff.is_some_and(|cutoff| Instant::now() >= cutoff) {
             self.partial = true;

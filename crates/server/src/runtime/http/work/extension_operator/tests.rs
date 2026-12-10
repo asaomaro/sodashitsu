@@ -117,6 +117,9 @@ async fn run_extension_transport(producer: Producer) {
                 AppEdit::Create {
                     workspace_id: f.workspace,
                     extension_key: "user:fixture".into(),
+                    label: "App".into(),
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
                 },
                 document.snapshot().saved_ms + 1,
             )

@@ -1,6 +1,6 @@
 # Sodashitsu — Rust
 
-エージェント実行基盤SodashitsuのRust版を開発する独立リポジトリです。作業フォルダ名`/workspaces/sodashiitsu-rust`は利用者指定です。
+エージェント実行基盤SodashitsuのRust版を開発する独立リポジトリです。作業フォルダは`/workspaces/sodashitsu-rust`です。
 
 ## 最新方針
 
@@ -25,7 +25,7 @@ Linuxで、`soda serve`を新規stateから起動し、HTTP/WebSocketと`sodactl
 ## 開発
 
 ```sh
-cd /workspaces/sodashiitsu-rust
+cd /workspaces/sodashitsu-rust
 ./scripts/aidev status
 cargo build --workspace
 ```

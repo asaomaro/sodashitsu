@@ -188,3 +188,19 @@ async fn report_proof_is_not_transferable_and_is_revoked_at_logout() {
     other.finish().await;
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn graph_delivery_binding_rejects_local_session_authority() {
+    let f = AgentHttpFixture::new().await;
+    let shared = &f.server.shared;
+    let target = shared
+        .agents
+        .bind(shared.agents.caller(f.secret()).unwrap(), f.target())
+        .unwrap();
+    assert!(shared.panes.binding_scope(target.clone()).await.is_ok());
+    assert!(matches!(
+        shared.panes.graph_delivery_binding_scope(target).await,
+        Err(agents::Failure::Unauthorized)
+    ));
+    f.finish().await;
+}

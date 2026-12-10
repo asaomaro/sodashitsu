@@ -66,6 +66,9 @@ async fn pair() -> (End, End) {
     )
 }
 async fn open(a: &mut End, b: &mut End, n: u128) -> (MuxStream, MuxStream) {
+    open_as(a, b, n, ChannelKind::Http).await
+}
+async fn open_as(a: &mut End, b: &mut End, n: u128, kind: ChannelKind) -> (MuxStream, MuxStream) {
     let left = a.handle.reserve(id(n)).unwrap();
     a.handle
         .send(
@@ -73,7 +76,7 @@ async fn open(a: &mut End, b: &mut End, n: u128) -> (MuxStream, MuxStream) {
             &Control::Open {
                 request_id: id(n + 1000),
                 realm_id: id(3),
-                kind: ChannelKind::Http,
+                kind,
             },
         )
         .unwrap();
@@ -1087,4 +1090,229 @@ async fn authority_revocation_after_check_cannot_reach_the_physical_poll() {
 #[tokio::test]
 async fn physical_poll_checks_deadline_after_acquiring_authority() {
     cancelled_outgoing_bytes_are_not_delivered(WriteRevocation::DeadlineDuringAuthorization).await;
+}
+
+#[tokio::test]
+async fn desktop_source_retirement_discards_queued_bytes_before_real_mux_write() {
+    use crate::runtime::{
+        bridge::service_tests::Fixture,
+        desktop_share::{slot::WriteSlot, worker::SourceGate},
+    };
+    use sodashitsu_protocol::desktop_view::{Policy, SettingsSnapshot};
+    let fixture = Fixture::new().await;
+    let peer = fixture.peer().await;
+    let shared = fixture.shared();
+    let link = Uuid::new_v4();
+    let realm = fixture
+        .realms
+        .open(&peer.proof, link, Role::TerminalClient)
+        .unwrap()
+        .realm_id;
+    let actor = fixture.realms.actor(link, realm).unwrap();
+    let lease = shared
+        .clients
+        .register(&shared.auth, actor.secret().unwrap())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    let snapshot = SettingsSnapshot {
+        revision: Some(Uuid::new_v4()),
+        policy: Policy {
+            enabled: true,
+            allow_input: true,
+            allow_clipboard: false,
+        },
+    };
+    let (_policy, observed) = tokio::sync::watch::channel(snapshot.clone());
+    let (_source, observed_source) = tokio::sync::watch::channel((Uuid::new_v4(), false));
+    let (_available, availability) = tokio::sync::watch::channel(true);
+    let gate = SourceGate::new(
+        grant,
+        Some(actor.downgrade()),
+        observed,
+        snapshot,
+        availability,
+        observed_source,
+    )
+    .unwrap();
+    let slot = WriteSlot::default();
+    assert!(slot.arm(gate.clone()));
+    let (mut a, mut b) = pair().await;
+    let (mut pending, mut denied) = open_as(&mut a, &mut b, 84, ChannelKind::Desktop).await;
+    let (mut independent, mut accepted) = open(&mut a, &mut b, 85).await;
+    let fence = Arc::new(SendFence {
+        after_data_check: None,
+        check: Box::new(|| true),
+        run_gate: None,
+        physical_write: Some(PhysicalWrite {
+            deadline: None,
+            authorize: Box::new(move |poll| slot.authorize(poll)),
+        }),
+    });
+    pending.install_send_fence(&fence).unwrap();
+    pending.write_all(b"old desktop frame").await.unwrap();
+    assert!(!pending.outbound_data_started());
+    gate.retire();
+    independent.write_all(b"unrelated").await.unwrap();
+    let mut denied_bytes = [0u8; 32];
+    let denied_result =
+        tokio::time::timeout(Duration::from_secs(1), denied.read(&mut denied_bytes)).await;
+    let mut bytes = [0u8; 9];
+    let other = tokio::time::timeout(Duration::from_secs(1), accepted.read_exact(&mut bytes)).await;
+    assert!(!pending.outbound_data_started());
+    assert!(matches!(denied_result, Ok(Err(_)) | Ok(Ok(0))));
+    assert!(matches!(other, Ok(Ok(_))) && &bytes == b"unrelated");
+    drop((pending, denied, independent, accepted));
+    stop(&mut a, &mut b).await;
+    drop((gate, fence, lease, actor, peer, shared));
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn cdp_old_share_queued_bytes_cannot_pass_replacement_share_or_other_channel() {
+    use crate::runtime::{
+        bridge::service_tests::Fixture,
+        cdp_share::authority::{ShareLife, ViewerLife, WriteSlot},
+    };
+    use std::sync::Mutex;
+    let fixture = Fixture::new().await;
+    let peer = fixture.peer().await;
+    let shared = fixture.shared();
+    let link = Uuid::new_v4();
+    let realm = fixture
+        .realms
+        .open(&peer.proof, link, Role::TerminalClient)
+        .unwrap()
+        .realm_id;
+    let actor = fixture.realms.actor(link, realm).unwrap();
+    let lease = shared
+        .clients
+        .register(&shared.auth, actor.secret().unwrap())
+        .unwrap();
+    let grant = lease.grant(&shared.auth).unwrap();
+    let viewer = ViewerLife::new(grant, Some(actor.downgrade()));
+    let source = Arc::new(Mutex::new(true));
+    let old = ShareLife::new(
+        viewer.clone(),
+        source.clone(),
+        shared.cdp.owner.store.observe_available(),
+    );
+    let slot = WriteSlot::default();
+    assert!(slot.arm_viewer(viewer.clone()));
+    assert!(slot.arm(old.clone()));
+    let (mut a, mut b) = pair().await;
+    let (mut pending, mut denied) = open_as(&mut a, &mut b, 86, ChannelKind::Cdp).await;
+    let (mut independent, mut accepted) = open(&mut a, &mut b, 87).await;
+    let test_slot = slot.clone();
+    let fence = Arc::new(SendFence {
+        after_data_check: None,
+        check: Box::new(|| true),
+        run_gate: None,
+        physical_write: Some(PhysicalWrite {
+            deadline: None,
+            authorize: Box::new(move |poll| test_slot.authorize(poll)),
+        }),
+    });
+    pending.install_send_fence(&fence).unwrap();
+    pending.write_all(b"old cdp frame").await.unwrap();
+    assert!(!pending.outbound_data_started());
+    old.retire();
+    let next = ShareLife::new(
+        viewer.clone(),
+        source,
+        shared.cdp.owner.store.observe_available(),
+    );
+    assert!(!slot.arm(next));
+    independent.write_all(b"unrelated").await.unwrap();
+    let mut denied_bytes = [0u8; 32];
+    let denied_result =
+        tokio::time::timeout(Duration::from_secs(1), denied.read(&mut denied_bytes)).await;
+    let mut bytes = [0u8; 9];
+    let other = tokio::time::timeout(Duration::from_secs(1), accepted.read_exact(&mut bytes)).await;
+    assert!(!pending.outbound_data_started());
+    assert!(matches!(denied_result, Ok(Err(_)) | Ok(Ok(0))));
+    assert!(matches!(other, Ok(Ok(_))) && &bytes == b"unrelated");
+    drop((pending, denied, independent, accepted));
+    stop(&mut a, &mut b).await;
+    drop((old, slot, fence, viewer, lease, actor, peer, shared));
+    fixture.finish().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cdp_retirement_waiter_is_woken_with_concurrent_stream_reader() {
+    use std::{
+        future::Future,
+        pin::Pin,
+        sync::atomic::{AtomicUsize, Ordering},
+        task::{Context, Poll, Wake, Waker},
+    };
+    use tokio::io::{AsyncRead, ReadBuf};
+    struct Counter(AtomicUsize);
+    impl Wake for Counter {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let (mut a, mut b) = pair().await;
+    let (mut stream, peer) = open_as(&mut a, &mut b, 87, ChannelKind::Cdp).await;
+    let mut retired = Box::pin(stream.retired());
+    let counter = Arc::new(Counter(AtomicUsize::new(0)));
+    let waker = Waker::from(counter.clone());
+    let mut retirement_context = Context::from_waker(&waker);
+    assert!(matches!(
+        retired.as_mut().poll(&mut retirement_context),
+        Poll::Pending
+    ));
+    let mut read_context = Context::from_waker(futures_util::task::noop_waker_ref());
+    let mut bytes = [0u8; 1];
+    let mut buf = ReadBuf::new(&mut bytes);
+    assert!(matches!(
+        Pin::new(&mut stream).poll_read(&mut read_context, &mut buf),
+        Poll::Pending
+    ));
+    // No await occurs between the competing registrations and the actual
+    // synchronous owner close, so a shared AtomicWaker loses this wake.
+    a.owner.stop();
+    let woke = counter.0.load(Ordering::SeqCst) > 0;
+    let result = retired.as_mut().poll(&mut retirement_context);
+    drop((retired, stream, peer));
+    stop(&mut a, &mut b).await;
+    assert!(woke, "retirement observer was not woken by owner close");
+    assert!(matches!(result, Poll::Ready(false)));
+}
+
+#[tokio::test]
+async fn graph_profile_retirement_fences_queued_bytes_and_keeps_other_channel_live() {
+    use crate::runtime::machines::scope::Epoch;
+    let epoch = Epoch::new(Uuid::new_v4()).unwrap();
+    let (mut a, mut b) = pair().await;
+    let (mut pending, mut denied) = open_as(&mut a, &mut b, 91, ChannelKind::GraphAgent).await;
+    let (mut independent, mut accepted) = open(&mut a, &mut b, 92).await;
+    let guard = epoch.clone();
+    let fence = Arc::new(SendFence {
+        after_data_check: None,
+        check: Box::new(|| true),
+        run_gate: None,
+        physical_write: Some(PhysicalWrite {
+            deadline: None,
+            authorize: Box::new(move |poll| guard.while_current(|| Some(poll()))),
+        }),
+    });
+    pending.install_send_fence(&fence).unwrap();
+    pending.write_all(b"old graph input").await.unwrap();
+    assert!(!pending.outbound_data_started());
+    epoch.invalidate();
+    independent.write_all(b"unrelated").await.unwrap();
+    let mut denied_bytes = [0u8; 32];
+    let denied_result =
+        tokio::time::timeout(Duration::from_secs(1), denied.read(&mut denied_bytes)).await;
+    let mut bytes = [0u8; 9];
+    let other = tokio::time::timeout(Duration::from_secs(1), accepted.read_exact(&mut bytes)).await;
+    assert!(!pending.outbound_data_started());
+    assert!(matches!(denied_result, Ok(Err(_)) | Ok(Ok(0))));
+    assert!(matches!(other, Ok(Ok(_))) && &bytes == b"unrelated");
+    drop((pending, denied, independent, accepted, fence));
+    stop(&mut a, &mut b).await;
 }

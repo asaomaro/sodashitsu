@@ -1,10 +1,18 @@
-import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage } from './protocol';
+import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage, type PrefixChord, type RelayKey, type Appearance, type ComponentRect, type TerminalCapability } from './protocol';
 
 export type FrameFailure = 'render_failed' | 'unsupported' | 'navigated' | 'unresponsive';
 export interface FrameCallbacks {
   ready(): void;
   action(value: Omit<Action, 'type'>): void;
   escape(): void;
+  prefixStart?():boolean;
+  prefixKey?(input:RelayKey):boolean;
+  directActivity?():void;
+  viewportMaximize?(maximized:boolean):void;
+  openLink?(url:string):void;
+  terminalMount?(slot:number,pane:string,interactive:boolean):void;
+  terminalGeometry?(slot:number,rect:ComponentRect,clip:ComponentRect):void;
+  terminalUnmount?(slot:number):void;
   failed(reason: FrameFailure): void;
 }
 /** Owns one opaque window/nonce/port lifetime. The Vue consumer owns target/grant/focus. */
@@ -16,6 +24,7 @@ export class FrameHost {
   readonly #callbacks: FrameCallbacks;
   #loaded = false; #hello = false; #closed = false; #ready = false; #rendered = false; #visible = true;
   #port: MessagePort | null = null;
+  #direct=false; #terminal:TerminalCapability|null=null; #terminalSerial=0; readonly #terminals=new Set<number>();
   #timer: number;
   #pendingPing: string | null = null;
   #lastResponse: number;
@@ -69,6 +78,30 @@ export class FrameHost {
         case 'pong':
           if (message.id === this.#pendingPing) { this.#pendingPing = null; this.#lastResponse = this.#window.performance.now(); }
           break;
+        case 'prefix-start':
+          if(!this.#rendered||!this.#direct){this.#fail('render_failed');return;}
+          this.#post({type:'prefix-state',request_id:message.request_id,pending:this.#callbacks.prefixStart?.()??false});break;
+        case 'prefix-key':
+          if(!this.#rendered||!this.#direct){this.#fail('render_failed');return;}
+          this.#post({type:'prefix-state',request_id:message.request_id,pending:this.#callbacks.prefixKey?.(message.input)??false});break;
+        case 'terminal-mount':
+          if(!this.#rendered||this.#mode!=='script'||!this.#terminal||message.slot<=this.#terminalSerial||this.#terminals.size>=4||(message.interactive&&!this.#terminal.input)){this.#fail('render_failed');return;}
+          this.#terminalSerial=message.slot;this.#terminals.add(message.slot);this.#callbacks.terminalMount!(message.slot,message.pane_id,message.interactive);break;
+        case 'terminal-geometry':
+          if(!this.#rendered||!this.#terminal||!this.#terminals.has(message.slot)){this.#fail('render_failed');return;}
+          this.#callbacks.terminalGeometry!(message.slot,message.rect,message.clip);break;
+        case 'terminal-unmount':
+          if(!this.#rendered||!this.#terminal||!this.#terminals.delete(message.slot)){this.#fail('render_failed');return;}
+          this.#callbacks.terminalUnmount!(message.slot);break;
+        case 'open-link':
+          if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
+          this.#callbacks.openLink?.(message.url);break;
+        case 'viewport-maximize':
+          if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
+          this.#callbacks.viewportMaximize?.(message.maximized);break;
+        case 'direct-activity':
+          if(!this.#rendered||!this.#direct){this.#fail('render_failed');return;}
+          this.#callbacks.directActivity?.();break;
         case 'escape': if (this.#rendered) this.#callbacks.escape(); break;
         case 'action':
           if (!this.#rendered) { this.#fail('render_failed'); return; }
@@ -91,10 +124,27 @@ export class FrameHost {
     try { this.#port.postMessage(message); return true; } catch { this.#fail('render_failed'); return false; }
   }
   #fail(reason: FrameFailure) { if (!this.#closed) { this.close(); this.#callbacks.failed(reason); } }
-  render(format: Format, content: string): boolean {
+  render(format: Format, content: string, appearance:Appearance, viewportMaximize:boolean, prefix?:PrefixChord, terminal?:TerminalCapability): boolean {
     if (this.#closed || !this.#ready || this.#rendered) return false;
-    const message = parentMessage({ type: 'render', format, content }, this.#mode);
-    this.#rendered = true; return this.#post(message);
+    if(terminal && (this.#mode!=='script'||!this.#callbacks.terminalMount||!this.#callbacks.terminalGeometry||!this.#callbacks.terminalUnmount))return false;
+    const message = parentMessage({ type: 'render', format, content,appearance,...(this.#mode==='script'?{viewportMaximize}:{}),...(terminal?{terminal}:{}),...(prefix?{direct:true,prefix}:{}) }, this.#mode);
+    this.#terminal=terminal?{input:terminal.input}:null;this.#direct=!!prefix;this.#rendered = true; return this.#post(message);
+  }
+  terminalError(slot:number):boolean {
+    if(this.#closed||!this.#rendered||!this.#terminal||!this.#terminals.has(slot))return false;
+    return this.#post(parentMessage({type:'component-error',slot,error:'pane_not_available'},this.#mode));
+  }
+  viewportState(maximized:boolean,reason?:'user-action-required'):boolean {
+    if(this.#closed||!this.#rendered||this.#mode!=='script')return false;
+    return this.#post(parentMessage({type:'viewport-state',maximized,...(reason?{reason}:{})},this.#mode));
+  }
+  updateTheme(appearance:Appearance):boolean {
+    if(this.#closed||!this.#rendered)return false;
+    return this.#post(parentMessage({type:'theme',appearance},this.#mode));
+  }
+  updatePrefix(prefix:PrefixChord):boolean {
+    if(this.#closed||!this.#rendered||!this.#direct)return false;
+    return this.#post(parentMessage({type:'prefix-update',prefix},this.#mode));
   }
   data(data_json: string): boolean {
     if (this.#closed || !this.#ready || !this.#rendered || this.#mode !== 'script') return false;
@@ -108,6 +158,8 @@ export class FrameHost {
   close() {
     if (this.#closed) return;
     this.#closed = true;
+    for(const slot of this.#terminals){try{this.#callbacks.terminalUnmount?.(slot);}catch{/* cleanup continues */}}
+    this.#terminals.clear();
     this.#window.clearInterval(this.#timer); this.#window.removeEventListener('message', this.#bootstrap);
     this.element.removeEventListener('load', this.#load);
     this.element.ownerDocument.removeEventListener('visibilitychange', this.#visibility);

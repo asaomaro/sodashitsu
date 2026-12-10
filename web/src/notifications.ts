@@ -27,6 +27,11 @@ export interface LiveNotices {
   readonly revision: bigint;
   readonly notices: readonly Notice[];
 }
+export interface InboxNotices {
+  readonly watch_id: UUID;
+  readonly revision: bigint;
+  readonly notices: readonly Notice[];
+}
 export interface SharedDecisions {
   readonly revision: bigint;
   readonly notices: readonly NoticeDecision[];
@@ -37,6 +42,7 @@ export interface DecisionReceipt {
 }
 export type NotificationPacket =
   | { readonly type: 'live'; readonly snapshot: LiveNotices }
+  | { readonly type: 'inbox'; readonly snapshot: InboxNotices }
   | { readonly type: 'shared'; readonly snapshot: SharedDecisions };
 
 function revision(value: unknown, allowZero = false): bigint {
@@ -91,6 +97,19 @@ export function liveNotices(value: unknown, isEvent = false): LiveNotices {
   return { workspace_id: workspace, watch_id: uuid(entry.watch_id), revision: revision(entry.revision), notices };
 }
 
+export function inboxNotices(value: unknown, isEvent = false): InboxNotices {
+  const keys = ['watch_id', 'revision', 'notices'];
+  const entry = object(value, isEvent ? ['event', ...keys] : keys);
+  if (isEvent && entry.event !== 'notification_inbox_changed') throw new ProtocolError();
+  const notices = rows(entry.notices, MAX_LIVE, value => notice(value, noticeFields));
+  const panes = new Set<UUID>();
+  for (const row of notices) {
+    if (panes.has(row.pane_id)) throw new ProtocolError();
+    panes.add(row.pane_id);
+  }
+  return { watch_id: uuid(entry.watch_id), revision: revision(entry.revision), notices };
+}
+
 export function sharedDecisions(value: unknown, isEvent = false): SharedDecisions {
   const keys = ['revision', 'notices'];
   const entry = object(value, isEvent ? ['event', ...keys] : keys);
@@ -125,6 +144,10 @@ export function notificationPacket(value: unknown, bytes: number): NotificationP
     integer(bytes, 1, MAX_BYTES);
     return { type: 'live', snapshot: liveNotices(value, true) };
   }
+  if (value.event === 'notification_inbox_changed') {
+    integer(bytes, 1, MAX_BYTES);
+    return { type: 'inbox', snapshot: inboxNotices(value, true) };
+  }
   if (value.event === 'notification_changed') {
     integer(bytes, 1, MAX_BYTES);
     return { type: 'shared', snapshot: sharedDecisions(value, true) };
@@ -142,6 +165,8 @@ export function sameNotice(
 
 export interface NotificationPort {
   subscribeLive(workspace: UUID, watch: UUID, current: () => boolean): Promise<LiveNotices>;
+  subscribeInbox?(watch: UUID, current: () => boolean): Promise<InboxNotices>;
+  unsubscribeInbox?(watch: UUID, current: () => boolean): Promise<void>;
   subscribeDecisions(current: () => boolean): Promise<SharedDecisions>;
   updateDecision(decision: Decision, current: () => boolean): Promise<DecisionReceipt>;
 }
@@ -156,10 +181,10 @@ export interface NotificationView {
 }
 
 interface Selection {
-  readonly workspace: UUID;
+  readonly scope: { readonly type: 'workspace'; readonly workspace: UUID } | { readonly type: 'inbox' };
   readonly epoch: number;
   readonly watch: UUID;
-  live: LiveNotices | null;
+  live: LiveNotices | InboxNotices | null;
   shared: SharedDecisions | null;
   liveInitial: boolean;
   sharedInitial: boolean;
@@ -176,6 +201,7 @@ export const emptyNotificationView: NotificationView = {
 export class NotificationScreen {
   private selection: Selection | null = null;
   private suspended = false;
+  private connectedEpoch: number | null = null;
 
   constructor(
     private readonly port: NotificationPort,
@@ -184,7 +210,23 @@ export class NotificationScreen {
   ) {}
 
   select(workspace: UUID | null, epoch: number, connected: boolean): void {
-    if (!workspace || !connected) {
+    this.choose(workspace ? { type: 'workspace', workspace } : null, epoch, connected);
+  }
+
+  selectInbox(epoch: number, connected: boolean): void {
+    this.choose({ type: 'inbox' }, epoch, connected);
+  }
+
+  private choose(scope: Selection['scope'] | null, epoch: number, connected: boolean): void {
+    const previous = this.selection;
+    this.connectedEpoch = connected ? epoch : null;
+    const same = previous && scope && previous.epoch === epoch && previous.scope.type === scope.type &&
+      (scope.type === 'inbox' || (previous.scope.type === 'workspace' && previous.scope.workspace === scope.workspace));
+    if (same && connected) return;
+    if (previous?.scope.type === 'inbox' && connected && previous.epoch === epoch) {
+      void this.port.unsubscribeInbox?.(previous.watch, () => this.connectedEpoch === epoch).catch(() => {});
+    }
+    if (!scope || !connected) {
       const suspended = !connected;
       if (!this.selection && this.suspended === suspended) return;
       this.selection = null;
@@ -192,19 +234,24 @@ export class NotificationScreen {
       this.publish();
       return;
     }
-    if (this.selection?.workspace === workspace && this.selection.epoch === epoch) return;
     this.suspended = false;
     const next: Selection = {
-      workspace, epoch, watch: this.newWatch(), live: null, shared: null,
+      scope, epoch, watch: this.newWatch(), live: null, shared: null,
       liveInitial: false, sharedInitial: false, receipts: new Map(),
       pending: null, feedback: null, unavailable: false,
     };
     this.selection = next;
     this.publish();
     const current = () => this.selection === next;
-    void this.port.subscribeLive(workspace, next.watch, current).then(value => {
+    const request = scope.type === 'workspace'
+      ? this.port.subscribeLive(scope.workspace, next.watch, current)
+      : this.port.subscribeInbox?.(next.watch, current);
+    if (!request) { this.unavailable(next); return; }
+    void request.then(value => {
       if (!current()) return;
-      this.receive({ type: 'live', snapshot: value });
+      if (value.watch_id !== next.watch || (scope.type === 'workspace' && (value as LiveNotices).workspace_id !== scope.workspace)) throw new ProtocolError();
+      if (scope.type === 'workspace') this.receive({ type: 'live', snapshot: value as LiveNotices });
+      else this.receive({ type: 'inbox', snapshot: value as InboxNotices });
       next.liveInitial = true;
       this.publish();
     }).catch(() => this.unavailable(next));
@@ -219,9 +266,10 @@ export class NotificationScreen {
   receive(packet: NotificationPacket): void {
     const current = this.selection;
     if (!current || current.unavailable) return;
-    if (packet.type === 'live') {
+    if (packet.type === 'live' || packet.type === 'inbox') {
       const value = packet.snapshot;
-      if (value.watch_id !== current.watch || value.workspace_id !== current.workspace
+      if (packet.type === 'inbox' ? current.scope.type !== 'inbox' : current.scope.type !== 'workspace') return;
+      if (value.watch_id !== current.watch || (packet.type === 'live' && current.scope.type === 'workspace' && packet.snapshot.workspace_id !== current.scope.workspace)
           || (current.live && value.revision <= current.live.revision)) return;
       current.live = value;
       const liveIds = new Set(value.notices.map(row => row.notice_id));
@@ -239,7 +287,7 @@ export class NotificationScreen {
     this.publish();
   }
 
-  async decide(row: Notice, status: DecisionStatus): Promise<void> {
+  async decide(row: Notice, status: DecisionStatus): Promise<DecisionReceipt | undefined> {
     const selection = this.selection;
     if (!this.accepts(selection, row)) return;
     selection.pending = row.notice_id;
@@ -258,6 +306,8 @@ export class NotificationScreen {
           && receipt.revision > (selection.shared?.revision ?? 0n)) {
         selection.receipts.set(row.notice_id, receipt);
       }
+      // A known receipt remains accepted if its own live row disappeared first.
+      return receipt;
     } catch (error) {
       if (this.selection !== selection) return;
       if (this.decision(selection, row)?.status === 'resolved') return;

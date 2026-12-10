@@ -48,7 +48,7 @@ async function prepare(page: Page, soda: Harness, mode: 'static' | 'script', dro
   await page.evaluate(({ mode, dropPing }) => (window as unknown as Fixture).frameFactory(mode, dropPing), { mode, dropPing });
   await expect.poll(() => page.evaluate(() => (window as unknown as Fixture).events)).toEqual(['ready']);
 }
-const render = (page: Page, content: string, format: 'text' | 'markdown' | 'html' | 'script-html') => page.evaluate(({ content, format }) => (window as unknown as Fixture).host.render(format, content), { content, format });
+const render = (page: Page, content: string, format: 'text' | 'markdown' | 'html' | 'script-html') => page.evaluate(({ content, format }) => (window as unknown as Fixture).host.render(format, content, {dark:true,vars:{'--soda-bg':'#123456'},buttonTheme:'none',buttonCss:'',scrollbarCss:''}, true), { content, format });
 const events = (page: Page) => page.evaluate(() => (window as unknown as Fixture).events);
 
 test('fixed public pages have distinct CSP/sandbox/permissions and no external script bridge entry', async ({ page, soda }) => {
@@ -74,6 +74,15 @@ test('fixed public pages have distinct CSP/sandbox/permissions and no external s
     else { expect(directives.find(s => s.startsWith('sandbox '))).toBe('sandbox allow-scripts'); expect(directives.find(s => s.startsWith('script-src '))).toBe("script-src 'unsafe-inline'"); }
   }
   for (const path of ['/assets/display-script.js', '/assets/display-static.js', '/display/static.sha256', '/display/author.html', '/display/static.html?nonce=x']) expect((await page.request.get(soda.url + path)).ok()).toBe(false);
+});
+
+test('actual static text preserves line breaks and spaces with original pre-wrap style', async ({page,soda})=>{
+  await prepare(page,soda,'static');
+  const value='first  spaced\n    indented\nlast';
+  expect(await render(page,value,'text')).toBe(true);
+  const pre=page.frameLocator('iframe').locator('#display-root > pre.soda-text');
+  await expect(pre).toHaveText(value);
+  expect(await pre.evaluate(el=>getComputedStyle(el).whiteSpace)).toBe('pre-wrap');
 });
 
 test('actual static opaque frame binds blank once, renders sanitized Markdown, and submits trusted string fields', async ({ page, soda }) => {

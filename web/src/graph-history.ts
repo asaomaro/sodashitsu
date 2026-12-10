@@ -19,6 +19,7 @@ export const graphReasonLabels = {
   source_changed: '元の実行または完了回が変わりました',
   target_changed: '先の実行が変わりました',
   target_absent: '先の担当を確認できません',
+  machine_unavailable: '別のマシンに接続できません',
   blocked: '先が承認待ち',
   busy: '先が作業中',
   busy_timeout: '先を待つ期限に到達',
@@ -91,6 +92,17 @@ export function graphHistory(value: unknown, link: UUID): GraphRun[] {
     if (parsed.link !== link || parsed.run.atMs > latest) throw new ProtocolError();
     latest = parsed.run.atMs;
     return parsed.run;
+  });
+}
+
+export function graphHistoryAll(value: unknown): {link: UUID; run: GraphRun}[] {
+  const {runs}=object(value,['runs']);
+  if (!Array.isArray(runs) || runs.length>6400) throw new ProtocolError();
+  let latest=latestDate; const counts=new Map<UUID,number>();
+  return runs.map(raw=>{
+    const entry=checkedRun(raw), count=(counts.get(entry.link)??0)+1;
+    if (count>perLink || entry.run.atMs>latest) throw new ProtocolError();
+    counts.set(entry.link,count); latest=entry.run.atMs; return entry;
   });
 }
 

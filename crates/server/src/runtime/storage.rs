@@ -1,6 +1,7 @@
 #[cfg(target_os = "linux")]
 use super::agent_summary::record::{
     FILE_LIMIT as SUMMARY_FILE_LIMIT, Key as SummaryKey, Record as SummaryRecord,
+    SourceKey as SummarySourceKey,
 };
 #[cfg(target_os = "linux")]
 use super::lifecycle::RunSendGate;
@@ -515,6 +516,46 @@ impl StateFiles {
         }
         result
     }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn load_custom_commands(
+        &self,
+    ) -> Result<(Option<Vec<u8>>, Option<String>, Option<String>)> {
+        self.work(false, |ctx, files| {
+            let failure = || {
+                (
+                    None,
+                    None,
+                    Some("commands.json: 読取りまたは権限を確認できません".into()),
+                )
+            };
+            let Ok(parent) = files.lease.parent(ctx) else {
+                return Ok(failure());
+            };
+            let Ok(uid) = file::current_uid() else {
+                return Ok(failure());
+            };
+            let policy = ReadPolicy {
+                max_bytes: 65_536,
+                expected_uid: Some(uid),
+                forbidden_mode: 0o022,
+            };
+            let file = match BoundedFile::open_at(ctx, &parent, Path::new("commands.json"), policy)
+            {
+                Ok(file) => file,
+                Err(error) if error.kind == Kind::Io(std::io::ErrorKind::NotFound) => {
+                    return Ok((None, None, None));
+                }
+                Err(_) => return Ok(failure()),
+            };
+            let warning = (file.metadata().mode & 0o044 != 0)
+                .then(|| "commands.json は他の利用者にも読取可能です".into());
+            match file.read_stable(ctx) {
+                Ok(bytes) => Ok((Some(bytes), warning, None)),
+                Err(_) => Ok(failure()),
+            }
+        })
+        .await
+    }
     pub(super) fn read(
         &self,
         ctx: &Context,
@@ -576,6 +617,7 @@ impl StateFiles {
         bytes: Vec<u8>,
         lineage_runs: Option<[Arc<super::lifecycle::RunSendGate>; 2]>,
         admission: Option<(super::caller::CallerGrant, std::time::Instant)>,
+        catalog: Option<super::machines::graph_catalog::CatalogGuards>,
     ) -> Result<()> {
         let serial = if let Some((_, deadline)) = admission.as_ref() {
             tokio::time::timeout_at((*deadline).into(), self.writer.clone().lock_owned())
@@ -603,9 +645,11 @@ impl StateFiles {
                 Some(GraphLinksSave::LoseResult) => true,
                 None => false,
             };
-            let result = match lineage_runs.as_ref() {
-                Some(runs) => files.replace_lineage(ctx, &bytes, runs),
-                None => files.replace(ctx, GRAPH_LINKS_FILE, &bytes),
+            let result = match (lineage_runs.as_ref(), catalog.as_ref()) {
+                (Some(runs), None) => files.replace_lineage(ctx, &bytes, runs),
+                (None, Some(catalog)) => files.replace_graph_catalog(ctx, &bytes, catalog),
+                (None, None) => files.replace(ctx, GRAPH_LINKS_FILE, &bytes),
+                (Some(_), Some(_)) => Err(Error::InvalidInput),
             };
             #[cfg(test)]
             if result.is_ok() && lose_result {
@@ -635,6 +679,43 @@ impl StateFiles {
             }
             _ => Err(Error::OutcomeUnknown),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn replace_graph_catalog(
+        &self,
+        ctx: &Context,
+        bytes: &[u8],
+        catalog: &super::machines::graph_catalog::CatalogGuards,
+    ) -> Result<()> {
+        use sodashitsu_persist::{Stage, atomic::CommitMode};
+        let parent = self.lease.parent(ctx)?;
+        let write = PreparedWrite::prepare(ctx, &parent, Path::new(GRAPH_LINKS_FILE), bytes)
+            .map_err(|_| Error::Persistence)?;
+        let changed = || sodashitsu_persist::Error::new(Kind::ConditionChanged, Stage::Commit);
+        let report = write
+            .commit_with_publication(
+                ctx,
+                None,
+                CommitMode::Replace,
+                || Ok(()),
+                |rename| {
+                    self.clients
+                        .while_running(|| catalog.with_current(rename))
+                        .ok_or_else(changed)?
+                },
+            )
+            .map_err(|error| {
+                if error.kind == Kind::ConditionChanged {
+                    Error::Conflict
+                } else {
+                    Error::Persistence
+                }
+            })?;
+        if !report.replaced || report.cleanup_incomplete {
+            return Err(Error::Persistence);
+        }
+        Ok(())
     }
 
     #[cfg(target_os = "linux")]
@@ -885,7 +966,7 @@ impl StateFiles {
     #[cfg(target_os = "linux")]
     pub(super) async fn load_summary_record(
         &self,
-        key: SummaryKey,
+        key: SummarySourceKey,
     ) -> Result<Option<SummaryRecord>> {
         self.load_summary_record_with_check(key, |_| Ok(())).await
     }
@@ -893,7 +974,7 @@ impl StateFiles {
     #[cfg(target_os = "linux")]
     pub(super) async fn load_summary_record_with_check(
         &self,
-        key: SummaryKey,
+        key: SummarySourceKey,
         check: impl FnOnce(&Context) -> Result<()> + Send + 'static,
     ) -> Result<Option<SummaryRecord>> {
         let files = self.clone();

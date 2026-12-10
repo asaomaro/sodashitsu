@@ -37,6 +37,12 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
     if kind == ChannelKind::Ws {
         return method == Method::GET && path == "/api/v1/ws";
     }
+    if kind == ChannelKind::Desktop {
+        return method == Method::GET && path == "/api/v1/desktop-share";
+    }
+    if kind == ChannelKind::Cdp {
+        return method == Method::GET && path == "/api/v1/cdp-view";
+    }
     if kind == ChannelKind::TerminalFileDownload {
         let fields: Vec<_> = path.split('/').collect();
         return method == Method::GET
@@ -138,7 +144,10 @@ fn valid_headers(request: &Request, kind: ChannelKind) -> bool {
     {
         return false;
     }
-    if kind == ChannelKind::Ws {
+    if matches!(
+        kind,
+        ChannelKind::Ws | ChannelKind::Desktop | ChannelKind::Cdp
+    ) {
         if headers
             .get("connection")
             .and_then(|v| v.to_str().ok())
@@ -226,16 +235,24 @@ async fn admit(State(state): State<Admission>, mut request: Request, next: Next)
     request.headers_mut().insert("host", host);
     next.run(request).await
 }
-fn router(shared: Arc<Shared>, kind: ChannelKind) -> Router {
+fn router(
+    shared: Arc<Shared>,
+    kind: ChannelKind,
+    desktop_slot: crate::runtime::desktop_share::slot::WriteSlot,
+    cdp_slot: crate::runtime::cdp_share::authority::WriteSlot,
+) -> Router {
     let routes = if kind == ChannelKind::OperatorRequests {
         operator::router(shared.clone())
     } else {
         http::router(shared.clone())
     };
-    routes.layer(middleware::from_fn_with_state(
-        Admission { shared, kind },
-        admit,
-    ))
+    routes
+        .layer(axum::Extension(desktop_slot))
+        .layer(axum::Extension(cdp_slot))
+        .layer(middleware::from_fn_with_state(
+            Admission { shared, kind },
+            admit,
+        ))
 }
 type Cancel = Pin<Box<dyn Future<Output = ()> + Send>>;
 fn cancel(mut receiver: watch::Receiver<bool>) -> Cancel {
@@ -259,14 +276,18 @@ struct OwnedIo {
     _permit: OwnedSemaphorePermit,
     _resource: OwnedSemaphorePermit,
     download_slot: Option<transport::terminal_file::WriteSlot>,
+    desktop_slot: Option<crate::runtime::desktop_share::slot::WriteSlot>,
+    cdp_slot: Option<crate::runtime::cdp_share::authority::WriteSlot>,
 }
 impl Drop for OwnedIo {
     fn drop(&mut self) {
-        if self
-            .download_slot
-            .as_ref()
-            .and_then(|slot| slot.get())
-            .is_some_and(|guard| guard.snapshot().0 != "sent")
+        if self.desktop_slot.as_ref().is_some_and(|slot| slot.armed())
+            || self.cdp_slot.as_ref().is_some_and(|slot| slot.armed())
+            || self
+                .download_slot
+                .as_ref()
+                .and_then(|slot| slot.get())
+                .is_some_and(|guard| guard.snapshot().0 != "sent")
         {
             self.stream.abort_unsent();
         }
@@ -295,6 +316,8 @@ impl OwnedIo {
         self.download_slot
             .as_ref()
             .is_some_and(|slot| slot.get().is_some())
+            || self.desktop_slot.as_ref().is_some_and(|slot| slot.armed())
+            || self.cdp_slot.as_ref().is_some_and(|slot| slot.armed())
     }
 }
 impl AsyncWrite for OwnedIo {
@@ -359,6 +382,8 @@ pub(super) async fn serve(
         None
     };
     let slot = transport::terminal_file::WriteSlot::default();
+    let desktop_slot = crate::runtime::desktop_share::slot::WriteSlot::default();
+    let cdp_slot = crate::runtime::cdp_share::authority::WriteSlot::default();
     let retired = stream.retired();
     let physical_drained = stream.physical_drained();
     let fence = if kind == ChannelKind::TerminalFileDownload {
@@ -389,6 +414,56 @@ pub(super) async fn serve(
             return;
         }
         Some(fence)
+    } else if kind == ChannelKind::Desktop {
+        let guard_slot = desktop_slot.clone();
+        let current_actor = actor.clone();
+        let fence = Arc::new(super::mux::SendFence {
+            check: Box::new({
+                let actor = actor.clone();
+                move || actor.current()
+            }),
+            run_gate: None,
+            physical_write: Some(super::mux::PhysicalWrite {
+                deadline: None,
+                authorize: Box::new(move |poll| {
+                    if !current_actor.current() {
+                        return None;
+                    }
+                    guard_slot.authorize(poll)
+                }),
+            }),
+            #[cfg(test)]
+            after_data_check: None,
+        });
+        if stream.install_send_fence(&fence).is_err() {
+            return;
+        }
+        Some(fence)
+    } else if kind == ChannelKind::Cdp {
+        let guard_slot = cdp_slot.clone();
+        let current_actor = actor.clone();
+        let fence = Arc::new(super::mux::SendFence {
+            check: Box::new({
+                let actor = actor.clone();
+                move || actor.current()
+            }),
+            run_gate: None,
+            physical_write: Some(super::mux::PhysicalWrite {
+                deadline: None,
+                authorize: Box::new(move |poll| {
+                    if !current_actor.current() {
+                        return None;
+                    }
+                    guard_slot.authorize(poll)
+                }),
+            }),
+            #[cfg(test)]
+            after_data_check: None,
+        });
+        if stream.install_send_fence(&fence).is_err() {
+            return;
+        }
+        Some(fence)
     } else {
         None
     };
@@ -400,6 +475,8 @@ pub(super) async fn serve(
         _permit: permit,
         _resource: resource,
         download_slot: (kind == ChannelKind::TerminalFileDownload).then(|| slot.clone()),
+        desktop_slot: (kind == ChannelKind::Desktop).then(|| desktop_slot.clone()),
+        cdp_slot: (kind == ChannelKind::Cdp).then(|| cdp_slot.clone()),
     };
     let shared = Arc::new(Shared {
         actor: Some(actor),
@@ -411,8 +488,11 @@ pub(super) async fn serve(
     transport::serve_with_slot(
         stream,
         shared.clone(),
-        router(shared, kind),
-        kind == ChannelKind::Ws,
+        router(shared, kind, desktop_slot, cdp_slot),
+        matches!(
+            kind,
+            ChannelKind::Ws | ChannelKind::Desktop | ChannelKind::Cdp
+        ),
         slot.clone(),
     )
     .await;
@@ -589,5 +669,18 @@ mod terminal_file_path_tests {
             "/api/v1/terminal-files/download/00000000-0000-0000-0000-000000000000",
             ChannelKind::TerminalFileDownload
         ));
+    }
+}
+
+#[cfg(test)]
+mod workspace_organization_tests {
+    use super::*;
+    #[test]
+    fn workspace_organization_is_not_a_bridge_route() {
+        let path = sodashitsu_protocol::workspace_organization::PATH;
+        for method in [Method::GET, Method::POST] {
+            assert!(!path_allowed(&method, path, ChannelKind::Http));
+            assert!(!path_allowed(&method, path, ChannelKind::OperatorRequests));
+        }
     }
 }

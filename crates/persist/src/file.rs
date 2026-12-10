@@ -3,6 +3,7 @@ use crate::{Error, Kind, Result, Stage, operation::Context};
 mod cleanup;
 mod directory;
 mod handle;
+mod statusline_delete;
 #[cfg(target_os = "linux")]
 pub use directory::DirectorySpawn;
 pub use directory::{DirectoryNames, DirectoryPolicy};

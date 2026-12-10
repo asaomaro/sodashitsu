@@ -1,7 +1,8 @@
 //! Kernel-authenticated local connections to a particular running pane.
 use super::{Error, Result, Shared, lifecycle::Status};
 use sodashitsu_protocol::{
-    agent_report::{Engine, Event},
+    agent_kind::AgentKind,
+    agent_report::Event,
     pane_invocation::{Failure, LINE_BYTES, Operation, Reply, Request, socket_name},
 };
 use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, sync::Arc, time::Duration};
@@ -48,11 +49,16 @@ async fn bounded_turn_proof<T: Send + 'static>(
 }
 
 /// The constructor is confined to the socket handler after checking its peer.
+pub(super) struct CursorTicket {
+    pub(super) revision: uuid::Uuid,
+    pub(super) origin: Arc<ReportOrigin>,
+}
 pub(super) struct Authenticated {
     request: Request,
     deadline: Instant,
     report_origin: Option<Arc<ReportOrigin>>,
     completion_origin: Option<Arc<ReportOrigin>>,
+    cursor_ticket: Option<CursorTicket>,
 }
 
 impl Authenticated {
@@ -62,9 +68,23 @@ impl Authenticated {
             deadline,
             report_origin: None,
             completion_origin: None,
+            cursor_ticket: None,
         }
     }
 
+    pub(super) fn set_cursor_ticket(&mut self, ticket: CursorTicket) {
+        self.cursor_ticket = Some(ticket);
+    }
+    pub(super) fn take_cursor_ticket(&mut self) -> Option<CursorTicket> {
+        self.cursor_ticket.take()
+    }
+    #[cfg(test)]
+    pub(super) fn use_cursor_ticket_origin_for_test(&mut self) {
+        self.report_origin = self
+            .cursor_ticket
+            .as_ref()
+            .map(|ticket| ticket.origin.clone());
+    }
     pub(super) fn report_origin(&self) -> Option<Arc<ReportOrigin>> {
         self.report_origin.clone()
     }
@@ -102,17 +122,48 @@ pub(super) struct ReportOrigin {
     agent: rustix::process::Pid,
     process: std::os::fd::OwnedFd,
     observed: sodashitsu_pty::ProcessObservation,
+    agy_root_image: Option<sodashitsu_pty::ProcessImage>,
 }
 
 impl ReportOrigin {
-    fn capture(peer: u32, engine: Engine, deadline: std::time::Instant) -> Option<Arc<Self>> {
-        let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
-        let observed = sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?;
+    fn capture(peer: u32, engine: AgentKind, deadline: std::time::Instant) -> Option<Arc<Self>> {
+        let observed = if engine == AgentKind::Muse {
+            sodashitsu_agent_observation::muse_reporter(peer, deadline)?
+        } else if engine == AgentKind::Copilot {
+            sodashitsu_agent_observation::copilot_reporter(peer, deadline)?
+        } else {
+            let ancestry = sodashitsu_pty::reporter_ancestry(peer, deadline).ok()?;
+            sodashitsu_agent_observation::reporting_process(ancestry, engine.into())?
+        };
+        let agy_root_image =
+            if matches!(engine, AgentKind::Agy | AgentKind::Grok | AgentKind::Cursor) {
+                observed.pin_image(deadline).ok()
+            } else {
+                None
+            };
         Some(Arc::new(Self {
+            agy_root_image,
             group: observed.process_group(),
             agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
             process: observed.pin_process(deadline).ok()?,
             observed,
+        }))
+    }
+
+    pub(in crate::runtime) fn from_resume_observation(
+        observed: sodashitsu_pty::ProcessObservation,
+        deadline: std::time::Instant,
+        agy_image: Option<sodashitsu_pty::ProcessImage>,
+    ) -> Option<Arc<Self>> {
+        let group = observed.process_group();
+        let agent = rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?;
+        let process = observed.pin_process(deadline).ok()?;
+        Some(Arc::new(Self {
+            group,
+            agent,
+            process,
+            observed,
+            agy_root_image: agy_image,
         }))
     }
 
@@ -123,6 +174,7 @@ impl ReportOrigin {
             agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
             process,
             observed,
+            agy_root_image: None,
         }))
     }
 
@@ -133,12 +185,71 @@ impl ReportOrigin {
         self.observed.pin_directory(deadline).ok()
     }
 
+    pub(super) fn same_birth(&self, other: &Self) -> bool {
+        self.observed.same_birth(&other.observed)
+    }
     pub(super) fn same_process(&self, other: &Self) -> bool {
         self.observed.same_process(&other.observed)
     }
 
     pub(super) fn matches_image(&self, image: &sodashitsu_pty::ProcessImage) -> bool {
         self.observed.matches_image(image)
+    }
+
+    /// True only when the pinned process has exited; a polling error is inconclusive.
+    pub(super) fn exited(&self) -> bool {
+        use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+        use std::os::fd::AsFd;
+        let mut fds = [PollFd::new(self.process.as_fd(), PollFlags::POLLIN)];
+        matches!(poll(&mut fds, PollTimeout::ZERO), Ok(n) if n > 0)
+            && fds[0]
+                .revents()
+                .is_some_and(|flags| flags.intersects(PollFlags::POLLIN | PollFlags::POLLHUP))
+    }
+
+    pub(super) fn report_root_image(
+        &self,
+        probe: &sodashitsu_pty::ObservationProbe,
+    ) -> Option<sodashitsu_pty::ProcessImage> {
+        (probe.cached_report_root_status(&self.observed) == Ok(Some(true)))
+            .then(|| self.agy_root_image.clone())
+            .flatten()
+    }
+
+    /// Typed provider root evidence is restricted to report/source lifetime, not input.
+    pub(super) fn report_foreground_status(
+        &self,
+        probe: &sodashitsu_pty::ObservationProbe,
+    ) -> Result<bool> {
+        if self.agy_root_image.is_some() {
+            match probe.cached_report_root_status(&self.observed) {
+                Ok(Some(false)) | Err(sodashitsu_pty::ObservationError::Closed) => {
+                    return Ok(false);
+                }
+                Err(_) => return Err(Error::Internal),
+                Ok(Some(true)) => {
+                    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+                    use std::os::fd::AsFd;
+                    return match poll(
+                        &mut [PollFd::new(self.process.as_fd(), PollFlags::POLLIN)],
+                        PollTimeout::ZERO,
+                    ) {
+                        Ok(0) => match rustix::process::getpgid(Some(self.agent)) {
+                            Ok(group) => Ok(group.as_raw_pid() as u32 == self.group),
+                            Err(rustix::io::Errno::SRCH) => Ok(false),
+                            Err(_) => Err(Error::Internal),
+                        },
+                        Ok(_) => Ok(false),
+                        Err(_) => Err(Error::Internal),
+                    };
+                }
+                Ok(None) => {}
+            }
+        }
+        self.foreground_status(probe)
+    }
+    pub(super) fn report_is_foreground(&self, probe: &sodashitsu_pty::ObservationProbe) -> bool {
+        self.report_foreground_status(probe) == Ok(true)
     }
 
     /// A false result is positive evidence of retirement; errors are inconclusive.
@@ -369,13 +480,35 @@ async fn connection(
         let result = match request {
             Some(request) => {
                 let mut authenticated = Authenticated::new(request, deadline);
+                if matches!(
+                    &authenticated.request.operation,
+                    Operation::CursorUsageReport(_) | Operation::CursorChildReport(_)
+                ) {
+                    authenticated = match shared.panes.cursor_ticket(authenticated).await {
+                        Ok(authenticated) => authenticated,
+                        Err(error) => {
+                            let _ = outbound.write_all(&Reply::Rejected(error).encode()).await;
+                            return;
+                        }
+                    };
+                }
                 let is_turn = matches!(
                     &authenticated.request.operation,
-                    Operation::AgentReport(Event::CodexTurn { .. })
+                    Operation::AgentReport(Event::CodexTurn { .. } | Event::ClaudeTurn { .. })
                 );
                 let engine = match &authenticated.request.operation {
-                    Operation::AgentReport(Event::Start { engine, .. }) => Some(*engine),
-                    Operation::AgentReport(Event::CodexTurn { .. }) => Some(Engine::Codex),
+                    Operation::AgentReport(Event::Start { engine, .. }) => Some((*engine).into()),
+                    Operation::AgentReport(Event::AgyStart { .. }) => Some(AgentKind::Agy),
+                    Operation::AgentReport(Event::GrokStart { .. }) => Some(AgentKind::Grok),
+                    Operation::AgentReport(Event::CursorStart { .. }) => Some(AgentKind::Cursor),
+                    Operation::AgentReport(Event::CopilotStart { .. }) => Some(AgentKind::Copilot),
+                    Operation::AgentReport(Event::MuseStart { .. }) => Some(AgentKind::Muse),
+                    Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),
+                    Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(AgentKind::Claude),
+                    Operation::AgentUsageReport(_) => Some(AgentKind::Claude),
+                    Operation::CursorUsageReport(_) | Operation::CursorChildReport(_) => {
+                        Some(AgentKind::Cursor)
+                    }
                     _ => None,
                 };
                 let _initial = if let Some(engine) = engine
@@ -392,11 +525,12 @@ async fn connection(
                                 bounded_turn_proof(deadline, permit, move |proof_deadline| {
                                     let legacy =
                                         ReportOrigin::capture(peer, engine, proof_deadline);
-                                    let completion = if legacy.is_none() {
-                                        ReportOrigin::capture_completion(peer, proof_deadline)
-                                    } else {
-                                        None
-                                    };
+                                    let completion =
+                                        if legacy.is_none() && engine == AgentKind::Codex {
+                                            ReportOrigin::capture_completion(peer, proof_deadline)
+                                        } else {
+                                            None
+                                        };
                                     Some((legacy, completion))
                                 })
                                 .await;
@@ -417,7 +551,7 @@ async fn connection(
                         else {
                             return;
                         };
-                        if origin.is_none() && engine == Engine::Codex {
+                        if origin.is_none() && engine == AgentKind::Codex {
                             if let Ok(extra) = turn_proofs.clone().try_acquire_owned() {
                                 authenticated.completion_origin =
                                     bounded_turn_proof(deadline, extra, move |limit| {

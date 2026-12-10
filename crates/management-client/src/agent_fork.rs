@@ -2,7 +2,6 @@
 use crate::{CallError, Method, Socket};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use sodashitsu_protocol::agent_report::Engine;
 use sodashitsu_protocol::pane_invocation::parse_id;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -17,9 +16,18 @@ fn id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
     parse_id(&raw).ok_or_else(|| serde::de::Error::custom("invalid canonical identifier"))
 }
 
-fn engine<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Engine, D::Error> {
-    let raw = String::deserialize(deserializer)?;
-    Engine::parse(&raw).ok_or_else(|| serde::de::Error::custom("unsupported fork engine"))
+/// Engines supported by the fork operation, independently of Core Engine.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForkEngine {
+    Claude,
+    Codex,
+    Muse,
+    Copilot,
+}
+
+fn engine<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ForkEngine, D::Error> {
+    tag(deserializer)
 }
 
 fn tag<'de, D: Deserializer<'de>, T: DeserializeOwned>(deserializer: D) -> Result<T, D::Error> {
@@ -82,6 +90,7 @@ pub enum Unavailable {
     UnsupportedShell,
     WorkingDirectoryUnavailable,
     ExecutableUnavailable,
+    NameUnavailable,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,7 +101,7 @@ pub enum Preview {
         #[serde(deserialize_with = "id")]
         preview_id: Uuid,
         #[serde(deserialize_with = "engine")]
-        engine: Engine,
+        engine: ForkEngine,
     },
     Unavailable {
         #[serde(deserialize_with = "tag")]
@@ -424,15 +433,23 @@ mod tests {
             )
             .is_some()
         );
+        for (name, expected) in [
+            ("claude", ForkEngine::Claude),
+            ("codex", ForkEngine::Codex),
+            ("muse", ForkEngine::Muse),
+            ("copilot", ForkEngine::Copilot),
+        ] {
+            assert!(matches!(
+                Preview::decode(json!({"status":"available","session_head":"abcd1234","preview_id":id(9),"engine":name})),
+                Some(Preview::Available { engine, .. }) if engine == expected
+            ));
+        }
+        assert!(Preview::decode(json!({"status":"available","session_head":"abcd1234","preview_id":id(9),"engine":"agy"})).is_none());
+        assert!(Preview::decode(json!({"status":"available","session_head":"abcd1234","preview_id":id(9),"engine":"muse","extra":true})).is_none());
+        assert!(Preview::decode(json!({"status":"available","session_head":"abcd1234","preview_id":Uuid::nil(),"engine":"muse"})).is_none());
         assert!(
             Preview::decode(
                 json!({"status":"available","session_head":"ABCD1234","preview_id":id(9),"engine":"claude"})
-            )
-            .is_none()
-        );
-        assert!(
-            Preview::decode(
-                json!({"status":"available","session_head":"abcd1234","preview_id":id(9),"engine":"copilot"})
             )
             .is_none()
         );

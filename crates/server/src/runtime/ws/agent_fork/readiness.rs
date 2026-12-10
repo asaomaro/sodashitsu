@@ -1,7 +1,7 @@
 //! Observe a fork after the initiating operation confirmed its PTY write.
 mod progress;
 
-use super::{ForkChild, Shared, notice};
+use super::{ForkChild, ForkNameAttempt, Shared, notice};
 use crate::{
     auth::Secret,
     runtime::{
@@ -109,7 +109,8 @@ impl Registry {
         kind: Kind,
         notice: notice::Plan,
         notice_grant: Option<ConnectionGrant>,
-        source_session: Option<Uuid>,
+        source_session: Option<(sodashitsu_protocol::agent_report::ReportedEngine, Uuid)>,
+        name_attempt: Option<ForkNameAttempt>,
     ) {
         let Ok(request) = Request::new(child.workspace_id, child.pane_id, child.run_id) else {
             return;
@@ -132,6 +133,7 @@ impl Registry {
                         started,
                         notice_grant,
                         source_session,
+                        name_attempt,
                     )
                     .await;
             });
@@ -412,7 +414,8 @@ impl Registry {
         child: Child,
         started: Instant,
         mut notice_grant: Option<ConnectionGrant>,
-        source_session: Option<Uuid>,
+        source_session: Option<(sodashitsu_protocol::agent_report::ReportedEngine, Uuid)>,
+        name_attempt: Option<ForkNameAttempt>,
     ) {
         let mut progress = Progress::new(started, child.kind);
         if notice_grant.is_some() {
@@ -462,8 +465,8 @@ impl Registry {
                     let generation = notice_grant.as_ref().map(|_| child.run.manual_input_generation());
                     let mut sample = observe(&shared, &reader, &child, notice_grant.is_some()).await;
                     let report = if notice_grant.is_some() {
-                        if let (Some(source), Ok(Observation::Agent { agent, input_ready })) = (source_session, &mut sample) {
-                            let scope = codex_report(&shared, &reader, agent.id(), source).await;
+                        if let (Some((engine, session)), Ok(Observation::Agent { agent, input_ready })) = (source_session, &mut sample) {
+                            let scope = fork_report(&shared, &reader, agent.id(), engine, session).await;
                             *input_ready &= scope.is_some();
                             scope
                         } else { None }
@@ -499,6 +502,23 @@ impl Registry {
                     return;
                 }
                 Status::Ready => {
+                    // Observe through the ordinary owner path; readiness IDs are
+                    // not names or input authority. The existing monitor owns
+                    // the reservation until this bounded attempt settles.
+                    if let Some(attempt) = &name_attempt {
+                        let until = (Instant::now() + Duration::from_secs(4))
+                            .min(attempt.deadline)
+                            .min(progress.deadline());
+                        let _ = shared
+                            .panes
+                            .observe_graph_name(
+                                attempt.caller.clone(),
+                                attempt.target,
+                                attempt.operation_id,
+                                until,
+                            )
+                            .await;
+                    }
                     if let Some(grant) = notice_grant
                         && let Some(agent_id) = progress.agent_id()
                         && let Some(manual_input) = manual_input
@@ -574,23 +594,38 @@ fn expire(entries: &mut BTreeMap<Uuid, Entry>, now: Instant) {
     });
 }
 
-async fn codex_report(
+async fn fork_report(
     shared: &Shared,
     reader: &ForkReader,
     agent: Uuid,
-    source: Uuid,
+    expected: sodashitsu_protocol::agent_report::ReportedEngine,
+    session_target: Uuid,
 ) -> Option<BindingScope> {
     let actor = reader.input_actor(agent)?;
     let target = shared.agents.bind_fork_read(reader).ok()?;
     let scope = shared.panes.fork_binding_scope(target).await.ok()?;
     let (engine, session) = super::reported_session(scope.check_report().ok()?).ok()?;
-    if engine != sodashitsu_protocol::agent_report::Engine::Codex
-        || session == source
+    if !fork_report_matches(expected, session_target, engine, session)
         || !scope.matches_reported_actor(&actor)
     {
         return None;
     }
     Some(scope)
+}
+
+fn fork_report_matches(
+    expected: sodashitsu_protocol::agent_report::ReportedEngine,
+    target: Uuid,
+    actual: sodashitsu_protocol::agent_report::ReportedEngine,
+    session: Uuid,
+) -> bool {
+    use sodashitsu_protocol::agent_report::{Engine, ReportedEngine};
+    expected == actual
+        && match expected {
+            ReportedEngine::Core(Engine::Codex) => session != target,
+            ReportedEngine::Muse | ReportedEngine::Copilot => session == target,
+            _ => false,
+        }
 }
 
 async fn observe(
@@ -600,14 +635,26 @@ async fn observe(
     for_notice: bool,
 ) -> Result<Observation, Reason> {
     let request = child.request;
-    let sample = async {
-        let target = shared.agents.bind_fork_read(reader)?;
-        shared
-            .panes
-            .observe_agent(shared.agents.admit(target)?)
-            .await
-    }
-    .await;
+    // A display watch can occupy the same observation slot on a fixed cadence.
+    // Retry only an explicit Busy once with a fresh target and admission. The
+    // caller's select continues to bound both attempts by run and deadline.
+    let mut retried = false;
+    let sample = loop {
+        let result = async {
+            let target = shared.agents.bind_fork_read(reader)?;
+            shared
+                .panes
+                .observe_agent(shared.agents.admit(target)?)
+                .await
+        }
+        .await;
+        if matches!(result, Err(Failure::Busy)) && !retried {
+            retried = true;
+            tokio::time::sleep(agents::RUN_INTERVAL).await;
+            continue;
+        }
+        break result;
+    };
     let sample = match sample {
         Ok(sample) => sample,
         Err(Failure::Unauthorized) => return Err(Reason::AuthenticationLost),
@@ -640,6 +687,60 @@ fn no_agent_observation(status: SampleStatus, current_run: bool) -> Result<Obser
 mod tests {
     use super::*;
 
+    #[test]
+    fn muse_notice_requires_exact_new_session_and_codex_still_requires_a_new_one() {
+        use sodashitsu_protocol::agent_report::{Engine, ReportedEngine};
+        let new = Uuid::from_u128(2);
+        let old = Uuid::from_u128(1);
+        assert!(fork_report_matches(
+            ReportedEngine::Muse,
+            new,
+            ReportedEngine::Muse,
+            new
+        ));
+        assert!(!fork_report_matches(
+            ReportedEngine::Muse,
+            new,
+            ReportedEngine::Muse,
+            old
+        ));
+        assert!(!fork_report_matches(
+            ReportedEngine::Muse,
+            new,
+            ReportedEngine::Core(Engine::Codex),
+            new
+        ));
+        assert!(fork_report_matches(
+            ReportedEngine::Copilot,
+            new,
+            ReportedEngine::Copilot,
+            new
+        ));
+        assert!(!fork_report_matches(
+            ReportedEngine::Copilot,
+            new,
+            ReportedEngine::Copilot,
+            old
+        ));
+        assert!(!fork_report_matches(
+            ReportedEngine::Copilot,
+            new,
+            ReportedEngine::Muse,
+            new
+        ));
+        assert!(fork_report_matches(
+            ReportedEngine::Core(Engine::Codex),
+            old,
+            ReportedEngine::Core(Engine::Codex),
+            new
+        ));
+        assert!(!fork_report_matches(
+            ReportedEngine::Core(Engine::Codex),
+            old,
+            ReportedEngine::Core(Engine::Codex),
+            old
+        ));
+    }
     #[test]
     fn fork_readiness_rechecks_an_inconclusive_sample_on_the_same_live_run() {
         for status in [SampleStatus::Stale, SampleStatus::NotRunning] {

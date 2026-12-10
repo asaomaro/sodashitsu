@@ -1,20 +1,20 @@
 //! Local supervision groups and the bounded notice delivered to their target.
-use super::{Error, Result, Rule, View, message::inline_name};
+use super::{Endpoint, Error, Result, Rule, View, message::inline_name};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
 const INTRO: &str = "あなたは Sodashitsu の監督役です。配下の一覧\n";
-const COMMANDS: &str = "\n全構成と現在の実行の識別子は `sodactl graph show --json --url URL` で確認できます。\n状態は `sodactl agent get --workspace UUID --pane UUID --run UUID --url URL` で読み取れます。\nキー入力は `sodactl agent send-keys PANE KEY --url URL` を使います。管理操作には現在の `SODA_SESSION` が必要です。";
+const COMMANDS: &str = "\n全構成と現在の実行の識別子は `sodactl graph show --json --url URL` で確認できます。\n状態は `sodactl agent get --workspace UUID --pane UUID --run UUID --url URL` で読み取れます。\nキー入力は `sodactl agent send-keys PANE KEY --url URL` を使います。管理操作には現在の `SODA_SESSION` が必要です。URL は認証済みの接続先を指定してください。機器の表示名から操作先は決まりません。";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Group {
-    members: BTreeMap<Uuid, Uuid>,
+    members: BTreeMap<Endpoint, Uuid>,
     paused: bool,
 }
 
 impl Group {
     /// The subordinate pane IDs and the configured supervision link for each.
-    pub fn members(&self) -> &BTreeMap<Uuid, Uuid> {
+    pub fn members(&self) -> &BTreeMap<Endpoint, Uuid> {
         &self.members
     }
 
@@ -24,18 +24,19 @@ impl Group {
 }
 
 impl View<'_> {
-    pub fn supervision_groups(&self) -> BTreeMap<Uuid, Group> {
+    pub fn supervision_groups(&self) -> BTreeMap<Endpoint, Group> {
         let mut groups = BTreeMap::new();
         for link in self
             .links
             .iter()
             .filter(|link| matches!(link.rule, Rule::Supervise {}))
         {
-            let group = groups.entry(link.to).or_insert_with(|| Group {
+            let (from, to) = (link.from, link.to);
+            let group = groups.entry(to).or_insert_with(|| Group {
                 members: BTreeMap::new(),
                 paused: true,
             });
-            group.members.insert(link.from, link.id);
+            group.members.insert(from, link.id);
             group.paused &= self.paused || link.paused;
         }
         groups
@@ -46,6 +47,8 @@ pub struct MemberSummary<'a> {
     pub pane: Uuid,
     pub label: &'a str,
     pub kind: Option<&'a str>,
+    /// Relative location and, where known, machine identity; display only.
+    pub context: &'a str,
 }
 
 pub fn notice(members: &[MemberSummary<'_>], budget: usize) -> Result<String> {
@@ -89,7 +92,8 @@ impl MemberSummary<'_> {
         } else {
             kind
         };
-        format!("{label}（pane {pane}・{kind}・手元）\n")
+        let context = inline_name(self.context);
+        format!("{label}（pane {pane}・{kind}・{}）\n", context.trim())
     }
 }
 
@@ -107,11 +111,13 @@ mod tests {
                     pane,
                     label: "実装\x1b[31m\n\t担当\x1b[0m",
                     kind: Some("codex"),
+                    context: "手元",
                 },
                 MemberSummary {
                     pane: another,
                     label: "\n\t",
                     kind: None,
+                    context: "手元",
                 },
             ],
             16 * 1024,
@@ -128,6 +134,26 @@ mod tests {
     }
 
     #[test]
+    fn machine_context_is_one_line_and_keeps_identity() {
+        let pane = Uuid::from_u128(4);
+        let machine = Uuid::from_u128(5);
+        let context = format!("機器 bad\n\x1b[31mname {machine}");
+        let text = notice(
+            &[MemberSummary {
+                pane,
+                label: "worker",
+                kind: None,
+                context: &context,
+            }],
+            16384,
+        )
+        .unwrap();
+        assert!(text.contains(&format!("機器 bad name {machine}")));
+        assert!(!text.contains('\x1b'));
+        assert!(text.contains("認証済みの接続先"));
+    }
+
+    #[test]
     fn notice_preserves_whole_utf8_rows_and_reserves_omissions_and_cli_in_the_budget() {
         let large = "舵".repeat(100);
         let rows = [
@@ -135,11 +161,13 @@ mod tests {
                 pane: Uuid::from_u128(1),
                 label: "先頭",
                 kind: Some("claude"),
+                context: "手元",
             },
             MemberSummary {
                 pane: Uuid::from_u128(2),
                 label: &large,
                 kind: None,
+                context: "手元",
             },
         ];
         let budget = INTRO.len() + rows[0].row().len() + omission(1).len() + COMMANDS.len();

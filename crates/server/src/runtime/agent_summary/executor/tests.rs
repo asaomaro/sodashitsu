@@ -59,7 +59,7 @@ impl Fixture {
     ) -> Operation<Result<Output, Failure>> {
         let exec = self.exec.clone();
         let settings = Settings {
-            engine,
+            engine: engine.into(),
             model: if engine == Engine::Codex {
                 "GPT-5.Fixture"
             } else {
@@ -118,7 +118,10 @@ async fn summary_runner_executes_actual_cli_shapes_in_isolated_directories() {
         let argv = row["args"].as_array().unwrap();
         match engine {
             Engine::Claude => {
-                assert_eq!(option(&row, "--session-id"), result.session_id.as_str());
+                assert_eq!(
+                    option(&row, "--session-id"),
+                    result.session_id.as_ref().unwrap().as_str()
+                );
                 assert_eq!(option(&row, "--model"), "fixture-model");
                 assert_eq!(option(&row, "--effort"), "medium");
                 assert_eq!(option(&row, "--tools"), "");
@@ -140,7 +143,7 @@ async fn summary_runner_executes_actual_cli_shapes_in_isolated_directories() {
             }
         }
         let resumed = fixture
-            .run(engine, Some(result.session_id.clone()))
+            .run(engine, result.session_id.clone())
             .await
             .unwrap();
         assert!(resumed.session_id == result.session_id);
@@ -150,7 +153,10 @@ async fn summary_runner_executes_actual_cli_shapes_in_isolated_directories() {
         } else {
             "resume"
         };
-        assert_eq!(option(&row, flag), result.session_id.as_str());
+        assert_eq!(
+            option(&row, flag),
+            result.session_id.as_ref().unwrap().as_str()
+        );
     }
     assert_eq!(fixture.invocations().len(), 4);
 }
@@ -364,7 +370,7 @@ async fn summary_runner_keeps_only_the_end_of_real_standard_error() {
 #[test]
 fn summary_runner_keeps_typescript_model_names_and_effort_limits() {
     let mut settings = Settings {
-        engine: Engine::Codex,
+        engine: Engine::Codex.into(),
         model: "gpt-5.".to_owned() + &"a".repeat(194),
         effort: "ultra".to_owned(),
     };
@@ -375,7 +381,7 @@ fn summary_runner_keeps_typescript_model_names_and_effort_limits() {
     assert!(matches!(normalized(&settings), Err(Failure::Invalid)));
     settings.model = "provider/model@beta+1".to_owned();
     assert!(normalized(&settings).is_ok());
-    settings.engine = Engine::Claude;
+    settings.engine = Engine::Claude.into();
     assert!(matches!(normalized(&settings), Err(Failure::Invalid)));
     assert!(matches!(
         process::sealed_input(&vec![0; 2 * 1024 * 1024 + 1]),
@@ -473,4 +479,47 @@ fn summary_runner_keeps_retrying_until_group_exit_is_confirmed() {
         }
     });
     assert_eq!(attempts, 3);
+}
+
+#[tokio::test]
+async fn oneshot_runners_reject_dedicated_ids_before_preparing_or_spawning() {
+    let fixture = Fixture::new();
+    for engine in [
+        RunnerKind::Muse,
+        RunnerKind::Agy,
+        RunnerKind::Copilot,
+        RunnerKind::Grok,
+        RunnerKind::Cursor,
+    ] {
+        for resume in [Some(SessionId::parse("dedicated-123").unwrap())] {
+            let exec = fixture.exec.clone();
+            let pool = OperationPool::new();
+            let settings = Settings {
+                engine,
+                model: "fixture".into(),
+                effort: String::new(),
+            };
+            let has_resume = resume.is_some();
+            let operation = pool
+                .start(WAIT, move |context| {
+                    Ok(
+                        exec.run(context, &settings, resume.as_ref(), b"prompt", |_, _| {
+                            panic!("must not spawn")
+                        }),
+                    )
+                })
+                .unwrap();
+            match operation.wait().await {
+                Outcome::Finished(Ok(Err(error))) => assert_eq!(
+                    error,
+                    if has_resume {
+                        Failure::Invalid
+                    } else {
+                        Failure::ModelUnavailable
+                    }
+                ),
+                _ => panic!("unexpected operation result"),
+            }
+        }
+    }
 }

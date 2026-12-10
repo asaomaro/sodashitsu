@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  emptyNotificationView, liveNotices, notificationPacket, notificationReceipt, NotificationScreen,
-  type Decision, type DecisionReceipt, type LiveNotices, type Notice, type NotificationView, type SharedDecisions,
+  emptyNotificationView, inboxNotices, liveNotices, notificationPacket, notificationReceipt, NotificationScreen,
+  type Decision, type DecisionReceipt, type InboxNotices, type LiveNotices, type Notice, type NotificationView, type SharedDecisions,
 } from '../src/notifications';
 
 const id = (serial: number) => `00000000-0000-0000-0000-${serial.toString(16).padStart(12, '0')}`;
@@ -28,6 +28,8 @@ function harness() {
   let count = 100;
   let view: NotificationView = emptyNotificationView;
   const liveCalls: Array<ReturnType<typeof pending<LiveNotices>> & { workspace: string; watch: string; current: () => boolean }> = [];
+  const inboxCalls: Array<ReturnType<typeof pending<InboxNotices>> & { watch: string; current: () => boolean }> = [];
+  const retired: Array<{ watch: string; current: () => boolean }> = [];
   const sharedCalls: Array<ReturnType<typeof pending<SharedDecisions>>> = [];
   const updates: Array<ReturnType<typeof pending<DecisionReceipt>> & { request: Decision; current: () => boolean }> = [];
   const screen = new NotificationScreen({
@@ -36,6 +38,10 @@ function harness() {
       liveCalls.push(request);
       return request.result;
     },
+    subscribeInbox: (watch, current) => {
+      const request = { ...pending<InboxNotices>(), watch, current }; inboxCalls.push(request); return request.result;
+    },
+    unsubscribeInbox: async (watch, current) => { retired.push({ watch, current }); },
     subscribeDecisions: () => {
       const request = pending<SharedDecisions>();
       sharedCalls.push(request);
@@ -51,10 +57,21 @@ function harness() {
     const call = liveCalls[index]!;
     call.resolve(live(call.workspace, call.watch, notices));
   };
-  return { screen, liveCalls, sharedCalls, updates, resolveLive, view: () => view };
+  return { screen, liveCalls, inboxCalls, retired, sharedCalls, updates, resolveLive, view: () => view };
 }
 
 describe('notifications protocol', () => {
+  it('strictly decodes the cross-workspace inbox and rejects duplicate owners and malformed envelopes', () => {
+    const envelope = { watch_id: id(5), revision: '1', notices: [row, other] };
+    expect(inboxNotices(envelope).notices).toEqual([row, other]);
+    expect(notificationPacket({ event: 'notification_inbox_changed', ...envelope }, 100)?.type).toBe('inbox');
+    expect(() => inboxNotices({ ...envelope, workspace_id: row.workspace_id })).toThrow();
+    expect(() => inboxNotices({ ...envelope, notices: [row, { ...other, pane_id: row.pane_id }] })).toThrow();
+    expect(() => inboxNotices({ ...envelope, notices: [row, { ...other, notice_id: row.notice_id }] })).toThrow();
+    expect(() => inboxNotices({ ...envelope, revision: '0' })).toThrow();
+    expect(() => inboxNotices({ ...envelope, revision: '18446744073709551616' })).toThrow();
+    expect(() => inboxNotices({ ...envelope, notices: Array.from({ length: 65 }, (_, i) => ({ ...row, pane_id: id(i + 1000), notice_id: id(i + 2000) })) })).toThrow();
+  });
   it('accepts canonical revision values and validates both envelopes independently', () => {
     const first = { workspace_id: row.workspace_id, watch_id: id(5), revision: '1', notices: [row] };
     expect(liveNotices(first).revision).toBe(1n);
@@ -82,6 +99,40 @@ describe('notifications protocol', () => {
 });
 
 describe('notification screen', () => {
+  it('retains a known decision receipt after the live row disappears first', async () => {
+    const h = harness(); h.screen.selectInbox(1, true);
+    const first = h.inboxCalls[0]!;
+    first.resolve({ watch_id: first.watch, revision: 1n, notices: [row] });
+    h.sharedCalls[0]!.resolve(shared()); await Promise.resolve();
+    const deciding = h.screen.decide(row, 'resolved');
+    h.screen.receive({ type: 'inbox', snapshot: { watch_id: first.watch, revision: 2n, notices: [] } });
+    const receipt: DecisionReceipt = { revision: 2n, record: { ...row, status: 'resolved', at: 1 } };
+    h.updates[0]!.resolve(receipt);
+    expect(await deciding).toEqual(receipt);
+    expect(h.view().live).toEqual([]);
+  });
+  it('joins inbox and shared decisions across workspaces, ignores old watches and retires only its old watch', async () => {
+    const h = harness();
+    h.screen.selectInbox(1, true);
+    const first = h.inboxCalls[0]!;
+    h.sharedCalls[0]!.resolve(shared()); await Promise.resolve();
+    expect(h.view().phase).toBe('loading');
+    first.resolve({ watch_id: first.watch, revision: 1n, notices: [row, other] }); await Promise.resolve();
+    expect(h.view().waiting).toEqual([row, other]);
+    const decision = h.screen.decide(other, 'resolved');
+    h.screen.receive({ type: 'shared', snapshot: shared(3n, 'resolved', other) });
+    h.updates[0]!.resolve({ revision: 2n, record: { ...other, status: 'deferred', at: 1 } });
+    await decision;
+    expect(h.view().waiting).toEqual([row]);
+    h.screen.select(row.workspace_id, 1, true);
+    expect(h.retired.map(item => item.watch)).toEqual([first.watch]);
+    expect(h.retired[0]!.current()).toBe(true);
+    h.screen.receive({ type: 'inbox', snapshot: { watch_id: first.watch, revision: 2n, notices: [other] } });
+    h.resolveLive(0); h.sharedCalls[1]!.resolve(shared()); await Promise.resolve();
+    expect(h.view().waiting).toEqual([row]);
+    h.screen.selectInbox(2, true);
+    expect(h.retired[0]!.current()).toBe(false);
+  });
   it.each(['live', 'shared'])('requires both initial replies when %s arrives first', async first => {
     const h = harness();
     h.screen.select(row.workspace_id, 1, true);

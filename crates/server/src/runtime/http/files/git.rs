@@ -2,13 +2,14 @@ use super::*;
 use crate::runtime::git_history::{self, Failure as GitFailure};
 
 pub(super) const PATH: &str = "/api/v1/files/git-history";
+pub(super) const GRAPH_PATH: &str = "/api/v1/files/git-graph";
 pub(super) const DIFF_PATH: &str = "/api/v1/files/git-commit-diff";
 pub(super) const STATUS_PATH: &str = "/api/v1/files/git-status";
 pub(super) const WORKTREE_DIFF_PATH: &str = "/api/v1/files/git-worktree-diff";
 
 pub(in crate::runtime) fn body_limit(path: &str) -> Option<usize> {
     match path {
-        PATH | STATUS_PATH => Some(1024),
+        PATH | GRAPH_PATH | STATUS_PATH => Some(1024),
         DIFF_PATH | WORKTREE_DIFF_PATH => Some(limits::SMALL_BYTES),
         _ => None,
     }
@@ -81,6 +82,23 @@ pub(super) async fn history(
             let request = core::ScopeRequest::parse(&body)
                 .map_err(|_| GitFailure::Scope(Failure::Invalid))?;
             shared.git_history.execute(caller, request, deadline).await
+        }
+        .await,
+    )
+}
+
+pub(super) async fn graph(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let deadline = git_history::deadline();
+    output(
+        async {
+            let caller = request_owner(&headers, &shared)?;
+            let request = core::ScopeRequest::parse(&body)
+                .map_err(|_| GitFailure::Scope(Failure::Invalid))?;
+            shared.git_history.graph(caller, request, deadline).await
         }
         .await,
     )

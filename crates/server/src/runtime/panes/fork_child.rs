@@ -51,7 +51,7 @@ impl Drop for ForkReservation {
 #[derive(Clone)]
 pub(in crate::runtime) struct ForkSource {
     pub scope: BindingScope,
-    pub engine: sodashitsu_protocol::agent_report::Engine,
+    pub engine: sodashitsu_protocol::agent_report::ReportedEngine,
     pub connection: ConnectionGrant,
     pub cancellation: Arc<RunSendGate>,
     pub directory: Arc<ProcessDirectory>,
@@ -63,14 +63,22 @@ pub(in crate::runtime) struct ForkSource {
 impl ForkSource {
     pub(in crate::runtime) fn new(
         scope: BindingScope,
-        engine: sodashitsu_protocol::agent_report::Engine,
+        engine: impl Into<sodashitsu_protocol::agent_report::ReportedEngine>,
         connection: ConnectionGrant,
         cancellation: Arc<RunSendGate>,
         directory: Arc<ProcessDirectory>,
         deadline: Instant,
         reservation: Arc<ForkReservation>,
     ) -> Result<Self> {
-        if scope.observation_request().pane_id() != reservation.pane {
+        let engine = engine.into();
+        if scope.observation_request().pane_id() != reservation.pane
+            || !matches!(
+                engine,
+                sodashitsu_protocol::agent_report::ReportedEngine::Core(_)
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Muse
+                    | sodashitsu_protocol::agent_report::ReportedEngine::Copilot
+            )
+        {
             return Err(Error::Conflict);
         }
         Ok(Self {
@@ -402,7 +410,76 @@ impl State {
     }
 }
 
+#[derive(Clone)]
+pub(in crate::runtime) struct ForkMspWrite {
+    source: ForkSource,
+    child_run_id: Uuid,
+    child: super::owner::BindingRun,
+    probe: ObservationProbe,
+}
+impl ForkMspWrite {
+    pub(in crate::runtime) fn prepare(
+        &self,
+        launcher: &InitialLaunch,
+        search: &std::ffi::OsStr,
+    ) -> bool {
+        let Some(origin) = self.source.scope.reported_origin() else {
+            return false;
+        };
+        let Some(current) = origin.directory(self.source.deadline) else {
+            return false;
+        };
+        let Ok(child) = self.probe.root_shell_directory(self.source.deadline) else {
+            return false;
+        };
+        if !current.same_directory(&self.source.directory)
+            || !self.source.matches_child_directory(&child)
+        {
+            return false;
+        }
+        let Some(remaining) = self.source.deadline.checked_duration_since(Instant::now()) else {
+            return false;
+        };
+        let Ok(cancel) = Cancellation::new(remaining) else {
+            return false;
+        };
+        launcher.revalidate(search, &cancel).is_ok()
+    }
+    pub(in crate::runtime) fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        self.source
+            .scope
+            .publish_report_to_run(
+                &self.source.connection,
+                self.child_run_id,
+                &self.child,
+                || {
+                    Ok(self
+                        .source
+                        .cancellation
+                        .while_open(|| {
+                            (Instant::now() < self.source.deadline
+                                && !self.child.manual_input()
+                                && self.probe.has_root_foreground()
+                                && self.source.scope.matches_reported_foreground())
+                            .then(write)
+                        })
+                        .flatten())
+                },
+            )
+            .ok()
+            .flatten()
+    }
+}
+
 impl ForkChild {
+    pub(in crate::runtime) fn msp_write(&self, source: ForkSource) -> ForkMspWrite {
+        ForkMspWrite {
+            source,
+            child_run_id: self.run_id,
+            child: self.run.clone(),
+            probe: self.probe.clone(),
+        }
+    }
     pub(in crate::runtime) async fn submit(
         &self,
         source: ForkSource,
@@ -438,11 +515,36 @@ impl ForkChild {
     }
 
     pub(in crate::runtime) async fn wait_for_shell(&self, source: &ForkSource) -> Result<u64> {
-        let deadline = source.deadline.min(self.started + Duration::from_secs(15));
+        self.wait_for_shell_until(
+            source,
+            source.deadline.min(self.started + Duration::from_secs(15)),
+            self.started,
+            false,
+        )
+        .await
+    }
+
+    pub(in crate::runtime) async fn wait_for_shell_fresh(
+        &self,
+        source: &ForkSource,
+    ) -> Result<u64> {
+        self.wait_for_shell_until(source, source.deadline, Instant::now(), true)
+            .await
+    }
+
+    async fn wait_for_shell_until(
+        &self,
+        source: &ForkSource,
+        deadline: Instant,
+        started: Instant,
+        require_no_input: bool,
+    ) -> Result<u64> {
         let mut sequence = 0;
-        let mut quiet_since = self.started;
+        let mut quiet_since = started;
         while Instant::now() < deadline {
             if !self.run.is_current()
+                || (require_no_input
+                    && (self.run.manual_input() || !self.probe.has_root_foreground()))
                 || !source.scope.matches_reported_foreground()
                 || source.cancellation.while_open(|| ()).is_none()
                 || source.connection.check().is_err()
@@ -467,6 +569,17 @@ impl ForkChild {
                             return Err(Error::Conflict);
                         }
                         if self.probe.output_sequence() == Ok(sequence) {
+                            if require_no_input
+                                && (Instant::now() >= deadline
+                                    || !self.run.is_current()
+                                    || self.run.manual_input()
+                                    || !self.probe.has_root_foreground()
+                                    || !source.scope.matches_reported_foreground()
+                                    || source.cancellation.while_open(|| ()).is_none()
+                                    || source.connection.check().is_err())
+                            {
+                                return Err(Error::Conflict);
+                            }
                             return Ok(sequence);
                         }
                     }

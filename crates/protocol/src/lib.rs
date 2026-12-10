@@ -1,4 +1,8 @@
 //! Current native terminal frames. Raw PTY bodies are borrowed without text decoding.
+#[cfg(feature = "json")]
+pub mod agent_display;
+#[cfg(feature = "json")]
+pub mod graph_agent;
 use std::{error::Error, fmt};
 use uuid::Uuid;
 /// Default per-connection request budget on the management WebSocket.
@@ -194,11 +198,27 @@ pub mod agent_summary;
 pub mod agent_transfer;
 #[cfg(feature = "json")]
 pub mod agent_usage;
+#[cfg(feature = "json")]
+pub mod agent_usage_accounts;
+#[cfg(feature = "json")]
+pub mod agent_usage_report;
+#[cfg(feature = "json")]
+pub mod browser_context;
+#[cfg(feature = "json")]
+pub mod child_control;
+#[cfg(feature = "json")]
+pub mod child_transcript;
+#[cfg(feature = "json")]
+pub mod child_usage;
 pub mod clipboard_image;
+#[cfg(feature = "json")]
+pub mod codex_children;
 #[cfg(feature = "json")]
 pub mod desktop_conversation;
 #[cfg(feature = "json")]
 pub mod desktop_reminders;
+#[cfg(feature = "json")]
+pub mod desktop_view;
 #[cfg(feature = "json")]
 pub mod dropped_file;
 #[cfg(feature = "json")]
@@ -221,6 +241,8 @@ pub mod pane_question;
 #[cfg(feature = "json")]
 pub mod project_exec;
 #[cfg(feature = "json")]
+pub mod resource_monitor;
+#[cfg(feature = "json")]
 pub mod session_tools;
 #[cfg(feature = "json")]
 pub mod subagent_report;
@@ -235,3 +257,36 @@ pub mod work_memory;
 
 #[cfg(feature = "json")]
 pub mod terminal_files;
+
+#[cfg(feature = "json")]
+pub mod workspace_organization;
+#[cfg(feature = "json")]
+pub mod worktree_management;
+
+#[cfg(feature = "json")]
+pub mod custom_commands;
+#[cfg(feature = "json")]
+pub mod terminal_launch;
+
+#[cfg(feature = "json")]
+pub mod web_preferences;
+
+#[cfg(feature = "json")]
+pub mod statusline_wrap;
+
+#[cfg(feature = "json")]
+pub mod agent_usage_account_cost;
+
+#[cfg(feature = "json")]
+pub mod agent_usage_insights;
+
+#[cfg(feature = "json")]
+pub mod agent_usage_analysis;
+
+#[cfg(feature = "json")]
+pub mod desktop_cdp;
+
+#[cfg(feature = "json")]
+pub mod cursor_child_report;
+#[cfg(feature = "json")]
+pub mod cursor_usage_report;

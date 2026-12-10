@@ -1,0 +1,661 @@
+# 判断記録
+
+- D1 (2026-12-05): 利用者の追加指示により、再構成Vueを必ず維持するという前提は撤回。既存Vueと依存制御の解析を先行し、既存が優れる領域は既存実装を採用する。単なるCSS差替えでは完了としない。
+- D2: full/autonomous。既存全画面/入力/接続制御に関わるためlightではない。UIの実装開始は比較に基づく採否が出てから。必要な候補判断のみ利用者へ提示する。
+- D3: 旧workspace-organizationのT1は01c7aea5として保持。T2の未コミットCLI/TUI/Webは編集停止・現状保持し、独自WorkspaceOrganization画面をそのまま完成させない。後続の解析で既存sidebar/menuとの接続へ再割当する。未完了を完了へ書き換えない。
+- D4: 外観の基準と機能解析の初期固定sourceは /workspaces/sodashitsu-main-live-assistant-agents HEAD176b20258b2082fa92b70abebc07e08e3023caef。参照元はread-only。利用者の稼働版HEADとの差は別途確認して記録する。
+
+- D5: 20利用単位のsource/control比較を docs/migration/frontend-audit.md に集約。shellだけのCSS差替えを退け、既存Vueの画面/制御を採用する。nativeの結果分類/run/所有/期限等は接続境界で保持する。採用予定の旧Vueが旧state/旧共有tab移行等を含む場合、それらは除去し現役機能だけを再利用する。
+- D6: 稼働TS作業フォルダのHEAD27d6075は10/18で固定source176b2025(11/13)の祖先。現役基準を古いHEADへ戻さず、固定sourceを継続。未コミットsourceは対象にしない。
+
+- D7: sourceのConnectionPort.login成功後connectを呼ぶ順と、native Client.login内でstartする順が違う。接続を二重起動しないよう、通常認証処理の分離など最小の接続修正をT2で行う。接続済み扱いの架空権限やconstant no-opで迂回しない。
+
+- D8: T7の正式な全ケース/画像比較はtest工程で一度実施する。T7 codingは配布候補・整理・fixture/手順準備であり、正式PASS前に全ACを受入へしない。T1の候補は選定/理由/未決定状態まで確定し、本採用は回答を待つ。
+
+- D9: nativeのpane起動はruntime/panes/owner.rs::prepare_startでLiveConfig::defaultを使用。scrollbackの取得元はterminal::LiveConfigで、PTY queueのLimitsではない。browser-contextはその実構成値とversion/OS/取得可能なhostnameだけを通常cookieで提供し、サイズ権限を作らない。
+
+- D10: T2の中間候補は通常productionを切替えず、隔離loopback HTTP配信/proxyで既存Vueから実native認証/API/WS/PTYを検証する。Rust埋込配布からの正式全経路・画素比較はD8どおりT7/testへ集約し、各taskごとにserverを再コンパイルしない。T2の限定PASSを正式配布や全機能同等性と混同しない。
+- D11: T2独立点検R2で非選択paneの再表示時resize欠落を検出。2round上限は増やさず、修正と限定回帰を行い、未再点検部分を明記してfresh finalで判定する。
+
+- D12: T3の作成時cwd/shellはstartupとliveの所有がサーバにあるため、policy-based terminal-launch current APIを単一作成intentとして追加する。明示cwd/shellの既存APIは現役利用なので維持。backend新3moduleと登録部、graph_worktreesのpanes内可視性拡張を対象へ追加する。原典解析で欠落が判明したためであり、別UIや旧wireの互換処理は追加しない。frontendを途中READYで固定後、backendへ直列に移る。
+
+- D13: 共有設定の内部表現は、Field enumの閉じたキー集合と項目別の型/複合構造/上限検証を持つopaque Valuesを採用する。Deserialize時に検証し、未検証の内部mapは公開しない。未知key/valueを保存する旧SharedPrefs passthroughではない。型ごとの大量のRustフィールド宣言を再実装するより、既存Vueの複合設定との境界を小さく維持できるため。原典比較で不足したassistantの2テーマを補い、ACTIONS/NAVIGATE全IDの一致、CSS20項目・rowtokens・commandID・tabbar型をrootが確認した。
+
+- D14 (利用者追補): 「再発明したvueで、既存のvue側に不具合が解消出来ているものがあれば取り込んで」に従い、F5/AC8と利用単位のT8を現在workへ追加する。元画面採用を続け、実証できる改善を逆移植する一つのまとまりとし、欠陥ごとにworkを増やさない。T8はT1から独立着手、対象をT3のadapter/settingsファイルと分離。T7着地にはT8も必要。移行全体の67行・重み・受入率は変更しない。
+
+- D15: 既存ConfirmDialogへcurrent管理APIのinspect結果と一回限りwitnessを保持し、確認時のlayout/run/接続・対象を照合する。Vueのreactive storeを通る能力値はUI境界でmarkRawにする。観測していないreturn historyはnoneとしてdomain通常fallbackを使い、架空のproofを作らない。選択していたpaneが消えた時だけ既存repairViewへnative focusを渡す。関連worktree一括close/非表示対象は未接続として明示拒否しT3完了とはしない。元画面の見た目を維持し、閉鎖の影響は同じ確認ダイアログ内に表示する。
+
+- D16: T3の既存Sidebar操作を成立させる具体化はt3-organization-gaps.mdへ置く。current文書のu位置はSessionDocument公開/保存の一箇所で持ちSnapshotと二重保持しない。Gitの既存bounded観測/順位を再利用し、unknownをsingleton成功へ変換しない。graph専用の受信loop/新registryを移植せず、既存transfer_identity同様の有界I/O待ちとauth/grant再照合で直列所有を維持する。新DTOはRust自身の通常保存/操作で、旧Node形式救済ではない。公開応答target_idのnullable化に必要なTUI/sodactl型比較のみ、既存WIPを捨てず対象へ追加する。上流レビューround上限を増やさず、新契約と修正は後続の全体reviewへ明示継承する。
+
+- D17: 残認証はt3-auth-connection.mdの既存worker/通常auth.jsonで結線する。追加方式の全体試行上限は429と実残り時間を返す。原典の秘密やコードに応じたエラー細分化は増やさず、既存LoginViewの待機表示を利用する。OTP/TOTPのsessionとcounter保存前公開を防ぐため、通常token/内部IssueSession共通の発行候補を保存後公開へ最小抽出し、Storageエラーは認証failclosed。これは新保存基盤や旧Node互換ではない。
+
+- D18: worktree削除はt3-worktree-removal-boundary.mdの狭い既存Landlock拡張で進める。内容の削除権限はpinned checkout/selected adminだけ、親はREMOVE_DIRのみ。原典も防いでいないsame UIDの最終名前差替えについて完全inode削除保証を新要件にしない一方、外部ファイル内容の読取/変更/削除を許可しない。前後の実状態を照合し、Git非0を未実行と偽らずpartial/unknownを保持する。実Gitの通常/force/差替え検証に通るまでremove受入とはしない。現在のlist/create段階ではremoveは明示unavailable。
+
+- D19: 認証HTTPの受理前try_lock_ownedで同時受付を有界化し、guardを保存・結果集計まで所有する。キュー待ちのdetached taskを新設しない。原典の接続元別/全体の試行窓は維持、競合の負荷拒否は429/Retry-After=1。以後、小さなHTTPエラー保持修正だけのために巨大なserver libの同じ試験を再コンパイルせず、実binと同じprivate HTTP回帰で前後を確認し、次のRust機能batchで必要lib対象をまとめる。
+
+- D20: PTYの色/明暗照会に対する現在テーマは、t3-settings-completion.mdの単一normal WS `terminal_theme` と既存購読/run/成功resizeの記録で結線する。paletteのRGB/ANSI16とappearanceは固定原典表から送り、Rust側のANSI16〜255とcellpixelsを保持する。色の報告はサイズ権限を作らず、fit解除/購読解除/接続・run失効で優先記録を失効する。新しいview申告やサイズ調停・旧client.themeのwireは導入しない。boot/選択色は実検証済だが、PTY契約は実queryと所有対象試験に通るまで受入にしない。
+- D21: 実Chromiumで、端末からsettingsをkeydownで開くとkeyupがdialogへ届き、戻った直後のIME確定が欠落することを再現した。端末由来settingsのみ同じ実キーのkeyupをconsumeしてから開く。ルーター決定とkeydown消費、mouse/menu/ExtraKeys、他アクションは維持する。旧依存の内部旗操作・偽modifier・timer・全actionの遅延は入れない。取消は実term/DOMfocus/接続と選択に結び、global設定のためrun/resize権限を新条件にしない。原典にある他モーダルの未実証の問題へ範囲を広げず、同じcomposition/PTY回帰で正例を確認する。
+
+- D22: 独自コマンドは`t3-custom-commands.md`の現行catalogueと3種の所有経路で実装する。一時paneが正常終了して応答前に復帰済みなら`pane_finished`を返し、存在しないpaneやshell成功へ偽装せず画面はfocusを移さない。popupのlaunch UUIDは物理接続中に再利用しない（履歴上限1024、切断で回収）。待機中closeのためrunの応答待ちをWS受信loopから分離し、各接続のpendingは1件に制限する。shellのsetsidだけを行うpre_execは限定独立点検findings0。正式T3taskcheck/最終reviewの代用にはしない。
+
+- D23: T3独立点検R1/R2でpopup遅成功close、非同期手動pasteのFIFO予約、許可待ち期限の3件を修正する。各回帰は新testだけで修正前失敗→修正後PASS。手動pasteを既存transfer jobへ載せるが、通常textはpasteInputで送りKitty IMEへ変換しない。許可待ちを手動pasteだけ維持し、shortcutの2秒fallbackは保つ。taskcheck上限2を増やさず、R2修正の独立再確認はfresh finalへ明記継承。T3限定完了はD8/D10の候補範囲で、配布・画像・実機や全体受入率を前倒ししない。
+
+- D24: T4は既存Rust API/controllerが揃う予約の利用経路から検証し、グラフ契約の不足調査を続ける。元画面を維持し、sourceの既存unknown statusを採用側にも戻して結果不明を表示、未編集日時のmsを既存parseScheduleTimeで保持。原典browser一覧に含まれるdesktop reminderはnativeではdevice所有の別APIであり、架空jobsの合成や全device列挙をせずT6の権限確認へ継承する。新たなCASや旧形式救済を予約接続の前提にしない。
+
+- D25: T4グラフは既存GraphCanvas/LinkPanel/storeを現行の配置・設定・系譜・履歴へ接続し、同じrevisionを揃えたsnapshotだけを公開する。実行回数と手動停止/上限停止はdomainの実値を公開し、履歴から推定しない。strictなCLI/TUI/Web読取りも同時更新し、旧shape救済は作らない。更新中のreadを無限延長せず、一致した最初の読取りを確定して通知を後続読戻しにまとめる。上限通知は常時の既存native watchを単一authorityとし、画面の差分通知を重ねない。graphの候補確認はローカル通常paneと線に限り、agent起動/端末窓/遠隔接続・正式T4taskcheckは後続とする。
+
+- D26: 同じ物理WSで次の名前付きagentを明示起動する際、前のname reservationがPendingなら保護し、Bound/Failedはslotを譲る。既存NameLease Dropはstart receiptのみを閉じ、確定済みagentの名前を消さない。未知の存在記録はfail closedを維持する。start_exists自体の意味や取消/失効/PTY受領の所有を変更しない。既存の私有実WS fixtureで修正前後とPending保護・確定名保持を検証し、この限定guardのために巨大server lib test binaryを再codegenしない。正式T4taskcheck対象に含める。
+
+- D27: T4のグラフ追加は原典のsplit(direction/newCwd)→agent.start→監督線という一連操作を保持し、既存native agent_startの段階別receiptと同WS name_statusへ結ぶ。graphPaneAdd自体を拡張しない。actual PATHから利用可能な種類のみ既存ラベルで示す。両段expected=null/unwrittenだけは無入力を確認できるため既存busy retry対象とし、interrupt済/partial/unknown/名前未確定は盲目再起動しない。起動確定後の監督線失敗は開始済状態を保持し線だけ再試行する（原典の二重起動問題も解消）。旧form/機器/接続/選択からの遅い応答で焦点を移さない。graph端末窓はこの確認に含めず後続。
+- D28: 会話本文はRustのkind/session_id/end/nextと記録版cursorをそのまま検査する小さなdecoderから接続する。Copilot UUIDは原文保持。sessionの検証は既存toolsの純粋identity部分を共用し、仮revisionや仮agent値を用いない。decoder単体の成功を本文UI/要約/メモ完了と数えない。
+
+- D29: 元の要約設定「未設定へ戻す」を既存revision-checked保存へ結ぶため、同じagent_summary_settings_setのsettingsに明示nullを許す。clear後も保存revisionを保持しCAS ABAを作らない。missing fieldをclearへ解釈しない。初期missing fileは通常の{revision:null,settings:null}、通常clear済は{revision:UUID,settings:null}と区別する。既存atomic保存/共有通知/受理後ownerを使い、新しい移行処理や保存queueを追加しない。paneなしmodel catalogと強制refreshは別の未了契約として残す。
+
+- D30: 原典の設定画面はpaneなしでもモデル候補を取得するため、通常管理WSのagent_summary_model_options(kind,refresh明示必須)を既存の有界Catalog brokerへ結ぶ。brokerは毎回live CLI取得を試し、実local-cacheへ戻る場合はsourceを保持する。paneの架空targetや旧request fallbackは作らない。既存pane-scoped catalogは独立した現行利用経路のため維持する。
+
+- D31: 会話/Toolsは実reportのkind/sessionとrunに結び、完全AgentInfoの欠測値を埋める代わりに既存ヘッダー/メニューを実session capabilityから表示する。reportedAtは診断の欠測として扱い、入力・保存権限には使わない。表示tabと開いた窓のsource watchだけを保持し、同じconversation pending枠へ直列登録、hidden/切断/退役で解除する。待機の正本は現reportWatchesの未開始項目とし退役closureを別配列に蓄積しない。
+- D32: 受理済みメモ保存/削除は送信前に画面/source ownerを確認し、送信後は同物理接続と固定ReportRefで実応答を相関する。画面適用は別のgeneration/ownerで制限し、旧source成功ackを結果不明へ誤分類しない。真に不明なら元target/source/操作/fieldsを保全して保存を止め、同対象readbackと明示照合後にのみ解除。要約設定の未確定draftもreadback同値でのみ確定し、相違をUI入力の消失や自動再送で隠さない。
+
+- D33: 履歴再開はcurrent agent_resume一回が返す実child/runと同workspaceの実tabを確認してから既存view.setView→focusPaneへ適用する。nativeは新tabを作るためsource tab一致を要求しない。原典の配列を毎回生成するwatchは同値のMap更新でも世代を失効させるため、個別primitive getterを比較する。再開のための別splitや遅成功の盲目再送はしない。
+- D34: 要約設定の原典watchも個別getterへ変更する。同kindのモデル/effort更新だけでcatalogを再取得して入力を無効化しない。実ACKを保留したbrowser回帰の修正前失敗/修正後成功を根拠とし、共有Client FIFO自体の変更はしない。原典に確認した問題は不要な再取得であり、nativeで観測したtimeout再接続までTSの不具合と断定しない。
+
+- D35: 完全AgentInfoのsince/完了回/共有既読は受理済PTY ownerの表示timelineから得る。既存timelineのgrace/gap/confirmed evidenceを再利用しgraph入力proofの寿命から分ける。ordinary/graph通常観測を共有し、追加表示需要はnormal grant/既存admissionとglobal有界1pendingへ結ぶ。期限でactual process continuityを失った場合はunknown/new instanceを許し、counter維持のため入力pinを延命しない。通常WSの対象用途のwatch/seenだけを追加し、汎用bus/新pool/永続化や全pane高速pollingを作らない。具体wireは実装時照合中、未完のT4へ含める。
+- D36: グラフ端末窓は既存Vueの窓/store/同一端末要素を維持し、native側のClient.viewを唯一の可視集合所有点としてbaseと窓を合成する。窓は既存最大3、current run/paint/ACK/入力FIFO/resizeを再利用。旧pane.attachの擬似成功や未提供takeoverを作らず、実際の可視・購読・描画を確認して開く。配布入口と他機能は変更せず、限定実検証と正式T4taskcheckまで未受入とする。
+
+- D37: グラフ窓からbaseへ戻る実入力で、同active paneの通常fit再commitが新しいviewRevisionを発行し入力queueのownerを誤失効する回帰を再現。描画/resize用viewRevisionと入力寿命を分け、graph mode/実active変更だけでinputScopeを進める。physical connection/可視/membershipと既存Clientのrun/entry/active fenceは保持し、同一targetの通常fitでは送信待ちを捨てない。元Vueのバグとは数えず、今回のnative接続で導入した不具合として修正した。
+
+- D38: display snapshot/seen/adoptionの新guardは既存のSource→connection→run順を維持し、複数runはgraph deliveryと同じrun UUID順で取得する。SourceはRwLockの共有readでありreader同士の直列化を仮定しない。root静的照合で逆順を発見したため修正。単pane実2WSの成功をmulti-run競合や移動の成功へ拡張せず、未検証境界を正式reviewへ継承する。
+
+- D39: 表示値はactual workspace/pane/runと対応し、既知の停止statusを古いframe/displayで上書きしない。実serverの観測時刻を保持し、同一captureの再掲で延命しない最大5秒のmonotonic受信期限も持つ。鮮度だけの更新はreceipt/expiryへ反映し、Vueの意味的な再描画は状態/instance/完了回/共有既読/名前等の変更時へまとめる。原典の固定verifiedはdescriptorとして保持し、観測confidenceには転用しない。focus操作前に表示tupleを捕捉し、実focus確定後に同物理接続からseenを送る。初期復帰/resizeは既読にしない。
+
+- D40: 利用状況は既存native集計/認証・run・report scopeと既存Vue dashboard/PaneInfo/storeを使う。記録時刻と子ファイル件数の欠測をnullableで公開し、受信時刻/子報告件数で代用しない。Copilotのpoll時刻fallbackを廃止。入力・本文と共有する処理枠を維持し、可視需要64件までを1物理readで巡回する。source/接続世代で最新読取りを採用し、実記録時刻の大小で新しい結果を捨てない。remote/アカウント枠/資源はこの段階の証拠に含めず、架空値や単価表を作らない。
+- D41: usage crate検証で未変更ToDoの記録置換試験が通常並列時だけ失敗。read_window_stableが旧inodeのmetadata変更を検知した時、共有SearchがNoneへ分類し、ToDoの早期Limited returnが最後の同名確認を飛ばす。旧本文は公開しないが対象変更の分類が不一致。旧inodeの長さを変えるtestだけで修正前失敗を確定し、ToDoの当該早期return前だけ同名確認する。共有Searchや他の読み手の分類は変更しない。TS版の不具合とは数えない。
+
+- D42: 資源画面とフッターは既存Vueを維持し、現行Rustに不足していた実測APIだけ追加する。既存rustixのtickHz/pageSizeとowned PTY rootを用い、新ライブラリ/unsafe/常駐timerや任意PID指定を作らない。normal管理接続と各callerの失効・publicationを維持し、hostのみはproc全走査をせず、host/fullの共有cacheと1物理pendingを使う。RAM/CPU/名前等の欠測はnullableで扱い0を補わない。Linux/WSLの値とWindows host/desktop報告を区別し、後二者を未取得のまま表示する。プロセスのCPUは1コア100%・RSSは共有ページ重複を含む原典の単位を維持する。
+
+## D43: forkは既存ダイアログと現行操作所有を接続する
+原典AgentForkRunner/ActionDispatcherとnative checkoutをrootが照合。元フォルダは両者とも実Git root。通知の事前可否は送信時と同じRust predicateから必須nullable値で返し、ブラウザに判定を複製しない。原典にある子の自動命名はnativeに未実装であり架空のnameを補わない。元選択を維持し、実receipt・runから既存導線で子へ移動する。T4の全機能受入とは別の候補接続。
+
+## D44: 単一ペインの状態観測に通常操作の取得間隔を残す
+実GUIでfork preview全15要求がcapacityとなる競合を確認。root/Solの内部照合ではlease漏れではなく、表示の250ms周期とrunの250ms取得間隔が一致する位相固定。実候補が1ペインの場合だけ次の表示観測を500msにし、複数候補の250ms巡回と既存の権限・入力proof・上限を維持する。新しい待機列やproofの使い回しは導入しない。同じbrowser fixtureで修正前失敗と修正後成功を確認する。高負荷や全ての競合で無条件に成功するとは主張しない。
+
+## D45: 稼働中の子は既存報告のスナップショットと受領時刻を表示する
+rootが原典SubagentTracker/Transcript/Historyの責務を照合。active一覧の開始時刻はserverでの最初の受領であり、正式な終了履歴の時刻ではない。既存Reports/Tracker/HTTPの上限と親切替を保ち、hook wireは不変更。Vueは既存report watch/失効とagent表示instanceを共有し、可視対象最大64を単一HTTPで巡回する。親の退役を観測した旧応答は拒否する。独立HTTP/WS間で失効到着前まで固定親世代を保証する契約や子本文の権限には転用しない。欠測時刻・不完全件数・unknown stateと実read能力なしを正直に表現する。子本文/履歴/usage/送信はT4の残範囲。
+
+## D46: 子会話は現在の親報告世代から選択し、既存の安全な記録読取りへ結ぶ
+rootが固定原典のReader/ChildConversationWindow/Graph viewer・native Record/Brokerを照合。選択時に実tuple・子ID・同じHub採取のreport_revision・全active所属を確認し、通常WS所有の最大64選択に固定。Stop後は既選択だけ継続し、親報告退役・切断・明示closeで失効、30分の無アクセス期限は原典同様に有効readで延長する。子IDは供給側の論理会話IDであり、新しいincarnation基盤を作らず既存file identity/cursor/resetを使う。子独自のpoolや保存・初回移行は加えず、共有2物理IO枠とRecord/Brokerのsettlement/publicationを再利用する。parent Pageはtool/resultを除くため、子の抜粋整形だけ原典アルゴリズムをRustへ移す。画面は既存窓/CSS/追従/折畳みを維持し、未確認fileをhasTranscriptとせず読取り要求の能力を区別する。正式終了履歴・個別usage・送信は後続のT4。
+
+
+## D47: 表示名は実観測した同一インスタンスの確定名だけを使う
+入力用Namesの期限を表示pollで延長すると権限の寿命が変わるため、既存のfresh display tupleとprovider kindに一致する確定名のscalarだけを取得する。名前変更・解除後に古いtracker名へ戻さず、未確定予約を表示しない。別workspace/run/instanceでは通常の再bindが必要。新しい入力pinや観測poolを作らず、表示鮮度と入力資格を分ける。実画面の持続表示・変更・解除は限定検証し、正式T4点検は全体が揃った後に行う。
+
+
+## D48: 子個別利用状況は正式な子記録だけを段階的に集計する
+rootが原典UsageService/Resolver/Accumulator/RecordReader全文と正式履歴collectorを照合。Claudeには正式終了履歴adapterがないためStopを完了履歴へ変換しない。個別usageは本文取得とは独立に現在の子を選択し、既存ChildSelections/Broker/Recordの所有と処理枠を共有する。親合算のClaude scannerは数値の意味が異なるため流用せず、原典の子のみ/開始時刻以降/ID重複/欠測cache/実contextを数値として保持する。512MiBの記録を1回4MiB・完全行単位で先頭から継続し、途中はscanning/partial、同名差替えは蓄積を破棄する。成功したlive数値を得た選択だけが30分以内に停止後継続でき、停止後はpartial・期限非延長、親/開始時刻の変更で退役する。新しい汎用pool・保存・初回移行・子incarnation番号は追加しない。正式履歴の他providerと送信機能はT4の残範囲に維持する。
+
+
+## D49: 子の数値返信は既存の子状態と送信を直列化する
+現在の親report gateは子Stopだけでは閉じないため、I/O後のHub再照合だけではqueueからflushまでの競合が残る。既存Reports.childrenの同じTrackerを同期共有し、usageのpublicationだけがexact child ID/開始時刻/liveまたはstoppedを照合したロック下で既存同期sendを実行する。原典同様の停止後継続を守るため、Stopで親gateや本文の選択を閉じない。Source→connection→run→report→trackerの順を維持し、tracker内から外側のguardやI/Oを再取得しない。別membership表・子のincarnation番号・汎用権限層を新設しない。数値の継続許可は保護されたflush成功後に更新する。
+
+
+## D50: 数値の停止後継続は原典の子IDと開始時刻の精度に合わせる
+停止後read間で同IDが再Start→再Stopした場合の旧許可を避けるため、同じTrackerに有界の最終開始時刻を残す。保持対象を追い出した場合は旧停止後許可をunavailableとし、証拠の無い不在を許可へ戻さない。原典と同じprovider論理ID・同一受領millisecondを別のincarnationへ区別する新token/番号は追加しない。同時刻の精度を超える別実体の保証はせず、実記録のidentity/checkpointと親世代を引き続き照合する。既存stable readerは読取中appendも変更として拒否するため、その競合ではunavailable/再試行となる。共有ファイル基盤をこの接続で改造せず、安定したappend後の継続と置換時の累計破棄を確認する。
+
+
+## D51: forkの自動名は既存の予約と実観測へ結ぶ
+原典候補（親名-fork、衝突時-2〜99、無名時fork-UUID先頭6、最大32）を使い、現在のNames同一ロックで名前を予約する。forkの最後の通常観測で得た親名を使い、実child runへの全量書込後だけAwaitingへ進める。結果不明・取消・未書込は予約解放し再起動しない。全量受理後は既存graphと同じログインのCaller所有へ移し、既存readiness monitorのReady後/最初の知らせ前に通常fresh ProcessImage/AgentInfo UUIDで確定する。専用readiness UUIDを実名担当へ転用せず、予約名を確定値として返さない。既存displayで実名を出し、名前確保不能だけ型付きname_unavailableをstrict消費者へ加える。新しい名前台帳や別の常駐観測loopは増やさず、既存期限内に所有と解放を完結させる。
+
+
+## D52: fork観測の明示Busyだけ周期をずらして再試行する
+名前GUIの実子はdisplayでClaude idleとして123回観測されたが、fork専用観測はdetectingのまま30秒でtimeoutし命名段階へ到達しなかった。root/Solの照合では、displayの実子約500msとforkの1秒が同じ250ms受付禁止窓へ固定し得る。Busyの実測値は保存していないため因果は推定とし、明示Busy時だけ既存RUN_INTERVAL後にfresh bind/admit/observeを1回追加。同じrun/shutdown/deadline selectに収め、枠・権限・未知値の意味は変えない。同一GUIで修正前失敗/修正後成功を確認した。全負荷の公平性保証には拡張しない。
+
+
+## D53: Codexの子は正式な親記録を完全に読んでから一覧と履歴へ投影する
+rootが固定原典NativeSubagentRecords/Reader、CodexSubagentStream/RecordEnvelope、ChildRecord/TerminalBindings、NativeSubagentTranscript、UsageResolver/Accumulatorとcontrol socketを直読。Codexのactive所属は正式SubAgentActivity、履歴は既知のstartに対応するcompleted/interruptedだけから作り、interactedや不明kindで古い終了証拠を退役させる。Claude hook trackerへ擬似Start/Stopを注入しない。1回4MiB・全体512MiB・通常行256KiBと既存Brokerの物理枠を使い、巨大な対象外行だけを原典同様の定数空間の構文/UTF-8検証で読み飛ばす。親の完全行EOF・同一file・正確なsession/cwdを確認するまで古いprefixを現在一覧にしない。稼働状態はcontrolの実応答、子の現在model/effortは実turn観測が必要で、launch metadataやmembershipから補わない。初段の集計/安全読取りの実装だけでCodexのGUI接続やT4を完了とはしない。既存Vue/用途別選択と正式終端を使う後段へ連続して接続する。
+
+
+## D54: 同長の記録書換えでも履歴の識別値を再利用しない
+新しいCodex読取りの実対象試験で、同じ長さの書換えをcheckpointで検出して再集計しても、時刻とinodeから作ったnamespaceが元と一致する失敗を確認した。namespaceの再生成に直前のnamespaceも含め、既存の差替え検出でresetした場合は別の識別値にする。新しい子の開始番号・共有台帳・依存ライブラリを追加しない。修正前の実失敗と同じ11試験の修正後成功をtest-resultへ記録し、履歴entryを誤って保持しないことは続くserver試験で確認する。
+
+
+## D55: 子利用量の現行DTOは共通の欠測項目を明示する
+Codexの実responseにあるtotal/reasoningと実context windowを保持するため、current未配布DTOへrequired nullableのtokens.total/reasoningとcontext_window_tokensを加える。Claudeには原典に無い数値を作らずnull。sourceはtranscript/rolloutを厳密に区別し、すべてのcurrent Rust/Vue/試験を同時更新する。古いshapeを読むaliasやfallback、providerごとの任意key救済を追加しない。これは旧保存・初回移行ではなく現行機能の契約変更である。
+
+## D56: Codex本文の停止後継続に新しい物理ファイルpinを加えない
+rootが原典NativeSubagentTranscriptのgrantを再確認。原典が保持するのは同じ親/instance/論理childと成功時刻であり、過去に読んだinodeをgrantへ固定していない。本文は既存D46と同様に毎回正式child UUID/親relationと安全なfileを確認し、通常の差替えをcursor/resetで扱う。停止後の成功期限・用途別grant・親世代は維持し、数値は既存D50のreplacement失効を継承する。新たなidentity APIや子incarnation台帳は不要。
+
+## D57: Codex選択は既存の親cacheと正式事実へ結び、openで本文を先読みしない
+active/historyと本文/usageの選択を同じWSの64枠で用途別に保持し、正式履歴は選んだentry UUIDを固定する。親のfresh EOF→該当membership/terminal→子record→親のmetadata/locator再確認を同じBroker物理jobで実行する。openは選択証拠だけを確認し、本文や4MiB集計を捨てて二重に読まない。成功した保護flushでのみ継続期限を更新する。停止後は既存formal terminalに残る同childの開始時刻を照合し、新start→stopを観測の間に挟んでも旧birthの許可へ戻さない。既存cacheのWeak proofをreport publication内で同期照合し、既知の新scan後は旧replyを通さない。新poolや同期sendlock内のfile I/Oは導入しない。
+
+## D58: 入力ownerを同じ寿命内で共有し既存FIFOのcoalesceを利用する
+ACK待ちの実Clientへ連続入力すると、native adapterがkeyごとに異なるguard closureを作り、既存の同guard結合が働かず32job上限で文字を落とすことを負対照で確認。NativeConnectionとKittyのNativeKeyboardInputで同じpane/connection/run/epoch等のownerを再利用する。観測した失効は永久退役させ、別paneへの拒否だけで有効な既存ownerを退役させない。Kittyのencodingには毎回最新paint snapshotを用いる。65536byte/8192chunk/32job上限と既存FIFOは維持し、新queue/timerは追加しない。通常Vitestのtest.aliasだけで実adapterと実Clientを接続して試験する。先のGUI1字欠けとの因果は確定していないため、原典TSの不具合とも断定しない。
+
+## D59: Codex子のruntime状態と現在turnを実観測で補う
+rootが固定原典CodexControlStatus/Socket、ChildTurnStream/ObservationCacheを直読。正式EOFで所有確認済みの最大64子だけを既存daemonへ照会し、親と子のloaded・同thread IDを確認する。idleはidle、activeかつactiveFlags空だけworking、それ以外と接続欠測はunknownとする。モデルと推論強度は検証済み子fileのbirth以降の最後のturn_contextだけから読み、launch metadataから推定しない。既存catalogのUnix接続の所有/peer UID/socket/daemon PID-start検査を小さく共有し、status用のmethod allowlistと1.5秒総枠を維持。設定済Sources由来のCodex homeだけを使いfixtureから実HOMEへ落ちない。子turnの継続scanは既存Cacheの全親共通mapに最大64（親ごと64にはしない）。Arcで共有し、同Broker物理jobで最大4子を読み進める際だけ複製する。完了/不正分だけをLRUで退役し、他親の処理中と未完了分を保護する。mutex下でI/Oしない。末尾256KiBの高速観測と最大4MiB/query・512MiBfileの継続走査で本文を保持しない。採用Vueの既存modelBasis/reasoningEffortBasis/state表示へ結び、画面を追加しない。direct制御は別途原典serviceの一回lease/receiptと現行ownerを照合してから接続する。
+
+## D60: 子の直接送信と親への下書き送信を既存の権限・実入力へ結ぶ
+rootが固定原典SubagentControlService/CodexSubagentControl/VerifiedSubagentTargetとsurface agent.prompt_checked、既存SubagentConversationControl/ChildConversationWindowを全文照合した。native child_control/child_sendはstrict5/8項目、既存現在report/正式child UUID/birth・検証済み子file pathとmetadata・既存daemon/socket identity・loaded親子・canAcceptDirectInput・previewと同mode/turnを要求。read-onlyとmutating methodの型を分け、唯一のclient-masked frameはtungstenite既存codecでguard外で用意し、短いnonblocking物理writeだけをSource→connection→run→report→child proofで保護する。待機/読取り/I/O前検査はguard外。10秒一回lease64/receipt128・30分/同時2、全要求fingerprintと同物理ownerで既知結果を返し、試行後不明は再送しない。受領後は既存prompt slotと物理read ownerをdetached completionが保持し、caller閉鎖後も物理settlementと結果を回収する。
+親へ送るagent_prompt_checkedはstrict9項目で原典の実name/tab/projectと固定ReportRefを要求。既存Localのactual actor/manual-input/composer/full・partial・unknown receiptを使い、Source下の同documentとreport/actor/nameを物理入力まで保護する。既存raw CLIは現行APIとして維持、旧形式fallbackは無い。採用画面の下書き・ボタン・CSSを保持し、実全量writeかつ同じ対象/同じdraftの時だけ消す。
+実装前の内部静的助言で、子のsendが親scanと並行すると古い観測で不明送達を退役させ得る条件を検討。replay確認後・lease消費前に既存Entry.gateを非待機で取得し、物理settlementとreceipt採用まで保持してscan/observeと直列化する。Busyはleaseを消費しない。新counter/観測世代/poolは追加しない。同UID別processとdaemon.pid PID一致の新要求は原典契約に無く、同UIDは設定・資格情報を書ける既存脅威境界を変えるため今回の必須条件に追加しない。
+
+## D61: JSONを使うprotocol moduleを既存feature境界へ置く
+新child_controlと同work先行のagent_display/child_usage/codex_childrenにcfg(json)が不足し、protocol単独default buildが実際に失敗した。周辺の同種moduleと同じ既存featureでgateし、optional依存を常時有効にしない。json有効試験だけでは検出できなかったため、feature無効の短い型検査を実施する。child_controlのguardのみ戻した失敗と正例を確認し、元のbytes/modeを復元した。新互換形式や追加依存は導入しない。
+
+## D62: アカウント利用枠はペインと独立して既存ダッシュボードへ接続する
+rootが固定原典UsageService/CodexAdapter/CodexRollout/newestCodexRecordFiles、ReportedUsage・statusline producer/installer・受理条件と既存AccountCardを直読。Codexはconfigured root内の新しい14日/12候補からmtime安定順で4本までを調べ、物理末尾の最後の適格rate_limitsを採用する。既存4MiB/query・共有2物理枠を維持し、原典の最大16MiB末尾は小さい専用continuationで複数queryに分ける。最新側が未確認のprefixを確定値にせず、2MiB行上限はこの読取りだけ。SourceScanはrootごとではなくconfigured Sourceに対応する共有1個で、I/O中はmutex外へmoveする。
+通常WSのstrict空object要求agent_usage_accountsとversion1 accounts/partial/scanning/observed_at_msを用い、パスを要求に受けない。各アカウントのrecord時刻の欠測と実観測時刻を区別し、旧cacheの時点をquery時刻へ進めない。既存AccountCard/usage store/可視需要・機器切替を再利用し、実0/欠測/古い枠を維持する。Claudeの枠は正規statusline producerと現在のpane/report/実報告元で確認して同じcohort内に接続し、AgentReportの存在やpaneトークン量で代替しない。元statusLineの実行・導入解除は通常の他社設定管理であり、Node版初回引継ぎ/旧形式救済を本体へ持ち込まない。cost/期間分析/reportは同T4で後続し、受入済みとは数えない。新画面・watch/cursor API・汎用scannerやworker poolは追加しない。
+
+
+## D63: Claude利用枠は通常の設定操作・実peer報告として同じT4へ接続する
+rootが原典statusLineEditの全188行、producer/installer/受理とnative Source/Hub/persistを照合。既存の設定行からconfigured user settingsだけを操作し、current native schema1の引数/sidecarを使う。原典の編集範囲・元stdout/stderr/stdin/exitを保ち、Node旧schema救済は取り込まない。元設定の字面・他項目は維持、元不存在の復元はpublication付き永続削除とする。
+statusline数値は既存pane.sockのcapability/run/実peer ancestryと同じ前面Claude会話で確認し、最新1件だけ1→3→8秒の保留を許す。設定keyはpath認証やサーバのファイル指定には使わない。確定枠は16accounts/256pane/各16paneに限定し、部分報告は未指定枠を保つ。Codex cacheを再取得せず読取り時に合成する。
+設定とsidecarは既存Service.poolの別物理operationで順に保存し、既存ownerが二段階間のgapとcaller離脱後の物理settlementも所有する。2ファイルをatomicと称さずpartial/結果不明を維持する。正常に受理したinstallは既存create_privateで0700の空directoryを準備してよい。失敗・取消後の空準備directoryだけの残留は許容し、設定/sidecar変更の成否と区別する。directory rollback/journal/汎用mkdir公開APIを新設しない。設定/sidecarのrename/unlinkには通常grantのpublicationを使う。
+既存連携DTOのunknownをnullで投影し、未接続hook編集/自動再開は未対応表示とdisableに限定する。数値を偽装して完了扱いにしない。導入解除・producer・Hub・既存UIを同じ利用単位で検証し、T4の残provider/cost/分析や正式配布は継続する。
+
+
+## D64: アカウントコスト比較も既存画面と原典の記録金額計算へ接続する
+rootが原典AccountCostReader全260行・weeklyCost全75行・cost DTO/UsageService/報告保持と既存比較画面を直読し、Sol mediumの私有設計を確認した。同じT4のSource/Backend/既存Vueという3責務で接続し、別workや小さいleafへ分けない。新しい画面を作らず比較と既存アカウントカードのダイアログに同じcurrent APIを使う。
+明示的cost-stateの最新会話金額、モデル/effortの明示金額、検証済liveの未知内訳差額を用い、最後のモデル・利用枠やトークン数からUSDを推計しない。weekly-usage.jsonは外部Claude/statusline提供元の現行データとして読み、Soda旧保存/default account keyの救済は行わない。safe filesystem/既存Sourceと共有物理2枠を維持し、4MiB/slice・64MiB/cycle・累積実作業2.5秒の専用継続1件で走査する。途中の総額は返さずscanningを明示し、終端partialは取得範囲の金額と表示する。
+走査中から共通分類ラベルをunknown込み65種に制限し、超過分類をunknownにまとめpartialとする。16件10秒のcacheには最終DTOだけを入れ、会話map/ハンドル/本文を複製しない。現在掲載されたaccount keyだけ受け付け、live失効を結果の再利用/公開時に検査する。producerのcost_usdは即消費する項目として追加し、将来用model/contextを先に積まない。cost-onlyでquota一覧や取得時刻を変えない。
+既存Vueの選択/閉鎖/画面・機器・接続切替で旧要求を失効させ、表示中だけ逐次の継続を行う。20回・30秒は次要求を開始する予算とし、ファイルシステム停止時の厳密な30秒終了保証を称さない。主要GUIは比較と既存ダイアログの代表経路に限定し、異常系は変更層の対象試験で確認する。
+
+
+## D65: 期間・ツール分析は既存画面と数値専用の要求時索引へ接続する
+- 背景: rootが原典UsageInsights/History/extraEventsと既存Panel/DTO・残りの代表試験を解析した。T4の利用分析が未接続であり、新画面や期間ごとの全文再走査は不要。
+- 決定: 既存の概要/比較/親子・ツール画面から同じT4内でSource・索引/WS・Vueの3責務を接続する。Claude/Codex/Copilotの検証済configured rootから数値/限定カテゴリ/不透明keyだけを索引化し、本文・コマンド・引数・生ID・絶対パスを保存しない。未確定providerは明示未対応。レポート生成とremoteは後続。
+- 理由 / 代替案: Sol mediumの私有設計をrootが読み、Terraの限定設計点検にあったIANAデータ・SQLite回復・1Context1commitを反映。既存共通物理2枠内でreader1件、4MiB/sliceと公平な継続、128MiB主DB・400日・stream集計を用いる。SQLiteの標準DELETE journalと最小rusqlite依存を使い、独自DB/VFS/journal/poolは作らない。rootが取得したexact rusqlite0.41.1のmanifest/API（Send/notSync、NOFOLLOW、default URI）とMSRVを照合し、default無効のbundled/limitsだけを選ぶ。既存jiff0.2.45へtzdb-zoneinfoを明示し、TUI feature unionへ依存しない。
+- 影響: open時の回復と今回transactionのcommitを別Operation/Contextに分け、同じ所有者/物理枠をsettlementまで維持する。取消前のrollbackと受理後の確定/不明を区別し、COMMIT時FULLで同Contextを再claimしない。原典の明示応答と累計区間の照合、cache writeの重複除外、既存provider短名を維持する。保存/所有はT4独立点検対象。未検証の段階で全体進捗・T4チェックは進めない。
+
+D65実装照合の補足: Copilotの適格headerと次行が各1MiBに近い場合、指紋の再検証を含む厳密2MiB/kind配分では同じ行が永遠にpendingになる。全体4MiB/slice・単window2MiBを守り、長いheaderの完全hash再検証が必要な場合だけ先頭kindへ残予算を配分する。後順位なら次回の先頭へ送り、永続next_kindで交替を保証する。raw bytesを持ち越さず、確認済みheader直後offsetとhex sealのみを保存する。
+
+D65受入範囲の補足: Codex metadata/turn_contextの適格timestampも最古観測へ含め、排他的保持床と同時刻の最古観測では初回累計prefixを完全と称さない。照合予算は必要なCodex明示応答だけへ使い、上限後も明示応答・直接toolを保持して累計だけ除外する。元VueのRead/SKILL分類推定は実呼出しに数え、コード内の実行推定だけを分母から除く。既存WSのworkspace cwd一致表示名は一過性mapで投影し、索引へworkspace名/絶対pathを追加保存しない。
+
+## D66: 既存画面のエージェント分析生成を接続する
+
+既存UsageAnalytics/AgentUsageReportの構成・カード・保存を維持し、明示生成だけを既存Rust SummaryService/Executorへ接続する。現行runnerのClaude/Codexを対象とし、他provider・他PCを対応済みと表示しない。通常認証WSに`agent_usage_analysis_generate`/`agent_usage_analysis_cancel`を設け、任意prompt/path/sessionを受けず、期間条件と選択accountからサーバーが資料を構成する。
+
+既存ResourceRoots・verified reportとSource読取りを再用する。採取全体8秒、数値候補64・作業12、本文末尾256KiB、作業合計16000 UTF-16 units、入力JSON100000 UTF-16 unitsを上限とし、欠測・部分・古い要約を明示する。Todoは同じ末尾の既存投影を共有し、会話要約用の全体読取りへ置き換えない。数値は採取時の観測として固定し、実行中は実際に送る作業資料のscopeだけ保持する。Source→grant→run UUID順の全run→全report世代→jobの順でspawn/送出を守り、保護内の再入・IO・awaitを避ける。
+
+既存process上限2を共有してreportは同時1件、fresh CLIセッションのみ、会話の再開・cache・新registryを作らない。構造化文書をサーバーで制限し、評価の参照・引用は実際のavailable資料に一致するものだけ採用する。数値だけの高評価・生HTML・未検証assessmentのtext再parseを許さない。検証は隔離stateとfake CLIで明示1回・切替取消・遅延結果・引用・枠共有を対象とし、実資格情報を使わない。T4内の継続であり、正式受入と進捗率は検証・独立点検前に進めない。
+
+## D67: 既存の会話要約の自動更新を実際の生成へ接続する
+
+原典SummaryServiceの1秒coalesce・同会話と最新設定の再確認・着手前busyだけの延期・失敗時の旧要約保持を引き継ぐ。採用Vueのcheckboxは現状localStorageとcache再読取だけであり、共有設定の`auto_update`と既存生成処理へ接続する。通常の設定既定はfalse、解除もfalseであり、ブラウザの古い値をサーバーへ移行しない。現行Rust設定の任意項目の既定と、Node形式の救済を区別する。
+
+Codexは既存の確認済みcompletion_settled、Claudeは親UserPromptSubmit/Stopの同`prompt_id`・session/run・現在peerを照合して既存の一回の実画面確認を使う。Claude公式の共通入力にprompt_id UUIDを確認した（[Hooks reference](https://code.claude.com/docs/en/hooks#common-input-fields)）。識別情報だけを伝え、Stopの本文/pathを認可に使わない。欠落識別子の乱数・受信順による補完をせず、子Stopと区別する。既存の待機通知・Codex完了処理は維持する。
+
+明示設定とHubの確認済み実run/reportから用途を限定した内部scopeを作り、通常WSの検査を緩めず、仮接続・Cookie・通知の継続資格を借用しない。Source/run/report・設定revision・job所有を保持して既存のsource排他・全体2枠・physical settlement・cache/CASを再用する。常時scannerや別実行poolを追加せず、無効時に新しい完了samplingを始めない。既存画面からの設定共有と、ブラウザなしの実完了→生成1回、off/重複/別prompt・会話・run・設定変更による旧結果退役を隔離fixtureで確認する。T4内の継続であり他provider・remote・配布と全体受入は別途残す。
+
+## D68: 完了観測の物理開始前の混雑だけを元の期限内で再試行する
+
+- 背景: D67の実GUIで、照合済みStop→観測受付→ownerのBusy→完了破棄を再現した。共有観測枠とownerの観測間隔により、一時的な混雑が正当な完了を失わせる。
+- 決定: 共有枠の着手前Busyと、ownerで物理観測開始前に返るBusyだけを100ms間隔・元の1500ms期限内で再試行する。ownerの返信に内部のBeforeCaptureBusyを設け、物理開始後のSource Busy・失効・画像不一致・非idleとは区別する。新しいSubmit/会話/runとscope pointerの不一致では旧再試行を採用しない。
+- 理由 / 代替案: 期限延長・全Busy再送・新しいpoolや常時pollは不要。既存Codexの同じ完了確認にも適用し、入力や生成を二重実行しない。物理確認後に失敗した処理を一律に再試行する案は却下する。
+- 影響: 同じT4のHub/内部ObservationReply/ownerと既存scheduled fixtureだけを変更。実GUIの修正前失敗を負対照として残し、同じfixtureの修正後確認と実2枠の解放後確認を行う。T4の正式独立点検・最終全体受入は継続する。
+
+## D69: 既存の履歴画面からCopilotの保存会話を検索・再開する
+
+- 背景: 原典の既存履歴画面にはCopilotの選択と再開があるが、Rustの履歴契約と厳密decoderはClaude/Codexに限定されていた。rootが固定原典ConversationService.sessions、ExtraAgentRecords、conversationResumeとsurface呼出・元Vueを直接確認した。
+- 決定: 既存ReportedEngineの3種を履歴契約へ渡し、Copilotの通常session-state/UUID/events.jsonl・確定した先頭session.startだけを読む。既存の本文抽出・親メッセージ判定・header上限・検証済みrecord・5秒cache・再開owner/受領済操作を再用する。固定argvは履歴用のcopilot --resume UUIDとし、任意パス/引数を受けない。
+- 理由 / 代替案: core Engineの全体拡張や新provider基盤は不要。Copilot列挙は上限300・同じ期限を保ち、既存2種との上位300headerへ合流する。coreの再開で追加Copilot列挙をしない。cwdは既存TSと同じ記録行の欄だけを表示し、nested contextから補わず、起動先は現行の捕捉済みworkspaceを使う。UUID表記の大文字を保持し、nil/短縮/flag風を拒否する。
+- 影響: 同じT4のprotocol/source・既存launch/management-client・元履歴画面とtyped adapterを変更。原典の画面構成・選択肢・CSSを維持し、検索→削除拒否→実再開の限定ブラウザ/PTYと対象試験を確認する。他provider/要約runner/fork・正式T4全体点検は別途継続する。
+
+## D70: Copilot履歴の結合確認を既存画面の実起動へ集約する
+
+- 背景: D69はサーバーのResumeJobと通常WSの処理を変更せず、保存記録・履歴の型と既存launchを拡張する。私有案の新WS試験は、用意した既存GUI試験と削除拒否・固定argv/cwd・単一起動を重複していた。
+- 決定: protocol・Source・tasks・management-clientの対象試験とserver試験のmetadata検査を使い、結合は既存GUIからの実WS/PTYで確認する。重複する新server WS試験は本体へ追加しない。
+- 理由 / 代替案: 変更していないWS/ownerを毎回一式再生成する負担を避けつつ、未検証の起動を成功扱いしない。記録削除による非起動と通常の単一起動は実ブラウザで確認する。
+- 影響: 私有WS案は準備のみ・未実行として残す。T4の正式独立点検とwork全体の結合smoke/最終レビューは維持する。
+
+## D71: 既存の質問フォームをcurrent質問APIと隔離成果物表示へ接続する
+
+- 背景: 原典のAskController・AskDialog・AskViewer・mediaUrlと既存widgetを直接確認した。既存Vueの質問導線は未接続で、nativeの質問取得・回答と隔離iframeの保護を接続する必要がある。
+- 決定: T3完了を前提とする同waveのT5を進める。既存queueとwidgetを維持し、current QuestionPortへ直接接続する。origin/run/接続世代を読み取りと送信直前で照合し、受領済み回答を一覧消失で捨てず、結果不明を自動再送しない。媒体は一問ずつ取得し非最終base64を3byte境界に合わせる。表示完了までは回答を保留し、親画面の取消を残す。成果物から回答・取消は確定させない。
+- 理由 / 代替案: 新しい質問画面やNode wire aliasは不要。optional singleは既存widgetの省略候補、単一選択だけの補足は既存note欄を使う。Otherは公開DOMマーカーを読み取るだけで同梱widgetを改変しない。既知の失効は取消を送らず退役する。
+- 影響: 採用Vue/controller/projection、既存Clientの送信直前scope、native iframe helper/bootstrapと限定試験を変更する。T4の残対応は保持し、T5全体独立点検・全画素比較・正式配布は未完了のままとする。
+
+## D72: 既存の通知・履歴をマシン全体のcurrent通知へ接続する
+
+- 背景: 原典の通知controller・ベル・履歴の操作とnativeのNotice/判断合成・配送・要約、通常socket所有のinbox実装を直接確認した。workspace一個の購読だけでは原典の別workspace通知を落とす。
+- 決定: 既存のnotification_inbox APIと同じNotificationScreenのwatch/revision/初期応答・receipt合成を使い、既存Vueのトースト・ベル・履歴・音・OS通知・設定導線へ接続する。通知の根拠はworkspace/pane/run/noticeのUUIDとcurrent server観測とし、旧agentのseqを生成しない。古いwire aliasと二重配送を追加しない。
+- 理由 / 代替案: serverには既に通常管理接続のbounded64件inboxがあり、新RPCや全workspaceの個別pollは不要。元の1秒待ち・判定済登録・配送先・queue上限・フォーカス復帰を保ち、移動は既存prepare/confirm/promote/releaseと実run描画の確認を通す。共有判断をローカル履歴で代用せず、要約も既存source/watchと設定revisionの保護を再用する。
+- 影響: 同じT5内のWeb契約・元controller/store/componentsとcomposition入口を変更する。通常ローカルWebが対象で、遠隔切替・他OS・正式T5独立点検/画素/配布は継続する。rootが原典を照合し、Sol mediumで上流案、Terra mediumで私有実装・試験準備を行う。
+
+## D73: 通知への移動で共有zoomを変えずに対象を表示する
+
+- 背景: rootが原典SessionModel.focusPaneとpane.focus surfaceを直接確認し、既存zoom中の別pane通知への移動でzoom解除が行われないことを確認した。一方、再構成したRustのWorkspaceSessionには通知用のローカルzoom投影が既にあり、共有layoutを変えずに対象を表示できる。
+- 決定: 利用者の再構成側の有用な改善を取り込む指示に従い、通知commitの接続/workspace/tab/pane/共有zoomを捕捉したローカル投影を既存TabWorkspaceの表示値に接続する。実入力は対象run描画確認後だけ許す。
+- 理由 / 代替案: 共有zoomへの新しいeditと結果不明処理は不要。元のVueの外観を保ち、選択/共有zoom/所属/接続変更時に投影を退役する。既存storeの共有状態を上書きせず、通知以外の通常表示を変えない。
+- 影響: D72の同じ通知移動処理とTabWorkspaceだけに限定。元版の全経路の再現試験は未実施なので、一般的なTS版の修正済みとは報告せず、候補GUIの対象zoom移動で確認する。
+
+## D74: 既存の拡張管理を同時点の登録情報と条件付き承認削除へ接続する
+
+- 背景: rootが固定原典のExtensionController、承認ダイアログ、設定、PluginPackagesとcurrentのController/ApprovalStore/HTTP/journalを直接確認した。元画面の登録元・権限・比較・非稼働PJの承認記録を現在の一覧だけでは表せない。
+- 決定: 同じT5で既存Vueの構成を採用し、current APIへ登録元・最小metadata・保存済み判断の比較と有界履歴を補う。登録と実行状態は同じController Stateから取得し、保存不能と空の記録を区別する。現在の実行権限に表示cacheを使わない。非稼働の記録はroot/idと保存Record全体のdomain別fingerprintで指定し、既存WriterGate/LockLease下で最新ファイルを再読込して一致時だけ削除する。
+- 理由 / 代替案: 設定digestだけでは同じ設定の新しい判断を消し得る。条件検査前のrun隔離は新しい承認の実行を止め得るため行わず、確定後の既存trackerと再調停を使う。受領済み要求は既存operation UUID/journalで追い、ダイアログの取消や一覧更新で再送しない。deniedのpreviousは比較専用で、以前の許可が生きているとは表示しない。
+- 変化の取得: nativeには原典の拡張変更pushがまだないため、既存管理側の定期読取を元controllerのcoalescingへ接続する。通常のローカル接続は最小catalogを5秒ごと、設定・承認が見える間は2秒ごとに読む。初回は元の1/3/8秒の再試行を使い、遠隔・切断・認証失効では止める。candidate全文と履歴を定期取得せず、非表示中に新しい承認待ちや起動失敗を見失わない。新しいWS購読基盤は増やさず、原典pushとの最大遅延差は正式検証へ残す。
+- 影響: 拡張hostの既存状態/保存・serverの既存管理HTTP・元Vue/controllerと対象試験。ログは実際の200確定行と未完1行を受ける。配布済みパッケージの探索・登録は同じ既存設定枠の次の接続範囲とし、旧パッケージ形式や新管理画面を作らない。T5は部分実装中のまま、正式独立点検・画素比較・work全体受入は継続する。
+
+
+## D75: 既存パッケージ枠をcurrent配布物の確認付き導入と明示有効化へ接続する
+
+- 背景: rootが原典PluginPackages/PluginDiscovery全体、現行package Storeの導入/一覧/入切とIO/実行検証、登録binding/Fence/WriteTicket/persistの実FD境界を直接照合した。元の設定枠は採用済みだが、現在のHTTPには探索・導入の入口がない。
+- 決定: 同じT5で元の配置場所（HOME・起動cwd・現在のadmitted project、その直下/plugins/.soda/plugins/.soda/packages）をcurrent SODAPKGファイルだけ浅く読む。root/ディレクトリとファイルのidentity・literal name・配布物digestを捕捉し、受理するworkerで再照合する。実際に配置する同じ読取bytesのparse/hash照合後だけ配置を始める。任意入力path・再帰探索・旧形式・source directoryの自動実行を追加しない。
+- 理由 / 代替案: 先にinspectして別openへ渡すと差替えを見落とす。既存Filesのpool、管理queue、BoundRegistrationとRegistrationのwrite fence、WriteTicket・journal32件/5分を再用し、二重pool/別tracker/画面取消による受理済みIO破棄を避ける。探索は最大32project+2user root、4固定配置、各256名、64候補/parse試行、総読取128MiB、soft4秒/worker6秒、応答1MiBを上限とする。打切りを表示し、定期探索しない。
+- 画面と結果: 元の設定内で探索→確認→無効の登録→明示有効化→project実行承認を行う。登録更新とartifact配置の結果を別に保持し、同sessionの操作ID照会だけで回復する。設定入切のdisabled_by_userで登録enabledを代用しない。catalogにmanagedとsaved_decisionを最小追加し、現在digestとは異なる保存済みapprovedの注意・取消を戻す。取消は表示した履歴Record fingerprintのCASを使い、未取得時に無条件削除へ落とさない。
+- 影響: packageの既存worker入力/monitor、hostの既存fence/trackerへの狭いRust内部入口、serverの既存管理HTTP/journal、採用PluginPackages/設定/controllerと対象試験。面数/view定義の接続は同T5の表示面・アプリへ残す。新しいwork・独自管理画面・初回移行/互換コードを増やさない。上流はSol medium、実装と試験準備はTerra medium、rootが一次照合・適用・検証・記録・Gitを担う。
+
+
+## D76: 既存の面配置を維持し、current表示所有者へ直接接続する
+
+- 背景: rootが固定原典のDisplayController、DisplayFrameの全script/template、DisplaySurface、store/displayと配置計算、PluginView/TabViews/ScriptMark/Tray/mobile sheetを直接照合した。native DisplayClient/FrameHost/current codec/DisplayOperations/Client ACKと接続projectionも確認した。旧画面は旧RPCとrevを前提にしており、そのまま接続しては現在のUUID version・所有境界を保てない。
+- 決定: 同じT5で既存Vueの配置・たたみ・トレイ・浮いた窓・モバイルの画面とCSSを使う。唯一のcurrent Client/DisplayClientと固定FrameHostが本文取得・target/instance・フレーム・ACKを所有し、旧get/subscribe/iframeを併設しない。画面用の局所型は実在するmetadataだけを表し、rev/bytes/updatedAtを捏造しない。旧幅設定の引継ぎfallbackは採らない。
+- 検証範囲: 初めに通常panel/band/floatの本文・版更新・操作・たたみと焦点、current script設定と隔離を確認する。ACKは同期metadata適用/port enqueueの確認であり、子のpaint完了と呼ばない。表示確認は実iframeの本文/DOM/画像で行う。別のpaint ACK基盤は新設しない。
+- 未了の区別: 原典mainアプリの直操作/prefix、作業画面との永続切替、埋め込みterminal/CDPにはnative側の不足がある。通常面の限定接続だけでアプリやT5全体を完了としない。再構成版の試験期待を維持する目的で二重APIを増やさず、原典の利用操作と既存native公開用途を一次照合して最小変更を決める。拡張面数は現在runへのjoinだけを公開し、取得不能を0にしない。view定義は現在app catalogを再用する。
+
+
+## D77: アプリ作成を原典の作業端末付きタブへ合わせ、表示モードだけを保存する
+
+- 背景: rootが原典SessionServiceのcreateTab/setTabPerspectiveとSessionModelのclosePane/closeTab、NameDialog/TabViews/TabWorkspace/PluginView、現AppEdit/ConfigChange/control/Hub/topology/terminal_launchとWeb codecを直接照合した。再構成版のアプリ作成はタブ全体が無PTYで、原典の独立作業端末と永続表示切替を欠く。旧受入の目的はアプリpane自体へダミーPTYを作らないことであり、実利用する作業端末を禁じるものではない。
+- 決定: 既存Createへlabelを渡し、実App paneと普通のworkerを同じChangeで保存・起動する。App pane自身は無PTY、元の結果pane_idは実App anchor、作業focusはworkerとする。別CreateWorkbench/旧形式/互換APIを温存しない。projectDir優先で既存cwd/shell解決を使い、指定projectが利用不能なら別の場所へ黙って落とさない。元のsource revision/grant/declarationを準備後に再確認し、既存spawn rollback・保存結果・journalを使う。
+- 表示と閉鎖: 現Tabのoptional enum app_perspectiveだけを保存し、存在時は実App paneが一つであることを検証する。専用main IDの別保存は不要。表示切替は既存apps.changeのset_perspectiveで、workerのrun/DOM/focus/zoomを維持し、新規spawnを行わない。停止中authorでも作業画面へ戻れる。原典どおり明示app perspectiveの最後のworker閉鎖はタブとanchorも一緒に回収し、普通のtopologyから保護を迂回させない。field無しは現行の普通tab/app paneの意味であり、初回変換は行わない。
+- Vue接続: 現AppClient/AppOperations/AppViewsを原典の作成・切替・追加view・閉鎖へ結び、native bindingの実instance/run/配置を射影する。catalog前に架空display名やextension情報を作らない。表示用work layoutからapp anchorを除くがnative保存のUUIDやlayoutは再採番しない。アプリが前面のとき背面workerへ入力/resizeを流さず、未決結果をdialog寿命で捨てない。main direct/prefix/mount等の残接続は別に検証する。
+- 検証: domain/appsとcurrent Web codecを先に確認し、server metadata・対象runtimeをまとめて実行する。再構成テストのno-PTY期待は『App paneは無PTY＋worker一つ』へ訂正する。既存UpdatedのfalseをWebが拒む不具合は専用の修正前失敗と修正後成功を確認する。利用単位としてT5を継続し、基盤だけで完了チェックしない。
+
+
+## D78: アプリ構成操作は結果と現在カタログが揃ってから次を受け付ける
+
+- 背景: D77実GUIで、作業表示への保存直後の再切替・配置変更が旧catalog revisionで送られconflictになった。登録済viewの配置メニューも旧ExtensionStore.viewsへ依存して欠けていた。
+- 決定: 唯一のNativeApps/AppOperationsで受理済み操作とcanonical読取を所有する。pending構成操作へ別操作を重ねずbusyとし、切替・作成・追加のボタンと配置選択肢を同じ待機条件へ接続する。dialog閉鎖は取消ではなく、同session再接続は同IDの読取だけを再開する。currentカタログのbinding/instance/run/候補宣言から許可配置を読み、拡張一覧へ全catalogを複製しない。
+- 理由: 保存結果を待たずにrevisionを推測したり、自動で新IDを再送したりしない。既存の有限ownerと2秒のcatalog観測を再用し、新queue/journalを作らない。正常結果の履歴は通常画面へ余分な行を残さず、失敗/不明を確認する導線を維持する。
+- 影響: 同じT5内のD77候補接続。対象単体・修正前失敗・実GUI成功を記録済み。main直操作やworkspace全体閉鎖など未了の範囲はT5に残し、通常配布の型設定/古い重複UI整理はT7へ保持する。
+
+
+## D79: メインのscript画面だけ原典の直操作と限定prefix中継を戻す
+
+- 背景: D77/D78で実app bindingと表示モードは接続できたが、native固定script枠は通常面の明示engage/Escしか持たず、原典mainの初期直操作とprefixによる画面移動が欠ける。rootが固定原典DisplayFrameのtryConnect/sendRender/onPortMessageとrelay、script.htmlのtrusted先行capture、PrefixRelay/relayFocus、current FrameHost/bridge/DisplayFocus/TerminalPaneを直接照合した。
+- 決定: primaryFaceで照合した現在workspace/tab/app instance/run/versionのmainだけにdirectを渡す。current固定MessagePortへ小さいchord/待機/キー通知を足し、原典の専用KeyRouter・許可されたtab/workspace移動だけ・30message/5action毎秒を再用する。ordinary script面のengage/Escは維持し、authorから端末入力や構造変更を呼べる経路を作らない。
+- 焦点: 現DisplayFocusを唯一のownerとして初期選択・明示End・実pointer再入場を区別する。modal/現在binding/実iframe焦点と可視性を各中継で確認し、原典relayFocusと端末の自動focus抑止で切替先のPTYへ後続キーを流さない。固定scriptのcaptureは原典と同じ控えたgetter/Reflect.applyを使う。port通知だけをtrusted操作とはみなさない。
+- 影響: 同T5で既存CSS・main/ordinaryの見た目とキー操作を対象試験/実GUIへ接続。terminal/CDP mount、viewportや内側theme等、workspace全体閉鎖、標準file/Gitは別の残接続として維持する。root一次照合/適用/実行、Terra medium実装/試験準備、Sol medium上流案の分担を継続する。
+
+## D80: アプリを含むworkspaceの閉鎖を既存確認から同一scopeで適用する
+
+- 背景: pane/tabの保護付き閉鎖は接続済みだが、workspace閉鎖は可視端末を要求し、app/viewを含む対象を汎用topology保護が拒否していた。
+- 決定: 既存normal接続grantでworkspace UUIDから単体/関連worktree集合を準備し、文書revision・実slot・Git証拠のdigestを再確認して既存applyへ一回渡す。照合済み対象scopeだけのapp/view除去を許す専用plannerを使い、汎用plannerとGit削除の保護は維持する。
+- 理由 / 代替案: 固定TSのSessionService/SessionModelと確認dialog/actionをroot直読し、背景行・既定off・cancel・PTY解放を継承する。架空のPTYや旧request fallback、別journalを足さない。失ったreceiptはUUID消滅から成功へ推測しない。
+- 影響: T5の同じ管理導線に含める。実HTTPの取消後完了、古い確認拒否、残存scope保護と既存Vueの単体/関連閉鎖を限定検証する。全T5の独立点検は接続が揃った後に行う。
+
+## D81: 標準開発タブとファイル・Gitビューを既存Vueへ接続する
+
+- 背景: ファイル・保存結果・Gitのcurrent APIは実装済みだが、採用Vueの標準タブとビュー候補は未接続。原典のworkspace.tools RPCを追加し直す必要はない。
+- 決定: 固定builtin:workspaceと原典の4種tab専用viewを、現app config CAS/journalへ明示した3変更として接続する。架空の拡張run/candidate/DisplayMetadataは作らず、保存された実bindingからbuiltinの描画を識別する。既存WorkspaceViewのtemplate/CSS・選択・draft/IMEを維持し、current Client/FileOperationsの読取・保存・結果照会へ結ぶ。
+- 理由 / 代替案: rootが固定TSのWorkspaceTools/BuiltinViews/tabメソッド・定義・WorkspaceView/GitHistoryGraphを直読。Git親OIDから独自laneを再実装すると原典の図形と異なるため、既存Git ownerの同一repository照合下で一回のgit log --graphを読み、そのASCII行を原典SVGへ渡す。構造化historyは現在の独立利用を維持し、両観測を混ぜて一つのsnapshotと称さない。
+- 影響: T5の同じ利用単位。既存配置/開発main/モバイル、ファイルの版と受領済save所有、PJ失効と保存結果不明、実mergeとsubfolderを限定検証する。通常配布の切替、全画素比較、T5独立点検は引き続き後続ゲート。薄いeditor所有接合は既存FileOperationsを使い、別の操作queue/journalを増やさない。
+
+## D82: 表示枠の配色と最大化を現在のiframe所有者へ接続する
+
+- 背景: 採用Vueの配色と最大化APIが固定childへ未接続で、内側は簡略化したスタイルのままだった。
+- 決定: 原典readThemeVars/静的・script既定CSSと同じ配色を初回renderと同じportの更新で渡す。作者APIはfrozen theme snapshot/onMessageとmaximizeを接続し、実current attachment・描画・engagement・親のuserActivationで最大化を判断する。
+- 理由 / 代替案: rootが固定TS DisplayFrame、frame/scriptのCSS・theme/viewport処理を一次照合。popoverを採用wrapperからさらに橋渡しせず、同じiframeとleaseを直接所有する既存native shellへ同じ最大化/復帰CSSを適用する。再parentや再renderをせず、親の復帰ボタンとcleanupを一箇所で管理する。実外観・同一DOM・入力保持の検証を条件にする。
+- 影響: 同じT5の表示面。静的textは原典pre.soda-textへ戻して改行/空白を保持する。opaque port・CSP・sandbox・static hashを維持し、固定childの変更をまとめた後に実GUI用serverを一度buildする。D81のbuiltin DOM操作とD82の固定iframe操作を分けて検査し、正式work全体ゲートは維持する。
+
+## D83: 埋め込み端末は既存Vueと単一のnative購読を使い、専用サイズをPTY ownerで調停する
+
+- 背景: 原典soda.mount/EmbeddedTerminalは別tabの同workspaceの実端末、readonlyでもCSSに追従する実PTYサイズ、解放時の復帰、interactive入力を持つ。旧attachMirrorのfanoutは現在のNativeTerminalBridgeを通らず、単純接続では出力/入力/サイズが揃わない。
+- 決定: 原典のxterm Vueとclip/CSSを維持し、現在のfixed script portに有限4slotのterminal mount/geometry/removeを追加する。親はexact DisplayAttachment/版と同workspaceの実pane/run・可視性・実focusを照合する。Clientの一Entry/TerminalModel/ACKにboundedな副rendererを置き、背景demand/通常面への再paintを明示する。入力はnative textareaから既存queueへ、各物理chunk送信直前にも同じownerを照合する。
+- 理由 / 代替案: 新しい汎用component brokerや別socketを作らず、旧wire/架空running status/二重ACKを使わない。gridは認証済親のnormal ConnectionGrantとcurrent pane/run・不透明UUIDだけで取得/更新/解放する一lease。実PTY baselineと有効な通常希望サイズを復帰先にし、取消/切断/期限でも戻す。サーバにdisplay版/catalog/metadataの追跡は持ち込まない。busy待ちは既存subscription上の限定世代通知と同tokenで扱う。
+- 影響: 同じT5内でchild/protocol、Client/採用Vue/graph resize、PTY owner/WSを対象とする。通常resizeは適用とdeferredを区別する。原典plugin-components/display-mount-scopeの代表とcurrentの対象試験・実PTY GUIを確認し、readonlyだけで全機能受入としない。desktop-CDPはT6のproviderに残す。T5全接続後の独立taskcheckとwork最終reviewは維持する。
+
+## D84: 既存script表示のHTTP(S)リンクを現在のフレームから親へ取り次ぐ
+
+- 背景: rootが原典のscript.html、frameMessages/DisplayFrame、docs/display.mdとdisplay-viewport-actions E2Eを直接確認し、通常のpane-authorを含むscriptの実クリックから別タブを開く既存機能がcurrent frameへ未接続と判明した。
+- 決定: 同じopaque Portに有限open-linkを追加し、固定childのtrusted anchor captureと現在の親FrameHost/DisplayAttachment・実focus/engagement・一時的userActivationを同時に照合して同期window.open(noopener,noreferrer)を行う。HTTP(S)、原典の2048code-unit上限・資格情報なしを維持する。不正な宛先はリンクだけを拒否し表示を壊さない。
+- 理由 / 代替案: 新しい作者APIやserverのURL取得を増やさず、既存機能の接続漏れを埋める。static link、CSP/sandbox、desktop providerには拡張しない。D83と固定childの変更をまとめてから実配信binaryを一度更新する。
+- 影響: 同じT5のscript操作範囲としてprotocol/bridge/host/entry/script・NativeFrameと対象試験へ追加。実popupのURL/opener、synthetic/旧port/非current拒否を検証し、正式T5独立点検の対象へ含める。
+
+## D85: 非表示後のファイル画面の待機解除はUI要求の所有で判定する
+- 背景: T5独立点検で、保存の応答中に画面を隠すと現在世代が変わり、待機状態が残る実経路を確認した。
+- 決定: 応答の値・メッセージを反映できるかと、その要求が保持するUI待機を解除するかを分ける。後続要求の待機を旧完了で解除せず、受理済み保存と結果照会を維持する。
+- 検証: 同じ実ファイル操作fixtureを修正前に失敗させ、限定修正後に再実行する。T5を修正前に完了扱いせず、max2round後の修正独立再確認はfresh finalへ継承する。
+
+## D86: 機器管理は既存接続画面からrootのcurrent ownerへ接続する
+- 一次照合: rootが原典ConnectionsScreen/MachineSwitcher/MachineWiring、server machine methods・sshArgs/bridgeCommandと、native App.vue・MachineClient/Operations/Transport/Recovery・Clientの認可境界を直読した。Solは内部切替設計、Terraは限定実装案を担当する。
+- 決定: SSH追加/一覧/入切/削除と結果照会を既存画面でcurrent HTTP操作と同じroot loginのMachineOperationsへ結ぶ。受理済み操作は画面離脱で消さず、結果不明を再送しない。catalog監視はrootの固定monitorで行い、選択機器のtransportへ管理を流さない。
+- 入力差分: 原典の第三欄は任意session名、nativeは絶対remote_state_dirを必須にし固定soda bridgeのControl::Connectで送る。既存欄位置を保って状態フォルダと明示し、任意のdefaultパスや旧session形式への変換を加えない。これはnativeの既存選択契約への接続である。
+- 残: outbound委譲/pairingのnative owner、機器切替のrealm退役とdraft/receipt保持、viewer tabs・helper/preview、remote desktopとCDPを同じT6へ残す。未実装の委譲を空一覧・成功として表さない。T6のtaskcheckは利用操作の接続後にまとめる。
+
+## D87: 機器切替の接続先退役とHTTP完了を別世代で所有する
+- 決定: 既存Clientの同一instanceを保ち、明示retireTarget→旧UI破棄→checked targetのinstallTarget→startの順に結ぶ。通常の同realm再接続の表示意図保持は維持し、別realmでは旧state/visible/active/input/socketを同期退役させる。
+- 根拠: rootがClientのhttp/open/制御queueと呼出側、MachineTransport/Recoveryと原典Switcherを照合。env.bindingの有無を動的proxyへ隠さず、各HTTP・直接file/display読取でenvとrealm世代を捕捉する。local→remote→localでも古いlocal結果を新しいtargetへ適用しない。
+- 補足: httpから返った直後のcaller継続にも世代を確認し、旧start後の新targetへのrefresh、旧login/logoutの新targetへのstart/認証画面変更を防ぐ。受付後のmutationは結果不明を維持し再送しない。
+- 影響: UI切替・editor/draft/receipt・root monitorとの結合はT6内で継続。新APIの限定単体成功だけを機器切替全体の完成としない。
+
+## D88: 下書きと保存結果は実realmに固定し、root login終了で破棄する
+- 決定: 既存workspaceToolsの下書き・選択をlocal/checked scope UUIDごとの捕捉バケットへ分離。アンマウント時の書込みも捕捉したバケットへ行い、FileOperationsは同realmのownerを再利用する。別scopeは別owner、同scopeの物理接続更新は同ownerとして再読取を要求する。
+- 所有: editor64枠の共通上限を維持し、バケットも64上限。使用中/未保存バケットを追い出さず、参照解放済みで下書きのないものだけ回収する。root login終了はmapを切り離し、古い部品の後続書込みを次loginへ載せない。
+- 連携: Clientを退役する前にeditor realmを退役し、旧投影stateを消してから新realmを有効化する。別realmの有効化を旧stateが残る場合は拒否。受理済みの保存・不明結果はownerに保持して自動再送しない。
+
+## D89: root機器概要と選択機器の投影を分け、切替は表示だけ退役する
+- 決定: 未選択機器の行にはnative summaryの実workspace UUID/labelだけを使う。tab/pane/agentを件数から合成しない。root runtime/profile/physical/peer一致と現在のroot購読からのpacketだけを採り、監視断では選択不可、root login終了では破棄する。原典のnormalMachinesによるassistant除外はfull観測に維持する。
+- 画面: 原典MachineRows/Sidebarのtemplate/styleを再用。tabが観測されていない行はworkspaceだけを渡し、新接続の実snapshotからtab/paneを解決する。選択機器の件数は表示中の実sessionを使う。
+- 退役: nativeConnectionの旧view/input/graph/fit/custom/popup/serial世代を破棄する。DisplayControllerは機器切替でroot operationをpauseして保持し、root login終了のresetForSessionだけで消去する。未対応のremote APIをrootへ暗黙転送しない。
+
+## D90: 既存サイドバーの機器切替をchecked transportへ結合する
+- 決定: 原典MachineSwitcherの操作導線に、準備済みlocal/checked scopeとtransportを直接渡す。切替要求の世代、不可逆handoffの直列化、旧editor/表示/入力の退役、Vueのunmount、端末registry破棄、target install/startの順を明示する。準備失敗では元の接続を維持し、退役後の失敗は停止したtargetとして扱う。
+- 所有: root固定normal接続からcatalog/summaryだけを観測し、未選択機器の概要を保持する。選択scopeの物理接続更新は同realmのRecoveryへ渡し、scope失効は自動的に別scopeへ読み替えない。実snapshotで選択先paneを解決して一回だけfocusする。
+- 認証: root logoutは進行中handoffの完了を待って全login ownerを破棄し、local targetを再設置する。次のloginもこの完了を待つ。remote単独の認証失効ではroot LoginViewへ戻さず、接続先の再選択とlocal復帰を残す。拡張・表示の受理済み結果は機器切替では保持し、root終了でのみ破棄する。
+- 検証範囲: 実OpenSSH/bridgeと既存Vueで、同UUIDのA/B端末の往復、画面描画後のACK、入力の接続先分離、B選択中のroot接続管理画面、root logout/reloginを確認する。物理更新・実下書きとの組合せ、preview/desktopなどはT6の残であり、T6全体の完了や進捗増加とは扱わない。
+
+## D91: 閲覧タブはroot共有設定のcurrent fieldとして保存する
+- 一次照合: 原典のviewerTabs protocol/store/server methods、WebPreviewとnative PreviewViewer/Client/共有設定ownerをroot直読。原典の閲覧タブは接続先workspaceの実体ではなく操作元サーバーの共有設定であり、その責務を維持する。
+- 決定: 現在のWebPreferences Values/Patch/CASにviewerTabsを追加する。原典の5項目と3種類を維持し、nativeのcanonical UUID・128件・重複拒否・label120 UTF-16と制御文字拒否をRust/Webの両方で検証する。既存256KiB/depth12/nodes4096の予算とCAS保存を再用する。作成/改名のtrimは原典の操作側に接続する。
+- 範囲: desktop/vscodeという保存上の種類は、その表示・転送機能の実装済みを意味しない。旧viewer_tabs RPC・初回変換・localStorageの独立保存を加えず、既存Vue storeと現preview ownerの接続を同じT6で継続する。
+
+## D92: 閲覧タブの変更は一つのroot設定writerで確定し、遅い完了で焦点を奪わない
+- 決定: 現WebPreferencesControllerの同一CAS writerへ用途専用のcatalog観測/変更を追加。通常設定のcoalescingとID指定の閲覧タブ変更を直列化し、保存済みの応答だけを一覧へ反映する。競合/不明では現在値を読み直すだけでmutationを再送しない。不明createをreadbackから自動成功へ変える扱いは加えず、現在の一覧で確認できるようにする。
+- 所有: controllerは選択画面のClientから独立したroot normal monitorへ結び、UI機器切替でcloseしない。root終了はcatalog/選択/未完了呼出を退役する。一時的なroot監視断は確認済み行を保持し、変更を不可にする。閲覧catalogはboot用localStorageの共有設定キャッシュへ入れない。
+- 焦点: storeと既存ViewerTabBarはmachine/workspace/選択/root ownerの世代を捕捉し、A→B→Aでも旧完了から再選択・focusしない。close後の復帰は同じpane/選択で、元のactiveElementまたはその撤去後のbodyに限る。バーのCSSや画面配置は変えない。
+- 一次点検: 保存結果のobject key順はRustのJSON出力とJavaScriptの作成順で異なり得るため、5項目を明示比較する。原典のtrimと配列順を保ち、名前順/種類から別tabを推測しない。
+
+## D93: 既存Webプレビューの画面と現行preview ownerを直接結ぶ
+- 決定: native PreviewViewerの許可/helper/offer/bootstrap/navigation/readiness/visible accept/cleanupを単一composableへ抽出し、採用WebPreviewの原典template/styleから利用する。接続待ち・失敗時も同じ画面を使い、旧preview RPC brokerや別の管理画面を作らない。原典の初回可視化からの許可、web/5173、入力保持と登録して開くを維持する。
+- 権限: targetは実Documentの同workspace terminalと専用status読取で取得したrunへ固定する。remote helperだけroot normal接続のchecked physical scopeを捕捉し、bind後にtargetへ一回渡す。root/target/機器失効を同期通知し、単なる非reactive current()のwatchだけには依存しない。別paneの観測変化で有効なframeを退役させない。
+- DOM: 元の閲覧レイヤーへ直接mountし、駐車先とのTeleport/target registryは除去する。バーの並びとは別に描画レイヤーを安定したID順で保持し、tab/workspace/画面/最大化でiframeを再挿入しない。mobile shell自体の交換では元ownerを解放する。実文書markerによる保持確認は後続GUIで行う。
+- 既存機能: Rust WSのRegistration.replaceは既に実装・対象試験があり、Clientの明示引数だけを接続する。新Rust置換処理は作らない。CLI由来offerのcleanupとbrowser由来prepareを区別したまま、更新はfresh prepare/navigation、別タブは検証済みgateway originを使い単回bootstrap ticketを再利用しない。
+- 残: desktop/CDP/outboundのnative producerは別に実装が必要。現在の保存可能な種類をもって接続済みとせず、未接続の作成ボタンは理由付きで無効にする。原典OS helper・CDP補助と現machine muxの再用を調査し、独自SSH/RDPスタックを追加しない。
+
+## D94: 既存Vueの最大化はpopover属性の反映後に実行する
+- 背景: 実preview GUIで、共通useViewportMaximizeのsync watchがDOM更新の前にnextTickを予約し、popover属性が付く前のshowPopoverでNotSupportedErrorとなった。原典にも同じ処理がある。クラスによる見かけの拡大だけを最大化成功とは扱わない。
+- 決定: post flushで同じ接続済みsurface/manual属性/実open状態を確認して開閉する。WebPreviewの非同期focusはtoggle/Escape/非表示のintentと同じsurface/activeElementで照合する。新しいタイマーや表示managerを加えない。
+- 検証: 修正前bundleで実:popover-openの回帰試験を失敗させた後、この2ファイルだけを修正して型/buildし、同じGUI fixtureで最大化と元文書保持、以降のlocal/SSH preview操作まで成功させた。共通helperを使うDesktopCdpViewも静的照合し、実CDP対応と正式外観比較は後続に維持する。
+
+## D95: 再接続の表示復元を利用者の作業タブ選択と区別する
+- 背景: 実CLI/SSH lifecycle GUIで、再接続後に開いていた閲覧タブが解除された。原典にもあるapplySnapshot→restoreView→setView→onWorkSelectedが原因であり、物理ownerの退役とは別の表示上の不具合。
+- 決定: restoreView内部だけ通知なしの共通適用を使う。通常setViewは同workspace/tabでも従来どおりwork選択通知を出す。認証終了時のcatalog/選択クリア、接続更新時の旧preview許可・frame退役は維持する。選択を保存する新設定や再接続timerを作らない。
+- 検証: 実StoreAdapter＋Pinia viewer storeの試験を先に追加し、元sourceで再接続後activeがundefinedとなる失敗を確認。この1ファイルの修正後、同試験と既存store試験、型/buildを確認した。実SSH lifecycleの同fixtureで再接続後の新open・削除後の解放まで成功した。T6全体点検は全経路接続後、正式配布と全画素比較はT7/testのまま。
+
+## D96: Copilotの会話入力を既存の手動要約へ接続する
+- 一次照合: 原典ConversationService/SummaryService/ConversationWindowとcurrent ReportedEngine、会話Sources/Copilot locator、summary入力・保存・jobs・Vue decoderをroot直読。原典は会話入力元と要約実行providerを区別する。currentはCopilot本文/履歴に対応しているが、要約prepareとVueがCore以外を拒否する。
+- 決定: 同じT4でCopilotの現在会話→既存要約画面の生成/増分更新/再構築/cache読取を接続する。入力元は既存ReportedEngineとstrict session ID、実行側Settings/発行済み専用ID registryは既存Claude/Codex Engineを維持。入力元cache keyとrunner ID keyを明示的に区別し、既存Claude/Codexの保存名・version・予算・同source排他・publication/取消後drainを維持する。旧形式の読替えや新画面は加えない。
+- 安全/検証: Copilotの同FDのsession.start header確認は通常会話読取と同じ既存関数を使い、入力取得とcursor再検証の双方へ適用。元会話をrunner resumeへ指定しない。Source/保存の短い対象試験を先行し、backend修正をまとめて通常release/locked build後に既存GUIと実fixtureで確認する。自動/通知要約のCopilot対応、追加runner/provider、遠隔はこの限定変更の成功として計上しない。正式T4点検と全体受入は継続する。
+
+## D97: 既存Linux helperとVueを専用desktop laneへ結ぶ
+- 背景: 原典RemoteDesktopWindow/DesktopSettings、Portal helper、current machine mux/ChildGroup/保存writerを一次照合した。既存表示を保ってRustへ接続するため、独自OS共有実装やSSH基盤は作らない。
+- 決定: 既存Linux helperを固定assetとして再利用し、default-offの専用共有policy、実loopback peerからの通常認証CAS、専用desktop WS/mux、単一sourceの終了までの所有を接続する。JPEG表示・明示操作権・停止を先行し、音声/clipboard/files/agent/他OSは能力として広告しない。変更したhelperの実control ACKを待ち、入力途中の失効は不明として終了する。既存Vueの配置と操作群を維持する。
+- 点検反映: 実ファイルCAS不一致時の安全なreadback、受領済み設定保存のHTTP取消後のsettle所有、pending操作権の解除、終了判断時の同期失効を候補段階で修正。frameの重複JSON解析と無条件10ms待機による読み取り制限も除く。外部方針変更・不正policyは新規開始をfail closedにする。既存MITの著作権・許諾をhelper隣と配布noticeに保持する。
+- 検証/限界: 対象protocol/状態/保存/worker/Webを短時間検査した後、release/locked serverを一度コンパイルする。現環境はGstVideo/Portal RemoteDesktopが不足しており、実OS許可・画素・入力・OS後始末の受入には数えない。T6全体taskcheck、T7配布・全画像比較、最終reviewは未了のまま継続する。
+
+## D98: 現行source購読の返値を使い、切替の遅い完了で新しい閲覧を解除しない
+- 背景: D97の実A/BSSH GUIで、Bの同じpaneにsource watch/unwatchが繰り返された。D96のSource queryは既に全ReportedEngineのstrict sourceを返すが、compositionが捨ててlocal専用reportedSession HTTPを呼び直していた。A/B同UUIDの旧A DOMをBの表示と誤認するfixture条件も検出した。
+- 決定: 既存watchSummarySourceの返値をそのまま採用し、同じwatch/run/connection/workspaceのcurrent判定とsource changed時の再購読を維持する。HTTP許可の拡大・fallbackを加えない。機器切替のonOpenedでは既にpublishした実Doc内の検証済みview/paneを同期選択し、後続のfocus保存・refresh完了から再選択しない。新しいintent台帳は作らない。
+- 検証: source購読の対象試験を旧sourceで先に失敗させ、変更後に同試験と切替/viewerの16件・候補型検査を確認。GUIの接続切替は実B socketの対象pane行/commit/paint ACKと可視DOMを待ち、UUID一致だけを前提にしない。修正差分のみ別contextが点検し追加具体指摘なし。
+- 影響: T4報告元のlocal/remote共通読取とT6切替に作用する。source変更や失効後の旧replyは採用しない。D97のRust検査・buildを繰り返さず、変更Webのbundleと同GUI、影響する既存ローカル会話の代表操作で確認する。
+
+## D99: 登録済みCDP共有元を既存Vueと専用Rust laneへ接続する
+- 一次照合: 原典DesktopCdpView、Devices/Peer/Relay、VscodeSharingSettings/Launcher、外部cdp-bridgeとcurrent mux/source fence・認証・保存をroot直読。SolのCDP-PLANとTerraの既存試験アンカーを照合した。
+- 決定: Bの通常画面で一回限りの招待→利用者の外部companionによる明示共有/任意の登録→Aから既存の登録済み一覧でBを選び、閲覧・明示操作・fit・停止・登録解除を一利用単位で接続する。原典Vueの配置と制御を保持し、Rustの専用CDP接続・device/hash保存・権限/世代を実装する。Nodeをbackendの必須子実行にせず、既存companionは外部clientと相互接続fixtureとして使う。Windows/WSL自動起動とRust companionの移植残差を、この経路の完成へ紛れ込ませない。
+- 境界: 通常認証のviewerと、Origin/Cookieのない外部companionの唯一の固定ingressを分ける。招待5分/一回限り・登録64件/secret hash・同device単一share・停止完了までbusyを維持。旧設定変換・legacy値・RPC fallback/aliasを追加しない。既存Portal/PTYのmessage上限を広げず、CDPだけの既存mux上の専用channelを使う。物理送出時の旧share失効を保ち、同viewer再利用によって旧bufferが新shareの権限で通る設計にしない。
+- 検証: 型/小対象を先行し、静的点検で修正をまとめてからserver releaseを作る。実private Chromiumのfile workbench fixtureと実DevTools discovery、原典外部companion、実A/BSSH・既存canvasの画素とsource DOM入力・終了を対象にする。実VSCode/Electron/Windows/WSLそのものの成功は別途必要。
+
+D99点検補足: control-offは閲覧shareを維持しつつinput世代を同期失効させ、送出pollも検査する。viewport時のqueue済みrelease保持を小差として扱うが、原典外部companionのsetViewportがchangeViewport前にreleaseで保持key/buttonを解除するため、「原典にも押下残留不具合があった」とは認定しない。追加のfresh-paint barrier緩和案はこの一次根拠により撤回する。
+
+## D100: 受信待ちと接続退役待ちの通知を独立させる
+- 背景: D99の実Chrome/SSH操作は完了したが、Bの正常終了が10秒で失敗した。同一通常binでの再現後、一時診断binでbridge.drained待ちに絞った。MuxStream::retiredとWebSocket受信が同じAtomicWakerを上書きする経路を一次sourceで確認した。
+- 決定: 接続退役の所有者に専用のAtomicWakerを持たせ、既存Signals.wakeを通して通常退役と物理終了の双方で起こす。受信、peer-ended、actor/sourceの書込fence、timeout、実IOとworkerのjoinは保持する。退役待ちを省略して終了を成功扱いにはしない。
+- 検証: 実Unix pair上で退役待ちを登録した後に別readerを登録し、実owner停止で退役の通知が届くことを確認する限定回帰試験を追加する。初期status失敗の試験と修正前コンパイルを共有し、2本の修正をまとめてから通常bin/同GUI/影響するmux試験を確認する。負対照とGUIの最終結果はtest-resultへ追記する。
+- 影響: 共有muxの受信中の退役待ちに作用する。retiredの全runtime呼出を照合し、download/proxyのearly/normal分岐は排他的、各streamに一つの退役所有者であることを限定独立点検した。将来の複数待機者を一般に保証する仕組みへ拡張しない。一時診断のsource bytes/modeと通常binは復元済みで、診断コードは本体に含めない。
+
+## D101: 初回status失敗時に未共有viewerのleaseを戻す
+- 背景: D99のsource点検で、ViewerStateを登録後に最初のstatusを送れない場合、失敗した接続のleaseがownerに残る別の欠陥を確認した。実B終了失敗の原因とは区別する。
+- 決定: 初回status失敗時は、同じowner lock内で作ったentryだけを削除・失効する。正常側、既存WriteSlotと実送出の失効規則は維持する。
+- 検証: 実leaseと閉じた受信側を使い、失敗後にcallerをdropするとclient数が元へ戻り、実serverを正常終了できることを対象試験で確認する。D100と同じ負対照/修正後コンパイルにまとめる。
+- 影響: 設定・保存形式・既存UIの変更はない。利用不能のstoreや初回送出失敗を、新たな接続の正常開始と扱わない。
+
+## D102: A所有の既存グラフへ別機器の登録と通常トリガを接続する
+- 一次照合: rootが固定TSのRemoteLinks/RemoteAgentPort/updateGuard、採用graph routing/Checklist/RekeyPickerとcurrent domain/trigger/graph sampling/muxを直読した。B選択中もAのグラフである。Sol mediumが観測・表示と購読寿命を設計し、Terra mediumがdomain・server・Webの実装案を分担する。
+- 決定: 同じT4で、Aの既存画面から実B paneを登録・配置・線として保存し、done/blockedの通常トリガを両方向へ接続する。現行local UUIDと明示remote endpointを型で区別し、登録64件と線を独立に保存する。未接続ノードの移動・削除は許し、add/rekeyには現在のBカタログの短命な証明を要求する。remote監督・承認代理は未対応のまま保存前に拒否し、local既存経路は維持する。
+- 所有と鮮度: 既存SSH/mux上の専用GraphAgent roleだけを追加する。通常terminal bridgeをnormal grantへ変換しない。登録ノードの観測はA serverが所有し、配送は一件ごとの不変な物理接続・実run/agent・入力/出力証明で検査する。B sampleの経過時間と全往復時間から5秒未満の鮮度を保守的に判定し、切断・gap・失効後は新基準に戻す。全量書込みだけsent、確定した未書込みだけrefund、部分/不明は再送しない。
+- 軽量性: 候補カタログはグラフ画面の購読需要中に機器ごと一つの接続を共有し、Bの実カタログ変更だけ同じ接続で通知する。5秒ごとの新規接続は4096の生涯channel上限を無変更時にも消費するため採用しない。既存Summaryの4枠・厳密wireは変えない。候補表示は観測/PTY samplingを始めず、最後の画面購読解除で解放する。保存時の検査は表示用snapshotから独立させる。
+- 表示: 原典の機器枠・チェックリスト・ノード・線・履歴・選び直しを使う。実displayの完了/既読だけでdoneを表示し、欠測をshellや0値で補わない。物理/actor/lane失効はhard通知で旧応答を捨て、同actorの更新は期限内のsoft再取得へ合流する。別の管理画面は作らない。
+- 検証: 小さいdomain/protocol/Web試験と型検査を先行し、修正をまとめてserverをコンパイルする。実隔離A/BSSHで登録/保存、両方向done/blocked、停止、再接続baseline、同機器rekeyと履歴を確認する。候補接続成功は正式T4 taskcheck、T7埋込配布・全画素比較や全体受入の完了へ計上しない。
+
+D102追加境界: 現段階のmixed配送はlocal同士/片側remoteに限る。両側remoteの線を保存成功させた後で必ず失敗する経路を避けるため、同機器内を含む両側remoteはdomainと既存線設定画面で理由付き拒否とする。原典にあるB↔C配送を不要と決定したのではなく、全体完了前の残作業として維持する。
+
+## D103: 混在グラフの送信に専用のプロセス確認を使う
+
+- 背景: D102候補の実A/B検証でlocal sourceの末尾取得がBusyを反復した。一次コードでは、通常のlocal同士の送信が新しい入力用process imageを取得しているのに対し、mixedとBの受口は周期観測のキャッシュを参照していた。Bの入力確認にも、保持したpinと別のキャッシュへ戻る箇所があった。段階ログは個別Busy分岐までは区別しないため、当該分岐の実測断定と構造上の不足を区別する。
+- 決定: 現在のGraphSelection・期待actor・種別・必要な原因・既存期限に束縛した、送信時だけの専用観測を使う。ownerが今回のfresh_input_proofと同じrevisionを採用し、その証明を末尾取得または入力準備で一回消費する。実入力のprocess確認まで同じpinを渡す。Aのlocal source/destinationとBのremote source/destinationを同じ修正単位で扱う。
+- 理由: 全周期Graph観測でimage取得を有効にすると、送信していない監視にもprocess照会を増やしてしまう。専用観測は既存の入力準備と資源制限を使い、graphの完了回数・承認ラウンドを変更しない。既存のSource/run/actor/接続lane/手入力/出力stamp/ScreenIdle/物理書込みガードと期限は維持する。
+- 影響: T4/D102の実装内修正であり、新画面や旧形式互換は追加しない。既存の実A/B失敗ログを負対照とし、通常ビルドの同条件検証と修正差分の独立点検を終えるまで完了・進捗率へ計上しない。
+
+## D104: 遠隔送信の専用観測へ開始枠を譲り、通常更新での証明失効を除く
+
+- 背景: 通常binaryの実A/BではAが準備・予約を通った後 `unwritten`。私有診断v4はAのネットワーク送信とBの観測失敗を確認し、v5はBで250msごとのBusyが16回続くことを確認した。個々のBusy返却元は未特定だが、Hubのbiased selectで周期観測が通常ジョブより先に実行され、周期とownerの最小観測間隔・再試行間隔がすべて250msである。Aではgraph_flightが周期開始を抑制するが、Bの遠隔要求にはその状態がない。
+- 決定: 検証済みの専用GraphDeliveryProofジョブを実ownerへ転送するときだけ、対象paneが周期観測に属していれば、既存の次回開始期限を少なくとも500ms後へ延期する。既存pending/選択/owner観測間隔/共有受付上限と4秒の操作期限・5秒の鮮度期限は維持し、新たな待ち行列を作らない。Aには追加の延期を入れない。
+- 制限: 共通の周期スケジュールを延期するため、連続した有効要求・再試行では他paneの更新も500msを超えて遅れ得る。これは各操作で既にあるAの全体抑制と同じ負荷時の扱いであり、古い数値を新しい値として発行せず、鮮度切れと拒否を維持する。単発500msの遅延を全負荷時の保証としては報告しない。pane別の追加状態/掃除基盤は、実測上の必要がない段階では追加しない。独立点検でこの影響を確認し、制限として記録した。
+- 併修: 一次コードで同一actorの通常Changedまで旧sample_lifeを失効させていたため、合意済みD102のsoft更新/元の期限内継続に合わせる。保持中の全proofは同じ失効tokenを共有し、後のhard変更・消失・期限切れ・接続喪失で引き続き失効する。UIは保持cacheから新しい候補を発行しない。これはBのBusyの直接原因と主張しない。
+- 検証: 専用延期の順番と既存間隔、soft後のhard共有失効を限定試験で確認し、通常binaryの同条件A/B実入力を正例として確認する。静的点検と型検査のみでは成功扱いにしない。
+
+## デバッグ D1: logic / retry（coding round 1・2026-12-08T13:49:03Z）
+- 根本原因: 遠隔グラフのGraphDeliveryProof targetをbinding_scopeからローカルSession専用read_agent_reportへ渡し、観測成功後に必ずUnauthorizedで拒否していた。remote input/tailの双方が該当する。
+- 修正方針: GraphDeliveryProof専用のWorkBinding取得口を追加し、既存read_report_jobのSource/current/run検査を再利用してremote input/tailから呼ぶ。一般report読取のSession制限を保つ。
+- 確認方法: 通常binaryで同じ隔離A/Bのdone/blocked両方向・停止・再接続・rekeyを確認し、権限拒否を含む関連試験を実行する。
+- 確度: high
+- 次の行動: retry
+
+## D105: 新しいgraph capabilityを接続先スコープの現行Web型へ反映する
+
+- 背景: 実入力・停止・再接続・rekeyの成功後に画像を確認し、Bへの切替が失敗しているのに旧fixtureの最終assertが通る不足を発見した。Rustの現行CAPABILITIESはgraph-agent-v1を含む13件だったが、WebのmachineScopeは12件までの一覧で有効なopen応答を拒否していた。
+- 決定: Webの既知値へ現行のgraph-agent-v1だけを追加する。MachineClient.openの現行全13件の回帰テストを旧modelで失敗させ、未知値・重複・必須capabilityの検査を維持する。一般的に未知のcapabilityを受け入れる処理や旧形式の読取りは追加しない。
+- 検証: Bの選択はクリックだけで成功とせず、実workspace行のaria-currentと選択前の仮行の消失を待つ。停止/再接続/rekeyと同じ通常binaryで、Bの実選択後にもA所有のgraphを保持することを確認する。
+
+## D106: 同じT4内で通常トリガの両遠隔端点を接続する
+
+- 背景: D102〜D105のA↔B利用経路は候補で確認済みだが、既存機能のB↔Cと同じB内の別paneは未接続である。
+- 決定: 既存EndpointとGraphAgentのTail/Deliver、予約・返金・履歴を共有し、両remote proofを固定するscopeを加える。同じmachineの共有laneは一度だけロックし、異なるmachineはUUID順に同時検証する。Tailの認証済み応答を一度記録してから予約・送信し、Aが設定と回数を所有する。
+- 理由 / 代替案: 固定TSのAgentPort/RemoteAgentPortとGraphEngineの両port選択、tail後のgeneration/link再確認に沿う。ローカルTargetの捏造、別の予約状態機械、BとCの直接接続、Tail後の新規live leaseは追加しない。遠隔を含む監督・承認代理は引き続き未対応として拒否する。
+- 影響: T4の既存未完了範囲を継続する。domain/採用LinkPanel/NativeGraphの両遠隔Trigger制限と対応試験、serverのgraph_proof/graph_jobs/graph_deliveryを変更対象とする。独立点検と限定A/B/C・同B別paneの実PTY確認を行う。fixtureのSSH受け口はParamiko、製品側クライアントはOpenSSHであり、sshd検証とは区別する。T4全体・正式配布と進捗率は未完了のまま。
+
+## D107: 同じT4で遠隔の監督通知を既存配送と構成管理へ接続する
+
+- 背景: D106の両遠隔通常Triggerは8c69c5fbで限定検証・push済み。監督のgroupはlocal UUIDだけを使っており、既存画面の遠隔監督は未対応である。
+- 決定: group/観測/intentを既存Endpointへ広げ、遠隔監督役は単一のRemoteProofとgroup gateで既存Deliverを使う。Tail・永続回数予約を要求するTriggerの条件は緩めない。debounce・初回baseline・未接続/非idle保留・履歴A所有・回数不変、部分/不明非再送を継承する。
+- 理由 / 代替案: rootは固定TS SupervisorNotifier全体、GraphEngine監督/承認分岐、AgentPort、message.ts100–178を一次照合した。遠隔配下は構成情報として扱い、新しい配下入力権限を取得しない。文面の表示名/機器名は既存cacheから清掃して取得し、URLと資格を捏造しない。任意の遠隔管理機能の追加は今回の監督通知に混ぜない。
+- 影響: domain supervision/graph_links、server graph_delivery/authority/supervision/remote scope/graph_jobs、採用LinkPanel/NativeGraphと関連試験をT4対象へ加える。私有提案の独立点検で、local配下の削除公開とreconcile間の物理送信競合、pane label未採用を修正し再点検0件。Source同期境界でlocal配下存在を確認してgroup gate/proofを保持する。遠隔Approvalは引き続き拒否し、T4全体と正式配布の受入は未完了のまま。
+
+## D108: 遠隔の承認通知だけを既存予約・履歴へ接続し、代理返答は拒否を維持する
+
+- 背景: D107の監督は短検査を通過し、同じT4の遠隔Approval通知が未接続である。重いserver releaseビルドはこれら近接した変更の静的点検・短検査後に一度まとめる。
+- 決定: modeを含むRuleをadd/edit/parse/rekeyの共通検査に渡し、遠隔notifyを許可、遠隔delegateを拒否する。既存mixed/pairの同blocked roundのTail応答、Aのknown round再確認、永続予約、通知文・no-reply footer、宛先owner/Deliver、返金・不明非再送を共有する。自動downgradeしない。
+- 理由 / 代替案: rootが固定TSの承認通知・GraphEngine send分岐を一次照合済み。通知の短いproofを新しい長期leaseへ変えず、新しいrole/token/ApprovalOfferを追加しない。代理返答の認証・一回限りの実画面対応は別の残差として維持する。
+- 影響: domain graph_links/message/tests、server graph_delivery/graph_jobs、採用LinkPanel/NativeGraphと既存試験をT4対象に追加。remote sourceの表示は既存catalogの完全machine/paneで照合し、空名fallbackはpane UUIDを使う。private独立内部点検0件。D107と合わせて対象試験と実PTYを確認し、正式T4/配布の未完了は維持する。
+
+## D109: 承認解決試験の画面切替は既存fixtureの自然出力で行う
+
+- 背景: D107/D108の通常候補で既存取消試験がsource_changedとなり、診断版でも成功/失敗を採取した。失敗時は同じrun/agentのblocked roundの後にsourceのNone観測が入り、domainの安全側取消を説明できた。Noneの内部発生理由までは採取ログから確定できない。
+- 決定: 当該試験のsourceは既存recording_key_agentを再利用し、画面をprocess stdoutでidle→approval→idleへ切り替える。手動入力をcatに送る画面注入は、sourceの入力revisionも変える別の事象を混ぜるため除く。期待resolved・履歴・入力0のassertは維持し、製品の観測失効やSourceChanged判定は変更しない。
+- 理由 / 代替案: 独立点検で既存fixtureのapproval/repaint/repaintedを確認。waiting履歴後にrepaintを発行し、stdout発行ACKの後にもownerのidle観測を待つ。単なる待機延長やsource_changedも合格にする期待値変更、新しいproduction test hookは採用しない。
+- 影響: owner_tests.rsの一試験だけを変更。失敗した旧試験と一時診断の記録を残し、修正後を通常test binaryで確認する。診断3ファイルは元のbytes/modeへ復元済みで通常binaryも不変。D107/D108の実GUIは製品差分がないため重複実行しない。
+
+## D110: 遠隔承認代理を既存pane呼出しと一回限りの入力所有へ接続する
+
+- 背景: D107/D108はc97c3cd9で検証・push済み。遠隔notifyは使えるが、代理返答は未接続で全入口の拒否を維持している。
+- 決定: 同じT4で既存GraphAgentに型付きprepare/deliver/arm/commit/decision/resultを追加し、Aが予約・60秒offer・一回限りの決定を所有する。B/Cは元のscreen/process/revision/manual-input/roundと通知先の元processを照合し、既存pane.sockの現在UID/runと物理一byte入力を共有する。fresh proofは同じ完全run・epoch・link・lane・sample lifeの元を照合し、古いpinの期限を書き換えない。結果不明を再送しない。
+- 理由 / 代替案: rootが固定TSのGraphEngine/AgentPortとmessageを一次照合済み。元の監督・承認通知と画面は維持し、nativeに既存の入力所有条件を遠隔へ接続する。新しいbroker/role、B/Cの保存graph、旧wire互換は追加しない。Aは開始からJoinSet workerにstreamを保持し、Bの既存worker/通信枠はexact recipient cleanupとPTY結果・mux退役まで保持する。
+- 影響: protocol graph_agent/pane approval、machines capabilityとWeb現行一覧、serverのgraph proof・bridge graph_agent・pane graph_jobs/delivery/owner/approval_replyとrecipient mapを追加対象とする。private独立点検の参照不整合・曖昧namespace・切断待ち/停止joinの4点をv3で修正し限定再点検は指摘0。まず型検査と短試験を行い、実PTY・衝突・通信枠/停止の未検証を消さない。domain/Vueの遠隔delegate拒否は統合検証を通すまで維持し、未完了コードをコミット・受入しない。
+
+D110候補検証への遷移: protocolとserver lib/libtestの型検査を通過し、全遠隔・混成のhandlerが揃ったため、未コミットの隔離候補でdomain/Vueのdelegate入口を開いて実利用を検証する。本文・既存formと警告を流用し、endpoint登録・UUID・自己/重複を維持。入口とcapabilityだけを先にコミット/配布しない。実通信・一byte・切断/衝突/枠と正式T4の未検証は残し、対象短検査・独立点検後に通常build/限定server/GUIを同じsourceでまとめ、不要な二度のLTOを避ける。
+
+D110補足（通常候補の遅延返答）: 長期offerのrecipient/source証拠にBindingScope経由で初回GraphDeliveryProofの4秒期限が残っていた。元のrequest/workspace epoch/content/GraphSelection/BindingRunを保つ既存read-only Graph targetのコピーだけを別に保持し、初回の配送/読み取りscopeは変更しない。元proofが現行な間に限定変換し、旧pinやdeadlineは延長しない。各返答のfresh proof/pin、同image・元screen/manual/round・grant/actor/lane・input gateと物理pollの検査を維持する。独立限定点検0件とroot一次照合後に適用し、同じ6.2秒の修正前失敗/修正後通常GUIで確認する。既存APIの認可を広げる別fallbackは作らない。
+
+## D111: 遠隔デスクトップの既存テキストclipboardを現在のRust sourceへ接続する
+- 背景: T6の既存設定とRemoteDesktopWindowにはテキストの取得/送信/明示許可/同期の導線がある。通常Rustのpolicyと専用source/workerには未接続。原典と既存PortalTextClipboardをrootが一次照合し、上流Sol mediumのclipboard-plan-v3と独立点検を経た限定案を使う。
+- 決定: 通常policyへdefault-off allowClipboardを追加し、更新APIはboolean3項目を厳密に要求。実helper Readyとsource policyの積を能力とし、clipboard grantは入力controlから分け、writeは入力許可も要求する。既存WS/mux/worker/stdinだけでread/write/cancelと世代付きoffを通し、pendingは一件、元1秒deadlineと単調helper IDで旧結果/再送を排除する。最大8192 UTF-16/専用50176bytes、他command/JPEGの上限は維持。旧形式/互換読取/別brokerは追加しない。
+- 理由: source/lease/ChildGroupと既存Python Portal Clipboardを再利用し、初回移行とは無関係な通常設定の追加既定値だけを扱う。原典の既存Vue配置と同期ボタンを保ち、停止中のOS書込撤回を保証と表示しない。
+- 検証: protocol・Session/helper/LineWriter/Workerの対象試験、既存Web対象/typeと候補GUIを先行し、重い通常buildは修正をまとめる。UIの旧on/off/onと同期開始待ち/不正結果を確認し、サーバー/helper順序・実OS Portal証拠とは分ける。実Portal/GstVideo/他OS、rich/files/audio/agentの残差を受入済みにしない。正式T6 taskcheckは利用単位の接続後へまとめる。
+- 実装判断: レビュー済みprivate v3のdeadline/旧waiter退役修正を採用し、root点検で見つけたpending許可の非reactive変数をref化する限定v4も独立点検後に取り込む。sourceやgrantの検査を外す変更は行わない。
+
+- 利用手順: 既存`docs/desktop-sharing.md`の未接続一覧と初期許可の説明を同期し、テキスト取得/送信/同期の手順・上限と実OS受入未了を記載する。製品コードの追加範囲は19pathsのまま。
+
+## D112: Antigravity CLIの既存連携設定・会話・履歴再開と記録利用量を一つの利用経路で接続する
+- 背景: 固定TSのConversationKind/headerActionsFor・PastSessions・SessionStart・ExtraAgentRecords/extraEventsをrootが一次照合。AGYの一般会話/履歴は実コードに存在し、古い説明文の「未対応」だけを採用判断に使わない。現在のnativeは種類の検出まで対応し、報告/記録/履歴の対象はClaude/Codex/Copilotのみ。
+- 決定: 同じT4で、AGY一行の既存連携設定、認証済みSessionStart、現在本文・同記録の数値、既存履歴から固定argvでの再開を結ぶ。Core Engineは2種のまま、ReportedEngine/AgyStartとAGY固有UUID・記録locator/数値射影を追加。固定brain/<UUID>/.system_generated/logs/transcript.jsonl、同FDと現在run/report/前面を照合し、JSONLの完全行・既存ページ/探索/型/枠の上限を使う。
+- 設定と所有: 既存SettingsのAGY行だけを有効にし、他providerの未実装ボタンを一括解放しない。固定HOMEのnamed SessionStartを既存owned operation pool/serial owner/単一rename CASで導入・解除し、他の設定と利用者の無効化を保つ。結果不明時は状態再取得し、書込を再送しない。新しい汎用installer/broker/画面・旧設定やwire互換は作らない。
+- 検証: 上流Sol mediumのprivate t4-agy-design-v1とrootの原典メモを基に、実装/試験準備はTerra mediumのprivate提案、rootが読解・反映・実行する。短いprotocol/source/CLI/Web対象と独立点検後に重いbuildをまとめ、既存Settings/履歴/usageの隔離GUI・実PTYで利用操作を完結させる。制御CLI/記録の成功を実AGY provider/modelの成功としない。
+- 範囲: AGYのstatusline/枠・期間分析・子・fork/転送・自動要約/実行モデル、環境消去のあるMuse等は今回の接続と別の既存残差として保つ。本文の既存手動要約入力やメモの共通参照は必要な範囲で結び、対応していない能力を新しい種類だけで有効にしない。正式T4/T6/T7の受入と進捗加点は保留する。
+
+- D112の実装点検: AGYの読取scopeだけでは前面喪失をWebへ通知できないため、購読中に限る1秒確認を既存report_endedへ追加。確定喪失時は次のHub読取で報告世代を退役し、未報告の購読へ戻す。セッション所有ノートのrename直前も前面を再検査する。観測失敗では消さない。全paneの常時監視は増設しない。
+- D112の設定保存: 再帰mkdirによる中間symlinkへの書込準備を避け、HOMEを起点に固定`.gemini/config`を既存の子dir操作で開く。独立再点検の「同じ最終config inodeを同じ最終pathへ戻しつつ祖先だけ交換するケース」は、異なる書込先への効果が示されず、既存の最終dir inode/name・内容CAS・認証publicationを保つ制約として記録し、全祖先identityの新基盤には広げない。初期の中間symlinkを拒否する試験は残す。
+- D112の原典確認: https://antigravity.google/docs/hooks/ を2026-12-09にrootが直読し、名前空間の無効化は`enabled:false`と確認。無関係項目を保持し、無効化した利用者の選択を導入時に変更しない。
+
+
+## D113: Museの既存設定・会話・記録利用量・履歴を同じT4で接続する
+
+- 背景: D112を`ce8ee70a`でcommit/push後、rootが固定TSのMuse installer・hook・ExtraAgentRecords・extraEventsと、公式hooks/payload文書を直読。既存VueのMuse行と履歴/会話窓を利用できる。一般pane認証には現在のsocket/pane/run/capabilityの4項目が必要だが、Museはフックの環境を消す。
+- 決定: 通常のscopeとCore Engine2種を維持し、MuseのSessionStartだけ、4項目が全欠落した場合に、同UID・出生・実行体・同端末/sessionの実親鎖を確認し、最初の認識済みproviderがMuseかつgroup leaderの場合に固定4項目を64KiB以内で取得する。部分環境/空値/不正値を混ぜず、候補を順に試さない。通常pane.sockのrun/capability/peerとサーバーの実前面照合、同targetのACKを維持する。他providerの同pgrp限定経路は変更しない。生環境を公開・記録・保存しない。通常proc4KiB上限は変更しない。
+- 現行入力: 公式の`hook_event_name:SessionStart`、UUIDv7の`session_id`、`source`（startup/resume/clear/compact/fork）を使い、Sourceを保持する。vendorのMUSE_SESSION_ID/MUSE_THREAD_IDがある場合はpayloadとの矛盾を拒否する。公式ではtop-levelで両者が同値。旧aliasや別の認証入口は作らない。
+- 記録と数値: XDG_DATA_HOMEまたはHOME/.local/shareのmuse/sessions/YYYY/MM/DD/UUID/session.jsonl。UUIDv7のUTC日付と前後1日の固定3候補を使い、重複は不採用。行のschema_version/payload_schema_version1・session stream・exact IDを本文/履歴/数値で照合する。main userと確定assistantだけを既存本文へ接続し、goal_usage_attributionのreported provider tokensだけをusage_idで重複なく数える。cached<=input、通常入力はinput-cached、出力とcacheを別欄、recorded_atは整数microsecondsからmsへ。MSP live context・価格/枠・期間分析・子・fork/runnerは別の既存残差に保つ。
+- 設定とUI: XDG_CONFIG_HOMEまたはHOME/.configのmuse/settings.json、JSONのschema_version1とhooks.SessionStartのnested command/timeout5を使用。既存owned pool/serial owner/単一file CASで自身の項目だけを導入解除し、model/managed hooks/他項目を保持。設定済みrootをanchorとし、固定のmuse childを既存の子dir操作で扱う。AGYとMuseだけを既存mutableHooksへ追加する。graph/CLI/TUI予約の種類集合も同時に点検し、Core限定操作は広げない。
+- 検証と進行: 上流Sol medium案をrootが読解し、Terra mediumの私有提案を実物確認後に直列採用する。小さいprotocol/PTY/Source/CLI/Webと内部点検で修正をまとめ、重いserver buildは一括。既存GUIと実PTYで環境消去時の開始から表示/履歴/解除を確認する。旧Copilot source watch期待値も同じT4検証で更新する。新しいworkや細分taskは増やさない。正式T4/T6/T7の受入/加点は未了。
+- 一次確認: https://meta-models.github.io/muse-code-sdk/next/guides/extend/hooks/ と https://meta-models.github.io/muse-code-sdk/next/guides/plugins/reference/hook-events/ を2026-12-09にroot直読。環境の制限、schema_version、SessionStartの入力とsourceを確認した。実vendorの動作成功とは区別する。
+
+- D113の実機確認: 隔離HOME/XDG/PTY上のインストール済みMuse 1.4.25-R9361.1をローカルecho providerで実行し、SessionStartの4項目消去と、同session/tty・別pgrpのhook shell起動を確認した（muse-vendor-probe-v1、exit0）。同pgrp限定案では実機に届かないため、Muse専用のbounded祖先確認へ修正する。他providerの認証条件は変更しない。
+
+- D113の制約: 実vendorで確認したMuse group leaderだけを専用祖先確認の候補とする。hookから同UID/session/ttyの実親鎖を既存deadline/depth内で開き、最初の認識済/曖昧providerで止まる。Muse以外/内側非leaderは拒否し、出生・実行体を再検査する。CLIとserverで同じselectorを使い、Hubの実前面照合を維持する。履歴cwdは照合済み現行metadataのみから取得する。
+
+
+## D114: 既存AGY/MuseのToDoを会話の作業継続へ接続し、共通手動要約を実経路で確認する
+- 背景: D113を91d9ae27でcommit/push後、root一次照合の固定TS AgentTodos.ts全148行/試験全82行/UsageWorkContext.test.ts全43行でAGY tool_calls・Muse direct todo_snapshot_updatedと別stream排除を確認。nativeは両providerをNoneとし、記録のないものも空としていた。
+- 決定: 同じT4内で既存Source::todos/分析用report_excerptへselected SessionIdを渡し、既存normalize/partial/同FD・source/run/publicationの制御を再利用する。AGYは現行PLANNER_RESPONSEの4つのToDo tool名とobject/string args、Museはschema1/exact session/runtime.session/run/eventを読む。未確認record.factの推測分岐は作らない。最新の認識済み不正snapshotで古い一覧を復活させず、snapshot不在はunsupported、明示空は既知0にする。新しい画面/reader基盤や旧形式は作らない。
+- 検証: ToDoの形状/最新不正/空/foreign stream/不在と同じ分析入力を対象試験でまとめ、既存Vueの再読込で実RPCと表示を照合する。共通の手動要約は新規実装せず、既存fake CLI runnerで入力/cached/source切替を同じ利用単位で確認し、実際の接続不足が出た部分だけ直す。変更するagent-usageの対象試験後に通常serverだけをbuildし、未変更のserver全lib/TUI/他OSを再試験しない。独立checkpoint点検/差分再点検を維持し、正式T4/cross/final/受入率は別に保持する。
+
+- D114独立点検の訂正: 同一snapshot内の同IDに不正な後続値がある場合も、先行値を残さない。既存の数字/string/fallback/100byte境界を共通化し、両providerだけで最後のraw rowを確定する。有効な他IDはpartialで保持し、Core/Copilotのnormalize方針は変えない。これは新しいprovider接続内での小さい改善で、推測で別reader/互換基盤を足すものではない。分析用report_excerptへの影響であり、手動要約inputはmessagesのみ。
+
+- D114のID裁定: 最終checkpointで提案された明示ID/位置fallbackの別namespace化は採用しない。rootが直読した固定TSは`String(r.id ?? i).slice(0,100)`の同じID空間でMapへ後勝ち格納しており、数字/string/fallback/切詰め後衝突を同じIDとして扱う現方針に一致する。新しい出力IDを発明する要件はなく、有効な後続値への更新はpartialにしない。既存規則のまま不正な後続値だけ旧値を失効させる。指摘は仕様裁定で解決し、他の未解決実害はない。
+
+
+## D115: 既存の子一覧・正式履歴から公表本文と子自身の数値を読む経路を同じT4で接続する
+- 背景: D114を2b349f3cでcommit/push後、rootが固定TSのNativeSubagentService/Reader/Records、AGY descriptor/子本文、Muse nested child/terminal binding/observations、Copilot public entries/bindings、SubagentTerminalHistoryと子usage resolver/accumulator/service/reader・関連試験を一次直読。nativeの既存Claude/Codex選択/本文/数値/履歴の対象外になっている実機能が確認できた。上流Sol mediumのprivate t4-provider-children-design-v1をrootが全読し、同一利用単位で接続する。
+- 決定: Core Engine2種を維持し、親のReportedEngineからMuse/AGY/Copilotの実形式を選ぶ。既存Source/Record/Searchの有界読取り・完全EOF、Brokerの物理枠、ChildSelections/opaque entry ID、run/report/connection/publication guardを再利用する。新しい管理画面や汎用基盤を作らず、既存の子一覧/履歴/子窓/利用状況パネルを結線する。親の指定にraw pathやprovider推測入力を増やさない。
+- 帰属と公表: Museは親streamの正式child_session_boundと開始/終端を証明し、隣のsubagent/<子session>/session.jsonlで子streamを照合。親objectiveとworkflow_child_result_submittedの公開結果だけを表示。AGYは連続stepのinvoke_subagent結果と固定sidecarの子conversationId/spawnStepIndex・ALIVE/KILLEDを両方確認し、親宛send_messageだけを表示。Copilotは親record内の開始→終了間のpublic assistant.messageをevent/full-content fingerprintで固定し、hidden/reasoning/phase/ephemeral/toolを排除。toolCallIdを子UUID/パスに使わず、終了履歴からのみ本文を公開する。
+- 数値と能力: Muse/AGYは証明済みの子だけの確定値を出生以降から集計し、親合算/料金/枠を流用しない。Museの出生は内部でmicrosecondsを保持して同一msの別出生を区別し、cached欠測時の入力/cacheを0にしない。既存wireのinputを必要最小のnullableへ広げ、Claude/Codexの既知数値を維持する。Copilotの個別数値は原典同様に未対応。読取能力から直接入力の権限は発行しない。MSPによるMuse effort/defaultとforkは、一次確認した既存の別能力としてT4に残し、原典機能を忘れず後続で扱う。
+- 検証と進行: 実装/試験準備はTerra mediumのprivate案をroot実物確認後に採用。原典の算法/試験を再利用し、子の一覧→公表本文/数値→終了履歴再選択をprovider別に隔離GUIで確認する。短いdomain/protocol/Webと内部点検で修正をまとめ、重いbuildを一括。FD/所属/出生/終端/取消/publicationは既存T4独立点検へ含める。taskを技術層ごとの別workへ細分しない。正式T4/T6/T7・進捗加点はまだ未了。
+
+- D115独立点検の補足: 確認済み子の不正な数値行を除いた残りは部分合計として表示し、対象外行でpartialへ倒さない。修正前の回帰FAIL→修正後対象PASSと修正差分再点検を確認。終了後active0の既存入口はprefix+shift+s/showSubagentsOfを使えるため、新しい一覧入口を作る提案は採用せず、既存キーからの実GUIを確認する。
+
+- D115実GUIの接続修正: 一覧から子窓へ移る際も既存native-mainの親需要を保持し、5providerを表示中の既存broad監視へ含める。読取専用childIdのcolon/dotをRustと揃え、直接操作IDは広げない。原典にも残る子窓closeのfocus欠落は通常会話窓の復帰方針を適用し、窓内focus・同scope/画面/tab・別focus非上書きを条件にする。各実FAIL→同fixtureの最終PASSと独立差分再点検を記録し、新しい画面や状態基盤は加えない。
+
+## D116: Museの既存モデル・effort表示と会話分岐を閉じたMSP操作へ接続する
+- 背景: D115をf4248cb5でcommit/push後、rootは固定TSのMuseChildObservations/MuseTerminalBindings/NativeSubagentReader、museSessionとAgentForkRunner/agentForkを直接照合。子の確定モデルとMSP default effort、明示forkは原典の機能でnativeに未接続。Sol mediumの内部接続案はroot全読済み。
+- 決定: 同じT4で既存Source/proof/ownerのlive子だけへ確定モデル（turn）と同childのview/page effort（session）を接続する。MSPは固定view/pageとsession/forkのみ内部用途を公開し、未使用session/readや任意method/Node helperを実装しない。readは私有config/echo/empty、forkは実設定と分岐先cwdを使い、SODA_/SODACTL_を除去しlogin/updateを抑止する。実provider echoの私有probeで応答と新IDを先に確認する。
+- 所有と起動: 既存ChildGroup/有界pipe読取と物理枠を使い実close/reapまで保持。forkは一回の明示開始とし、未送信と送信後の結果不明を区別して自動再送しない。既存ForkSource/reservation/両run/接続/報告/前面/入力・名前・worktree/noticeの条件を保持し、確認済み新IDを固定muse resume argvへ渡す。Core Engine2種は維持し、fork専用能力だけ追加する。
+- 検証と影響: 小さいmodel/protocol/WebとMSP隔離fixture、既存WS/限定GUIで同session/出生/欠測・遅着・取消と一回分岐/新IDを確認する。read APIや新UI/汎用基盤を増やさず、変更しない全体試験の再実行は避ける。正式T4/T6/T7・進捗率は継続して未受入。
+
+- D116の実機差に対応: 私有vendor-probe-v2で分岐UUIDv7のtimestampと実calendar配置が一致しないことをroot確認。元TSも同じ日付仮定で読めない。既存codex::days/Searchを再用して現行calendar形式内のexact IDを照合し、historyの不適切な日付除外も外す。重複/部分探索/所有とFDの拒否を維持し、旧形式や任意pathのfallbackは追加しない。
+
+- D116モデル値の裁定: 元TSのschema不一致skipは、同childの後続未知schemaでも古いモデルを現在値として復活させる。新規利用の未知schema拒否方針に合わせ、同child/同payloadを識別した後はschema不一致を欠測にし、別childは無視する。原典からの狭い改善として、修正前の回帰FAILと修正後検証を記録する。
+
+- D116作業場所の一次裁定: 実binary embedded schemaのSession.workspaceRootは履歴metadata foldであり現在cwdではない。rootの初期vendor-probe-v3〜v6の当該期待は不適切だった。v7の実/proc/cwd＋実TUIで固定resume NEWから別cwdで稼働できることを確認し、既存方針を維持する。不要なworkspace書換MSPや追加CLI引数、自動trust処理は製品へ導入しない。
+
+- D116の最終接続補足: fork専用DTOをWebだけでなくmanagement-client/CLI/TUIの3種へ揃え、Core2は維持。MSP initializeを跨いで送信するID2の直前に、既存prepareのcwd/実行体照合をロック外で再実行し、その後の短いwith_current guardでのみ書く。任意外部変更の完全な原子性は主張せず、再照合自体の実cwd交換試験は未実施と記録する。
+
+- D116実GUIからの接続裁定: 実Museの正規resume後に現在会話が未報告で止まり、診断用の別フックは外部execのstartupだけで観測された。PATH/sodactl解決は正常であり、allowlistやPATHを書き換える案は採らない。rootが固定TSのProcessMatcher.agentResumeSessionId→AgentMonitor→SessionService.attachByEvidenceを直読し、実前面の一意なMuse resume UUIDv7をプロセスごと一度結び付け、その後はhook優先とする既存経路の未接続を確認した。同じ利用単位内でこの経路を接続する。生argvは既存の有界workerだけで扱い、型IDと実プロセスのpin証拠を既存owner/Slotへ運ぶ。新しい画面、常設timer、推測/latest/画面文字列や手動reportによる回避を入れない。
+- argv由来参照は追加のSource/Record自動走査を必須にしない。原典と同じく実プロセスの正規引数を会話参照の根拠とし、本文・利用量・子の読取りは既存Source/Recordの検証で行う。遅着と同ID hook/clearを含むhook先着、実行体・run・前面の変更では潜在候補を使わず、onceは短命の表示UUIDだけに結ばず同じ生プロセスの旧argvが復活しない範囲で有界保持する。消費上限で古い生プロセスを捨てて再適用しない。
+
+- D116 resume接続の独立点検裁定: 私有v4で旧run/失効要求の事前確認、プロセス出生と実行体identityの分離、有界workerに限定すべき実行ファイル照合のHub混入を3件検出。Rootは既存ProcessImageの『Requires a bounded worker』とbacking FSへの照合を直読し、単発ならHubのlock外でよいという検討案を撤回する。新候補の画像検査は既存workerで済ませ、Hubは同sampleの承認証拠と純identity比較のみ使用する。通常sampleでMuseでなくなった等の正の不一致は旧derived参照を退役し、I/O不明と区別する。生きたプロセスのexecはonce消費を解除せず、終了確定markerのみ掃除する。外部execの瞬時原子検知や新常設監視を要求する変更ではない。
+
+- D116通知接続の追加残差: rootが原典AgentForkRunnerのpromptReady/sendNoteとnativeのreadiness/owner最終受付を直読。nativeにはMuseのfork専用入力欄証拠がなく、report付きnoticeもCodex固定である。汎用agent.prompt/graph/completionのMuse入力権限を増やさず、既存fork noticeに限って実Museの枠・カーソル・footerとexact新IDを照合する。idleだけの許可や自動trustは採用せず、分割write中の再確認にも同じ限定を保つ。
+
+- D116共有試験からの局所是正: 追加したcaller観測後のreport同期は新しいSource候補が成立するObserved/Unrecognizedだけに限定し、停止済みのNotRunning返信を変えない。別に、D115でも失敗する停止中renderの既存期待Busyを、theme bindがClosedを返す場合にも保持する。いずれも既存の物理枠・停止完了・所有・run境界を緩めず、元の試験の期待値を維持して検証する。
+
+- D116の出力境界裁定: 一時診断の実GUI-v6でMSP送信直前の子出力番号不一致（msp_output_guard）を確認した。MSPは子PTYではなく独立プロセスのstdinへ会話複製を送るため、当該ゲートから子PTY出力番号の条件だけを外す。親報告/前面、両run、接続/取消/期限、子手入力ゼロ/root前面、cwd/起動体再照合は保持する。複製後は名前予約をRAIIが所有した状態で300msの静穏と新しい出力番号を取り直し、実muse resume入力の最終PTYガードへ渡す。再確認失敗は子付き結果不明とし、MSPを再送しない。初回shellの15秒制限や最終入力ガードを緩める案は採用しない。一時診断は製品ソースから除去済み。Sol mediumの設計とTerra mediumの実装案をrootが直接読み採用し、独立差分点検の阻害指摘は0。
+
+- D116の可視観測範囲補正: 出力境界修正後の通常GUIでfork/newID起動を確認したがReadyに至らず、親子ともUnknownだった。ブラウザが受けた私有terminal_rowsで44行中row14のU+276F入力欄とrow16 footer、後続27空行を直接確認。native末尾24行はrow20からで入力欄を含まない。固定TS AgentMonitorの60行とMirror.bottomLinesを一次照合し、Museの通常観測だけへ既存セル/列/byte予算内の可視末尾最大60行を渡す補完を行う。Coreの厳密capture、Qwen既存30行と取得失敗時のfallback、fork noticeの可視全域入力確認は変えない。履歴の古いIdleや空行を現在のIdleとする変更は採用しない。bwrap警告によるnotice footerの不一致候補は別に実条件を確認する。
+
+- D116の検証範囲: 可視範囲補正はagent-observation内に閉じ、修正前の実VT回帰失敗と同crate対象一式・独立点検・server/tests型検査で先に検証する。serverのfork/所有ソースは変えておらず、成功したWS3件の12分compileを繰り返さない。最終通常binaryを再buildして実GUIを確認し、WS成功の断面が可視範囲補正前であることを区別して記録する。
+
+- D116の通知拒否の最小補正: worktreeの信頼確認へ明示回答した後にも質問の見出しだけが端末上方に残り、現在のRead only入力欄まで通知を拒否していた。原典Herdrの質問＋操作文の組を一次照合し、question単独だけを全可視blockerから除く。単独Trust and continueの拒否は保持し、question＋Use Up/Downは可視全域で拒否する。現在枠・カーソル・footer・他の承認/選択/Working、owner/report/run/手入力世代/epochを変更せず、本文後のEnterにも同じ制御を使う。Sol点検とTerra案をroot全読採用し、独立差分点検は阻害0。
+
+- D116の入力検証範囲: 追加ブラウザ診断で、noticeの子ID/Idleは正しく、長い起動コマンドのsoft-wrapが既存の可視全域capture契約に抵触すると確定。既存のCore/全providerに共通する入力解析をこのprovider接続で再設計しない。短い私有パス/固定PS1で既存対応範囲の正例を確認し、wrapありの未送信と制限を記録する。元の型・ガード・一般入力権限は維持し、正式T4全体の受入とは区別する。
+
+- D116の本文後の継続: 自分の通知本文を複数行に表示すると一般manifestの末尾5行から❯が外れる。初回のIdle要件は維持し、所有済み本文packetのfilled再確認だけNoneを許し、現在枠・カーソル・先頭/続行・既知footer・全可視拒否文言を引き続き検証する。Working/Blockedを許可せず、新しいNone経路では作業中OSCも拒否する。ownerの最初の空欄epoch、本文/Enterのactor/image/report/run/手入力世代/未読出力の各条件は不変更。一般Museの直接入力や既定の状態判定は広げない。
+
+
+## D117: 既存Copilot会話の同場所・worktree分岐を閉じたnative取引へ接続する
+- 背景: D116を71d4f914でcommit/push後、固定TSのcopilotFork/AgentForkRunner、実Linux Copilot 1.0.105のRPCとSDK schemaを一次照合した。CLI現在会話の既存報告/履歴はあるが、分岐と準備確認は未接続。元コードのモデルやフロント画面を再発明せず、同じT4の利用単位で補う。
+- 決定: 既存IO pool/ChildGroup・ForkSource/child/name/worktree/noticeのownerを使い、Content-Length JSON-RPCのconnect→sessions.fork(親)→session.resume(NEW,論理target)→session.metadata.setWorkingDirectory(NEW,target)だけを閉じて実装する。各副作用直前のロック外cwd/実行体再検査と短いwith_current書込、NEW UUID/target返信、MSP後の新しい静穏/PTY出力番号、物理reapまで枠保持を維持する。親resume・任意method・handshake省略・旧provider救済・自動再送・Node helperは追加しない。30秒と既存操作期限の小さい方を使い、段階ごとに期限を延ばさない。
+- 通常状態と権限: Core Engine2は維持しfork専用DTOだけ4種へ揃える。正規Copilot報告のoriginは取得可能な場合だけ保持し、通常の報告受理を入力権限にせずforkには現在の実前面を必須にする。通常Idleを新たに有効化すると既存グラフDoneルールの送信元にも影響するため、Copilotの現在枠からのIdle確認はfork-readerのReply内に限定し、一般detect/graph/completion/直接promptは変更しない。noticeは正規NEW IDと同じ物理actor、現在枠、本文後の確認と既存owner/epochを使う。
+- 検証と影響: 短いSource/model/client/domainの検査・閉じたRPC/取消/出力上限・実PTY/WSを既存試験へまとめ、重いcompile前に静的点検で修正を集める。実モデル/アカウントを使わずに現TUIを確認するため、同梱公式ヘルプのBYOK/offline設定を私有HOME/loopbackだけで検証する。Rootは空欄・複数行の本文表示を実1.0.105で採取し、狭いpaneで操作帯が短くなることも確認した。既存Vueのfork/通知導線を使い、正式T4全体受入と進捗加点はまだ行わない。
+
+D117の実機確認に基づく補足: Copilot 1.0.105の自然SessionStartは別pgrpで、最初の通常入力後に確認された。resume後の空欄だけでは届かない条件では、通知がNEW報告を待つ循環になる。このため原典ProcessMatcher/SessionServiceのCopilot argv参照と同じ目的で既存Museの有界worker/個体一度の採用を共用し、内部Source::Resumeとして区別する。外部CopilotStartのwireにresume指定を加えず、正規hookの優先・旧run/clear後の非復活を維持。起点なし通常reportの受理をforkの許可へ転用しない。
+
+
+## D118: 履歴から直接起動したエージェントの会話報告を接続する
+- 背景: D117の後、既存VueのAGY履歴行から別paneへ再開する隔離GUIを確認。新pane/run・固定`--conversation UUID`・実cwd・画面選択は成立したが会話報告が拒否された。画面ACK後に一度だけhookを解放しても同じで、既存`pane status --current`は正しいtargetで成功。資格情報不足や単純なpane登録前だけの競合ではない。
+- 原因: PTYの前面job検査はroot shellと別groupであることを要求する。直接起動のAGYは自身がPTYのsession/group leaderなので、正しく選ばれたreport originでもこの条件で拒否される。一般shellの権限を緩めず、直接起動の実agentの同一性と寿命を確認する範囲で修正する。上流Sol・実装/限定点検Terra、root一次source照合/採用/検証を維持する。
+- 範囲: 同じT4利用単位の履歴再開・現在会話参照を対象とし、既存Vueの再構成や移行コードを追加しない。controlled actorの証拠と実vendor検証を区別し、正式T4全体受入や進捗率への加点は未了のまま。
+
+D118の最小接続方針: 固定TSの`ProcessMatcher::agentResumeSessionId`と`SessionService`の個体一度の採用を一次照合し、AGYも`--conversation UUID`から現在会話を参照する既存機能と確認した。既存Muse/Copilotの有界worker→ResumeCandidate→ownerのrun/epoch確認→Hubの個体消費/画像比較へAGYを加える。内部Source::Resumeと外部AgyStartは区別し、正規hook受理で古い候補を失効する。hook由来の会話は同じ実行体のargv変化だけで消さず、次の確定観測で異実行体/別provider/Otherと確認した場合に退役させる。既存の一般job判定・入力actor/image/frame guardは広げない。追加worker API/定期処理/TTLは作らず、exec検出が次の確定観測時であることを制限として明記する。Sol v2とTerra実装案をrootが全読採用し、限定点検・対象試験・通常GUIで確認した。
+
+
+## D119: Muse・AGYの期間利用分析を既存ダッシュボードへ接続する
+- 背景: D118をf0543836でcommit/pushし、T4の残差である期間分析の5種類対応へ進む。固定TSのUsageInsights/extraEvents/museSessionと既存Vueの期間・種類・ツール・CSV/JSONの導線をrootが一次照合した。現在のRustは3種の数値索引、要求/画面は5種で、Muse/AGYは未接続。新画面を追加しない。
+- 決定: 現利用量の1行検査を共用し、Museの確定provider数量（入力からcache控除）とAGYのDONE planner数量（cache別成分）、AGY tool_callsの先頭64件、既知Activity markerを既存の数値索引へ投影する。AGY親子の所属を推測せずRole Unknown、Museのtop-level親探索だけMain。数値の重複は元の成分最大、Codex累計控除と既存3種を維持する。
+- Museツール: raw tool markerは手掛かりだけとし、現在のMuse実行体への固定session/readとexcludeItems:falseを使う。session IDを検証し、result.historyのinline/snapshot先頭500から型付きTool/ToolResultだけを取得。生本文/args/output/RPCを索引へ渡さない。既存ChildGroup/IO/SQLite取引を使い、完全行のEOFとFD/name/offsetの前後照合、1slice1回、上限1.2秒、offset変化か限定応答の60秒後に可視要求で再試行する。未試行を試行済みにしない。
+- 保存と巡回: 同じ単一usage-insights.sqlite/sidecarを現行schema2・5位置へ変更。空DBの版0は通常初期化、現行2以外は一律未知版として拒否し、旧版専用read/reset/convert/rename/delete・並行索引を作らない。既存nativeの通常保存と未知版拒否の方針に従う。最大2つの未完種類ずつ公平に進み、長いCopilot headerの既存専用sliceを維持する。
+- 一次根拠/検証: rootはMuse実1.4.25-R9361.1を私有HOME/echo/empty/read-onlyで動かし、固定session/readの同session・inline応答形を確認（toolCallを含む実応答は未検証）。Sol設計v3とTerra実装案をroot全読し、独立点検の途中offsetの全history採用を採用前に修正。対象Source/parser/index/codecと既存Vueの5種・絞込・追記・ツール・出力を同じ利用単位で確認する。正式T4全体受入・進捗加点はまだ行わない。
+
+D119の途中検証範囲: 新しい走査・正規化・cursor・公平性・投影はagent-usageの対象一式とprotocol/Webで検証し、serverは全testsの型検査・通常binary・既存Vueの実GUIと実SQLite非保存確認を行う。ChildGroup/取引commit/認証所有の既存実装は変更していないため、同じworkのserver libtestの大きな再buildを毎チェックポイントで反復せず、今回追加したMSP/SQLite unitの実行は残るT4実装とまとめて正式T4検証で行う。型検査をunitの実行と数えず、未実行の一覧を維持する。現段階の限定着地を正式T4受入へ読み替えない。
+
+
+## D120: 会話と通知の要約実行先を既存Vueの7選択へ接続する
+- 背景: D119をc53da8f9でcommit/push済み。固定TSのAgentToolsSettings/SummaryService/AgentIsolation/GrokCursorSummaryとCursor SDK supervisor/runtime/worker、各候補providerをrootが一次照合した。要約実行先と元会話のreaderは独立であり、core2専用sessionの所有に追加providerを混ぜない。
+- 決定: 要約専用の閉じたRunnerKind7を使い、Claude/Codexの専用ID/resume/claimを保つ。追加5種はsession指定なしの一回実行とし、成功時刻は保存する。既存の会話/通知executor、ChildGroup、取消/物理終了、現在run/設定CAS/publicationを再利用する。Muse/AGY/Copilot/Grokは元実装の固定CLI・最小設定/認証複製・出力検証を採用し、原典のVue・機械別候補取得へ結ぶ。モデル候補と許容effortを混同しない。
+- Cursor: 一般CLIに要約を代行させず、既存実装の公開SDK1.3.1の薄いNode adapterをRust所有の子で使う。SDK本体の再配布は前提にせず、製品の固定workerと依存宣言/lockから利用者が明示導入する任意依存とする。未導入/SDK認証なしは通常unavailableで、serverから自動npm/CLI login流用はしない。SDKの公開認証path解決と私有HOMEの境界・配布形の解決は採用前に具体確認する。
+- 範囲/検証: 同じT4の要約設定→生成→保存/再表示・通知側設定連携を単位とする。Grok/Cursorの会話readerや報告対応済みとはしない。モデル候補/CLI出力/資格情報と任意SDKの境界を私有fixtureで限定検証し、正式T4と大きなserver test buildはまとめる。新画面/旧設定reader/初回移行は追加しない。
+
+D120の共用生成導線の補足: rootが固定TS UsageAnalytics.vueを再照合し、元の分析実行先5種（Claude/Codex/Muse/AGY/Copilot）も同じSummaryService.runPromptを使うことを確認した。native候補は同じ5選択を表示する一方3種をdisabled/早期拒否し、分析protocol/Web codecは2限定だった。同じexecutor利用単位として既存5選択を接続する。要約7種と元分析5選択を区別し、Grok/Cursorの分析選択や新UIは追加しない。`agent_usage_analysis`・Web usage-report・採用UsageAnalytics/native-mainを対象に加える。
+
+D120の設定と実行の制約を原典へ合わせる補正: rootが固定TSのSummarySettingsSchemaとAgentToolsSettings、Cursor SDK supervisorを再照合し、Cursorは空modelの設定保存を許可し、生成の入口でのみ明示modelを要求すると確認した。設計案の「空modelの設定保存も拒否」を撤回する。元の種類切替→既定/空model保存→候補選択の制御を維持し、Cursor専用draft UIや採用protocolの追加refineを作らない。実際のCursor生成はmodel必須・独立effort不可・resume不可を保つ。原典Vueを活かすための制約配置の修正で、新UIや不正生成を許可する変更ではない。
+
+D120分析ルートの実接続での補正: 元5選択のMuseを実GUIから送ったところ、CLI起動前にunavailableとなった。rootが実dispatcherまで追い、`ws/usage_analysis.rs`に以前の3種未対応の暫定判定（kindをClaudeへ書換えてshape検証し拒否）が残ると確定した。これを削除し、元のkindのまま厳密なRequest::parse（5種類のみ）へ通す。認証/接続/容量/所有とpublicationは変えず、別contextの修正限定点検は未解決0。追加対象に当該WSと既存WS取消試験を含め、同じGUI/新binaryで成功を確認する。通常buildを先に通したv1は、この追加修正を含まない候補として識別する。
+
+D120分析応答の追加補正: WS拒否を外した通常v2ではCLI生成まで成功したが、protocol Reply::encodeに残った2種限定検査で応答が破棄された。rootは要求だけを広げた見落としを修正し、元5種限定の共通report_runnerをRequest/Replyで共有した。Grok/Cursorを分析へ追加せず、既存文書/数値上限も維持する。同じGUI・CLI・assetsでserverだけv3へ替え、Museの資料取得から既存カード表示まで成功。別Terraの修正点検で未解決0、protocol4件も成功。
+
+## D121: Grok/Cursorの現在会話と履歴再開を既存の利用導線へつなぐ
+- 背景: D120を57d1b1e4でcommit/pushし要約実行先7種/元分析5種を結線済み。残るGrok/Cursorの会話sourceは別契約で、要約runner追加だけでは現在本文や履歴再開が使えない。rootは固定TSのgrokSession/ExtraAgentRecords/ProcessMatcher/SessionServiceとhook導入/報告を一次照合した。
+- 決定: 現在sourceのReportedEngineに2種類を加え、既存のbounded検索/FD読取/本文page/summaryとhistory検証を共有する。Grokはsessions/<group>/<UUID>/chat_history.jsonl、Cursorはprojects/<group>/agent-transcripts/<UUID>/<UUID>.jsonlの現在形のみ。各groupのexactUUIDを直接探し、group横断重複や不完全探索時に一意性を推測しない。Cursor flat legacyは持ち込まない。
+- 起動/権限: 元の履歴検索→一回の新pane/run→同じIDを既存Vue/TUIへ表示する。起動cwdは現在の管理workspace/pane、履歴cwdは表示・関連付けだけ。正規親hookと明示resumeは既存peer/UID/session/tty/foreground/epoch/現在runの範囲で接続し、caller PID/pathや推測した子判定を信用しない。既存Cursor Node wrapper grammarを再用する。
+- 範囲: 本文・履歴・メモ/既存要約のsource接続を同じT4利用単位として進める。core Engine2・期間分析5・要約Runner7は維持。数値/children/ToDo/fork/graph通知の未対応は明示unavailable、本文readerの追加だけで完了扱いにしない。現在は私有提案準備中で未採用。新画面・新しい汎用FS基盤・旧形式救済は作らない。
+
+D121統合時の一次補正: 固定PastSessions.vueの種類フィルターは5種類のみだった。私有案が追加したGrok/Cursorのoptionと当該Vue差分は採用せず、元の「すべて」の一覧・検索→選択→別pane再開を維持する。本文timestampは原典同様created_atのbounded任意文字列であり、新たなRFC parser/正規化は作らない。IDは型検証後のraw文字列を保持する既存契約で、各groupのexact UUIDを直接probeする。履歴側の私有lowercase正規化も撤回しexact比較へ揃える。Grokは本文fileを選ぶ前にUUID directoryの複数groupを拒否し、一覧も空directoryを含む同じ判定に揃えた。Cursorは原典どおり有効な現在fileで集計する。
+
+## D122: Grok台帳とCursor親フックの現在利用量を既存画面・分析資料へつなぐ
+- 背景: D121をd08d6dbfでcommit/pushし、Grok/Cursorの現在本文と履歴再開を通常candidate/既存Vueで確認済み。利用量はまだUnavailableである。rootは固定TSのgrokUsage/grokAdapter/cursorHookUsage、hook producer、executionSettings、usage report資料収集を一次照合した。Solの私有設計v5をrootが読解し、独立設計点検の通信上限・世代/初回受理・失効・画面投影と配置証拠の具体指摘を反映した。
+- 決定: Grokは同じexact UUID locatorの閉じたusage.json leafと安定FD、safe整数/累計/報告ticksだけを取得する。内部ticksをu64で検査し、正の報告額だけRustで固定倍率からcost_usdへ変換する。Webと既存分析のcurrent_usageは同じ公開値を使う。dominant modelから現在モデルを推測せず、費用0/欠測から金額を作らない。
+- Cursor: 親afterAgentResponse専用のRust CLI/typed IPCを既存1024byte内に実encodeし、本文・tool引数を載せない。現在親の許可済みrun/session/generationをcapture前のHub受付で束縛し、必要時だけ既存ReportGenerationを初期化、peer/image/前面を採用時にも再確認する。使用量の報告から親Startを作らずlineageを消費しない。pure重複/checked集計を既存agent-usage crateのvendor専用部へ、状態所有は現在reportのHubへ置く。4096上限/同世代異値/overflowはnumeric invalidを維持し、欠測を0にしない。
+- 公開: 可視時poll/既存現在source照会、HTTP/CLIと既存分析資料を再用。numeric snapshotのinvalid/親退役を公開までフェンスし、通常加算ではreportを失効させない。分析の採用数値行は既存64行内で配置/epochの証拠も保持し、本文12枠や同一gateのロックを増やさない。既存ダッシュボード/情報へflat effortと出所付き設定、Grok報告値/部分を同じ欄で出す。period5/core2/runner7、新画面・定期timer・汎用FS基盤・永続化・旧形式救済は追加しない。
+- 設定/検証: Cursorのdesired current-setはstart/afterの2登録で点検し、必要な登録の欠落を通常のNeedsUpdateとして既存更新で補う。旧形式専用の移行処理は作らない。まずprotocol/domain/CLI/codecの短い対象試験、続いて既存server所有/公開と既存Vue代表をまとめて検証する。実vendorのafter payload/祖先形・自然発火は制御fixtureと区別する。正式T4の受入は残差全体の完了後。
+
+D122一次確認の補足: installed Cursor公開bundleの純hooks validatorはroot versionのJS number整数>=1を要求する。新規configはversion:1、存在する無効versionは拒否し、有効な既存versionを保持する。D121通常binaryの実設定画面から新規導入した実出力がversion欠如で拒否される負対照を取得した。これは現在の設定生成の不具合修正であり、旧設定の救済readerや移行処理を追加する理由にはしない。plugin loaderのvalidator呼出しとbundled hook writerは静的に確認したが、実Cursorの自然発火とは区別する。
+
+
+## D123: Grokの現在子と正式終了履歴を既存の一覧・本文・利用量へ接続する
+- 背景: D122の親利用量とCursor afterを7c2ce82aでcommit/push。通常pair/既存Vue・対象server14が成功し、T4のGrok子対応が残る。rootは固定TS GrokSubagentRecords/Reader/GrokChildObservations/SubagentUsageResolver+Serviceと正式history統合fixtureを全文一次読解、既存Rust provider scan/selection/codecと照合した。Sol私有設計v2と独立Sol再点検（4Must/4Should→未解決0）をrootが読解した。
+- 決定: 親updates.jsonlの正式_x.ai/session/updateからmembership/attempt/進行/正式終了をfoldし、既存ProviderParentScan/ProviderChildRef/child view ownershipへGrokだけを追加する。512MiB・4MiB/回・256KiB行、20k events/256children/256attempts-per-childの上限、同event異値/不正正式更新/曖昧なlocatorは不明とする。exact Updates locator/安定FDと親子の再照合を共有し、親本文・親台帳の存在から権限を作らない。
+- 選択と値: 現子の初回usage openはGrok専用のopaque birth witnessとfresh proofで同attemptへ固定する。正式履歴は既存opaque entry/terminal proofで子session公開本文と子自身usage台帳を開く。D122のsafe parser・USD/partial/timeを再用しconsumptionScope=subtree、親99999に対して子120の原典代表と次attempt後の旧履歴失効を確認する。旧live grantからterminalへのfallbackはGrokで拒否するが、正式history usageは元機能として接続する。各本文行のattempt帰属は推定しない。
+- 補足/範囲: 子model/effortは出生記録と子の最新model_changedのみ。任意metadataの読取失敗を所属/正しい台帳の能力へ波及させず、共有の予算と親/必須leaf再検査を優先。既存Vueの現子・正式履歴の受付を両方接続し、レイアウト・画面・汎用FS/認可基盤は作らない。現在子本文・fork・子送信・GraphDoneはこの対応から許可しない。domain/protocol/source→server owner→既存Vue代表の順で短検証/限定独立点検を先行し、重いreleaseの重複を避ける。正式T4/cross/freshfinal/T6/T7/配布切替は残差全体の後。
+
+## D124: Grok・Cursorの共通ToDoスナップショット読み取りを既存導線へ接続する
+- 背景: T4残差棚卸し（`next-t4-residual-audit/audit-v1.md`）で、原典`AgentTodos.ts`は全7種について同一会話記録から共通の既知ToDoスナップショットを読み、未検出時のみ取得不能理由を返すのに対し、native `crates/agent-usage/src/source/todos.rs`はGrok/Cursorを一律`Unsupported`で早期返却していた。既存WS/Vue（`SessionToolsWindow.vue`）はすでに全7種を透過接続している。
+- 決定: `todos.rs`のGrok/Cursor早期返却を外し、既存の`with_conversation_record`（`grok_cursor::visit`・`FILE_BYTES`/`READ_BYTES`/`still_named`/重複ディレクトリ拒否）で共通の既知スナップショット形式（`todo_snapshot_updated`、`tool.execution_start`、`PLANNER_RESPONSE`、`message.content` `TodoWrite`、`response_item` `update_plan`）を読む。未検出時は`Unsupported`、明示空は`Available([])`、最新不正は`Limited`でfail-closedとし、Grok/Cursor固有の推測や端末スクレイピングは追加しない。
+- 検証/影響: 変更は`crates/agent-usage/src/source/todos.rs`のみ。`source::todos::` 12件と別コンテキスト独立点検（Must0/Should0）で確認し、重いserver再ビルドは次段（D125 Cursor正式子履歴等）とまとめる。正式T4チェック・進捗率は据置き。
+
+## D125: Cursorの正式子終了履歴（公開本文と任意保存コンテキスト）を既存履歴画面へ接続する
+- 背景: T4残差棚卸し（`next-t4-residual-audit/audit-v1.md`）に基づき、Grok現子/履歴（D123）・共通ToDo（D124）に続きCursor正式子履歴を接続する。固定TSの`CursorChildObservations.ts` / `CursorChildRecord.ts` / `CursorChildMetadata.ts` / `CursorChildMetadataQuery.ts` / `CursorChildContext.ts` / `CursorTerminalBindings.ts` / `agent-hook-report.cjs:211-257` / `AgentIntegrationInstaller.ts:281-288`を一次照合した。
+- 決定:
+  - 既存`pane.sock`（1024byte上限）へ閉じた`Operation::CursorChildReport`（`Observation` / `Stop`）を追加。`sodactl agent report-hook --engine cursor --subagent-stop`を追加し、`--after`は親使用量と独立に子`Observation`も送出する。`.cursor/hooks.json`のdesired setは`sessionStart` / `afterAgentResponse` / `subagentStop`の3登録とし、既存ユーザー登録と有効`version`を保持する。
+  - Hubでは`CursorUsageReport`と同じ`cursor_ticket`・`ReportOrigin`・前面・`report_revision`検証を通し、同期有界`Inbox`へ受領して即ACKする（SQLite/FSでhookをブロックしない）。
+  - `Broker::cursor_history` / `cursor_selected`は既存IO枠内で`chats/<32-hex>/<parent>/store.db`・`<child>/store.db`（＋任意`-wal`）を検証済みFDから私有`0700`一時ディレクトリへ複製し、同梱`rusqlite`（`SQLITE_OPEN_READ_WRITE | SQLITE_OPEN_NO_MUTEX`でWAL回復後`PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;`＋サイズ上限）で`meta`/`blobs`厳密DDL照合・hex lineage・SHA-256照合済みprotobuf context（`used`/`max`）を読み、`<parent_dir>/subagents/<child>.jsonl`末尾256KiBの正式`turn_ended`と全FD無変更を再検証する。
+  - Cursorは現在子一覧（`count`）を推定せず`codex_subagents`で`status:"unavailable", history_available:true, count:null`を返し、既存「終了した子」履歴のみ有効化する。`child_history`は常に`incomplete:true`、`child_history_transcript_open`で公開本文、`child_history_usage_open`で`source:"cursor-db"`（`tokens:null, basis:"context", partial:true`）を提供し、active openは拒否・ファイル/snapshot変更時は失効する。
+- 検証/影響: protocol/agent-usage/sodactl/Web34件・`vue-tsc`・Vite build・server libtest 7件（WAL未checkpoint回復・公開本文・`cursor-db`・失効・3フック・Grok/Cursor使用量回帰）と独立点検（Must3/Should2を修正後Must0/Should0）を確認。実vendor自然発火・実GUI確認と正式T4チェック・進捗率は据置き。

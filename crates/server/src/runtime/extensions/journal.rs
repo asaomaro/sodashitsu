@@ -1,13 +1,14 @@
 //! Bounded, in-memory observations of accepted current management intents.
 //! The core tracker owns IO; this journal never cancels or replays it.
 use super::super::{Error, Result};
-use super::{Change, registration};
+use super::{Change, package_management, registration};
 use crate::auth::{Secret, Verifier, verifier};
 use serde_json::{Value, json};
 use sodashitsu_extension_host::{
     controller::actions::{WriteProgress, WriteTicket},
     store::StoreError,
 };
+use sodashitsu_extension_package::managed::{PackageMonitor, PackageResult};
 use sodashitsu_persist::TargetEffect;
 use std::{
     collections::BTreeMap,
@@ -21,18 +22,27 @@ enum State {
     Queued,
     Starting,
     Interrupted,
-    Rejected { error: Error, at: Instant },
+    Rejected {
+        error: Error,
+        at: Instant,
+    },
     Write(WriteTicket),
+    Package {
+        ticket: WriteTicket,
+        monitor: PackageMonitor,
+    },
 }
 enum Intent {
     Control(Change),
     Registration(registration::Descriptor),
+    Package(package_management::Descriptor),
 }
 impl Intent {
     fn value(&self) -> Value {
         match self {
             Self::Control(change) => serde_json::to_value(change).expect("control serialization"),
             Self::Registration(descriptor) => descriptor.value(),
+            Self::Package(descriptor) => descriptor.value(),
         }
     }
     fn is_registration(&self) -> bool {
@@ -54,7 +64,11 @@ impl Record {
     fn terminal_at(&self) -> Option<Instant> {
         match &self.state {
             State::Rejected { at, .. } => Some(*at),
-            State::Write(ticket) if ticket.progress().is_final() => ticket.completed_at(),
+            State::Write(ticket) | State::Package { ticket, .. }
+                if ticket.progress().is_final() =>
+            {
+                ticket.completed_at()
+            }
             _ => None,
         }
     }
@@ -70,7 +84,7 @@ impl Record {
                 TargetEffect::None,
                 false,
             ),
-            State::Write(ticket) => match ticket.progress() {
+            State::Write(ticket) | State::Package { ticket, .. } => match ticket.progress() {
                 WriteProgress::Running => ("running", None, None, TargetEffect::Unknown, false),
                 WriteProgress::Uncertain => ("uncertain", None, None, TargetEffect::Unknown, false),
                 WriteProgress::Finished(Ok(report)) => (
@@ -105,7 +119,7 @@ impl Record {
             },
         };
         let write_id = match &self.state {
-            State::Write(ticket) => Some(ticket.id().as_str()),
+            State::Write(ticket) | State::Package { ticket, .. } => Some(ticket.id().as_str()),
             _ => None,
         };
         let effect = match effect {
@@ -113,8 +127,32 @@ impl Record {
             TargetEffect::Unknown => "unknown",
             TargetEffect::Replaced => "replaced",
         };
-        json!({"operation_id":id,"write_id":write_id,"key":self.key,"digest":self.digest,"change":self.change.value(),
-            "status":status,"changed":changed,"error":error,"effect":effect,"cleanup_incomplete":cleanup})
+        let mut value = json!({"operation_id":id,"write_id":write_id,"key":self.key,"digest":self.digest,"change":self.change.value(),
+            "status":status,"changed":changed,"error":error,"effect":effect,"cleanup_incomplete":cleanup});
+        if matches!(&self.change, Intent::Package(_)) {
+            let (artifact, result) = match &self.state {
+                State::Package { monitor, .. } => {
+                    let artifact = monitor.artifact.as_ref().map(|a| a.snapshot());
+                    let result = if status == "succeeded" {
+                        monitor.result().map(|r| match r {
+                            PackageResult::Install(report) => {
+                                serde_json::to_value(report).expect("report")
+                            }
+                            PackageResult::Change(report) => {
+                                serde_json::to_value(report).expect("report")
+                            }
+                        })
+                    } else {
+                        None
+                    };
+                    (artifact, result)
+                }
+                _ => (None, None),
+            };
+            value["artifact"] = json!(artifact);
+            value["result"] = json!(result);
+        }
+        value
     }
 }
 fn store_error(error: StoreError) -> (&'static str, TargetEffect, bool) {
@@ -130,6 +168,7 @@ fn store_error(error: StoreError) -> (&'static str, TargetEffect, bool) {
         StoreError::Busy => "busy",
         StoreError::ApprovalUnreadable => "approval_unreadable",
         StoreError::ApprovalInvalid => "approval_invalid",
+        StoreError::ApprovalChanged => "approval_changed",
         StoreError::StateUnreadable => "state_unreadable",
         StoreError::StateInvalid => "state_invalid",
         StoreError::InvalidInput => "invalid_input",
@@ -188,6 +227,20 @@ impl Journal {
             Intent::Registration(descriptor),
         )
     }
+    pub fn reserve_package(
+        &self,
+        secret: &Secret,
+        request: &package_management::Request,
+        descriptor: package_management::Descriptor,
+    ) -> Result<()> {
+        self.reserve_intent(
+            secret,
+            request.operation_id,
+            &request.key,
+            request.digest.to_hex(),
+            Intent::Package(descriptor),
+        )
+    }
     fn reserve_intent(
         &self,
         secret: &Secret,
@@ -243,6 +296,20 @@ impl Journal {
         record.state = State::Write(ticket);
         Ok(())
     }
+    pub fn attach_package(
+        &self,
+        id: Uuid,
+        ticket: WriteTicket,
+        monitor: PackageMonitor,
+    ) -> Result<()> {
+        let mut records = self.records.lock().unwrap_or_else(|p| p.into_inner());
+        let record = records.get_mut(&id).ok_or(Error::OutcomeUnknown)?;
+        if !matches!(record.state, State::Starting) {
+            return Err(Error::OutcomeUnknown);
+        }
+        record.state = State::Package { ticket, monitor };
+        Ok(())
+    }
     /// Only callers which know no core write was admitted may reject Starting.
     pub fn reject_before_write(&self, id: Uuid, error: Error) {
         let mut records = self.records.lock().unwrap_or_else(|p| p.into_inner());
@@ -294,7 +361,16 @@ impl Journal {
             .get(&id)
             .filter(|r| r.owner == verifier(secret) && r.change.is_registration() == registration)
             .ok_or(Error::NotFound)?;
-        Ok(record.value(id))
+        let value = record.value(id);
+        if matches!(&record.change, Intent::Package(_))
+            && serde_json::to_vec(&value)
+                .map_err(|_| Error::Internal)?
+                .len()
+                > 16 * 1024
+        {
+            return Err(Error::ObservationLimit);
+        }
+        Ok(value)
     }
 }
 
@@ -385,6 +461,40 @@ mod tests {
         );
     }
     #[test]
+    fn package_receipt_is_session_bound_and_shares_deduplication() {
+        let journal = Journal::default();
+        let owner = Secret::from_bytes([8; 32]);
+        let other = Secret::from_bytes([9; 32]);
+        let descriptor = package_management::Descriptor {
+            kind: "package_install",
+            target: registration::Target::User {},
+        };
+        journal
+            .reserve_intent(
+                &owner,
+                id(4),
+                &id(5).to_string(),
+                digest().to_hex(),
+                Intent::Package(descriptor),
+            )
+            .unwrap();
+        assert_eq!(journal.get(&other, id(4)), Err(Error::NotFound));
+        let value = journal.get(&owner, id(4)).unwrap();
+        assert_eq!(
+            value["change"],
+            json!({"kind":"package_install","target":{"scope":"user"}})
+        );
+        assert!(value["artifact"].is_null());
+        assert!(value["result"].is_null());
+        assert_eq!(reserve(&journal, &owner, 4), Err(Error::Conflict));
+        journal.begin(id(4)).unwrap();
+        journal.reject_before_write(id(4), Error::Conflict);
+        let value = journal.get(&owner, id(4)).unwrap();
+        assert_eq!(value["status"], "rejected");
+        assert_eq!(value["effect"], "none");
+        assert!(serde_json::to_vec(&value).unwrap().len() < 16 * 1024);
+    }
+    #[test]
     fn queued_intents_are_session_bound_and_duplicate_ids_never_retarget() {
         let journal = Journal::default();
         let a = Secret::from_bytes([1; 32]);
@@ -468,6 +578,7 @@ mod tests {
             );
         }
         for (error, code) in [
+            (StoreError::ApprovalChanged, "approval_changed"),
             (StoreError::ConfigurationInvalid, "configuration_invalid"),
             (
                 StoreError::ConfigurationUnreadable,

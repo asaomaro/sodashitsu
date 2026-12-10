@@ -1,18 +1,48 @@
 //! Bounded, read-only usage statistics and conversation text from agent records.
+#[cfg(target_os = "linux")]
+pub mod account_cost;
+#[cfg(target_os = "linux")]
+mod agy;
+#[cfg(target_os = "linux")]
+pub mod child_usage;
 mod claude;
 mod codex;
+#[cfg(target_os = "linux")]
+pub mod codex_accounts;
+#[cfg(target_os = "linux")]
+mod codex_child_usage;
+#[cfg(target_os = "linux")]
+pub mod codex_children;
 pub mod conversation;
 #[cfg(target_os = "linux")]
 pub mod copilot;
+pub mod cursor;
+pub mod cursor_child;
+pub mod grok;
 pub mod history;
+#[cfg(target_os = "linux")]
+pub mod insights;
+#[cfg(target_os = "linux")]
+mod muse;
+#[cfg(target_os = "linux")]
+mod provider_child_public;
+#[cfg(target_os = "linux")]
+mod provider_child_usage;
+#[cfg(target_os = "linux")]
+mod provider_children_fold;
 #[cfg(target_os = "linux")]
 mod source;
 pub use claude::Claude;
 pub use codex::{codex_session_matches, parse_codex};
 #[cfg(target_os = "linux")]
 pub use source::{
-    NativeHistory, NativePresence, NativeTarget, ResumeRecord, Sources, SummaryInput,
-    rewrite_verified_transfer, verify_archived_transfer, verify_transfer,
+    AccountCostObservation, AccountCostScan, ChildUsageScan, CodexAccountsObservation,
+    CodexAccountsScan, CodexChildControl, CodexChildTurnObservation, CodexChildTurnScan,
+    CodexChildUsageScan, CodexParentPage, CodexParentScan, MuseChildObservation, NativeHistory,
+    NativePresence, NativeTarget, ProviderChild, ProviderChildRef, ProviderChildUsageScan,
+    ProviderParentPage, ProviderParentScan, ProviderTerminal, ReportExcerpt, ReportMessage,
+    ReportTodo, ResumeRecord, Sources, SummaryInput, rewrite_verified_transfer,
+    verify_archived_transfer, verify_transfer,
 };
 
 use serde_json::Value;
@@ -65,6 +95,15 @@ fn optional_number(value: &Value, name: &str) -> Option<u64> {
 
 fn model(value: Option<&Value>) -> Option<Model> {
     Model::parse(value?.as_str()?)
+}
+
+fn timestamp(value: &Value) -> Option<i64> {
+    let millis = value
+        .as_str()?
+        .parse::<jiff::Timestamp>()
+        .ok()?
+        .as_millisecond();
+    (millis.unsigned_abs() <= MAX_TOKENS).then_some(millis)
 }
 
 #[cfg(test)]

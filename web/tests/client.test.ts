@@ -1,9 +1,10 @@
+import { savedSummarySettings } from '../src/agent-summary';
 import {FS,FD,fileScopeFixture,fileReadFixture,fileStatusFixture} from './file-fixtures';
 import {FILE_SMALL_BYTES,FILE_LARGE_BYTES,FILE_TEXT_BYTES} from '../src/files';
 import {createHash} from 'node:crypto';
 import {appCatalogFixture,rawAppOperationFixture,publicOperationsFixture,appSelectionFixture,I,V} from './app-fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Client, OperationError, type Hooks, type Socket } from '../src/client';
+import { Client, LoginHttpError, OperationError, type Hooks, type Socket } from '../src/client';
 import { desktopAgentTarget, type DesktopAgentTarget } from '../src/desktop-agent-target';
 import { commit, domain, emptyDocument, C, header, P, R, rows, T, W } from './fixtures';
 import { TerminalModel, ProtocolError, type PaneStatus } from '../src/protocol';
@@ -16,6 +17,14 @@ import { graphHistory, graphRunPacket, type GraphRunUpdate } from '../src/graph-
 import { graphForkOrigins } from '../src/graph-fork-origins';
 import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState, type GraphRevisionUpdate } from '../src/graph-revision';
 import { clipboardChunkBytes } from '../src/clipboard-image';
+import { NativeImageInput } from '../candidate/native-file-input';
+import { NativeKeyboardInput } from '../candidate/native-keyboard-input';
+import type { Terminal } from '@xterm/xterm';
+import type { KeyboardEventLike } from '@sodashitsu/client-core';
+import { nativeConnection } from '../candidate/native-connection';
+import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
+import type { InputGate } from '@sodashitsu/client-core';
+import { pasteInput } from '../src/keyboard';
 interface Sent { id:number;method:string;params?:Record<string,unknown> }
 class FakeSocket implements Socket {
   readyState=1;onmessage:Socket['onmessage']=null;onclose:Socket['onclose']=null;onerror:Socket['onerror']=null;
@@ -64,6 +73,50 @@ function fixture(scoped=false, target?: DesktopAgentTarget){
   };
 }
 
+it('preserves incremental snapshots for an embedded renderer', async () => {
+ const f=fixture();await f.ready();const resets:boolean[]=[];
+ const mount=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (snapshot,current)=>{resets.push(snapshot.reset);return current();});
+ const socket=f.sockets[0]!;socket.frame(header('2','1'));socket.frame(rows([],'2'));socket.frame(commit('2'));await tick();
+ expect(resets).toEqual([true,false]);mount.release();
+});
+
+it('passes login method and preserves the actual HTTP status and retry header', async () => {
+  const f=fixture();
+  await f.c.authenticate('001234567890','otp');
+  expect(JSON.parse(String(f.fetches.at(-1)!.init!.body))).toEqual({token:'001234567890',method:'otp'});
+  await f.c.authenticate('token');
+  expect(JSON.parse(String(f.fetches.at(-1)!.init!.body))).toEqual({token:'token'});
+  f.setHttp(() => new Response('limited', {status:429,headers:{'Retry-After':'42'}}));
+  await expect(f.c.authenticate('123456','totp')).rejects.toMatchObject({status:429,retryAfter:'42'} satisfies Partial<LoginHttpError>);
+});
+
+it('does not turn a malformed worktree create receipt into a definite failure', async () => {
+  const f=fixture();await f.ready();
+  const connection=f.c.transferConnection();
+  f.setHttp(() => Response.json({status:'created',workspace_id:W}));
+  await expect(f.c.worktree({op:'create',workspace_id:W,branch:'topic',expected_revision:'revision'},connection,()=>true))
+    .rejects.toMatchObject({code:'worktree_outcome_unknown'});
+  const sent=f.fetches.at(-1)!;
+  expect(sent.path).toBe('/api/v1/worktree-management');
+  expect((sent.init!.headers as Record<string,string>)['Soda-Connection-Id']).toBe(C);
+  f.setHttp(() => Response.json({error:{code:'origin_or_host_rejected'}},{status:403}));
+  await expect(f.c.worktree({op:'create',workspace_id:W,branch:'topic',expected_revision:'revision'},connection,()=>true))
+    .rejects.toMatchObject({code:'forbidden'});
+});
+
+it('normalizes removal rejection and distinguishes removed close unknown', async () => {
+  const f=fixture(); await f.ready(); const connection=f.c.transferConnection();
+  const request={op:'remove',workspace_id:W,path:'/tmp/w',force:false,expected_revision:'proof'} as const;
+  f.setHttp(()=>Response.json({status:'rejected',code:'dirty'},{status:409}));
+  await expect(f.c.worktree(request,connection,()=>true)).rejects.toMatchObject({code:'worktree_dirty'});
+  f.setHttp(()=>Response.json({status:'rejected',code:'locked'},{status:409}));
+  await expect(f.c.worktree(request,connection,()=>true)).rejects.toMatchObject({code:'worktree_locked'});
+  f.setHttp(()=>Response.json({status:'removed_close_unknown',path:'/tmp/w'},{status:503}));
+  await expect(f.c.worktree(request,connection,()=>true)).rejects.toMatchObject({code:'worktree_removed_close_unknown'});
+  f.setHttp(()=>Response.json({status:'outcome_unknown',path:'/tmp/w'},{status:503}));
+  await expect(f.c.worktree(request,connection,()=>true)).rejects.toMatchObject({code:'worktree_remove_outcome_unknown'});
+});
+
 function graphFixture() {
   return {workspaces: [{workspace_id: W, label: '作業先', group_id: null, tabs: [{
     tab_id: T, label: '同じ名前', panes: [{pane_id: P, label: null, kind: 'terminal', run_id: R,
@@ -80,6 +133,9 @@ const forkOperation = {
 it('rejects non-current fork response shapes and wrong child identities', () => {
   expect(forkPreview({status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: C})).toEqual({status: 'available', engine: 'claude', session_head: 'aabbcc11', preview_id: C});
   expect(forkPreview({status: 'available', engine: 'codex', session_head: 'aabbcc11', preview_id: C})).toEqual({status: 'available', engine: 'codex', session_head: 'aabbcc11', preview_id: C});
+  expect(forkPreview({status:'available',engine:'muse',session_head:'aabbcc11',preview_id:C})).toEqual({status:'available',engine:'muse',session_head:'aabbcc11',preview_id:C});
+  expect(forkPreview({status:'available',engine:'copilot',session_head:'aabbcc11',preview_id:C})).toEqual({status:'available',engine:'copilot',session_head:'aabbcc11',preview_id:C});
+  expect(()=>forkPreview({status:'available',engine:'agy',session_head:'aabbcc11',preview_id:C})).toThrow(ProtocolError);
   for (const value of [{status: 'available', engine: 'claude', session_head: 'AABBCC11', preview_id: C},
     {status: 'available', session_head: 'aabbcc11', preview_id: C},
     {status: 'available', engine: 'other', session_head: 'aabbcc11', preview_id: C},
@@ -89,6 +145,8 @@ it('rejects non-current fork response shapes and wrong child identities', () => 
   const receipt = { status: 'launched', ...forkOperation };
   expect(forkLaunch(receipt, forkSource)).toEqual(receipt);
   expect(forkLaunch({status: 'outcome_unknown', operation_id: C, child: null}, forkSource)).toMatchObject({child: null});
+  expect(forkLaunch({status: 'unavailable', reason: 'name_unavailable'}, forkSource)).toEqual({status: 'unavailable', reason: 'name_unavailable'});
+  expect(() => forkLaunch({status: 'unavailable', reason: 'other_name_failure'}, forkSource)).toThrow(ProtocolError);
   for (const child of [null, {...receipt.child, pane_id: P}, {...receipt.child, run_id: R},
     {...receipt.child, pane_id: R}, {...receipt.child, run_id: receipt.child.pane_id}, {...receipt.child, workspace_id: T}]) {
     expect(() => forkLaunch({...receipt, child}, forkSource)).toThrow(ProtocolError);
@@ -109,23 +167,27 @@ const worktreePath = '/soda/worktrees/repo/feature-new';
 const worktreeRevision = 'A'.repeat(43);
 const worktreeGit = { repo_root: '/repo', repo_name: 'repo', suggested_branch: 'worktree/quiet-valley-1234', dirty_count: 0,
   branch_exists: false, target_occupied: false, target_path: worktreePath, checkout_revision: worktreeRevision };
-const worktreePreview = { status: 'available', session_head: 'aabbcc11', preview_id: C, git: worktreeGit };
+const worktreePreview = { status: 'available', session_head: 'aabbcc11', preview_id: C, first_notice_available: true, git: worktreeGit };
 const worktreeChild = { ...forkOperation.child, workspace_id: T };
 const worktreeReceipt = { status: 'checkout_created', operation_id: C, worktree_path: worktreePath,
   fork: { status: 'launched', operation_id: C, child: worktreeChild } };
 
 it('checks worktree preview modes, strict Git reasons and receipt identities', () => {
-  const suggested = { ...worktreePreview, git: { ...worktreeGit, branch_exists: null, target_occupied: null,
+  const suggested = { ...worktreePreview, first_notice_available: null, git: { ...worktreeGit, branch_exists: null, target_occupied: null,
     target_path: null, checkout_revision: null, dirty_count: null } };
   expect(forkWorktreePreview(suggested)).toMatchObject({ checkout: null, dirty_count: null });
   expect(forkWorktreePreview(worktreePreview, worktreeBranch)).toMatchObject({ dirty_count: 0,
-    checkout: { branch: worktreeBranch, target_path: worktreePath } });
+    repo_root: '/repo', first_notice_available: true, checkout: { branch: worktreeBranch, target_path: worktreePath } });
+  expect(() => forkWorktreePreview({ ...worktreePreview, first_notice_available: null }, worktreeBranch)).toThrow(ProtocolError);
+  expect(() => forkWorktreePreview({ ...suggested, first_notice_available: true })).toThrow(ProtocolError);
   expect(() => forkWorktreePreview(worktreePreview)).toThrow(ProtocolError);
   expect(() => forkWorktreePreview(suggested, worktreeBranch)).toThrow(ProtocolError);
   expect(() => forkWorktreePreview({status: 'unavailable', reason: 'branch_exists'}, worktreeBranch)).toThrow(ProtocolError);
   expect(() => forkWorktreePreview({ ...worktreePreview, git: { ...worktreeGit, checkout_revision: 'B'.repeat(43) } }, worktreeBranch))
     .toThrow(ProtocolError);
   expect(forkWorktreeLaunch(worktreeReceipt, forkSource, worktreePath)).toEqual(worktreeReceipt);
+  expect(forkWorktreeLaunch({ ...worktreeReceipt, fork: { status: 'unavailable', reason: 'name_unavailable' } }, forkSource, worktreePath))
+    .toMatchObject({ status: 'checkout_created', worktree_path: worktreePath, fork: { status: 'unavailable', reason: 'name_unavailable' } });
   for (const changed of [
     { ...worktreeReceipt, worktree_path: '/other' },
     { ...worktreeReceipt, fork: { ...worktreeReceipt.fork, operation_id: R } },
@@ -865,7 +927,7 @@ describe('current browser connection and input ownership',()=>{
     const f=fixture();await f.ready();f.sockets[0]!.reply(999,{accepted_bytes:1});await tick();expect(f.c.phase).toBe('protocol_error');
   });
   it('fences resize and stop with the current connection and run, without token headers',async()=>{
-    const f=fixture();await f.selected();f.setHttp(path=>Response.json(path.endsWith('/resize')?{resized:true}:{authenticated:true}));
+    const f=fixture();await f.selected();f.setHttp(path=>Response.json(path.endsWith('/resize')?{resized:true,deferred:false}:{authenticated:true}));
     await f.c.resize(P,R,80,24,800,480);const request=f.fetches.at(-1)!;
     expect(request.path).toBe(`/api/v1/panes/${P}/resize`);
     expect(request.init!.headers).toEqual({'Soda-Connection-Id':C,'Soda-Run-Id':R,'Content-Type':'application/json'});
@@ -900,6 +962,56 @@ const sentInput = (socket:FakeSocket) => socket.sent.filter(frame => frame.metho
 const delivered = (socket:FakeSocket) => sentInput(socket).map(frame =>
   Buffer.from(String(frame.params!.data_base64),'base64url').toString());
 
+it('reserves a menu text paste before an asynchronous clipboard read so Enter cannot overtake it', async () => {
+  const f=fixture(); await f.selected();
+  let finish!: (value:string)=>void;
+  vi.stubGlobal('navigator',{clipboard:{readText:()=>new Promise<string>(resolve=>{finish=resolve;})}});
+  const textarea = new EventTarget(), document = {activeElement:textarea}; vi.stubGlobal('document',document);
+  const mode = {...header().input,bracketed_paste:true,report_all_keys_as_escape:true,report_associated_text:true};
+  const snapshot = {header:{...header(),input:mode},rows:new Map(),exit:null,error:null,reset:true};
+  const entry = {term:{textarea,paste:(value:string)=>f.c.input(P,new TextEncoder().encode(pasteInput(value,mode)))}};
+  const registry = {get:()=>entry,isVisible:()=>true,focus:()=>{},withPaste:(_pane:string,fn:()=>void)=>fn()} as unknown as TerminalRegistry;
+  const gate = {blocksTransfer:()=>false} as unknown as InputGate;
+  try {
+    const imageInput = new NativeImageInput(f.c,()=>registry,gate,()=>snapshot,()=>true);
+    imageInput.pasteClipboard(P);
+    f.c.input(P,new TextEncoder().encode('\r')); await tick();
+    expect(delivered(f.sockets[0]!)).toEqual([]);
+    finish('hello'); await tick(); await tick();
+    expect(delivered(f.sockets[0]!)).toEqual(['\x1b[200~hello\x1b[201~','\r']);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('sends a reserved long text paste in bounded chunks before later input', async () => {
+  const f=fixture(); await f.selected();
+  f.c.inputClipboardImage(P,{read:async()=>({kind:'text',text:'a'.repeat(9000)}),modes:()=>({...header().input,bracketed_paste:true})});
+  f.c.input(P,new TextEncoder().encode('\r')); await tick(); await tick();
+  const chunks=delivered(f.sockets[0]!);
+  expect(chunks.map(value=>new TextEncoder().encode(value).length)).toEqual([8192,820,1]);
+  expect(chunks.join('')).toBe('\x1b[200~'+'a'.repeat(9000)+'\x1b[201~\r');
+});
+
+it('keeps a menu paste reserved while clipboard permission takes more than two seconds', async () => {
+  const f=fixture(); await f.selected();
+  let finish!: (value:string)=>void;
+  vi.stubGlobal('navigator',{clipboard:{readText:()=>new Promise<string>(resolve=>{finish=resolve;})}});
+  const textarea = new EventTarget(), document = {activeElement:textarea}; vi.stubGlobal('document',document);
+  const mode = {...header().input,bracketed_paste:true};
+  const snapshot = {header:{...header(),input:mode},rows:new Map(),exit:null,error:null,reset:true};
+  const entry = {term:{textarea,paste:(value:string)=>f.c.input(P,new TextEncoder().encode(pasteInput(value,mode)))}};
+  const registry = {get:()=>entry,isVisible:()=>true,focus:()=>{},withPaste:(_pane:string,fn:()=>void)=>fn()} as unknown as TerminalRegistry;
+  const gate = {blocksTransfer:()=>false} as unknown as InputGate;
+  try {
+    const imageInput = new NativeImageInput(f.c,()=>registry,gate,()=>snapshot,()=>true);
+    imageInput.pasteClipboard(P);
+    f.c.input(P,new TextEncoder().encode('\r'));
+    await new Promise(resolve=>setTimeout(resolve,2150)); await tick();
+    expect(delivered(f.sockets[0]!)).toEqual([]);
+    finish('allowed'); await tick(); await tick();
+    expect(delivered(f.sockets[0]!)).toEqual(['\x1b[200~allowed\x1b[201~','\r']);
+  } finally { vi.unstubAllGlobals(); }
+}, 10000);
+
 it('reads with the gesture and orders the saved path between earlier and later keys', async () => {
   const f=fixture();
   await f.selected();
@@ -910,8 +1022,9 @@ it('reads with the gesture and orders the saved path between earlier and later k
   let finishUpload!:(response:Response)=>void;
   f.setHttp(()=>new Promise(resolve=>{finishUpload=resolve;}));
   const read=vi.fn(async()=>image);
+  const finished=vi.fn(()=>{throw new Error('cleanup failure');});
   let bracketed=false;
-  f.c.inputClipboardImage(P,{read,modes:()=>({...header().input,bracketed_paste:bracketed})});
+  f.c.inputClipboardImage(P,{read,onFinished:finished,modes:()=>({...header().input,bracketed_paste:bracketed})});
   f.c.input(P,new TextEncoder().encode('later'));
   expect(read).toHaveBeenCalledOnce();
   expect(f.fetches.some(request=>request.path.endsWith('/clipboard-image'))).toBe(false);
@@ -928,6 +1041,7 @@ it('reads with the gesture and orders the saved path between earlier and later k
   finishUpload(Response.json({path:savedImage},{status:201}));
   await tick();
   expect(delivered(socket)).toEqual(['earlier',`\x1b[200~${savedImage}\x1b[201~`,'later']);
+  expect(finished).toHaveBeenCalledOnce();
 });
 
 it('ignores late image replies after switching away and back, preserving the new input', async () => {
@@ -1176,6 +1290,16 @@ it('enforces the aggregate model budget and inhibits input before acknowledging 
  const budget=vi.spyOn(TerminalModel.prototype,'retainedBytes','get').mockReturnValue(65*1024*1024);
  try{await f.c.view([P],P).catch(()=>{});await tick();expect(f.c.phase).toBe('protocol_error');expect(f.notices.at(-1)).toBe('observation_limit');expect(()=>f.c.input(P,new Uint8Array([1]))).toThrow(OperationError);expect(socket.sent.some(v=>v.method==='pane_ack')).toBe(false);}finally{budget.mockRestore();}
 });
+it('bounds ordinary fallback after an embedded primary is released during promotion',async()=>{
+ vi.useFakeTimers();const f=fixture();await f.ready();let delay=false;
+ const mount=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (_s,current)=>delay?new Promise<boolean>(()=>{}):current());
+ delay=true;const socket=f.sockets[0]!;socket.frame(header('2','1'));socket.frame(rows([],'2'));socket.frame(commit('2'));await tick();
+ const guards:(()=>boolean)[]=[];f.hooks.render=(_s,current)=>{guards.push(current);return new Promise<boolean>(()=>{});};
+ const viewing=f.c.view([P],P).catch(()=>{});await tick();mount.release();await tick();
+ await vi.advanceTimersByTimeAsync(2501);await viewing;await tick();
+ expect(guards.length).toBeGreaterThan(0);expect(guards.every(current=>!current())).toBe(true);
+ expect(socket.sent.filter(row=>row.method==='pane_ack'&&row.params?.sequence==='2')).toHaveLength(0);
+});
 it('times out a stalled visible paint without an ACK or accepting input',async()=>{
  vi.useFakeTimers();const f=fixture();await f.ready();const socket=multi(f);
  f.hooks.render=()=>new Promise<boolean>(()=>{});
@@ -1235,6 +1359,16 @@ describe('extension HTTP observations and accepted intents',()=>{
     expect(JSON.parse(String(sent!.body))).toEqual({operation_id:P,key:'user:sample',digest:'a'.repeat(64),change:{kind:'enabled',enabled:false}});
     expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
   });
+  it('does not send a stale extension intent, while a sent one retains its own receipt',async()=>{
+    const f=fixture();await f.ready();let release!:(response:Response)=>void;
+    const sent=vi.fn();let current=true;
+    f.setHttp(()=>new Promise<Response>(resolve=>{release=resolve;}));
+    await expect(f.c.changeExtension(P,extensionCandidate(),{kind:'enabled',enabled:false},()=>false,sent)).rejects.toMatchObject({code:'stale_connection'});
+    expect(sent).not.toHaveBeenCalled();expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(0);
+    const accepted=f.c.changeExtension(P,extensionCandidate(),{kind:'enabled',enabled:false},()=>current,sent);
+    expect(sent).toHaveBeenCalledOnce();current=false;release(Response.json(extensionRecord()));
+    expect((await accepted).status).toBe('succeeded');expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
+  });
   it('reads maximum log over 64KiB while retaining the ordinary session response limit',async()=>{
     const f=fixture();await f.ready();
     f.setHttp(()=>Response.json({key:'user:sample',lines:Array.from({length:200},()=> 'x'.repeat(4096)),dropped:1}));
@@ -1244,7 +1378,7 @@ describe('extension HTTP observations and accepted intents',()=>{
   });
   it('bounds actual response bytes independently for log, candidate and operation',async()=>{
     const f=fixture();await f.ready();
-    for(const [maximum,read] of [[2*1024*1024,()=>f.c.extensionLog('user:sample')],[128*1024,()=>f.c.extensionCandidate('user:sample')],[16*1024,()=>f.c.extensionOperation(P)]] as const){
+    for(const [maximum,read] of [[2*1024*1024,()=>f.c.extensionLog('user:sample')],[160*1024,()=>f.c.extensionCandidate('user:sample')],[16*1024,()=>f.c.extensionOperation(P)]] as const){
       let cancelled=false;
       f.setHttp(()=>new Response(new ReadableStream<Uint8Array>({start(c){c.enqueue(new Uint8Array(maximum+1).fill(32));},cancel(){cancelled=true;}})));
       await expect(read()).rejects.toThrow('protocol');expect(cancelled).toBe(true);
@@ -1281,7 +1415,7 @@ describe('extension HTTP observations and accepted intents',()=>{
     expect(f.fetches.filter(r=>r.path.endsWith('/change'))).toHaveLength(1);
   });
   it('validates catalog and explicit reload/restart completion without automatic retries',async()=>{
-    const f=fixture();await f.ready();f.setHttp(()=>Response.json({ready:true,problem:null,extensions:[extensionRow()],problems:[]}));
+    const f=fixture();await f.ready();f.setHttp(()=>Response.json({ready:true,problem:null,sources:[{scope:'user',root:null,config_path:'/tmp/extensions.json'}],extensions:[extensionRow()],problems:[],problems_omitted:0}));
     expect((await f.c.extensions()).extensions[0]!.id).toBe('sample');
     f.setHttp(()=>Response.json({completed:true}));await f.c.reloadExtensions();await f.c.restartExtension('user:sample');
     const request=f.fetches.find(r=>r.path.endsWith('/restart'))!;expect(JSON.parse(String(request.init!.body))).toEqual({key:'user:sample'});
@@ -1383,7 +1517,7 @@ describe('current authenticated app API consumer',()=>{
    return Response.json(rawAppOperationFixture(domain,I),{status:path.endsWith('/change')||path.endsWith('/call')?202:200});
   });
   expect((await f.c.appCatalog(W)).workspace_id).toBe(W);
-  await f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'create',workspace_id:W,selection:appSelectionFixture()}});
+  await f.c.appMutate(I,{kind:'config',expected_revision:1,change:{kind:'create',workspace_id:W,label:'App',selection:appSelectionFixture()}});
   await f.c.appOperation(I,'config');
   expect((await f.c.appPublicOperations('user:app-example',I)).target.instance_id).toBe(I);
   await f.c.appMutate(I,{kind:'call',extension_key:'user:app-example',instance_id:I,operation:'echo',params_json:'{"max":18446744073709551615}'});
@@ -1490,6 +1624,33 @@ describe('current native file transport',()=>{
 });
 
 describe('pane questions on the current workspace socket', () => {
+  it('fences a queued answer before socket write and reports a sent answer even if its row disappears', async () => {
+    const f = fixture(true); f.hooks.questionsChanged = vi.fn(); await f.ready();
+    const socket = f.sockets[0]!;
+    const question = { id: P, origin: { workspace_id: W, tab_id: C, pane_id: P, run_id: R, workspace_label: '作業', tab_label: '', pane_label: null } };
+    const form = { title: '確認', questions: [{ id: 'reply', type: 'text', label: '回答', required: true }] };
+    socket.handler = frame => { if (frame.method === 'question_read') socket.reply(frame.id, { question, form }); };
+    const selected = await f.c.readQuestion(question);
+    const list = f.c.listQuestions(); await tick();
+    let current = true; const sent = vi.fn();
+    const answer = f.c.respondQuestion(selected, { answers: { reply: 'x' } }, { current: () => current, sent });
+    const rejected = expect(answer).rejects.toMatchObject({ code: 'stale_connection' });
+    current = false;
+    socket.reply(socket.sent.findLast(frame => frame.method === 'question_list')!.id, { questions: [question] });
+    await list; await rejected;
+    expect(sent).not.toHaveBeenCalled();
+    expect(socket.sent.some(frame => frame.method === 'question_respond')).toBe(false);
+
+    current = true;
+    const next = f.c.respondQuestion(selected, { answers: { reply: 'y' } }, { current: () => current, sent });
+    await tick();
+    expect(sent).toHaveBeenCalledTimes(1);
+    const outgoing = socket.sent.findLast(frame => frame.method === 'question_respond')!;
+    current = false; // a questions_changed list removed the answered row
+    socket.reply(outgoing.id, { accepted: true });
+    await expect(next).resolves.toBeUndefined();
+  });
+
   it.each([false, true])('binds notifications and round trips to the current socket (scoped: %s)', async scoped => {
     const f = fixture(scoped);
     f.hooks.questionsChanged = vi.fn();
@@ -1530,6 +1691,27 @@ describe('pane questions on the current workspace socket', () => {
     await f.ready();
     await expect(f.c.subscribeQuestions()).rejects.toEqual(new OperationError('unavailable'));
     expect(f.sockets[0]!.sent.some(request => request.method === 'question_subscribe')).toBe(false);
+  });
+
+  it('drops a stale scoped read and blocks a queued read on physical rebind', async () => {
+    const f = fixture(true); f.hooks.questionsChanged = vi.fn(); await f.ready();
+    const socket = f.sockets[0]!;
+    socket.handler = () => {};
+    let current = true;
+    const first = f.c.listQuestions({ current: () => current }); await tick();
+    const waiting = expect(first).rejects.toMatchObject({ code: 'stale_connection' });
+    current = false;
+    socket.reply(socket.sent.findLast(frame => frame.method === 'question_list')!.id, { questions: [] });
+    await waiting;
+
+    const blocker = f.c.listQuestions(); await tick();
+    const queued = f.c.subscribeQuestions();
+    const rejected = expect(queued).rejects.toMatchObject({ code: 'stale_connection' });
+    f.setBinding({});
+    socket.reply(socket.sent.findLast(frame => frame.method === 'question_list')!.id, { questions: [] });
+    await expect(blocker).rejects.toMatchObject({ code: 'stale_connection' });
+    await rejected;
+    expect(socket.sent.some(frame => frame.method === 'question_subscribe')).toBe(false);
   });
 
   it('drops a queued receipt after a physical rebind and never resends its answer', async () => {
@@ -1740,6 +1922,56 @@ describe('current preview application and navigation', () => {
     expires_at_ms: Date.now() + 60_000 });
   const live = () => true;
 
+  it('reads a matching running pane through the captured scoped HTTP route and rejects malformed or wrong-pane status', async () => {
+    const { MachineTransport } = await import('../src/machine-scope');
+    const { machineScope } = await import('../src/machine-model');
+    const f=fixture(),socket=new FakeSocket();
+    const status={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
+    let result:unknown=status;
+    const fetcher=vi.fn<typeof fetch>().mockImplementation(async path=>Response.json(String(path).endsWith('/session')?{authenticated:true}:result));
+    const scope=machineScope({scope_id:W,runtime_id:T,machine_id:P,profile_generation:R,connection_id:C,peer_instance_id:FD,capabilities:['workspace-v1','terminal-v1']});
+    socket.handler=request=>queueMicrotask(()=>socket.reply(request.id,request.method==='state_read'?domain():{pong:true}));
+    f.c.installTarget(f.c.retireTarget(),{kind:'machine',transport:new MachineTransport(scope,fetcher,()=>socket)});
+    await f.c.start();socket.frame({event:'welcome',connection_id:C});await vi.waitFor(()=>expect(f.c.phase).toBe('ready'));
+    const owner=f.c.previewConnection(f.c.appGeneration);
+    await expect(f.c.previewPaneStatus(owner,P,live)).resolves.toEqual(status);
+    const call=fetcher.mock.calls.find(([path])=>String(path).endsWith(`/panes/${P}/status`));
+    expect(call?.[0]).toBe(`/api/v1/machine-channels/${W}/api/v1/panes/${P}/status`);
+    expect(new Headers(call?.[1]?.headers).get('Soda-Machine-Connection-Id')).toBe(C);
+    expect(f.fetches).toHaveLength(0);
+    result={...status,run_id:'not-a-uuid'};
+    await expect(f.c.previewPaneStatus(owner,P,live)).rejects.toBeInstanceOf(ProtocolError);
+    result={...status,pane_id:W};
+    await expect(f.c.previewPaneStatus(owner,P,live)).rejects.toBeInstanceOf(ProtocolError);
+  });
+
+  it('rejects delayed status after view retirement or owner change without using root fetch', async () => {
+    const { MachineTransport } = await import('../src/machine-scope');
+    const { machineScope } = await import('../src/machine-model');
+    const f=fixture(),socket=new FakeSocket();let finish!:(response:Response)=>void;
+    const fetcher=vi.fn<typeof fetch>().mockImplementation(path=>String(path).endsWith('/session')?Promise.resolve(Response.json({authenticated:true})):new Promise(resolve=>{finish=resolve;}));
+    const scope=machineScope({scope_id:W,runtime_id:T,machine_id:P,profile_generation:R,connection_id:C,peer_instance_id:FD,capabilities:['workspace-v1','terminal-v1']});
+    socket.handler=request=>queueMicrotask(()=>socket.reply(request.id,request.method==='state_read'?domain():{pong:true}));
+    f.c.installTarget(f.c.retireTarget(),{kind:'machine',transport:new MachineTransport(scope,fetcher,()=>socket)});
+    await f.c.start();socket.frame({event:'welcome',connection_id:C});await vi.waitFor(()=>expect(f.c.phase).toBe('ready'));
+    const owner=f.c.previewConnection(f.c.appGeneration),status={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
+    let visible=true;const abandoned=f.c.previewPaneStatus(owner,P,()=>visible);visible=false;finish(Response.json(status));
+    await expect(abandoned).rejects.toMatchObject({code:'stale_view'});
+    const old=f.c.previewPaneStatus(owner,P,live);f.c.installTarget(f.c.retireTarget(),{kind:'local'});finish(Response.json(status));
+    await expect(old).rejects.toMatchObject({code:'stale_connection'});
+    expect(f.fetches).toHaveLength(0);
+  });
+
+  it('sends replace only for an explicit replacement registration', async () => {
+    const f=fixture(true);await f.ready();const owner=f.c.previewConnection(f.c.appGeneration),socket=f.sockets[0]!;
+    socket.handler=request=>socket.reply(request.id,{app});
+    await f.c.registerPreviewApp(owner,target,app.name,app.port,live);
+    await f.c.registerPreviewApp(owner,target,app.name,app.port,live,true);
+    expect(socket.sent.filter(request=>request.method==='preview_register').map(request=>request.params)).toEqual([
+      {...target,name:app.name,port:app.port}, {...target,name:app.name,port:app.port,replace:true},
+    ]);
+  });
+
   it('uses the current target, candidate generation and exact view for opening', async () => {
     const f = fixture(true);
     await f.ready();
@@ -1930,6 +2162,43 @@ describe('current preview application and navigation', () => {
 });
 
 describe('notification requests on the management socket', () => {
+  it('retains a sent decision receipt after a shared push retires its UI owner', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const normal = socket.handler; let current = true;
+    socket.handler = request => { if (request.method !== 'notification_update') normal(request); };
+    const decision = { workspace_id: W, pane_id: P, run_id: R, notice_id: C, status: 'resolved' as const };
+    const work = f.c.updateDecision(decision, () => current);
+    await tick(); const request = socket.sent.find(frame => frame.method === 'notification_update')!;
+    expect(request).toBeDefined(); current = false;
+    socket.reply(request.id, { revision: '1', record: { ...decision, kind: 'waiting', at: 1 } });
+    await expect(work).resolves.toMatchObject({ revision: 1n, record: decision });
+    expect(socket.sent.filter(frame => frame.method === 'notification_update')).toHaveLength(1);
+    expect(f.c.phase).toBe('ready');
+  });
+  it('uses a local socket for inbox watch, exact unwatch, and pushed snapshots', async () => {
+    const f = fixture(); const packets = vi.fn(); f.hooks.notifications = packets; await f.ready();
+    const socket = f.sockets[0]!;
+    const original = socket.handler;
+    socket.handler = request => {
+      if (request.method === 'notification_inbox_subscribe') socket.reply(request.id, { watch_id: C, revision: '1', notices: [] });
+      else if (request.method === 'notification_inbox_unsubscribe') socket.reply(request.id, { watch_id: C });
+      else original(request);
+    };
+    expect((await f.c.subscribeInbox(C, () => true)).watch_id).toBe(C);
+    socket.frame({ event: 'notification_inbox_changed', watch_id: C, revision: '2', notices: [] });
+    await tick();
+    expect(packets).toHaveBeenCalledWith({ type: 'inbox', snapshot: { watch_id: C, revision: 2n, notices: [] } });
+    await f.c.unsubscribeInbox(C, () => true);
+    expect(socket.sent.findLast(frame => frame.method === 'notification_inbox_unsubscribe')?.params).toEqual({ watch_id: C });
+    await expect(f.c.unsubscribeInbox(C, () => false)).rejects.toMatchObject({ code: 'stale_connection' });
+    expect(socket.sent.filter(frame => frame.method === 'notification_inbox_unsubscribe')).toHaveLength(1);
+  });
+
+  it('does not subscribe inbox over a scoped bridge', async () => {
+    const f = fixture(true); await f.ready();
+    await expect(f.c.subscribeInbox(C, () => true)).rejects.toMatchObject({ code: 'stale_connection' });
+    expect(f.sockets[0]!.sent.some(frame => frame.method === 'notification_inbox_subscribe')).toBe(false);
+  });
   it('can select a newer live watch while the first reply is held and drops invalidated writes before send', async () => {
     const f = fixture();
     await f.ready();
@@ -1958,6 +2227,23 @@ describe('notification requests on the management socket', () => {
   });
 });
 
+describe('native desktop settings',()=>{
+ const snapshot={revision:null,policy:{enabled:false,allowInput:false,allowClipboard:false},canConfigure:false,supported:true,nativePlatform:'linux-portal'};
+ it('uses strict server authority and rejects malformed metadata and oversized responses',async()=>{
+  const f=fixture();await f.ready();f.setHttp(()=>Response.json(snapshot));
+  await expect(f.c.getDesktopSettings()).resolves.toEqual(snapshot);
+  f.setHttp(()=>Response.json({...snapshot,canConfigure:'yes'}));await expect(f.c.getDesktopSettings()).rejects.toThrow();
+  f.setHttp(()=>new Response(' '.repeat(5000),{headers:{'content-type':'application/json'}}));await expect(f.c.getDesktopSettings()).rejects.toThrow();
+ });
+ it('reports a lost or malformed accepted write as unknown and does not retry',async()=>{
+  const f=fixture();await f.ready();let count=0;
+  f.setHttp(()=>{count++;return Response.json({...snapshot,canConfigure:'invalid'});});
+  await expect(f.c.setDesktopSettings(null,{enabled:true,allowInput:false,allowClipboard:false})).rejects.toMatchObject({code:'outcome_unknown'});expect(count).toBe(1);
+  f.setHttp(()=>{count++;throw Error('network');});
+  await expect(f.c.setDesktopSettings(null,{enabled:false,allowInput:false,allowClipboard:false})).rejects.toMatchObject({code:'outcome_unknown'});expect(count).toBe(2);
+ });
+});
+
 describe('conversation summary on the current management socket', () => {
   const pane = { workspace_id: W, pane_id: P, run_id: R };
   const source = { kind: 'claude', session_id: 'pane-session' } as const;
@@ -1983,7 +2269,7 @@ describe('conversation summary on the current management socket', () => {
     expect(frame('agent_summary_settings_get').params).toEqual({});
     socket.reply(frame('agent_summary_settings_get').id, { revision: null, settings: null });
     await expect(read).resolves.toEqual({ revision: null, settings: null });
-    const saved = { ...settings, notification_summary: true };
+    const saved = { ...settings, notification_summary: true, auto_update: true };
     const write = f.c.saveSummarySettings(null, saved, current);
     await tick();
     expect(frame('agent_summary_settings_set').params).toEqual({ expected_revision: null, settings: saved });
@@ -1992,6 +2278,63 @@ describe('conversation summary on the current management socket', () => {
     await expect(write).resolves.toEqual({ revision: C, settings: saved });
     await tick();
     expect(changed).toHaveBeenCalledExactlyOnceWith({ revision: C, settings: saved });
+  });
+
+  it('requires the shared automatic-update boolean and never guesses a missing value', () => {
+    const valid = { ...settings, notification_summary: true, auto_update: false };
+    expect(savedSummarySettings(valid)).toEqual(valid);
+    expect(savedSummarySettings({ ...valid, auto_update: true }).auto_update).toBe(true);
+    const { auto_update: _missing, ...old } = valid;
+    expect(() => savedSummarySettings(old)).toThrow();
+    expect(() => savedSummarySettings({ ...valid, auto_update: 'true' })).toThrow();
+    expect(() => savedSummarySettings({ ...valid, unexpected: true })).toThrow();
+  });
+
+  it('reads only the exact reported pane and preserves Copilot session spelling', async () => {
+    const f = fixture(); await f.ready();
+    const mixed = 'F273b50F-f048-4947-81e0-68c86D4f239d';
+    f.setHttp(() => Response.json({version:1,...pane,status:'reported',agent:{engine:'copilot',session_id:mixed,source:'resume'}}));
+    await expect(f.c.reportedSession(pane, current)).resolves.toEqual({kind:'copilot',session_id:mixed});
+    f.setHttp(() => Response.json({version:1,...pane,run_id:W,status:'reported',agent:{engine:'copilot',session_id:mixed,source:'resume'}}));
+    await expect(f.c.reportedSession(pane, current)).rejects.toThrow();
+  });
+  it('records an accepted note save before a lost reply without retrying', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_session_note_save');
+    const source = {kind:'codex', session_id:'session-1', report_revision:C} as const;
+    const sent = vi.fn();
+    const save = f.c.saveSessionNote(pane, source, {title:'draft',body:'body',group:'',tags:[]}, undefined, current, sent);
+    await tick(); expect(sent).toHaveBeenCalledOnce();
+    socket.drop(); await expect(save).rejects.toBeDefined();
+    expect(socket.sent.filter(r => r.method === 'agent_session_note_save')).toHaveLength(1);
+    expect(frame('agent_session_note_save').params).toMatchObject({source, fields:{title:'draft'}});
+  });
+  it('requests pane-independent summary model options with explicit refresh', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_summary_model_options');
+    const request = f.c.readSummaryModelOptions('codex', true, current); await tick();
+    expect(frame('agent_summary_model_options').params).toEqual({kind:'codex', refresh:true});
+    const catalog = {kind:'codex', source:'cli', checked_at_ms:1000, models:[]};
+    socket.reply(frame('agent_summary_model_options').id, catalog);
+    await expect(request).resolves.toEqual(catalog);
+  });
+  it('clears summary settings with the current revision and keeps the new revision', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_summary_settings_set');
+    const clear = f.c.saveSummarySettings(C, null, current); await tick();
+    expect(frame('agent_summary_settings_set').params).toEqual({expected_revision:C, settings:null});
+    socket.reply(frame('agent_summary_settings_set').id, {revision:W, settings:null});
+    await expect(clear).resolves.toEqual({revision:W, settings:null});
+  });
+  it('keeps the opaque conversation cursor and rejects a changed source', async () => {
+    const f = fixture(); await f.ready(); const socket = f.sockets[0]!;
+    const frame = hold(socket, 'agent_conversation');
+    const cursor = {offset:1, revision:'a'.repeat(64)};
+    const request = f.c.readConversationPage(pane, source, cursor, current); await tick();
+    expect(frame('agent_conversation').params).toEqual({...pane,...source,cursor});
+    const end = {offset:10,revision:'b'.repeat(64)};
+    socket.reply(frame('agent_conversation').id, {...source,messages:[{id:'claude:pane-session:1',role:'user',text:'hello'}],end,next:end,partial:false});
+    await expect(request).resolves.toMatchObject({end,next:end});
   });
 
   it('associates the source notification and cached result with the exact request', async () => {
@@ -2027,6 +2370,26 @@ describe('conversation summary on the current management socket', () => {
     socket.reply(frame('agent_summary_cached').id, { summary });
     await expect(fresh).resolves.toEqual(summary);
     expect(socket.closed).toBe(false);
+  });
+
+  it('uses Copilot only as a strict source for the existing runner and fences late results', async () => {
+    const f=fixture(true);await f.ready();const socket=f.sockets[0]!;
+    const frame=hold(socket,'agent_conversation_source_watch','agent_summary_cached','agent_summary');
+    const copilot={kind:'copilot',session_id:'ab000000-0000-4000-8000-000000000001'} as const;
+    const resultSummary={...summary,source_kind:copilot.kind,source_session_id:copilot.session_id};
+    const watching=f.c.watchSummarySource(pane,C,current);await tick();
+    socket.reply(frame('agent_conversation_source_watch').id,{subscription_id:C,source:copilot});
+    await expect(watching).resolves.toEqual(copilot);
+    const cached=f.c.readConversationSummary(pane,copilot,current);await tick();
+    expect(frame('agent_summary_cached').params).toEqual({...pane,...copilot});
+    socket.reply(frame('agent_summary_cached').id,{summary:resultSummary});await expect(cached).resolves.toEqual(resultSummary);
+    let currentSource=true;
+    const stale=f.c.generateConversationSummary(pane,copilot,settings,'update',()=>currentSource,new AbortController().signal,()=>{}).catch(e=>e);
+    await tick();const sent=frame('agent_summary');expect(sent.params).toEqual({...pane,...copilot,settings,mode:'update'});
+    currentSource=false;socket.reply(sent.id,resultSummary);
+    expect(await stale).toMatchObject({code:'stale_connection'});
+    expect(socket.sent.filter(x=>x.method==='agent_summary')).toHaveLength(1);
+    expect(()=>f.c.readConversationSummary(pane,{kind:'copilot',session_id:'invalid'},current)).toThrow();
   });
 
   it('unwatches a held source immediately but never uses the replacement socket', async () => {
@@ -2169,7 +2532,8 @@ it('puts one File after preceding keys and directly before subsequent keys in th
   let finish!: (value: Response) => void;
   f.setHttp(path => path.endsWith(fileURL) ? new Promise(resolve => { finish = resolve; }) : Response.json({authenticated:true}));
   f.setInputReply(false);
-  const request = dropped();
+  const finished=vi.fn(()=>{throw new Error('cleanup failure');});
+  const request = {...dropped(),onFinished:finished};
   f.c.input(P, Uint8Array.of(76));
   f.c.inputDroppedFile(P, request);
   f.c.input(P, Uint8Array.of(82));
@@ -2190,6 +2554,7 @@ it('puts one File after preceding keys and directly before subsequent keys in th
   expect(() => f.c.inputDroppedFile(P, request)).toThrow(new OperationError('dropped_file_busy'));
   finish(Response.json({path:savedFile}, {status:201})); await tick(); await tick();
   expect(fileBytes(socket)).toEqual(['L', "'" + savedFile + "' ", 'R']);
+  expect(finished).toHaveBeenCalledOnce();
 });
 
 it('allows an unselected terminal to reserve its FIFO position before selection settles', async () => {
@@ -2836,11 +3201,12 @@ describe('current Git transport',()=>{
  });
  it('sends authenticated read requests and rejects retired generations and cancellation',async()=>{
   const f=fixture();await f.ready();const oid='a'.repeat(40),base={version:1,workspace_id:W};
-  f.setHttp(path=>Response.json(path.endsWith('git-history')?{...base,status:'history',commits:[],truncated:false}:path.endsWith('git-status')?{...base,status:'changes',files:[]}:path.endsWith('git-commit-diff')?{...base,commit_id:oid,status:'diff',patch:''}:{...base,mode:'unstaged',status:'untracked',patch:'hello'}));
-  await f.c.gitHistory(W);await f.c.gitChanges(W);await f.c.gitCommitDiff(W,oid,null);await f.c.gitWorktreeDiff(W,'unstaged','file');
-  const requests=f.fetches.filter(r=>r.path.includes('/git-'));expect(requests).toHaveLength(4);for(const r of requests)expect(r.init).toMatchObject({method:'POST',credentials:'same-origin',cache:'no-store'});
+  f.setHttp(path=>Response.json(path.endsWith('git-history')?{...base,status:'history',commits:[],truncated:false}:path.endsWith('git-graph')?{...base,status:'graph',text:'* '+oid+' test\n',truncated:false}:path.endsWith('git-status')?{...base,status:'changes',files:[]}:path.endsWith('git-commit-diff')?{...base,commit_id:oid,status:'diff',patch:''}:{...base,mode:'unstaged',status:'untracked',patch:'hello'}));
+  await f.c.gitHistory(W);expect(await f.c.gitGraph(W)).toEqual({status:'graph',text:'* '+oid+' test\n',truncated:false});await f.c.gitChanges(W);await f.c.gitCommitDiff(W,oid,null);await f.c.gitWorktreeDiff(W,'unstaged','file');
+  const requests=f.fetches.filter(r=>r.path.includes('/git-'));expect(requests).toHaveLength(5);expect(requests.some(r=>r.path==='/api/v1/files/git-graph')).toBe(true);for(const r of requests)expect(r.init).toMatchObject({method:'POST',credentials:'same-origin',cache:'no-store'});
+  f.setHttp(()=>Response.json({...base,workspace_id:'1452ef55-ed70-4f22-9fd7-0c2b457f8f2e',status:'graph',text:'',truncated:false}));await expect(f.c.gitGraph(W)).rejects.toThrow();
   let finish!:(r:Response)=>void;f.setHttp(()=>new Promise(resolve=>{finish=resolve;}));const pending=f.c.gitHistory(W);const observed=expect(pending).rejects.toEqual(new OperationError('stale_connection'));await tick();f.c.dispose();finish(Response.json({...base,status:'history',commits:[],truncated:false}));await observed;
-  const next=fixture();await next.ready();let cancel!:()=>void,aborted=false;const cancellation=new Promise<void>(r=>{cancel=r;});next.setHttp((_path,init)=>new Promise((_resolve,reject)=>{init!.signal!.addEventListener('abort',()=>{aborted=true;reject(new DOMException('cancelled','AbortError'));});}));const reading=next.c.gitHistory(W,cancellation);const rejected=expect(reading).rejects.toEqual(new OperationError('unavailable'));await tick();cancel();await rejected;expect(aborted).toBe(true);
+  for(const kind of ['history','graph'] as const){const next=fixture();await next.ready();let cancel!:()=>void,aborted=false;const cancellation=new Promise<void>(r=>{cancel=r;});next.setHttp((_path,init)=>new Promise((_resolve,reject)=>{init!.signal!.addEventListener('abort',()=>{aborted=true;reject(new DOMException('cancelled','AbortError'));});}));const reading=kind==='history'?next.c.gitHistory(W,cancellation):next.c.gitGraph(W,cancellation);const rejected=expect(reading).rejects.toEqual(new OperationError('unavailable'));await tick();cancel();await rejected;expect(aborted).toBe(true);}
  });
 });
 
@@ -3016,4 +3382,509 @@ it('pane transfer bounds replies and permits verify only with a current local co
   f.setHttp(()=>Response.json({authenticated:false}));
   await f.c.logout();
   await expect(f.c.transferHttp('move',{op:'verify',expected:{}},connection,()=>true)).rejects.toMatchObject({code:'stale_connection'});
+});
+
+it('checks local workspace organization availability and correlates acknowledgements', async()=>{
+  const f=fixture();await f.ready();const connection=f.c.localManagementConnection();
+  f.setHttp(()=>new Response(null,{status:204}));expect(await f.c.organizationAvailable(connection)).toBe(true);
+  const request={op:'rename_workspace' as const,workspace_id:W,expected_label:'',expected_group_id:null,label:'new'};
+  f.setHttp(()=>Response.json({status:'ok',op:request.op,result:'changed',target_id:W}));
+  expect(await f.c.organize(request,connection)).toBe('changed');
+  f.setHttp(()=>Response.json({status:'ok',op:request.op,result:'changed',target_id:T}));
+  await expect(f.c.organize(request,connection)).rejects.toMatchObject({code:'outcome_unknown'});
+  f.setHttp(()=>Response.json({status:'rejected',code:'save_failed'},{status:503}));
+  await expect(f.c.organize(request,connection)).rejects.toMatchObject({code:'save_failed'});
+  f.setHttp(()=>Response.json({status:'outcome_unknown'},{status:503}));
+  await expect(f.c.organize(request,connection)).rejects.toMatchObject({code:'outcome_unknown'});
+});
+
+it('repaints a nonactive graph pane before treating its current run as usable', async () => {
+  const f = fixture(); await f.ready();
+  await f.c.view([P], null); await tick();
+  const before = f.rendered.length;
+  await expect(f.c.paintGraphPane(P, () => true)).resolves.toBe(R);
+  expect(f.rendered.length).toBe(before + 1);
+  expect(f.c.canResize(P, R)).toBe(true);
+  expect(() => f.c.input(P, new Uint8Array([65]))).toThrow(OperationError);
+});
+
+it('retires a delayed graph repaint on close and never revives its input or ACK', async () => {
+  const f = fixture(); await f.ready(); await f.c.view([P], null); await tick();
+  const socket = f.sockets[0]!, acknowledgements = socket.sent.filter(item => item.method === 'pane_ack').length;
+  let finish!: (value: boolean) => void, guard!: () => boolean, live = true;
+  f.hooks.render = (_snapshot, current) => { guard = current; return new Promise(resolve => { finish = resolve; }); };
+  const painting = f.c.paintGraphPane(P, () => live);
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  live = false;
+  const closing = f.c.view([], null);
+  await expect(painting).rejects.toMatchObject({ code: 'stale_connection' });
+  finish(true); await closing; await tick();
+  expect(guard()).toBe(false);
+  expect(f.c.canResize(P, R)).toBe(false);
+  expect(socket.sent.filter(item => item.method === 'pane_ack')).toHaveLength(acknowledgements);
+});
+
+it('correlates agent display events and sends the captured seen tuple', async () => {
+  const f=fixture(), changed=vi.fn(); f.hooks.agentDisplayChanged=changed; await f.ready();
+  const socket=f.sockets[0]!, normal=socket.handler;
+  socket.handler=request=>{if(request.method!=='agent_display_watch'&&request.method!=='agent_display_seen')normal(request);};
+  const pane={workspace_id:W,pane_id:P,run_id:R};
+  const row={...pane,status:'observed',agent:{id:T,kind:'codex',state:'idle',since_ms:10,completion_seq:2,seen_seq:1},observed_at_ms:100,expires_at_ms:5100};
+  const watch=f.c.watchAgentDisplay(C,[pane],()=>true);await tick();
+  const request=socket.sent.findLast(x=>x.method==='agent_display_watch')!;
+  socket.reply(request.id,{subscription_id:C,rows:[row]});await expect(watch).resolves.toEqual([row]);
+  socket.frame({event:'agent_display_changed',subscription_id:C,rows:[row]});await tick();expect(changed).toHaveBeenCalledWith(C,[row]);
+  const seen=f.c.seenAgentDisplay(pane,T,2,()=>true);await tick();
+  const ack=socket.sent.findLast(x=>x.method==='agent_display_seen')!;
+  expect(ack.params).toEqual({...pane,instance_id:T,completion_seq:2});socket.reply(ack.id,{seen:true});await expect(seen).resolves.toBeUndefined();
+});
+
+it('reads native usage for the exact run and fences a late reply after source invalidation', async () => {
+  const f=fixture();await f.ready();const socket=f.sockets[0]!,normal=socket.handler;
+  socket.handler=request=>{if(request.method!=='agent_usage')normal(request);};
+  const target={workspace_id:W,pane_id:P,run_id:R};
+  const value={version:1,...target,status:'recorded',partial:false,usage:{engine:'codex',basis:'cumulative',model:null,
+    tokens:{input:1,output:2,cache_read:0,cache_write:0,reasoning:null,total:3},breakdown:null,context:null,updated_at:null}};
+  let current=true;
+  const first=f.c.readAgentUsage(target,()=>current);await tick();
+  const sent=socket.sent.filter(request=>request.method==='agent_usage');
+  expect(sent).toHaveLength(1);expect(sent[0]!.params).toEqual(target);
+  socket.reply(sent[0]!.id,value);await expect(first).resolves.toEqual(value);
+  const late=f.c.readAgentUsage(target,()=>current);await tick();
+  const second=socket.sent.filter(request=>request.method==='agent_usage').at(-1)!;
+  expect(second.id).not.toBe(sent[0]!.id);current=false;socket.reply(second.id,value);
+  await expect(late).rejects.toMatchObject({code:'stale_connection'});
+});
+
+it('reads native system resources with empty params and fences an invalidated reply', async () => {
+  const f=fixture();await f.ready();const socket=f.sockets[0]!,normal=socket.handler;
+  socket.handler=request=>{if(request.method!=='system_resources')normal(request);};
+  const system={version:1,sampled_at_ms:1,cpu_percent:null,cpu_count:null,physical_cpu_count:null,memory_total_bytes:null,memory_available_bytes:null,server_rss_bytes:null,uptime_seconds:null,load_average:null,hostname:null,is_wsl:false};
+  let active=true;const first=f.c.readSystemResources(()=>active);await tick();
+  const request=socket.sent.filter(r=>r.method==='system_resources').at(-1)!;expect(request.params).toEqual({});socket.reply(request.id,system);
+  await expect(first).resolves.toMatchObject({sampledAt:1,cpuCount:null,memoryTotalBytes:null});
+  const later=f.c.readSystemResources(()=>active);await tick();const stale=socket.sent.filter(r=>r.method==='system_resources').at(-1)!;active=false;socket.reply(stale.id,system);await expect(later).rejects.toMatchObject({code:'stale_connection'});
+});
+
+
+it('native adapter preserves rapid keystrokes behind a held input receipt', async () => {
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const port=nativeConnection(f.c,{active:()=>P,frame:()=>undefined});
+  const view={workspaceId:W,tabId:T,visible:[{paneId:P,cols:2,rows:1,pixelWidth:20,pixelHeight:10}]};
+  await port.request('client.view',view);
+  port.sendInput(P,'A');await tick();
+  const first=socket.sent.filter(frame=>frame.method==='pane_input');expect(first).toHaveLength(1);
+  const text='0123456789abcdef'.repeat(4)+'\r';
+  for(const character of text)port.sendInput(P,character);
+  expect(f.notices).not.toContain('input_limit');
+  f.setInputReply(true);socket.reply(first[0]!.id,{accepted_bytes:1});
+  await tick();await tick();
+  const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+  const bytes=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url')));
+  expect(bytes.toString()).toBe('A'+text);
+  expect(f.notices).not.toContain('input_limit');
+});
+
+it('native adapter never revives queued input after graph ownership changes back', async () => {
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const port=nativeConnection(f.c,{active:()=>P,frame:()=>undefined});
+  const view={workspaceId:W,tabId:T,visible:[{paneId:P,cols:2,rows:1,pixelWidth:20,pixelHeight:10}]};
+  await port.request('client.view',view);
+  port.sendInput(P,'A');await tick();
+  const first=socket.sent.filter(frame=>frame.method==='pane_input');expect(first).toHaveLength(1);
+  port.sendInput(P,'OLD');
+  await port.setGraphView(true,[P],P);await port.setGraphView(false,[],null);
+  port.sendInput(P,'NEW');
+  f.setInputReply(true);socket.reply(first[0]!.id,{accepted_bytes:1});
+  await tick();await tick();
+  const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+  const bytes=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url')));
+  expect(bytes.toString()).toBe('ANEW');
+  expect(f.notices).not.toContain('input_limit');
+});
+
+
+it('Kitty physical repeat retains every encoded key behind a held input receipt', async () => {
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const textarea={},term={textarea} as unknown as Terminal;
+  vi.stubGlobal('navigator',{});vi.stubGlobal('document',{activeElement:textarea,addEventListener:()=>{}});
+  try {
+    const registry={get:()=>({term}),isVisible:()=>true} as unknown as TerminalRegistry;
+    const h=header();h.input.report_all_keys_as_escape=true;h.input.report_event_types=true;h.input.report_associated_text=true;
+    const snapshot={header:h,rows:new Map(),exit:null,error:null,reset:false} as import('../src/protocol').Snapshot;
+    const keyboard=new NativeKeyboardInput(f.c,()=>registry,()=>snapshot,()=>true);
+    const event=(repeat:boolean)=>({type:'keydown',key:'a',code:'KeyA',location:0,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat,isComposing:false,keyCode:65,getModifierState:()=>false,preventDefault(){}} as KeyboardEventLike);
+    expect(keyboard.key(event(false),term,P)).toBe(false);await tick();
+    const first=socket.sent.filter(frame=>frame.method==='pane_input');expect(first).toHaveLength(1);
+    for(let n=0;n<32;n++)expect(keyboard.key(event(true),term,P)).toBe(false);
+    snapshot.header.input.report_associated_text=false;
+    for(let n=0;n<32;n++)expect(keyboard.key(event(true),term,P)).toBe(false);
+    expect(f.notices).not.toContain('input_limit');
+    f.setInputReply(true);socket.reply(first[0]!.id,{accepted_bytes:Buffer.from(String(first[0]!.params!.data_base64),'base64url').length});
+    await tick();await tick();
+    const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+    const actual=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url'))).toString();
+    expect(actual).toBe('\x1b[97;1:1;97u'+'\x1b[97;1:2;97u'.repeat(32)+'\x1b[97;1:2u'.repeat(32));
+    expect(f.notices).not.toContain('input_limit');
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('Kitty input cannot revive a queued key after its owner became invalid', async () => {
+  const f=fixture();await f.selected();f.setInputReply(false);const socket=f.sockets[0]!;
+  const textarea={},term={textarea} as unknown as Terminal;
+  vi.stubGlobal('navigator',{});vi.stubGlobal('document',{activeElement:textarea,addEventListener:()=>{}});
+  try {
+    const registry={get:()=>({term}),isVisible:()=>true} as unknown as TerminalRegistry;
+    const h=header();h.input.report_all_keys_as_escape=true;h.input.report_event_types=true;h.input.report_associated_text=true;
+    const snapshot={header:h,rows:new Map(),exit:null,error:null,reset:false} as import('../src/protocol').Snapshot;
+    let allowed=true;const keyboard=new NativeKeyboardInput(f.c,()=>registry,()=>snapshot,()=>allowed);
+    const event=(key:string,code:string)=>({type:'keydown',key,code,location:0,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false,isComposing:false,keyCode:key.toUpperCase().charCodeAt(0),getModifierState:()=>false,preventDefault(){}} as KeyboardEventLike);
+    keyboard.key(event('a','KeyA'),term,P);await tick();
+    const first=socket.sent.filter(frame=>frame.method==='pane_input');expect(first).toHaveLength(1);
+    keyboard.key(event('b','KeyB'),term,P);allowed=false;expect(keyboard.key(event('c','KeyC'),term,P)).toBeNull();
+    allowed=true;keyboard.key(event('d','KeyD'),term,P);
+    f.setInputReply(true);socket.reply(first[0]!.id,{accepted_bytes:Buffer.from(String(first[0]!.params!.data_base64),'base64url').length});
+    await tick();await tick();
+    const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+    const actual=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url'))).toString();
+    expect(actual).toBe('\x1b[97;1:1;97u'+'\x1b[100;1:1;100u');
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('Kitty rejected input on a different pane does not revoke the active key release', async () => {
+  const f=fixture();await f.selected();const socket=f.sockets[0]!;
+  const textarea={},term={textarea} as unknown as Terminal,other={textarea:{}} as unknown as Terminal;
+  vi.stubGlobal('navigator',{});vi.stubGlobal('document',{activeElement:textarea,addEventListener:()=>{}});
+  try {
+    const registry={get:(pane:string)=>pane===P?{term}:undefined,isVisible:(pane:string)=>pane===P} as unknown as TerminalRegistry;
+    const h=header();h.input.report_all_keys_as_escape=true;h.input.report_event_types=true;h.input.report_associated_text=true;
+    const snapshot={header:h,rows:new Map(),exit:null,error:null,reset:false} as import('../src/protocol').Snapshot;
+    const keyboard=new NativeKeyboardInput(f.c,()=>registry,pane=>pane===P?snapshot:null,()=>true);
+    const event=(type:string)=>({type,key:'a',code:'KeyA',location:0,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,repeat:false,isComposing:false,keyCode:65,getModifierState:()=>false,preventDefault(){}} as KeyboardEventLike);
+    expect(keyboard.key(event('keydown'),term,P)).toBe(false);await tick();
+    expect(keyboard.key(event('keydown'),other,'66666666-6666-4666-8666-666666666666')).toBeNull();
+    expect(keyboard.key(event('keyup'),term,P)).toBe(false);await tick();await tick();
+    const frames=socket.sent.filter(frame=>frame.method==='pane_input');
+    const actual=Buffer.concat(frames.map(frame=>Buffer.from(String(frame.params!.data_base64),'base64url'))).toString();
+    expect(actual).toBe('\x1b[97;1:1;97u'+'\x1b[97;1:3u');
+  } finally {vi.unstubAllGlobals();}
+});
+
+it('guards a checked parent prompt and never resends an unknown receipt', async () => {
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+  const target={workspace_id:W,pane_id:P,run_id:R,agent_id:'00000000-0000-4000-8000-000000000101',source:{kind:'codex' as const,session_id:'parent',report_revision:C},tab_id:T,project_dir:'/work',name:'worker'};
+  let current=false,sends=0;
+  await expect(f.c.checkedParentPrompt(target,'hello',()=>current,()=>{sends++;})).rejects.toMatchObject({code:'stale_connection'});
+  expect(socket.sent.filter(x=>x.method==='agent_prompt_checked')).toHaveLength(0);
+  current=true;
+  socket.handler=request=>{if(request.method==='agent_prompt_checked')queueMicrotask(()=>socket.reply(request.id,{target:{workspace_id:W,pane_id:P,run_id:R,agent_id:target.agent_id},expected_bytes:6,write:{outcome:'unknown'}}));};
+  expect(await f.c.checkedParentPrompt(target,'hello',()=>current,()=>{sends++;})).toBe('unknown');
+  expect(sends).toBe(1);expect(socket.sent.filter(x=>x.method==='agent_prompt_checked')).toHaveLength(1);
+});
+
+it('checks full written bytes and receipt target', async () => {
+  const {checkedPromptReceipt}=await import('../src/client');
+  const target={workspace_id:W,pane_id:P,run_id:R,agent_id:'00000000-0000-4000-8000-000000000101',source:{kind:'codex' as const,session_id:'parent',report_revision:C},tab_id:T,project_dir:'/work',name:'worker'};
+  const receipt={target:{workspace_id:W,pane_id:P,run_id:R,agent_id:target.agent_id},expected_bytes:6,write:{outcome:'written',bytes:6}};
+  const outcome=checkedPromptReceipt(receipt,target,'hello');expect(outcome).toBe('written');
+  expect(()=>checkedPromptReceipt({...receipt,write:{outcome:'written',bytes:5}},target,'hello')).toThrow(ProtocolError);
+  expect(()=>checkedPromptReceipt({...receipt,target:{...receipt.target,run_id:T}},target,'hello')).toThrow(ProtocolError);
+});
+
+it('preserves partial receipts and rejects invalid prompt text', async () => {
+  const {checkedPromptReceipt,checkedPromptText}=await import('../src/client');
+  const target={workspace_id:W,pane_id:P,run_id:R,agent_id:'00000000-0000-4000-8000-000000000101',source:{kind:'codex' as const,session_id:'parent',report_revision:C},tab_id:T,project_dir:'/work',name:'worker'};
+  const receipt={target:{workspace_id:W,pane_id:P,run_id:R,agent_id:target.agent_id},expected_bytes:6,write:{outcome:'partial',bytes:2}};
+  expect(checkedPromptReceipt(receipt,target,'hello')).toBe('partial');
+  expect(()=>checkedPromptText('  \n')).toThrow(ProtocolError);
+  expect(()=>checkedPromptText('bad\x1b')).toThrow(ProtocolError);
+  expect(()=>checkedPromptText('x'.repeat(8193))).toThrow(ProtocolError);
+});
+
+it('settles a sent checked prompt on its physical connection after its UI owner changes', async () => {
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+  const target={workspace_id:W,pane_id:P,run_id:R,agent_id:'00000000-0000-4000-8000-000000000101',source:{kind:'codex' as const,session_id:'parent',report_revision:C},tab_id:T,project_dir:'/work',name:'worker'};
+  let current=true;socket.handler=()=>{};
+  const pending=f.c.checkedParentPrompt(target,'hello',()=>current,()=>{});await tick();
+  const request=socket.sent.find(x=>x.method==='agent_prompt_checked');expect(request).toBeDefined();
+  current=false;socket.reply(request!.id,{target:{workspace_id:W,pane_id:P,run_id:R,agent_id:target.agent_id},expected_bytes:6,write:{outcome:'written',bytes:6}});
+  expect(await pending).toBe('written');expect(socket.sent.filter(x=>x.method==='agent_prompt_checked')).toHaveLength(1);
+});
+
+
+it('uses native child control and settles a held accepted receipt after owner retirement',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;let current=true, sent:Sent|undefined;
+  socket.handler=value=>{if(value.method==='child_send')sent=value;};
+  const pending=f.c.sendChildControl({workspace_id:W,pane_id:P,run_id:R},C,T,C,T,'hello',()=>current);await tick();
+  expect(sent?.method).toBe('child_send');expect(sent?.params).toEqual({workspace_id:W,pane_id:P,run_id:R,agent_id:C,report_revision:T,lease_id:C,request_id:T,text:'hello'});
+  current=false;socket.reply(sent!.id,{version:1,status:'accepted',reason:'accepted',turn_id:'turn-1'});
+  expect(await pending).toEqual({status:'accepted',reason:'accepted',turnId:'turn-1'});
+  expect(socket.sent.filter(row=>row.method.includes('.subagent'))).toHaveLength(0);
+});
+it('does not dispatch a retired child and does not replay an unknown receipt',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+  await expect(f.c.previewChildControl({workspace_id:W,pane_id:P,run_id:R},C,T,()=>false)).rejects.toMatchObject({code:'stale_connection'});
+  expect(socket.sent.filter(row=>row.method==='child_control')).toHaveLength(0);
+  socket.handler=value=>{if(value.method==='child_send')queueMicrotask(()=>socket.reply(value.id,{version:1,status:'accepted',reason:'accepted',turn_id:null}));};
+  await expect(f.c.sendChildControl({workspace_id:W,pane_id:P,run_id:R},C,T,C,T,'hello',()=>true)).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(socket.sent.filter(row=>row.method==='child_send')).toHaveLength(1);
+});
+
+
+it('requests a strict account snapshot and discards a retired connection receipt',async()=>{
+ const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;let request:Sent|undefined,current=true;
+ socket.handler=value=>{if(value.method==='agent_usage_accounts')request=value;};
+ const pending=f.c.readUsageAccounts(()=>current);await tick();expect(request?.params).toEqual({});
+ current=false;socket.reply(request!.id,{version:1,accounts:[],partial:false,scanning:false,observed_at_ms:10});
+ await expect(pending).rejects.toMatchObject({code:'stale_connection'});
+ expect(socket.sent.filter(v=>v.method==='agent_usage_accounts')).toHaveLength(1);
+});
+
+it('uses strict native statusline requests and preserves an ambiguous mutation outcome', async () => {
+  const f = fixture(); await f.ready(); const socket = f.sockets.at(-1)!;
+  const status = {agents:{claude:{cli:'detected',hook:'installed'},codex:{cli:'unknown',hook:'unknown'},copilot:{cli:'not_detected',hook:'not_installed'},agy:{cli:'detected',hook:'installed'},muse:{cli:'unknown',hook:'not_installed'},grok:{cli:'unknown',hook:'not_installed'},cursor:{cli:'unknown',hook:'not_installed'}},status_line:'none'};
+  socket.handler = value => queueMicrotask(() => {
+    if (value.method === 'agent_integrations_status') socket.reply(value.id,status);
+    else if (value.method === 'agent_statusline_install') socket.reply(value.id,{outcome:'partial'});
+    else if (value.method === 'agent_statusline_uninstall') socket.reply(value.id,{outcome:'fabricated'});
+    else if (value.method === 'agent_hook_change') socket.reply(value.id,{outcome:'committed'});
+  });
+  const current = f.c.localManagementConnection();
+  expect(await f.c.readIntegrations(current)).toEqual(status);
+  expect(await f.c.changeStatusline('install',current)).toBe('partial');
+  await expect(f.c.changeStatusline('uninstall',current)).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(await f.c.changeAgentHook('agy','install',current)).toBe('committed');
+  const sent = socket.sent.filter(x => x.method.startsWith('agent_'));
+  expect(sent.map(x => [x.method,x.params])).toEqual([
+    ['agent_integrations_status',{}],['agent_statusline_install',{}],['agent_statusline_uninstall',{}],
+    ['agent_hook_change',{kind:'agy',action:'install'}],
+  ]);
+});
+
+it('reads account cost with an exact key and fences selection before the wire send',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;const key='0123456789abcdef';
+  const result={version:1,account_key:key,total_usd:0,sessions:1,unpriced_sessions:0,by_model:[],by_effort:[],partial:false,scanning:false,as_of_ms:12};
+  socket.handler=value=>queueMicrotask(()=>socket.reply(value.id,result));
+  expect((await f.c.readUsageAccountCost(key,()=>true)).totalUsd).toBe(0);
+  expect(socket.sent.filter(v=>v.method==='agent_usage_account_cost').at(-1)?.params).toEqual({account_key:key});
+  const before=socket.sent.length;
+  await expect(f.c.readUsageAccountCost(key,()=>false)).rejects.toMatchObject({code:'stale_connection'});
+  expect(socket.sent.length).toBe(before);
+});
+
+it('sends strict insight filters once and rejects an outdated owner before send',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+  const params={from:'2026-01-01',to:'2026-01-30',timezone:'UTC'};
+  const group={key:'total',label:'total',input:0,output:0,cache_read:0,cache_write:0,total:0,calls:0,tools:0,errors:0,known_results:0};
+  const response={version:1,...params,as_of_ms:1,partial:false,collecting:false,retained_from:'2025-01-01',unsupported_kinds:['muse','agy'],activity:{started:0,completed:0,aborted:0,failed:0},totals:group,previous:group,by_day:[],by_day_role:[],previous_by_day:[],by_kind:[],by_model:[],by_project:[],by_account:[],by_role:[],by_hour:[],tools:[],sessions:[],coverage:[],options:{kinds:[],models:[],projects:[],accounts:[]}};
+  socket.handler=value=>queueMicrotask(()=>socket.reply(value.id,response));
+  expect((await f.c.readUsageInsights(params,()=>true)).unsupportedKinds).toEqual(['muse','agy']);
+  const sent=socket.sent.filter(row=>row.method==='agent_usage_insights');
+  expect(sent).toHaveLength(1);expect(sent[0]!.params).toEqual({...params,kind:null,model:null,project:null,account:null,role:null,session:null});
+  await expect(f.c.readUsageInsights(params,()=>false)).rejects.toMatchObject({code:'stale_connection'});
+  expect(socket.sent.filter(row=>row.method==='agent_usage_insights')).toHaveLength(1);
+});
+
+it('cancels one explicit usage report on the original socket without automatic replay',async()=>{
+ const f=fixture();await f.ready();const socket=f.sockets.at(-1)!;
+ let requestId=0;
+ socket.handler=value=>{
+  if(value.method==='agent_usage_analysis_generate'){requestId=value.id;return;}
+  if(value.method==='agent_usage_analysis_cancel')queueMicrotask(()=>{socket.reply(value.id,{cancelled:true});socket.frame({id:requestId,error:{code:'cancelled'}});});
+ };
+ const abort=new AbortController();const pending=f.c.generateUsageReport({kind:'claude',model:'',accountKey:null,insights:null},()=>true,abort.signal);
+ await tick();expect(requestId).toBeGreaterThan(0);abort.abort();await expect(pending).rejects.toMatchObject({code:'agent_cancelled'});await tick();
+ expect(socket.sent.filter(v=>v.method==='agent_usage_analysis_generate')).toHaveLength(1);
+ expect(socket.sent.filter(v=>v.method==='agent_usage_analysis_cancel').map(v=>v.params)).toEqual([{request_id:requestId}]);
+});
+
+it('completes a visible non-active notification handover without taking input', async () => {
+  const f = fixture(); await f.ready(); const socket = multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
+  const lease = await f.c.prepareNotification(notice, () => true, async () => true);
+  expect(lease.promote()).toBe(true);
+  await f.c.view([Q], null);
+  expect(f.c.canResize(Q, R)).toBe(false);
+  const prior = socket.sent.filter(item => item.method === 'pane_subscribe').length;
+  expect(await f.c.completeNotificationHandover(notice, () => true)).toBe(true);
+  expect(f.c.canResize(Q, R)).toBe(true);
+  expect(() => f.c.input(Q, new Uint8Array([66]))).toThrow(OperationError);
+  expect(socket.sent.filter(item => item.method === 'pane_subscribe')).toHaveLength(prior);
+  await f.c.view([Q], Q);
+  f.c.input(Q, new Uint8Array([66])); await tick();
+  expect(socket.sent.filter(item => item.method === 'pane_input').at(-1)?.params?.pane_id).toBe(Q);
+  lease.release();
+});
+
+it('retires a non-active notification paint if its owner changes during the paint', async () => {
+  const f = fixture(); await f.ready(); multi(f); await f.c.view([P], P);
+  f.setHttp(path => Response.json(path.endsWith('/status')
+    ? { pane_id: Q, run_id: R, status: 'running', pid: 123, exit: null, terminal: null, error: null }
+    : { authenticated: true }));
+  let current = true, finish!: (painted: boolean) => void;
+  const notice = { workspace_id: W, pane_id: Q, run_id: R, notice_id: C, kind: 'waiting' as const };
+  const lease = await f.c.prepareNotification(notice, () => current, async () => true);
+  expect(lease.promote()).toBe(true); await f.c.view([Q], null);
+  f.hooks.render = () => new Promise(resolve => { finish = resolve; });
+  const painting = f.c.completeNotificationHandover(notice, () => current);
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  current = false; finish(true);
+  await expect(painting).rejects.toMatchObject({ code: 'stale_connection' });
+  expect(f.c.canResize(Q, R)).toBe(false); lease.release();
+});
+
+it('shares one subscription and ACK with embedded observers and repaints ordinary on promotion', async () => {
+  const f=fixture(); await f.ready();
+  let a=0,b=0;
+  const first=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (_s,current)=>{a++;return current();});
+  const second=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (_s,current)=>{b++;return current();});
+  await tick();
+  const socket=f.sockets[0]!;
+  expect(socket.sent.filter(x=>x.method==='pane_subscribe')).toHaveLength(1);
+  expect(socket.sent.filter(x=>x.method==='pane_ack')).toHaveLength(1);
+  expect(a).toBeGreaterThan(0);expect(b).toBeGreaterThan(0);
+  expect(f.c.canResize(P,R)).toBe(false);
+  await f.c.view([P],P);
+  expect(f.rendered).toHaveLength(1);expect(f.c.canResize(P,R)).toBe(true);
+  first.release();second.release();await tick();
+  expect(socket.sent.filter(x=>x.method==='pane_unsubscribe')).toHaveLength(0);
+});
+
+it('stops remaining embedded input when focus is revoked between transport chunks', async () => {
+  const f=fixture();await f.ready();let focused=true;
+  const mount=await f.c.observeEmbeddedTerminal(P,R,()=>true,async (_s,current)=>current());
+  await tick();f.setInputReply(false);
+  mount.input(new Uint8Array(16384),()=>focused);await tick();
+  const socket=f.sockets[0]!, sent=socket.sent.filter(x=>x.method==='pane_input');
+  expect(sent).toHaveLength(1);focused=false;
+  socket.reply(sent[0]!.id,{accepted_bytes:Buffer.from(String(sent[0]!.params!.data_base64),'base64url').length});
+  await tick();expect(socket.sent.filter(x=>x.method==='pane_input')).toHaveLength(1);mount.release();
+});
+
+it('shares the initial status and subscription between simultaneous embedded mounts', async () => {
+  const f=fixture(); await f.ready();
+  let finish!: (value:Response)=>void; let reads=0;
+  const status={pane_id:P,run_id:R,status:'running',pid:123,exit:null,terminal:null,error:null};
+  f.setHttp(path=>{if(!path.endsWith('/status'))return Response.json({authenticated:true});
+    if(++reads===1)return new Promise<Response>(resolve=>{finish=resolve;});return Response.json(status);});
+  const a=f.c.observeEmbeddedTerminal(P,R,()=>true,async (_snapshot,current)=>current());
+  await tick();
+  const b=f.c.observeEmbeddedTerminal(P,R,()=>true,async (_snapshot,current)=>current());
+  await tick();finish(Response.json(status));
+  const [one,two]=await Promise.all([a,b]);await tick();
+  const socket=f.sockets[0]!;
+  expect(socket.sent.filter(row=>row.method==='pane_subscribe')).toHaveLength(1);
+  expect(socket.sent.filter(row=>row.method==='pane_ack')).toHaveLength(1);
+  one.release();two.release();
+});
+
+it('fences old local reads and accepted writes even after returning to the same root environment', async () => {
+  const {MachineTransport}=await import('../src/machine-scope');
+  const {machineScope}=await import('../src/machine-model');
+  const f=fixture(); await f.selected();
+  let finishRead!:(v:Response)=>void,finishWrite!:(v:Response)=>void;
+  f.setHttp((path)=>new Promise(resolve=>{if(path.endsWith('/login'))finishWrite=resolve;else finishRead=resolve;}));
+  const read=f.c.fileScope(W); const write=f.c.authenticate('test');
+  const scope=machineScope({scope_id:W,runtime_id:T,machine_id:P,profile_generation:R,connection_id:C,peer_instance_id:FD,capabilities:['workspace-v1','terminal-v1','files-read-v1']});
+  const transport=new MachineTransport(scope,vi.fn<typeof fetch>(),()=>new FakeSocket());
+  const first=f.c.retireTarget(); expect(f.sockets[0]!.closed).toBe(true);
+  expect(f.c.state).toBeNull(); expect(f.c.connectionId).toBeNull();
+  f.c.installTarget(first,{kind:'machine',transport});
+  const second=f.c.retireTarget(); f.c.installTarget(second,{kind:'local'});
+  finishRead(Response.json(fileScopeFixture())); finishWrite(Response.json({authenticated:true}));
+  await expect(read).rejects.toMatchObject({code:'stale_connection'});
+  await expect(write).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(()=>f.c.input(P,new Uint8Array([65]))).toThrow();
+});
+
+it('does not let late remote results or unsupported requests borrow the root transport', async () => {
+  const {MachineTransport}=await import('../src/machine-scope');
+  const {machineScope}=await import('../src/machine-model');
+  const f=fixture();
+  let finish!:(value:Response)=>void;
+  const remoteFetch=vi.fn<typeof fetch>().mockImplementation((path)=>String(path).endsWith('/api/v1/session') ? Promise.resolve(Response.json({authenticated:true})) : new Promise(resolve=>{finish=resolve;}));
+  const scope=machineScope({scope_id:W,runtime_id:T,machine_id:P,profile_generation:R,connection_id:C,peer_instance_id:FD,capabilities:['workspace-v1','terminal-v1','files-read-v1']});
+  const socket=new FakeSocket();
+  socket.handler=value=>queueMicrotask(()=>socket.reply(value.id,value.method==='state_read'?domain():{pong:true}));
+  const transport=new MachineTransport(scope,remoteFetch,()=>socket);
+  f.c.installTarget(f.c.retireTarget(),{kind:'machine',transport});
+  await f.c.start(); socket.frame({event:'welcome',connection_id:C}); await tick();
+  await vi.waitFor(()=>expect({phase:f.c.phase,notices:f.notices,sent:socket.sent}).toMatchObject({phase:'ready'}));
+  const old=f.c.fileScope(W);
+  await expect(f.c.authenticate('test')).rejects.toMatchObject({code:'unsupported'});
+  expect(f.fetches).toHaveLength(0);
+  f.c.installTarget(f.c.retireTarget(),{kind:'local'});
+  finish(Response.json(fileScopeFixture()));
+  await expect(old).rejects.toMatchObject({code:'stale_connection'});
+  expect(f.fetches).toHaveLength(0);
+});
+
+it('retains view intent over same-realm reconnect but retires it on explicit target change', async () => {
+  const f=fixture(); await f.selected();
+  const old=f.sockets[0]!; old.drop(); await tick();
+  const next=f.sockets.at(-1)!; expect(next).not.toBe(old);
+  next.frame({event:'welcome',connection_id:C}); await tick();
+  expect(next.sent.some(s=>s.method==='pane_subscribe')).toBe(true);
+  const token=f.c.retireTarget(); f.c.installTarget(token,{kind:'local'});
+  await f.c.start(); const fresh=f.sockets.at(-1)!;
+  fresh.frame({event:'welcome',connection_id:C}); await tick();
+  expect(fresh.sent.some(s=>s.method==='pane_subscribe')).toBe(false);
+});
+
+it('fences the continuation after HTTP settles before pane start can refresh the next realm', async () => {
+  const f=fixture(); await f.selected();
+  f.setHttp(()=>Response.json({started:true}));
+  const before=f.fetches.filter(x=>x.path.endsWith('/status')).length;
+  const access=f.c as unknown as {http:(...args:unknown[])=>Promise<unknown>};
+  const original=access.http.bind(f.c);
+  access.http=async (...args)=>{
+    const result=await original(...args);
+    f.c.installTarget(f.c.retireTarget(),{kind:'local'});
+    return result;
+  };
+  await expect(f.c.startPane(P)).rejects.toMatchObject({code:'outcome_unknown'});
+  expect(f.fetches.filter(x=>x.path.endsWith('/status'))).toHaveLength(before);
+  expect(f.c.phase).toBe('offline');
+});
+
+it('does not open or retire the replacement realm after an old login or logout response', async () => {
+  for(const action of ['login','logout'] as const){
+    const f=fixture(); await f.ready();
+    f.setHttp(()=>Response.json({authenticated:action==='login'}));
+    const access=f.c as unknown as {http:(...args:unknown[])=>Promise<unknown>};
+    const original=access.http.bind(f.c);
+    access.http=async (...args)=>{
+      const result=await original(...args);
+      f.c.installTarget(f.c.retireTarget(),{kind:'local'});
+      return result;
+    };
+    await expect(action==='login'?f.c.login('test'):f.c.logout()).rejects.toMatchObject({code:'outcome_unknown'});
+    expect(f.c.phase).toBe('offline');expect(f.sockets).toHaveLength(1);
+  }
+});
+
+it('does not let a slow remote graph catalog hold fast observations or settings reads',async()=>{
+  const f=fixture();await f.ready();const socket=f.sockets[0]!,pending:Sent[]=[];const original=socket.handler;
+  socket.handler=command=>{if(command.method==='graph_remote_catalog_get'||command.method==='graph_links_get')pending.push(command);else original(command);};
+  const catalog=f.c.graphRemoteCatalog(()=>true);await tick();
+  await expect(f.c.graphRemoteCatalog(()=>true)).rejects.toMatchObject({code:'busy'});
+  const observations=f.c.graphRemoteObservations(()=>true),settings=f.c.graphLinkSettings(()=>true);
+  await tick();expect(pending).toHaveLength(3);
+  const normal=pending.find(c=>c.method==='graph_remote_catalog_get' && !c.params)!;
+  const fast=pending.find(c=>c.method==='graph_remote_catalog_get' && c.params?.observations_only===true)!;
+  const graph=pending.find(c=>c.method==='graph_links_get')!;
+  socket.reply(fast.id,{observations:[]});socket.reply(graph.id,{revision:1,paused:false,links:[]});
+  expect(await observations).toEqual([]);expect((await settings).revision).toBe(1);
+  socket.reply(normal.id,{machines:[]});expect(await catalog).toEqual({machines:[]});
+});
+
+it('retires a timed-out remote graph read without replay or renewing the connection',async()=>{
+  const f=fixture();await f.ready();vi.useFakeTimers();const socket=f.sockets[0]!,pending:Sent[]=[];const original=socket.handler;
+  socket.handler=command=>{if(command.method==='graph_remote_catalog_get')pending.push(command);else original(command);};
+  const read=f.c.graphRemoteCatalog(()=>true);const outcome=read.catch(error=>error);await tick();expect(pending).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(11_000);expect(await outcome).toMatchObject({code:'unavailable'});
+  socket.reply(pending[0]!.id,{machines:[]});await tick();expect(f.c.phase).toBe('ready');expect(pending).toHaveLength(1);
 });

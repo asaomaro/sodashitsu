@@ -7,7 +7,9 @@ use super::{
     snapshot::{TextSnapshot, complete},
 };
 #[cfg(target_os = "linux")]
-use sodashitsu_agent_observation::{Evidence, Kind, Screen, detect, editable_composer};
+use sodashitsu_agent_observation::{
+    Evidence, Kind, Screen, copilot_fork_composer, detect, editable_composer, muse_fork_composer,
+};
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
 #[cfg(target_os = "linux")]
 use sodashitsu_pty::{InputGate, InputWrite};
@@ -25,9 +27,9 @@ use tokio::{
 };
 #[cfg(target_os = "linux")]
 mod agent_start;
-mod observation;
+pub(in crate::runtime) mod observation;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use observation::PinnedActor;
+pub(in crate::runtime) use observation::{GraphDeliveryProof, PinnedActor};
 
 pub(super) struct FinalPane {
     pub terminal: Option<LiveSession>,
@@ -37,6 +39,7 @@ pub(super) struct FinalPane {
     pub render_sequence: u64,
 }
 enum Control {
+    BindTheme(ThemeBinding),
     #[cfg(all(test, target_os = "linux"))]
     InternalStop(oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
@@ -46,6 +49,22 @@ enum Control {
     #[cfg(all(test, target_os = "linux"))]
     PauseReadForTest(bool, oneshot::Sender<()>),
     Agent(crate::runtime::agents::Job),
+    #[cfg(target_os = "linux")]
+    DisplaySeen {
+        grant: ConnectionGrant,
+        source: super::Source,
+        binding: BindingRun,
+        pane: sodashitsu_protocol::agent_display::Pane,
+        instance: uuid::Uuid,
+        sequence: u64,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    #[cfg(target_os = "linux")]
+    GraphDeliveryTake(
+        Arc<crate::runtime::panes::GraphDeliveryProof>,
+        uuid::Uuid,
+        oneshot::Sender<Option<(Kind, PinnedActor, Arc<RunSendGate>, u64)>>,
+    ),
     #[cfg(target_os = "linux")]
     NoticeActor(
         uuid::Uuid,
@@ -65,6 +84,10 @@ enum Control {
     #[cfg(target_os = "linux")]
     GraphTail(GraphTail),
     #[cfg(target_os = "linux")]
+    RemoteGraphTail(RemoteGraphTail),
+    #[cfg(target_os = "linux")]
+    MixedGraphTail(MixedGraphTail),
+    #[cfg(target_os = "linux")]
     AgentKeys(AgentKeyInput),
     #[cfg(target_os = "linux")]
     ForkInput(super::hub::fork_child::ForkInput),
@@ -78,12 +101,21 @@ enum Control {
     ),
     #[cfg(target_os = "linux")]
     ApprovalReply(ApprovalInput),
+    #[cfg(target_os = "linux")]
+    RemoteApprovalReply(RemoteApprovalInput),
     Info(oneshot::Sender<Result<TextSnapshot>>),
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
     #[cfg(target_os = "linux")]
     PromptInput(PromptInput),
-    Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<()>>),
+    Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<bool>>),
+    #[cfg(target_os = "linux")]
+    Grid(
+        ConnectionGrant,
+        uuid::Uuid,
+        super::GridAction,
+        oneshot::Sender<Result<(&'static str, u64)>>,
+    ),
 }
 #[cfg(target_os = "linux")]
 struct GraphTail {
@@ -91,6 +123,26 @@ struct GraphTail {
     lines: usize,
     kind: Kind,
     reply: oneshot::Sender<Result<GraphMaterial>>,
+}
+
+#[cfg(target_os = "linux")]
+struct MixedGraphTail {
+    proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+    scope: Arc<super::graph_delivery::mixed_authority::MixedWrite>,
+    prepare_approval: bool,
+    lines: usize,
+    kind: Kind,
+    reply: oneshot::Sender<Result<super::hub::graph_remote_input::RemoteTailMaterial>>,
+}
+
+#[cfg(target_os = "linux")]
+struct RemoteGraphTail {
+    proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+    scope: Arc<super::hub::graph_remote_input::RemoteSourceAuthority>,
+    prepare_approval: bool,
+    lines: usize,
+    kind: Kind,
+    reply: oneshot::Sender<Result<super::hub::graph_remote_input::RemoteTailMaterial>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -132,6 +184,59 @@ pub(super) struct ApprovalInput {
 }
 
 #[cfg(target_os = "linux")]
+pub(super) enum ApprovalSourceScope {
+    Remote(Arc<super::hub::graph_remote_input::RemoteSourceAuthority>),
+    Mixed(
+        Arc<super::graph_delivery::remote_pair::RemoteApprovalWrite>,
+        Arc<RunSendGate>,
+    ),
+}
+#[cfg(target_os = "linux")]
+impl ApprovalSourceScope {
+    pub fn with_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        match self {
+            Self::Remote(scope) => scope.with_current(f),
+            Self::Mixed(scope, attempt) => attempt.while_open(|| scope.with_current(f)).flatten(),
+        }
+    }
+    pub fn deadline(&self) -> Instant {
+        match self {
+            Self::Remote(scope) => scope.deadline,
+            Self::Mixed(scope, _) => scope.deadline,
+        }
+    }
+    pub fn manual_input(&self) -> Option<u64> {
+        match self {
+            Self::Remote(scope) => Some(scope.binding.run().manual_input_generation()),
+            Self::Mixed(scope, _) => Some(
+                scope
+                    .mixed_scope()?
+                    .local
+                    .graph_selection()?
+                    .run()
+                    .manual_input_generation(),
+            ),
+        }
+    }
+    pub fn request(&self) -> Option<sodashitsu_agent_observation::Request> {
+        match self {
+            Self::Remote(scope) => Some(scope.selection.request()),
+            Self::Mixed(scope, _) => Some(scope.mixed_scope()?.local.request()),
+        }
+    }
+}
+#[cfg(target_os = "linux")]
+pub(super) struct RemoteApprovalInput {
+    pub scope: ApprovalSourceScope,
+    pub authority: super::hub::graph_remote_input::PreparedApprovalSource,
+    pub source: PinnedActor,
+    pub context: Arc<crate::runtime::agents::Context>,
+    pub byte: u8,
+    pub current: Arc<InputGate>,
+    pub reply: oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
+}
+
+#[cfg(target_os = "linux")]
 pub(super) struct ApprovalRecipient(mpsc::WeakSender<Control>);
 
 #[cfg(target_os = "linux")]
@@ -159,6 +264,7 @@ impl ApprovalRecipient {
 pub(super) enum PromptAuthority {
     Operator(Arc<super::PromptScope>),
     Local {
+        checked: Option<super::hub::agent_keys::CheckedPrompt>,
         binding: super::BindingScope,
         grant: ConnectionGrant,
         actor_gate: Arc<RunSendGate>,
@@ -182,6 +288,16 @@ pub(super) enum PromptAuthority {
         text: Arc<str>,
         source: observation::PinnedActor,
         output: Option<sodashitsu_pty::OutputStamp>,
+    },
+    MixedGraph {
+        proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+        scope: Arc<super::graph_delivery::mixed_authority::MixedWrite>,
+        text: Arc<str>,
+        recipient_capture: Option<Arc<std::sync::OnceLock<PinnedActor>>>,
+    },
+    RemoteGraph {
+        scope: Arc<super::hub::graph_remote_input::RemoteInputAuthority>,
+        text: Arc<str>,
     },
     ForkNotice {
         grant: ConnectionGrant,
@@ -221,13 +337,45 @@ impl PromptAuthority {
             } => actor.is_some_and(|actor| actor.id == *agent_id) && proof.current(),
             Self::Desktop { proof, .. } => actor.is_some() && proof.current(),
             Self::Notification { authority, .. } => authority.actor(actor),
+            Self::MixedGraph { scope, .. } => {
+                actor.is_some_and(|actor| actor.id == scope.local_actor.agent_id)
+                    && scope
+                        .local
+                        .graph_selection()
+                        .is_some_and(|selection| observation.is_graph_owner(selection))
+            }
+            Self::RemoteGraph { scope, .. } => {
+                actor.is_some_and(|actor| actor.id == scope.agent_id)
+                    && observation.is_graph_owner(&scope.selection)
+                    && scope.pinned.current()
+            }
             Self::ForkNotice { report, .. } => actor.is_some_and(|actor| {
-                actor.kind
-                    == if report.is_some() {
-                        Kind::Codex
-                    } else {
-                        Kind::Claude
-                    }
+                use sodashitsu_protocol::agent_report::{Engine, ReportedEngine, State};
+                match report {
+                    None => actor.kind == Kind::Claude,
+                    Some(report) => matches!(
+                        (report.check_report(), actor.kind),
+                        (
+                            Ok(State::Reported {
+                                engine: ReportedEngine::Core(Engine::Codex),
+                                ..
+                            }),
+                            Kind::Codex
+                        ) | (
+                            Ok(State::Reported {
+                                engine: ReportedEngine::Muse,
+                                ..
+                            }),
+                            Kind::Muse
+                        ) | (
+                            Ok(State::Reported {
+                                engine: ReportedEngine::Copilot,
+                                ..
+                            }),
+                            Kind::Copilot
+                        )
+                    ),
+                }
             }),
             Self::Supervision { scope, .. } => {
                 actor.is_some_and(|actor| actor.id == scope.actor())
@@ -253,7 +401,9 @@ impl PromptAuthority {
             | Self::Desktop { .. }
             | Self::Supervision { .. }
             | Self::ForkNotice { .. }
-            | Self::Notification { .. } => None,
+            | Self::Notification { .. }
+            | Self::RemoteGraph { .. }
+            | Self::MixedGraph { .. } => None,
             Self::Graph { source, .. } => Some(source),
         }
     }
@@ -275,7 +425,9 @@ impl PromptAuthority {
             | Self::Desktop { .. }
             | Self::Supervision { .. }
             | Self::ForkNotice { .. }
-            | Self::Notification { .. } => None,
+            | Self::Notification { .. }
+            | Self::RemoteGraph { .. }
+            | Self::MixedGraph { .. } => None,
             Self::Graph { scope, .. } => Some(scope),
         }
     }
@@ -288,7 +440,9 @@ impl PromptAuthority {
             | Self::Local { text, .. }
             | Self::Supervision { text, .. }
             | Self::ForkNotice { text, .. }
-            | Self::Notification { text, .. } => Some(text),
+            | Self::Notification { text, .. }
+            | Self::RemoteGraph { text, .. }
+            | Self::MixedGraph { text, .. } => Some(text),
         }
     }
 
@@ -302,6 +456,46 @@ impl PromptAuthority {
     fn with_current<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         match self {
             Self::Operator(scope) => scope.with_current(write),
+            Self::Local {
+                binding,
+                checked,
+                grant,
+                actor_gate,
+                proof,
+                manual_input,
+                deadline,
+                ..
+            } if checked.is_some() => {
+                let checked = checked.as_ref()?;
+                binding
+                    .publish_prompt_checked(
+                        grant,
+                        checked.target.workspace_id,
+                        checked.target.pane_id,
+                        checked.tab_id,
+                        &checked.project_dir,
+                        || {
+                            Ok(actor_gate
+                                .while_open(|| {
+                                    if binding.run().manual_input_generation() != *manual_input
+                                        || Instant::now() >= *deadline
+                                        || !binding.matches_reported_actor(proof)
+                                    {
+                                        return None;
+                                    }
+                                    checked.context.names.with_assigned(
+                                        checked.target,
+                                        checked.kind,
+                                        checked.name,
+                                        write,
+                                    )
+                                })
+                                .flatten())
+                        },
+                    )
+                    .ok()
+                    .flatten()
+            }
             Self::Local {
                 binding,
                 grant,
@@ -327,6 +521,8 @@ impl PromptAuthority {
                 .flatten(),
             Self::Desktop { authority, .. } => authority.with_current(write),
             Self::Notification { authority, .. } => authority.current().then(write),
+            Self::RemoteGraph { scope, .. } => scope.with_current(write),
+            Self::MixedGraph { scope, .. } => scope.write_if_current(write),
             Self::Graph { scope, .. } => scope.write_if_current(write),
             Self::Supervision { scope, .. } => scope.with_current(write),
             Self::ForkNotice {
@@ -369,7 +565,11 @@ impl PromptAuthority {
     fn graph_prompt(&self) -> bool {
         matches!(
             self,
-            Self::Graph { .. } | Self::Supervision { .. } | Self::ForkNotice { .. }
+            Self::Graph { .. }
+                | Self::MixedGraph { .. }
+                | Self::RemoteGraph { .. }
+                | Self::Supervision { .. }
+                | Self::ForkNotice { .. }
         )
     }
 }
@@ -513,6 +713,19 @@ impl BindingRun {
             .map(|(id, actor)| (id, actor, verified_at))
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) async fn graph_delivery_take(
+        &self,
+        proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+        agent: uuid::Uuid,
+    ) -> Option<(Kind, PinnedActor, Arc<RunSendGate>, u64)> {
+        let (reply, receive) = oneshot::channel();
+        self.control
+            .upgrade()?
+            .try_send(Control::GraphDeliveryTake(proof, agent, reply))
+            .ok()?;
+        receive.await.ok().flatten()
+    }
     pub(super) async fn notice_actor(
         &self,
         id: uuid::Uuid,
@@ -716,6 +929,18 @@ impl GraphSelection {
         self.run.is_current() && self.activity.graph_generation() == self.generation
     }
 
+    pub(in crate::runtime) fn with_observation<T>(
+        &self,
+        expected: sodashitsu_agent_observation::GraphState,
+        publish: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let _run = self.run.lock_current()?;
+        let _observation = self
+            .activity
+            .graph_exact(self.generation, expected, Instant::now())?;
+        Some(publish())
+    }
+
     pub(super) fn run(&self) -> &BindingRun {
         &self.run
     }
@@ -724,7 +949,7 @@ impl GraphSelection {
         self.activity.revision()
     }
 
-    pub(super) fn lock_observed(
+    pub(in crate::runtime) fn lock_observed(
         &self,
         agent: uuid::Uuid,
         cause: Option<sodashitsu_domain::graph_links::trigger::Cause>,
@@ -750,10 +975,15 @@ pub(in crate::runtime) struct GraphOwnerProbe {
     pub run: uuid::Uuid,
     activity: Arc<observation::Activity>,
     control: mpsc::WeakSender<Control>,
+    probe: sodashitsu_pty::ObservationProbe,
 }
 
 #[cfg(all(test, target_os = "linux"))]
 impl GraphOwnerProbe {
+    pub fn output_sequence(&self) -> Option<u64> {
+        self.probe.output_sequence().ok()
+    }
+
     pub fn selection(&self) -> (u64, bool) {
         self.activity.graph_for_test()
     }
@@ -831,6 +1061,18 @@ impl GraphOwnerProbe {
 }
 
 impl Handle {
+    #[cfg(target_os = "linux")]
+    pub(super) fn take_resume_candidate(&self) -> Option<observation::ResumeCandidate> {
+        self.activity.take_resume()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn invalidate_resume_candidate(&self) {
+        self.activity.invalidate_resume();
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn resume_epoch(&self) -> u64 {
+        self.activity.resume_epoch()
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime::panes) fn internal_stop_for_test(&self, reply: oneshot::Sender<()>) {
         self.send
@@ -851,6 +1093,7 @@ impl Handle {
             run,
             activity: self.activity.clone(),
             control: self.send.downgrade(),
+            probe: self.directory_probe.clone(),
         }
     }
 
@@ -900,6 +1143,55 @@ impl Handle {
             };
             job.reject(reason);
         }
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn graph_display_for(
+        &self,
+        graph: sodashitsu_agent_observation::GraphState,
+        kind: Kind,
+    ) -> Option<sodashitsu_agent_observation::DisplayState> {
+        let receiver = self.activity.display_watch();
+        let value = *receiver.borrow();
+        match value {
+            observation::DisplayValue::Observed(display, _)
+                if display.captured_at == graph.captured_at
+                    && display.agent.id() == graph.agent_id
+                    && display.agent.kind() == kind
+                    && display.agent.evidence() == graph.evidence =>
+            {
+                Some(display)
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn display_watch(&self) -> watch::Receiver<observation::DisplayValue> {
+        self.activity.display_watch()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn display_seen(
+        &self,
+        grant: ConnectionGrant,
+        source: super::Source,
+        pane: sodashitsu_protocol::agent_display::Pane,
+        instance: uuid::Uuid,
+        sequence: u64,
+    ) -> Result<()> {
+        let (reply, received) = oneshot::channel();
+        self.send
+            .try_send(Control::DisplaySeen {
+                grant,
+                source,
+                binding: self.binding_run(),
+                pane,
+                instance,
+                sequence,
+                reply,
+            })
+            .map_err(|_| Error::Busy)?;
+        received.await.map_err(|_| Error::Closed)?
     }
     #[cfg(target_os = "linux")]
     pub(super) fn agent_keys(&self, input: AgentKeyInput) {
@@ -955,6 +1247,11 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
+    pub(super) fn bind_theme(&self, theme: ThemeBinding) -> Result<()> {
+        self.send
+            .try_send(Control::BindTheme(theme))
+            .map_err(control_error)
+    }
     pub async fn observe(&self) -> Result<Receiver> {
         let (send, receive) = oneshot::channel();
         self.send
@@ -974,6 +1271,52 @@ impl Handle {
             .try_send(Control::GraphTail(GraphTail {
                 scope,
                 lines,
+                kind,
+                reply,
+            }))
+            .map_err(control_error)?;
+        Ok(receive)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn request_mixed_graph_tail(
+        &self,
+        scope: Arc<super::graph_delivery::mixed_authority::MixedWrite>,
+        prepare_approval: bool,
+        lines: usize,
+        kind: Kind,
+        proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+    ) -> Result<oneshot::Receiver<Result<super::hub::graph_remote_input::RemoteTailMaterial>>> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::MixedGraphTail(MixedGraphTail {
+                proof,
+                scope,
+                lines,
+                prepare_approval,
+                kind,
+                reply,
+            }))
+            .map_err(control_error)?;
+        Ok(receive)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn request_remote_graph_tail(
+        &self,
+        scope: Arc<super::hub::graph_remote_input::RemoteSourceAuthority>,
+        prepare_approval: bool,
+        lines: usize,
+        kind: Kind,
+        proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
+    ) -> Result<oneshot::Receiver<Result<super::hub::graph_remote_input::RemoteTailMaterial>>> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::RemoteGraphTail(RemoteGraphTail {
+                proof,
+                scope,
+                lines,
+                prepare_approval,
                 kind,
                 reply,
             }))
@@ -1002,6 +1345,13 @@ impl Handle {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn remote_approval_reply(&self, input: RemoteApprovalInput) -> Result<()> {
+        self.send
+            .try_send(Control::RemoteApprovalReply(input))
+            .map_err(control_error)
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn input_tracked(&self, input: PromptInput) {
         self.try_input_tracked(input);
     }
@@ -1021,10 +1371,23 @@ impl Handle {
         }
         true
     }
-    pub async fn resize(&self, grant: ConnectionGrant, geometry: Geometry) -> Result<()> {
+    pub async fn resize(&self, grant: ConnectionGrant, geometry: Geometry) -> Result<bool> {
         let (send, receive) = oneshot::channel();
         self.send
             .try_send(Control::Resize(grant, geometry, send))
+            .map_err(control_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn grid(
+        &self,
+        grant: ConnectionGrant,
+        id: uuid::Uuid,
+        action: super::GridAction,
+    ) -> Result<(&'static str, u64)> {
+        let (send, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::Grid(grant, id, action, send))
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
@@ -1089,8 +1452,80 @@ struct Started {
     lease: JoinHandle<Result<ExitReport>>,
 }
 /// Resource preparation is not activation and cannot create a child.
+pub(super) struct ThemeBinding {
+    clients: Arc<super::super::lifecycle::Clients>,
+    auth: crate::auth::AuthService,
+    source: super::Source,
+    pane: uuid::Uuid,
+    run: uuid::Uuid,
+    registered: bool,
+}
+impl ThemeBinding {
+    pub(super) fn new(
+        clients: Arc<super::super::lifecycle::Clients>,
+        auth: crate::auth::AuthService,
+        source: super::Source,
+        pane: uuid::Uuid,
+        run: uuid::Uuid,
+    ) -> Self {
+        Self {
+            clients,
+            auth,
+            source,
+            pane,
+            run,
+            registered: false,
+        }
+    }
+    fn register(&mut self) {
+        if !self.registered {
+            self.clients.themes.start_run(self.pane, self.run);
+            self.registered = true;
+        }
+    }
+    fn resolve(&self) -> QueryContext {
+        let tab = self
+            .source
+            .current()
+            .ok()
+            .and_then(|document| {
+                let mut pane_tabs = std::collections::BTreeMap::new();
+                let mut selected = None;
+                for tab in document
+                    .snapshot()
+                    .workspaces
+                    .iter()
+                    .flat_map(|workspace| &workspace.tabs)
+                {
+                    for pane in &tab.panes {
+                        pane_tabs.insert(pane.id, tab.id);
+                    }
+                    if tab.panes.iter().any(|pane| pane.id == self.pane) {
+                        selected = Some((
+                            Some(tab.id),
+                            tab.panes.iter().map(|pane| pane.id).collect::<Vec<_>>(),
+                        ));
+                    }
+                }
+                self.clients.themes.reconcile_tabs(&pane_tabs);
+                selected
+            })
+            .unwrap_or_else(|| (None, vec![self.pane]));
+        self.clients.themes.resolve(tab.0, &tab.1, |id| {
+            self.clients.theme_connection_current(id, &self.auth)
+        })
+    }
+}
+impl Drop for ThemeBinding {
+    fn drop(&mut self) {
+        if self.registered {
+            self.clients.themes.end_run(self.pane, self.run);
+        }
+    }
+}
 pub(super) struct PreparedStart {
     terminal: LiveSession,
+    theme: Option<ThemeBinding>,
     permit: tokio::sync::OwnedSemaphorePermit,
     budget: RenderBudget,
     #[cfg(all(test, target_os = "linux"))]
@@ -1109,6 +1544,7 @@ pub(super) async fn prepare_start(
     let permit = slots.acquire_owned().await.map_err(|_| Error::Closed)?;
     Ok(PreparedStart {
         terminal,
+        theme: None,
         permit,
         budget,
         #[cfg(all(test, target_os = "linux"))]
@@ -1120,13 +1556,23 @@ pub(super) async fn start(
     files: Arc<StateFiles>,
     slots: Arc<Semaphore>,
     budget: RenderBudget,
+    theme: Option<ThemeBinding>,
 ) -> Result<Handle> {
-    prepare_start(slots, budget)
-        .await?
-        .activate(spec, files, None)
-        .await
+    let mut prepared = prepare_start(slots, budget).await?;
+    if let Some(theme) = theme {
+        prepared = prepared.with_theme(theme)?;
+    }
+    prepared.activate(spec, files, None).await
 }
 impl PreparedStart {
+    pub(super) fn with_theme(mut self, mut theme: ThemeBinding) -> Result<Self> {
+        theme.register();
+        self.terminal
+            .update_context(theme.resolve())
+            .map_err(|_| Error::Internal)?;
+        self.theme = Some(theme);
+        Ok(self)
+    }
     /// Caller commits actual authority before this owned activation. The task
     /// launch value must travel into the real blocking syscall, never just its caller.
     pub(super) async fn activate(
@@ -1183,6 +1629,7 @@ impl PreparedStart {
     ) -> Result<Handle> {
         let Self {
             terminal,
+            theme,
             permit,
             budget,
             #[cfg(all(test, target_os = "linux"))]
@@ -1227,6 +1674,7 @@ impl PreparedStart {
                     stopping,
                     budget,
                     activity,
+                    theme,
                 )
                 .await;
                 controls.publish_exit(&result);
@@ -1316,6 +1764,12 @@ fn spawn_inner(
         }
     }
     #[cfg(target_os = "linux")]
+    let agy_initial = initial.is_some_and(|initial| {
+        initial.is_agent(sodashitsu_protocol::agent_kind::AgentKind::Agy)
+            || initial.is_typed_resume(sodashitsu_protocol::agent_kind::AgentKind::Grok)
+            || initial.is_typed_resume(sodashitsu_protocol::agent_kind::AgentKind::Cursor)
+    });
+    #[cfg(target_os = "linux")]
     let limits = Limits {
         tracked_split_bytes: Some(
             sodashitsu_schedules::MAX_ACTION_BYTES
@@ -1381,6 +1835,12 @@ fn spawn_inner(
         verify()?;
         Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?
     };
+    #[cfg(target_os = "linux")]
+    if agy_initial {
+        let _ = pty.observation_probe().resource_root_identity(
+            std::time::Instant::now() + std::time::Duration::from_millis(200),
+        );
+    }
     drop(location);
     let observer = pty.exit_observer();
     let mut independent = observer.clone();
@@ -1434,7 +1894,7 @@ struct PromptVerification {
     #[cfg(target_os = "linux")]
     active: Option<std::sync::Weak<InputGate>>,
     #[cfg(target_os = "linux")]
-    protected_actor: Option<Kind>,
+    protected_actor: Option<(Kind, bool)>,
     #[cfg(target_os = "linux")]
     pending_screen: bool,
 }
@@ -1589,6 +2049,95 @@ impl PromptVerification {
     }
 
     #[cfg(target_os = "linux")]
+    fn start_remote_approval_reply(
+        &mut self,
+        input: RemoteApprovalInput,
+        pty: &Pty,
+        terminal: &LiveSession,
+        responses_empty: bool,
+        observation: &observation::Observation,
+    ) -> bool {
+        let RemoteApprovalInput {
+            scope,
+            authority,
+            source,
+            context,
+            byte,
+            current,
+            reply,
+        } = input;
+        let result = (|| {
+            if reply.is_closed()
+                || !current.is_current()
+                || terminal.next_deadline().is_some()
+                || observation.revision() != authority.revision
+                || scope.with_current(|| ()).is_none()
+                || !authority.matches_fresh(
+                    &source,
+                    authority.kind,
+                    observation.revision(),
+                    scope.manual_input().ok_or(Error::Conflict)?,
+                    authority.round,
+                )
+            {
+                return Err(Error::Conflict);
+            }
+            if !responses_empty || self.pending.is_some() || pty.pending_write_chunks() != 0 {
+                return Err(Error::Busy);
+            }
+            let screen = Screen::capture_visible(terminal).map_err(|_| Error::Busy)?;
+            if !sodashitsu_agent_observation::explicit_approval_choice(authority.kind, &screen)
+                || !pty.guard_same_output(&current, &authority.stamp)
+            {
+                return Err(Error::Conflict);
+            }
+            let deadline = scope.deadline().min(source.expires);
+            let source_image = source.image.clone();
+            if !current.prepare_with(move || {
+                let context = context.clone();
+                let image = source_image.clone();
+                async move {
+                    context
+                        .confirm_images([image.clone(), image], deadline)
+                        .await
+                }
+            }) {
+                return Err(Error::Conflict);
+            }
+            pty.try_write_split_tracked_when(
+                &[byte],
+                b"",
+                Duration::ZERO,
+                deadline,
+                current.clone(),
+                move |step| {
+                    scope
+                        .with_current(|| {
+                            if !source.current()
+                                || scope.manual_input() != Some(authority.manual_input)
+                            {
+                                return Ok(None);
+                            }
+                            // guard_same_output installed the epoch guard; the PTY
+                            // writer already holds that lock around this callback.
+                            step.perform()
+                        })
+                        .unwrap_or(Ok(None))
+                },
+            )
+            .map_err(input_error)
+        })();
+        let queued = result.is_ok();
+        if queued {
+            self.active = Some(Arc::downgrade(&current));
+            self.protected_actor = None;
+            self.pending_screen = false;
+        }
+        let _ = reply.send(result);
+        queued
+    }
+
+    #[cfg(target_os = "linux")]
     fn start_agent_keys(
         &mut self,
         input: AgentKeyInput,
@@ -1722,7 +2271,7 @@ impl PromptVerification {
         if !self.pending_screen || !pty.output_consumed() || terminal.next_deadline().is_some() {
             return;
         }
-        let (Some(kind), Some(gate)) = (
+        let (Some((kind, fork_composer)), Some(gate)) = (
             self.protected_actor,
             self.active.as_ref().and_then(std::sync::Weak::upgrade),
         ) else {
@@ -1733,7 +2282,15 @@ impl PromptVerification {
             self.pending_screen = false;
             return;
         }
-        if Screen::capture_visible(terminal).is_ok_and(|screen| editable_composer(kind, &screen)) {
+        if Screen::capture_visible(terminal).is_ok_and(|screen| {
+            if fork_composer && kind == Kind::Muse {
+                muse_fork_composer(&screen, true)
+            } else if fork_composer && kind == Kind::Copilot {
+                copilot_fork_composer(&screen, true)
+            } else {
+                editable_composer(kind, &screen)
+            }
+        }) {
             self.pending_screen = !pty.refresh_split_output(&gate);
         } else {
             gate.revoke();
@@ -1821,14 +2378,41 @@ impl PromptVerification {
                     Some(actor) if terminal.next_deadline().is_none() => {
                         if protected.is_some()
                             && !Screen::capture_visible(terminal).is_ok_and(|screen| {
-                                editable_composer(actor.kind, &screen)
+                                (editable_composer(actor.kind, &screen)
+                                    || (actor.kind == Kind::Copilot
+                                        && matches!(
+                                            input.scope,
+                                            PromptAuthority::ForkNotice { .. }
+                                        )
+                                        && copilot_fork_composer(&screen, false))
+                                    || (actor.kind == Kind::Muse
+                                        && matches!(
+                                            input.scope,
+                                            PromptAuthority::ForkNotice { .. }
+                                        )
+                                        && muse_fork_composer(&screen, false)))
                                     && (!matches!(
                                         input.scope,
                                         PromptAuthority::ForkNotice { .. }
                                             | PromptAuthority::Desktop { .. }
                                             | PromptAuthority::Local { .. }
-                                    ) || detect(actor.kind, &screen) == Evidence::ScreenIdle)
+                                    ) || (actor.kind == Kind::Copilot
+                                        && matches!(
+                                            input.scope,
+                                            PromptAuthority::ForkNotice { .. }
+                                        )
+                                        && copilot_fork_composer(&screen, false))
+                                        || detect(actor.kind, &screen) == Evidence::ScreenIdle)
                             })
+                        {
+                            return Err(Error::Conflict);
+                        }
+                        if matches!(
+                            input.scope,
+                            PromptAuthority::MixedGraph { .. }
+                                | PromptAuthority::RemoteGraph { .. }
+                        ) && !Screen::capture(terminal)
+                            .is_ok_and(|screen| detect(actor.kind, &screen) == Evidence::ScreenIdle)
                         {
                             return Err(Error::Conflict);
                         }
@@ -1838,6 +2422,14 @@ impl PromptVerification {
                             | PromptAuthority::Local { proof, .. } => {
                                 proof.current().then(|| proof.clone())
                             }
+                            PromptAuthority::MixedGraph { proof, .. } => observation
+                                .take_graph_delivery_proof(proof)
+                                .filter(|(kind, _)| *kind == actor.kind)
+                                .map(|(_, pin)| pin),
+                            PromptAuthority::RemoteGraph { scope, .. } => {
+                                (scope.revision == observation.revision() && scope.pinned.current())
+                                    .then(|| scope.pinned.clone())
+                            }
                             _ => match input.scope.graph_scope() {
                                 Some(scope) => {
                                     observation.graph_idle_actor(scope, actor.kind, terminal)
@@ -1846,6 +2438,15 @@ impl PromptVerification {
                             },
                         }
                         .ok_or(Error::Conflict)?;
+                        if let PromptAuthority::MixedGraph {
+                            recipient_capture: Some(capture),
+                            ..
+                        } = &input.scope
+                        {
+                            if capture.set(observed.clone()).is_err() {
+                                return Err(Error::Conflict);
+                            }
+                        }
                         let guarded = if protected.is_some() {
                             pty.guard_split_output(&input.current)
                         } else {
@@ -1858,11 +2459,17 @@ impl PromptVerification {
                         let image = observed.image.clone();
                         let source = input.scope.graph_source().cloned();
                         #[cfg(test)]
-                        let notification_pause =
-                            matches!(input.scope, PromptAuthority::Notification { .. })
-                                .then(|| observation.take_graph_receipt_pause())
-                                .flatten()
-                                .map(|pause| Arc::new(std::sync::Mutex::new(Some(pause))));
+                        let notification_pause = matches!(
+                            input.scope,
+                            PromptAuthority::Notification { .. }
+                                | PromptAuthority::Local {
+                                    checked: Some(_),
+                                    ..
+                                }
+                        )
+                        .then(|| observation.take_graph_receipt_pause())
+                        .flatten()
+                        .map(|pause| Arc::new(std::sync::Mutex::new(Some(pause))));
                         let expires = source
                             .as_ref()
                             .map_or(input.deadline.min(observed.expires), |source| {
@@ -1971,7 +2578,13 @@ impl PromptVerification {
             if accepted {
                 self.active = Some(Arc::downgrade(&input.current));
                 self.protected_actor = if protected.is_some() {
-                    input.observed.as_ref().map(|actor| actor.kind)
+                    input.observed.as_ref().map(|actor| {
+                        (
+                            actor.kind,
+                            matches!(actor.kind, Kind::Muse | Kind::Copilot)
+                                && matches!(input.scope, PromptAuthority::ForkNotice { .. }),
+                        )
+                    })
                 } else {
                     None
                 };
@@ -2012,6 +2625,187 @@ impl PromptVerification {
             false
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn read_mixed_graph_tail(
+    request: &MixedGraphTail,
+    observation: &observation::Observation,
+    terminal: &LiveSession,
+    pty: &Pty,
+) -> Result<super::hub::graph_remote_input::RemoteTailMaterial> {
+    let selection = request
+        .scope
+        .local
+        .graph_selection()
+        .ok_or(Error::Conflict)?;
+    if request.reply.is_closed()
+        || !observation.is_graph_owner(selection)
+        || request.scope.with_current(|| ()).is_none()
+    {
+        return Err(Error::Conflict);
+    }
+    if !pty.output_consumed() || terminal.next_deadline().is_some() {
+        return Err(Error::Busy);
+    }
+    if request.prepare_approval
+        && !matches!(
+            request.scope.local_cause,
+            Some(sodashitsu_domain::graph_links::trigger::Cause::Approval(_))
+        )
+    {
+        return Err(Error::Conflict);
+    }
+    let manual = selection.run().manual_input_generation();
+    let (kind, source) = observation
+        .take_graph_delivery_proof(&request.proof)
+        .ok_or(Error::Busy)?;
+    if kind != request.kind {
+        return Err(Error::Conflict);
+    }
+    let mut explicit = false;
+    let output = if matches!(
+        request.scope.local_cause,
+        Some(sodashitsu_domain::graph_links::trigger::Cause::Approval(_))
+    ) {
+        let output = pty.output_stamp().ok_or(Error::Busy)?;
+        let screen = Screen::capture_visible(terminal).map_err(|_| Error::Busy)?;
+        if detect(request.kind, &screen) != Evidence::ScreenBlocked {
+            return Err(Error::Conflict);
+        }
+        explicit = request.prepare_approval
+            && sodashitsu_agent_observation::explicit_approval_choice(request.kind, &screen);
+        Some(output)
+    } else {
+        None
+    };
+    let lines = terminal
+        .view()
+        .active()
+        .logical_tail(request.lines, 16 * 1024);
+    if !source.current()
+        || !pty.output_consumed()
+        || output
+            .as_ref()
+            .is_some_and(|stamp| stamp.with_current(|| ()).is_none())
+    {
+        return Err(Error::Busy);
+    }
+    if request.prepare_approval && selection.run().manual_input_generation() != manual {
+        return Err(Error::Conflict);
+    }
+    let prepared = if explicit {
+        Some(super::hub::graph_remote_input::PreparedApprovalSource {
+            stamp: output.clone().ok_or(Error::Conflict)?,
+            revision: observation.revision(),
+            image: source.image.clone(),
+            kind: request.kind,
+            manual_input: manual,
+            round: match request.scope.local_cause {
+                Some(sodashitsu_domain::graph_links::trigger::Cause::Approval(round)) => round,
+                _ => return Err(Error::Conflict),
+            },
+        })
+    } else {
+        None
+    };
+    request
+        .scope
+        .with_current(|| super::hub::graph_remote_input::RemoteTailMaterial {
+            lines,
+            pinned: source,
+            output,
+            prepared,
+        })
+        .ok_or(Error::Conflict)
+}
+
+#[cfg(target_os = "linux")]
+fn read_remote_graph_tail(
+    request: &RemoteGraphTail,
+    observation: &observation::Observation,
+    terminal: &LiveSession,
+    pty: &Pty,
+) -> Result<super::hub::graph_remote_input::RemoteTailMaterial> {
+    if request.reply.is_closed()
+        || !observation.is_graph_owner(&request.scope.selection)
+        || request.scope.with_current(|| ()).is_none()
+    {
+        return Err(Error::Conflict);
+    }
+    if !pty.output_consumed() || terminal.next_deadline().is_some() {
+        return Err(Error::Busy);
+    }
+    if request.prepare_approval
+        && !matches!(
+            request.scope.cause,
+            sodashitsu_protocol::graph_agent::Cause::Blocked(_)
+        )
+    {
+        return Err(Error::Conflict);
+    }
+    let manual = request.scope.binding.run().manual_input_generation();
+    let (kind, source) = observation
+        .take_graph_delivery_proof(&request.proof)
+        .ok_or(Error::Busy)?;
+    if kind != request.kind {
+        return Err(Error::Conflict);
+    }
+    let mut explicit = false;
+    let output = if matches!(
+        request.scope.cause,
+        sodashitsu_protocol::graph_agent::Cause::Blocked(_)
+    ) {
+        let output = pty.output_stamp().ok_or(Error::Busy)?;
+        let screen = Screen::capture_visible(terminal).map_err(|_| Error::Busy)?;
+        if detect(request.kind, &screen) != Evidence::ScreenBlocked {
+            return Err(Error::Conflict);
+        }
+        explicit = request.prepare_approval
+            && sodashitsu_agent_observation::explicit_approval_choice(request.kind, &screen);
+        Some(output)
+    } else {
+        None
+    };
+    let lines = terminal
+        .view()
+        .active()
+        .logical_tail(request.lines, 16 * 1024);
+    if !source.current()
+        || !pty.output_consumed()
+        || output
+            .as_ref()
+            .is_some_and(|stamp| stamp.with_current(|| ()).is_none())
+    {
+        return Err(Error::Busy);
+    }
+    if request.prepare_approval && request.scope.binding.run().manual_input_generation() != manual {
+        return Err(Error::Conflict);
+    }
+    let prepared = if explicit {
+        Some(super::hub::graph_remote_input::PreparedApprovalSource {
+            stamp: output.clone().ok_or(Error::Conflict)?,
+            revision: observation.revision(),
+            image: source.image.clone(),
+            kind: request.kind,
+            manual_input: manual,
+            round: match request.scope.cause {
+                sodashitsu_protocol::graph_agent::Cause::Blocked(round) => round,
+                _ => return Err(Error::Conflict),
+            },
+        })
+    } else {
+        None
+    };
+    request
+        .scope
+        .with_current(|| super::hub::graph_remote_input::RemoteTailMaterial {
+            lines,
+            pinned: source,
+            output,
+            prepared,
+        })
+        .ok_or(Error::Conflict)
 }
 
 #[cfg(target_os = "linux")]
@@ -2072,6 +2866,64 @@ fn read_graph_tail(
         .ok_or(Error::Conflict)
 }
 
+fn validate_grid(terminal: &LiveSession, geometry: Geometry) -> Result<QueryContext> {
+    if geometry.cols < 2 {
+        return Err(Error::InvalidInput);
+    }
+    geometry.validate().map_err(|_| Error::InvalidInput)?;
+    terminal
+        .validate_resize(geometry.cols as usize, geometry.rows as usize)
+        .map_err(|_| Error::InvalidInput)?;
+    geometry_context(geometry)
+}
+fn apply_grid(
+    pty: &mut Pty,
+    terminal: &mut LiveSession,
+    context: &mut QueryContext,
+    prompt: &mut PromptVerification,
+    publisher: &mut Publisher,
+    geometry: Geometry,
+) -> Result<()> {
+    let next_geometry = validate_grid(terminal, geometry)?;
+    let mut next = *context;
+    next.cell_pixels = next_geometry.cell_pixels;
+    prompt.changing_screen(true);
+    pty.resize(geometry).map_err(|_| Error::Conflict)?;
+    terminal
+        .resize(geometry.cols as usize, geometry.rows as usize)
+        .map_err(|_| Error::Internal)?;
+    terminal.update_context(next).map_err(|_| Error::Internal)?;
+    *context = next;
+    publisher.dirty();
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+struct GridLease {
+    grant: ConnectionGrant,
+    id: uuid::Uuid,
+    cancel: watch::Receiver<bool>,
+    invalidations: watch::Receiver<()>,
+    expires: Instant,
+    baseline: Geometry,
+    applied: Geometry,
+    ordinary: Option<(ConnectionGrant, Geometry)>,
+}
+
+#[cfg(target_os = "linux")]
+async fn wait_grid_change(grid: &mut Option<GridLease>) {
+    match grid {
+        Some(lease) => {
+            tokio::select! { _ = lease.cancel.changed() => {}, _ = lease.invalidations.changed() => {} }
+        }
+        None => std::future::pending().await,
+    }
+}
+#[cfg(not(target_os = "linux"))]
+async fn wait_grid_change(_: &mut ()) {
+    std::future::pending().await
+}
+
 async fn run(
     mut pty: Pty,
     mut terminal: LiveSession,
@@ -2080,7 +2932,15 @@ async fn run(
     mut stop: watch::Receiver<bool>,
     budget: RenderBudget,
     activity: Arc<observation::Activity>,
+    mut theme: Option<ThemeBinding>,
 ) -> Result<FinalPane> {
+    let mut theme_changes = theme
+        .as_ref()
+        .map(|binding| binding.clients.themes.changed());
+    let mut source_changes = theme.as_ref().map(|binding| binding.source.changed());
+    let mut context = theme
+        .as_ref()
+        .map_or_else(QueryContext::default, ThemeBinding::resolve);
     let mut observation = observation::Observation::new(pty.observation_probe(), activity);
     let mut publisher = Publisher::new(budget);
     let mut pending = VecDeque::<String>::new();
@@ -2089,6 +2949,10 @@ async fn run(
     let mut prompt = PromptVerification::default();
     let mut pending_bytes = 0usize;
     let mut pending_since = None;
+    #[cfg(target_os = "linux")]
+    let mut grid: Option<GridLease> = None;
+    #[cfg(not(target_os = "linux"))]
+    let mut grid = ();
     let mut closing = false;
     let mut error = None;
     #[cfg(all(test, target_os = "linux"))]
@@ -2100,6 +2964,60 @@ async fn run(
             pty.stop();
         }
         let now = Instant::now();
+        if let Some(binding) = &theme {
+            let mut next = binding.resolve();
+            next.cell_pixels = context.cell_pixels;
+            if next != context {
+                if terminal.update_context(next).is_err() {
+                    error = Some("terminal_resource_limit");
+                    closing = true;
+                    controls.close();
+                    pty.stop();
+                } else {
+                    context = next;
+                    publisher.dirty();
+                }
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if !closing
+            && grid.as_ref().is_some_and(|lease| {
+                now >= lease.expires || lease.grant.check().is_err() || *lease.cancel.borrow()
+            })
+        {
+            let lease = grid.take().expect("grid lease checked");
+            // Wake waiters even when the restored screen has not changed.
+            if publisher.grid_changed().is_err() {
+                error = Some("resize_incomplete");
+                closing = true;
+                controls.close();
+                pty.stop();
+            }
+            let restore = lease
+                .ordinary
+                .filter(|(grant, _)| grant.check().is_ok())
+                .map_or(lease.baseline, |(_, geometry)| geometry);
+            if restore != lease.applied {
+                if let Err(reason) = apply_grid(
+                    &mut pty,
+                    &mut terminal,
+                    &mut context,
+                    &mut prompt,
+                    &mut publisher,
+                    restore,
+                ) {
+                    let _ = reason;
+                    error = Some("resize_incomplete");
+                    closing = true;
+                    controls.close();
+                    pty.stop();
+                } else if !observation.changed() {
+                    closing = true;
+                    controls.close();
+                    pty.stop();
+                }
+            }
+        }
         observation.tick(now, closing);
         terminal.expire_graphics(now);
         #[cfg(all(test, target_os = "linux"))]
@@ -2202,6 +3120,8 @@ async fn run(
                 retry,
                 publisher.deadline(),
                 observation.deadline(),
+                #[cfg(target_os = "linux")]
+                grid.as_ref().map(|lease| lease.expires),
             ]
             .into_iter()
             .flatten()
@@ -2218,8 +3138,11 @@ async fn run(
             },
             read=observation.completed()=>{observation.finish(read,&stop,closing);if closing {pty.stop();}},
             _=publisher.unobserved()=>{publisher.reap();},
+            _=wait_grid_change(&mut grid), if !closing => {},
             changed=stop.changed(),if !closing=>{if changed.is_err()||*stop.borrow(){closing=true;controls.close();pty.stop();}},
             _=tokio::time::sleep_until(deadline.into()),if !closing=>{},
+            _=async { match &mut theme_changes { Some(changes) => { let _ = changes.changed().await; }, None => std::future::pending().await } }, if !closing => {},
+            _=async { match &mut source_changes { Some(changes) => { let _ = changes.changed().await; }, None => std::future::pending().await } }, if !closing => {},
             chunk=pty.read()=>{
                 let Some(chunk)=chunk else {
                     prompt.reject();
@@ -2232,6 +3155,14 @@ async fn run(
                 };
                 publisher.dirty();
                 if !observation.changed() { closing=true;controls.close();pty.stop(); }
+                if let Some(binding) = &theme {
+                    let mut next = binding.resolve();
+                    next.cell_pixels = context.cell_pixels;
+                    if next != context {
+                        if terminal.update_context(next).is_err() { error=Some("terminal_resource_limit"); closing=true;controls.close();pty.stop(); }
+                        else { context = next; }
+                    }
+                }
                 if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;controls.close();pty.stop();}
                 #[cfg(target_os = "linux")]
                 prompt.received_output();
@@ -2239,6 +3170,14 @@ async fn run(
             },
             request=controls.recv(),if !closing=>{
                 match request {
+                    Some(Control::BindTheme(mut binding)) => {
+                        if theme.is_none() {
+                            binding.register();
+                            theme_changes = Some(binding.clients.themes.changed());
+                            source_changes = Some(binding.source.changed());
+                            theme = Some(binding);
+                        }
+                    }
                     #[cfg(all(test, target_os = "linux"))]
                     Some(Control::InternalStop(reply))=>{internal_stop=Some(reply);},
                     #[cfg(all(test, target_os = "linux"))]
@@ -2251,6 +3190,33 @@ async fn run(
                         let _ = reply.send(());
                     },
                     Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
+                    #[cfg(target_os = "linux")]
+                    Some(Control::DisplaySeen { grant, source, binding, pane, instance, sequence, reply }) => {
+                        if reply.is_closed() { continue; }
+                        let result = source.with_current_document(|document| {
+                            grant.publish(|| binding.while_current(|| {
+                                if !document.snapshot().focus.as_ref().is_some_and(|focus| focus.workspace_id == pane.workspace_id && focus.pane_id == pane.pane_id) {
+                                    return None;
+                                }
+                                observation.mark_display_seen(instance, sequence)
+                            }).flatten()).ok().flatten()
+                        }).ok().flatten();
+                        let result = match result {
+                            Some(value) => { observation.publish_display(value); Ok(()) },
+                            None => Err(Error::Conflict),
+                        };
+                        let _ = reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::MixedGraphTail(request)) => {
+                        let result = read_mixed_graph_tail(&request, &observation, &terminal, &pty);
+                        let _ = request.reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::RemoteGraphTail(request)) => {
+                        let result = read_remote_graph_tail(&request, &observation, &terminal, &pty);
+                        let _ = request.reply.send(result);
+                    },
                     #[cfg(target_os = "linux")]
                     Some(Control::GraphTail(request)) => {
                         let result = read_graph_tail(&request, &observation, &terminal, &pty);
@@ -2286,6 +3252,14 @@ async fn run(
                         let _ = reply.send(observation.graph_actor(&scope, endpoint, kind));
                     },
                     #[cfg(target_os = "linux")]
+                    Some(Control::GraphDeliveryTake(proof, agent, reply)) => {
+                        let result = observation.take_graph_delivery_proof(&proof).map(|(kind, pin)| {
+                            let gate = observation.key_actor_gate(agent);
+                            (kind, pin, gate, observation.revision())
+                        });
+                        let _ = reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
                     Some(Control::NoticeActor(id, kind, reply)) => {
                         let _ = reply.send(observation.key_actor(id, kind));
                     },
@@ -2299,6 +3273,12 @@ async fn run(
                     #[cfg(target_os = "linux")]
                     Some(Control::DesktopCandidate(id, kind, reply)) => {
                         let _ = reply.send(observation.input_actor(id, kind));
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::RemoteApprovalReply(input)) => {
+                        if prompt.start_remote_approval_reply(input, &pty, &terminal, pending.is_empty(), &observation) && !observation.changed() {
+                            closing = true; controls.close(); pty.stop();
+                        }
                     },
                     #[cfg(target_os = "linux")]
                     Some(Control::ApprovalReply(input)) => {
@@ -2333,19 +3313,70 @@ async fn run(
                     #[cfg(target_os = "linux")]
                     Some(Control::PromptInput(input)) => prompt.start(input),
                     Some(Control::Resize(grant,geometry,reply))=>{
-                        let prepared=if grant.check().is_err(){Err(Error::Unauthorized)}else if geometry.cols<2 {Err(Error::InvalidInput)} else {geometry.validate().map_err(|_|Error::InvalidInput)
-                            .and_then(|_|terminal.validate_resize(geometry.cols as usize,geometry.rows as usize).map_err(|_|Error::InvalidInput))
-                            .and_then(|_|geometry_context(geometry))};
-                        let result=match prepared {
-                            Err(error)=>Err(error),
-                            Ok(context)=>{
-                                prompt.changing_screen(true);
-                                if pty.resize(geometry).is_err() {Err(Error::Conflict)}
-                                else if terminal.resize(geometry.cols as usize,geometry.rows as usize).is_err()||terminal.update_context(context).is_err(){
-                                    error=Some("resize_incomplete");closing=true;controls.close();pty.stop();Err(Error::Internal)
-                                }else{publisher.dirty();Ok(())}
+                        let result = if grant.check().is_err() { Err(Error::Unauthorized) }
+                        else if validate_grid(&terminal, geometry).is_err() { Err(Error::InvalidInput) }
+                        else {
+                            #[cfg(target_os = "linux")]
+                            let deferred = if let Some(lease) = grid.as_mut() { lease.ordinary = Some((grant,geometry)); true } else { false };
+                            #[cfg(not(target_os = "linux"))]
+                            let deferred = false;
+                            if deferred { Ok(false) } else {
+                                apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry).map(|()| true)
                             }
-                        };if result.is_ok() && !observation.changed(){closing=true;controls.close();pty.stop();}let _=reply.send(result);
+                        };
+                        if matches!(result, Ok(true)) && !observation.changed(){closing=true;controls.close();pty.stop();}
+                        if matches!(result, Err(Error::Internal)){error=Some("resize_incomplete");closing=true;controls.close();pty.stop();}
+                        let _=reply.send(result);
+                    },
+                    #[cfg(target_os = "linux")]
+                    Some(Control::Grid(grant,id,action,reply))=>{
+                        let valid = grant.normal_session() && !id.is_nil();
+                        let same = grid.as_ref().is_some_and(|g| g.id==id && g.grant.id()==grant.id());
+                        let occupied=grid.is_some();
+                        let mut result = if !valid { Err(Error::Unauthorized) } else { match action {
+                            super::GridAction::Acquire(geometry) => {
+                                if grid.is_some() && !same { Ok("busy") }
+                                else if same {
+                                    if validate_grid(&terminal,geometry).is_err() { Err(Error::InvalidInput) }
+                                    else {
+                                        let lease=grid.as_mut().expect("same grid");
+                                        let applied=if lease.applied==geometry {Ok(())} else {apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry)};
+                                        applied.map(|()| { lease.applied=geometry;lease.expires=Instant::now()+Duration::from_secs(30);"acquired" })
+                                    }
+                                }
+                                else if validate_grid(&terminal,geometry).is_err() { Err(Error::InvalidInput) }
+                                else { match (pty.geometry(), grant.cancellation()) {
+                                    (Ok(baseline), Ok(cancel)) => {
+                                        match apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry) {
+                                            Ok(()) => { let invalidations=grant.memo_invalidations(); grid=Some(GridLease { grant,id,cancel,invalidations,expires:Instant::now()+Duration::from_secs(30),baseline,applied:geometry,ordinary:None }); Ok("acquired") },
+                                            Err(e)=>Err(e),
+                                        }
+                                    }, _ => Err(Error::Conflict),
+                                }}
+                            },
+                            super::GridAction::Update(geometry) => {
+                                if !same { Ok("stale") }
+                                else if validate_grid(&terminal,geometry).is_err() { Err(Error::InvalidInput) }
+                                else {
+                                    let lease=grid.as_mut().expect("same grid");
+                                    let applied=if lease.applied==geometry { Ok(()) } else {apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry)};
+                                    applied.map(|()| {lease.applied=geometry;lease.expires=Instant::now()+Duration::from_secs(30);"updated"})
+                                }
+                            },
+                            super::GridAction::Release => {
+                                if !same { Ok("stale") } else {
+                                    let lease=grid.take().expect("same grid");
+                                    let restore=lease.ordinary.filter(|(g,_)|g.check().is_ok()).map_or(lease.baseline,|(_,v)|v);
+                                    if restore==lease.applied { Ok("released") } else { apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,restore).map(|()|"released").map_err(|_|Error::Internal) }
+                                }
+                            },
+                        }};
+                        if matches!(result, Ok("released")) || (!occupied && matches!(result, Ok("acquired"))) {
+                            if publisher.grid_changed().is_err() { result=Err(Error::Internal); }
+                        }
+                        if matches!(result, Err(Error::Internal)){error=Some("resize_incomplete");closing=true;controls.close();pty.stop();}
+                        if result.is_ok() && !observation.changed(){closing=true;controls.close();pty.stop();}
+                        let _=reply.send(result.map(|status|(status,publisher.grid_generation())));
                     },
                 }
             },
@@ -2355,6 +3386,7 @@ async fn run(
     controls.close();
     while let Some(control) = controls.recv().await {
         match control {
+            Control::BindTheme(_) => {}
             #[cfg(all(test, target_os = "linux"))]
             Control::InternalStop(reply) => {
                 drop(reply);
@@ -2370,6 +3402,18 @@ async fn run(
             #[cfg(all(test, target_os = "linux"))]
             Control::PauseReadForTest(_, _) => {}
             Control::Agent(job) => job.reject(crate::runtime::agents::Failure::Cancelled),
+            #[cfg(target_os = "linux")]
+            Control::DisplaySeen { reply, .. } => {
+                let _ = reply.send(Err(Error::Closed));
+            }
+            #[cfg(target_os = "linux")]
+            Control::MixedGraphTail(request) => {
+                let _ = request.reply.send(Err(Error::Closed));
+            }
+            #[cfg(target_os = "linux")]
+            Control::RemoteGraphTail(request) => {
+                let _ = request.reply.send(Err(Error::Closed));
+            }
             #[cfg(target_os = "linux")]
             Control::GraphTail(request) => {
                 let _ = request.reply.send(Err(Error::Closed));
@@ -2389,6 +3433,10 @@ async fn run(
                 let _ = reply.send(None);
             }
             #[cfg(target_os = "linux")]
+            Control::GraphDeliveryTake(_, _, reply) => {
+                let _ = reply.send(None);
+            }
+            #[cfg(target_os = "linux")]
             Control::NoticeActor(_, _, reply) => {
                 let _ = reply.send(None);
             }
@@ -2404,6 +3452,10 @@ async fn run(
             Control::ApprovalReply(input) => {
                 let _ = input.reply.send(Err(Error::Conflict));
             }
+            #[cfg(target_os = "linux")]
+            Control::RemoteApprovalReply(input) => {
+                let _ = input.reply.send(Err(Error::Conflict));
+            }
             Control::Observe(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }
@@ -2415,6 +3467,10 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::PromptInput(input) => input.reply_with(Err(Error::Conflict)),
+            #[cfg(target_os = "linux")]
+            Control::Grid(_, _, _, reply) => {
+                let _ = reply.send(Err(Error::Conflict));
+            }
             Control::Resize(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }
@@ -2521,6 +3577,7 @@ mod tests {
             .await
             .unwrap();
         let scope = PromptAuthority::Local {
+            checked: None,
             binding: binding.clone(),
             grant,
             actor_gate,
@@ -2710,6 +3767,7 @@ mod tests {
             files,
             Arc::new(Semaphore::new(2)),
             RenderBudget::default(),
+            None,
         )
         .await
         .unwrap();
@@ -2753,6 +3811,7 @@ mod tests {
             files,
             Arc::new(Semaphore::new(2)),
             RenderBudget::default(),
+            None,
         )
         .await
         .unwrap();
@@ -2815,6 +3874,7 @@ mod tests {
                 stop,
                 RenderBudget::default(),
                 Arc::new(observation::Activity::default()),
+                None,
             ),
         )
         .await
@@ -2893,6 +3953,7 @@ mod tests {
                 stop,
                 RenderBudget::default(),
                 Arc::new(observation::Activity::default()),
+                None,
             )
             .await
         });

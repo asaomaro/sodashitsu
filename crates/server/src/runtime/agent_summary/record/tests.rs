@@ -9,6 +9,7 @@ fn saved_settings_use_generation_normalization_and_validation() {
         model: "GPT-6".into(),
         effort: "high".into(),
         notification_summary: true,
+        auto_update: false,
     };
     assert_eq!(Settings::from_saved(&saved).unwrap().model, "gpt-6");
     saved.effort = "invalid".into();
@@ -20,12 +21,12 @@ fn saved_settings_use_generation_normalization_and_validation() {
 
 fn sample() -> Record {
     Record {
-        key: Key {
-            engine: Engine::Claude,
+        key: SourceKey {
+            engine: ReportedEngine::Core(Engine::Claude),
             session: SessionId::parse("summary-record").unwrap(),
         },
         settings: Settings {
-            engine: Engine::Codex,
+            engine: Engine::Codex.into(),
             model: "test-model".to_owned(),
             effort: "medium".to_owned(),
         },
@@ -45,8 +46,8 @@ fn summary_cache_record_is_closed_and_bound_to_one_exact_source() {
         Record::parse(encoded.as_bytes(), &original.key).unwrap(),
         original
     );
-    let other = Key {
-        engine: Engine::Codex,
+    let other = SourceKey {
+        engine: ReportedEngine::Core(Engine::Codex),
         session: original.key.session.clone(),
     };
     assert_ne!(original.key.filename(), other.filename());
@@ -252,4 +253,55 @@ async fn summary_cache_staging_io_failure_preserves_previous_bytes() {
         Some(original)
     );
     fixture.finish().await;
+}
+
+#[test]
+fn source_cache_is_distinct_from_runner_identity_and_keeps_core_names() {
+    let core = Key {
+        engine: Engine::Claude,
+        session: SessionId::parse("0452ef55-ed70-4f22-9fd7-0c2b457f8f2e").unwrap(),
+    };
+    let source = SourceKey::from(&core);
+    let copilot = SourceKey {
+        engine: ReportedEngine::Copilot,
+        session: core.session.clone(),
+    };
+    assert!(source.matches_runner(&core));
+    assert!(!copilot.matches_runner(&core));
+    assert_ne!(source.filename(), copilot.filename());
+    let expected = "summary-38d8fc62b36887ff06fa4cd65c59cb8aa014674c338038bc78005ba1919dbc9e.json";
+    assert_eq!(source.filename(), expected);
+    let mut record = sample();
+    record.key = copilot.clone();
+    let encoded = record.encode().unwrap();
+    assert_eq!(Record::parse(encoded.as_bytes(), &copilot).unwrap(), record);
+    assert!(Record::parse(encoded.as_bytes(), &source).is_err());
+    record.key.session = SessionId::parse("non-uuid").unwrap();
+    assert!(record.encode().is_err());
+}
+
+#[test]
+fn oneshot_success_keeps_time_without_creating_a_dedicated_session() {
+    let mut record = sample();
+    record.settings.engine = RunnerKind::Muse;
+    record.execution = Some(Execution {
+        session: None,
+        generation: None,
+        created_at: 123,
+    });
+    let encoded = record.encode().unwrap();
+    let raw: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+    assert!(raw["session_id"].is_null());
+    assert!(raw["session_generation"].is_null());
+    assert_eq!(raw["updated_at_ms"], 123);
+    assert_eq!(
+        Record::parse(encoded.as_bytes(), &record.key).unwrap(),
+        record
+    );
+    let mut invalid = raw.clone();
+    invalid["session_id"] = json!("dedicated-123");
+    assert!(Record::parse(&serde_json::to_vec(&invalid).unwrap(), &record.key).is_err());
+    invalid = raw;
+    invalid["summary_kind"] = json!("codex");
+    assert!(Record::parse(&serde_json::to_vec(&invalid).unwrap(), &record.key).is_err());
 }

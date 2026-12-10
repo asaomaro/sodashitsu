@@ -47,6 +47,40 @@ fn cancel() -> Cancellation {
 }
 
 #[test]
+fn copilot_history_resume_uses_fixed_two_arguments_and_revalidates_id() {
+    use sodashitsu_protocol::{agent_history::ResumeSessionId, agent_report::ReportedEngine};
+    let fixture = Fixture::new();
+    let id = "12345678-1234-4234-8234-123456789abc";
+    let launch = InitialLaunch::resume(
+        &fixture.0,
+        ReportedEngine::Copilot,
+        &ResumeSessionId::parse(id).unwrap(),
+        &fixture.path(),
+        &cancel(),
+    )
+    .unwrap();
+    assert_eq!(launch.program().file_name().unwrap(), "copilot");
+    assert_eq!(
+        launch.args(),
+        &[OsString::from("--resume"), OsString::from(id)]
+    );
+    launch.verify_before_spawn().unwrap();
+    for bad in ["short", "00000000-0000-0000-0000-000000000000"] {
+        let id = ResumeSessionId::parse(bad).unwrap();
+        assert!(matches!(
+            InitialLaunch::resume(
+                &fixture.0,
+                ReportedEngine::Copilot,
+                &id,
+                &fixture.path(),
+                &cancel()
+            ),
+            Err(Error::Invalid)
+        ));
+    }
+}
+
+#[test]
 fn machine_instruction_uses_one_literal_argument_and_the_pinned_local_directory() {
     use crate::{Id, machine_operator::Instruction};
     use sodashitsu_protocol::agent_report::Engine;
@@ -480,4 +514,44 @@ fn interactive_uses_fixed_executable_and_revalidates_it() {
             Err(Error::Changed)
         ));
     }
+}
+
+#[test]
+fn agy_resume_uses_fixed_conversation_argument() {
+    use sodashitsu_protocol::{agent_history::ResumeSessionId, agent_report::ReportedEngine};
+    let fixture = Fixture::new();
+    let id = "12345678-1234-4234-8234-123456789abc";
+    let launch = InitialLaunch::resume(
+        &fixture.0,
+        ReportedEngine::Agy,
+        &ResumeSessionId::parse(id).unwrap(),
+        &fixture.path(),
+        &cancel(),
+    )
+    .unwrap();
+    assert_eq!(launch.program().file_name().unwrap(), "agy");
+    assert_eq!(
+        launch.args(),
+        &[OsString::from("--conversation"), OsString::from(id)]
+    );
+}
+
+#[test]
+fn muse_resume_uses_literal_uuid_v7() {
+    use sodashitsu_protocol::{agent_history::ResumeSessionId, agent_report::ReportedEngine};
+    let fixture = Fixture::new();
+    let id = "01991b28-c400-7000-8000-000000000001";
+    let launch = InitialLaunch::resume(
+        &fixture.0,
+        ReportedEngine::Muse,
+        &ResumeSessionId::parse(id).unwrap(),
+        &fixture.path(),
+        &cancel(),
+    )
+    .unwrap();
+    assert_eq!(launch.program().file_name().unwrap(), "muse");
+    assert_eq!(
+        launch.args(),
+        &[OsString::from("resume"), OsString::from(id)]
+    );
 }

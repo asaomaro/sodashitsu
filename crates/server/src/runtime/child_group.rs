@@ -10,7 +10,7 @@ use nix::{
 use std::{
     fs::{self, File},
     io::{self, Read},
-    process::{Child, ChildStderr, ChildStdout, ExitStatus},
+    process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus},
 };
 
 /// The child has been launched with its process group set to its own PID.
@@ -27,6 +27,10 @@ impl ChildGroup {
             child: Some(child),
             signalled: false,
         }
+    }
+
+    pub(super) fn take_stdin(&mut self) -> Option<ChildStdin> {
+        self.child.as_mut()?.stdin.take()
     }
 
     pub(super) fn take_stdout(&mut self) -> Option<ChildStdout> {
@@ -55,6 +59,15 @@ impl ChildGroup {
                     return Err(io::Error::from(error));
                 }
             }
+        }
+    }
+
+    /// Graceful first signal for Muse; `terminate` still sends SIGKILL later.
+    pub(super) fn terminate_gracefully(&mut self) -> io::Result<()> {
+        self.require_child()?;
+        match killpg(self.pid, Signal::SIGTERM) {
+            Ok(()) | Err(Errno::ESRCH) => Ok(()),
+            Err(error) => Err(io::Error::from(error)),
         }
     }
 

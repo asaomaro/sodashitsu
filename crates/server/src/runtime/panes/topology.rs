@@ -28,6 +28,54 @@ impl State {
         }
         Ok(change)
     }
+    /// Only the workspaces captured by a confirmed browser close may lose protected bindings.
+    pub(super) fn plan_confirmed_workspace_close(
+        expected: &SessionDocument,
+        ids: &[Uuid],
+    ) -> Result<Change> {
+        let unique: std::collections::BTreeSet<_> = ids.iter().copied().collect();
+        if unique.len() != ids.len()
+            || ids.is_empty()
+            || ids
+                .iter()
+                .any(|id| !expected.snapshot().workspaces.iter().any(|w| w.id == *id))
+        {
+            return Err(Error::Conflict);
+        }
+        let edit = if ids.len() == 1 {
+            Edit::CloseWorkspace {
+                workspace_id: ids[0],
+            }
+        } else {
+            Edit::CloseWorkspaces {
+                workspace_ids: ids.to_vec(),
+            }
+        };
+        let change = expected.plan(edit, now()?).map_err(|error| match error {
+            EditError::InvalidInput => Error::InvalidInput,
+            EditError::Conflict => Error::Conflict,
+            EditError::NotFound => Error::NotFound,
+            EditError::Limit => Error::Busy,
+            EditError::Entropy => Error::Internal,
+        })?;
+        if change
+            .document
+            .snapshot()
+            .workspaces
+            .iter()
+            .any(|w| unique.contains(&w.id))
+        {
+            return Err(Error::Conflict);
+        }
+        let before = protected(expected)
+            .into_iter()
+            .filter(|(_, p)| !unique.contains(&p.scope_id()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        if before != protected(&change.document) {
+            return Err(Error::Conflict);
+        }
+        Ok(change)
+    }
     pub(super) async fn apply_change(
         &mut self,
         expected: Arc<SessionDocument>,
@@ -132,7 +180,7 @@ impl State {
         #[cfg(target_os = "linux")] mut live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
     ) -> Result<serde_json::Value> {
         super::super::preflight(&change.document).map_err(|_| Error::InvalidInput)?;
-        // A Change currently adds at most one pane. Allocate its run IDs before OS IO.
+        // Allocate terminal run IDs before any OS IO; app panes do not spawn.
         let terminals: Vec<_> = change
             .added
             .iter()
@@ -345,12 +393,20 @@ enum Protected<'a> {
         tab: Uuid,
         pane: Uuid,
         binding: &'a sodashitsu_domain::AppBinding,
+        perspective: Option<sodashitsu_domain::AppPerspective>,
     },
     View {
         scope: Scope<'a>,
         tab: Uuid,
         binding: &'a sodashitsu_domain::ViewBinding,
     },
+}
+impl Protected<'_> {
+    fn scope_id(&self) -> Uuid {
+        match self {
+            Self::Main { scope, .. } | Self::View { scope, .. } => scope.id,
+        }
+    }
 }
 fn protected(document: &SessionDocument) -> std::collections::BTreeMap<Uuid, Protected<'_>> {
     let mut bindings = std::collections::BTreeMap::new();
@@ -370,6 +426,7 @@ fn protected(document: &SessionDocument) -> std::collections::BTreeMap<Uuid, Pro
                             tab: t.id,
                             pane: p.id,
                             binding,
+                            perspective: t.app_perspective,
                         },
                     );
                 }
@@ -502,6 +559,70 @@ mod tests {
             .unwrap();
         let workspace = serde_json::from_value(created["workspace_id"].clone()).unwrap();
         (server, secret, workspace)
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn terminal_launch_rejects_revoked_connection_and_survives_caller_cancellation() {
+        use sodashitsu_protocol::terminal_launch::{Cwd, Intent, Request};
+        let temp = Temp::new();
+        let (server, secret, workspace_id) = setup(&temp).await;
+        let shared = server.shared.clone();
+        let request = || Request {
+            intent: Intent::AddTab { workspace_id },
+            cwd: Cwd::Path {
+                path: temp.0.to_str().unwrap().into(),
+            },
+        };
+        let lease = shared
+            .clients
+            .register(&shared.auth, secret.clone())
+            .unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        drop(lease);
+        assert!(matches!(
+            shared
+                .panes
+                .call(secret.clone(), Operation::TerminalLaunch(request(), grant))
+                .await,
+            Err(Error::Unauthorized)
+        ));
+        assert_eq!(
+            shared.panes.current().unwrap().snapshot().workspaces[0]
+                .tabs
+                .len(),
+            1
+        );
+        let lease = shared
+            .clients
+            .register(&shared.auth, secret.clone())
+            .unwrap();
+        let grant = lease.grant(&shared.auth).unwrap();
+        let mut changes = shared.panes.changed();
+        let (entered, release) = shared.files.pause_next_domain_save();
+        let operation = Operation::TerminalLaunch(request(), grant);
+        let caller = {
+            let shared = shared.clone();
+            let secret = secret.clone();
+            tokio::spawn(async move { shared.panes.call(secret, operation).await })
+        };
+        tokio::time::timeout(Duration::from_secs(2), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        caller.abort();
+        let _ = caller.await;
+        drop(release);
+        tokio::time::timeout(Duration::from_secs(2), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            shared.panes.current().unwrap().snapshot().workspaces[0]
+                .tabs
+                .len(),
+            2
+        );
+        drop(lease);
+        server.shutdown().await.unwrap();
     }
     async fn wait_pid(temp: &Temp) -> u32 {
         tokio::time::timeout(Duration::from_secs(2), async {

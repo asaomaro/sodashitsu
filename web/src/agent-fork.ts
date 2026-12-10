@@ -14,6 +14,7 @@ export interface ForkOperation {
 const unavailableReasons = [
   'no_session_id', 'bad_session_id', 'wrong_engine', 'no_agent', 'reported_agent_changed',
   'unsupported_shell', 'working_directory_unavailable', 'executable_unavailable',
+  'name_unavailable',
 ] as const;
 const failureReasons = [
   'detection_timeout', 'readiness_timeout', 'agent_changed', 'wrong_engine',
@@ -35,7 +36,7 @@ export type ForkFailureReason = typeof failureReasons[number];
 export type ForkGitReason = typeof gitCheckoutReasons[number];
 type Unavailable = { status: 'unavailable'; reason: ForkUnavailableReason };
 
-export type ForkEngine = 'claude' | 'codex';
+export type ForkEngine = 'claude' | 'codex' | 'muse' | 'copilot';
 export type ForkPreview = { status: 'available'; engine: ForkEngine; session_head: string; preview_id: UUID } | Unavailable;
 export type ForkLaunch = Unavailable
   | (ForkOperation & { status: 'launched' | 'shell_not_ready' })
@@ -56,7 +57,7 @@ export interface ForkCheckout {
 
 export type ForkWorktreePreview =
   | { status: 'available'; session_head: string; preview_id: UUID; suggested_branch: string;
-      dirty_count: number | null; checkout: ForkCheckout | null }
+      repo_root: string; first_notice_available: boolean | null; dirty_count: number | null; checkout: ForkCheckout | null }
   | { status: 'unavailable'; reason: ForkUnavailableReason | typeof gitInspectionReasons[number] };
 
 export type ForkWorktreeLaunch = Unavailable | { status: 'checkout_rejected'; reason: ForkGitReason }
@@ -100,7 +101,7 @@ export function forkPreview(value: unknown): ForkPreview {
     case 'unavailable': return unavailable(value);
     case 'available': {
       const row = object(value, ['status', 'engine', 'session_head', 'preview_id']);
-      return { status: 'available', engine: reasonOf(row.engine, ['claude', 'codex'] as const),
+      return { status: 'available', engine: reasonOf(row.engine, ['claude', 'codex', 'muse', 'copilot'] as const),
         session_head: forkSessionHead(row.session_head), preview_id: uuid(row.preview_id) };
     }
     default: throw new ProtocolError();
@@ -155,10 +156,11 @@ export function forkWorktreePreview(value: unknown, branch?: string): ForkWorktr
     return { status, reason: reasonOf(reason, [...unavailableReasons, ...gitInspectionReasons]) };
   }
   if (status !== 'available') throw new ProtocolError();
-  const row = object(value, ['status', 'session_head', 'preview_id', 'git']);
+  const row = object(value, ['status', 'session_head', 'preview_id', 'git', 'first_notice_available']);
   const git = object(row.git, ['repo_root', 'repo_name', 'suggested_branch', 'dirty_count',
     'branch_exists', 'target_occupied', 'target_path', 'checkout_revision']);
-  worktreePath(git.repo_root);
+  const repo_root = worktreePath(git.repo_root);
+  if (branch === undefined ? row.first_notice_available !== null : typeof row.first_notice_available !== 'boolean') throw new ProtocolError();
   const repoName = text(git.repo_name, 255);
   if (!repoName || repoName.includes('/') || repoName.includes('\0')) throw new ProtocolError();
   let checkout: ForkCheckout | null = null;
@@ -172,7 +174,7 @@ export function forkWorktreePreview(value: unknown, branch?: string): ForkWorktr
       target_path: worktreePath(git.target_path), checkout_revision: worktreeRevision(git.checkout_revision) };
   }
   return { status, session_head: forkSessionHead(row.session_head), preview_id: uuid(row.preview_id),
-    suggested_branch: worktreeBranch(git.suggested_branch),
+    suggested_branch: worktreeBranch(git.suggested_branch), repo_root, first_notice_available: row.first_notice_available as boolean | null,
     dirty_count: git.dirty_count === null ? null : integer(git.dirty_count, 0, Number.MAX_SAFE_INTEGER), checkout };
 }
 

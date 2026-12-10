@@ -24,6 +24,9 @@ struct Link {
     rule: Rule,
     limit: u16,
     paused: bool,
+    used: u16,
+    user_paused: bool,
+    limit_reached: bool,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -112,6 +115,9 @@ impl Settings {
                 || !directions.insert((l.from, l.to, l.rule.kind()))
                 || (l.rule.kind() != "trigger" && !supervisors.insert((l.from, l.rule.kind())))
                 || !(1..=100).contains(&l.limit)
+                || l.used > 100
+                || l.limit_reached != (l.used >= l.limit)
+                || l.paused != (l.user_paused || l.limit_reached)
                 || !l.rule.valid()
             {
                 return None;
@@ -1772,5 +1778,19 @@ mod tests {
         assert!(sent.is_empty());
         assert!(form.page == Page::PaneConfirm);
         assert_eq!(form.key(enter(), true).1.unwrap().method, "graph_pane_add");
+    }
+    #[test]
+    fn settings_requires_public_usage_and_accepts_lowered_limits() {
+        let mut value = json!({"revision":1,"paused":false,"links":[{
+            "id":Uuid::from_u128(1),"from":Uuid::from_u128(2),"to":Uuid::from_u128(3),
+            "rule":{"kind":"supervise"},"limit":1,"used":2,"user_paused":true,"limit_reached":true,"paused":true
+        }]});
+        assert!(Settings::decode(&value.to_string()).is_some());
+        value["links"][0].as_object_mut().unwrap().remove("used");
+        assert!(Settings::decode(&value.to_string()).is_none());
+        value["links"][0]["used"] = json!(101);
+        assert!(Settings::decode(&value.to_string()).is_none());
+        value["links"][0]["used"] = json!(0);
+        assert!(Settings::decode(&value.to_string()).is_none());
     }
 }

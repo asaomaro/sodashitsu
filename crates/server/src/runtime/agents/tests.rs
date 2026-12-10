@@ -410,7 +410,7 @@ async fn actual_worker_returns_an_owned_sample_and_keeps_admission_until_settlem
     let work = admission
         .start(pty.observation_probe(), Instant::now() + IO_TIMEOUT)
         .unwrap();
-    let Read::Snapshot(sample) = work.wait().await.unwrap() else {
+    let Read::Snapshot(sample, _) = work.wait().await.unwrap() else {
         panic!("actual owned sample")
     };
     assert_eq!(sample.processes()[0].pid(), pty.pid());
@@ -490,7 +490,7 @@ async fn held_observation_uses_the_same_physical_slots_without_renewing_login() 
     let read = admitted
         .start(probe.observation_probe(), Instant::now() + IO_TIMEOUT)
         .unwrap();
-    assert!(matches!(read.wait().await.unwrap(), Read::Snapshot(_)));
+    assert!(matches!(read.wait().await.unwrap(), Read::Snapshot(_, _)));
     assert!(
         f.context
             .confirm_image(image, Instant::now() + IO_TIMEOUT)

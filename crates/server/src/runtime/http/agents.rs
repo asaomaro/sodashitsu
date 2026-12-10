@@ -161,12 +161,14 @@ async fn usage(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Byte
         }
         let target = bind_request(&shared, &headers, &body)?;
         let request = target.request();
-        let scope = shared.panes.binding_scope(target).await?;
-        let reading = shared.agent_usage.read(scope, deadline).await?;
-        let body = reading
-            .encode(request.workspace_id(), request.pane_id(), request.run_id())
-            .map_err(|_| Failure::Internal)?;
-        Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+        let scope = shared.panes.usage_scope(target, None).await?;
+        let (reading, scope) = shared.agent_usage.read_current(scope, deadline).await?;
+        scope.publish_usage_http(|| {
+            let body = reading
+                .encode(request.workspace_id(), request.pane_id(), request.run_id())
+                .map_err(|_| Failure::Internal)?;
+            Ok(([(header::CONTENT_TYPE, "application/json")], body).into_response())
+        })
     }
     .await;
     result.unwrap_or_else(error)
@@ -204,17 +206,18 @@ async fn read_report(
                 reply["status"] = json!(status);
                 reply["agent"] = agent;
             }
-            ReportSnapshot::Subagents(snapshot) => {
+            ReportSnapshot::Subagents(snapshot, report_revision) => {
                 let agents: Vec<_> = snapshot.agents.iter()
-                    .map(|agent| json!({"agent_id":agent.id.as_str(), "agent_type":agent.kind.as_str()}))
+                    .map(|agent| json!({"agent_id":agent.id.as_str(), "agent_type":agent.kind.as_str(), "started_at_ms":agent.started_at_ms}))
                     .collect();
                 reply["status"] = json!(if snapshot.count.is_some() { "reported" } else { "unreported" });
                 reply["count"] = json!(snapshot.count);
                 reply["agents"] = json!(agents);
                 reply["list_truncated"] = json!(snapshot.list_truncated);
                 reply["count_incomplete"] = json!(snapshot.count_incomplete);
+                reply["report_revision"] = json!(report_revision);
             }
-            ReportSnapshot::WorkBinding(_) => return Err(Failure::Internal),
+            ReportSnapshot::WorkBinding(_) | ReportSnapshot::Child(..) | ReportSnapshot::ChildUsage(..) => return Err(Failure::Internal),
         }
         let response = serde_json::to_vec(&reply).map_err(|_| Failure::Internal)?;
         if response.len() > REPORT_RESPONSE_BYTES {

@@ -8,7 +8,7 @@ const tick=async()=>{for(let i=0;i<100;i++)await Promise.resolve();};
 const stores:AppOperations[]=[],release:(()=>void)[]=[];
 afterEach(async()=>{const closing=stores.splice(0).map(store=>store.dispose());for(const done of release.splice(0))done();await Promise.all(closing);vi.useRealTimers();});
 function deferred<T>(cleanup:T){let resolve!:(v:T)=>void;const promise=new Promise<T>(r=>{resolve=r;});release.push(()=>resolve(cleanup));return {promise,resolve};}
-const intent=():AppIntent=>({kind:'config',expected_revision:1,change:{kind:'create',workspace_id:W,selection:appSelectionFixture()}});
+const intent=():AppIntent=>({kind:'config',expected_revision:1,change:{kind:'create',workspace_id:W,label:'App',selection:appSelectionFixture()}});
 const queued=(id:string,domain:AppDomain='config')=>appOperation(rawAppOperationFixture(domain,id),domain);
 function saved(id:string,domain:AppDomain='config',privateValue='done'):AppOperation{
  return appOperation({...rawAppOperationFixture(domain,id),status:'succeeded',effect:domain==='config'?'applied':'enqueued',delivery:domain==='config'?'unknown':'enqueued',result_json:domain==='config'?JSON.stringify({outcome:{tab_id:T,pane_id:P,instance_id:I},published:true,source_revision:2}):JSON.stringify({value:privateValue})},domain);
@@ -143,4 +143,18 @@ describe('current configuration result variants',()=>{
   ];
   for(const [input,outcome] of cases){const id=crypto.randomUUID();f.setSend(async()=>appOperation({...saved(id),result_json:JSON.stringify({outcome,published:true,source_revision:2})},'config'));f.store.submit(id,input);await tick();expect(f.store.get(id)?.record?.status).toBe('succeeded');const exposed=f.store.get(id)!;exposed.record!.error='modified';expect(f.store.get(id)?.record?.error).toBeNull();}
  });
+});
+
+it('checks the current owner immediately before physical dispatch and never sends an invalidated intent',async()=>{
+ const f=fixture(),id=crypto.randomUUID();let current=true;
+ f.store.submit(id,intent(),()=>current);current=false;await tick();
+ expect(f.sends).toEqual([]);expect(f.store.get(id)?.attempted).toBe(false);expect(f.store.get(id)?.error).toBe('stale_connection');
+ await vi.advanceTimersByTimeAsync(10000);expect(f.reads).toEqual([]);
+});
+
+it('accepts a published perspective no-op as an updated=false result',async()=>{
+ const f=fixture(),id=crypto.randomUUID();
+ f.setSend(async id=>appOperation({...rawAppOperationFixture('config',id),status:'succeeded',effect:'applied',delivery:'unknown',result_json:JSON.stringify({outcome:{updated:false},published:true,source_revision:2})},'config'));
+ f.store.submit(id,{kind:'config',expected_revision:1,change:{kind:'set_perspective',tab_id:T,perspective:'terminal'}});await tick();
+ expect(f.store.get(id)?.record?.status).toBe('succeeded');expect(f.store.get(id)?.error).toBeNull();expect(f.sends).toHaveLength(1);
 });

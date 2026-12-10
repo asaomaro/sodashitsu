@@ -1,3 +1,4 @@
+import { themeRenderer } from './theme';
 import { Marked } from 'marked';
 import { CONTENT_BYTES, action, type Action, type ParentMessage } from './protocol';
 import { sanitize } from './sanitize';
@@ -6,6 +7,7 @@ import { text, ProtocolError } from '../protocol';
 const markdown = new Marked({ async: false, gfm: true });
 export function mountStatic(window: Window & typeof globalThis, root: HTMLElement, send: (value: Omit<Action, 'type'>) => void) {
   let rendered = false, closed = false;
+  const theme = themeRenderer(window);
   let lastFocus: HTMLElement | null = null;
   const focusElement = window.HTMLElement.prototype.focus, matches = window.Element.prototype.matches;
   const remember = (event: FocusEvent) => { if (!closed && event.target instanceof window.HTMLElement && root.contains(event.target)) lastFocus = event.target; };
@@ -51,10 +53,12 @@ export function mountStatic(window: Window & typeof globalThis, root: HTMLElemen
     render(message: Extract<ParentMessage, { type: 'render' }>) {
       if (closed || rendered || message.format === 'script-html') throw new ProtocolError();
       const content = text(message.content, CONTENT_BYTES);
+      theme.apply(message.appearance);
       rendered = true;
-      if (message.format === 'text') root.textContent = content;
+      if (message.format === 'text') { const pre = window.document.createElement('pre'); pre.className = 'soda-text'; pre.textContent = content; root.replaceChildren(pre); }
       else root.replaceChildren(sanitize(window, message.format === 'markdown' ? markdown.parse(content, { async: false }) : content));
     },
+    theme(value:import('./protocol').Appearance) { if(closed||!rendered)throw new ProtocolError();theme.apply(value); },
     close() {
       if (closed) return;
       closed = true; lastFocus = null; root.removeEventListener('focusin', remember); window.removeEventListener('focus', restore); root.removeEventListener('click', click); root.removeEventListener('submit', submit); root.replaceChildren();

@@ -166,3 +166,17 @@ onBeforeUnmount(() => {
       @input="input" @clipboard-image="paste" @dropped-file="drop" @resize="resize" @notice="show" />
   </main>
 </template>
+
+<style scoped>
+.app-shell{height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--soda-bg,#191b25);color:var(--soda-fg,#f1f2f5);font-family:var(--soda-font-ui,Inter,'Noto Sans JP',system-ui,sans-serif)}
+.terminal-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:13px 18px;background:var(--soda-surface,#242632);border-bottom:1px solid var(--soda-border,#343846)}
+.terminal-heading{flex:1;min-width:120px;overflow:hidden}
+.terminal-heading strong,.terminal-heading small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.terminal-heading small{margin-top:4px;color:var(--soda-muted,#a4a9be);font-size:11px}
+.connection{font-size:12px;color:var(--soda-muted,#a4a9be);white-space:nowrap}
+.connection::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:#e8bd77}
+.connection[data-phase=ready]::before{background:#74d9ad}
+.notice{margin:0;padding:9px 20px;background:#463440;color:#ffe0e7;font-size:13px}
+:deep(.terminal-host){flex:1;min-height:0;min-width:0;overflow:hidden;padding:8px 0 0 8px}
+:deep(.terminal-host .xterm){height:100%}
+</style>

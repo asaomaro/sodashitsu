@@ -1,10 +1,10 @@
 //! Prepare bounded summary input from the existing conversation record and cursor.
-use super::{FILE_BYTES, Sources, conversation::revision};
+use super::{FILE_BYTES, Sources, conversation::revision, copilot};
 use crate::conversation;
 use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
 use sodashitsu_protocol::{
     agent_conversation::{Cursor, Message},
-    agent_report::{Engine, SessionId},
+    agent_report::{ReportedEngine, SessionId},
 };
 use std::{collections::VecDeque, fmt};
 
@@ -13,7 +13,7 @@ const PAGES: usize = 50;
 const TEXT_UNITS: usize = 100_000;
 
 pub struct SummaryInput {
-    pub engine: Engine,
+    pub engine: ReportedEngine,
     pub session_id: SessionId,
     pub start: Cursor,
     pub end: Cursor,
@@ -45,7 +45,7 @@ impl Sources {
     pub fn summary_input(
         &self,
         context: &Context,
-        engine: Engine,
+        engine: ReportedEngine,
         session: &SessionId,
         previous: Option<&Cursor>,
     ) -> Result<Option<SummaryInput>> {
@@ -60,16 +60,24 @@ impl Sources {
     pub fn summary_input_since(
         &self,
         context: &Context,
-        engine: Engine,
+        engine: ReportedEngine,
         session: &SessionId,
         previous: Option<(&Cursor, u64)>,
     ) -> Result<Option<SummaryInput>> {
-        let (mut snapshot, search_incomplete) = self.with_conversation_record(
+        let (snapshot, search_incomplete) = self.with_conversation_record(
             context,
-            engine.into(),
+            engine,
             session,
             FILE_BYTES,
             |search, record| {
+                if engine == ReportedEngine::Copilot
+                    && !copilot::matching_header(context, &record.file, session)?
+                {
+                    if !record.still_named(context, search)? {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
+                    return Ok(None);
+                }
                 let observed_size = record.file.metadata().len;
                 let start = match previous {
                     Some((cursor, last_size))
@@ -105,7 +113,7 @@ impl Sources {
                 if !record.still_named(context, search)? {
                     return Err(Error::new(Kind::IdentityChanged, Stage::Read));
                 }
-                Ok(SummaryInput {
+                Ok(Some(SummaryInput {
                     engine,
                     session_id: session.clone(),
                     start,
@@ -114,9 +122,10 @@ impl Sources {
                     messages: captured.messages.into(),
                     history_incomplete: captured.history_incomplete,
                     blocked_by_record: captured.blocked_by_record,
-                })
+                }))
             },
         )?;
+        let mut snapshot = snapshot.flatten();
         if let Some(snapshot) = &mut snapshot {
             snapshot.history_incomplete |= search_incomplete;
         }
@@ -127,16 +136,24 @@ impl Sources {
     pub fn verify_summary_cursor(
         &self,
         context: &Context,
-        engine: Engine,
+        engine: ReportedEngine,
         session: &SessionId,
         expected: &Cursor,
     ) -> Result<Option<u64>> {
         let (length, _) = self.with_conversation_record(
             context,
-            engine.into(),
+            engine,
             session,
             FILE_BYTES,
             |search, record| {
+                if engine == ReportedEngine::Copilot
+                    && !copilot::matching_header(context, &record.file, session)?
+                {
+                    if !record.still_named(context, search)? {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
+                    return Ok(None);
+                }
                 let size = record.file.metadata().len;
                 let matches = expected.offset() <= size
                     && revision(context, &record.file, expected.offset())? == expected.revision();
@@ -158,7 +175,7 @@ struct Captured {
 }
 
 fn capture<E>(
-    engine: Engine,
+    engine: ReportedEngine,
     session: &SessionId,
     observed_size: u64,
     offset: u64,
@@ -178,7 +195,7 @@ fn capture<E>(
         }
         let limit = observed_size.min(captured.end + remaining);
         let page = conversation::page_with_scan_limit(
-            engine.into(),
+            engine,
             session,
             limit,
             captured.end,

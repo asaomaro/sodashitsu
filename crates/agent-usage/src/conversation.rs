@@ -93,7 +93,127 @@ pub(crate) fn message_text(value: &Value, engine: Engine) -> Option<(Role, Cow<'
     Some((role, text))
 }
 
-fn record(
+pub(crate) fn copilot_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
+    let role = match value["type"].as_str()? {
+        "user.message" => Role::User,
+        "assistant.message" => Role::Assistant,
+        _ => return None,
+    };
+    let payload = &value["data"];
+    if metadata_marker(&value["parentToolCallId"]) || metadata_marker(&payload["parentToolCallId"])
+    {
+        return None;
+    }
+    let text = payload["content"].as_str()?;
+    if text
+        .trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
+        .is_empty()
+    {
+        return None;
+    }
+    Some((role, Cow::Borrowed(text)))
+}
+
+pub(crate) fn agy_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
+    let role = match value["type"].as_str()? {
+        "USER_INPUT" => Role::User,
+        "PLANNER_RESPONSE" => Role::Assistant,
+        _ => return None,
+    };
+    let text = value["content"].as_str()?;
+    if text
+        .trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
+        .is_empty()
+    {
+        return None;
+    }
+    Some((role, Cow::Borrowed(text)))
+}
+
+pub(crate) fn muse_matches(value: &Value, session: &SessionId) -> bool {
+    value["schema_version"] == 1
+        && value["payload_schema_version"] == 1
+        && value["stream"]["kind"] == "session"
+        && value["stream"]["id"].as_str() == Some(session.as_str())
+}
+pub(crate) fn muse_message_text<'a>(
+    value: &'a Value,
+    session: &SessionId,
+) -> Option<(Role, Cow<'a, str>)> {
+    if !muse_matches(value, session) {
+        return None;
+    }
+    let payload = &value["payload"];
+    let (role, text) = match value["payload_type"].as_str()? {
+        "runtime.user_intent.accepted"
+            if payload["surface"] == "main"
+                && payload["semantic_kind"]["kind"] == "chat"
+                && payload["source_session_id"].as_str() == Some(session.as_str()) =>
+        {
+            let mut parts = Vec::new();
+            for message in payload["model_messages"].as_array()?.iter().take(8) {
+                for block in message["content"].as_array().into_iter().flatten().take(16) {
+                    if block["kind"] == "text" {
+                        if let Some(text) = block["text"].as_str() {
+                            parts.push(text);
+                        }
+                    }
+                }
+            }
+            (Role::User, Cow::Owned(parts.join("\n")))
+        }
+        "runtime.session"
+            if payload["kind"] == "run"
+                && payload["event"]["kind"] == "assistant_message_committed" =>
+        {
+            (
+                Role::Assistant,
+                Cow::Borrowed(payload["event"]["text"].as_str()?),
+            )
+        }
+        _ => return None,
+    };
+    if text
+        .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .is_empty()
+    {
+        return None;
+    }
+    Some((role, text))
+}
+fn text_blocks(value: &Value) -> Option<Cow<'_, str>> {
+    let text = value
+        .as_array()?
+        .iter()
+        .take(64)
+        .filter(|block| block["type"] == "text")
+        .filter_map(|block| block["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!text.trim().is_empty()).then_some(Cow::Owned(text))
+}
+
+pub(crate) fn grok_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
+    let (role, text) = match value["type"].as_str()? {
+        "user" if value["synthetic_reason"].is_null() || value["synthetic_reason"] == "human" => {
+            (Role::User, text_blocks(&value["content"])?)
+        }
+        "assistant" => (Role::Assistant, Cow::Borrowed(value["content"].as_str()?)),
+        _ => return None,
+    };
+    (!text.trim().is_empty()).then_some((role, text))
+}
+
+pub(crate) fn cursor_message_text(value: &Value) -> Option<(Role, Cow<'_, str>)> {
+    let role = match value["role"].as_str()? {
+        "user" => Role::User,
+        "assistant" => Role::Assistant,
+        _ => return None,
+    };
+    Some((role, text_blocks(&value["message"]["content"])?))
+}
+
+pub(crate) fn record(
     value: &Value,
     engine: ReportedEngine,
     session: &SessionId,
@@ -101,32 +221,38 @@ fn record(
 ) -> Option<(Message, bool)> {
     let (role, text) = match engine {
         ReportedEngine::Core(engine) => message_text(value, engine)?,
-        ReportedEngine::Copilot => {
-            let role = match value["type"].as_str()? {
-                "user.message" => Role::User,
-                "assistant.message" => Role::Assistant,
-                _ => return None,
-            };
-            let payload = &value["data"];
-            if metadata_marker(&value["parentToolCallId"])
-                || metadata_marker(&payload["parentToolCallId"])
-            {
-                return None;
-            }
-            let text = payload["content"].as_str()?;
-            if text
-                .trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
-                .is_empty()
-            {
-                return None;
-            }
-            (role, Cow::Borrowed(text))
-        }
+        ReportedEngine::Copilot => copilot_message_text(value)?,
+        ReportedEngine::Agy => agy_message_text(value)?,
+        ReportedEngine::Muse => muse_message_text(value, session)?,
+        ReportedEngine::Grok => grok_message_text(value)?,
+        ReportedEngine::Cursor => cursor_message_text(value)?,
     };
     let (text, shortened) = text_at_limit(&text, TEXT_UNITS);
-    let at = value["timestamp"]
-        .as_str()
-        .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned());
+    let at_value = if matches!(
+        engine,
+        ReportedEngine::Agy | ReportedEngine::Grok | ReportedEngine::Cursor
+    ) {
+        &value["created_at"]
+    } else {
+        &value["timestamp"]
+    };
+    let at = if engine == ReportedEngine::Muse {
+        value["recorded_at"]
+            .as_i64()
+            .filter(|n| n.unsigned_abs() <= sodashitsu_protocol::agent_usage::MAX_TOKENS)
+            .and_then(|n| jiff::Timestamp::from_millisecond(n.div_euclid(1000)).ok())
+            .map(|t| t.to_string())
+    } else {
+        at_value
+            .as_str()
+            .filter(|value| {
+                !matches!(
+                    engine,
+                    ReportedEngine::Agy | ReportedEngine::Grok | ReportedEngine::Cursor
+                ) || value.chars().count() <= 100
+            })
+            .map(|value| value[..value.floor_char_boundary(TIMESTAMP_BYTES)].to_owned())
+    };
     Some((
         Message {
             id: format!("{}:{}:{position}", engine.as_str(), session.as_str()),

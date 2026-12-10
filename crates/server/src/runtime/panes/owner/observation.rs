@@ -2,7 +2,9 @@ use crate::runtime::agents::{self, Admission, Failure, Read, Target};
 #[cfg(target_os = "linux")]
 use crate::runtime::lifecycle::RunSendGate;
 #[cfg(target_os = "linux")]
-use sodashitsu_agent_observation::{Evidence, Kind, detect, editable_composer};
+use sodashitsu_agent_observation::{
+    Evidence, Kind, copilot_fork_composer, detect, editable_composer, muse_fork_composer,
+};
 use sodashitsu_agent_observation::{Reply, Screen, Status, Tracker};
 use sodashitsu_persist::operation::Cancellation;
 #[cfg(target_os = "linux")]
@@ -22,9 +24,38 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 type Waiting = Pin<Box<dyn Future<Output = agents::Result<Read>> + Send>>;
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::runtime) enum DisplayValue {
+    Unknown,
+    Absent(Instant),
+    Observed(sodashitsu_agent_observation::DisplayState, u64),
+}
+
+#[cfg(target_os = "linux")]
+struct DisplaySignal(watch::Sender<DisplayValue>);
+#[cfg(target_os = "linux")]
+impl Default for DisplaySignal {
+    fn default() -> Self {
+        Self(watch::channel(DisplayValue::Unknown).0)
+    }
+}
+#[cfg(target_os = "linux")]
+impl DisplaySignal {
+    fn set(&self, value: DisplayValue) {
+        self.0.send_if_modified(|old| {
+            let changed = *old != value;
+            *old = value;
+            changed
+        });
+    }
+}
 /// Stop and IO acceptance share one atomic boundary: after stop, no late worker can start.
 #[derive(Default)]
 pub(super) struct Activity {
+    #[cfg(target_os = "linux")]
+    display: DisplaySignal,
     flags: AtomicU8,
     revision: AtomicU64,
     #[cfg(target_os = "linux")]
@@ -33,6 +64,10 @@ pub(super) struct Activity {
     pub(super) manual_input_gate: std::sync::Mutex<()>,
     #[cfg(target_os = "linux")]
     graph: AtomicU64,
+    #[cfg(target_os = "linux")]
+    resume_epoch: AtomicU64,
+    #[cfg(target_os = "linux")]
+    resume: std::sync::Mutex<Option<ResumeCandidate>>,
     #[cfg(target_os = "linux")]
     graph_run: std::sync::OnceLock<(Uuid, Uuid)>,
     #[cfg(target_os = "linux")]
@@ -49,6 +84,14 @@ pub(super) struct Activity {
 }
 
 #[cfg(target_os = "linux")]
+pub(in crate::runtime::panes) struct ResumeCandidate {
+    pub run: Uuid,
+    pub epoch: u64,
+    pub expires: Instant,
+    pub evidence: agents::ResumeEvidence,
+}
+
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(super) struct GraphGeneration(u64);
 
@@ -60,6 +103,33 @@ impl GraphGeneration {
 }
 
 impl Activity {
+    #[cfg(target_os = "linux")]
+    pub(super) fn invalidate_resume(&self) {
+        self.resume_epoch.fetch_add(1, Ordering::AcqRel);
+        if let Ok(mut slot) = self.resume.lock() {
+            *slot = None;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn take_resume(&self) -> Option<ResumeCandidate> {
+        self.resume.lock().ok()?.take()
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn resume_epoch(&self) -> u64 {
+        self.resume_epoch.load(Ordering::Acquire)
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn display_watch(&self) -> watch::Receiver<DisplayValue> {
+        self.display.0.subscribe()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn display_observed_at(&self) -> Option<u64> {
+        match *self.display.0.borrow() {
+            DisplayValue::Observed(_, observed_at) => Some(observed_at),
+            _ => None,
+        }
+    }
     pub(super) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
@@ -139,6 +209,33 @@ impl Activity {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn graph_exact(
+        &self,
+        generation: GraphGeneration,
+        expected: sodashitsu_agent_observation::GraphState,
+        now: Instant,
+    ) -> Option<impl Drop + '_> {
+        let observed = self.graph_observed.lock().ok()?;
+        let (epoch, state) = observed.as_ref()?;
+        let fresh = now
+            .checked_duration_since(expected.captured_at)
+            .is_some_and(|age| {
+                age < std::time::Duration::from_millis(
+                    sodashitsu_agent_observation::limits::FRESH_MS,
+                )
+            });
+        (*epoch == generation
+            && generation == self.graph_generation()
+            && fresh
+            && state.run_id == expected.run_id
+            && state.agent_id == expected.agent_id
+            && state.completed == expected.completed
+            && state.approval_round == expected.approval_round
+            && state.evidence == expected.evidence)
+            .then_some(observed)
+    }
+
+    #[cfg(target_os = "linux")]
     fn set_graph_observed(
         &self,
         observation: Option<(GraphGeneration, sodashitsu_agent_observation::GraphState)>,
@@ -181,8 +278,14 @@ struct Pending {
     screen: Option<Screen>,
     #[cfg(target_os = "linux")]
     fork_input_ready: [bool; 2],
+    #[cfg(target_os = "linux")]
+    muse_fork_ready: bool,
+    #[cfg(target_os = "linux")]
+    copilot_fork_ready: bool,
     foreground: ForegroundStamp,
     revision: u64,
+    #[cfg(target_os = "linux")]
+    resume_epoch: u64,
     captured: Instant,
     observed_at: u64,
     deadline: Instant,
@@ -206,6 +309,53 @@ pub(super) struct Observation {
     #[cfg(target_os = "linux")]
     desktop_actor: Option<(Uuid, ProcessImage)>,
 }
+/// A one-attempt graph input-image capture. The owning terminal consumes it;
+/// mixed/remote delivery authorities remain responsible for their own fences.
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) struct GraphDeliveryProof {
+    selection: super::GraphSelection,
+    agent: Uuid,
+    kind: Option<Kind>,
+    cause: Option<sodashitsu_domain::graph_links::trigger::Cause>,
+    deadline: Instant,
+    value: std::sync::Mutex<GraphDeliveryProofState>,
+}
+#[cfg(target_os = "linux")]
+enum GraphDeliveryProofState {
+    Empty,
+    Ready {
+        kind: Kind,
+        revision: u64,
+        actor: PinnedActor,
+    },
+    Consumed,
+}
+#[cfg(target_os = "linux")]
+impl GraphDeliveryProof {
+    pub(in crate::runtime) fn new(
+        selection: super::GraphSelection,
+        agent: Uuid,
+        kind: Option<Kind>,
+        cause: Option<sodashitsu_domain::graph_links::trigger::Cause>,
+        deadline: Instant,
+    ) -> Self {
+        Self {
+            selection,
+            agent,
+            kind,
+            cause,
+            deadline,
+            value: std::sync::Mutex::new(GraphDeliveryProofState::Empty),
+        }
+    }
+    pub(in crate::runtime) fn selection(&self) -> &super::GraphSelection {
+        &self.selection
+    }
+    pub(in crate::runtime) fn current(&self) -> bool {
+        Instant::now() < self.deadline && self.selection.current()
+    }
+}
+
 #[cfg(target_os = "linux")]
 struct DeliveryPin {
     scope: std::sync::Weak<crate::runtime::panes::GraphWrite>,
@@ -235,6 +385,28 @@ impl PinnedActor {
     }
 }
 impl Observation {
+    #[cfg(target_os = "linux")]
+    pub(super) fn mark_display_seen(
+        &mut self,
+        instance: Uuid,
+        sequence: u64,
+    ) -> Option<DisplayValue> {
+        let observed_at = self.activity.display_observed_at()?;
+        let tracker = self.tracker.as_mut()?;
+        let now = Instant::now();
+        tracker
+            .mark_display_seen(instance, sequence, now)
+            .then(|| ())?;
+        Some(DisplayValue::Observed(
+            tracker.display_state(now)?,
+            observed_at,
+        ))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn publish_display(&self, value: DisplayValue) {
+        self.activity.display.set(value);
+    }
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn take_graph_receipt_pause(&self) -> Option<super::GraphReceiptPause> {
         self.activity.graph_receipt_pause.lock().unwrap().take()
@@ -291,6 +463,39 @@ impl Observation {
     #[cfg(target_os = "linux")]
     pub(super) fn is_graph_owner(&self, selection: &super::GraphSelection) -> bool {
         Arc::ptr_eq(&self.activity, &selection.activity)
+    }
+
+    /// Consume only on the selected owner, once, before tail/prompt admission.
+    #[cfg(target_os = "linux")]
+    pub(super) fn take_graph_delivery_proof(
+        &self,
+        proof: &GraphDeliveryProof,
+    ) -> Option<(Kind, PinnedActor)> {
+        if !self.is_graph_owner(&proof.selection) || !proof.current() {
+            return None;
+        }
+        let old = {
+            let _run = proof.selection.run().lock_current()?;
+            let _observed =
+                proof
+                    .selection
+                    .lock_observed(proof.agent, proof.cause, Instant::now())?;
+            let mut value = proof.value.lock().ok()?;
+            std::mem::replace(&mut *value, GraphDeliveryProofState::Consumed)
+        };
+        match old {
+            GraphDeliveryProofState::Ready {
+                kind,
+                revision,
+                actor,
+            } if revision == self.revision()
+                && Instant::now() < actor.expires
+                && actor.current() =>
+            {
+                Some((kind, actor))
+            }
+            _ => None,
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -356,11 +561,17 @@ impl Observation {
         kind: Kind,
     ) -> Option<(PinnedActor, Arc<RunSendGate>)> {
         let actor = self.input_actor(id, kind)?;
+        Some((actor, self.key_actor_gate(id)))
+    }
+
+    /// Only after validating a dedicated owner-bound input proof for this id.
+    #[cfg(target_os = "linux")]
+    pub(super) fn key_actor_gate(&mut self, id: Uuid) -> Arc<RunSendGate> {
         self.retire_key_actor(Some(id));
         let (_, gate) = self
             .key_actor
             .get_or_insert_with(|| (id, Arc::new(RunSendGate::default())));
-        Some((actor, Arc::clone(gate)))
+        Arc::clone(gate)
     }
 
     #[cfg(target_os = "linux")]
@@ -463,6 +674,8 @@ impl Observation {
         if let Some(tracker) = &mut self.tracker {
             tracker.invalidate();
         }
+        #[cfg(target_os = "linux")]
+        self.activity.display.set(DisplayValue::Unknown);
     }
     pub(super) fn accept(
         &mut self,
@@ -514,28 +727,43 @@ impl Observation {
         };
         let target = job.admission.target().clone();
         #[cfg(target_os = "linux")]
-        let fork_input_ready = if target.completion().is_some() {
-            screen
-                .as_ref()
-                .map(|screen| [false, editable_composer(Kind::Codex, screen)])
-                .unwrap_or([false; 2])
-        } else {
-            target
-                .fork_input_record()
-                .and_then(|_| {
-                    let screen = Screen::capture_visible(terminal).ok()?;
-                    Some([
-                        editable_composer(Kind::Claude, &screen),
-                        editable_composer(Kind::Codex, &screen),
-                    ])
-                })
-                .unwrap_or([false; 2])
-        };
+        let (fork_input_ready, muse_fork_ready, copilot_fork_ready) =
+            if let Some(scope) = target.completion() {
+                let flags = screen
+                    .as_ref()
+                    .map(|screen| {
+                        [
+                            scope.kind() == Kind::Claude && editable_composer(Kind::Claude, screen),
+                            scope.kind() == Kind::Codex && editable_composer(Kind::Codex, screen),
+                        ]
+                    })
+                    .unwrap_or([false; 2]);
+                (flags, false, false)
+            } else if target.is_fork_read() {
+                Screen::capture_visible(terminal)
+                    .ok()
+                    .map(|screen| {
+                        let input = target.fork_input_record().is_some();
+                        (
+                            [
+                                input && editable_composer(Kind::Claude, &screen),
+                                input && editable_composer(Kind::Codex, &screen),
+                            ],
+                            input && muse_fork_composer(&screen, false),
+                            copilot_fork_composer(&screen, false),
+                        )
+                    })
+                    .unwrap_or(([false; 2], false, false))
+            } else {
+                ([false; 2], false, false)
+            };
         let mut deadline = captured + agents::IO_TIMEOUT;
         #[cfg(target_os = "linux")]
         if let Some(scope) = target.completion() {
             deadline = deadline.min(scope.deadline());
         }
+        #[cfg(target_os = "linux")]
+        let resume_epoch = self.activity.resume_epoch();
         match job.admission.start(self.probe.clone(), deadline) {
             Err(error) => {
                 #[cfg(target_os = "linux")]
@@ -545,7 +773,7 @@ impl Observation {
                 if ordinary {
                     self.clear();
                 }
-                let _ = job.reply.send(Err(error));
+                let _ = job.reply.reject_before_capture(error);
             }
             Ok(work) => {
                 let cancel = work.cancellation();
@@ -567,8 +795,14 @@ impl Observation {
                     screen,
                     #[cfg(target_os = "linux")]
                     fork_input_ready,
+                    #[cfg(target_os = "linux")]
+                    muse_fork_ready,
+                    #[cfg(target_os = "linux")]
+                    copilot_fork_ready,
                     foreground,
                     revision: self.revision(),
+                    #[cfg(target_os = "linux")]
+                    resume_epoch,
                     captured,
                     observed_at,
                     deadline,
@@ -666,7 +900,10 @@ impl Observation {
             self.activity.stop();
         }
         if let Some(tracker) = &mut self.tracker {
-            tracker.expire(now);
+            if tracker.expire(now) {
+                #[cfg(target_os = "linux")]
+                self.activity.display.set(DisplayValue::Unknown);
+            }
         }
         #[cfg(target_os = "linux")]
         if self.graph_input.as_ref().is_some_and(|pin| {
@@ -739,6 +976,8 @@ impl Observation {
             return;
         };
         let mut candidate = None;
+        #[cfg(target_os = "linux")]
+        let mut resume_evidence = None;
         let checked = (|| {
             pending.target.check()?;
             if closing || *stop.borrow() || reply.is_closed() {
@@ -758,7 +997,13 @@ impl Observation {
                 Err(_) => return Ok((Status::Unknown, None)),
             }
             match read? {
-                Read::Snapshot(sample) => {
+                Read::Snapshot(sample, evidence) => {
+                    #[cfg(target_os = "linux")]
+                    {
+                        resume_evidence = evidence;
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    let _ = evidence;
                     if sample.foreground() != pending.foreground {
                         return Ok((Status::Stale, None));
                     }
@@ -797,6 +1042,15 @@ impl Observation {
                             .agent()
                             .is_none_or(|agent| agent.id() != scope.actor(endpoint).agent_id)
                             || prepared.fresh_input_proof().is_none())
+                    {
+                        return Err(Failure::Changed);
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(proof) = pending.target.graph_delivery_proof()
+                        && (value.agent().is_none_or(|agent| {
+                            agent.id() != proof.agent
+                                || proof.kind.is_some_and(|kind| kind != agent.kind())
+                        }) || prepared.fresh_input_proof().is_none())
                     {
                         return Err(Failure::Changed);
                     }
@@ -906,14 +1160,64 @@ impl Observation {
                     value
                 };
                 #[cfg(target_os = "linux")]
+                if !pending.target.is_completion()
+                    && !pending.target.is_graph_input()
+                    && pending.target.graph_delivery_proof().is_none()
+                    && pending.graph_generation == self.activity.graph_generation()
+                    && pending.resume_epoch == self.activity.resume_epoch()
+                    && let Some(evidence) = resume_evidence.take()
+                    && candidate.as_ref().is_some_and(|prepared| match &evidence {
+                        agents::ResumeEvidence::Provider {
+                            observed, session, ..
+                        } => {
+                            prepared.matches_process(observed)
+                                && value.agent().is_some_and(|agent| {
+                                    agent.kind() == match session {
+                                        sodashitsu_agent_observation::ResumeSession::Grok(_) => {
+                                            Kind::Grok
+                                        }
+                                        sodashitsu_agent_observation::ResumeSession::Cursor(_) => {
+                                            Kind::Cursor
+                                        }
+                                        sodashitsu_agent_observation::ResumeSession::Agy(_) => {
+                                            Kind::Agy
+                                        }
+                                        sodashitsu_agent_observation::ResumeSession::Muse(_) => {
+                                            Kind::Muse
+                                        }
+                                        sodashitsu_agent_observation::ResumeSession::Copilot(_) => {
+                                            Kind::Copilot
+                                        }
+                                    }
+                                })
+                        }
+                        agents::ResumeEvidence::Other => {
+                            matches!(value.status(), Status::Observed | Status::Unrecognized)
+                        }
+                    })
+                    && let Ok(mut slot) = self.activity.resume.lock()
+                {
+                    *slot = Some(ResumeCandidate {
+                        run: pending.target.request().run_id(),
+                        epoch: pending.resume_epoch,
+                        expires: pending.captured
+                            + std::time::Duration::from_millis(
+                                sodashitsu_agent_observation::limits::FRESH_MS,
+                            ),
+                        evidence,
+                    });
+                }
+                #[cfg(target_os = "linux")]
                 if let Some(scope) = pending.target.completion() {
-                    if pending.fork_input_ready[1]
-                        && value.agent().is_some_and(|agent| {
-                            agent.kind() == Kind::Codex && agent.evidence() == Evidence::ScreenIdle
-                        })
-                        && let Some((_, image, _)) = candidate
-                            .as_ref()
-                            .and_then(|prepared| prepared.fresh_input_proof())
+                    if (match scope.kind() {
+                        Kind::Claude => pending.fork_input_ready[0],
+                        Kind::Codex => pending.fork_input_ready[1],
+                        _ => false,
+                    }) && value.agent().is_some_and(|agent| {
+                        agent.kind() == scope.kind() && agent.evidence() == Evidence::ScreenIdle
+                    }) && let Some((_, image, _)) = candidate
+                        .as_ref()
+                        .and_then(|prepared| prepared.fresh_input_proof())
                     {
                         scope.accept_image(image);
                     }
@@ -929,7 +1233,23 @@ impl Observation {
                     let fresh = input.and_then(|_| candidate.fresh_input_proof());
                     let agent = candidate
                         .associate_readiness(&mut identity)
-                        .map_err(|_| Failure::Internal)?;
+                        .map_err(|_| Failure::Internal)?
+                        .map(|agent| {
+                            if agent.kind() == Kind::Copilot
+                                && agent.evidence() == Evidence::None
+                                && pending.copilot_fork_ready
+                            {
+                                sodashitsu_agent_observation::Agent::new(
+                                    agent.id(),
+                                    agent.kind(),
+                                    Evidence::ScreenIdle,
+                                )
+                                .map(|value| value.with_name(agent.name()))
+                                .unwrap_or(agent)
+                            } else {
+                                agent
+                            }
+                        });
                     if let Some(input) = input {
                         let next = agent
                             .filter(|agent| {
@@ -937,6 +1257,8 @@ impl Observation {
                                     && match agent.kind() {
                                         Kind::Claude => pending.fork_input_ready[0],
                                         Kind::Codex => pending.fork_input_ready[1],
+                                        Kind::Muse => pending.muse_fork_ready,
+                                        Kind::Copilot => pending.copilot_fork_ready,
                                         _ => false,
                                     }
                             })
@@ -964,6 +1286,41 @@ impl Observation {
                         agent,
                     )
                     .map_err(|_| Failure::Internal);
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(proof) = pending.target.graph_delivery_proof() {
+                    let agent = value.agent().ok_or(Failure::Changed)?;
+                    let (foreground, image, expires) = candidate
+                        .as_ref()
+                        .and_then(|prepared| prepared.fresh_input_proof())
+                        .ok_or(Failure::Changed)?;
+                    let _run = proof
+                        .selection
+                        .run()
+                        .lock_current()
+                        .ok_or(Failure::Changed)?;
+                    let _observed = proof
+                        .selection
+                        .lock_observed(proof.agent, proof.cause, Instant::now())
+                        .ok_or(Failure::Changed)?;
+                    if Instant::now() >= proof.deadline || self.revision() != pending.revision {
+                        return Err(Failure::Changed);
+                    }
+                    let mut slot = proof.value.lock().map_err(|_| Failure::Internal)?;
+                    if !matches!(*slot, GraphDeliveryProofState::Empty) {
+                        return Err(Failure::Changed);
+                    }
+                    *slot = GraphDeliveryProofState::Ready {
+                        kind: agent.kind(),
+                        revision: pending.revision,
+                        actor: PinnedActor {
+                            probe: self.probe.clone(),
+                            foreground,
+                            image,
+                            expires: expires.min(proof.deadline),
+                        },
+                    };
+                    return Ok(value);
                 }
                 #[cfg(target_os = "linux")]
                 let graph_current = pending.graph_generation == self.activity.graph_generation();
@@ -1000,6 +1357,9 @@ impl Observation {
                         return Ok(value);
                     };
                     tracker.adopt_process(prepared);
+                    if let Some(agent) = value.agent() {
+                        tracker.adopt_display(agent, pending.captured, pending.observed_at);
+                    }
                     #[cfg(target_os = "linux")]
                     if graph_current
                         && pending.graph_generation.enabled()
@@ -1023,6 +1383,26 @@ impl Observation {
         drop(previous_fork_pin);
         #[cfg(target_os = "linux")]
         drop(retired_name);
+        #[cfg(target_os = "linux")]
+        let display_value = if ordinary || graph {
+            if let Ok(value) = &result {
+                match value.status() {
+                    Status::Observed => self
+                        .tracker
+                        .as_ref()
+                        .and_then(|tracker| tracker.display_state(Instant::now()))
+                        .map(|state| DisplayValue::Observed(state, pending.observed_at)),
+                    Status::Unrecognized | Status::NotRunning => {
+                        Some(DisplayValue::Absent(pending.captured))
+                    }
+                    _ => Some(DisplayValue::Unknown),
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let observed = matches!(&result, Ok(value) if value.status() == Status::Observed);
         #[cfg(target_os = "linux")]
         if !pending.target.is_completion()
@@ -1056,6 +1436,10 @@ impl Observation {
             if ordinary {
                 self.clear();
             }
+        }
+        #[cfg(target_os = "linux")]
+        if delivered && let Some(value) = display_value {
+            self.activity.display.set(value);
         }
     }
     pub(super) async fn drain(&mut self) {

@@ -66,6 +66,7 @@ pub(super) fn start(
         .map_err(|_| Error::Unauthorized)?;
     let params = request.params.as_ref().ok_or(Error::InvalidInput)?;
     let is_prompt = matches!(request.method, super::Method::AgentPrompt);
+    let is_checked_prompt = matches!(request.method, super::Method::AgentPromptChecked);
     let is_start = matches!(request.method, super::Method::AgentStart);
     let is_name_set = matches!(request.method, super::Method::AgentNameSet);
     let is_name_resolve = matches!(request.method, super::Method::AgentNameResolve);
@@ -124,10 +125,13 @@ pub(super) fn start(
         let engine = input.engine;
         let named = if let Some(initial) = input.initial_name {
             shared.agents.names.prune_expired_starts();
-            if name_lease
-                .as_ref()
-                .is_some_and(|old| shared.agents.names.start_exists(old.id))
-            {
+            if name_lease.as_ref().is_some_and(|old| {
+                use sodashitsu_protocol::agent_start::NameStatus;
+                match shared.agents.names.start_status(old.id) {
+                    Some(status) => matches!(status.status, NameStatus::Pending),
+                    None => shared.agents.names.start_exists(old.id),
+                }
+            }) {
                 return Err(Error::Busy);
             }
             *name_lease = None;
@@ -172,6 +176,24 @@ pub(super) fn start(
                 interrupt,
                 command,
                 operation_id: named.map(|(id, _)| id),
+            })
+            .map_err(|_| Error::OutcomeUnknown)
+        })
+    } else if is_checked_prompt {
+        let input = sodashitsu_protocol::agent_prompt::CheckedRequest::parse(params)
+            .ok_or(Error::InvalidInput)?;
+        let target = input.request.target;
+        Box::pin(async move {
+            let (expected_bytes, write) = tokio::time::timeout_at(
+                (deadline + RECEIPT_GRACE).into(),
+                panes.agent_prompt_checked(grant, caller, input, current, deadline),
+            )
+            .await
+            .map_err(|_| Error::OutcomeUnknown)??;
+            serde_json::to_value(sodashitsu_protocol::agent_prompt::Reply {
+                target,
+                expected_bytes,
+                write,
             })
             .map_err(|_| Error::OutcomeUnknown)
         })

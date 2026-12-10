@@ -91,6 +91,7 @@ impl Outcome {
             Reason::ApprovalResolved => "resolved",
             Reason::PolicyChanged => "policy_changed",
             Reason::Cancelled => "cancelled",
+            Reason::MachineUnavailable => "machine_unavailable",
         };
         Self::Skipped { reason }
     }

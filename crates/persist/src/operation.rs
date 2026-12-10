@@ -255,6 +255,21 @@ impl Context {
         drop(guard);
         self.ensure_live()
     }
+
+    #[cfg(feature = "io")]
+    pub fn commit_numeric_index<T>(
+        &self,
+        admit: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+        work: impl FnOnce() -> Result<(T, TargetEffect)>,
+    ) -> Result<T> {
+        self.accept_commit(admit)?;
+        // SQLite recovery or COMMIT may have affected persistent state even if
+        // the backend reports an error; no retry in this Context.
+        self.set_effect(TargetEffect::Unknown);
+        let (value, effect) = work()?;
+        self.set_effect(effect);
+        Ok(value)
+    }
     // Atomic consumes these private capabilities in T3; they are tested here.
     #[allow(dead_code)]
     pub(crate) fn commit<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {

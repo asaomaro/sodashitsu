@@ -46,7 +46,7 @@ impl Target {
             Self::Project { .. } => Err(Error::InvalidInput),
         }
     }
-    fn from_core(value: &RegistrationTarget) -> Result<Self> {
+    pub(super) fn from_core(value: &RegistrationTarget) -> Result<Self> {
         match value {
             RegistrationTarget::User => Ok(Self::User {}),
             RegistrationTarget::Project { workspace_id } => Ok(Self::Project {

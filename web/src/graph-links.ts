@@ -14,6 +14,18 @@ export type GraphRule =
 
 export type GraphLinkKind = GraphRule['kind'];
 
+/** UI endpoints use UUID for local and machine:pane for remote. */
+export type GraphEndpoint = string;
+export type GraphWireEndpoint = UUID | {machine_id:UUID;pane_id:UUID};
+export function graphEndpoint(value:unknown):GraphEndpoint {
+  if (typeof value==='string') return uuid(value);
+  const remote=object(value,['machine_id','pane_id']);return `${uuid(remote.machine_id)}:${uuid(remote.pane_id)}`;
+}
+export function graphWireEndpoint(value:GraphEndpoint):GraphWireEndpoint {
+  const parts=value.split(':');if(parts.length===1)return uuid(parts[0]);
+  if(parts.length!==2)throw new ProtocolError();
+  return {machine_id:uuid(parts[0]),pane_id:uuid(parts[1])};
+}
 export interface GraphLinkConfig {
   rule: GraphRule;
   limit: number;
@@ -21,23 +33,32 @@ export interface GraphLinkConfig {
 
 export interface GraphLink extends GraphLinkConfig {
   id: UUID;
-  from: UUID;
-  to: UUID;
+  from: GraphEndpoint;
+  to: GraphEndpoint;
   paused: boolean;
+  used: number;
+  user_paused: boolean;
+  limit_reached: boolean;
 }
 
 export interface GraphLinks {
   revision: number;
   paused: boolean;
   links: GraphLink[];
+  remote_nodes?: {key:GraphEndpoint;x:number;y:number}[];
 }
 
 export type GraphLinkOperation =
-  | ({ op: 'add'; from: UUID; to: UUID } & GraphLinkConfig)
+  | ({ op: 'add'; from: GraphWireEndpoint; to: GraphWireEndpoint } & GraphLinkConfig)
   | ({ op: 'edit'; id: UUID } & GraphLinkConfig)
   | { op: 'remove'; id: UUID }
   | { op: 'pause_link'; id: UUID; paused: boolean }
-  | { op: 'pause_all'; paused: boolean };
+  | { op: 'pause_all'; paused: boolean }
+  | { op: 'move_node'; pane_id: UUID; x: number; y: number }
+  | { op: 'clear_position'; pane_id: UUID }
+  | { op:'add_node'|'move_remote_node';key:GraphWireEndpoint;x:number;y:number }
+  | { op:'remove_node';key:GraphWireEndpoint }
+  | { op:'rekey_node';key:GraphWireEndpoint;new_key:GraphWireEndpoint };
 
 export interface GraphLinkPatch {
   base_revision: number;
@@ -113,14 +134,23 @@ export function graphLinkConfig(value: unknown): GraphLinkConfig {
 }
 
 export function graphLinks(value: unknown): GraphLinks {
-  const packet = object(value, ['revision', 'paused', 'links']);
+  const hasRemote=!!value && typeof value==='object' && Object.hasOwn(value,'remote_nodes');
+  const packet = object(value, hasRemote ? ['revision','paused','links','remote_nodes'] : ['revision','paused','links']);
+  const rawNodes=hasRemote?packet.remote_nodes:[];
+  if(!Array.isArray(rawNodes)||rawNodes.length>64)throw new ProtocolError();
+  const seenNodes=new Set<string>();
+  const remote_nodes=rawNodes.map(raw=>{
+    const row=object(raw,['key','x','y']);const key=graphEndpoint(row.key);
+    if(!key.includes(':')||seenNodes.has(key)||typeof row.x!=='number'||typeof row.y!=='number'||!Number.isFinite(row.x)||!Number.isFinite(row.y)||Math.abs(row.x)>1_000_000||Math.abs(row.y)>1_000_000)throw new ProtocolError();
+    seenNodes.add(key);return {key,x:row.x,y:row.y};
+  });
   if (!Array.isArray(packet.links) || packet.links.length > graphLinkLimits.links) throw new ProtocolError();
   const ids = new Set<UUID>();
   const directions = new Set<string>();
   const roles = new Set<string>();
   const links = packet.links.map((raw): GraphLink => {
-    const fields = object(raw, ['id', 'from', 'to', 'rule', 'limit', 'paused']);
-    const id = uuid(fields.id), from = uuid(fields.from), to = uuid(fields.to);
+    const fields = object(raw, ['id', 'from', 'to', 'rule', 'limit', 'paused', 'used', 'user_paused', 'limit_reached']);
+    const id = uuid(fields.id), from = graphEndpoint(fields.from), to = graphEndpoint(fields.to);
     const config = graphLinkConfig({ rule: fields.rule, limit: fields.limit });
     const direction = [from, to, config.rule.kind].join('/');
     const role = [from, config.rule.kind].join('/');
@@ -130,9 +160,11 @@ export function graphLinks(value: unknown): GraphLinks {
     ids.add(id);
     directions.add(direction);
     roles.add(role);
-    return { id, from, to, ...config, paused: boolean(fields.paused) };
+    const used=integer(fields.used,0,graphLinkLimits.executions), paused=boolean(fields.paused), user_paused=boolean(fields.user_paused), limit_reached=boolean(fields.limit_reached);
+    if (limit_reached !== (used >= config.limit) || paused !== (user_paused || limit_reached)) throw new ProtocolError();
+    return { id, from, to, ...config, paused, used, user_paused, limit_reached };
   });
-  return { revision: integer(packet.revision, 0, Number.MAX_SAFE_INTEGER), paused: boolean(packet.paused), links };
+  return { revision: integer(packet.revision, 0, Number.MAX_SAFE_INTEGER), paused: boolean(packet.paused), links, ...(hasRemote?{remote_nodes}:{}) };
 }
 
 export type GraphLinkField = 'kind' | 'limit' | 'on' | 'prompt' | 'output_lines' | 'when_busy' | 'mode';

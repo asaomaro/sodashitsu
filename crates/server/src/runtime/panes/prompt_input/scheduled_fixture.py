@@ -5,7 +5,7 @@ import socket
 import tty
 
 tty.setraw(0)
-def show_blocker(overlay=False):
+def show_blocker(overlay=False, first_row=19):
     if overlay:
         # Keep the composer and its footer on screen while the approval redraws.
         scene = ("\x1b[16;1HWould you like to run the following command?"
@@ -13,10 +13,10 @@ def show_blocker(overlay=False):
                  "\x1b[19;1HAuthorization required"
                  "\x1b[22;4Hscheduled composer text")
     else:
-        scene = ("\x1b[2J\x1b[19;1HWould you like to run the following command?"
-                 "\x1b[20;1H› 1. Yes, proceed (y)"
-                 "\x1b[21;1H  2. No, and tell Codex what to do differently (esc)"
-                 "\x1b[22;1HPress enter to confirm or esc to cancel\x1b[20;3H")
+        scene = (f"\x1b[2J\x1b[{first_row};1HWould you like to run the following command?"
+                 f"\x1b[{first_row + 1};1H› 1. Yes, proceed (y)"
+                 f"\x1b[{first_row + 2};1H  2. No, and tell Codex what to do differently (esc)"
+                 f"\x1b[{first_row + 3};1HPress enter to confirm or esc to cancel\x1b[{first_row + 1};3H")
     os.write(1, scene.encode())
 
 show_blocker()
@@ -46,6 +46,9 @@ with open("received", "ab", buffering=0) as received:
         if Path("switch-to-approval").exists():
             Path("switch-to-approval").unlink()
             show_blocker(overlay=True)
+        if Path("switch-to-full-approval").exists():
+            Path("switch-to-full-approval").unlink()
+            show_blocker(first_row=20)
         if Path("redraw-body").exists():
             Path("redraw-body").unlink()
             os.write(1, "\x1b[22;4Hscheduled composer text".encode())

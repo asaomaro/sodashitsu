@@ -9,7 +9,7 @@ const ids = [1, 2, 3, 4, 5].map(n => `11111111-1111-4111-8111-11111111111${n}`);
 const [A, B, C, I, J] = [ids[0]!, ids[1]!, ids[2]!, ids[3]!, ids[4]!];
 const trigger = { kind: 'trigger', on: 'done', prompt: '確認', output_lines: 80, when_busy: 'wait' } as const;
 const approval = { kind: 'approval', mode: 'notify', output_lines: 40 } as const;
-const link: GraphLink = { id: I, from: A, to: B, rule: trigger, limit: 10, paused: false };
+const link: GraphLink = { id: I, from: A, to: B, rule: trigger, limit: 10, paused: false, used:0, user_paused:false, limit_reached:false };
 const snapshot = { revision: 6, paused: true, links: [link] };
 
 describe('local graph link wire', () => {
@@ -17,7 +17,7 @@ describe('local graph link wire', () => {
     const packet = {
       ...snapshot,
       revision: Number.MAX_SAFE_INTEGER,
-      links: [link, { ...link, id: J, rule: approval, paused: true }],
+      links: [link, { ...link, id: J, rule: approval, paused: true, user_paused:true }],
     };
     expect(graphLinks(packet)).toEqual(packet);
     for (const value of [
@@ -27,12 +27,19 @@ describe('local graph link wire', () => {
       { ...packet, links: Array.from({ length: 513 }, () => link) },
       { ...packet, links: [{ ...link, id: '00000000-0000-0000-0000-000000000000' }] },
       { ...packet, links: [{ ...link, to: A }] },
+      { ...packet, links: [{ ...link, used:101 }] },
+      { ...packet, links: [{ ...link, used:10, limit_reached:false }] },
+      { ...packet, links: [{ ...link, user_paused:true, paused:false }] },
       { ...packet, links: [link, { ...link, id: J }] },
       { ...packet, links: [link, { ...link, to: C }] },
       { ...packet, links: [
         { ...link, rule: approval }, { ...link, id: J, to: C, rule: approval },
       ] },
     ]) expect(() => graphLinks(value)).toThrow(ProtocolError);
+  });
+
+  it('accepts both pause causes and usage beyond a lowered limit', () => {
+    expect(graphLinks({...snapshot,links:[{...link,used:11,limit_reached:true,user_paused:true,paused:true}]}).links[0]).toMatchObject({used:11,user_paused:true,limit_reached:true});
   });
 
   it('checks the same UTF-8 prompt, White_Space and numeric boundaries as the Rust document', () => {

@@ -294,6 +294,16 @@ impl Source {
                 workspaces,
             };
         }
+        // Invalidate resize ownership for every topology publication, even if
+        // an owner only observes the latest of several coalesced watch updates.
+        let pane_tabs = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .flat_map(|workspace| &workspace.tabs)
+            .flat_map(|tab| tab.panes.iter().map(move |pane| (pane.id, tab.id)))
+            .collect();
+        clients.themes.reconcile_tabs(&pane_tabs);
         drop(publishing);
         drop(publisher);
         self.0.changed.send_replace(document);

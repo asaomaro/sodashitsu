@@ -140,6 +140,9 @@ fn app_anchor_can_get_a_terminal_sibling_without_changing_app_binding() {
             AppEdit::Create {
                 workspace_id: target.workspace_id,
                 extension_key: "user:task-author".into(),
+                label: "App".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
             },
             1,
         )
@@ -147,7 +150,13 @@ fn app_anchor_can_get_a_terminal_sibling_without_changing_app_binding() {
         .document;
     let w = &app.snapshot().workspaces[0];
     let tab = w.tabs.iter().find(|t| t.id == w.active_tab_id).unwrap();
-    let original = tab.panes[0].clone();
+    let original = tab
+        .panes
+        .iter()
+        .find(|p| matches!(p.content, PaneContent::App { .. }))
+        .unwrap()
+        .clone();
+    let focused = tab.focused_pane_id;
     let change = app
         .plan_task_pane(
             TaskPane {
@@ -160,9 +169,13 @@ fn app_anchor_can_get_a_terminal_sibling_without_changing_app_binding() {
         )
         .unwrap();
     let changed = &change.document.snapshot().workspaces[0].tabs[1];
-    assert_eq!(changed.panes[0], original);
-    assert!(changed.panes[1].content.terminal().is_some());
-    assert_eq!(changed.focused_pane_id, original.id);
+    assert_eq!(
+        changed.panes.iter().find(|p| p.id == original.id),
+        Some(&original)
+    );
+    assert_eq!(change.added.len(), 1);
+    assert!(change.added[0].content.terminal().is_some());
+    assert_eq!(changed.focused_pane_id, focused);
 }
 #[test]
 fn wrong_workspace_tab_project_or_missing_anchor_rejects_without_mutation() {

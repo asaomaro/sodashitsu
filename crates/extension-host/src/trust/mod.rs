@@ -133,17 +133,34 @@ pub fn fingerprint(root_text: Option<&str>, entry: &Entry) -> Result<Digest> {
     hash.update(canonical.as_bytes());
     Ok(Digest(hash.finalize().into()))
 }
+pub fn project_key(root_text: &str, id: &str) -> Result<String> {
+    identity(root_text, id)?;
+    Ok(format!(
+        "project:{}:{}",
+        Digest(Sha256::digest(root_text.as_bytes()).into()).to_hex(),
+        id
+    ))
+}
+pub fn valid_project_key(key: &str) -> bool {
+    let Some((digest, id)) = key.strip_prefix("project:").and_then(|v| v.split_once(':')) else {
+        return false;
+    };
+    Digest::from_hex(digest).is_some() && registration::identifier(id)
+}
 pub fn instance_key(root_text: Option<&str>, entry: &Entry) -> Result<String> {
     let (scope, value) = scope_root(root_text, entry)?;
-    Ok(if scope == 0 {
-        format!("user:{}", entry.id())
+    if scope == 0 {
+        Ok(format!("user:{}", entry.id()))
     } else {
-        format!(
-            "project:{}:{}",
-            Digest(Sha256::digest(value.as_bytes()).into()).to_hex(),
-            entry.id()
-        )
-    })
+        project_key(value, entry.id())
+    }
+}
+/// Fingerprint the complete validated record, separately from registration digests.
+pub fn record_fingerprint(record: &Record) -> Digest {
+    let mut hash = Sha256::new();
+    hash.update(b"sodashitsu/native-approval-record/v1\0");
+    hash.update(serde_json::to_vec(record).expect("validated trust record serializes"));
+    Digest(hash.finalize().into())
 }
 #[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]

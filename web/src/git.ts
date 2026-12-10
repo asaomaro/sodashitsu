@@ -6,6 +6,7 @@ export const GIT_REPLY_BYTES=3*1024*1024;
 export type GitMode='staged'|'unstaged';
 export interface GitCommit {id:string;parents:string[];subject:string;decorations:string}
 export interface GitHistory {status:'history'|'not_repository';commits:GitCommit[];truncated:boolean}
+export interface GitGraph {status:'graph'|'not_repository';text:string;truncated:boolean}
 export interface GitChange {path:string;status:string}
 export interface GitChanges {status:'changes'|'not_repository';files:GitChange[]}
 export interface GitDiff {status:'diff'|'not_repository'|'commit_not_found'|'not_commit'|'untracked';patch:string}
@@ -15,6 +16,13 @@ const oid=(v:unknown):string=>typeof v==='string'&&/^(?:[0-9a-f]{40}|[0-9a-f]{64
 const plain=(v:unknown):string=>{const s=text(v,GIT_REPLY_BYTES);return controls.test(s)?fail():s;};
 export function gitJSON(raw:string,maximum=GIT_REPLY_BYTES):unknown {return appJSON(raw,maximum,maximum===FILE_SMALL_BYTES?3:6,maximum===FILE_SMALL_BYTES?64:65536);}
 function envelope(v:unknown,keys:string[],workspace:UUID):Record<string,unknown> {const o=object(v,['version','workspace_id',...keys]);if(o.version!==1||uuid(o.workspace_id)!==workspace)fail();return o;}
+export function gitGraph(v:unknown,workspace:UUID):GitGraph {
+ const o=envelope(v,['status','text','truncated'],workspace);
+ if(!['graph','not_repository'].includes(o.status as string)||typeof o.truncated!=='boolean')fail();
+ const body=text(o.text,GIT_REPLY_BYTES);
+ if(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(body)||(o.status==='not_repository'&&(body!==''||o.truncated)))fail();
+ return {status:o.status as GitGraph['status'],text:body,truncated:o.truncated as boolean};
+}
 export function gitHistory(v:unknown,workspace:UUID):GitHistory {
  const o=envelope(v,['status','commits','truncated'],workspace);if(!Array.isArray(o.commits)||o.commits.length>150||typeof o.truncated!=='boolean'||!['history','not_repository'].includes(o.status as string))fail();
  const ids=new Set<string>();let width=0;

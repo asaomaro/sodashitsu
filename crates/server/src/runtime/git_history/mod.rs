@@ -9,14 +9,21 @@ pub(super) mod graph_identity;
 mod process;
 mod repository;
 mod worktree;
+#[cfg(target_os = "linux")]
+mod worktree_management;
 
 pub(super) use broker::{Broker, Owner, deadline};
 #[cfg(target_os = "linux")]
 pub(super) use checkout::{
-    Effect as CheckoutEffect, Location as CheckoutLocation, Rejection as CheckoutRejection,
+    CheckoutRejection as CheckoutReason, Effect as CheckoutEffect, Location as CheckoutLocation,
+    Rejection as CheckoutRejection,
 };
 #[cfg(target_os = "linux")]
 pub(super) use fork_preview::{Details as ForkDetails, Unavailable as ForkUnavailable};
+#[cfg(target_os = "linux")]
+pub(super) use worktree_management::{
+    Inventory as WorktreeInventory, RemoveEffect as WorktreeRemoveEffect,
+};
 
 use sodashitsu_persist::{Kind, file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::History;

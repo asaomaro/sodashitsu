@@ -40,12 +40,24 @@ function destination(v:unknown):Destination {
 }
 function after(v:unknown):After {const o=object(v,['kind','screen','edit_connection_id','previous_workspace_id','previous_tab_id','digest']);if(o.kind!=='after')fail();return {kind:'after',screen:screen(o.screen),edit_connection_id:uuid(o.edit_connection_id),previous_workspace_id:uuid(o.previous_workspace_id),previous_tab_id:uuid(o.previous_tab_id),digest:digest(o.digest)};}
 function plan(v:unknown):Plan {const o=object(v,['source','destination','choice_digest','scope_digest','reserved_id','closes_tab','closes_workspace','after','digest']);return {source:source(o.source),destination:destination(o.destination),choice_digest:digest(o.choice_digest),scope_digest:digest(o.scope_digest),reserved_id:uuid(o.reserved_id),closes_tab:bool(o.closes_tab),closes_workspace:bool(o.closes_workspace),after:after(o.after),digest:digest(o.digest)};}
-export function capture(v:unknown, expected:{workspace_id:UUID;tab_id:UUID;selected_pane_id:UUID;layout:unknown;zoomed_pane_id:UUID|null;terminal_ids:UUID[];visible_runs:Run[];input:Run|null;saved_focus:Screen['saved_focus']}): Screen {
+type CaptureStructure = {workspace_id:UUID;tab_id:UUID;selected_pane_id:UUID;layout:unknown;zoomed_pane_id:UUID|null;terminal_ids:UUID[];saved_focus:Screen['saved_focus']};
+/** Validate a close observation without granting the terminal resize authority used by movement. */
+export function captureClose(v:unknown, expected:CaptureStructure): Screen {
   const o=object(v,['screen','layout','zoomed_pane_id','terminal_ids']); const s=screen(o.screen);
   const ids=list(o.terminal_ids,64).map(uuid); if(ids.some((x,i)=>i>0 && ids[i-1]!>=x)) fail();
-  if(!equal(o.layout,expected.layout)||!equal(o.zoomed_pane_id,expected.zoomed_pane_id)||!equal(ids,expected.terminal_ids)||s.workspace_id!==expected.workspace_id||s.tab_id!==expected.tab_id||s.selected_pane_id!==expected.selected_pane_id||!equal(s.visible_runs,expected.visible_runs)||!equal(s.input,expected.input)||!equal(s.saved_focus,expected.saved_focus)) fail();
+  if(!equal(o.layout,expected.layout)||!equal(o.zoomed_pane_id,expected.zoomed_pane_id)||!equal(ids,expected.terminal_ids)||
+      s.workspace_id!==expected.workspace_id||s.tab_id!==expected.tab_id||s.selected_pane_id!==expected.selected_pane_id||
+      !equal(s.saved_focus,expected.saved_focus)) fail();
+  const visible = expected.zoomed_pane_id === null ? ids : ids.filter(id => id === expected.zoomed_pane_id);
+  if (!visible.includes(s.selected_pane_id) || s.visible_runs.some(run => !visible.includes(run.pane_id))) fail();
   return s;
 }
+export function capture(v:unknown, expected:CaptureStructure & {visible_runs:Run[];input:Run|null}): Screen {
+  const s = captureClose(v, expected);
+  if (!equal(s.visible_runs,expected.visible_runs)||!equal(s.input,expected.input)) fail();
+  return s;
+}
+
 export function begun(v:unknown, expected:Screen, connection:UUID, document:Document):{source:Source;source_label:string;targets:Target[]} {
   const o=object(v,['op','source','source_label','targets']);if(o.op!=='begun')fail();const s=source(o.source);if(!equal(s.screen,expected)||s.edit_connection_id!==connection)fail();
   const targets=list(o.targets,64).map(row=>{const w=object(row,['workspace_id','label','choices']);const wid=uuid(w.workspace_id); const choices=list(w.choices,65).map(row=>{const c=object(row,['destination','tab_label','anchor_id','disabled','digest']);const d=destination(c.destination);const label=nullable(c.tab_label,v=>text(v,256)),anchor=nullable(c.anchor_id,uuid); if(d.workspace_id!==wid || d.kind==='existing' && (d.tab_id===expected.tab_id || label===null || anchor===null) || d.kind==='new_tab' && (label!==null||anchor!==null))fail();return {destination:d,tab_label:label,anchor_id:anchor,disabled:nullable(c.disabled,reason),digest:digest(c.digest)};});

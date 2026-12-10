@@ -23,6 +23,7 @@ pub const FILE_NAME: &str = "extension-approvals.json";
 pub struct ApprovalLoad {
     pub document: Document,
     pub problem: Option<String>,
+    pub available: bool,
 }
 #[derive(Clone)]
 pub struct ApprovalStore {
@@ -58,8 +59,8 @@ fn snapshot(read: DiskRead) -> Snapshot {
 }
 fn as_load(snapshot: Snapshot) -> ApprovalLoad {
     match snapshot {
-        Snapshot::Loaded(document)=>ApprovalLoad{document,problem:None},
-        Snapshot::Missing=>ApprovalLoad::default(),
+        Snapshot::Loaded(document)=>ApprovalLoad{document,problem:None,available:true},
+        Snapshot::Missing=>ApprovalLoad{available:true,..Default::default()},
         Snapshot::Corrupt=>ApprovalLoad{problem:Some("extension-approvals.json: invalid current state; project extensions require approval".into()),..Default::default()},
         Snapshot::Unreadable=>ApprovalLoad{problem:Some("extension-approvals.json: unreadable state; project extensions require approval".into()),..Default::default()},
     }
@@ -76,6 +77,10 @@ enum Mutation {
         id: String,
         digest: Digest,
         at_ms: u64,
+    },
+    RevokeRecord {
+        key: String,
+        expected: Digest,
     },
     Revoke {
         root: String,
@@ -108,6 +113,9 @@ impl Mutation {
                 digest: *digest,
                 at_ms: *at_ms,
             },
+            Self::RevokeRecord { .. } => {
+                unreachable!("conditional record plans against locked document")
+            }
             Self::Revoke {
                 root,
                 id,
@@ -121,12 +129,40 @@ impl Mutation {
         }
     }
     fn validate(&self) -> StoreResult<()> {
+        if let Self::RevokeRecord { key, .. } = self {
+            return if trust::valid_project_key(key) {
+                Ok(())
+            } else {
+                Err(StoreError::InvalidInput)
+            };
+        }
         Document::default()
             .plan(self.change())
             .map(|_| ())
             .map_err(domain_error)
     }
     fn plan(&self, document: &Document) -> StoreResult<Document> {
+        if let Self::RevokeRecord { key, expected } = self {
+            let record = document
+                .records()
+                .iter()
+                .find(|record| {
+                    trust::project_key(record.root(), record.id())
+                        .ok()
+                        .as_deref()
+                        == Some(key.as_str())
+                })
+                .ok_or(StoreError::ApprovalChanged)?;
+            if trust::record_fingerprint(record) != *expected {
+                return Err(StoreError::ApprovalChanged);
+            }
+            return document
+                .plan(Change::Revoke {
+                    root: record.root(),
+                    id: record.id(),
+                })
+                .map_err(domain_error);
+        }
         document.plan(self.change()).map_err(domain_error)
     }
 }
@@ -211,6 +247,9 @@ impl ApprovalStore {
             id,
             approved_only: false,
         })
+    }
+    pub fn revoke_record(&self, key: String, expected: Digest) -> StoreResult<WriteOperation> {
+        self.mutate(Mutation::RevokeRecord { key, expected })
     }
     pub fn revoke_approved_only(&self, root: String, id: String) -> StoreResult<WriteOperation> {
         self.mutate(Mutation::Revoke {

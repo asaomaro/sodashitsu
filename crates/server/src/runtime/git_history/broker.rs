@@ -79,8 +79,36 @@ impl Owner {
     }
 }
 
+// Count only actual commit rows, including octopus-merge geometry ("*-. ").
+fn graph_commit_line(line: &str) -> bool {
+    let prefix_len = line
+        .bytes()
+        .take_while(|c| matches!(c, b'*' | b'|' | b'\\' | b'/' | b' ' | b'_' | b'.' | b'-'))
+        .count();
+    if !line.as_bytes()[..prefix_len].contains(&b'*') {
+        return false;
+    }
+    let rest = &line.as_bytes()[prefix_len..];
+    let oid_len = rest
+        .iter()
+        .take_while(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(*c))
+        .count();
+    matches!(oid_len, 40 | 64) && rest.get(oid_len).is_some_and(u8::is_ascii_whitespace)
+}
+
+#[test]
+fn graph_count_recognizes_octopus_commits_without_counting_continuations() {
+    let oid = "a".repeat(40);
+    assert!(graph_commit_line(&format!("*-. {oid} merge")));
+    assert!(graph_commit_line(&format!("| * {oid} branch")));
+    assert!(!graph_commit_line("|\\  continuation"));
+    assert!(!graph_commit_line(&format!("| {oid} subject with *")));
+    assert!(!graph_commit_line(&format!("* {} subject", "a".repeat(41))));
+}
+
 enum Query {
     History(ScopeRequest),
+    Graph(ScopeRequest),
     CommitDiff(GitCommitDiffRequest),
     Changes(ScopeRequest),
     WorktreeDiff(GitWorktreeDiffRequest),
@@ -89,7 +117,9 @@ enum Query {
 impl Query {
     fn workspace(&self) -> Id {
         match self {
-            Self::History(request) | Self::Changes(request) => *request.workspace_id(),
+            Self::History(request) | Self::Graph(request) | Self::Changes(request) => {
+                *request.workspace_id()
+            }
             Self::CommitDiff(request) => *request.workspace_id(),
             Self::WorktreeDiff(request) => *request.workspace_id(),
         }
@@ -106,6 +136,41 @@ impl Query {
         match self {
             Self::History(_) => query(context, project, git, |history| {
                 history.encode(workspace).map_err(protocol_failure)
+            }),
+            Self::Graph(_) => super::with_repository(context, project, |repository| {
+                let (status, text, truncated) = if let Some((metadata, path)) = repository.target()
+                {
+                    let bytes = super::process::graph(
+                        context,
+                        metadata,
+                        path,
+                        git.ok_or(Failure::MissingGit)?,
+                    )?;
+                    let text: String = String::from_utf8_lossy(&bytes)
+                        .chars()
+                        .map(|c| {
+                            if c.is_control() && c != '\n' && c != '\t' {
+                                '\u{fffd}'
+                            } else {
+                                c
+                            }
+                        })
+                        .collect();
+                    // Reaching the requested cap means there may be more commits.
+                    let count = text.lines().filter(|line| graph_commit_line(line)).count();
+                    ("graph", text, count >= 150)
+                } else {
+                    ("not_repository", String::new(), false)
+                };
+                let encoded = serde_json::to_string(&serde_json::json!({
+                    "version": 1, "workspace_id": workspace, "status": status,
+                    "text": text, "truncated": truncated
+                }))
+                .map_err(|_| Failure::Failed)?;
+                if encoded.len() > sodashitsu_protocol::git_history::REPLY_BYTES {
+                    return Err(Failure::Limit);
+                }
+                Ok(encoded)
             }),
             Self::CommitDiff(request) => diff::query(context, project, git, &request, |result| {
                 result
@@ -320,6 +385,181 @@ impl Broker {
             .map_err(|_| crate::runtime::Error::ShutdownIncomplete)?;
         self.slots.close();
         Ok(())
+    }
+
+    /// Inspect an ordinary workspace checkout under the same bounded Git pool as fork.
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn inspect_workspace_worktrees(
+        self: &Arc<Self>,
+        directory: PathBuf,
+        state_root: PathBuf,
+        branch: Option<String>,
+        seed: u64,
+        deadline: Instant,
+        current: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<(
+        super::worktree_management::Inventory,
+        Option<std::result::Result<fork_preview::Details, fork_preview::Unavailable>>,
+    )> {
+        use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+        let slot = Arc::new(
+            self.reserve_project_git()
+                .map_err(|_| Failure::Scope(files::Failure::Busy))?,
+        );
+        self.fork_read(slot, deadline, move |context, git| {
+            let git = git.ok_or(Failure::MissingGit)?;
+            if !current() {
+                return Err(Failure::Changed);
+            }
+            let cwd = ParentDir::open_with_policy(context, &directory, DirectoryPolicy::project())
+                .map_err(io_failure)?;
+            let inventory =
+                super::worktree_management::inventory(context, &cwd, &state_root, seed, git)?;
+            let preview = match branch {
+                Some(branch) => Some(fork_preview::read(
+                    context,
+                    &cwd,
+                    &state_root,
+                    Some(&branch),
+                    seed,
+                    Some(git),
+                )?),
+                None => None,
+            };
+            cwd.verify_current(context).map_err(io_failure)?;
+            if !current() {
+                return Err(Failure::Changed);
+            }
+            Ok((inventory, preview))
+        })
+        .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn remove_workspace_worktree(
+        self: &Arc<Self>,
+        directory: PathBuf,
+        state_root: PathBuf,
+        path: PathBuf,
+        expected_inventory: String,
+        force: bool,
+        deadline: Instant,
+        current: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<super::worktree_management::RemoveEffect> {
+        use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+        let slot = Arc::new(
+            self.reserve_project_git()
+                .map_err(|_| Failure::Scope(files::Failure::Busy))?,
+        );
+        let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let child_started = started.clone();
+        let result = self
+            .fork_read(slot, deadline, move |context, git| {
+                let git = git.ok_or(Failure::MissingGit)?;
+                if !current() {
+                    return Err(Failure::Changed);
+                }
+                let cwd =
+                    ParentDir::open_with_policy(context, &directory, DirectoryPolicy::project())
+                        .map_err(io_failure)?;
+                super::worktree_management::remove(
+                    context,
+                    &cwd,
+                    &state_root,
+                    git,
+                    &path,
+                    &expected_inventory,
+                    force,
+                    || current(),
+                    |spawn| {
+                        if !current() {
+                            return Err(Failure::Changed);
+                        }
+                        let child = spawn.launch().map_err(io_failure)?;
+                        child_started.store(true, std::sync::atomic::Ordering::Release);
+                        Ok(child)
+                    },
+                )
+            })
+            .await;
+        match result {
+            Err(_) if started.load(std::sync::atomic::Ordering::Acquire) => {
+                Ok(super::worktree_management::RemoveEffect::Unknown)
+            }
+            other => other,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn create_workspace_worktree(
+        self: &Arc<Self>,
+        directory: PathBuf,
+        state: Arc<StateFiles>,
+        branch: String,
+        revision: String,
+        deadline: Instant,
+        current: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<checkout::Effect> {
+        use sodashitsu_persist::file::{DirectoryPolicy, ParentDir};
+        let slot = Arc::new(
+            self.reserve_project_git()
+                .map_err(|_| Failure::Scope(files::Failure::Busy))?,
+        );
+        let begun = Arc::new(std::sync::Mutex::new(None::<PathBuf>));
+        let path = begun.clone();
+        let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let did_start = started.clone();
+        let result = self
+            .fork_read(slot, deadline, move |context, git| {
+                let git = git.ok_or(Failure::MissingGit)?;
+                if !current() {
+                    return Err(Failure::Changed);
+                }
+                let cwd =
+                    ParentDir::open_with_policy(context, &directory, DirectoryPolicy::project())
+                        .map_err(io_failure)?;
+                checkout::create_with_intent(
+                    context,
+                    &cwd,
+                    checkout::Request {
+                        state_root: state.directory(),
+                        state_identity: state.directory_identity(),
+                        branch: &branch,
+                        revision: &revision,
+                    },
+                    git,
+                    true,
+                    |target| {
+                        if !current() {
+                            return Err(Failure::Changed);
+                        }
+                        *path.lock().map_err(|_| Failure::Failed)? = Some(target.to_owned());
+                        Ok(())
+                    },
+                    |spawn| {
+                        if !current() {
+                            return Err(Failure::Changed);
+                        }
+                        let child = spawn.launch().map_err(io_failure)?;
+                        did_start.store(true, std::sync::atomic::Ordering::Release);
+                        Ok(child)
+                    },
+                )
+            })
+            .await;
+        match result {
+            Ok(effect) => Ok(effect),
+            Err(error) => {
+                let path = begun.lock().map_err(|_| Failure::Failed)?.take();
+                match path {
+                    Some(path) if started.load(std::sync::atomic::Ordering::Acquire) => {
+                        Ok(checkout::Effect::Unconfirmed(path))
+                    }
+                    Some(path) => Ok(checkout::Effect::NotStarted(path)),
+                    None => Err(error),
+                }
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -554,6 +794,16 @@ impl Broker {
         deadline: Instant,
     ) -> Result<String> {
         self.submit(caller.into(), Query::History(request), deadline)
+            .await
+    }
+
+    pub(in crate::runtime) async fn graph(
+        self: &Arc<Self>,
+        caller: impl Into<Owner>,
+        request: ScopeRequest,
+        deadline: Instant,
+    ) -> Result<String> {
+        self.submit(caller.into(), Query::Graph(request), deadline)
             .await
     }
 

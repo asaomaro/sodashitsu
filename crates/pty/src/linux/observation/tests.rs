@@ -591,3 +591,38 @@ async fn owned_foreground_working_directory_tracks_the_shell_and_its_live_job() 
     finish(&mut pty).await;
     assert_eq!(directory(), Err(E::Closed));
 }
+
+#[tokio::test]
+async fn report_root_evidence_requires_its_cached_owned_birth_and_live_terminal() {
+    let _serial = super::super::SERIAL.lock().await;
+    let home = Home::new();
+    let mut pty = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut pty, "T2_READY> ").await;
+    let probe = pty.observation_probe();
+    let observed = reporter_ancestry(pty.pid(), Instant::now() + Duration::from_secs(1))
+        .unwrap()
+        .remove(0);
+    // Capturing an authenticated process does not initialize the owned PTY proof.
+    assert_eq!(
+        probe.cached_report_root_status(&observed),
+        Err(E::Unavailable)
+    );
+    probe
+        .resource_root_identity(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(probe.cached_report_root_status(&observed), Ok(Some(true)));
+    // This is report evidence only; the ordinary root shell never becomes a job.
+    assert!(!probe.has_foreground_job(pty.pid()));
+    assert_eq!(probe.foreground_job_matches(pty.pid()), Ok(false));
+    let mut other = Pty::spawn(home.spec("/bin/sh", &["-i"]), limits()).unwrap();
+    until(&mut other, "T2_READY> ").await;
+    assert_eq!(
+        other
+            .observation_probe()
+            .cached_report_root_status(&observed),
+        Ok(None)
+    );
+    finish(&mut other).await;
+    finish(&mut pty).await;
+    assert_eq!(probe.cached_report_root_status(&observed), Err(E::Closed));
+}

@@ -160,6 +160,8 @@ pub(super) struct Run {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) desired: Vec<Desired>,
+    pub(super) approval_document: Option<crate::trust::Document>,
+    pub(super) approval_problem: Option<String>,
     status: BTreeMap<String, Status>,
     active: BTreeMap<String, Arc<Run>>,
     logs: BTreeMap<String, (Arc<LogSnapshot>, u64)>,
@@ -267,6 +269,41 @@ pub struct View {
     pub run_id: Option<RunId>,
     pub digest: crate::trust::Digest,
     pub last_exit: Option<LastExit>,
+}
+#[derive(Debug)]
+pub struct CatalogRow {
+    pub view: View,
+    pub root: Option<String>,
+    pub config_path: PathBuf,
+    pub description: Option<String>,
+    pub allow: Vec<&'static str>,
+    pub on_unresponsive: &'static str,
+    pub approval: Option<&'static str>,
+    pub managed: bool,
+    pub saved_decision: Option<&'static str>,
+}
+#[derive(Debug)]
+pub struct CatalogSnapshot {
+    pub rows: Vec<CatalogRow>,
+    pub problems: Vec<super::reconcile::Problem>,
+    pub user_config_path: PathBuf,
+}
+#[derive(Debug)]
+pub struct ApprovalHistoryRow {
+    pub key: String,
+    pub root: String,
+    pub id: String,
+    pub state: &'static str,
+    pub at_ms: u64,
+    pub digest: crate::trust::Digest,
+    pub fingerprint: crate::trust::Digest,
+    pub active: bool,
+}
+#[derive(Debug)]
+pub struct ApprovalHistory {
+    pub records: Vec<ApprovalHistoryRow>,
+    pub problem: Option<String>,
+    pub path: PathBuf,
 }
 /// Diagnostic samples of bounded host resources. Counts can change during an
 /// operation; this is not an atomic or permanent quiescence certificate.
@@ -438,31 +475,129 @@ impl Controller {
     }
     pub fn snapshot(&self) -> Vec<View> {
         let s = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
-        s.desired
+        s.desired.iter().map(|d| Self::view_of(&s, d)).collect()
+    }
+    fn view_of(s: &State, d: &Desired) -> View {
+        let st = s.status.get(&d.key);
+        let run = s.active.get(&d.key).filter(|r| r.authority.is_current());
+        View {
+            key: d.key.clone(),
+            id: d.entry.id().to_owned(),
+            scope: d.scope,
+            configured_enabled: d.entry.enabled(),
+            disabled_by_user: d.disabled_by_user,
+            group_writable: d.group_writable,
+            decision: d.decision,
+            state: if run.is_some() {
+                RunState::Running
+            } else {
+                st.map_or(RunState::Exited, |s| s.state)
+            },
+            failures: st.map_or(0, |s| s.failures),
+            run_id: run.map(|r| r.authority.run_id().clone()),
+            digest: d.digest,
+            last_exit: st.and_then(|s| s.last_exit.clone()),
+        }
+    }
+    pub fn catalog_snapshot(&self) -> CatalogSnapshot {
+        let s = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        let rows = s
+            .desired
             .iter()
             .map(|d| {
-                let st = s.status.get(&d.key);
-                let run = s.active.get(&d.key).filter(|r| r.authority.is_current());
-                View {
-                    key: d.key.clone(),
-                    id: d.entry.id().to_owned(),
-                    scope: d.scope,
-                    configured_enabled: d.entry.enabled(),
-                    disabled_by_user: d.disabled_by_user,
-                    group_writable: d.group_writable,
-                    decision: d.decision,
-                    state: if run.is_some() {
-                        RunState::Running
-                    } else {
-                        st.map_or(RunState::Exited, |s| s.state)
-                    },
-                    failures: st.map_or(0, |s| s.failures),
-                    run_id: run.map(|r| r.authority.run_id().clone()),
-                    digest: d.digest,
-                    last_exit: st.and_then(|s| s.last_exit.clone()),
+                let approval = d.root.as_deref().and_then(|root| {
+                    s.approval_document.as_ref().map(|doc| {
+                        match doc.lookup(root, d.entry.id(), d.digest) {
+                            crate::trust::Lookup::Approved => "approved",
+                            crate::trust::Lookup::Denied => "denied",
+                            _ => "none",
+                        }
+                    })
+                });
+                CatalogRow {
+                    view: Self::view_of(&s, d),
+                    root: d.root.clone(),
+                    config_path: d.config_path.clone(),
+                    description: d.entry.description().map(str::to_owned),
+                    allow: d.entry.allow().iter().map(|a| a.as_str()).collect(),
+                    on_unresponsive: d.entry.on_unresponsive().as_str(),
+                    approval,
+                    managed: d.entry.package().is_some(),
+                    saved_decision: d.root.as_deref().and_then(|root| {
+                        s.approval_document
+                            .as_ref()?
+                            .find(root, d.entry.id())
+                            .map(|r| match r.decision() {
+                                crate::trust::Decision::Approved { .. } => "approved",
+                                crate::trust::Decision::Denied { .. } => "denied",
+                            })
+                    }),
                 }
             })
-            .collect()
+            .collect();
+        CatalogSnapshot {
+            rows,
+            problems: s.problems.clone(),
+            user_config_path: self.shared.options.state_dir.join("extensions.json"),
+        }
+    }
+    pub fn candidate_snapshot(&self, key: &str) -> Option<(Desired, Option<crate::trust::Record>)> {
+        if key.len() > crate::state::KEY_BYTES_MAX {
+            return None;
+        }
+        let s = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        let d = s.desired.iter().find(|d| d.key == key)?;
+        let record = d
+            .root
+            .as_deref()
+            .and_then(|root| s.approval_document.as_ref()?.find(root, d.entry.id()))
+            .cloned();
+        Some((d.clone(), record))
+    }
+    pub fn approval_history(&self) -> ApprovalHistory {
+        let s = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        let records = s
+            .approval_document
+            .as_ref()
+            .map(|doc| {
+                doc.records()
+                    .iter()
+                    .map(|r| {
+                        let key = crate::trust::project_key(r.root(), r.id())
+                            .expect("validated trust identity");
+                        let active = s.desired.iter().any(|d| d.key == key);
+                        let state = match r.decision() {
+                            crate::trust::Decision::Approved { .. } => "approved",
+                            crate::trust::Decision::Denied { .. } => "denied",
+                        };
+                        ApprovalHistoryRow {
+                            key,
+                            root: r.root().to_owned(),
+                            id: r.id().to_owned(),
+                            state,
+                            at_ms: r.decision().at_ms(),
+                            digest: r.decision().digest(),
+                            fingerprint: crate::trust::record_fingerprint(r),
+                            active,
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let problem = s.approval_problem.clone().or_else(|| {
+            s.approval_document.is_none().then(|| {
+                "extension approvals unavailable; project extensions require approval".into()
+            })
+        });
+        ApprovalHistory {
+            records,
+            problem,
+            path: self
+                .shared
+                .options
+                .session_root
+                .join("extension-approvals.json"),
+        }
     }
     pub async fn start(&self) -> Result<(), Error> {
         let _permit = self
@@ -753,6 +888,17 @@ impl Shared {
                     .filter(|d| d.decision == Decision::Eligible)
                     .map(|d| d.key.clone())
                     .collect()
+            };
+            s.approval_document = pass
+                .approvals
+                .available
+                .then(|| pass.approvals.document.clone());
+            s.approval_problem = if pass.approvals.available {
+                None
+            } else {
+                Some(pass.approvals.problem.clone().unwrap_or_else(|| {
+                    "extension approvals unavailable; project extensions require approval".into()
+                }))
             };
             s.roots_uncertain = pass.saw_timeout;
             s.problems = pass.problems;

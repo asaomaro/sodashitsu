@@ -6,7 +6,10 @@ use super::{
     realm::Realms,
 };
 use sodashitsu_machines::{
-    control::{CAPABILITIES, Control, OPERATOR_REQUESTS_CAPABILITY},
+    control::{
+        CAPABILITIES, Control, GRAPH_AGENT_CAPABILITY, GRAPH_APPROVAL_DELEGATE_CAPABILITY,
+        OPERATOR_REQUESTS_CAPABILITY,
+    },
     wire::{Decoder, Encoder},
 };
 use std::{sync::Arc, time::Duration};
@@ -133,7 +136,10 @@ async fn accepted(
             capabilities: CAPABILITIES
                 .into_iter()
                 .filter(|value| {
-                    *value != OPERATOR_REQUESTS_CAPABILITY || shared.extensions.tasks().is_some()
+                    (*value != OPERATOR_REQUESTS_CAPABILITY || shared.extensions.tasks().is_some())
+                        && (*value != GRAPH_AGENT_CAPABILITY || cfg!(target_os = "linux"))
+                        && (*value != GRAPH_APPROVAL_DELEGATE_CAPABILITY
+                            || cfg!(target_os = "linux"))
                 })
                 .map(str::to_owned)
                 .collect(),

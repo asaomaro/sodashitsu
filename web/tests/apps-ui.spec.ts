@@ -1,4 +1,4 @@
-import {test,root,login,create,frames,type Harness} from './harness';
+import {test,root,login,create,frames,state,status,type Harness} from './harness';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect,type Page} from '@playwright/test';
@@ -72,12 +72,12 @@ test('pending public list is cancelled on a current epoch change and gives a new
 
 // Actual Node SDK/native server/same-session GUI grant -> served App composition.
 // The complete Rust/Node and restart/caller invalidation matrix belongs to parent integration.
-test('served App opens a real Node app without a PTY and routes closure through the guarded config owner',async({page,soda})=>{
+test('served App opens a real Node app and an independent worker, then closes the app through the guarded config owner',async({page,soda})=>{
  test.setTimeout(60000);let holdCloseState=false;const heldState:(()=>void)[]=[];
  await page.routeWebSocket('**/api/v1/ws',route=>{const server=route.connectToServer();route.onMessage(message=>server.send(message));server.onMessage(message=>{const value=JSON.parse(String(message));if(holdCloseState&&value.event==='state_changed')heldState.push(()=>route.send(message));else route.send(message);});});
  const requests:string[]=[];page.on('request',r=>{if(r.method()==='POST')requests.push(new URL(r.url()).pathname);});const wire=frames(page);
  await writeFile(join(soda.directory,'state/extensions.json'),JSON.stringify({schema_version:1,extensions:[{id:'node-app',execution:{kind:'javascript',script:join(root,'packages/extension-sdk/examples/app.mjs'),args:[],node:process.execPath},main_view:{title:'SDK main',display:'sdk-app',mobile_display:null,terminal_display:null,requires_project:false},views:[{id:'details',title:'SDK details',placements:['left','right','top','bottom','float','band-top','band-bottom'],targets:['pane','tab'],assistant:false,requires_project:false,terminal:null}]}]}),{mode:0o600});
- await login(page,soda);expect((await page.request.post(soda.url+'/api/v1/extensions/reload')).status()).toBe(200);await create(page,soda);const before=wire.bytes().length;
+ await login(page,soda);expect((await page.request.post(soda.url+'/api/v1/extensions/reload')).status()).toBe(200);await create(page,soda);
  await page.locator('.terminal-host').evaluate(e=>{(window as any).originalAppTestTerminal=e;});
  await page.getByRole('button',{name:'右に分割',exact:true}).click();await page.getByRole('dialog',{name:'右に端末を分割',exact:true}).getByRole('button',{name:'作成して起動',exact:true}).click();await expect(page.locator('.terminal-host')).toHaveCount(2);
  let dialog=await openManager(page);await dialog.getByRole('radio',{name:'タブ',exact:true}).check();await dialog.getByRole('button',{name:'ビューを追加: SDK details',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await dialog.getByRole('button',{name:'閉じる',exact:true}).click();
@@ -85,10 +85,21 @@ test('served App opens a real Node app without a PTY and routes closure through 
  await page.locator('.pane-heading button').first().click();await page.getByRole('button',{name:'拡大',exact:true}).click();await expect(page.locator('.terminal-host')).toHaveCount(1);await expect(view.frameLocator('iframe').getByText('SDK app count 0',{exact:true})).toBeVisible();expect(await page.locator('.terminal-host').evaluate(e=>e===(window as any).originalAppTestTerminal)).toBe(true);
  await view.getByRole('button',{name:'ビューを閉じる',exact:true}).click();dialog=page.getByRole('dialog',{name:'アプリ/ビュー',exact:true});await expect(dialog.getByRole('button',{name:'取消',exact:true})).toBeFocused();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await expect(view).toHaveCount(0);
  dialog=await openManager(page);await dialog.getByRole('button',{name:'アプリを開く: SDK main',exact:true}).click();await dialog.getByRole('button',{name:'確認した操作を実行',exact:true}).click();await expect(dialog.locator('[data-app-operation]')).toHaveCount(3);await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await expect(page.getByRole('tab')).toHaveCount(2);await page.getByRole('tab').last().click();
- const app=page.getByRole('region',{name:'SDK main',exact:true});await expect(app.frameLocator('iframe').getByText('SDK app count 0',{exact:true})).toBeVisible();await expect(page.locator('.terminal-host')).toHaveCount(0);await expect(page.getByRole('tab').last()).toContainText('1アプリ');expect(requests.filter(p=>p.endsWith('/start'))).toEqual([]);
- await app.frameLocator('iframe').getByRole('button',{name:'増やす',exact:true}).click();await expect(app.frameLocator('iframe').getByText('SDK app count 1',{exact:true})).toBeVisible();expect(wire.bytes().length).toBe(before);
+ const app=page.getByRole('region',{name:'SDK main',exact:true});await expect(app.frameLocator('iframe').getByText('SDK app count 0',{exact:true})).toBeVisible();await expect(page.locator('.terminal-host')).toHaveCount(1);await expect(page.getByRole('tab').last()).toContainText('1アプリ');
+ const created=(await state(page,soda)).snapshot.workspaces[0]!.tabs.at(-1)!;
+ const appPanes=created.panes.filter(p=>p.content.kind==='app'),workers=created.panes.filter(p=>p.content.kind==='terminal');
+ expect(appPanes).toHaveLength(1);expect(workers).toHaveLength(1);const appPane=appPanes[0]!,worker=workers[0]!;
+ await expect(page.locator(`[data-pane-id="${appPane.id}"] .terminal-host`)).toHaveCount(0);await expect(page.locator(`[data-pane-id="${worker.id}"] .terminal-host`)).toHaveCount(1);
+ await expect.poll(async()=> (await status(page,soda,worker.id)).status).toBe('running');expect(requests.filter(p=>p.endsWith('/start'))).toEqual([]);
+ const inputBeforeAction=wire.bytes().length;
+ const delivered=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/v1/displays/action');
+ await app.frameLocator('iframe').getByRole('button',{name:'増やす',exact:true}).click();
+ const actionResponse=await delivered;expect(actionResponse.status()).toBe(202);
+ expect(actionResponse.request().postDataJSON()).toMatchObject({pane_id:appPane.id,action:'increment'});
+ await expect(app.frameLocator('iframe').getByText('SDK app count 1',{exact:true})).toBeVisible();expect(wire.bytes().length).toBe(inputBeforeAction);
  holdCloseState=true;await app.getByRole('button',{name:'アプリを閉じる',exact:true}).click();await expect(page.getByRole('dialog',{name:'ペインを閉じますか？',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'ペインを閉じますか？',exact:true}).getByRole('button',{name:'終了して閉じる',exact:true}).click();await expect.poll(()=>heldState.length).toBeGreaterThan(0);await expect(page.getByRole('dialog',{name:'ペインを閉じますか？',exact:true})).not.toBeVisible();await page.getByRole('tab').first().focus();
- holdCloseState=false;for(const release of heldState.splice(0))release();await expect(page.getByRole('tab')).toHaveCount(1);await expect(page.locator('.terminal-host')).toHaveAttribute('aria-busy','false');await expect(page.getByRole('tab').first()).toBeFocused();expect(requests.filter(p=>p==='/api/v1/apps/change')).toHaveLength(4);
+ holdCloseState=false;for(const release of heldState.splice(0))release();await expect(page.getByRole('tab')).toHaveCount(2);await expect(page.locator('.terminal-host')).toHaveAttribute('aria-busy','false');
+ const remaining=(await state(page,soda)).snapshot.workspaces[0]!.tabs.find(t=>t.id===created.id);expect(remaining?.panes.some(p=>p.id===appPane.id)).toBe(false);expect(remaining?.panes.some(p=>p.id===worker.id&&p.content.kind==='terminal')).toBe(true);await expect.poll(async()=> (await status(page,soda,worker.id)).status).toBe('running');await expect(page.getByRole('tab').first()).toBeFocused();expect(requests.filter(p=>p==='/api/v1/apps/change')).toHaveLength(4);
 });
 
 test('composed narrow app selects the mobile face before any body read and never mounts duplicate generic surfaces',async({page,soda})=>{

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@sodashitsu/client-core": ["adopted/packages/client-core/src/index.ts"],
+      "@sodashitsu/client-core/*": ["adopted/packages/client-core/src/*"],
+      "@sodashitsu/protocol": ["adopted/packages/protocol/src/index.ts"]
+    }
+  },
+  "include": ["candidate/**/*.ts"]
+}

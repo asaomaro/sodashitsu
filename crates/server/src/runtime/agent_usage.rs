@@ -1,5 +1,14 @@
 //! Own reads from an authenticated current pane's agent record.
+mod account_cost;
+pub(in crate::runtime) mod accounts;
+pub(in crate::runtime) mod codex_children;
+pub(in crate::runtime) mod codex_control;
+pub(in crate::runtime) mod codex_selected;
+pub(in crate::runtime) mod cursor_children;
 mod history;
+mod insights;
+mod muse_metadata;
+pub(in crate::runtime) mod provider_children;
 
 use super::{
     agents::{self, Failure, Result},
@@ -39,6 +48,11 @@ pub(super) struct Broker {
     pool: OperationPool,
     slots: Arc<Semaphore>,
     history: history::Cache,
+    accounts: accounts::Cache,
+    insights: insights::Reader,
+    account_cost: account_cost::Cache,
+    codex_children: codex_children::Cache,
+    pub(in crate::runtime) codex_control: Arc<codex_control::Ledger>,
     #[cfg(test)]
     fixture: std::sync::Mutex<Option<Arc<Sources>>>,
     #[cfg(test)]
@@ -58,6 +72,11 @@ impl Broker {
             pool: OperationPool::new(),
             slots: Arc::new(Semaphore::new(CAPACITY as usize)),
             history: history::Cache::new(),
+            accounts: accounts::Cache::new(),
+            insights: insights::Reader::new(),
+            account_cost: account_cost::Cache::new(),
+            codex_children: codex_children::Cache::new(),
+            codex_control: Arc::new(codex_control::Ledger::default()),
             #[cfg(test)]
             fixture: std::sync::Mutex::new(None),
             #[cfg(test)]
@@ -109,12 +128,34 @@ impl Broker {
                 scope,
             ));
         }
+        if matches!(
+            scope.check_report()?,
+            Parent::Reported {
+                engine: ReportedEngine::Cursor,
+                ..
+            }
+        ) {
+            let reading = Reading {
+                state: State::Cursor {
+                    usage: scope.cursor_usage(),
+                },
+                partial: true,
+            };
+            return Ok((reading, scope));
+        }
         self.read_record(
             scope,
             deadline,
             |sources, context, engine, session| match engine {
                 ReportedEngine::Core(engine) => sources.read(context, engine, session),
                 ReportedEngine::Copilot => sources.read_copilot(context, session),
+                ReportedEngine::Agy => sources.read_agy(context, session),
+                ReportedEngine::Muse => sources.read_muse(context, session),
+                ReportedEngine::Grok => sources.read_grok(context, session),
+                ReportedEngine::Cursor => Ok(Reading {
+                    state: State::Unavailable,
+                    partial: false,
+                }),
             },
         )
         .await
@@ -148,6 +189,49 @@ impl Broker {
             })
             .await?;
         Ok((page.ok_or(Failure::NotFound)?, scope))
+    }
+
+    pub(super) async fn child_transcript(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        id: sodashitsu_protocol::subagent_report::Id,
+        selection: [u8; 16],
+        cursor: Option<Cursor>,
+        deadline: Instant,
+    ) -> RecordRead<sodashitsu_protocol::child_transcript::Page> {
+        self.read_record(scope, deadline, move |sources, context, engine, session| {
+            if engine != ReportedEngine::Core(sodashitsu_protocol::agent_report::Engine::Claude) {
+                return Err(sodashitsu_persist::Error::new(
+                    sodashitsu_persist::Kind::Unsupported,
+                    sodashitsu_persist::Stage::Read,
+                ));
+            }
+            sources.child_transcript(context, session, &id, selection, cursor.as_ref())
+        })
+        .await
+    }
+
+    pub(super) async fn child_usage(
+        self: &Arc<Self>,
+        scope: BindingScope,
+        id: sodashitsu_protocol::subagent_report::Id,
+        started_at: u64,
+        scan: sodashitsu_agent_usage::ChildUsageScan,
+        deadline: Instant,
+    ) -> RecordRead<(
+        sodashitsu_agent_usage::ChildUsageScan,
+        Option<sodashitsu_protocol::child_usage::Usage>,
+    )> {
+        self.read_record(scope, deadline, move |sources, context, engine, session| {
+            if engine != ReportedEngine::Core(sodashitsu_protocol::agent_report::Engine::Claude) {
+                return Err(sodashitsu_persist::Error::new(
+                    sodashitsu_persist::Kind::Unsupported,
+                    sodashitsu_persist::Stage::Read,
+                ));
+            }
+            sources.child_usage(context, session, &id, started_at, scan)
+        })
+        .await
     }
 
     pub(super) async fn todos(
@@ -482,6 +566,98 @@ impl Broker {
         if let Some(gate) = gate {
             gate.ready.notify_one();
             let _ = tokio::time::timeout_at(deadline.into(), gate.resume.notified()).await;
+        }
+    }
+}
+
+impl Broker {
+    /// The operation owns the guard and launcher until process-group cleanup.
+    pub(in crate::runtime) async fn muse_fork(
+        &self,
+        guard: super::panes::ForkMspWrite,
+        launcher: sodashitsu_tasks::InitialLaunch,
+        search: std::ffi::OsString,
+        parent: String,
+        deadline: Instant,
+    ) -> Result<Option<(super::muse_msp::ForkResult, sodashitsu_tasks::InitialLaunch)>> {
+        let operation = self.start_io(deadline, move |sources, ctx| {
+            if !guard.prepare(&launcher, &search) {
+                return Ok((super::muse_msp::ForkResult::NotStarted, launcher));
+            }
+            let Some(home) = sources.muse_data_home() else {
+                return Ok((super::muse_msp::ForkResult::NotStarted, launcher));
+            };
+            let result = super::muse_msp::fork_once(
+                ctx,
+                launcher.program(),
+                home,
+                launcher.cwd(),
+                &parent,
+                |write| {
+                    if !guard.prepare(&launcher, &search) {
+                        return Err(std::io::Error::other("fork preparation changed"));
+                    }
+                    guard
+                        .with_current(write)
+                        .ok_or_else(|| std::io::Error::other("fork authority changed"))?
+                },
+            );
+            Ok((result, launcher))
+        })?;
+        match operation.wait().await {
+            Outcome::Finished(Ok(value)) => Ok(Some(value)),
+            Outcome::Finished(Err(_))
+            | Outcome::Cancelled(_)
+            | Outcome::TimedOut(_)
+            | Outcome::CommitInProgress(_) => Ok(None),
+        }
+    }
+}
+
+impl Broker {
+    /// Copilot uses the same owned IO pool, reservation and physical cleanup
+    /// boundary as Muse, with a closed provider-specific RPC sequence.
+    pub(in crate::runtime) async fn copilot_fork(
+        &self,
+        guard: super::panes::ForkMspWrite,
+        launcher: sodashitsu_tasks::InitialLaunch,
+        search: std::ffi::OsString,
+        target: std::path::PathBuf,
+        parent: String,
+        deadline: Instant,
+    ) -> Result<Option<(super::copilot_fork::Result, sodashitsu_tasks::InitialLaunch)>> {
+        let operation = self.start_io(deadline, move |sources, ctx| {
+            if !guard.prepare(&launcher, &search) {
+                return Ok((super::copilot_fork::Result::NotStarted, launcher));
+            }
+            let Some(home) = sources.copilot_home() else {
+                return Ok((super::copilot_fork::Result::NotStarted, launcher));
+            };
+            let result = super::copilot_fork::fork_once(
+                ctx,
+                launcher.program(),
+                home,
+                launcher.cwd(),
+                &target,
+                &parent,
+                deadline,
+                |write| {
+                    if !guard.prepare(&launcher, &search) {
+                        return Err(std::io::Error::other("fork preparation changed"));
+                    }
+                    guard
+                        .with_current(write)
+                        .ok_or_else(|| std::io::Error::other("fork authority changed"))?
+                },
+            );
+            Ok((result, launcher))
+        })?;
+        match operation.wait().await {
+            Outcome::Finished(Ok(value)) => Ok(Some(value)),
+            Outcome::Finished(Err(_))
+            | Outcome::Cancelled(_)
+            | Outcome::TimedOut(_)
+            | Outcome::CommitInProgress(_) => Ok(None),
         }
     }
 }

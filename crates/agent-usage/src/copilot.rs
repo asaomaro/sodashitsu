@@ -1,6 +1,5 @@
 //! Numeric fields from the Copilot CLI's model usage and checkpoint events.
-use crate::{MAX_LINE_BYTES, model, number, parse_line};
-use jiff::Timestamp;
+use crate::{MAX_LINE_BYTES, model, number, parse_line, timestamp};
 use sodashitsu_protocol::agent_usage::{
     ContextTokens, CopilotUsage, MAX_TOKENS, Model, Reading, State, Tokens,
 };
@@ -77,23 +76,19 @@ impl Copilot {
             }
             _ => return,
         }
-        if let Some(time) = event["timestamp"]
-            .as_str()
-            .and_then(|value| value.parse::<Timestamp>().ok())
-            .map(|value| value.as_millisecond())
-        {
+        if let Some(time) = timestamp(&event["timestamp"]) {
             self.latest = self.latest.max(Some(time));
         }
     }
 
-    pub fn reading(&self, now: i64, scanning: bool, updates_stopped: bool) -> Reading {
+    pub fn reading(&self, scanning: bool, updates_stopped: bool) -> Reading {
         let usage = self.context.map(|context| CopilotUsage {
             model: self.model.clone(),
             tokens: self.tokens,
             context,
             nano_aiu: self.nano_aiu,
             premium_requests: self.premium_requests,
-            updated_at: self.latest.unwrap_or(now),
+            updated_at: self.latest,
         });
         Reading {
             state: State::Copilot {
@@ -115,6 +110,7 @@ fn add(total: &mut u64, value: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::Timestamp;
     use serde_json::{Value, json};
 
     fn status(usage: &Copilot, scanning: bool, stopped: bool) -> Value {
@@ -125,7 +121,7 @@ mod tests {
         ]
         .map(|value| value.parse().unwrap());
         let raw = usage
-            .reading(800, scanning, stopped)
+            .reading(scanning, stopped)
             .encode(workspace, pane, run)
             .unwrap();
         serde_json::from_str(&raw).unwrap()
@@ -173,7 +169,7 @@ mod tests {
             without_credit["usage"]["context"],
             json!({"tokens":3,"window":null})
         );
-        assert_eq!(without_credit["usage"]["updated_at"], 800);
+        assert!(without_credit["usage"]["updated_at"].is_null());
 
         let record = json!({"type":RECORD,"data":{"usage":{
             "inputTokens":MAX_TOKENS,"outputTokens":MAX_TOKENS,"copilotUsage":{"totalNanoAiu":0}

@@ -91,6 +91,7 @@ async fn source_chooses_newest_claude_record_and_limits_children_to_its_physical
         main,
         subagents,
         tokens,
+        subagent_files,
         ..
     }) = result.state
     else {
@@ -99,6 +100,7 @@ async fn source_chooses_newest_claude_record_and_limits_children_to_its_physical
     assert_eq!(main.total, 5);
     assert_eq!(subagents.total, 9);
     assert_eq!(tokens.total, 14);
+    assert_eq!(subagent_files, Some(1));
     assert!(result.partial);
     assert_eq!(fs::read_to_string(parent).unwrap(), original);
 }
@@ -155,6 +157,7 @@ async fn source_verifies_codex_file_identity_and_reads_a_large_log_tail() {
         model,
         tokens,
         context,
+        ..
     }) = result.state
     else {
         panic!("expected recorded Codex usage");
@@ -204,12 +207,16 @@ async fn source_finishes_with_known_limits_and_distinguishes_absent_records() {
     })
     .await;
     let State::Recorded(Usage::Transcript {
-        tokens, subagents, ..
+        tokens,
+        subagents,
+        subagent_files,
+        ..
     }) = result.state
     else {
         panic!("expected recorded Claude usage");
     };
     assert_eq!(subagents.total, 32);
+    assert_eq!(subagent_files, Some(16));
     assert_eq!(tokens.total, 34);
     assert!(result.partial);
     assert_eq!(
@@ -246,4 +253,25 @@ async fn an_exact_window_preserves_the_descriptor_position_and_total_read_budget
         Ok(())
     })
     .await;
+}
+
+#[test]
+fn copilot_home_follows_selected_session_root_and_rejects_unsafe_paths() {
+    let mut sources = Sources::new(Some(std::path::PathBuf::from("/private/home")), None, None);
+    assert_eq!(
+        sources.copilot_home(),
+        Some(std::path::Path::new("/private/home/.copilot"))
+    );
+    // This is the same selected root set by from_environment for COPILOT_HOME.
+    sources.copilot = Some(std::path::PathBuf::from("/private/custom/session-state"));
+    assert_eq!(
+        sources.copilot_home(),
+        Some(std::path::Path::new("/private/custom"))
+    );
+    sources.copilot = Some(std::path::PathBuf::from("relative/session-state"));
+    assert!(sources.copilot_home().is_none());
+    sources.copilot = Some(std::path::PathBuf::from(
+        "/private/../elsewhere/session-state",
+    ));
+    assert!(sources.copilot_home().is_none());
 }

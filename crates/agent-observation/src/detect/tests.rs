@@ -618,3 +618,475 @@ fn blank_visible_rows_are_not_cline_working_evidence() {
     let screen = Screen::capture_observation(&t).unwrap();
     assert_eq!(detect(Kind::Cline, &screen), Evidence::None);
 }
+
+#[test]
+fn muse_fork_composer_requires_the_real_bounded_readonly_or_review_frame() {
+    for permission in ["Read only", "Auto-review"] {
+        let mut t = terminal(100, 24);
+        let status = format!("echo · ~/project · {permission}");
+        draw(
+            &mut t,
+            &[
+                (20, "────────────────"),
+                (21, "❯ "),
+                (22, "────────────────"),
+                (23, &status),
+            ],
+            (2, 21),
+        );
+        let screen = Screen::capture_visible(&t).unwrap();
+        assert!(muse_fork_composer(&screen, false));
+        assert!(!editable_composer(Kind::Muse, &screen));
+    }
+}
+
+#[test]
+fn muse_fork_composer_rejects_typed_busy_blocked_and_incomplete_frames() {
+    fn frame<'a>(
+        extra: &[(usize, &'a str)],
+        prompt: &'a str,
+        footer_line: &'a str,
+        cursor: (usize, usize),
+    ) -> sodashitsu_terminal::LiveSession {
+        let mut t = terminal(100, 24);
+        let mut lines = vec![
+            (20, "────────────────"),
+            (21, prompt),
+            (22, "────────────────"),
+            (23, footer_line),
+        ];
+        lines.extend_from_slice(extra);
+        draw(&mut t, &lines, cursor);
+        t
+    }
+    let footer = "echo · ~/project · Read only";
+    for t in [
+        frame(&[], "❯ user text", footer, (11, 21)),
+        frame(
+            &[(19, "◆ Working (1s · esc to interrupt)")],
+            "❯ ",
+            footer,
+            (2, 21),
+        ),
+        frame(
+            &[
+                (18, "Do you trust this workspace?"),
+                (19, "Trust and continue"),
+            ],
+            "❯ ",
+            footer,
+            (2, 21),
+        ),
+        frame(
+            &[(19, "Enter to select · Tab for an optional note")],
+            "❯ ",
+            footer,
+            (2, 21),
+        ),
+        frame(&[], "❯ ", "echo · ~/project · Full access", (2, 21)),
+        frame(&[], "❯ ", footer, (1, 21)),
+    ] {
+        assert!(!muse_fork_composer(
+            &Screen::capture_visible(&t).unwrap(),
+            false
+        ));
+    }
+    let mut missing_rule = terminal(100, 24);
+    draw(
+        &mut missing_rule,
+        &[(20, "────────────────"), (21, "❯ "), (23, footer)],
+        (2, 21),
+    );
+    assert!(!muse_fork_composer(
+        &Screen::capture_visible(&missing_rule).unwrap(),
+        false
+    ));
+}
+
+#[test]
+fn muse_notice_split_write_can_keep_only_its_own_filled_frame() {
+    let mut t = terminal(100, 24);
+    draw(
+        &mut t,
+        &[
+            (20, "────────────────"),
+            (21, "❯ notice"),
+            (22, "────────────────"),
+            (23, "echo · ~/project · Read only"),
+        ],
+        (8, 21),
+    );
+    let screen = Screen::capture_visible(&t).unwrap();
+    assert!(!muse_fork_composer(&screen, false));
+    assert!(muse_fork_composer(&screen, true));
+    assert!(!editable_composer(Kind::Muse, &screen));
+}
+
+#[test]
+fn muse_fork_composer_rejects_trust_above_the_bottom_detection_region() {
+    for option in ["Trust and continue", "Use Up/Down"] {
+        let mut t = terminal(100, 48);
+        let mut lines = vec![
+            (2, "Do you trust this workspace?"),
+            (3, option),
+            (44, "────────────────"),
+            (45, "❯ "),
+            (46, "────────────────"),
+            (47, "echo · ~/project · Read only"),
+        ];
+        for row in 12..28 {
+            lines.push((row, "Fixture output"));
+        }
+        draw(&mut t, &lines, (2, 45));
+        let screen = Screen::capture_visible(&t).unwrap();
+        assert_eq!(detect(Kind::Muse, &screen), Evidence::ScreenIdle);
+        assert!(!muse_fork_composer(&screen, false));
+        assert!(!muse_fork_composer(&screen, true));
+    }
+}
+
+#[test]
+fn muse_current_composer_above_blank_viewport_tail_is_observed() {
+    // Actual Muse 1.4.25 browser frame: 56 columns, 44 rows. Its composer is
+    // above 27 trailing blank rows; the TS monitor supplies bottomLines(60).
+    let mut t = terminal(56, 44);
+    draw(
+        &mut t,
+        &[
+            (
+                13,
+                "────────────────────────────────────────────────────────",
+            ),
+            (14, "❯ "),
+            (
+                15,
+                "────────────────────────────────────────────────────────",
+            ),
+            (16, "  echo · ~/project · Read only"),
+        ],
+        (2, 14),
+    );
+    let observed = Screen::capture_observation(&t).unwrap();
+    assert_eq!(detect(Kind::Muse, &observed), Evidence::ScreenIdle);
+}
+
+#[test]
+fn muse_extended_window_keeps_visible_working_blocked_and_empty_distinct() {
+    let mut working = terminal(80, 44);
+    draw(
+        &mut working,
+        &[
+            (13, "◆ Working (1s · esc to interrupt)"),
+            (14, "❯ "),
+            (16, "echo · ~/project · Read only"),
+        ],
+        (2, 14),
+    );
+    assert_eq!(
+        detect(Kind::Muse, &Screen::capture_observation(&working).unwrap()),
+        Evidence::ScreenWorking
+    );
+    let mut blocked = terminal(80, 44);
+    draw(
+        &mut blocked,
+        &[
+            (12, "Do you trust this workspace?"),
+            (13, "Trust and continue"),
+            (14, "❯ "),
+            (16, "echo · ~/project · Read only"),
+        ],
+        (2, 14),
+    );
+    assert_eq!(
+        detect(Kind::Muse, &Screen::capture_observation(&blocked).unwrap()),
+        Evidence::ScreenBlocked
+    );
+    assert_eq!(
+        detect(
+            Kind::Muse,
+            &Screen::capture_observation(&terminal(80, 44)).unwrap()
+        ),
+        Evidence::None
+    );
+}
+
+#[test]
+fn muse_window_is_exactly_sixty_visible_physical_rows_without_history() {
+    let mut inside = terminal(80, 80);
+    draw(&mut inside, &[(20, "❯ ")], (2, 20));
+    assert_eq!(
+        detect(Kind::Muse, &Screen::capture_observation(&inside).unwrap()),
+        Evidence::ScreenIdle
+    );
+    let mut outside = terminal(80, 80);
+    draw(&mut outside, &[(19, "❯ ")], (2, 19));
+    assert_eq!(
+        detect(Kind::Muse, &Screen::capture_observation(&outside).unwrap()),
+        Evidence::None
+    );
+    feed(&mut inside, &"\x1b[80;1H\r\n".repeat(80));
+    feed(&mut inside, "\x1b[2J\x1b[H");
+    assert_eq!(
+        detect(Kind::Muse, &Screen::capture_observation(&inside).unwrap()),
+        Evidence::None
+    );
+}
+
+#[test]
+fn muse_prefix_budget_failure_keeps_qwen_and_strict_capture_contracts() {
+    let mut wide = terminal(256, 40);
+    draw(
+        &mut wide,
+        &[(10, "> type your message"), (25, "❯ ")],
+        (2, 25),
+    );
+    let observed = Screen::capture_observation(&wide).unwrap();
+    assert!(observed.extended_available);
+    assert_eq!(detect(Kind::Qwen, &observed), Evidence::ScreenIdle);
+    assert_eq!(detect(Kind::Muse, &observed), Evidence::None);
+    assert_eq!(
+        detect(Kind::Muse, &Screen::capture(&wide).unwrap()),
+        Evidence::ScreenIdle
+    );
+    assert!(matches!(Screen::capture_visible(&wide), Err(Error::Limit)));
+
+    let mut heavy = terminal(80, 40);
+    let cell = format!("a{}", "\u{301}".repeat(63));
+    for row in 1..=5 {
+        feed(&mut heavy, &format!("\x1b[{row};1H{}", cell.repeat(79)));
+    }
+    feed(
+        &mut heavy,
+        "\x1b[11;1H> type your message\x1b[26;1H❯ \x1b[26;3H",
+    );
+    let observed = Screen::capture_observation(&heavy).unwrap();
+    assert!(observed.extended_available);
+    assert_eq!(detect(Kind::Qwen, &observed), Evidence::ScreenIdle);
+    assert_eq!(detect(Kind::Muse, &observed), Evidence::None);
+}
+
+#[test]
+fn muse_notice_accepts_resolved_trust_heading_with_current_empty_composer() {
+    // Actual new-worktree terminal after the user's trust answer: the old
+    // question heading remains visible above the live Read only composer.
+    let mut t = terminal(100, 48);
+    draw(
+        &mut t,
+        &[
+            (2, "Do you trust this workspace?"),
+            (44, "────────────────"),
+            (45, "❯ "),
+            (46, "────────────────"),
+            (47, "echo · ~/worktrees/fixture · Read only"),
+        ],
+        (2, 45),
+    );
+    let screen = Screen::capture_visible(&t).unwrap();
+    assert_eq!(detect(Kind::Muse, &screen), Evidence::ScreenIdle);
+    assert!(muse_fork_composer(&screen, false));
+    assert!(!editable_composer(Kind::Muse, &screen));
+}
+
+#[test]
+fn muse_notice_multiline_body_keeps_only_its_owned_filled_frame() {
+    // Actual first-notice echo: prompt + three continuation lines + rule/footer.
+    // The prompt has left the manifest's bottom-five nonempty-line window.
+    let mut t = terminal(114, 44);
+    draw(
+        &mut t,
+        &[
+            (16, "────────────────"),
+            (17, "❯ このセッションは、fork されました。"),
+            (18, "  作業フォルダは `/private/worktree` です。"),
+            (19, "  元のフォルダのファイルは、変更しないでください。"),
+            (20, "  作業フォルダの同じ場所のファイルを使ってください。"),
+            (21, "────────────────"),
+            (22, "echo · ~/worktrees/fixture · Read only"),
+        ],
+        (38, 20),
+    );
+    let screen = Screen::capture_visible(&t).unwrap();
+    assert_eq!(detect(Kind::Muse, &screen), Evidence::None);
+    assert!(!muse_fork_composer(&screen, false));
+    assert!(muse_fork_composer(&screen, true));
+    assert!(!editable_composer(Kind::Muse, &screen));
+}
+
+#[test]
+fn muse_notice_multiline_none_still_rejects_blockers_and_active_progress() {
+    for mode in ["interrupt", "trust", "active"] {
+        let mut t = terminal(114, 44);
+        let mut lines = vec![
+            (16, "────────────────"),
+            (17, "❯ このセッションは、fork されました。"),
+            (18, "  作業フォルダは `/private/worktree` です。"),
+            (19, "  元のフォルダのファイルは、変更しないでください。"),
+            (20, "  作業フォルダの同じ場所のファイルを使ってください。"),
+            (21, "────────────────"),
+            (22, "echo · ~/worktrees/fixture · Read only"),
+        ];
+        lines.extend((2..16).map(|row| (row, "visible output")));
+        match mode {
+            "interrupt" => lines.push((0, "◆ Working · esc to interrupt")),
+            "trust" => {
+                lines.push((0, "Do you trust this workspace?"));
+                lines.push((1, "Use Up/Down"));
+            }
+            _ => {}
+        }
+        draw(&mut t, &lines, (38, 20));
+        if mode == "active" {
+            feed(&mut t, "\x1b]9;4;1;-1\x07");
+        }
+        let screen = Screen::capture_visible(&t).unwrap();
+        assert_eq!(detect(Kind::Muse, &screen), Evidence::None, "{mode}");
+        assert!(!muse_fork_composer(&screen, false), "{mode}");
+        assert!(!muse_fork_composer(&screen, true), "{mode}");
+        assert!(!editable_composer(Kind::Muse, &screen));
+    }
+}
+
+fn copilot_fork_frame(
+    cols: usize,
+    rows: usize,
+    footer_line: &str,
+    filled: bool,
+) -> sodashitsu_terminal::LiveSession {
+    let mut t = terminal(cols, rows);
+    let top = rows - if filled { 5 } else { 4 };
+    let prompt = if filled { "❯ body" } else { "❯ " };
+    let mut lines = vec![
+        (top, "────────────────"),
+        (top + 1, prompt),
+        (rows - 2, "────────────────"),
+        (rows - 1, footer_line),
+    ];
+    if filled {
+        lines.push((top + 2, "  continuation"));
+    }
+    let cursor = if filled { (8, top + 2) } else { (2, top + 1) };
+    draw(&mut t, &lines, cursor);
+    t
+}
+
+#[test]
+fn copilot_fork_frame_accepts_real_wide_narrow_and_plain_model_captions() {
+    for (cols, rows, footer_line, filled) in [
+        (
+            120,
+            40,
+            "← open sidebar · Interactive · Manual Approval · / commands · ? help · tab next tab   gpt-5.4 · Medium",
+            false,
+        ),
+        (
+            56,
+            44,
+            "Interactive · Manual Approval · / com gpt-5.4 · Medium",
+            false,
+        ),
+        (
+            56,
+            44,
+            "Interactive · Manual Approval · / commands     gpt-4.1",
+            false,
+        ),
+        (
+            56,
+            44,
+            "Interactive · Manual Approval · @ fil gpt-5.4 · Medium",
+            true,
+        ),
+        (
+            56,
+            44,
+            "Interactive · Manual Approval · @ files · # is gpt-4.1",
+            true,
+        ),
+    ] {
+        let t = copilot_fork_frame(cols, rows, footer_line, filled);
+        let screen = Screen::capture_visible(&t).unwrap();
+        assert!(copilot_fork_composer(&screen, filled), "{footer_line}");
+        assert!(!editable_composer(Kind::Copilot, &screen));
+        if filled {
+            assert!(!copilot_fork_composer(&screen, false));
+        }
+    }
+}
+
+#[test]
+fn copilot_fork_frame_rejects_missing_caption_and_unknown_right_side() {
+    for (text, filled) in [
+        ("Interactive · Manual Approval · / commands", false),
+        ("Interactive · Manual Approval · / commands · ? hel", false),
+        ("Interactive · Manual Approval · @ files", true),
+        ("Interactive · Manual Approval · @ files · # is", true),
+        (
+            "Interactive · Manual Approval · / commands gpt-5.4 · Ultra",
+            false,
+        ),
+        (
+            "Interactive · Manual Approval · / commands gpt-5.4 agent · Medium",
+            false,
+        ),
+        (
+            "Interactive · Manual Approval · / commands · ? help bogus tier",
+            false,
+        ),
+    ] {
+        let t = copilot_fork_frame(120, 40, text, filled);
+        assert!(
+            !copilot_fork_composer(&Screen::capture_visible(&t).unwrap(), filled),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn copilot_fork_frame_rejects_active_blocked_and_wrong_cursor() {
+    let footer_line = "Interactive · Manual Approval · / commands gpt-4.1";
+    for mode in ["working", "blocker", "active", "cursor"] {
+        let mut t = copilot_fork_frame(120, 40, footer_line, false);
+        match mode {
+            "working" => feed(&mut t, "\x1b[2;1H◎ Working · esc interrupt\x1b[38;3H"),
+            "blocker" => feed(&mut t, "\x1b[2;1HEnter to select · Esc to cancel\x1b[38;3H"),
+            "active" => feed(&mut t, "\x1b]9;4;1;-1\x07"),
+            _ => feed(&mut t, "\x1b[38;2H"),
+        }
+        let screen = Screen::capture_visible(&t).unwrap();
+        assert!(!copilot_fork_composer(&screen, false), "{mode}");
+    }
+}
+
+#[test]
+fn copilot_fork_footer_never_promotes_a_truncated_hint_to_a_model() {
+    for (full, filled) in [
+        (
+            "Interactive · Manual Approval · / commands · ? help · tab next tab",
+            false,
+        ),
+        (
+            "← open sidebar · Interactive · Manual Approval · / commands · tab next tab",
+            false,
+        ),
+        ("Interactive · Manual Approval · @ files · # issues", true),
+    ] {
+        for (end, _) in full
+            .char_indices()
+            .chain(std::iter::once((full.len(), '\0')))
+        {
+            assert!(
+                !copilot_fork_footer(&full[..end], filled),
+                "{:?}",
+                &full[..end]
+            );
+        }
+    }
+    assert!(copilot_fork_footer(
+        "Interactive · Manual Approval · / com Auto → gpt-5.4",
+        false
+    ));
+    assert!(!copilot_fork_footer(
+        "Interactive · Manual Approval · / com gpt-5.4 · Unknown",
+        false
+    ));
+}

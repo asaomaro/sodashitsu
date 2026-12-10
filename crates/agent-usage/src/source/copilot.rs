@@ -53,13 +53,7 @@ pub(super) fn matching_header(
     if !bytes.contains(&b'\n') && bytes.len() < size {
         bytes.extend(file.read_window_stable(context, bytes.len() as u64, size - bytes.len())?);
     }
-    let Some(newline) = bytes.iter().position(|byte| *byte == b'\n') else {
-        return Ok(false);
-    };
-    Ok(parse_line(&bytes[..newline]).is_some_and(|row| {
-        row["type"] == "session.start"
-            && row["data"]["sessionId"].as_str() == Some(session.as_str())
-    }))
+    Ok(header_matches(&bytes, session))
 }
 
 pub(super) fn matching_header_budgeted(
@@ -79,11 +73,16 @@ pub(super) fn matching_header_budgeted(
         };
         bytes.extend(rest);
     }
+    Ok(header_matches(&bytes, session))
+}
+
+/// Validate a complete first record against the exact requested session.
+pub(super) fn header_matches(bytes: &[u8], session: &SessionId) -> bool {
     let Some(newline) = bytes.iter().position(|byte| *byte == b'\n') else {
-        return Ok(false);
+        return false;
     };
-    Ok(parse_line(&bytes[..newline]).is_some_and(|row| {
+    parse_line(&bytes[..newline]).is_some_and(|row| {
         row["type"] == "session.start"
             && row["data"]["sessionId"].as_str() == Some(session.as_str())
-    }))
+    })
 }

@@ -111,6 +111,44 @@ impl fmt::Debug for RegistrationRead {
     }
 }
 impl Controller {
+    pub fn bound_registration_targets(&self) -> Vec<BoundRegistration> {
+        self.shared.registry.bound_registration_targets()
+    }
+    pub fn registration_binding_is_current(&self, binding: &BoundRegistration) -> bool {
+        self.shared
+            .registry
+            .registration_binding_is_current(binding)
+    }
+    pub fn bind_registration(
+        &self,
+        target: &RegistrationTarget,
+    ) -> Result<BoundRegistration, Error> {
+        self.shared.registry.registration_target(target)
+    }
+    pub fn registration_location(&self, binding: &BoundRegistration) -> ConfigLocation {
+        binding.location(&self.shared.files)
+    }
+    pub fn registration_io_pool(&self) -> sodashitsu_persist::operation::OperationPool {
+        self.shared.files.pool().clone()
+    }
+    /// Trusted caller starts one nonblocking operation; no file IO or auth locks in `start`.
+    pub fn start_bound_registration_write(
+        &self,
+        client: &str,
+        binding: &BoundRegistration,
+        start: impl FnOnce(&ConfigLocation) -> StoreResult<crate::store::WriteOperation>,
+    ) -> Result<WriteTicket, Error> {
+        self.screen(client)?;
+        let _permit = self
+            .shared
+            .operations
+            .try_acquire()
+            .map_err(|_| Error::Busy)?;
+        let location = binding.location(&self.shared.files);
+        self.screen(client)?;
+        self.shared
+            .start_registration_write(binding, || start(&location))
+    }
     /// Trusted read; the product HTTP owner authenticates the caller.
     pub async fn read_registration(
         &self,

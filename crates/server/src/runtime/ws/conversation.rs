@@ -6,7 +6,7 @@ use crate::runtime::{
     bridge::realm::{Actor, WeakActor},
     caller::CallerGrant,
     lifecycle::ConnectionGrant,
-    panes::BindingScope,
+    panes::{BindingScope, ReportKind, ReportSnapshot},
 };
 use serde_json::Value;
 use sodashitsu_agent_observation::Request as PaneRequest;
@@ -22,6 +22,7 @@ use uuid::Uuid;
 enum Query {
     Conversation(ReadRequest),
     Usage,
+    CodexChildren(sodashitsu_protocol::codex_children::Request, bool),
     Summary(SummaryQuery),
     Source(Uuid, bool),
     ToolsRead(Option<sodashitsu_protocol::session_tools::ReportRef>, bool),
@@ -29,7 +30,7 @@ enum Query {
         sodashitsu_protocol::session_tools::ReportRef,
         crate::runtime::session_tools::Change,
     ),
-    Catalog(Engine),
+    Catalog(wire_summary::RunnerKind),
 }
 
 struct SummaryQuery {
@@ -55,6 +56,15 @@ struct ToolsParams {
 impl Query {
     fn parse(method: Method, params: Value) -> agents::Result<(PaneRequest, Self)> {
         let query = match method {
+            Method::CodexSubagents | Method::ChildHistory => {
+                let history = matches!(method, Method::ChildHistory);
+                let request = sodashitsu_protocol::codex_children::Request::parse(params, history)
+                    .ok_or(Failure::Invalid)?;
+                let location =
+                    PaneRequest::new(request.workspace_id, request.pane_id, request.run_id)
+                        .map_err(|_| Failure::Invalid)?;
+                return Ok((location, Self::CodexChildren(request, history)));
+            }
             Method::AgentUsage => {
                 let location = PaneRequest::parse_value(params).map_err(|_| Failure::Invalid)?;
                 return Ok((location, Self::Usage));
@@ -192,6 +202,7 @@ impl Query {
             Self::Conversation(request) => request,
             Self::Summary(summary) => &summary.source,
             Self::Usage
+            | Self::CodexChildren(..)
             | Self::Source(..)
             | Self::ToolsRead(..)
             | Self::ToolsChange(..)
@@ -221,6 +232,7 @@ pub(super) struct Pending {
     completed: Option<Result<Prepared, ReadFailure>>,
     generates_summary: bool,
     subscription: Option<(Uuid, bool)>,
+    child_selection: Option<Uuid>,
 }
 
 impl Pending {
@@ -247,6 +259,909 @@ struct Prepared {
     deadline: Instant,
     mutation: bool,
     subscription: Option<(Uuid, bool)>,
+    child_open: Option<(Uuid, ChildSelection)>,
+    child_usage_update: Option<(Uuid, sodashitsu_agent_usage::ChildUsageScan, bool, bool)>,
+    provider_update: Option<(
+        Uuid,
+        agent_usage::provider_children::Selection,
+        Option<sodashitsu_agent_usage::ProviderChildUsageScan>,
+    )>,
+    codex_update: Option<(
+        Uuid,
+        agent_usage::codex_selected::Selection,
+        Option<sodashitsu_agent_usage::CodexChildUsageScan>,
+        bool,
+    )>,
+}
+
+#[derive(Clone)]
+struct ChildSelection {
+    target: agents::Target,
+    scope: BindingScope,
+    id: sodashitsu_protocol::subagent_report::Id,
+    revision: Uuid,
+    expires: Instant,
+    usage: Option<ChildUsageState>,
+    codex: Option<CodexState>,
+    provider: Option<ProviderState>,
+    cursor: Option<agent_usage::cursor_children::Selection>,
+}
+#[derive(Clone)]
+struct ProviderState {
+    selection: agent_usage::provider_children::Selection,
+    scan: sodashitsu_agent_usage::ProviderChildUsageScan,
+}
+#[derive(Clone)]
+struct CodexState {
+    selection: agent_usage::codex_selected::Selection,
+    scan: sodashitsu_agent_usage::CodexChildUsageScan,
+    success_until: Option<Instant>,
+}
+#[derive(Clone)]
+struct ChildUsageState {
+    started_at: Option<u64>,
+    scan: sodashitsu_agent_usage::ChildUsageScan,
+    success_until: Option<Instant>,
+}
+#[derive(Default)]
+pub(super) struct ChildSelections(std::collections::HashMap<Uuid, ChildSelection>);
+impl ChildSelections {
+    fn expire(&mut self) {
+        self.0.retain(|_, entry| {
+            entry.expires > Instant::now() && entry.scope.check_report().is_ok()
+        });
+    }
+}
+
+pub(super) fn start_child(
+    request: Request,
+    pending: &Option<Pending>,
+    selections: &mut ChildSelections,
+    shared: &Arc<Shared>,
+    lease: &ClientLease,
+) -> Result<Pending, (u32, Failure)> {
+    let id = request.id;
+    if id == 0 {
+        return Err((id, Failure::Invalid));
+    }
+    if pending.is_some() {
+        return Err((id, Failure::Busy));
+    }
+    if shared.actor.is_some() {
+        return Err((id, Failure::Unauthorized));
+    }
+    let connection = lease
+        .grant(&shared.auth)
+        .map_err(|error| (id, agents::runtime(error)))?;
+    if !connection.is_normal_for(&shared.clients) {
+        return Err((id, Failure::Unauthorized));
+    }
+    let caller = shared
+        .agents
+        .caller(lease.secret())
+        .map_err(|error| (id, error))?;
+    selections.expire();
+    let params = request.params.ok_or((id, Failure::Invalid))?;
+    let deadline = agent_usage::deadline();
+    let mut selection_key = None;
+    let task: std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Prepared, ReadFailure>> + Send>,
+    > = match request.method {
+        Method::ChildTranscriptOpen
+        | Method::ChildUsageOpen
+        | Method::ChildHistoryTranscriptOpen
+        | Method::ChildHistoryUsageOpen => {
+            let usage = matches!(
+                request.method,
+                Method::ChildUsageOpen | Method::ChildHistoryUsageOpen
+            );
+            let history = matches!(
+                request.method,
+                Method::ChildHistoryTranscriptOpen | Method::ChildHistoryUsageOpen
+            );
+            if selections.0.len() >= sodashitsu_protocol::child_transcript::MAX_SELECTIONS {
+                return Err((id, Failure::Busy));
+            }
+            let (input, entry_id) = if history {
+                let parsed = sodashitsu_protocol::child_transcript::HistoryOpen::parse(params)
+                    .ok_or((id, Failure::Invalid))?;
+                (parsed.open, Some(parsed.entry_id))
+            } else {
+                (
+                    sodashitsu_protocol::child_transcript::Open::parse(params)
+                        .ok_or((id, Failure::Invalid))?,
+                    None,
+                )
+            };
+            let location = PaneRequest::new(input.workspace_id, input.pane_id, input.run_id)
+                .map_err(|_| (id, Failure::Invalid))?;
+            let shared = shared.clone();
+            Box::pin(async move {
+                let target = shared.agents.bind(caller, location)?;
+                let current = shared
+                    .panes
+                    .conversation_scope(target.clone(), shared.actor.as_ref())
+                    .await?;
+                if current.report_revision() != input.report_revision {
+                    return Err(Failure::Changed.into());
+                }
+                if input.birth_witness.is_some()
+                    && !matches!(
+                        current.check_report()?,
+                        State::Reported {
+                            engine: ReportedEngine::Grok,
+                            ..
+                        }
+                    )
+                {
+                    return Err(Failure::Invalid.into());
+                }
+                if matches!(
+                    current.check_report()?,
+                    State::Reported {
+                        engine: ReportedEngine::Agy
+                            | ReportedEngine::Muse
+                            | ReportedEngine::Copilot
+                            | ReportedEngine::Grok,
+                        ..
+                    }
+                ) {
+                    let selection_id = Uuid::new_v4();
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .provider_selected(
+                            current,
+                            input.agent_id.clone(),
+                            None,
+                            entry_id,
+                            agent_usage::provider_children::Read::Open {
+                                usage,
+                                birth_witness: input.birth_witness.clone(),
+                            },
+                            deadline,
+                        )
+                        .await?;
+                    let selection = ChildSelection {
+                        target,
+                        scope: scope.clone(),
+                        id: input.agent_id,
+                        revision: input.report_revision,
+                        expires: Instant::now() + Duration::from_secs(30 * 60),
+                        usage: usage.then(|| ChildUsageState {
+                            started_at: None,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                        codex: None,
+                        provider: Some(ProviderState {
+                            selection: selected.selection,
+                            scan: Default::default(),
+                        }),
+                        cursor: None,
+                    };
+                    let encoded = encode(
+                        &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+                        1024,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::ProviderChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: Some((selection_id, selection)),
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: None,
+                    });
+                }
+                if matches!(
+                    current.check_report()?,
+                    State::Reported {
+                        engine: ReportedEngine::Cursor,
+                        ..
+                    }
+                ) {
+                    let Some(entry_id) = entry_id else {
+                        return Err(Failure::Changed.into());
+                    };
+                    let selection_id = Uuid::new_v4();
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .cursor_selected(
+                            current,
+                            input.agent_id.clone(),
+                            None,
+                            entry_id,
+                            agent_usage::cursor_children::Read::Open { usage },
+                            deadline,
+                        )
+                        .await?;
+                    let selection = ChildSelection {
+                        target,
+                        scope: scope.clone(),
+                        id: input.agent_id,
+                        revision: input.report_revision,
+                        expires: Instant::now() + Duration::from_secs(30 * 60),
+                        usage: usage.then(|| ChildUsageState {
+                            started_at: None,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                        codex: None,
+                        provider: None,
+                        cursor: Some(selected.selection),
+                    };
+                    let encoded = encode(
+                        &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+                        1024,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CursorChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: Some((selection_id, selection)),
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: None,
+                    });
+                }
+                if sodashitsu_protocol::subagent_report::Id::parse(input.agent_id.as_str())
+                    .is_none()
+                {
+                    return Err(Failure::Invalid.into());
+                }
+                if matches!(
+                    current.check_report()?,
+                    State::Reported {
+                        engine: ReportedEngine::Core(Engine::Codex),
+                        ..
+                    }
+                ) {
+                    let selection_id = Uuid::new_v4();
+                    let read = agent_usage::codex_selected::Read::Open;
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .codex_selected(
+                            current,
+                            input.agent_id.clone(),
+                            None,
+                            entry_id,
+                            false,
+                            read,
+                            deadline,
+                        )
+                        .await?;
+                    let selection = ChildSelection {
+                        target,
+                        scope: scope.clone(),
+                        id: input.agent_id,
+                        revision: input.report_revision,
+                        expires: Instant::now() + Duration::from_secs(30 * 60),
+                        usage: usage.then(|| ChildUsageState {
+                            started_at: None,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                        provider: None,
+                        codex: Some(CodexState {
+                            selection: selected.selection,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                        cursor: None,
+                    };
+                    let encoded = encode(
+                        &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+                        1024,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CodexChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: Some((selection_id, selection)),
+                        child_usage_update: None,
+                        provider_update: None,
+                        codex_update: None,
+                    });
+                }
+                if history {
+                    return Err(Failure::NotFound.into());
+                }
+                let snapshot = shared
+                    .panes
+                    .read_agent_report(
+                        target.clone(),
+                        if usage {
+                            ReportKind::ChildUsage {
+                                id: input.agent_id.clone(),
+                                revision: input.report_revision,
+                                started_at: None,
+                                require_active: true,
+                            }
+                        } else {
+                            ReportKind::Child {
+                                id: input.agent_id.clone(),
+                                revision: input.report_revision,
+                                require_active: true,
+                            }
+                        },
+                    )
+                    .await?;
+                let (scope, usage_state, subject) = match snapshot {
+                    ReportSnapshot::Child(scope, _) if !usage => {
+                        (scope, None, publication::Subject::AgentReport)
+                    }
+                    ReportSnapshot::ChildUsage(scope, started_at, true, proof) if usage => (
+                        scope,
+                        Some(ChildUsageState {
+                            started_at,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                        proof.map_or(
+                            publication::Subject::AgentReport,
+                            publication::Subject::ChildUsage,
+                        ),
+                    ),
+                    _ => return Err(Failure::Internal.into()),
+                };
+                let selection_id = Uuid::new_v4();
+                let selection = ChildSelection {
+                    target,
+                    scope: scope.clone(),
+                    id: input.agent_id,
+                    revision: input.report_revision,
+                    expires: Instant::now() + Duration::from_secs(30 * 60),
+                    usage: usage_state,
+                    provider: None,
+                    codex: None,
+                    cursor: None,
+                };
+                let encoded = encode(
+                    &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+                    1024,
+                )
+                .map_err(|_| Failure::Internal)?;
+                Ok(Prepared {
+                    payload: Payload::Encoded(encoded),
+                    scope: Arc::new(scope),
+                    subject,
+                    connection,
+                    attachment: None,
+                    deadline,
+                    mutation: false,
+                    subscription: None,
+                    child_open: Some((selection_id, selection)),
+                    child_usage_update: None,
+                    provider_update: None,
+                    codex_update: None,
+                })
+            })
+        }
+        Method::ChildTranscriptRead => {
+            let input = sodashitsu_protocol::child_transcript::Read::parse(params)
+                .ok_or((id, Failure::Invalid))?;
+            let selection = selections
+                .0
+                .get_mut(&input.selection_id)
+                .ok_or((id, Failure::NotFound))?;
+            if selection.usage.is_some() {
+                return Err((id, Failure::Invalid));
+            }
+            selection
+                .scope
+                .check_report()
+                .map_err(|error| (id, error))?;
+            selection.expires = Instant::now() + Duration::from_secs(30 * 60);
+            let selection = selection.clone();
+            selection_key = Some(input.selection_id);
+            let shared = shared.clone();
+            Box::pin(async move {
+                if let Some(state) = selection.cursor.clone() {
+                    let history = state.history();
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .cursor_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state),
+                            history,
+                            agent_usage::cursor_children::Read::Transcript {
+                                selection: input.selection_id,
+                                cursor: input.cursor,
+                            },
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::cursor_children::Payload::Transcript(page) = selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    let encoded = page
+                        .encode(id, input.selection_id, selection.id.as_str(), false)
+                        .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CursorChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: None,
+                    });
+                }
+                if let Some(state) = selection.provider.clone() {
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .provider_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state.selection),
+                            None,
+                            agent_usage::provider_children::Read::Transcript {
+                                selection: input.selection_id,
+                                cursor: input.cursor,
+                            },
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::provider_children::Payload::Transcript(page) =
+                        selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    let encoded = page
+                        .encode(id, input.selection_id, selection.id.as_str(), selected.live)
+                        .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::ProviderChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: Some((input.selection_id, selected.selection, None)),
+                    });
+                }
+                if let Some(state) = selection.codex.clone() {
+                    let history = match state.selection.relation {
+                        agent_usage::codex_selected::Relation::History { entry } => Some(entry),
+                        _ => None,
+                    };
+                    let allowed = state
+                        .success_until
+                        .is_some_and(|until| until > Instant::now());
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .codex_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state.selection),
+                            history,
+                            allowed,
+                            agent_usage::codex_selected::Read::Transcript {
+                                selection_id: input.selection_id,
+                                cursor: input.cursor,
+                            },
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::codex_selected::Payload::Transcript(page, observed_state) =
+                        selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    let refresh = page.status == "ok" && selected.live && history.is_none();
+                    let encoded = page
+                        .encode_state(
+                            id,
+                            input.selection_id,
+                            selection.id.as_str(),
+                            observed_state,
+                        )
+                        .map_err(|_| Failure::Internal)?;
+                    let deadline = if !selected.live && history.is_none() {
+                        deadline.min(state.success_until.ok_or(Failure::Changed)?)
+                    } else {
+                        deadline
+                    };
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CodexChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        provider_update: None,
+                        codex_update: Some((input.selection_id, selected.selection, None, refresh)),
+                    });
+                }
+                let snapshot = shared
+                    .panes
+                    .read_agent_report(
+                        selection.target.clone(),
+                        ReportKind::Child {
+                            id: selection.id.clone(),
+                            revision: selection.revision,
+                            require_active: false,
+                        },
+                    )
+                    .await?;
+                let ReportSnapshot::Child(scope, running) = snapshot else {
+                    return Err(Failure::Internal.into());
+                };
+                let (page, scope) = shared
+                    .agent_usage
+                    .child_transcript(
+                        scope,
+                        selection.id.clone(),
+                        *input.selection_id.as_bytes(),
+                        input.cursor,
+                        deadline,
+                    )
+                    .await?;
+                let encoded = page
+                    .encode(id, input.selection_id, selection.id.as_str(), running)
+                    .map_err(|_| Failure::Internal)?;
+                Ok(Prepared {
+                    payload: Payload::Encoded(encoded),
+                    scope: Arc::new(scope),
+                    subject: publication::Subject::AgentReport,
+                    connection,
+                    attachment: None,
+                    deadline,
+                    mutation: false,
+                    subscription: None,
+                    child_open: None,
+                    child_usage_update: None,
+                    provider_update: None,
+                    codex_update: None,
+                })
+            })
+        }
+        Method::ChildUsageRead => {
+            let selection_id =
+                sodashitsu_protocol::child_usage::read(params).ok_or((id, Failure::Invalid))?;
+            let selection = selections
+                .0
+                .get_mut(&selection_id)
+                .ok_or((id, Failure::NotFound))?;
+            if selection.usage.is_none() {
+                return Err((id, Failure::Invalid));
+            }
+            selection
+                .scope
+                .check_report()
+                .map_err(|error| (id, error))?;
+            selection.expires = Instant::now() + Duration::from_secs(30 * 60);
+            let mut selection = selection.clone();
+            selection_key = Some(selection_id);
+            let shared = shared.clone();
+            Box::pin(async move {
+                if let Some(state) = selection.cursor.clone() {
+                    let history = state.history();
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .cursor_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state),
+                            history,
+                            agent_usage::cursor_children::Read::Usage,
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::cursor_children::Payload::Usage(usage) = selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    let reason = usage.is_none().then_some("子の利用状況を取得できません");
+                    let encoded = sodashitsu_protocol::child_usage::encode(
+                        id,
+                        selection_id,
+                        selection.id.as_str(),
+                        usage.as_ref(),
+                        reason,
+                        false,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CursorChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: None,
+                    });
+                }
+                if let Some(state) = selection.provider.clone() {
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .provider_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state.selection),
+                            None,
+                            agent_usage::provider_children::Read::Usage { scan: state.scan },
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::provider_children::Payload::Usage(scan, usage) =
+                        selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    let reason = usage.is_none().then_some("子の利用状況を取得できません");
+                    let encoded = sodashitsu_protocol::child_usage::encode(
+                        id,
+                        selection_id,
+                        selection.id.as_str(),
+                        usage.as_ref(),
+                        reason,
+                        selected.live,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::ProviderChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: Some((selection_id, selected.selection, Some(scan))),
+                    });
+                }
+                if let Some(state) = selection.codex.clone() {
+                    let history = match state.selection.relation {
+                        agent_usage::codex_selected::Relation::History { entry } => Some(entry),
+                        _ => None,
+                    };
+                    let allowed = state
+                        .success_until
+                        .is_some_and(|until| until > Instant::now());
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .codex_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state.selection),
+                            history,
+                            allowed,
+                            agent_usage::codex_selected::Read::Usage { scan: state.scan },
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::codex_selected::Payload::Usage(scan, mut usage) =
+                        selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    if !selected.live && history.is_none() {
+                        if let Some(value) = &mut usage {
+                            value.partial = true;
+                        }
+                    }
+                    let refresh = selected.live
+                        && usage
+                            .as_ref()
+                            .is_some_and(|u| u.tokens.is_some() || u.context_tokens.is_some());
+                    let reason = if usage.is_none() {
+                        Some("子の利用状況を取得できません")
+                    } else if !selected.live && history.is_none() {
+                        Some("現在の子runは再確認できません")
+                    } else {
+                        None
+                    };
+                    let encoded = sodashitsu_protocol::child_usage::encode(
+                        id,
+                        selection_id,
+                        selection.id.as_str(),
+                        usage.as_ref(),
+                        reason,
+                        false,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    let deadline = if !selected.live && history.is_none() {
+                        deadline.min(state.success_until.ok_or(Failure::Changed)?)
+                    } else {
+                        deadline
+                    };
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CodexChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        provider_update: None,
+                        codex_update: Some((selection_id, selected.selection, Some(scan), refresh)),
+                    });
+                }
+                let state = selection.usage.take().ok_or(Failure::Invalid)?;
+                let kind = || ReportKind::ChildUsage {
+                    id: selection.id.clone(),
+                    revision: selection.revision,
+                    started_at: state.started_at,
+                    require_active: false,
+                };
+                let ReportSnapshot::ChildUsage(scope, started_at, running, _) = shared
+                    .panes
+                    .read_agent_report(selection.target.clone(), kind())
+                    .await?
+                else {
+                    return Err(Failure::Internal.into());
+                };
+                let allowed_stopped = state.success_until.is_some_and(|at| at > Instant::now());
+                let mut next_scan = state.scan;
+                let mut usage = None;
+                let mut failed = false;
+                if let Some(started_at) = started_at
+                    && (running || allowed_stopped)
+                {
+                    match shared
+                        .agent_usage
+                        .child_usage(
+                            scope,
+                            selection.id.clone(),
+                            started_at,
+                            std::mem::take(&mut next_scan),
+                            deadline,
+                        )
+                        .await
+                    {
+                        Ok(((next, found), _)) => {
+                            next_scan = next;
+                            usage = found;
+                        }
+                        Err(_) => {
+                            next_scan = Default::default();
+                            failed = true;
+                        }
+                    }
+                }
+                let ReportSnapshot::ChildUsage(scope, actual_start, running, proof) = shared
+                    .panes
+                    .read_agent_report(selection.target.clone(), kind())
+                    .await?
+                else {
+                    return Err(Failure::Internal.into());
+                };
+                if actual_start != state.started_at {
+                    return Err(Failure::Changed.into());
+                }
+                // Missing bounded start evidence cannot authorize a stopped
+                // continuation. An unavailable reply contains no child data.
+                let proof =
+                    if !running && proof.as_ref().is_some_and(|p| p.publish(|| ()).is_none()) {
+                        usage = None;
+                        next_scan = Default::default();
+                        None
+                    } else {
+                        proof
+                    };
+                if !running && (!allowed_stopped || next_scan.replaced()) {
+                    usage = None;
+                    next_scan = Default::default();
+                }
+                if !running && let Some(value) = &mut usage {
+                    value.partial = true;
+                }
+                let reason = if usage.is_none() {
+                    Some("子の利用状況を取得できません")
+                } else if !running {
+                    Some("現在の子runは再確認できません")
+                } else {
+                    None
+                };
+                let deadline = if !running && usage.is_some() {
+                    deadline.min(state.success_until.unwrap_or(deadline))
+                } else {
+                    deadline
+                };
+                let refresh_grant = running
+                    && usage
+                        .as_ref()
+                        .is_some_and(|u| u.tokens.is_some() || u.context_tokens.is_some());
+                let invalidate_grant = failed || usage.is_none();
+                let encoded = sodashitsu_protocol::child_usage::encode(
+                    id,
+                    selection_id,
+                    selection.id.as_str(),
+                    usage.as_ref(),
+                    reason,
+                    running,
+                )
+                .map_err(|_| Failure::Internal)?;
+                let subject = match proof {
+                    Some(proof) => publication::Subject::ChildUsage(proof),
+                    None => publication::Subject::AgentReport,
+                };
+                Ok(Prepared {
+                    payload: Payload::Encoded(encoded),
+                    scope: Arc::new(scope),
+                    subject,
+                    connection,
+                    attachment: None,
+                    deadline,
+                    mutation: false,
+                    subscription: None,
+                    child_open: None,
+                    provider_update: None,
+                    codex_update: None,
+                    child_usage_update: Some((
+                        selection_id,
+                        if failed {
+                            Default::default()
+                        } else {
+                            next_scan
+                        },
+                        refresh_grant,
+                        invalidate_grant,
+                    )),
+                })
+            })
+        }
+        _ => return Err((id, Failure::Invalid)),
+    };
+    let (mut send, result) = oneshot::channel();
+    tokio::spawn(async move {
+        let output = tokio::select! { biased; _ = send.closed() => return, result = tokio::time::timeout_at(deadline.into(), task) => result.unwrap_or(Err(Failure::Cancelled.into())) };
+        let _ = send.send(output);
+    });
+    Ok(Pending {
+        id,
+        result,
+        completed: None,
+        generates_summary: false,
+        subscription: None,
+        child_selection: selection_key,
+    })
 }
 
 pub(super) struct Reply {
@@ -434,11 +1349,18 @@ pub(super) fn start(
                 return summarize(shared, caller, connection, location, summary).await;
             }
             let target = shared.agents.bind(caller, location)?;
-            let scope = shared
-                .panes
-                .conversation_scope(target, shared.actor.as_ref())
-                .await?;
-            let subject = if matches!(query, Query::Catalog(_)) {
+            let scope = if matches!(query, Query::Usage) {
+                shared
+                    .panes
+                    .usage_scope(target, shared.actor.as_ref())
+                    .await?
+            } else {
+                shared
+                    .panes
+                    .conversation_scope(target, shared.actor.as_ref())
+                    .await?
+            };
+            let mut subject = if matches!(query, Query::Catalog(_)) {
                 publication::Subject::Run
             } else {
                 publication::Subject::AgentReport
@@ -458,6 +1380,7 @@ pub(super) fn start(
                     (page.encode(id), scope)
                 }
                 Query::Usage => {
+                    subject = publication::Subject::AgentUsage;
                     let (reading, scope) = shared.agent_usage.read_current(scope, deadline).await?;
                     (
                         reading.encode_reply(
@@ -468,6 +1391,143 @@ pub(super) fn start(
                         ),
                         scope,
                     )
+                }
+                Query::CodexChildren(request, history) => {
+                    let source = scope.session_tools_source()?;
+                    if history
+                        && source.as_ref().map(|s| s.report_revision) != request.report_revision
+                    {
+                        return Err(Failure::Changed.into());
+                    }
+                    let provider = source.as_ref().is_some_and(|s| {
+                        matches!(s.kind.as_str(), "agy" | "muse" | "copilot" | "grok")
+                    });
+                    let cursor = source.as_ref().is_some_and(|s| s.kind == "cursor");
+                    if cursor {
+                        if history {
+                            let ((view, proof), scope) =
+                                shared.agent_usage.cursor_history(scope, deadline).await?;
+                            subject = publication::Subject::CursorChild(proof);
+                            let (start, end, reset) =
+                                sodashitsu_protocol::codex_children::history_range(
+                                    view.items.len(),
+                                    request.offset,
+                                    request.limit,
+                                    request.revision,
+                                    view.revision,
+                                );
+                            let result = json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":"ok","items":&view.items[start..end],"offset":end,"revision":view.revision,"reset":reset,"more":end<view.items.len(),"omitted_before":true,"incomplete":true});
+                            (
+                                sodashitsu_protocol::codex_children::encode(id, result, true),
+                                scope,
+                            )
+                        } else {
+                            let result = json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":"unavailable","history_available":true,"count":null,"count_basis":null,"agents":[],"list_truncated":false,"count_incomplete":true});
+                            (
+                                sodashitsu_protocol::codex_children::encode(id, result, false),
+                                scope,
+                            )
+                        }
+                    } else if provider {
+                        let ((observation, proof), scope) = shared
+                            .agent_usage
+                            .provider_children(
+                                scope,
+                                deadline,
+                                shared.operator_requests.launch_path(),
+                                !history,
+                            )
+                            .await?;
+                        subject = proof.map_or(
+                            publication::Subject::AgentReport,
+                            publication::Subject::ProviderChild,
+                        );
+                        let result = if history {
+                            let (start, end, reset) = if observation.status == "ok" {
+                                sodashitsu_protocol::codex_children::history_range(
+                                    observation.items.len(),
+                                    request.offset,
+                                    request.limit,
+                                    request.revision,
+                                    observation.revision,
+                                )
+                            } else {
+                                (0, 0, false)
+                            };
+                            json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":observation.status,"items":&observation.items[start..end],"offset":end,"revision":observation.revision,"reset":reset,"more":end<observation.items.len(),"omitted_before":observation.status == "ok" && observation.partial,"incomplete":observation.partial})
+                        } else {
+                            let status =
+                                if observation.status == "ok" && observation.count.is_none() {
+                                    "unavailable"
+                                } else {
+                                    observation.status
+                                };
+                            let count = if status == "ok" {
+                                observation.count
+                            } else {
+                                None
+                            };
+                            let agents = if status == "ok" {
+                                observation.agents.as_slice()
+                            } else {
+                                &[]
+                            };
+                            json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":status,"history_available":true,"count":count,"count_basis":count.map(|_|"alive"),"agents":agents,"list_truncated":count.is_some_and(|n|n>agents.len()),"count_incomplete":count.is_none() || observation.partial})
+                        };
+                        (
+                            sodashitsu_protocol::codex_children::encode(id, result, history),
+                            scope,
+                        )
+                    } else {
+                        let codex = source.as_ref().is_some_and(|s| s.kind == "codex");
+                        let source = if codex { source } else { None };
+                        let (observation, scope) =
+                            if source.is_some() && scope.reported_origin().is_some() {
+                                let (observed, scope) =
+                                    shared.agent_usage.codex_children(scope, deadline).await?;
+                                (Some(observed), scope)
+                            } else {
+                                (None, scope)
+                            };
+                        let status = observation.as_ref().map_or("unavailable", |o| {
+                            if !history && o.status == "ok" && o.count.is_none() {
+                                "unavailable"
+                            } else {
+                                o.status
+                            }
+                        });
+                        let result = if history {
+                            let revision = observation.as_ref().and_then(|o| o.revision);
+                            let all = observation
+                                .as_ref()
+                                .map(|o| o.items.as_slice())
+                                .unwrap_or(&[]);
+                            let (start, end, reset) = if status == "ok" {
+                                sodashitsu_protocol::codex_children::history_range(
+                                    all.len(),
+                                    request.offset,
+                                    request.limit,
+                                    request.revision,
+                                    revision,
+                                )
+                            } else {
+                                (0, 0, false)
+                            };
+                            let items = &all[start..end];
+                            json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":status,"items":items,"offset":end,"revision":if status == "ok" { revision } else { None },"reset":reset,"more":end < all.len(),"omitted_before":false,"incomplete":true})
+                        } else {
+                            let count = observation.as_ref().and_then(|o| o.count);
+                            let agents = observation
+                                .as_ref()
+                                .map(|o| o.agents.as_slice())
+                                .unwrap_or(&[]);
+                            json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":status,"count":count,"count_basis":count.map(|_| "alive"),"agents":agents,"list_truncated":count.is_some_and(|n| n > agents.len()),"count_incomplete":count.is_none()})
+                        };
+                        (
+                            sodashitsu_protocol::codex_children::encode(id, result, history),
+                            scope,
+                        )
+                    }
                 }
                 Query::ToolsRead(expected, todos) => {
                     if todos {
@@ -545,9 +1605,7 @@ pub(super) fn start(
                     } else {
                         match scope.check_report()? {
                             State::Reported {
-                                engine: ReportedEngine::Core(engine),
-                                session,
-                                ..
+                                engine, session, ..
                             } => json!({"kind":engine.as_str(),"session_id":session.as_str()}),
                             _ => Value::Null,
                         }
@@ -586,6 +1644,10 @@ pub(super) fn start(
                 deadline,
                 mutation,
                 subscription,
+                child_open: None,
+                child_usage_update: None,
+                provider_update: None,
+                codex_update: None,
             })
         };
         let read = tokio::select! { biased;
@@ -606,6 +1668,7 @@ pub(super) fn start(
         completed: None,
         generates_summary,
         subscription,
+        child_selection: None,
     })
 }
 
@@ -666,6 +1729,10 @@ async fn summarize(
         deadline: agent_usage::deadline(),
         mutation: false,
         subscription: None,
+        child_open: None,
+        child_usage_update: None,
+        provider_update: None,
+        codex_update: None,
     })
 }
 
@@ -676,10 +1743,10 @@ fn summary_issuance(
     let execution = record.execution.as_ref()?;
     Some((
         agent_summary::record::Key {
-            engine: record.settings.engine,
-            session: execution.session.clone(),
+            engine: record.settings.engine.core()?,
+            session: execution.session.clone()?,
         },
-        execution.generation,
+        execution.generation?,
     ))
 }
 
@@ -739,8 +1806,9 @@ pub(super) async fn deliver(
     shared: &Shared,
     lease: &mut ClientLease,
     source: &mut SourceSubscriptions,
+    children: &mut ChildSelections,
 ) -> Result<(), ()> {
-    let prepared = match reply.result {
+    let mut prepared = match reply.result {
         Ok(prepared) => prepared,
         Err(ReadFailure::Agent(error)) => {
             return reject(reply.id, error, socket, shared, lease).await;
@@ -752,6 +1820,16 @@ pub(super) async fn deliver(
             return reject_code(reply.id, code, socket, shared, lease).await;
         }
     };
+    let child_open = prepared.child_open.take();
+    let child_usage_update = prepared.child_usage_update.take();
+    let codex_update = prepared.codex_update.take();
+    let provider_update = prepared.provider_update.take();
+    if child_open.is_some() {
+        children.expire();
+        if children.0.len() >= sodashitsu_protocol::child_transcript::MAX_SELECTIONS {
+            return reject(reply.id, Failure::Busy, socket, shared, lease).await;
+        }
+    }
     let subscription = prepared.subscription.map(|(id, tools)| {
         (
             id,
@@ -836,6 +1914,48 @@ pub(super) async fn deliver(
             #[cfg(test)]
             shared.agent_usage.before_flush(prepared.deadline).await;
             queued.flush(socket, lease).await?;
+            if let Some((id, selection)) = child_open {
+                children.0.insert(id, selection);
+            }
+            if let Some((id, scan, refresh, invalidate)) = child_usage_update
+                && let Some(state) = children
+                    .0
+                    .get_mut(&id)
+                    .and_then(|entry| entry.usage.as_mut())
+            {
+                state.scan = scan;
+                if invalidate {
+                    state.success_until = None;
+                }
+                if refresh {
+                    state.success_until = Some(Instant::now() + Duration::from_secs(30 * 60));
+                }
+            }
+            if let Some((id, selection, scan)) = provider_update
+                && let Some(state) = children
+                    .0
+                    .get_mut(&id)
+                    .and_then(|entry| entry.provider.as_mut())
+            {
+                state.selection = selection;
+                if let Some(scan) = scan {
+                    state.scan = scan;
+                }
+            }
+            if let Some((id, selection, scan, refresh)) = codex_update
+                && let Some(state) = children
+                    .0
+                    .get_mut(&id)
+                    .and_then(|entry| entry.codex.as_mut())
+            {
+                state.selection = selection;
+                if let Some(scan) = scan {
+                    state.scan = scan;
+                }
+                if refresh {
+                    state.success_until = Some(Instant::now() + Duration::from_secs(30 * 60));
+                }
+            }
             if let Some((id, scope, connection, tools)) = subscription {
                 source.retire_for_replacement(id).await;
                 source.insert(id, scope, connection, tools);
@@ -850,6 +1970,56 @@ pub(super) async fn deliver(
     };
     drop(issuance_guard);
     outcome
+}
+
+pub(super) async fn close_child(
+    request: Request,
+    pending: &mut Option<Pending>,
+    selections: &mut ChildSelections,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> Result<(), ()> {
+    let id = request.id;
+    if shared.actor.is_some() {
+        return reject(id, Failure::Unauthorized, socket, shared, lease).await;
+    }
+    let selection_id = match request
+        .params
+        .and_then(sodashitsu_protocol::child_transcript::close)
+    {
+        Some(value) if id != 0 => value,
+        _ => return reject(id, Failure::Invalid, socket, shared, lease).await,
+    };
+    let grant = match lease.grant(&shared.auth) {
+        Ok(grant) if grant.is_normal_for(&shared.clients) => grant,
+        _ => return reject(id, Failure::Unauthorized, socket, shared, lease).await,
+    };
+    selections.expire();
+    if selections.0.remove(&selection_id).is_none() {
+        return reject(id, Failure::NotFound, socket, shared, lease).await;
+    }
+    if let Some(cancelled) = pending.take_if(|job| job.child_selection == Some(selection_id)) {
+        let cancelled_id = cancelled.id;
+        drop(cancelled);
+        reject(cancelled_id, Failure::Cancelled, socket, shared, lease).await?;
+    }
+    let encoded = encode(
+        &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+        1024,
+    )?;
+    wait_writer(socket, lease).await?;
+    publication::queue_connection(
+        socket,
+        shared,
+        grant,
+        Instant::now() + Duration::from_secs(3),
+        encoded,
+    )
+    .map_err(|_| ())?
+    .map_err(|_| ())?
+    .flush(socket, lease)
+    .await
 }
 
 pub(super) async fn source_changed(source: &mut SourceSubscriptions) -> SourceSubscription {
@@ -959,6 +2129,7 @@ async fn completed_summary_wins_cancel_before_the_socket_reads_the_result() {
         completed: None,
         generates_summary: true,
         subscription: None,
+        child_selection: None,
     });
     assert!(send.send(Err(ReadFailure::OutcomeUnknown)).is_ok());
     assert!(cancel_generation(&mut pending, 41).is_none());

@@ -14,7 +14,7 @@ pub(super) enum Format {
     CodexCache,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct Model {
     pub(super) id: String,
     label: String,
@@ -59,7 +59,7 @@ pub(super) fn models(input: &Value, format: Format) -> Option<Vec<Model>> {
         }
         let id = entry.get(id_key)?.as_str()?.to_owned();
         let mut settings = Settings {
-            engine,
+            engine: engine.into(),
             model: id.clone(),
             effort: String::new(),
         };
@@ -108,4 +108,43 @@ pub(super) fn models(input: &Value, format: Format) -> Option<Vec<Model>> {
         });
     }
     Some(result)
+}
+
+pub(super) fn candidate(
+    engine: sodashitsu_protocol::agent_summary::RunnerKind,
+    id: &str,
+    label: &str,
+    levels: &[String],
+) -> Option<Model> {
+    let mut settings = Settings {
+        engine,
+        model: id.to_owned(),
+        effort: String::new(),
+    };
+    if id.is_empty() || !settings.valid() {
+        return None;
+    }
+    let label: String = label
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect::<String>()
+        .trim()
+        .to_owned();
+    let mut efforts = Vec::new();
+    for level in levels {
+        settings.effort = level.clone();
+        if !level.is_empty() && settings.normalized().is_ok() && !efforts.contains(level) {
+            efforts.push(level.clone());
+        }
+    }
+    Some(Model {
+        id: id.to_owned(),
+        label: if label.is_empty() {
+            id.to_owned()
+        } else {
+            label
+        },
+        efforts,
+    })
 }

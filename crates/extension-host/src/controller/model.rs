@@ -520,6 +520,35 @@ impl Registry {
             .unwrap_or_else(|p| p.into_inner())
             .registration_target(target)
     }
+    /// Capture admitted roots in one fence; duplicate resolved roots share one target.
+    pub fn bound_registration_targets(&self) -> Vec<super::registration::BoundRegistration> {
+        use super::registration::RegistrationTarget;
+        let f = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        // Reconciliation admits the lexicographically first ROOTS_MAX roots.
+        // Preserve the first snapshot workspace for each shared root.
+        let mut roots = BTreeMap::new();
+        for workspace in &f.snapshot.workspaces {
+            if let Ok(bound) = f.registration_target(&RegistrationTarget::Project {
+                workspace_id: workspace.id.clone(),
+            }) {
+                if let Some(root) = bound.root.clone() {
+                    roots.entry(root).or_insert(bound);
+                }
+            }
+        }
+        roots.into_values().take(ROOTS_MAX).collect()
+    }
+    pub fn registration_binding_is_current(
+        &self,
+        binding: &super::registration::BoundRegistration,
+    ) -> bool {
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .check_registration_target(binding)
+            .is_ok()
+    }
     pub fn new() -> Self {
         Self(Arc::new(RegistryInner(
             Mutex::new(Fence {
@@ -1257,6 +1286,63 @@ mod revision_tests {
             )
             .unwrap_err();
         (called, error)
+    }
+    #[test]
+    fn enumerated_registration_binding_becomes_stale_when_registry_stops() {
+        let r = bound_registry();
+        let targets = r.bound_registration_targets();
+        assert_eq!(targets.len(), 1);
+        assert!(r.registration_binding_is_current(&targets[0]));
+        r.stop();
+        assert!(!r.registration_binding_is_current(&targets[0]));
+        assert!(r.bound_registration_targets().is_empty());
+    }
+    #[test]
+    fn enumerated_registration_targets_follow_sorted_root_cap_and_first_workspace() {
+        use super::super::registration::RegistrationTarget;
+        let r = Registry::new();
+        let mut workspaces: Vec<_> = (0..33)
+            .rev()
+            .map(|n| Workspace {
+                id: format!("00000000-0000-4000-8000-{n:012x}"),
+                cwd: format!("/repo/{n:02}"),
+                project_dir: None,
+            })
+            .collect();
+        let first_for_zero = workspaces.last().unwrap().id.clone();
+        workspaces.push(Workspace {
+            id: "00000000-0000-4000-8000-000000000099".into(),
+            cwd: "/repo/00".into(),
+            project_dir: None,
+        });
+        r.publish(SessionSnapshot {
+            workspaces: workspaces.clone(),
+            panes: vec![],
+        })
+        .unwrap();
+        let epoch = r.begin().unwrap();
+        let roots = workspaces
+            .iter()
+            .map(|w| {
+                (
+                    w.id.clone(),
+                    RootBinding {
+                        folder: w.folder(),
+                        root: Some(w.cwd.clone()),
+                    },
+                )
+            })
+            .collect();
+        r.publish_roots(epoch, roots).unwrap();
+        let targets = r.bound_registration_targets();
+        assert_eq!(targets.len(), ROOTS_MAX);
+        assert_eq!(targets.first().unwrap().root(), Some("/repo/00"));
+        assert_eq!(targets.last().unwrap().root(), Some("/repo/31"));
+        assert_eq!(
+            targets.first().unwrap().target(),
+            &RegistrationTarget::project(first_for_zero).unwrap()
+        );
+        assert!(!targets.iter().any(|t| t.root() == Some("/repo/32")));
     }
     #[test]
     fn registration_target_requires_current_membership_and_a_coherent_resolved_binding() {

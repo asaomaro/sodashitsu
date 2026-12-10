@@ -83,14 +83,14 @@ async fn exercise(result: Value, json_output: bool, expected: i32) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 fn status() -> Value {
-    json!({"agents":{"claude":{"cli":"detected","hook":"installed"},"codex":{"cli":"not_detected","hook":"needs_update"},"copilot":{"cli":"unknown","hook":"not_installed"}}})
+    json!({"agents":{"claude":{"cli":"detected","hook":"installed"},"codex":{"cli":"not_detected","hook":"needs_update"},"copilot":{"cli":"unknown","hook":"not_installed"},"agy":{"cli":"detected","hook":"installed"},"muse":{"cli":"unknown","hook":"not_installed"}},"status_line":"none"})
 }
 #[tokio::test]
 async fn status_table_and_json() {
     let output = exercise(status(), false, 0).await;
     assert_eq!(
         output,
-        "kind\t実行ファイル\tフック\nclaude\tあり\t導入済み\ncodex\tなし\t更新が必要\ncopilot\t不明\t未導入\n"
+        "kind\t実行ファイル\tフック\nclaude\tあり\t導入済み\ncodex\tなし\t更新が必要\ncopilot\t不明\t未導入\nagy\tあり\t導入済み\nmuse\t不明\t未導入\n"
     );
     let output = exercise(status(), true, 0).await;
     assert_eq!(serde_json::from_str::<Value>(&output).unwrap(), status());

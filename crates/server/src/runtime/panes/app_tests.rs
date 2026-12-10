@@ -243,7 +243,7 @@ async fn closing_app_reanchors_tab_view_without_retiring_live_terminal() {
 }
 
 #[tokio::test]
-async fn trusted_app_plan_commits_without_allocating_or_launching_a_terminal_slot() {
+async fn trusted_app_plan_launches_worker_but_never_allocates_an_app_slot() {
     use sodashitsu_extension_host::controller::{Controller, Options};
     let path = std::env::temp_dir().join(format!(
         "soda-app-plan-owner-{}",
@@ -285,20 +285,26 @@ async fn trusted_app_plan_commits_without_allocating_or_launching_a_terminal_slo
             AppEdit::Create {
                 workspace_id: document.snapshot().workspaces[0].id,
                 extension_key: "opaque:trusted-plan".into(),
+                label: "App".into(),
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
             },
             1,
         )
         .unwrap();
     let app = change.added[0].id;
+    let worker = change.added[1].id;
     // Internal plan-consumer contract, not the future public app admission/API.
     let result = state.apply_change(document, change).await;
     let now = source.current().unwrap();
-    let unchanged_ids: Vec<_> = state.slots.keys().copied().collect();
-    let no_app_slot = !state.slots.contains_key(&app);
-    let no_process = state
+    let worker_started = state
         .slots
-        .values()
-        .all(|s| s.handle.is_none() && s.run_id.is_none() && s.terminal.is_none());
+        .get(&worker)
+        .is_some_and(|s| s.handle.is_some() && s.run_id.is_some());
+    let no_app_slot = !state.slots.contains_key(&app);
+    if let Some(slot) = state.slots.get_mut(&worker) {
+        slot.retire().await.unwrap();
+    }
     state.guard.complete = true;
     drop(state);
     controller.stop().await;
@@ -307,8 +313,8 @@ async fn trusted_app_plan_commits_without_allocating_or_launching_a_terminal_slo
     while files.in_flight() != 0 {
         tokio::task::yield_now().await;
     }
-    assert!(result.is_ok() && no_app_slot && no_process);
-    assert_eq!(old_ids, unchanged_ids);
+    assert!(result.is_ok() && no_app_slot && worker_started);
+    assert!(!old_ids.contains(&worker));
     assert_eq!(now.snapshot().workspaces[0].tabs.len(), 2);
     drop(auth);
     drop(files);

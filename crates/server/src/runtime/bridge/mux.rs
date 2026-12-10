@@ -29,6 +29,7 @@ pub(super) struct Signals {
     pub(super) read: AtomicWaker,
     pub(super) write: AtomicWaker,
     pub(super) peer_end: AtomicWaker,
+    pub(super) retirement: AtomicWaker,
     pub(super) data_started: AtomicBool,
 }
 impl Signals {
@@ -37,6 +38,7 @@ impl Signals {
             read: AtomicWaker::new(),
             write: AtomicWaker::new(),
             peer_end: AtomicWaker::new(),
+            retirement: AtomicWaker::new(),
             data_started: AtomicBool::new(false),
         })
     }
@@ -44,6 +46,7 @@ impl Signals {
         self.read.wake();
         self.write.wake();
         self.peer_end.wake();
+        self.retirement.wake();
     }
 }
 pub(in crate::runtime) struct SendFence {

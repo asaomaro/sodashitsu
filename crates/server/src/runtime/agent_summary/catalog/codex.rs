@@ -25,6 +25,12 @@ const MAX_FRAME: usize = 1024 * 1024;
 const METADATA_BYTES: usize = 16 * 1024;
 const PAGE_LIMIT: usize = 128;
 const CACHE_RESERVE: Duration = Duration::from_secs(2);
+// Model catalogue and child status share the same physical daemon cap.
+// A permit is held until the socket is dropped, including failed handshakes.
+static CHANNELS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+#[cfg(test)]
+pub(in crate::runtime) static TEST_CONTROL_LOCK: tokio::sync::Mutex<()> =
+    tokio::sync::Mutex::const_new(());
 
 pub(super) struct Local<'a> {
     root: ParentDir<'a>,
@@ -56,8 +62,9 @@ impl<'a> Local<'a> {
         metadata::models(&parsed["models"], metadata::Format::CodexCache)
     }
 
-    pub(super) fn live(&self) -> Option<Vec<metadata::Model>> {
-        let limit = self.context.deadline().checked_sub(CACHE_RESERVE)?;
+    /// Share the existing owned socket and peer validation for narrow readers.
+    fn connect(&self, limit: Instant) -> Option<(Lease, Rpc<'a>)> {
+        let permit = CHANNELS.try_acquire().ok()?;
         let lease = Lease::current(self.context, self.root.path())?;
         let connected = tokio::runtime::Handle::try_current()
             .ok()?
@@ -90,10 +97,17 @@ impl<'a> Local<'a> {
             .max_frame_size(Some(MAX_FRAME))
             .max_write_buffer_size(MAX_FRAME);
         let (socket, _) = client_with_config("ws://localhost/", connection, Some(config)).ok()?;
-        let mut rpc = Rpc {
+        let rpc = Rpc {
             socket,
             received: 0,
+            _permit: permit,
         };
+        Some((lease, rpc))
+    }
+
+    pub(super) fn live(&self) -> Option<Vec<metadata::Model>> {
+        let limit = self.context.deadline().checked_sub(CACHE_RESERVE)?;
+        let (lease, mut rpc) = self.connect(limit)?;
         let initialize = rpc.request(
             1,
             "initialize",
@@ -146,7 +160,7 @@ impl<'a> Local<'a> {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Lease {
     socket: PathBuf,
     device: u64,
@@ -272,6 +286,7 @@ impl Write for TimedSocket<'_> {
 struct Rpc<'a> {
     socket: WebSocket<TimedSocket<'a>>,
     received: usize,
+    _permit: tokio::sync::SemaphorePermit<'static>,
 }
 
 impl Rpc<'_> {
@@ -282,12 +297,23 @@ impl Rpc<'_> {
     }
 
     fn request(&mut self, id: u32, method: &'static str, params: Value) -> Option<Value> {
-        self.socket.get_mut().set_deadline(Duration::from_secs(3));
+        self.request_limited(id, method, params, Duration::from_secs(3), MAX_BYTES)
+    }
+
+    fn request_limited(
+        &mut self,
+        id: u32,
+        method: &'static str,
+        params: Value,
+        duration: Duration,
+        max_bytes: usize,
+    ) -> Option<Value> {
+        self.socket.get_mut().set_deadline(duration);
         self.send(json!({"id":id,"method":method,"params":params}))?;
         loop {
             let message = self.socket.read().ok()?;
             self.received += message.len();
-            if self.received > MAX_BYTES {
+            if self.received > max_bytes {
                 return None;
             }
             let row: Value = match message {
@@ -305,4 +331,428 @@ impl Rpc<'_> {
             return row.get("result").cloned();
         }
     }
+}
+
+/// Read-only status channel. Only these methods can reach this entry point.
+enum StatusMethod {
+    Initialize,
+    Loaded,
+    Thread(String),
+}
+struct Channel<'a> {
+    local: Local<'a>,
+    lease: Lease,
+    rpc: Rpc<'a>,
+    next: u32,
+}
+impl<'a> Channel<'a> {
+    fn open(context: &'a Context, home: &Path) -> Option<Self> {
+        let local = Local::open(context, home)?;
+        let limit = context
+            .deadline()
+            .min(Instant::now() + Duration::from_millis(1500));
+        let (lease, rpc) = local.connect(limit)?;
+        Some(Self {
+            local,
+            lease,
+            rpc,
+            next: 1,
+        })
+    }
+    fn request(&mut self, method: StatusMethod) -> Option<Value> {
+        if self.next > 66 {
+            return None;
+        }
+        let (method, params) = match method {
+            StatusMethod::Initialize => (
+                "initialize",
+                json!({"clientInfo":{"name":"sodashitsu-subagent-status","version":"0.1.0"},"capabilities":{"experimentalApi":true}}),
+            ),
+            StatusMethod::Loaded => ("thread/loaded/list", json!({})),
+            StatusMethod::Thread(id) => {
+                ("thread/read", json!({"threadId":id,"includeTurns":false}))
+            }
+        };
+        let id = self.next;
+        self.next += 1;
+        self.rpc
+            .request_limited(id, method, params, Duration::from_secs(1), 4 * 1024 * 1024)
+    }
+    fn initialized(&mut self) -> Option<()> {
+        self.rpc
+            .socket
+            .get_mut()
+            .set_deadline(Duration::from_secs(1));
+        self.rpc.send(json!({"method":"initialized","params":{}}))
+    }
+    fn unchanged(&self) -> bool {
+        let limit = self.rpc.socket.get_ref().limit;
+        Instant::now() < limit
+            && self.local.root.verify_current(self.local.context).is_ok()
+            && self
+                .lease
+                .unchanged(self.local.context, self.local.root.path())
+            && Instant::now() < limit
+    }
+}
+
+/// A failed channel or any scope mismatch yields unknown for all children.
+pub(in crate::runtime) fn child_status(
+    context: &Context,
+    home: &Path,
+    parent: &str,
+    children: &[String],
+) -> Vec<&'static str> {
+    fn uuid(id: &str) -> bool {
+        uuid::Uuid::parse_str(id).is_ok_and(|u| !u.is_nil() && u.to_string() == id)
+    }
+    let unknown = || vec!["unknown"; children.len()];
+    if children.is_empty() {
+        return Vec::new();
+    }
+    if !uuid(parent)
+        || children.len() > 64
+        || children.iter().any(|id| !uuid(id) || id == parent)
+        || children.iter().collect::<HashSet<_>>().len() != children.len()
+    {
+        return unknown();
+    }
+    let Some(states) = (|| {
+        let mut channel = Channel::open(context, home)?;
+        let initialized = channel.request(StatusMethod::Initialize)?;
+        if initialized["userAgent"].as_str()?.len() > 1024 {
+            return None;
+        }
+        channel.initialized()?;
+        let loaded = channel.request(StatusMethod::Loaded)?;
+        let loaded = loaded["data"].as_array()?;
+        if loaded.len() > 10_000
+            || loaded.iter().any(|id| !id.as_str().is_some_and(uuid))
+            || !loaded.iter().any(|id| id.as_str() == Some(parent))
+        {
+            return None;
+        }
+        let loaded: HashSet<_> = loaded.iter().filter_map(Value::as_str).collect();
+        let mut states = unknown();
+        for (index, id) in children.iter().enumerate() {
+            if !loaded.contains(id.as_str()) {
+                continue;
+            }
+            let response = channel.request(StatusMethod::Thread(id.clone()))?;
+            let thread = &response["thread"];
+            if thread["id"].as_str() != Some(id.as_str()) {
+                return None;
+            }
+            states[index] = match thread["status"]["type"].as_str() {
+                Some("idle") => "idle",
+                Some("active")
+                    if thread["status"]["activeFlags"]
+                        .as_array()
+                        .is_some_and(Vec::is_empty) =>
+                {
+                    "working"
+                }
+                _ => "unknown",
+            };
+        }
+        channel.unchanged().then_some(states)
+    })() else {
+        return unknown();
+    };
+    states
+}
+
+/// Direct child input is a closed set; neither endpoint nor method is caller supplied.
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::runtime) enum DirectMode {
+    Start,
+    Steer(String),
+}
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::runtime) struct DirectState {
+    lease: Lease,
+    pub mode: DirectMode,
+}
+pub(in crate::runtime) enum DirectResult {
+    Rejected,
+    Accepted(String),
+    Unknown,
+}
+pub(in crate::runtime) struct DirectChannel<'a> {
+    local: Local<'a>,
+    lease: Lease,
+    rpc: Rpc<'a>,
+    next: u32,
+}
+impl<'a> DirectChannel<'a> {
+    pub(in crate::runtime) fn open(context: &'a Context, home: &Path) -> Option<Self> {
+        let local = Local::open(context, home)?;
+        let limit = context
+            .deadline()
+            .min(Instant::now() + Duration::from_millis(3500));
+        let (lease, rpc) = local.connect(limit)?;
+        let mut channel = Self {
+            local,
+            lease,
+            rpc,
+            next: 1,
+        };
+        let initialized = channel.request("initialize", json!({"clientInfo":{"name":"sodashitsu-subagent-input","version":"0.1.0"},"capabilities":{"experimentalApi":true}}))?;
+        if initialized["userAgent"].as_str()?.len() > 1024 {
+            return None;
+        }
+        channel
+            .rpc
+            .socket
+            .get_mut()
+            .set_deadline(Duration::from_secs(1));
+        channel
+            .rpc
+            .send(json!({"method":"initialized","params":{}}))?;
+        Some(channel)
+    }
+    fn request(&mut self, method: &'static str, params: Value) -> Option<Value> {
+        if self.next > 5 {
+            return None;
+        }
+        let id = self.next;
+        self.next += 1;
+        self.rpc
+            .request_limited(id, method, params, Duration::from_secs(1), 4 * 1024 * 1024)
+    }
+    fn unchanged(&self) -> bool {
+        let limit = self.rpc.socket.get_ref().limit;
+        Instant::now() < limit
+            && self.local.root.verify_current(self.local.context).is_ok()
+            && self
+                .lease
+                .unchanged(self.local.context, self.local.root.path())
+            && Instant::now() < limit
+    }
+    pub(in crate::runtime) fn probe(
+        &mut self,
+        parent: &str,
+        child: &str,
+        child_path: &Path,
+    ) -> Option<DirectState> {
+        let result = self.request("thread/loaded/list", json!({}))?;
+        let loaded = result["data"].as_array()?;
+        if loaded.len() > 10_000
+            || !loaded.iter().any(|id| id.as_str() == Some(parent))
+            || !loaded.iter().any(|id| id.as_str() == Some(child))
+        {
+            return None;
+        }
+        let result = self.request(
+            "thread/read",
+            json!({"threadId":child,"includeTurns":false}),
+        )?;
+        let thread = &result["thread"];
+        if thread["id"].as_str() != Some(child)
+            || thread["path"].as_str().map(Path::new) != Some(child_path)
+            || thread["canAcceptDirectInput"] != true
+        {
+            return None;
+        }
+        let mode = match thread["status"]["type"].as_str()? {
+            "idle" => DirectMode::Start,
+            "active"
+                if thread["status"]["activeFlags"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty) =>
+            {
+                let result = self.request("thread/turns/list", json!({"threadId":child,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"}))?;
+                let turns = result["data"].as_array()?;
+                if turns.len() != 1 || turns[0]["status"] != "inProgress" {
+                    return None;
+                }
+                let id = turns[0]["id"].as_str().filter(|id| valid_turn_id(id))?;
+                DirectMode::Steer(id.to_owned())
+            }
+            _ => return None,
+        };
+        self.unchanged().then_some(DirectState {
+            lease: self.lease.clone(),
+            mode,
+        })
+    }
+    /// The application frame is already serialized and masked before entering
+    /// the publication lock. Only nonblocking writes occur under the fence.
+    pub(in crate::runtime) fn send_once(
+        &mut self,
+        expected: &DirectState,
+        child: &str,
+        text: &str,
+        request_id: uuid::Uuid,
+        scope: &crate::runtime::panes::BindingScope,
+        connection: &crate::runtime::lifecycle::ConnectionGrant,
+        proof: &crate::runtime::agent_usage::codex_selected::Proof,
+        expires: Instant,
+        attempt_marker: &std::sync::atomic::AtomicBool,
+    ) -> DirectResult {
+        use nix::poll::{PollFd, PollFlags, poll};
+        use std::os::fd::AsFd;
+        use tokio_tungstenite::tungstenite::protocol::frame::{
+            Frame,
+            coding::{Data, OpCode},
+        };
+        if expected.lease != self.lease || Instant::now() >= expires || !self.unchanged() {
+            return DirectResult::Rejected;
+        }
+        if self.rpc.socket.flush().is_err() {
+            return DirectResult::Rejected;
+        }
+        let id = self.next;
+        let input = json!([{"type":"text","text":text}]);
+        let (method, params) = match &expected.mode {
+            DirectMode::Start => (
+                "turn/start",
+                json!({"threadId":child,"input":input,"clientUserMessageId":request_id}),
+            ),
+            DirectMode::Steer(turn) => (
+                "turn/steer",
+                json!({"threadId":child,"expectedTurnId":turn,"input":input,"clientUserMessageId":request_id}),
+            ),
+        };
+        let mut mask = [0u8; 4];
+        if getrandom::fill(&mut mask).is_err() {
+            return DirectResult::Rejected;
+        }
+        let mut frame = Frame::message(
+            json!({"id":id,"method":method,"params":params}).to_string(),
+            OpCode::Data(Data::Text),
+            true,
+        );
+        frame.header_mut().mask = Some(mask);
+        let mut bytes = Vec::new();
+        if frame.format(&mut bytes).is_err() {
+            return DirectResult::Rejected;
+        }
+        if self
+            .rpc
+            .socket
+            .get_mut()
+            .connection
+            .set_nonblocking(true)
+            .is_err()
+        {
+            return DirectResult::Rejected;
+        }
+        let mut offset = 0;
+        let mut attempted = false;
+        while offset < bytes.len() {
+            if self.local.context.ensure_live().is_err()
+                || Instant::now() >= expires
+                || Instant::now() >= self.rpc.socket.get_ref().limit
+            {
+                return if attempted {
+                    DirectResult::Unknown
+                } else {
+                    DirectResult::Rejected
+                };
+            }
+            let sent = scope.publish_report(connection, None, || {
+                proof.publish(|| {
+                    if !scope.matches_reported_foreground()
+                        || Instant::now() >= expires
+                        || self.local.context.ensure_live().is_err()
+                        || Instant::now() >= self.rpc.socket.get_ref().limit
+                    {
+                        return None;
+                    }
+                    attempted = true;
+                    attempt_marker.store(true, std::sync::atomic::Ordering::Release);
+                    Some(self.rpc.socket.get_mut().connection.write(&bytes[offset..]))
+                })
+            });
+            match sent {
+                Ok(Some(Ok(n))) if n > 0 => offset += n,
+                Ok(Some(Err(ref err))) if err.kind() == io::ErrorKind::WouldBlock => {
+                    let mut descriptors = [PollFd::new(
+                        self.rpc.socket.get_ref().connection.as_fd(),
+                        PollFlags::POLLOUT,
+                    )];
+                    let _ = poll(&mut descriptors, 10u16);
+                }
+                _ => {
+                    return if attempted {
+                        DirectResult::Unknown
+                    } else {
+                        DirectResult::Rejected
+                    };
+                }
+            }
+        }
+        if self
+            .rpc
+            .socket
+            .get_mut()
+            .connection
+            .set_nonblocking(false)
+            .is_err()
+        {
+            return DirectResult::Unknown;
+        }
+        self.rpc
+            .socket
+            .get_mut()
+            .set_deadline(Duration::from_secs(1));
+        let result = loop {
+            let Ok(message) = self.rpc.socket.read() else {
+                return DirectResult::Unknown;
+            };
+            self.rpc.received += message.len();
+            if self.rpc.received > 4 * 1024 * 1024 {
+                return DirectResult::Unknown;
+            }
+            let row: Value = match message {
+                Message::Text(text) => match serde_json::from_str(&text) {
+                    Ok(row) => row,
+                    Err(_) => return DirectResult::Unknown,
+                },
+                Message::Ping(_) | Message::Pong(_) => continue,
+                _ => return DirectResult::Unknown,
+            };
+            let Some(object) = row.as_object() else {
+                return DirectResult::Unknown;
+            };
+            if !object.contains_key("id") {
+                continue;
+            }
+            if object.get("id").and_then(Value::as_u64) != Some(u64::from(id))
+                || object.contains_key("error")
+            {
+                return DirectResult::Unknown;
+            }
+            break object.get("result").cloned();
+        };
+        let Some(result) = result else {
+            return DirectResult::Unknown;
+        };
+        let turn = match &expected.mode {
+            DirectMode::Start => result["turn"]["id"].as_str(),
+            DirectMode::Steer(_) => result["turnId"].as_str(),
+        };
+        let Some(turn) = turn.filter(|id| valid_turn_id(id)) else {
+            return DirectResult::Unknown;
+        };
+        if !self.unchanged()
+            || scope
+                .publish_report(connection, None, || {
+                    proof.publish(|| scope.matches_reported_foreground())
+                })
+                .ok()
+                != Some(true)
+        {
+            return DirectResult::Unknown;
+        }
+        DirectResult::Accepted(turn.to_owned())
+    }
+}
+fn valid_turn_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }

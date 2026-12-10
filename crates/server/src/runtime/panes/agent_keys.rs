@@ -144,8 +144,18 @@ pub(in crate::runtime::panes) fn observation_error(error: agents::Failure) -> Er
     }
 }
 
+#[derive(Clone)]
+pub(in crate::runtime::panes) struct CheckedPrompt {
+    pub target: sodashitsu_protocol::agent_keys::Target,
+    pub tab_id: uuid::Uuid,
+    pub project_dir: String,
+    pub name: sodashitsu_protocol::agent_names::AgentName,
+    pub kind: sodashitsu_agent_observation::Kind,
+    pub context: Arc<agents::Context>,
+}
 pub(in crate::runtime::panes) struct LocalPrompt {
     target: sodashitsu_protocol::agent_keys::Target,
+    checked: Option<CheckedPrompt>,
     binding: super::super::BindingScope,
     grant: ConnectionGrant,
     proof: super::super::PinnedActor,
@@ -166,6 +176,48 @@ impl Hub {
         gate: Arc<InputGate>,
         deadline: Instant,
     ) -> Result<(Option<usize>, Outcome)> {
+        self.agent_prompt_inner(grant, caller, request, None, gate, deadline)
+            .await
+    }
+    pub(in crate::runtime) async fn agent_prompt_checked(
+        &self,
+        grant: ConnectionGrant,
+        caller: CallerGrant,
+        checked: sodashitsu_protocol::agent_prompt::CheckedRequest,
+        gate: Arc<InputGate>,
+        deadline: Instant,
+    ) -> Result<(Option<usize>, Outcome)> {
+        let sodashitsu_protocol::agent_prompt::CheckedRequest {
+            request,
+            source,
+            tab_id,
+            project_dir,
+            name,
+        } = checked;
+        self.agent_prompt_inner(
+            grant,
+            caller,
+            request,
+            Some((source, tab_id, project_dir, name)),
+            gate,
+            deadline,
+        )
+        .await
+    }
+    async fn agent_prompt_inner(
+        &self,
+        grant: ConnectionGrant,
+        caller: CallerGrant,
+        request: sodashitsu_protocol::agent_prompt::Request,
+        checked: Option<(
+            sodashitsu_protocol::session_tools::ReportRef,
+            uuid::Uuid,
+            String,
+            sodashitsu_protocol::agent_names::AgentName,
+        )>,
+        gate: Arc<InputGate>,
+        deadline: Instant,
+    ) -> Result<(Option<usize>, Outcome)> {
         if !grant.is_normal_for(&self.clients) {
             return Err(Error::Unauthorized);
         }
@@ -177,6 +229,23 @@ impl Hub {
             .agents
             .bind(caller.clone(), observation)
             .map_err(observation_error)?;
+        let prechecked = if let Some((source, _, _, _)) = &checked {
+            let scope = self
+                .binding_scope(binding.clone())
+                .await
+                .map_err(observation_error)?;
+            if scope
+                .session_tools_source()
+                .map_err(observation_error)?
+                .as_ref()
+                != Some(source)
+            {
+                return Err(Error::Conflict);
+            }
+            Some(scope)
+        } else {
+            None
+        };
         let observed = loop {
             grant.check()?;
             if !gate.is_current() || Instant::now() >= deadline {
@@ -208,15 +277,58 @@ impl Hub {
                     )
             })
             .ok_or(Error::Conflict)?;
-        let binding = self
-            .binding_scope(binding)
-            .await
-            .map_err(observation_error)?;
+        let binding = match prechecked {
+            Some(binding) => binding,
+            None => self
+                .binding_scope(binding)
+                .await
+                .map_err(observation_error)?,
+        };
         let manual_input = binding.run().manual_input_generation();
         let (proof, actor_gate) = binding
             .notice_actor(actor.id(), actor.kind())
             .await
             .ok_or(Error::Conflict)?;
+        let checked = if let Some((source, tab_id, project_dir, name)) = checked {
+            if binding
+                .session_tools_source()
+                .map_err(observation_error)?
+                .as_ref()
+                != Some(&source)
+                || !binding.matches_reported_actor(&proof)
+            {
+                return Err(Error::Conflict);
+            }
+            let checked = CheckedPrompt {
+                target,
+                tab_id,
+                project_dir,
+                name,
+                kind: actor.kind(),
+                context: self.agents.clone(),
+            };
+            binding
+                .publish_prompt_checked(
+                    &grant,
+                    target.workspace_id,
+                    target.pane_id,
+                    tab_id,
+                    &checked.project_dir,
+                    || {
+                        Ok(checked
+                            .context
+                            .names
+                            .with_assigned(target, checked.kind, name, || ())
+                            .is_some())
+                    },
+                )
+                .map_err(observation_error)?
+                .then_some(())
+                .ok_or(Error::Conflict)?;
+            Some(checked)
+        } else {
+            None
+        };
         grant.check()?;
         if !gate.is_current() || Instant::now() >= deadline {
             return Ok((None, Outcome::Unwritten));
@@ -225,6 +337,7 @@ impl Hub {
         self.send
             .try_send(Job::AgentPrompt(LocalPrompt {
                 target,
+                checked,
                 binding,
                 grant,
                 proof,
@@ -292,6 +405,7 @@ impl State {
         owner.input_tracked(super::owner::PromptInput {
             scope: super::owner::PromptAuthority::Local {
                 binding: input.binding,
+                checked: input.checked,
                 grant: input.grant,
                 actor_gate: input.actor_gate,
                 proof: input.proof,

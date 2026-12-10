@@ -604,3 +604,232 @@ async fn independent_installs_from_same_source_register_only_one_and_retain_both
         first.artifact.snapshot().install_id
     );
 }
+
+fn captured_source(source: &Temp, path: &Path, digest: Digest) -> super::super::CheckedSource {
+    use std::os::unix::fs::MetadataExt;
+    let root = fs::metadata(&source.0).unwrap();
+    let file_meta = fs::metadata(path).unwrap();
+    super::super::CheckedSource::new(
+        source.0.clone(),
+        super::super::Placement::Root,
+        vec![file::Identity {
+            device: root.dev(),
+            inode: root.ino(),
+        }],
+        path.file_name().unwrap().to_os_string(),
+        file::Identity {
+            device: file_meta.dev(),
+            inode: file_meta.ino(),
+        },
+        digest,
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn registration_install_rejects_changed_bytes_before_placement() {
+    use sodashitsu_extension_host::store::WriteOutcome;
+    let source = Temp::new();
+    let target = Temp::new();
+    let path = input(&source);
+    let expected =
+        Digest::from_hex(Package::parse(&fs::read(&path).unwrap()).unwrap().digest()).unwrap();
+    let checked = captured_source(&source, &path, expected);
+    let manifest = Manifest::parse(br#"{"schema_version":1,"id":"test","version":"1.0.0","name":"test","description":"fixture","execution":{"kind":"javascript","entry":"entry.mjs"},"files":[{"path":"entry.mjs","executable":false}]}"#).unwrap();
+    let mut builder = Builder::new(manifest);
+    builder.push("entry.mjs", b"replacement").unwrap();
+    fs::write(&path, builder.finish().unwrap()).unwrap();
+    let store = Store::new(OperationPool::new());
+    let (op, monitor) = store
+        .install_for_registration(&target.location(), checked)
+        .unwrap();
+    assert!(matches!(
+        op.wait().await,
+        WriteOutcome::Finished(Err(StoreError::ConfigurationChanged))
+    ));
+    assert_eq!(
+        monitor.artifact.unwrap().snapshot().state,
+        ArtifactState::NotCreated
+    );
+    assert!(!target.0.join("packages").exists());
+}
+
+#[tokio::test]
+async fn registration_enable_checks_current_entry_and_root() {
+    use sodashitsu_extension_host::store::WriteOutcome;
+    let source = Temp::new();
+    let target = Temp::new();
+    let other = Temp::new();
+    let location = ConfigLocation::Project {
+        root: target.0.clone(),
+    };
+    let store = Store::new(OperationPool::new());
+    value(
+        store
+            .install(location.clone(), input(&source))
+            .unwrap()
+            .operation,
+    )
+    .await;
+    let document = sodashitsu_extension_host::registration::Document::parse(
+        &fs::read(location.path()).unwrap(),
+        location.scope(),
+    )
+    .unwrap();
+    let entry = &document.entries()[0];
+    let wrong_root = trust::fingerprint(Some(other.0.to_str().unwrap()), entry).unwrap();
+    let old = trust::fingerprint(Some(target.0.to_str().unwrap()), entry).unwrap();
+    let (op, monitor) = store
+        .enable_for_registration(&location, ManagedId::parse("test").unwrap(), wrong_root)
+        .unwrap();
+    assert!(matches!(
+        op.wait().await,
+        WriteOutcome::Finished(Err(StoreError::ConfigurationChanged))
+    ));
+    assert!(monitor.result().is_none());
+    assert!(!configured(&location));
+    value(
+        store
+            .change(
+                location.clone(),
+                ManagedId::parse("test").unwrap(),
+                Action::Enable,
+            )
+            .unwrap(),
+    )
+    .await;
+    let (op, _) = store
+        .enable_for_registration(&location, ManagedId::parse("test").unwrap(), old)
+        .unwrap();
+    assert!(matches!(
+        op.wait().await,
+        WriteOutcome::Finished(Err(StoreError::ConfigurationChanged))
+    ));
+    let document = sodashitsu_extension_host::registration::Document::parse(
+        &fs::read(location.path()).unwrap(),
+        location.scope(),
+    )
+    .unwrap();
+    let current =
+        trust::fingerprint(Some(target.0.to_str().unwrap()), &document.entries()[0]).unwrap();
+    let (op, monitor) = store
+        .enable_for_registration(&location, ManagedId::parse("test").unwrap(), current)
+        .unwrap();
+    assert!(matches!(
+        op.wait().await,
+        WriteOutcome::Finished(Ok(WriteReport { changed: false }))
+    ));
+    assert!(matches!(monitor.result(), Some(PackageResult::Change(_))));
+    value(
+        store
+            .change(
+                location.clone(),
+                ManagedId::parse("test").unwrap(),
+                Action::Disable,
+            )
+            .unwrap(),
+    )
+    .await;
+    let document = sodashitsu_extension_host::registration::Document::parse(
+        &fs::read(location.path()).unwrap(),
+        location.scope(),
+    )
+    .unwrap();
+    let current =
+        trust::fingerprint(Some(target.0.to_str().unwrap()), &document.entries()[0]).unwrap();
+    let (op, monitor) = store
+        .enable_for_registration(&location, ManagedId::parse("test").unwrap(), current)
+        .unwrap();
+    assert!(matches!(
+        op.wait().await,
+        WriteOutcome::Finished(Ok(WriteReport { changed: true }))
+    ));
+    assert!(matches!(monitor.result(), Some(PackageResult::Change(_))));
+    assert!(configured(&location));
+}
+
+#[tokio::test]
+async fn registration_source_rejects_same_bytes_at_new_inode_before_placement() {
+    use sodashitsu_extension_host::store::WriteOutcome;
+    use std::os::unix::fs::MetadataExt;
+    let source = Temp::new();
+    let target = Temp::new();
+    let path = input(&source);
+    let bytes = fs::read(&path).unwrap();
+    let digest = Digest::from_hex(Package::parse(&bytes).unwrap().digest()).unwrap();
+    let root = fs::metadata(&source.0).unwrap();
+    let file = fs::metadata(&path).unwrap();
+    let checked = super::super::CheckedSource::new(
+        source.0.clone(),
+        super::super::Placement::Root,
+        vec![file::Identity {
+            device: root.dev(),
+            inode: root.ino(),
+        }],
+        path.file_name().unwrap().to_os_string(),
+        file::Identity {
+            device: file.dev(),
+            inode: file.ino(),
+        },
+        digest,
+    )
+    .unwrap();
+    fs::rename(&path, source.0.join("old")).unwrap();
+    fs::write(&path, bytes).unwrap();
+    let store = Store::new(OperationPool::new());
+    let (operation, monitor) = store
+        .install_for_registration(&target.location(), checked)
+        .unwrap();
+    assert!(matches!(
+        operation.wait().await,
+        WriteOutcome::Finished(Err(StoreError::ConfigurationChanged))
+    ));
+    assert!(monitor.result().is_none());
+    assert_eq!(
+        monitor.artifact.unwrap().snapshot().state,
+        ArtifactState::NotCreated
+    );
+    assert!(!target.0.join("packages").exists());
+    assert!(!target.location().path().exists());
+}
+
+#[tokio::test]
+async fn registration_install_monitor_is_published_before_ticket_completion() {
+    use sodashitsu_extension_host::store::WriteOutcome;
+    use std::os::unix::fs::MetadataExt;
+    let source = Temp::new();
+    let target = Temp::new();
+    let path = input(&source);
+    let digest =
+        Digest::from_hex(Package::parse(&fs::read(&path).unwrap()).unwrap().digest()).unwrap();
+    let root = fs::metadata(&source.0).unwrap();
+    let file = fs::metadata(&path).unwrap();
+    let checked = super::super::CheckedSource::new(
+        source.0.clone(),
+        super::super::Placement::Root,
+        vec![file::Identity {
+            device: root.dev(),
+            inode: root.ino(),
+        }],
+        path.file_name().unwrap().to_os_string(),
+        file::Identity {
+            device: file.dev(),
+            inode: file.ino(),
+        },
+        digest,
+    )
+    .unwrap();
+    let store = Store::new(OperationPool::new());
+    let (operation, monitor) = store
+        .install_for_registration(&target.location(), checked)
+        .unwrap();
+    assert!(matches!(
+        operation.wait().await,
+        WriteOutcome::Finished(Ok(WriteReport { changed: true }))
+    ));
+    assert!(matches!(monitor.result(), Some(PackageResult::Install(_))));
+    assert_eq!(
+        monitor.artifact.unwrap().snapshot().state,
+        ArtifactState::Complete
+    );
+}

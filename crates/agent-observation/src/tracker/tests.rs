@@ -199,6 +199,44 @@ async fn ordinary_observation_keeps_uuid_but_cannot_extend_an_input_image() {
 }
 
 #[tokio::test]
+async fn display_seen_is_bounded_and_graph_disable_keeps_display_timeline() {
+    let _serial = SERIAL.lock().await;
+    let home = Home::new();
+    let program = home.program("codex", "/bin/cat");
+    let mut pty = home.start(&program, vec![]);
+    let probe = pty.observation_probe();
+    let mut tracker = Tracker::new(Uuid::new_v4(), probe.clone()).unwrap();
+    let id = observe(&mut tracker, &probe, None).agent().unwrap().id();
+    let agent = |evidence| Agent::new(id, Kind::Codex, evidence).unwrap();
+    let now = Instant::now();
+    let start = now - Duration::from_secs(4);
+    tracker.track_graph(true);
+    tracker.adopt_display(agent(Evidence::ScreenWorking), start, 100);
+    tracker.adopt_display(
+        agent(Evidence::ScreenWorking),
+        start + Duration::from_secs(3),
+        103,
+    );
+    tracker.adopt_display(agent(Evidence::ScreenIdle), now, 104);
+    assert_eq!(tracker.display_state(now).unwrap().completion_seq, 1);
+    assert!(!tracker.mark_display_seen(id, 2, now));
+    assert!(!tracker.mark_display_seen(Uuid::new_v4(), 1, now));
+    assert!(tracker.mark_display_seen(id, 1, now));
+    tracker.track_graph(false);
+    let display = tracker.display_state(now).unwrap();
+    assert_eq!(
+        (display.completion_seq, display.seen_seq, display.since_ms),
+        (1, 1, 104)
+    );
+    assert!(tracker.mark_display_seen(id, 0, now));
+    assert_eq!(tracker.display_state(now).unwrap().seen_seq, 1);
+    tracker.invalidate();
+    assert!(tracker.display_state(now).is_none());
+    assert!(!tracker.mark_display_seen(id, 1, now));
+    finish(&mut pty).await;
+}
+
+#[tokio::test]
 async fn actual_private_vt_output_combines_with_owned_kind_only_as_screen_inference() {
     let _serial = SERIAL.lock().await;
     for name in ["claude", "codex"] {

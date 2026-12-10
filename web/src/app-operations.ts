@@ -12,7 +12,7 @@ export interface AppOperationView {
  readonly automatic:boolean;readonly record:AppOperation|null;readonly error:string|null;readonly uncertain:boolean;readonly forgetAllowed:boolean;
 }
 interface Entry {
- id:UUID;intent:AppIntent;sending:boolean;attempted:boolean;polls:number;record:AppOperation|null;error:string|null;automatic:boolean;
+ id:UUID;intent:AppIntent;beforeSend:()=>boolean;sending:boolean;attempted:boolean;polls:number;record:AppOperation|null;error:string|null;automatic:boolean;
  timer:ReturnType<typeof setTimeout>|null;read:Promise<void>|null;cancel:(()=>void)|null;
 }
 const LIMIT=32,AUTO_READS=30,INTERVAL=2000;
@@ -56,11 +56,11 @@ export class AppOperations {
   if(record.status==='succeeded'&&entry.intent.kind==='config'){
    const result=appConfigResult(record.result_json!);if(!result.published||!result.outcome)throw new ProtocolError();
    const outcome=result.outcome,kind=entry.intent.change.kind;
-   if(kind==='create'?!('tab_id' in outcome):kind==='add_view'?(!('instance_id' in outcome)||'tab_id' in outcome):kind==='move_view'||kind==='set_project'?!('updated' in outcome):!('closed' in outcome))throw new ProtocolError();
+   if(kind==='create'||kind==='create_builtin'?!('tab_id' in outcome):kind==='add_view'||kind==='add_builtin_view'?(!('instance_id' in outcome)||'tab_id' in outcome):kind==='move_view'||kind==='move_builtin_view'||kind==='set_project'||kind==='set_perspective'?!('updated' in outcome):!('closed' in outcome))throw new ProtocolError();
   }
   return record;
  }
- submit(inputId:UUID,input:AppIntent):AppOperationView {
+ submit(inputId:UUID,input:AppIntent,beforeSend:()=>boolean=()=>true):AppOperationView {
   const id=uuid(inputId),intent=appIntent(input);
   if(!this.#connectedNow())throw new OperationError('unavailable');
   if(this.#entries.has(id))throw new OperationError('conflict');
@@ -71,7 +71,7 @@ export class AppOperations {
    if(!old)throw new OperationError('busy');if(old.timer!==null)clearTimeout(old.timer);this.#entries.delete(old.id);
   }
   freeze(intent);
-  const entry:Entry={id,intent,sending:true,attempted:false,polls:0,record:null,error:null,automatic:true,timer:null,read:null,cancel:null};
+  const entry:Entry={id,intent,beforeSend,sending:true,attempted:false,polls:0,record:null,error:null,automatic:true,timer:null,read:null,cancel:null};
   this.#entries.set(id,entry);this.#send(entry);this.changed();return this.#view(entry);
  }
  #send(entry:Entry){
@@ -80,7 +80,8 @@ export class AppOperations {
    try{
     if(!this.#current(entry))return;
     if(!this.#connectedNow()||generation!==this.#generation||epoch!==this.#epoch){entry.error='unavailable';entry.automatic=false;return;}
-    entry.attempted=true;
+    if(!entry.beforeSend()){entry.error='stale_connection';entry.automatic=false;return;}
+    entry.beforeSend=()=>true;entry.attempted=true;
     const value=await this.transport.appMutate(entry.id,entry.intent);
     if(!this.#current(entry))return;
     if(!this.#connectedNow()||generation!==this.#generation||epoch!==this.#epoch){entry.error='outcome_unknown';return;}

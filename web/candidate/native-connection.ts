@@ -1,0 +1,701 @@
+import { projectStatus } from '../src/native-statusline';
+import { parseRetryAfter, type ConnectionPort, type LoginResult } from '@sodashitsu/client-core';
+import type { LayoutNode, MethodName, ParamsOf, ResultOf, SessionSnapshot } from '@sodashitsu/protocol';
+import { Client, LoginHttpError, OperationError } from '../src/client';
+import type { Snapshot } from '../src/protocol';
+import type { WorkspaceEdit } from '../src/workspace';
+import type { LaunchCwd, LaunchIntent, LaunchReply } from '../src/terminal-launch';
+import type { OrganizationItem, OrganizationRequest } from '../src/workspace-organization';
+import type { OrganizationItems } from '../src/organization-items';
+import { resizeForFrame } from './native-resize';
+import { EmbeddedGridLease } from './native-terminal-components';
+import { neighborPaneId } from '@sodashitsu/client-core';
+import type { NativePaneMovement } from './native-pane-movement';
+import type { CommandCatalog } from '../src/custom-commands';
+import type { Snapshot as NativeSnapshot } from '../src/protocol';
+import { NativeSchedules } from './native-schedules';
+import { NativeGraph } from './native-graph';
+import { startNativeAgent } from './native-agent-start';
+import type { ServerEvent } from '@sodashitsu/protocol';
+import { agentStartLabel } from '@sodashitsu/protocol';
+
+export interface NativeViewFacts {
+  active(): string | null;
+  terminalVisible?(): boolean;
+  local?(): boolean;
+  frame(pane: string): Snapshot | undefined;
+  onReady?(): void;
+  captureDisplaySeen?(pane: string): (() => Promise<void>) | undefined;
+  onFitChanged?(): void;
+  onFitSuppressed?(suppressed: boolean): Promise<void>;
+  onGraphEvent?(event:ServerEvent):void;
+  onGraphGap?():void;
+  onGraphCatalog?(value:import('../src/graph-remote-catalog').GraphRemoteCatalog|null):void;
+  awaitTheme?(): Promise<void>;
+  beforeLogin?(): Promise<void>;
+  snapshot?(): SessionSnapshot | null;
+  organization?(): OrganizationItems | null;
+  movement?: NativePaneMovement;
+}
+function containsSplit(layout: LayoutNode, id: string): boolean {
+  return layout.type === 'split' && (layout.id === id || containsSplit(layout.a, id) || containsSplit(layout.b, id));
+}
+
+/** Candidate adapter. Unconnected operations fail rather than reporting success. */
+export function nativeConnection(client: Client, view?: NativeViewFacts): ConnectionPort & {
+  attachCustomPopup(pane: string, run: string, current: () => boolean, render: (snapshot: NativeSnapshot, current: () => boolean) => Promise<boolean>): ReturnType<Client['attachCustomPopup']>;
+  setCustomCatalog(catalog: CommandCatalog): void;
+  openSchedules(changed: () => void): Promise<void>;
+  closeSchedules(): void;
+  setGraphView(enabled: boolean, panes: string[], active: string | null): Promise<void>;
+  paintGraphPane(pane: string, current: () => boolean): Promise<string>;
+  resizeGraphPane(pane: string, run: string, size: {cols:number;rows:number;pixelWidth:number;pixelHeight:number}, current: () => boolean): Promise<void>;
+  retireRealm():void;
+  startGraph():void;
+  stopGraph():void;
+  startGraphAgent(pane:string,kind:string,name:string,current:()=>boolean):Promise<void>;
+} {
+  let realm = 0;
+  let starting: Promise<void> | null = null;
+  let viewing: Promise<void> = Promise.resolve();
+  let viewRevision = 0;
+  let fitEnabled = true;
+  let graphView = false;
+  let graphPanes: string[] = [];
+  let graphActive: string | null = null;
+  let inputScope = 0;
+  // One guard per input owner permits the existing Client FIFO to coalesce
+  // adjacent keys. A guard that has failed can never become current again.
+  let inputOwner: { pane: string; connection: string | null; scope: number; graph: boolean;
+    generation: number; run: string | null | undefined; active: string | null; current: () => boolean } | null = null;
+  let graphConnection: string | null = null;
+  let baseView: ParamsOf<'client.view'> | null = null;
+  const graphResizes = new Map<string, Promise<void>>();
+  const graphGrids = new Map<string,{run:string;connection:string;current:()=>boolean;lease:EmbeddedGridLease}>();
+  function clearGraphGrids(keep:ReadonlySet<string> = new Set()):void {
+    for(const [pane,owner] of graphGrids)if(!keep.has(pane)||owner.connection!==client.connectionId){owner.lease.close();graphGrids.delete(pane);}
+  }
+  async function setGraphView(enabled: boolean, panes: string[], active: string | null): Promise<void> {
+    const owner = realm, unique = [...new Set(panes)];
+    if (unique.length > 3 || active !== null && !unique.includes(active)) throw new OperationError('invalid_input');
+    if (graphConnection === client.connectionId && graphView === enabled && graphActive === active && unique.length === graphPanes.length && unique.every((id, i) => id === graphPanes[i])) return viewing;
+    clearGraphGrids(enabled?new Set(unique):new Set());
+    if (graphView !== enabled || graphActive !== active) inputScope++;
+    graphConnection = client.connectionId; graphView = enabled; graphPanes = unique; graphActive = active;
+    const revision = ++viewRevision;
+    if (!enabled && baseView) { await request('client.view', baseView); return; }
+    viewing = client.view(enabled ? unique : [], enabled ? active : null);
+    await viewing;
+    if (owner !== realm) throw new OperationError('stale_connection');
+    if (revision !== viewRevision) await viewing;
+  }
+  async function paintGraphPane(pane: string, current: () => boolean): Promise<string> {
+    const owner = realm;
+    await viewing;
+    if (owner !== realm || !graphView || !graphPanes.includes(pane) || !current()) throw new OperationError('stale_connection');
+    const result = await client.paintGraphPane(pane, () => owner === realm && graphView && graphPanes.includes(pane) && current());
+    if (owner !== realm) throw new OperationError('stale_connection');
+    return result;
+  }
+  async function resizeGraphPane(pane: string, run: string, size: {cols:number;rows:number;pixelWidth:number;pixelHeight:number}, current: () => boolean): Promise<void> {
+    if (!graphView || !graphPanes.includes(pane) || !current() || !client.canResize(pane,run)) return;
+    const frame=view?.frame(pane), connection=client.connectionId;
+    if(!connection || !frame || frame.header.run_id!==run)return;
+    const target=resizeForFrame(size,frame);if(!target)return;
+    let owner=graphGrids.get(pane);
+    if(owner && (owner.run!==run || owner.connection!==connection)){owner.lease.close();graphGrids.delete(pane);owner=undefined;}
+    if(!owner){
+      const captured={run,connection,current,lease:null as unknown as EmbeddedGridLease};
+      captured.lease=new EmbeddedGridLease(client,pane,run,
+        ()=>graphGrids.get(pane)===captured && graphView && graphPanes.includes(pane) && client.connectionId===connection && captured.current() && client.canResize(pane,run),
+        busy=>{if(busy)client.report(new OperationError('busy'));});
+      owner=captured;graphGrids.set(pane,owner);
+    } else owner.current=current;
+    owner.lease.resize({cols:target[0],rows:target[1],pixel_width:target[2],pixel_height:target[3]});
+  }
+
+  let customCatalog: CommandCatalog | null = null;
+  const schedules = new NativeSchedules(client);
+  const graph = new NativeGraph(client,event=>view?.onGraphEvent?.(event),()=>view?.onGraphGap?.(),value=>view?.onGraphCatalog?.(value));
+  const popupConnections = new Map<string, string>();
+  const serialized = new Map<string, Promise<unknown>>();
+  function serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const connection = client.connectionId, owner = realm;
+    if (!connection) return Promise.reject(new OperationError('stale_connection'));
+    const scopedKey = `${connection}:${key}`;
+    const run = () => {
+      if (owner !== realm || client.connectionId !== connection) throw new OperationError('stale_connection');
+      return operation();
+    };
+    const previous = serialized.get(scopedKey);
+    const result = previous ? previous.then(run, error => {
+      if (owner !== realm || client.connectionId !== connection) throw new OperationError('stale_connection');
+      throw error;
+    }) : run();
+    serialized.set(scopedKey, result);
+    void result.finally(() => { if (serialized.get(scopedKey) === result) serialized.delete(scopedKey); }).catch(() => {});
+    return result;
+  }
+  async function edit(edit: WorkspaceEdit): Promise<void> {
+    const connection = client.connectionId;
+    if (!connection) throw new OperationError('stale_connection');
+    await client.edit(edit);
+    if (client.connectionId !== connection) throw new OperationError('outcome_unknown');
+    // An accepted mutation must not be represented as a refreshed view until the
+    // corresponding current-connection document has actually been read.
+    try { await client.refreshState(() => client.connectionId === connection); }
+    catch { throw new OperationError('committed_state_unavailable'); }
+    if (client.connectionId !== connection) throw new OperationError('committed_state_unavailable');
+  }
+  async function organize(operation: OrganizationRequest): Promise<'changed' | 'unchanged'> {
+    const connection = client.connectionId;
+    const current = () => connection !== null && connection === client.connectionId;
+    if (!current()) throw new OperationError('stale_connection');
+    const result = await client.organize(operation, current);
+    try { await client.refreshState(current); } catch { throw new OperationError('committed_state_unavailable'); }
+    if (!current()) throw new OperationError('committed_state_unavailable');
+    return result;
+  }
+  async function items(): Promise<OrganizationItems> {
+    const document = client.state, connection = client.connectionId;
+    if (!document || !connection) throw new OperationError('stale_connection');
+    const current = () => client.connectionId === connection && client.state === document;
+    const result = view?.organization?.() ?? await client.organizationItems(document, current);
+    if (!current()) throw new OperationError('target_changed');
+    return result;
+  }
+  function itemOf(item: ParamsOf<'item.move'>['item'], data: OrganizationItems): OrganizationItem {
+    if (item.kind === 'ungrouped') return { kind: 'ungrouped' };
+    if (item.kind === 'group') return { kind: 'group', group_id: item.groupId };
+    const projected = data.items.find(entry => entry.member_ids.includes(item.workspaceId));
+    if (!projected) throw new OperationError('target_changed');
+    return { kind: 'workspace', workspace_id: projected.workspace_id };
+  }
+  async function launch(intent: LaunchIntent, newCwd: ParamsOf<'pane.split'>['newCwd'], explicitPath?: string): Promise<{ reply: LaunchReply; snapshot: SessionSnapshot }> {
+    if (!view?.snapshot) throw new OperationError('unavailable');
+    const connection = client.connectionId, initial = view.snapshot();
+    if (!connection || !initial) throw new OperationError('stale_connection');
+    const current = () => client.connectionId === connection;
+    let cwd: LaunchCwd;
+    if (explicitPath !== undefined) cwd = { policy: 'path', path: explicitPath };
+    else if (newCwd?.policy === 'path') cwd = { policy: 'path', path: newCwd.path };
+    else if (newCwd?.policy === 'home' || newCwd?.policy === 'current') cwd = { policy: newCwd.policy };
+    else {
+      const sourceId = intent.kind === 'split_pane' ? intent.pane_id : newCwd?.policy === 'follow' ? newCwd.sourcePaneId : undefined;
+      if (sourceId && !initial.panes.some(p => p.id === sourceId)) throw new OperationError('stale_connection');
+      if (sourceId && intent.kind === 'add_tab') {
+        const sourcePane = initial.panes.find(p => p.id === sourceId);
+        if (!initial.tabs.some(t => t.id === sourcePane?.tabId && t.workspaceId === intent.workspace_id)) throw new OperationError('stale_connection');
+      }
+      const status = sourceId ? await client.observeArrangementPaneStatus(sourceId, current) : null;
+      if (!current()) throw new OperationError('stale_connection');
+      cwd = { policy: 'follow', source: status ? { pane_id: status.pane_id, run_id: status.run_id, running: status.status === 'running' } : null };
+    }
+    const reply = await client.launch(intent, cwd);
+    if (!current()) throw new OperationError('outcome_unknown');
+    try { await client.refreshState(current); } catch { throw new OperationError('committed_state_unavailable'); }
+    if (!current()) throw new OperationError('committed_state_unavailable');
+    const snapshot = view.snapshot();
+    const workspace = snapshot?.workspaces.find(w => w.id === reply.workspace_id);
+    const tab = snapshot?.tabs.find(t => t.id === reply.tab_id && t.workspaceId === reply.workspace_id);
+    const pane = snapshot?.panes.find(p => p.id === reply.pane_id && p.tabId === reply.tab_id);
+    if (!snapshot || !workspace || !tab || !pane || !workspace.tabIds.includes(tab.id) ||
+        intent.kind === 'split_pane' && (!reply.split_id || !containsSplit(tab.layout, reply.split_id) ||
+          !snapshot.panes.some(p => p.id === intent.pane_id && p.tabId === tab.id)))
+      throw new OperationError('committed_state_unavailable');
+    return { reply, snapshot };
+  }
+  async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall' || method === 'agent_integration.install' || method === 'agent_integration.uninstall') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const owner = client.localManagementConnection();
+      const current = () => owner() && (!view?.local || view.local());
+      if (!current()) throw new OperationError('stale_connection');
+      if (method === 'agent_integration.status') return projectStatus(await client.readIntegrations(current)) as ResultOf<M>;
+      const hooks = method === 'agent_integration.install' || method === 'agent_integration.uninstall';
+      const input = params as { kind?: string };
+      if (hooks ? input.kind !== 'agy' && input.kind !== 'muse' && input.kind !== 'grok' && input.kind !== 'cursor' : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
+      try {
+        const action = method === 'agent_integration.statusline_install' || method === 'agent_integration.install' ? 'install' : 'uninstall';
+        const result = hooks ? await client.changeAgentHook(input.kind as 'agy'|'muse'|'grok'|'cursor', action, current) : await client.changeStatusline(action, current);
+        if (result === 'outcome_unknown') return {ok:false, message:'変更結果は不明です。状態を確認してください。'} as ResultOf<M>;
+        if (result === 'partial') return {ok:false, message:'一部の操作が完了しました。状態を確認してください。'} as ResultOf<M>;
+        return {ok:true, message:result === 'unchanged' ? '変更はありませんでした。' : null} as ResultOf<M>;
+      } catch (error) {
+        if (error instanceof OperationError && error.code === 'outcome_unknown')
+          return {ok:false, message:'変更結果は不明です。状態を確認してください。'} as ResultOf<M>;
+        throw error;
+      }
+    }
+    if (method === 'agent.usage_report') {
+      if(view?.local && !view.local())throw new OperationError('unavailable');
+      const owner=client.localManagementConnection(),current=()=>owner()&&(!view?.local||view.local());
+      if(!current())throw new OperationError('stale_connection');
+      const input=params as ParamsOf<'agent.usage_report'>;
+      if(Boolean(input.history)!==Boolean(input.insights))throw new OperationError('unavailable');
+      const kind=input.settings.kind;
+      if(kind!=='claude'&&kind!=='codex'&&kind!=='muse'&&kind!=='agy'&&kind!=='copilot')throw new OperationError('unavailable');
+      const insights=input.insights && input.history ? {...input.history,...input.insights} : null;
+      return await client.generateUsageReport({kind,model:input.settings.model,accountKey:input.accountKey??null,insights},current,new AbortController().signal) as ResultOf<M>;
+    }
+    if (method === 'agent.usage_insights') {
+      if(view?.local && !view.local())throw new OperationError('unavailable');
+      const owner=client.localManagementConnection(),current=()=>owner()&&(!view?.local||view.local());
+      if(!current())throw new OperationError('stale_connection');
+      return await client.readUsageInsights(params as ParamsOf<'agent.usage_insights'>,current) as ResultOf<M>;
+    }
+    if (method === 'agent.account_cost') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const owner=client.localManagementConnection(), current=()=>owner()&&(!view?.local||view.local());
+      if(!current())throw new OperationError('stale_connection');
+      return await client.readUsageAccountCost((params as ParamsOf<'agent.account_cost'>).accountKey,current) as ResultOf<M>;
+    }
+    if (method === 'server.resources' || method === 'server.resource_monitor') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const connection=client.connectionId, current=()=>!!connection&&client.connectionId===connection&&(!view?.local||view.local());
+      if(!current())throw new OperationError('stale_connection');
+      return await (method==='server.resources'?client.readSystemResources(current):client.readResourceMonitor(current)) as ResultOf<M>;
+    }
+    if (method === 'agent.model_options') {
+      const input = params as ParamsOf<'agent.model_options'>;
+      const connection = client.connectionId, current = () => !!connection && client.connectionId === connection;
+      if (!current()) throw new OperationError('stale_connection');
+      const catalog = await client.readSummaryModelOptions(input.kind, input.refresh === true, current);
+      return { models:catalog.models, source:catalog.source, fetchedAt:catalog.checked_at_ms, message:catalog.source==='reference'?'Copilot CLI 0.0.362の公開定義を基にした参考候補です。現在の契約の候補とeffortは未取得です。':'' } as ResultOf<M>;
+    }
+    if(method==='agent.kinds') {
+      const input=params as ParamsOf<'agent.kinds'>,workspace=input.workspaceId,tab=input.tabId;
+      const connection=client.connectionId,current=()=>!!connection&&client.connectionId===connection;
+      if(!workspace||!tab||!current())throw new OperationError('stale_connection');
+      const options=await client.graphPaneOptions(workspace,tab,current);
+      if(!current())throw new OperationError('stale_connection');
+      return {kinds:options.engines.map(kind=>({kind,label:agentStartLabel(kind),available:true}))} as ResultOf<M>;
+    }
+    if(method==='agent.start') {
+      const input=params as ParamsOf<'agent.start'>;
+      if(input.args.length)throw new OperationError('invalid_input');
+      await startNativeAgent(client,input.paneId,input.kind,input.name);
+      return {paneId:input.paneId,name:input.name,kind:input.kind} as ResultOf<M>;
+    }
+    if(method==='graph.get') return await graph.read() as ResultOf<M>;
+    if(method==='graph.update') {const input=params as ParamsOf<'graph.update'>;return await graph.update(input.baseRev,input.ops) as ResultOf<M>;}
+    if(method==='graph.pause'||method==='graph.resume') return await graph.pause(method==='graph.pause',(params as ParamsOf<'graph.pause'>).linkId) as ResultOf<M>;
+    if(method==='graph.history') {const input=params as ParamsOf<'graph.history'>;return await graph.history(input.linkId,input.limit) as ResultOf<M>;}
+    if (method === 'schedule.list') return await schedules.list() as ResultOf<M>;
+    if (method === 'schedule.save') {
+      const input = params as ParamsOf<'schedule.save'>;
+      const workspaces=client.state?.snapshot.workspaces;
+      const action=input.job.action;
+      if (!workspaces || action.type === 'reminder' || (action.type === 'command'
+        ? !workspaces.some(workspace=>workspace.id===action.workspaceId)
+        : !workspaces.some(workspace=>workspace.tabs.some(tab=>tab.panes.some(pane=>pane.id===action.paneId && pane.content.kind==='terminal')))))
+        throw new OperationError('target_changed');
+      return await schedules.save(input.id,input.job) as ResultOf<M>;
+    }
+    if (method === 'schedule.remove') { await schedules.remove((params as ParamsOf<'schedule.remove'>).id); return {} as ResultOf<M>; }
+    if (method === 'schedule.run') return await schedules.run((params as ParamsOf<'schedule.run'>).id) as ResultOf<M>;
+    if (method === 'command.list' || method === 'command.reload') {
+      const owner = realm, catalog = await client.customCatalog(method === 'command.reload');
+      if (owner !== realm) throw new OperationError('stale_connection');
+      customCatalog = catalog;
+      return { commands: catalog.commands, problem: catalog.problem } as ResultOf<M>;
+    }
+    if (method === 'command.popup_close') {
+      const launch = (params as ParamsOf<'command.popup_close'>).popupId;
+      if (!client.connectionId || popupConnections.get(launch) !== client.connectionId) throw new OperationError('stale_connection');
+      const owner = realm, connection = client.connectionId;
+      await client.closeCustomPopup(launch);
+      if (owner !== realm) throw new OperationError('outcome_unknown');
+      if (popupConnections.get(launch) === connection) popupConnections.delete(launch); return {} as ResultOf<M>;
+    }
+    if (method === 'command.run') {
+      const input = params as ParamsOf<'command.run'>, catalog = customCatalog;
+      if (!catalog) throw new OperationError('stale_connection');
+      const definition = catalog.commands.find(value => value.id === input.commandId);
+      if (!definition) throw new OperationError('stale_connection');
+      const popup = definition.type === 'popup' && input.launchId && input.cols && input.rows
+        ? { launch_id:input.launchId,cols:input.cols,rows:input.rows } : undefined;
+      if (definition.type === 'popup' && !popup) throw new OperationError('invalid_input');
+      const connection = client.connectionId, owner = realm;
+      if (!connection) throw new OperationError('stale_connection');
+      if (popup) {
+        for (const [id, owner] of popupConnections) if (owner !== connection) popupConnections.delete(id);
+        popupConnections.set(popup.launch_id,connection);
+      }
+      const result = await client.runCustom(input.commandId,catalog.revision,input.paneId,popup);
+      if (owner !== realm || connection !== client.connectionId) throw new OperationError('outcome_unknown');
+      if (result.kind === 'shell') return {type:'shell'} as ResultOf<M>;
+      if (result.kind === 'pane_finished') return {type:'pane_finished'} as ResultOf<M>;
+      if (result.kind === 'popup') {
+        if (result.launch_id !== popup?.launch_id) throw new OperationError('outcome_unknown');
+        return {type:'popup',popupId:result.pane_id,runId:result.run_id,launchId:result.launch_id,cols:result.cols,rows:result.rows} as ResultOf<M>;
+      }
+      await client.refreshState(() => owner === realm && client.connectionId === connection);
+      if (owner !== realm) throw new OperationError('committed_state_unavailable');
+      const pane = view?.snapshot?.()?.panes.find(item => item.id === result.pane_id && item.tabId === result.tab_id);
+      if (!pane) throw new OperationError('committed_state_unavailable');
+      return {type:'pane',pane} as ResultOf<M>;
+    }
+    if (method === 'worktree.remove') throw new OperationError('worktree_remove_unavailable');
+    if (method === 'worktree.list' || method === 'worktree.create') {
+      const input = params as ParamsOf<'worktree.list'> | ParamsOf<'worktree.create'>;
+      const connection = client.transferConnection(), document = client.state;
+      if (!document?.snapshot.workspaces.some(workspace => workspace.id === input.workspaceId)) throw new OperationError('target_changed');
+      const current = () => client.state === document;
+      if (method === 'worktree.list') {
+        const reply = await client.worktree({ op:'list', workspace_id:input.workspaceId },connection,current);
+        if(reply.status!=='listed')throw new OperationError('unavailable');
+        return { worktreeRoot:reply.worktree_root,repoName:reply.repo_name,suggestedBranch:reply.suggested_branch,entries:reply.entries } as ResultOf<M>;
+      }
+      const branch = (input as ParamsOf<'worktree.create'>).branch;
+      const preview = await client.worktree({ op:'preview',workspace_id:input.workspaceId,branch },connection,current);
+      if(preview.status!=='previewed')throw new OperationError('unavailable');
+      const created = await client.worktree({ op:'create',workspace_id:input.workspaceId,branch,expected_revision:preview.revision },connection,current);
+      if(created.status!=='created'||created.path!==preview.path)throw new OperationError('worktree_outcome_unknown');
+      return { path:created.path } as ResultOf<M>;
+    }
+    if (method === 'client.fit') {
+      const owner = realm, enabled = (params as ParamsOf<'client.fit'>).enabled;
+      if (fitEnabled !== enabled) {
+        fitEnabled = enabled;
+        await view?.onFitSuppressed?.(!enabled);
+        if (owner === realm && enabled && fitEnabled) view?.onFitChanged?.();
+      }
+      return {} as ResultOf<M>;
+    }
+    if (view && method === 'client.view') {
+      const input = params as ParamsOf<'client.view'>;
+      baseView = input;
+      if (graphView) return {} as ResultOf<M>;
+      const visible = view.terminalVisible?.() !== false;
+      const panes = visible ? input.visible.map(item => item.paneId) : [];
+      const selected = visible ? view.active() : null;
+      const revision = ++viewRevision;
+      viewing = client.view(panes, selected && panes.includes(selected) ? selected : null);
+      await viewing;
+      if (revision !== viewRevision) throw new OperationError('stale_connection');
+      view.onReady?.();
+      if (!fitEnabled || !visible) return {} as ResultOf<M>;
+      const connection = client.connectionId;
+      await view.awaitTheme?.();
+      if (!connection || connection !== client.connectionId) throw new OperationError('stale_connection');
+      if (revision !== viewRevision) throw new OperationError('stale_connection');
+      if (!fitEnabled) return {} as ResultOf<M>;
+      for (const item of input.visible) {
+        if (!fitEnabled) break;
+        const frame = view.frame(item.paneId), status = client.statuses.get(item.paneId);
+        if (!frame || !status?.run_id || status.run_id !== frame.header.run_id || !client.canResize(item.paneId, status.run_id)) continue;
+        const size = resizeForFrame(item, frame);
+        if (!size || !graphResizes.has(item.paneId) && size[0] === frame.header.cols && size[1] === frame.header.rows) continue;
+        if (revision !== viewRevision) throw new OperationError('stale_connection');
+        const previous = graphResizes.get(item.paneId) ?? Promise.resolve();
+        const resizing = previous.catch(() => {}).then(async () => {
+          if (graphView || view.terminalVisible?.() === false || revision !== viewRevision || connection !== client.connectionId || !client.canResize(item.paneId, status.run_id!)) return;
+          await client.resize(item.paneId, status.run_id!, ...size);
+        });
+        graphResizes.set(item.paneId, resizing);
+        try { await resizing; } finally { if (graphResizes.get(item.paneId) === resizing) graphResizes.delete(item.paneId); }
+      }
+      if (revision !== viewRevision) throw new OperationError('stale_connection');
+      return {} as ResultOf<M>;
+    }
+    if (view && method === 'pane.subscribe') {
+      const { paneId } = params as ParamsOf<'pane.subscribe'>;
+      const revision = viewRevision, connection = client.connectionId;
+      await viewing;
+      const frame = view.frame(paneId), status = client.statuses.get(paneId);
+      if (!connection || client.connectionId !== connection || revision !== viewRevision ||
+          !frame || status?.status !== 'running' || status.run_id !== frame.header.run_id)
+        throw new OperationError('stale_connection');
+      return { cols: frame.header.cols, rows: frame.header.rows } as ResultOf<M>;
+    }
+    if (method === 'workspace.create') {
+      const input = params as ParamsOf<'workspace.create'>;
+      const connection = client.connectionId;
+      let { reply, snapshot } = await launch({ kind: 'create_workspace' }, input.newCwd, input.cwd);
+      let labelOutcomeUnknown = false;
+      if (input.label) {
+        const workspace = snapshot.workspaces.find(w => w.id === reply.workspace_id)!;
+        try {
+          const current = () => connection !== null && connection === client.connectionId;
+          if (!current()) throw new OperationError('stale_connection');
+          await client.organize({ op: 'rename_workspace', workspace_id: workspace.id, expected_label: workspace.label,
+            expected_group_id: workspace.groupId, label: input.label }, current);
+          await client.refreshState(current);
+          snapshot = view?.snapshot?.() ?? snapshot;
+        } catch { labelOutcomeUnknown = true; }
+      }
+      if (connection !== client.connectionId) throw new OperationError('committed_state_unavailable');
+      return { workspace: snapshot.workspaces.find(w => w.id === reply.workspace_id)!,
+        tab: snapshot.tabs.find(t => t.id === reply.tab_id)!, pane: snapshot.panes.find(p => p.id === reply.pane_id)!,
+        ...(reply.cwd_fallback ? { cwdFallback: true } : {}), ...(labelOutcomeUnknown ? { labelOutcomeUnknown: true } : {}) } as ResultOf<M>;
+    }
+    if (method === 'tab.create') {
+      const input = params as ParamsOf<'tab.create'>;
+      if (!input.workspaceId || input.plugin || input.nativeView) throw new OperationError('unavailable');
+      const connection = client.connectionId;
+      let { reply, snapshot } = await launch({ kind: 'add_tab', workspace_id: input.workspaceId }, input.newCwd);
+      let labelOutcomeUnknown = false;
+      if (input.label) {
+        try { if (connection !== client.connectionId) throw new OperationError('stale_connection');
+          await edit({ op: 'rename_tab', tab_id: reply.tab_id, label: input.label });
+          snapshot = view?.snapshot?.() ?? snapshot;
+        } catch { labelOutcomeUnknown = true; }
+      }
+      if (connection !== client.connectionId) throw new OperationError('committed_state_unavailable');
+      return { tab: snapshot.tabs.find(t => t.id === reply.tab_id)!, pane: snapshot.panes.find(p => p.id === reply.pane_id)!,
+        ...(reply.cwd_fallback ? { cwdFallback: true } : {}), ...(labelOutcomeUnknown ? { labelOutcomeUnknown: true } : {}) } as ResultOf<M>;
+    }
+    if (method === 'pane.split') {
+      const input = params as ParamsOf<'pane.split'>;
+      const { reply, snapshot } = await launch({ kind: 'split_pane', pane_id: input.paneId,
+        direction: input.direction, ratio: input.ratio ?? 0.5 }, input.newCwd);
+      return { pane: snapshot.panes.find(p => p.id === reply.pane_id)!, ...(reply.cwd_fallback ? { cwdFallback: true } : {}) } as ResultOf<M>;
+    }
+    if (view?.movement && method === 'pane.move_to_edge') {
+      const input = params as ParamsOf<'pane.move_to_edge'>;
+      const plan = await view.movement.prepare({ kind: 'edge', source: input.paneId, peer: input.targetPaneId, edge: input.edge });
+      await view.movement.commit(plan);
+      return { ok: true } as ResultOf<M>;
+    }
+    if (view?.movement && (method === 'pane.swap_with' || method === 'pane.swap')) {
+      let source: string, peer: string | null | undefined;
+      if (method === 'pane.swap_with') {
+        const input = params as ParamsOf<'pane.swap_with'>; source = input.paneId; peer = input.otherPaneId;
+      } else {
+        const input = params as ParamsOf<'pane.swap'>; source = input.paneId;
+        const snapshot = view.snapshot?.(), pane = snapshot?.panes.find(p => p.id === source);
+        const tab = snapshot?.tabs.find(t => t.id === pane?.tabId);
+        peer = tab ? neighborPaneId(tab.layout, source, input.direction) : null;
+      }
+      if (!peer) throw new OperationError('target_changed');
+      const plan = await view.movement.prepare({ kind: 'swap', source, peer });
+      await view.movement.commit(plan);
+      return (method === 'pane.swap_with' ? { ok: true } : { paneId: peer }) as ResultOf<M>;
+    }
+    if (view?.movement && (method === 'pane.move_to_tab' || method === 'pane.move_to_new_tab')) {
+      const input = params as ParamsOf<'pane.move_to_tab'> | ParamsOf<'pane.move_to_new_tab'>;
+      const snapshot = view.snapshot?.();
+      const tab = method === 'pane.move_to_tab' ? snapshot?.tabs.find(t => t.id === (input as ParamsOf<'pane.move_to_tab'>).targetTabId) : undefined;
+      const workspaceId = method === 'pane.move_to_tab' ? tab?.workspaceId : (input as ParamsOf<'pane.move_to_new_tab'>).targetWorkspaceId;
+      if (!workspaceId) throw new OperationError('target_changed');
+      try {
+        const plan = await view.movement.prepare({ kind: 'transfer', source: input.paneId, workspaceId, tabId: tab?.id ?? null });
+        const result = await view.movement.commit(plan);
+        if (method === 'pane.move_to_tab') return { ok: true } as ResultOf<M>;
+        const created = view.snapshot?.()?.tabs.find(t => t.id === result.tabId && t.workspaceId === result.workspaceId);
+        if (!created) throw new OperationError('committed_state_unavailable');
+        return { ok: true, tab: created } as ResultOf<M>;
+      } catch (error) {
+        if (error instanceof OperationError && error.code === 'different_worktree') return { ok: false, reason: 'different_worktree' } as ResultOf<M>;
+        throw error;
+      }
+    }
+    if (view?.snapshot && (method === 'pane.focus' || method === 'tab.focus' || method === 'workspace.focus')) {
+      const snapshot = view.snapshot();
+      if (!snapshot) throw new OperationError('stale_connection');
+      let paneId: string | undefined;
+      if (method === 'pane.focus') paneId = (params as ParamsOf<'pane.focus'>).paneId;
+      if (method === 'tab.focus') paneId = snapshot.tabs.find(tab => tab.id === (params as ParamsOf<'tab.focus'>).tabId)?.focusedPaneId;
+      if (method === 'workspace.focus') {
+        const workspace = snapshot.workspaces.find(item => item.id === (params as ParamsOf<'workspace.focus'>).workspaceId);
+        paneId = snapshot.tabs.find(tab => tab.id === workspace?.activeTabId)?.focusedPaneId;
+      }
+      if (!paneId || !snapshot.panes.some(pane => pane.id === paneId)) throw new OperationError('stale_connection');
+      const seen = view.captureDisplaySeen?.(paneId);
+      await edit({ op: 'focus_pane', pane_id: paneId });
+      if (client.state?.snapshot.focus?.pane_id !== paneId) throw new OperationError('focus_changed');
+      if (seen) void seen().catch(() => {});
+      return {} as ResultOf<M>;
+    }
+    if (method === 'pane.rename') {
+      const input = params as ParamsOf<'pane.rename'>;
+      await edit({ op: 'rename_pane', pane_id: input.paneId, label: input.label });
+      return {} as ResultOf<M>;
+    }
+    if (method === 'tab.rename') {
+      const input = params as ParamsOf<'tab.rename'>;
+      await edit({ op: 'rename_tab', tab_id: input.tabId, label: input.label });
+      return {} as ResultOf<M>;
+    }
+    if (method === 'tab.close') {
+      throw new OperationError('confirmation_required');
+    }
+    if (view?.snapshot && method === 'pane.zoom') {
+      const input = params as ParamsOf<'pane.zoom'>;
+      const initialPane = view.snapshot()?.panes.find(p => p.id === input.paneId);
+      if (!initialPane) throw new OperationError('stale_connection');
+      return serial(`zoom:${initialPane.tabId}`, async () => {
+        const snapshot = view.snapshot!(), pane = snapshot?.panes.find(p => p.id === input.paneId);
+        const tab = snapshot?.tabs.find(t => t.id === pane?.tabId);
+        if (!tab) throw new OperationError('stale_connection');
+        const enabled = input.mode === 'on' || input.mode === 'toggle' && tab.zoomedPaneId !== input.paneId;
+        await edit({ op: 'zoom_pane', pane_id: input.paneId, enabled });
+        return {} as ResultOf<M>;
+      });
+    }
+    if (view?.snapshot && method === 'layout.set_split_ratio') {
+      const input = params as ParamsOf<'layout.set_split_ratio'>;
+      return serial(`split:${input.splitId}`, async () => {
+        const tab = view.snapshot!()?.tabs.find(t => t.id === input.tabId);
+        if (!tab || !containsSplit(tab.layout, input.splitId)) throw new OperationError('stale_connection');
+        await edit({ op: 'resize_split', split_id: input.splitId, ratio: input.ratio });
+        return {} as ResultOf<M>;
+      });
+    }
+    if (view?.snapshot && method === 'tab.move') {
+      const input = params as ParamsOf<'tab.move'>, snapshot = view.snapshot();
+      const tab = snapshot?.tabs.find(t => t.id === input.tabId);
+      const workspace = snapshot?.workspaces.find(w => w.id === tab?.workspaceId);
+      if (!tab || !workspace) throw new OperationError('stale_connection');
+      const remaining = workspace.tabIds.filter(id => id !== tab.id);
+      let before: string | null;
+      if (input.beforeId !== undefined) before = input.beforeId;
+      else {
+        const index = workspace.tabIds.indexOf(tab.id);
+        if (index < 0 || !input.direction) throw new OperationError('invalid_input');
+        const destination = input.direction === 'previous' ? index - 1 : index + 1;
+        if (destination < 0 || destination >= workspace.tabIds.length) throw new OperationError('unavailable');
+        before = remaining[destination] ?? null;
+      }
+      if (before !== null && !remaining.includes(before)) throw new OperationError('stale_connection');
+      await edit({ op: 'move_tab', tab_id: tab.id, before_id: before });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'workspace.rename') {
+      const input = params as ParamsOf<'workspace.rename'>;
+      if (input.label === null || input.expectedLabel === undefined || input.expectedGroupId === undefined) throw new OperationError('unavailable');
+      await organize({ op: 'rename_workspace', workspace_id: input.workspaceId, expected_label: input.expectedLabel,
+        expected_group_id: input.expectedGroupId, label: input.label });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'group.rename') {
+      const input = params as ParamsOf<'group.rename'>;
+      if (input.expectedLabel === undefined) throw new OperationError('stale_connection');
+      await organize({ op: 'rename_group', group_id: input.groupId, expected_label: input.expectedLabel, label: input.label });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'group.create') {
+      const input = params as ParamsOf<'group.create'>, groupId = crypto.randomUUID();
+      if (input.workspaceId) {
+        const data = await items(), item = data.items.find(entry => entry.member_ids.includes(input.workspaceId!));
+        if (!item) throw new OperationError('target_changed');
+        await organize({ op: 'create_group_for_item', group_id: groupId, label: input.label, workspace_id: item.workspace_id, expected_projection: data.expected_projection });
+      } else await organize({ op: 'create_group', group_id: groupId, label: input.label });
+      const group = view.snapshot()?.groups.find(value => value.id === groupId);
+      if (!group) throw new OperationError('committed_state_unavailable');
+      return { group } as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'group.delete') {
+      const input = params as ParamsOf<'group.delete'>, snapshot = view.snapshot();
+      const group = snapshot?.groups.find(g => g.id === input.groupId);
+      if (!group || !snapshot) throw new OperationError('stale_connection');
+      await organize({ op: 'delete_group', group_id: group.id, expected_label: group.label,
+        expected_member_ids: snapshot.workspaces.filter(w => w.groupId === group.id).map(w => w.id) });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && method === 'group.toggle_collapsed') {
+      const input = params as ParamsOf<'group.toggle_collapsed'>;
+      return serial(`group:${input.groupId}`, async () => {
+        const group = view.snapshot!()?.groups.find(g => g.id === input.groupId);
+        if (!group) throw new OperationError('stale_connection');
+        await organize({ op: 'set_collapsed', group_id: group.id, expected_collapsed: group.collapsed, collapsed: !group.collapsed });
+        return {} as ResultOf<M>;
+      });
+    }
+    if (view?.snapshot && (method === 'group.add_member' || method === 'group.remove_member')) {
+      const input = params as ParamsOf<'group.add_member'> | ParamsOf<'group.remove_member'>;
+      const snapshot = view.snapshot(), workspace = snapshot?.workspaces.find(w => w.id === input.workspaceId);
+      const group = method === 'group.add_member' ? snapshot?.groups.find(g => g.id === (input as ParamsOf<'group.add_member'>).groupId) : null;
+      if (!workspace || method === 'group.add_member' && !group) throw new OperationError('stale_connection');
+      const data = await items(), item = data.items.find(entry => entry.member_ids.includes(workspace.id));
+      if (!item) throw new OperationError('target_changed');
+      await organize({ op: 'set_item_membership', workspace_id: item.workspace_id,
+        destination: group ? { group_id: group.id, expected_label: group.label } : null, expected_projection: data.expected_projection });
+      return {} as ResultOf<M>;
+    }
+    if (view?.snapshot && (method === 'item.move_by' || method === 'item.move')) {
+      const data = await items(), input = params as ParamsOf<'item.move'> | ParamsOf<'item.move_by'>;
+      const item = itemOf(input.item, data);
+      let before: OrganizationItem | null;
+      if (method === 'item.move') { const target = (input as ParamsOf<'item.move'>).before; before = target ? itemOf(target, data) : null; }
+      else {
+        const sequence: OrganizationItem[] = item.kind === 'workspace'
+          ? (data.containers.find(c => c.items.includes(item.workspace_id))?.items ?? []).map(workspace_id => ({ kind: 'workspace', workspace_id }))
+          : data.order;
+        const index = sequence.findIndex(other => JSON.stringify(other) === JSON.stringify(item));
+        const destination = index + ((input as ParamsOf<'item.move_by'>).direction === 'previous' ? -1 : 1);
+        if (index < 0) throw new OperationError('target_changed');
+        if (destination < 0 || destination >= sequence.length) return { moved: false } as ResultOf<M>;
+        before = (input as ParamsOf<'item.move_by'>).direction === 'previous' ? sequence[destination]! : sequence[destination + 1] ?? null;
+      }
+      const result = await organize({ op: 'move_item_before', item, before, expected_projection: data.expected_projection });
+      return { moved: result === 'changed' } as ResultOf<M>;
+    }
+    throw new Error(`Not connected to native operation: ${method}`);
+  }
+  return {
+    retireRealm() {
+      realm++; viewRevision++; inputScope++; inputOwner = null;
+      clearGraphGrids(); graph.stop(); schedules.close();
+      graphView = false; graphPanes = []; graphActive = null; graphConnection = null;
+      baseView = null; customCatalog = null; popupConnections.clear(); serialized.clear(); graphResizes.clear();
+      fitEnabled = true; viewing = Promise.resolve(); starting = null;
+    },
+    startGraphAgent: (pane,kind,name,current)=>startNativeAgent(client,pane,kind,name,current),
+    startGraph:()=>graph.start(),
+    stopGraph:()=>{clearGraphGrids();graph.stop();},
+    openSchedules: changed => schedules.open(changed),
+    closeSchedules: () => schedules.close(),
+    setCustomCatalog(catalog) { customCatalog = catalog; },
+    setGraphView, paintGraphPane, resizeGraphPane,
+    attachCustomPopup: (pane,run,current,render) => client.attachCustomPopup(pane,run,current,render),
+    async login(token, method): Promise<LoginResult> {
+      try {
+        await view?.beforeLogin?.();
+        await client.authenticate(token, method);
+        return { ok: true };
+      } catch (error) {
+        if (error instanceof LoginHttpError) {
+          if (error.status === 401) return { ok: false, reason: 'bad_token' };
+          if (error.status === 403) return { ok: false, reason: 'origin_rejected' };
+          if (error.status === 429) return { ok: false, reason: 'rate_limited', retryAfterSeconds: parseRetryAfter(error.retryAfter, Date.now()) };
+          return { ok: false, reason: 'http_error', status: error.status };
+        }
+        return { ok: false, reason: 'network_error' };
+      }
+    },
+    connect() {
+      if (starting) return;
+      const owner = realm;
+      const task = client.start().catch(error => {if (owner === realm) client.report(error);}).finally(() => { if (starting === task) starting = null; });
+      starting = task;
+    },
+    logout: () => client.logout(),
+    request,
+    sendInput(pane, value) {
+      const scope = inputScope, connection = client.connectionId, inGraph = graphView;
+      const generation = client.appGeneration, run = client.statuses.get(pane)?.run_id, active = client.activePaneId;
+      if (!inputOwner || inputOwner.pane !== pane || inputOwner.connection !== connection ||
+          inputOwner.scope !== scope || inputOwner.graph !== inGraph || inputOwner.generation !== generation ||
+          inputOwner.run !== run || inputOwner.active !== active || !inputOwner.current()) {
+        let retired = false;
+        const current = () => {
+          if (retired) return false;
+          const valid = connection !== null && connection === client.connectionId && scope === inputScope &&
+            generation === client.appGeneration && run === client.statuses.get(pane)?.run_id && active === client.activePaneId &&
+            (inGraph || view?.terminalVisible?.() !== false) &&
+            (typeof document === 'undefined' || !document.hidden) && graphView === inGraph &&
+            (!inGraph || graphActive === pane && graphPanes.includes(pane));
+          if (!valid) retired = true;
+          return valid;
+        };
+        inputOwner = { pane, connection, scope, graph: inGraph, generation, run, active, current };
+      }
+      const current = inputOwner.current;
+      if (!current()) return;
+      try { client.input(pane, typeof value === 'string' ? new TextEncoder().encode(value) : value, current); }
+      catch (error) { client.report(error); }
+    },
+  };
+}

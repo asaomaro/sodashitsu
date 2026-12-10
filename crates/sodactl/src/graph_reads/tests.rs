@@ -15,8 +15,8 @@ fn options(args: &[&str]) -> Result<Options, Failure> {
 fn settings() -> Value {
     json!({"revision":3, "paused":false, "links":[
         {"id":FIRST,"from":SOURCE,"to":TARGET,"rule":{"kind":"trigger","on":"done",
-          "prompt":"continue","output_lines":null,"when_busy":"wait"},"limit":5,"paused":false},
-        {"id":SECOND,"from":TARGET,"to":ABSENT,"rule":{"kind":"supervise"},"limit":1,"paused":true}
+          "prompt":"continue","output_lines":null,"when_busy":"wait"},"limit":5,"paused":false,"used":0,"user_paused":false,"limit_reached":false},
+        {"id":SECOND,"from":TARGET,"to":ABSENT,"rule":{"kind":"supervise"},"limit":1,"paused":true,"used":0,"user_paused":true,"limit_reached":false}
     ]})
 }
 
@@ -201,4 +201,30 @@ fn history_preserves_values_and_validates_current_contract_before_printing() {
     assert!(History::decode(json!({"runs": vec![waiting; 51]}), None, MAX_HISTORY).is_none());
     let empty = History::decode(json!({"runs":[]}), id, 1).unwrap();
     assert_eq!(history_table(&empty), "(no runs)\n");
+}
+
+#[test]
+fn settings_requires_consistent_public_usage_and_pause_causes() {
+    let original = settings();
+    assert!(Settings::decode(original.clone()).is_some());
+    for field in ["used", "user_paused", "limit_reached"] {
+        let mut missing = original.clone();
+        missing["links"][0].as_object_mut().unwrap().remove(field);
+        assert!(Settings::decode(missing).is_none());
+    }
+    for (field, value) in [
+        ("used", json!(101)),
+        ("user_paused", json!(true)),
+        ("limit_reached", json!(true)),
+    ] {
+        let mut invalid = original.clone();
+        invalid["links"][0][field] = value;
+        assert!(Settings::decode(invalid).is_none());
+    }
+    let mut lowered = original;
+    lowered["links"][0]["used"] = json!(6);
+    lowered["links"][0]["limit_reached"] = json!(true);
+    lowered["links"][0]["user_paused"] = json!(true);
+    lowered["links"][0]["paused"] = json!(true);
+    assert!(Settings::decode(lowered).is_some());
 }

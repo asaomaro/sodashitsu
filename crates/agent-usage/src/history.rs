@@ -1,11 +1,14 @@
 //! Extract the visible heading and directory from a bounded record prefix.
 use crate::{
-    conversation::{message_text, text_at_limit},
+    conversation::{
+        agy_message_text, copilot_message_text, cursor_message_text, grok_message_text,
+        message_text, muse_matches, muse_message_text, text_at_limit,
+    },
     parse_line,
 };
 use sodashitsu_protocol::{
     agent_conversation::Role,
-    agent_report::{Engine, SessionId},
+    agent_report::{ReportedEngine, SessionId},
 };
 
 pub const HEADER_BYTES: usize = 128 * 1024;
@@ -17,7 +20,7 @@ pub struct Header {
     pub cwd: Option<String>,
 }
 
-pub fn header(engine: Engine, session: &SessionId, prefix: &[u8]) -> Header {
+pub fn header(engine: ReportedEngine, session: &SessionId, prefix: &[u8]) -> Header {
     let prefix = &prefix[..prefix.len().min(HEADER_BYTES)];
     let mut cwd = None;
     let mut title = None;
@@ -25,17 +28,36 @@ pub fn header(engine: Engine, session: &SessionId, prefix: &[u8]) -> Header {
         let Some(row) = parse_line(line) else {
             continue;
         };
-        if cwd.is_none() {
-            let mut value = &row["cwd"];
-            if value.is_null() && row["type"] == "session_meta" {
-                value = &row["payload"]["cwd"];
-            }
+        if engine == ReportedEngine::Muse && !muse_matches(&row, session) {
+            continue;
+        }
+        if cwd.is_none() && !matches!(engine, ReportedEngine::Grok | ReportedEngine::Cursor) {
+            let value = if engine == ReportedEngine::Muse {
+                if row["payload_type"] == "runtime.session.metadata"
+                    && row["payload"]["kind"] == "metadata"
+                {
+                    &row["payload"]["record"]["workspace_root"]
+                } else {
+                    &serde_json::Value::Null
+                }
+            } else if row["cwd"].is_null() && row["type"] == "session_meta" {
+                &row["payload"]["cwd"]
+            } else {
+                &row["cwd"]
+            };
             cwd = value
                 .as_str()
                 .map(|path| text_at_limit(path, CWD_UNITS).0.to_owned());
         }
         if title.is_none()
-            && let Some((Role::User, text)) = message_text(&row, engine)
+            && let Some((Role::User, text)) = (match engine {
+                ReportedEngine::Core(core) => message_text(&row, core),
+                ReportedEngine::Copilot => copilot_message_text(&row),
+                ReportedEngine::Agy => agy_message_text(&row),
+                ReportedEngine::Muse => muse_message_text(&row, session),
+                ReportedEngine::Grok => grok_message_text(&row),
+                ReportedEngine::Cursor => cursor_message_text(&row),
+            })
         {
             title = Some(heading(&text));
         }

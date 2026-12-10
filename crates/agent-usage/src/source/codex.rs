@@ -13,7 +13,7 @@ use std::{
 pub(super) const HEADER_BYTES: u64 = 64 * 1024;
 const TAIL_BYTES: u64 = 2 * 1024 * 1024;
 
-fn uuid_name(session: &str) -> bool {
+pub(super) fn uuid_name(session: &str) -> bool {
     session.len() == 36
         && session.bytes().enumerate().all(|(i, b)| match i {
             8 | 13 | 18 | 23 => b == b'-',
@@ -54,6 +54,7 @@ fn read_candidate<T>(
     name: &Path,
     session: &str,
     maximum: u64,
+    header_limit: u64,
     read: &mut impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
     let Some(metadata) = record_metadata(context, search, parent, name)? else {
@@ -63,7 +64,7 @@ fn read_candidate<T>(
         return Ok(None);
     };
     record.verify_size(maximum)?;
-    let header_size = metadata.len.min(HEADER_BYTES) as usize;
+    let header_size = metadata.len.min(header_limit) as usize;
     let Some(header) = search.window(context, &record.file, 0, header_size)? else {
         return Ok(None);
     };
@@ -172,6 +173,18 @@ pub(super) fn visit<T>(
     root: Option<&Path>,
     session: &str,
     maximum: u64,
+    read: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    visit_with_header_limit(context, search, root, session, maximum, HEADER_BYTES, read)
+}
+
+pub(super) fn visit_with_header_limit<T>(
+    context: &Context,
+    search: &mut Search,
+    root: Option<&Path>,
+    session: &str,
+    maximum: u64,
+    header_limit: u64,
     mut read: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
     if !uuid_name(session) {
@@ -191,6 +204,7 @@ pub(super) fn visit<T>(
                 Path::new(name),
                 session,
                 maximum,
+                header_limit,
                 &mut read,
             )? {
                 return Ok(Some(result));

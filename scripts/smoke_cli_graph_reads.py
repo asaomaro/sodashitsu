@@ -260,9 +260,9 @@ def controlled(binary, steps, arguments, **expected):
 def isolated(binary):
     settings = {"revision": 11, "paused": True, "links": [
         {"id": FIRST, "from": SOURCE, "to": TARGET, "rule": {"kind": "supervise"},
-         "limit": 1, "paused": True},
+         "limit": 1, "paused": True, "used": 0, "user_paused": True, "limit_reached": False},
         {"id": SECOND, "from": TARGET, "to": MISSING, "rule": {"kind": "supervise"},
-         "limit": 1, "paused": False},
+         "limit": 1, "paused": False, "used": 0, "user_paused": False, "limit_reached": False},
     ]}
     reading = ("graph_links_get", None, {"result": settings})
     projection = {"workspaces": [{"workspace_id": CONNECTION, "label": "isolated", "group_id": None,

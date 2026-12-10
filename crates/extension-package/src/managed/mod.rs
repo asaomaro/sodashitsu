@@ -1,13 +1,15 @@
 //! Local current-package management. A reference is neither an approval nor a sandbox.
 mod artifact;
+mod checked_source;
 mod store;
 pub use artifact::verify_in;
+pub use checked_source::{CheckedSource, Placement};
 use sodashitsu_extension_host::store::StoreError;
 pub use sodashitsu_extension_host::store::edit::ConfigLocation;
 use sodashitsu_persist::{Error as IoError, Kind};
 pub use store::{
     Accepted, Action, ArtifactMonitor, ArtifactReport, ArtifactState, ChangeReport, InstallReport,
-    ListItem, ListReport, ListStatus, ManagedId, Store,
+    ListItem, ListReport, ListStatus, ManagedId, PackageMonitor, PackageResult, Store,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

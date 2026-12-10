@@ -2121,10 +2121,13 @@ async fn graph_approval_replacement_cannot_use_the_old_source_after_body() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn graph_approval_waiting_for_a_working_target_is_cancelled_by_source_resolution() {
-    use crate::runtime::test_graph_pty::{CODEX_APPROVAL, CODEX_IDLE, drawable_agent};
+    use crate::runtime::test_graph_pty::{CODEX_IDLE, drawable_agent, recording_key_agent};
     use sodashitsu_agent_observation::Evidence;
 
-    let live = Live::mode(true, true).await;
+    let fixture = Fixture::new().await;
+    let (launcher, _recorded, approval) =
+        recording_key_agent(&fixture.path.join("approval-source"));
+    let live = Live::launch(fixture, launcher).await;
     let program = drawable_agent(&live.f.path.join("working-receiver"));
     let pane = live
         .hub
@@ -2159,16 +2162,24 @@ async fn graph_approval_waiting_for_a_working_target_is_cancelled_by_source_reso
     .await;
     let working = format!("{CODEX_IDLE}\x1b[21;1H  ◦ Working (2s • esc to interrupt)\x1b[22;3H");
     set_target_screen(&working).await.unwrap();
-    live.input(CODEX_IDLE.as_bytes()).await;
     wait_graph_evidence(&live, live.f.pane, Evidence::ScreenIdle).await;
     wait_graph_evidence(&live, to, Evidence::ScreenWorking).await;
-    live.input(CODEX_APPROVAL.as_bytes()).await;
+    fs::write(&approval, b"").unwrap();
     let waiting = wait_for_graph_history(&live).await;
     assert_eq!(waiting.len(), 1, "{waiting:?}");
     assert_eq!(waiting[0]["result"], "waiting");
     assert_eq!(approval_slots(&live, to), 0);
 
-    live.input(CODEX_IDLE.as_bytes()).await;
+    let repaint = approval.with_file_name("repaint");
+    let repainted = approval.with_file_name("repainted");
+    fs::write(repaint, b"").unwrap();
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while !repainted.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
     wait_graph_evidence(&live, live.f.pane, Evidence::ScreenIdle).await;
     set_target_screen(CODEX_IDLE).await.unwrap();
     wait_graph_evidence(&live, to, Evidence::ScreenIdle).await;
@@ -2228,4 +2239,81 @@ async fn first_notice_unknown_receipt_preserves_body_or_body_and_enter_without_r
         assert_eq!(fs::read(&recorded).unwrap(), expected);
         live.finish().await;
     }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn queued_grid_release_survives_dropped_completion_receiver() {
+    use crate::runtime::panes::GridAction;
+    let l = Live::new(false).await;
+    let baseline = l
+        .hub
+        .call(l.f.session.clone(), Operation::Info(l.f.pane))
+        .await
+        .unwrap();
+    let id = Uuid::new_v4();
+    let acquired = l
+        .hub
+        .call(
+            l.f.session.clone(),
+            Operation::Grid(
+                l.f.pane,
+                l.run,
+                l.client.grant(&l.f.auth).unwrap(),
+                id,
+                GridAction::Acquire(Geometry {
+                    cols: 87,
+                    rows: 27,
+                    ..Geometry::default()
+                }),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(acquired["status"], "acquired");
+    {
+        // One poll on a single-thread runtime admits the hub job, then only
+        // drops its reply receiver; the queued owner intent must still execute.
+        let release = l.hub.call(
+            l.f.session.clone(),
+            Operation::Grid(
+                l.f.pane,
+                l.run,
+                l.client.grant(&l.f.auth).unwrap(),
+                id,
+                GridAction::Release,
+            ),
+        );
+        tokio::pin!(release);
+        assert!(matches!(
+            futures_util::poll!(release.as_mut()),
+            std::task::Poll::Pending
+        ));
+    }
+    let observed = l
+        .hub
+        .call(l.f.session.clone(), Operation::Info(l.f.pane))
+        .await
+        .unwrap();
+    assert_eq!(observed["terminal"]["cols"], baseline["terminal"]["cols"]);
+    assert_eq!(observed["terminal"]["rows"], baseline["terminal"]["rows"]);
+    let again = l
+        .hub
+        .call(
+            l.f.session.clone(),
+            Operation::Grid(
+                l.f.pane,
+                l.run,
+                l.client.grant(&l.f.auth).unwrap(),
+                Uuid::new_v4(),
+                GridAction::Acquire(Geometry {
+                    cols: 88,
+                    rows: 28,
+                    ..Geometry::default()
+                }),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again["status"], "acquired");
+    l.finish().await;
 }

@@ -28,11 +28,30 @@ pub(super) const ARRANGEMENT_MOVE_BYTES: usize = 8 * 1024;
 
 type Query = Pin<Box<dyn Future<Output = Result<Value, Error>> + Send>>;
 
+struct ResponseGuard {
+    hard: tokio::sync::watch::Receiver<Uuid>,
+    catalog: Option<
+        Arc<std::sync::Mutex<Option<crate::runtime::machines::metadata::GraphCatalogStamp>>>,
+    >,
+}
+impl ResponseGuard {
+    fn current(&self) -> bool {
+        matches!(self.hard.has_changed(), Ok(false))
+            && self.catalog.as_ref().is_none_or(|slot| {
+                slot.lock()
+                    .ok()
+                    .and_then(|stamp| stamp.as_ref().map(|stamp| stamp.current()))
+                    .unwrap_or(false)
+            })
+    }
+}
+
 pub(super) struct Pending {
     id: u32,
     grant: ConnectionGrant,
     query: Query,
     max_bytes: usize,
+    guard: Option<ResponseGuard>,
 }
 
 pub(super) struct Reply {
@@ -40,6 +59,7 @@ pub(super) struct Reply {
     grant: ConnectionGrant,
     result: Result<Value, Error>,
     max_bytes: usize,
+    guard: Option<ResponseGuard>,
 }
 
 #[derive(Serialize)]
@@ -127,6 +147,12 @@ pub(super) fn start(
     shared: &Arc<Shared>,
     lease: &ClientLease,
 ) -> Result<Pending, (u32, Error)> {
+    if matches!(
+        request.method,
+        Method::AgentStatuslineInstall | Method::AgentStatuslineUninstall | Method::AgentHookChange
+    ) {
+        return start_statusline_mutation(request, shared, lease, occupied);
+    }
     let id = request.id;
     if shared.actor.is_some() {
         return Err((id, Error::Unauthorized));
@@ -167,6 +193,7 @@ pub(super) fn start(
             grant,
             query,
             max_bytes: sodashitsu_protocol::agent_integrations::REPLY_BYTES,
+            guard: None,
         });
     }
 
@@ -250,6 +277,7 @@ pub(super) fn start(
             grant,
             query,
             max_bytes: graph_pane::MAX_BYTES,
+            guard: None,
         });
     }
     if matches!(request.method, Method::GraphHistory) {
@@ -270,6 +298,84 @@ pub(super) fn start(
             grant,
             query,
             max_bytes: STATE_BYTES,
+            guard: None,
+        });
+    }
+    if matches!(request.method, Method::GraphRemoteCatalogGet) {
+        let observations_only = match request.params.as_ref() {
+            None => false,
+            Some(value)
+                if value.as_object().is_some_and(|object| {
+                    object.len() == 1 && object.get("observations_only") == Some(&Value::Bool(true))
+                }) =>
+            {
+                true
+            }
+            _ => return Err((id, Error::InvalidInput)),
+        };
+        if !grant.is_normal_for(&shared.clients) {
+            return Err((id, Error::Unauthorized));
+        }
+        let service = shared.machines.get().ok_or((id, Error::Unavailable))?;
+        let manager = service.manager.clone();
+        let metadata = service.metadata.clone();
+        let panes = shared.panes.clone();
+        let authority = grant.clone();
+        let mut hard = shared.panes.graph_remote_hard();
+        let _ = hard.borrow_and_update();
+        let stamp = (!observations_only).then(|| Arc::new(std::sync::Mutex::new(None)));
+        let output_stamp = stamp.clone();
+        let query = Box::pin(async move {
+            if observations_only {
+                let observations = panes.graph_remote_projection(authority.clone()).await?;
+                authority.check()?;
+                return Ok(json!({ "observations": observations }));
+            }
+            let mut snapshot = metadata.graph_catalog(&manager)?;
+            let observations = panes.graph_remote_projection(authority.clone()).await?;
+            authority.check()?;
+            if !snapshot.stamp.current() {
+                return Err(Error::Conflict);
+            }
+            *output_stamp
+                .as_ref()
+                .ok_or(Error::Internal)?
+                .lock()
+                .map_err(|_| Error::Internal)? = Some(snapshot.stamp.clone());
+            let mut observations: std::collections::BTreeMap<_, _> = observations
+                .into_iter()
+                .map(|row| ((row.machine_id, row.pane_id), row))
+                .collect();
+            let mut used = 256usize;
+            for row in &mut snapshot.rows {
+                for pane in &mut row.panes {
+                    if let Some(value) = observations.remove(&(row.machine_id, pane.pane.pane_id))
+                        && value.workspace_id == pane.pane.workspace_id
+                        && value.tab_id == pane.pane.tab_id
+                        && row.identity == Some(value.identity)
+                    {
+                        pane.agent = Some(value.agent);
+                    }
+                }
+                let size = serde_json::to_vec(&row).map_err(|_| Error::Internal)?.len() + 1;
+                if used + size > STATE_BYTES {
+                    row.available = false;
+                    row.truncated = false;
+                    row.panes.clear();
+                }
+                used += serde_json::to_vec(&row).map_err(|_| Error::Internal)?.len() + 1;
+            }
+            Ok(json!({ "machines": snapshot.rows }))
+        });
+        return Ok(Pending {
+            id,
+            grant,
+            query,
+            max_bytes: STATE_BYTES,
+            guard: Some(ResponseGuard {
+                hard,
+                catalog: stamp,
+            }),
         });
     }
     let (settings, deadline, timeout_error) = match request.method {
@@ -358,6 +464,7 @@ pub(super) fn start(
         grant,
         query,
         max_bytes: STATE_BYTES,
+        guard: None,
     })
 }
 
@@ -370,6 +477,7 @@ pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
         id,
         grant,
         max_bytes,
+        guard,
         ..
     } = slot.take().expect("graph request has just completed");
     Reply {
@@ -377,6 +485,7 @@ pub(super) async fn next(slot: &mut Option<Pending>) -> Reply {
         grant,
         result,
         max_bytes,
+        guard,
     }
 }
 
@@ -416,6 +525,7 @@ pub(super) async fn respond_projection(
             grant,
             result,
             max_bytes: STATE_BYTES,
+            guard: None,
         },
         socket,
         shared,
@@ -435,6 +545,7 @@ pub(super) async fn deliver(
         grant,
         result,
         max_bytes,
+        guard,
     } = reply;
     let observation = match result {
         Ok(observation) => observation,
@@ -450,6 +561,9 @@ pub(super) async fn deliver(
     wait_writer(socket, lease).await?;
     #[cfg(test)]
     shared.ws_output_test.before_graph_write(lease.id()).await;
+    if guard.as_ref().is_some_and(|guard| !guard.current()) {
+        return reject(id, Error::Conflict, socket, shared, lease).await;
+    }
     let queued =
         publication::queue_connection(socket, shared, grant, Instant::now() + SEND_TIME, encoded)
             .map_err(|_| ())?
@@ -556,4 +670,137 @@ mod history_tests {
         .unwrap();
         assert_eq!(compact["runs"].as_array().unwrap().len(), RESPONSE_LIMIT);
     }
+}
+
+// Accepted mutations remain owned by the integration service after WS departure.
+fn start_statusline_mutation(
+    request: Request,
+    shared: &Arc<Shared>,
+    lease: &ClientLease,
+    occupied: bool,
+) -> Result<Pending, (u32, Error)> {
+    use super::super::agent_integrations::statusline_workflow::{self, Failure, ResultValue};
+    use sodashitsu_protocol::statusline_wrap::{Mutation, MutationOutcome};
+    let id = request.id;
+    if shared.actor.is_some() {
+        return Err((id, Error::Unauthorized));
+    }
+    if occupied {
+        return Err((id, Error::Busy));
+    }
+    let hook = if matches!(request.method, Method::AgentHookChange) {
+        Some(
+            serde_json::from_value::<sodashitsu_protocol::agent_integrations::HookChange>(
+                request.params.clone().ok_or((id, Error::InvalidInput))?,
+            )
+            .map_err(|_| (id, Error::InvalidInput))?,
+        )
+    } else {
+        if request
+            .params
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_none_or(|v| !v.is_empty())
+        {
+            return Err((id, Error::InvalidInput));
+        }
+        None
+    };
+    let grant = lease.grant(&shared.auth).map_err(|e| (id, e))?;
+    if !grant.normal_session() {
+        return Err((id, Error::Unauthorized));
+    }
+    let service = &shared.agent_integrations;
+    let paths = service.statusline_paths();
+    let agy_path = service.agy_path();
+    let muse_anchor = service.muse_anchor();
+    let grok_path = service.grok_path();
+    let cursor_path = service.cursor_path();
+    if hook.as_ref().is_some_and(|h| match h.kind {
+        sodashitsu_protocol::agent_integrations::HookKind::Agy => agy_path.is_none(),
+        sodashitsu_protocol::agent_integrations::HookKind::Muse => muse_anchor.is_none(),
+        sodashitsu_protocol::agent_integrations::HookKind::Grok => grok_path.is_none(),
+        sodashitsu_protocol::agent_integrations::HookKind::Cursor => cursor_path.is_none(),
+    }) || hook.is_none() && paths.is_none()
+    {
+        return Err((id, Error::Unavailable));
+    }
+    let pool = service.pool.clone();
+    let operation_grant = grant.clone();
+    let install = matches!(request.method, Method::AgentStatuslineInstall);
+    let receipt = service
+        .statusline_owner
+        .start(async move {
+            if let Some(hook) = hook {
+                let install = matches!(
+                    hook.action,
+                    sodashitsu_protocol::agent_integrations::HookAction::Install
+                );
+                match hook.kind {
+                    sodashitsu_protocol::agent_integrations::HookKind::Agy => {
+                        super::super::agent_integrations::agy_hooks::change(
+                            pool,
+                            agy_path.unwrap(),
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                    sodashitsu_protocol::agent_integrations::HookKind::Muse => {
+                        super::super::agent_integrations::muse_hooks::change(
+                            pool,
+                            muse_anchor.unwrap(),
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                    sodashitsu_protocol::agent_integrations::HookKind::Grok => {
+                        super::super::agent_integrations::grok_cursor_hooks::change(
+                            pool,
+                            grok_path.unwrap(),
+                            super::super::agent_integrations::grok_cursor_hooks::Provider::Grok,
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                    sodashitsu_protocol::agent_integrations::HookKind::Cursor => {
+                        super::super::agent_integrations::grok_cursor_hooks::change(
+                            pool,
+                            cursor_path.unwrap(),
+                            super::super::agent_integrations::grok_cursor_hooks::Provider::Cursor,
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                }
+            } else if install {
+                statusline_workflow::install(pool, paths.unwrap(), operation_grant).await
+            } else {
+                statusline_workflow::uninstall(pool, paths.unwrap(), operation_grant).await
+            }
+        })
+        .map_err(|_| (id, Error::Busy))?;
+    let query = Box::pin(async move {
+        let result = receipt.await.map_err(|_| Error::Unavailable)?;
+        let outcome = match result {
+            Ok(ResultValue::Committed) => MutationOutcome::Committed,
+            Ok(ResultValue::Unchanged) => MutationOutcome::Unchanged,
+            Err(Failure::Partial) => MutationOutcome::Partial,
+            Err(Failure::Unknown) => MutationOutcome::OutcomeUnknown,
+            Err(Failure::Busy) => return Err(Error::Busy),
+            Err(Failure::Invalid) => return Err(Error::InvalidInput),
+            Err(Failure::Changed | Failure::Detached) => return Err(Error::Conflict),
+        };
+        serde_json::to_value(Mutation { outcome }).map_err(|_| Error::Internal)
+    });
+    Ok(Pending {
+        id,
+        grant,
+        query,
+        max_bytes: 2048,
+        guard: None,
+    })
 }

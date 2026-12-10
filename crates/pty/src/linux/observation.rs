@@ -23,6 +23,21 @@ pub struct ObservationProbe {
     native_launch_image: Option<ProcessImage>,
 }
 impl ObservationProbe {
+    /// The owned PTY root's PID and birth ticks, without foreground or input authority.
+    pub fn resource_root_identity(&self, deadline: Instant) -> Result<(u32, u64)> {
+        let _master = self.master()?;
+        let mut budget = proc::Budget::new(deadline, &self.closed);
+        let root = match self.root.get() {
+            Some(root) => root.clone(),
+            None => {
+                let root = Arc::new(proc::Root::capture(self.pid, &mut budget)?);
+                let _ = self.root.set(root);
+                self.root.get().ok_or(E::Unavailable)?.clone()
+            }
+        };
+        root.check(&mut budget)?;
+        Ok((root.stat().pid, root.stat().start))
+    }
     pub(super) fn new(pty: &Pty) -> Self {
         Self {
             pid: pty.pid,
@@ -120,6 +135,25 @@ impl ObservationProbe {
     /// Distinguishes a known different foreground job from an unavailable PTY.
     pub fn foreground_job_matches(&self, group: u32) -> Result<bool> {
         Ok(group != self.pid && self.foreground()? == ForegroundStamp(group))
+    }
+
+    /// Root-only report evidence. No /proc access; None means a non-root job.
+    pub fn cached_report_root_status(&self, process: &ProcessObservation) -> Result<Option<bool>> {
+        let b = process.process.stat;
+        if b.pid != self.pid {
+            return Ok(None);
+        }
+        let root = self.root.get().ok_or(E::Unavailable)?;
+        let a = root.stat();
+        if b.pgrp != self.pid
+            || b.session != self.pid
+            || a.pid != b.pid
+            || a.start != b.start
+            || !a.same_terminal(&b)
+        {
+            return Ok(Some(false));
+        }
+        Ok(Some(self.foreground()? == ForegroundStamp(self.pid)))
     }
 
     pub fn has_foreground_job(&self, group: u32) -> bool {
@@ -303,6 +337,50 @@ pub fn reporter_ancestry(peer: u32, deadline: Instant) -> Result<Vec<ProcessObse
     }
     for member in &ancestors {
         member.process.check(&mut budget)?;
+    }
+    Ok(ancestors)
+}
+
+/// Muse and Copilot SessionStart hooks can use another process group. Walk only
+/// the actual parent chain in the peer's session and controlling terminal, stopping
+/// as soon as the classifier reports any agent or ambiguous identity. This
+/// function reads no environment.
+pub fn muse_reporter_ancestry(
+    peer: u32,
+    deadline: Instant,
+    mut is_agent_boundary: impl FnMut(&ProcessObservation) -> bool,
+) -> Result<Vec<ProcessObservation>> {
+    let closed = AtomicBool::new(false);
+    let mut budget = proc::Budget::new(deadline, &closed);
+    let mut process = Arc::new(proc::Process::open(peer, &mut budget)?);
+    let peer = process.stat;
+    let mut ancestors = Vec::new();
+    loop {
+        if !peer.same_terminal(&process.stat) {
+            return Err(E::Changed);
+        }
+        process.check_same_uid(&mut budget)?;
+        let names = process.names(&mut budget)?;
+        let observed = ProcessObservation {
+            process: process.clone(),
+            names,
+            image: None,
+        };
+        let boundary = is_agent_boundary(&observed);
+        ancestors.push(observed);
+        if boundary {
+            break;
+        }
+        if ancestors.len() >= proc::DEPTH_LIMIT
+            || process.stat.pid == peer.session
+            || process.stat.ppid == 0
+        {
+            return Err(E::Limit);
+        }
+        process = Arc::new(proc::Process::open(process.stat.ppid, &mut budget)?);
+    }
+    for member in &ancestors {
+        member.process.check_same_uid(&mut budget)?;
     }
     Ok(ancestors)
 }
@@ -508,6 +586,163 @@ impl ProcessImage {
     }
 }
 
+fn muse_resume_arg(args: &[Vec<u8>]) -> Option<String> {
+    let mut index = 1;
+    let mut id = None;
+    let mut model = false;
+    let mut effort = false;
+    while index < args.len() {
+        let arg = std::str::from_utf8(&args[index]).ok()?;
+        if arg == "resume" {
+            if id.is_some() {
+                return None;
+            }
+            index += 1;
+            let value = std::str::from_utf8(args.get(index)?).ok()?;
+            if value.len() != 36
+                || !value.bytes().enumerate().all(|(i, b)| {
+                    if [8, 13, 18, 23].contains(&i) {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                })
+            {
+                return None;
+            }
+            id = Some(value.to_owned());
+        } else {
+            let (name, inline) = match arg.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (arg, None),
+            };
+            let seen = match name {
+                "--model" => &mut model,
+                "--effort" | "--reasoning-effort" => &mut effort,
+                _ => return None,
+            };
+            if *seen {
+                return None;
+            }
+            *seen = true;
+            let value = if let Some(value) = inline {
+                value
+            } else {
+                index += 1;
+                std::str::from_utf8(args.get(index)?).ok()?
+            };
+            if value.is_empty() || value.starts_with('-') || value == "resume" {
+                return None;
+            }
+        }
+        index += 1;
+    }
+    id
+}
+
+fn copilot_resume_arg(args: &[Vec<u8>]) -> Option<String> {
+    let fields = if args.len() == 3 {
+        &args[1..]
+    } else if args.len() == 4 && args[1] == b"--no-auto-update" {
+        &args[2..]
+    } else {
+        return None;
+    };
+    if fields[0] != b"--resume" {
+        return None;
+    }
+    let id = std::str::from_utf8(&fields[1]).ok()?;
+    if id.len() != 36
+        || !id.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+    {
+        return None;
+    }
+    Some(id.to_owned())
+}
+
+fn agy_resume_arg(args: &[Vec<u8>]) -> Option<String> {
+    if args.len() != 3 || args[1] != b"--conversation" {
+        return None;
+    }
+    let id = std::str::from_utf8(&args[2]).ok()?;
+    if id.len() != 36
+        || !id.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+    {
+        return None;
+    }
+    Some(id.to_owned())
+}
+
+fn extra_resume_arg(args: &[Vec<u8>], start: usize, allow_effort: bool) -> Option<String> {
+    let mut index = start;
+    let mut id = None;
+    let mut model = false;
+    let mut effort = false;
+    while index < args.len() {
+        let field = std::str::from_utf8(&args[index]).ok()?;
+        let (name, inline) = field
+            .split_once('=')
+            .map_or((field, None), |(name, value)| (name, Some(value)));
+        let value = if let Some(value) = inline {
+            value
+        } else {
+            index += 1;
+            std::str::from_utf8(args.get(index)?).ok()?
+        };
+        match name {
+            "--resume" if id.is_none() => {
+                if value.len() != 36
+                    || !value.bytes().enumerate().all(|(i, b)| {
+                        if [8, 13, 18, 23].contains(&i) {
+                            b == b'-'
+                        } else {
+                            b.is_ascii_hexdigit()
+                        }
+                    })
+                {
+                    return None;
+                }
+                id = Some(value.to_ascii_lowercase());
+            }
+            "--model" if !model => {
+                if value.is_empty() || value.starts_with('-') {
+                    return None;
+                }
+                model = true;
+            }
+            "--effort" | "--reasoning-effort" if allow_effort && !effort => {
+                if value.is_empty() || value.starts_with('-') {
+                    return None;
+                }
+                effort = true;
+            }
+            _ => return None,
+        }
+        index += 1;
+    }
+    id
+}
+
+pub struct PaneEnvironment {
+    pub socket: std::ffi::OsString,
+    pub pane: std::ffi::OsString,
+    pub run: std::ffi::OsString,
+    pub capability: std::ffi::OsString,
+}
+
+#[derive(Clone)]
 pub struct ProcessObservation {
     process: Arc<proc::Process>,
     names: proc::Names,
@@ -537,11 +772,101 @@ impl ProcessObservation {
     pub fn pid(&self) -> u32 {
         self.process.stat.pid
     }
+    /// Bounded native argv read. Only a strict positional resume candidate is
+    /// returned; no other argument is exposed to the caller.
+    pub fn muse_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let args = self.process.arguments(&mut budget)?;
+        self.process.check_same_uid(&mut budget)?;
+        Ok(muse_resume_arg(&args))
+    }
+
+    pub fn agy_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let args = self.process.arguments(&mut budget)?;
+        self.process.check_same_uid(&mut budget)?;
+        Ok(agy_resume_arg(&args))
+    }
+
+    pub fn copilot_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let args = self.process.arguments(&mut budget)?;
+        self.process.check_same_uid(&mut budget)?;
+        Ok(copilot_resume_arg(&args))
+    }
+
+    pub fn grok_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        self.extra_resume_id(false, deadline)
+    }
+    pub fn cursor_resume_id(&self, deadline: Instant) -> Result<Option<String>> {
+        self.extra_resume_id(true, deadline)
+    }
+    fn extra_resume_id(&self, cursor: bool, deadline: Instant) -> Result<Option<String>> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let before = self.process.names(&mut budget)?;
+        if before != self.names {
+            return Err(E::Changed);
+        }
+        let args = self.process.arguments(&mut budget)?;
+        let start = if cursor && before.runtime_wrapper == Some(crate::RuntimeWrapper::Cursor) {
+            if args
+                .get(1)
+                .is_some_and(|arg| arg.as_slice() == b"--use-system-ca")
+            {
+                3
+            } else {
+                2
+            }
+        } else {
+            1
+        };
+        let result = extra_resume_arg(&args, start, !cursor);
+        let after = self.process.names(&mut budget)?;
+        self.process.check_same_uid(&mut budget)?;
+        if before != after {
+            return Err(E::Changed);
+        }
+        Ok(result)
+    }
+
     pub fn parent_pid(&self) -> u32 {
         self.process.stat.ppid
     }
     pub fn process_group(&self) -> u32 {
         self.process.stat.pgrp
+    }
+    /// Pin a selected executable in the caller's bounded worker.
+    pub fn pin_image(&self, deadline: Instant) -> Result<ProcessImage> {
+        let closed = AtomicBool::new(false);
+        let mut budget = proc::Budget::new(deadline, &closed);
+        self.process.check_same_uid(&mut budget)?;
+        let image = Arc::new(self.process.pin_executable()?);
+        self.process.check(&mut budget)?;
+        Ok(ProcessImage {
+            process: self.process.clone(),
+            _held_executable: image,
+        })
+    }
+    /// Returns only the four fixed pane credentials, never the raw environment.
+    pub fn pane_environment(&self, deadline: Instant) -> Result<PaneEnvironment> {
+        let closed = AtomicBool::new(false);
+        let [socket, pane, run, capability] = self
+            .process
+            .pane_environment(&mut proc::Budget::new(deadline, &closed))?;
+        Ok(PaneEnvironment {
+            socket,
+            pane,
+            run,
+            capability,
+        })
     }
     pub fn pin_process(&self, deadline: Instant) -> Result<std::os::fd::OwnedFd> {
         use rustix::process::{Pid, PidfdFlags, pidfd_open};
@@ -579,6 +904,9 @@ impl ProcessObservation {
         }
         budget.check()?;
         Ok(evidence)
+    }
+    pub fn same_birth(&self, other: &Self) -> bool {
+        self.process.same_birth(&other.process)
     }
     pub fn same_process(&self, other: &Self) -> bool {
         self.process.identity == other.process.identity && self.process.stat == other.process.stat
@@ -626,3 +954,198 @@ impl ProcessDirectory {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod muse_resume_argv_tests {
+    use super::muse_resume_arg;
+    fn args(values: &[&str]) -> Vec<Vec<u8>> {
+        values.iter().map(|v| v.as_bytes().to_vec()).collect()
+    }
+    #[test]
+    fn only_exact_resume_argv_is_a_candidate() {
+        let id = "01991c52-9c00-7000-8000-000000000001";
+        assert_eq!(
+            muse_resume_arg(&args(&["muse", "resume", id])).as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            muse_resume_arg(&args(&[
+                "muse",
+                "--model=x",
+                "resume",
+                id,
+                "--effort",
+                "high"
+            ]))
+            .as_deref(),
+            Some(id)
+        );
+        for fields in [
+            vec!["muse", "--", "resume", id],
+            vec!["muse", "--model", "resume", id],
+            vec!["muse", "resume", id, "--effort="],
+            vec!["muse", "resume"],
+            vec!["muse", "resume", id, "prompt"],
+            vec!["muse", "resume", "latest"],
+            vec!["muse", "resume", "../../bad"],
+        ] {
+            assert!(muse_resume_arg(&args(&fields)).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod copilot_resume_argv_tests {
+    use super::copilot_resume_arg;
+    fn args(a: &[&str]) -> Vec<Vec<u8>> {
+        a.iter().map(|s| s.as_bytes().to_vec()).collect()
+    }
+    #[test]
+    fn only_exact_resume_forms() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        for a in [
+            vec!["copilot", "--resume", id],
+            vec!["copilot", "--no-auto-update", "--resume", id],
+        ] {
+            assert_eq!(copilot_resume_arg(&args(&a)).as_deref(), Some(id));
+        }
+        for a in [
+            vec!["copilot", "--resume"],
+            vec!["copilot", "--resume", id, "extra"],
+            vec!["copilot", "--resume", id, "--no-auto-update"],
+            vec!["copilot", "--resume=abc"],
+            vec!["copilot", "--resume", "not-a-uuid"],
+        ] {
+            assert!(copilot_resume_arg(&args(&a)).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod agy_resume_args_tests {
+    use super::agy_resume_arg;
+    #[test]
+    fn exact_only() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let args = |a: &[&str]| a.iter().map(|v| v.as_bytes().to_vec()).collect::<Vec<_>>();
+        assert_eq!(
+            agy_resume_arg(&args(&["agy", "--conversation", id])).as_deref(),
+            Some(id)
+        );
+        for a in [
+            vec!["agy", "--", "--conversation", id],
+            vec!["agy", "--conversation", id, "x"],
+            vec!["agy", "--conversation", "bad"],
+            vec!["agy", "--conversation"],
+        ] {
+            assert!(agy_resume_arg(&args(&a)).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod extra_resume_tests {
+    use super::extra_resume_arg;
+    fn args(values: &[&str]) -> Vec<Vec<u8>> {
+        values.iter().map(|v| v.as_bytes().to_vec()).collect()
+    }
+    #[test]
+    fn explicit_uuid_only_with_allowed_unique_flags() {
+        let id = "12345678-1234-4234-8234-123456789abc";
+        assert_eq!(
+            extra_resume_arg(
+                &args(&["grok", "--model", "fixture", "--resume", id]),
+                1,
+                true
+            )
+            .as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            extra_resume_arg(
+                &args(&["node", "--use-system-ca", "/path/index.js", "--resume", id]),
+                3,
+                false
+            )
+            .as_deref(),
+            Some(id)
+        );
+        let upper = "12345678-1234-4234-8234-123456789ABC";
+        assert_eq!(
+            extra_resume_arg(
+                &args(&[
+                    "grok",
+                    "--model=fixture",
+                    "--effort=high",
+                    "--resume=12345678-1234-4234-8234-123456789ABC"
+                ]),
+                1,
+                true
+            )
+            .as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            extra_resume_arg(
+                &args(&["cursor-agent", "--model=fixture", "--resume", upper]),
+                1,
+                false
+            )
+            .as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            extra_resume_arg(
+                &args(&[
+                    "cursor-agent",
+                    "--resume=12345678-1234-4234-8234-123456789ABC"
+                ]),
+                1,
+                false
+            )
+            .as_deref(),
+            Some(id)
+        );
+        for a in [
+            vec![
+                "grok",
+                "--resume",
+                id,
+                "--resume=12345678-1234-4234-8234-123456789abc",
+            ],
+            vec!["grok", "--resume", id, "--model=a", "--model", "b"],
+            vec![
+                "grok",
+                "--resume",
+                id,
+                "--effort=high",
+                "--reasoning-effort",
+                "low",
+            ],
+            vec!["grok", "--resume", id, "--model="],
+            vec!["grok", "--resume", "latest"],
+            vec!["grok", "--resume", id, "--", "prompt"],
+            vec!["grok", "--resume", id, "--resume", id],
+            vec!["grok", "--resume", id, "--model", "a", "--model", "b"],
+            vec!["grok", "--resume", id, "prompt"],
+        ] {
+            assert!(extra_resume_arg(&args(&a), 1, true).is_none());
+        }
+        assert!(
+            extra_resume_arg(
+                &args(&["cursor-agent", "--resume", id, "--effort=high"]),
+                1,
+                false
+            )
+            .is_none()
+        );
+        assert!(
+            extra_resume_arg(
+                &args(&["cursor-agent", "--resume", id, "--effort", "high"]),
+                1,
+                false
+            )
+            .is_none()
+        );
+    }
+}

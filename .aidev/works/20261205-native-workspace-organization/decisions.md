@@ -1,0 +1,27 @@
+# 決定記録
+
+## D1: 実在する利用操作を一つのworkにまとめる
+前workの同tab配置は198 unique/fresh final0でmain227d8c7aへ履歴保持統合済み。次はworkspaceの名前・所属・順の整理をWeb/CLI/TUIで一つの利用単位として進める。APIやproviderごとにworkを増やさず、通常3tasksにまとめる。既存改名などは再実装しない。任意work binding GUIの新設は根拠がないので行わない。固定milestoneの基準/重みを変えて加点しない。
+
+## D2: 既存のmetadataと所有を使い、別のsidebar互換モデルを作らない
+
+researchとroot固定TS一次読解から、native currentのgroups/group_id/配列と既存owner保存経路を基礎にする。通常一覧の操作対象は保存されたworkspace UUIDで、Gitの代表項目や旧r:/w:/g:/u互換layoutを新設しない。既存Git/worktree/graphはそのまま使い、default graphがworkspace配列順へ依存する波及を確認する。local-only新操作が汎用の遠隔許可routeへ露出しないようdomainの公開デコード範囲も設計する。保存と表示の所有境界を再利用するため、新構造のarchitecture工程を自動追加するのではなくdesignで責務の変更有無を判定する。
+
+## D3: metadataの認可を端末接続証明と分ける
+
+通常CLIが既に使うHTTPのnormal cookie/TLSを再利用し、専用入口とownerでbridgeを拒否し同Hubのsessionを再照合する。Web/TUIの接続・選択・runは送信結果の採用/入力復帰を守る。metadata確定へ無関係な実行や全tabのdigestを含めず、対象の名前/所属/隣接/メンバー等だけを照合する。保存は既存Publicationとeffectで分類しslotやPTYの起動停止を通さない。
+
+## D4: 新groupの不明な結果は事前確定UUIDで照会する
+
+クライアントが確認時に一度生成したUUIDv4を保持し、ownerは全entityとの一意性を確認する。応答喪失で新UUIDや同要求を自動再送しない。現況のUUID/値の一致は現在の観測として示し、元要求の受理/成功履歴を後から捏造しない。結果一件と操作/画面の世代を区別する。既存entity上限8192により削除確認のメンバー列を制限し、専用512KiBの有限本文に収める（有効なgroupを勝手な64上限で管理不能にしない）。
+
+## D5: architectureを別工程に増やさず既存責務を再利用する
+
+既存domainにmetadata editを加え、既存Hub/Source/StateFilesの認可・保存・公開を使い、既存3クライアントに入口を加える。新プロセス/owner/保存形式/依存の方向を作らない。normalとbridgeの境界、domain公開デコード、Publication効果、グラフ既定順への波及はdesignで具体化済みであり、ファイル数だけを理由にarchitecture文書とゲートを増やさない。実装時にこの責務境界を変更する必要が出た場合は再評価する。
+
+## D6: 重いコンパイルの前に軽い検証と静的点検を済ませる
+
+T1のserver lib releaseコンパイルは約4分41秒で、並行点検の小さなdomain指摘でも再コンパイルを要した。今回は実際のfixture失敗もあり修正後の対象1件を再buildする。次のT2と以降は、短時間のdomain/protocol/Web検査と静的点検を先行し、指摘をまとめてから重いRustターゲットをbuildする。AGENTS.mdにも残し、追加のtask/workや承認待ちを作らず同じゲート内の順序を調整する。sourceはコンパイル開始後固定、実不具合の回帰REDと影響範囲のGREEN、独立点検・最終reviewは維持する。
+
+## 2026-12-05 UI方針の更新
+利用者の既存Vue解析・外観一致・優位実装採用の指示により、独自の全件管理Web画面をそのまま完成する方針は保留。T1検証済みcommit01c7aea5と未コミットT2は保持し、T2/T3は未完了のまま。後続は20261205-native-web-design-parityで既存sidebar/menu/制御と比較して決定する。

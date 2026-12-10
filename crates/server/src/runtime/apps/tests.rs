@@ -188,6 +188,9 @@ impl Fixture {
                 AppEdit::Create {
                     workspace_id: self.workspace.as_uuid(),
                     extension_key: c.app_declarations().key().into(),
+                    label: "App".into(),
+                    cwd: "/tmp".into(),
+                    shell: "/bin/sh".into(),
                 },
                 1,
             )

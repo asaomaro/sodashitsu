@@ -4,6 +4,7 @@ mod control;
 pub(in crate::runtime) use control::ScreenPorts;
 mod journal;
 mod package;
+mod package_management;
 mod registration;
 use super::displays::Broker;
 use super::panes::Source;
@@ -17,6 +18,7 @@ use super::{
 use crate::auth::{AuthService, Secret};
 pub(super) use control::{Change, ChangeRequest};
 use journal::Journal;
+pub(super) use package_management::Request as PackageRequest;
 pub(super) use registration::{
     EditRequest as RegistrationEditRequest, Target as RegistrationTarget,
 };
@@ -42,12 +44,15 @@ pub(super) enum Operation {
     Change(ChangeRequest),
     RegistrationRead(RegistrationTarget),
     RegistrationEdit(RegistrationEditRequest),
+    PackageDiscover,
+    Package(package_management::Request),
 }
 impl Operation {
     fn operation_id(&self) -> Option<uuid::Uuid> {
         match self {
             Self::Change(request) => Some(request.operation_id),
             Self::RegistrationEdit(request) => Some(request.operation_id),
+            Self::Package(request) => Some(request.operation_id),
             _ => None,
         }
     }
@@ -55,6 +60,7 @@ impl Operation {
         match self {
             Self::Change(request) => request.grant.check_session(secret),
             Self::RegistrationEdit(request) => request.grant.check_session(secret),
+            Self::Package(request) => request.check_session(secret),
             _ => Ok(()),
         }
     }
@@ -78,6 +84,7 @@ pub(super) struct Host {
     send: mpsc::Sender<Job>,
     startup: Arc<Mutex<Startup>>,
     journal: Arc<Journal>,
+    package_cache: Arc<package_management::Cache>,
     join: tokio::sync::Mutex<Option<JoinHandle<Result<()>>>>,
 }
 /// This bundle outlives the worker on panic/abort, and retains the server lease.
@@ -86,6 +93,9 @@ struct Cleanup {
     clients: Arc<Clients>,
     _files: Arc<StateFiles>,
     journal: Arc<Journal>,
+    package_cache: Arc<package_management::Cache>,
+    package_roots: package_management::Roots,
+    package_store: sodashitsu_extension_package::managed::Store,
 }
 struct Guard(Option<Cleanup>);
 impl Drop for Guard {
@@ -161,6 +171,13 @@ async fn settle<T>(
         }
     }
 }
+fn catalog_display_count(
+    run: Option<&sodashitsu_extension_host::controller::model::RunId>,
+    counts: Option<&std::collections::BTreeMap<sodashitsu_display::Id, usize>>,
+) -> Option<usize> {
+    let id = sodashitsu_display::Id::parse(run?.as_str()).ok()?;
+    Some(*counts?.get(&id).unwrap_or(&0))
+}
 impl Host {
     pub fn start(
         files: Arc<StateFiles>,
@@ -228,11 +245,17 @@ impl Host {
         let (send, receive) = mpsc::channel(8);
         let startup = Arc::new(Mutex::new(Startup::default()));
         let journal = Arc::new(Journal::default());
+        let package_cache = Arc::new(package_management::Cache::default());
+        let package_store =
+            sodashitsu_extension_package::managed::Store::new(controller.registration_io_pool());
         let guard = Guard(Some(Cleanup {
             controller: controller.clone(),
             clients: clients.clone(),
             _files: files,
             journal: journal.clone(),
+            package_cache: package_cache.clone(),
+            package_roots: package_management::Roots::capture(),
+            package_store,
         }));
         let join = tokio::spawn(run(guard, auth, receive, startup.clone()));
         Ok(Self {
@@ -244,6 +267,7 @@ impl Host {
             send,
             startup,
             journal,
+            package_cache,
             join: tokio::sync::Mutex::new(Some(join)),
         })
     }
@@ -261,27 +285,63 @@ impl Host {
     }
     pub fn view(&self) -> Value {
         let startup = self.startup.lock().unwrap_or_else(|p| p.into_inner());
-        let extensions: Vec<_> = self.controller.snapshot().into_iter().map(|view| {
-            let decision = control::decision(view.decision);
-            let last_exit = view.last_exit.map(|exit| json!({"run_id":exit.run_id.as_str(),"code":exit.code,
-                "signal":exit.signal,"at":exit.at.as_millis(),"reason":exit.reason.as_str()}));
-            json!({"key":view.key,"id":view.id,"scope":control::scope(view.scope),
-                "configured_enabled":view.configured_enabled,"disabled_by_user":view.disabled_by_user,"group_writable":view.group_writable,
-                "decision":decision,"state":view.state.as_str(),"failures":view.failures,
-                "run_id":view.run_id.map(|id| id.as_str().to_owned()),"digest":view.digest.to_hex(),"last_exit":last_exit})
-        }).collect();
-        let problems: Vec<_> = self
-            .controller
-            .problems()
-            .into_iter()
-            .map(|problem| {
-                json!({
-                    "scope":problem.scope.map(control::scope),
-                    "path":problem.path.to_string_lossy(),"message":problem.message,
-                })
+        let snapshot = self.controller.catalog_snapshot();
+        let display_counts = self.displays.extension_display_counts();
+        let mut sources = vec![
+            json!({"scope":"user","root":null,"config_path":snapshot.user_config_path.to_string_lossy()}),
+        ];
+        let mut project_sources: Vec<(String, String)> = Vec::new();
+        let mut extensions = Vec::with_capacity(snapshot.rows.len());
+        for row in &snapshot.rows {
+            let view = &row.view;
+            let source = if let Some(root) = row.root.as_ref() {
+                let path = row.config_path.to_string_lossy().into_owned();
+                if let Some(index) = project_sources
+                    .iter()
+                    .position(|(r, p)| r == root && p == &path)
+                {
+                    index + 1
+                } else {
+                    project_sources.push((root.clone(), path.clone()));
+                    sources.push(json!({"scope":"project","root":root,"config_path":path}));
+                    project_sources.len()
+                }
+            } else {
+                0
+            };
+            let display_count =
+                catalog_display_count(view.run_id.as_ref(), display_counts.as_ref());
+            let last_exit=view.last_exit.as_ref().map(|exit|json!({"run_id":exit.run_id.as_str(),"code":exit.code,"signal":exit.signal,"at":exit.at.as_millis(),"reason":exit.reason.as_str()}));
+            extensions.push(json!({"key":view.key,"id":view.id,"scope":control::scope(view.scope),"source":source,
+                "description":row.description,"allow":row.allow,"on_unresponsive":row.on_unresponsive,"approval":row.approval,"managed":row.managed,"saved_decision":row.saved_decision,
+                "configured_enabled":view.configured_enabled,"disabled_by_user":view.disabled_by_user,"group_writable":view.group_writable,"display_count":display_count,
+                "decision":control::decision(view.decision),"state":view.state.as_str(),"failures":view.failures,"run_id":view.run_id.as_ref().map(|id|id.as_str()),"digest":view.digest.to_hex(),"last_exit":last_exit}));
+        }
+        let problems:Vec<_>=snapshot.problems.iter().map(|p|json!({"scope":p.scope.map(control::scope),"path":p.path.to_string_lossy(),"message":p.message})).collect();
+        json!({"ready":startup.ready,"problem":startup.problem,"sources":sources,"extensions":extensions,"problems":problems,"problems_omitted":0})
+    }
+    pub fn bounded_view(&self) -> Result<Value> {
+        bounded_catalog(self.view())
+    }
+    pub fn approvals(&self) -> Result<Value> {
+        let snapshot = self.controller.approval_history();
+        let problems: Vec<Value> = snapshot
+            .problem
+            .as_ref()
+            .map(|message| {
+                vec![json!({"scope":null,"path":snapshot.path.to_string_lossy(),"message":message})]
             })
-            .collect();
-        json!({"ready":startup.ready,"problem":startup.problem,"extensions":extensions,"problems":problems})
+            .unwrap_or_default();
+        let records:Vec<_>=snapshot.records.iter().map(|r|json!({"key":r.key,"root":r.root,"id":r.id,"state":r.state,"at_ms":r.at_ms.to_string(),"digest":r.digest.to_hex(),"record_fingerprint":r.fingerprint.to_hex(),"active":r.active})).collect();
+        let value = json!({"records":records,"problems":problems});
+        if serde_json::to_vec(&value)
+            .map_err(|_| Error::Internal)?
+            .len()
+            > 640 * 1024
+        {
+            return Err(Error::ObservationLimit);
+        }
+        Ok(value)
     }
     pub fn candidate(&self, key: &str) -> Result<Value> {
         control::candidate(&self.controller, key)
@@ -292,7 +352,7 @@ impl Host {
     pub fn registration_operation(&self, secret: &Secret, id: uuid::Uuid) -> Result<Value> {
         self.journal.get_registration(secret, id)
     }
-    pub async fn call(&self, secret: Secret, operation: Operation) -> Result<Value> {
+    pub async fn call(&self, secret: Secret, mut operation: Operation) -> Result<Value> {
         let permit = self.send.try_reserve().map_err(|error| match error {
             mpsc::error::TrySendError::Full(_) => Error::Busy,
             mpsc::error::TrySendError::Closed(_) => Error::Closed,
@@ -309,6 +369,13 @@ impl Host {
         }
         if let Operation::RegistrationEdit(request) = &operation {
             self.journal.reserve_registration(&secret, request)?;
+        }
+        if let Operation::Package(request) = &mut operation {
+            request.check_session(&secret)?;
+            let descriptor = self
+                .package_cache
+                .descriptor(&self.controller, &secret, request)?;
+            self.journal.reserve_package(&secret, request, descriptor)?;
         }
         let (reply, receive) = oneshot::channel();
         permit.send(Job {
@@ -338,6 +405,40 @@ impl Host {
         };
         result.and(apps).and(artifacts).and(tasks)
     }
+}
+fn bounded_catalog(mut value: Value) -> Result<Value> {
+    let problems = std::mem::take(value["problems"].as_array_mut().ok_or(Error::Internal)?);
+    let fixed = serde_json::to_vec(&value)
+        .map_err(|_| Error::Internal)?
+        .len();
+    if fixed > 2 * 1024 * 1024 {
+        return Err(Error::ObservationLimit);
+    }
+    let mut used = fixed;
+    let mut kept = Vec::new();
+    let count = problems.len();
+    for problem in problems {
+        let size = serde_json::to_vec(&problem)
+            .map_err(|_| Error::Internal)?
+            .len()
+            + usize::from(!kept.is_empty());
+        // Reserve twenty bytes for decimal omission count and its growth.
+        if kept.len() >= 1024 || used.saturating_add(size).saturating_add(20) > 2 * 1024 * 1024 {
+            break;
+        }
+        used += size;
+        kept.push(problem);
+    }
+    value["problems_omitted"] = json!(count - kept.len());
+    value["problems"] = json!(kept);
+    if serde_json::to_vec(&value)
+        .map_err(|_| Error::Internal)?
+        .len()
+        > 2 * 1024 * 1024
+    {
+        return Err(Error::ObservationLimit);
+    }
+    Ok(value)
 }
 async fn run(
     mut guard: Guard,
@@ -371,6 +472,30 @@ async fn run(
                     Operation::Reload => settle(controller, clients, &mut status, controller.reload()).await.map(|_| json!({"completed":true})),
                     Operation::Restart(key) => settle(controller, clients, &mut status, controller.restart(&key)).await.map(|_| json!({"completed":true})),
                     Operation::Log(key) => controller.log(&key).map(|log| json!({"key":key,"lines":log.lines,"dropped":log.dropped})).map_err(controller_error),
+                    Operation::PackageDiscover => {
+                        if !auth.verify_normal_session(&job.secret) { Err(Error::Unauthorized) }
+                        else {
+                            let value = cleanup.package_cache.discover(controller, &job.secret, &cleanup.package_roots, || auth.verify_normal_session(&job.secret)).await;
+                            if !auth.verify_normal_session(&job.secret) { Err(Error::Unauthorized) } else { value }
+                        }
+                    },
+                    Operation::Package(request) => {
+                        let id = request.operation_id;
+                        match journal.begin(id) {
+                            Err(error) => Err(error),
+                            Ok(()) => {
+                                let accepted = if request.enable {
+                                    cleanup.package_cache.enable(controller, &job.secret, &request, &cleanup.package_store)
+                                } else {
+                                    cleanup.package_cache.install(controller, &job.secret, &request, &cleanup.package_store)
+                                };
+                                match accepted {
+                                    Ok((ticket, monitor)) => journal.attach_package(id, ticket, monitor).and_then(|()| journal.get(&job.secret, id)),
+                                    Err(error) => { journal.reject_before_write(id, error); journal.get(&job.secret, id) }
+                                }
+                            }
+                        }
+                    },
                     Operation::RegistrationRead(target) => match target.core() {
                         Ok(target)=>settle(controller,clients,&mut status,controller.read_registration(target)).await.and_then(registration::value),
                         Err(error)=>Err(error),
@@ -443,6 +568,19 @@ mod tests {
         path
     }
     #[test]
+    fn catalog_budget_counts_json_escaping_and_omitted_problems() {
+        let p = json!({"scope":null,"path":"/tmp","message":"\u{0001}".repeat(4096)});
+        let v = json!({"ready":true,"problem":null,"sources":[],"extensions":[],"problems":vec![p;1025],"problems_omitted":0});
+        let result = bounded_catalog(v).unwrap();
+        assert!(serde_json::to_vec(&result).unwrap().len() <= 2 * 1024 * 1024);
+        assert!(result["problems_omitted"].as_u64().unwrap() > 0);
+        assert_eq!(
+            result["problems"].as_array().unwrap().len() as u64
+                + result["problems_omitted"].as_u64().unwrap(),
+            1025
+        );
+    }
+    #[test]
     fn domain_snapshot_preserves_ids_and_native_fields() {
         let workspace =
             sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
@@ -462,6 +600,26 @@ mod tests {
             json!({"id":workspace.tabs[0].panes[0].id,
             "workspaceId":workspace.id,"tabId":workspace.tabs[0].id,"label":null,
                 "content":{"kind":"terminal","cwd":"/tmp","shell":"/bin/sh"},"project_dir":null,"views":[]})
+        );
+    }
+    #[test]
+    fn catalog_display_counts_only_follow_the_exact_current_run() {
+        use sodashitsu_extension_host::controller::model::RunId;
+        let old = RunId::new().unwrap();
+        let current = RunId::new().unwrap();
+        let old_id = sodashitsu_display::Id::parse(old.as_str()).unwrap();
+        let mut counts = std::collections::BTreeMap::from([(old_id, 3)]);
+        assert_eq!(catalog_display_count(Some(&old), Some(&counts)), Some(3));
+        assert_eq!(
+            catalog_display_count(Some(&current), Some(&counts)),
+            Some(0)
+        );
+        assert_eq!(catalog_display_count(Some(&current), None), None);
+        assert_eq!(catalog_display_count(None, Some(&counts)), None);
+        counts.insert(sodashitsu_display::Id::parse(current.as_str()).unwrap(), 1);
+        assert_eq!(
+            catalog_display_count(Some(&current), Some(&counts)),
+            Some(1)
         );
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

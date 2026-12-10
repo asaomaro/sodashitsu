@@ -62,7 +62,7 @@ async fn summary_cache_restart_reuses_only_the_same_reported_claude_and_codex_re
         announce(&f, engine, id).await;
         let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
         let settings = Settings {
-            engine,
+            engine: engine.into(),
             model: "restart-fixture".to_owned(),
             effort: String::new(),
         };

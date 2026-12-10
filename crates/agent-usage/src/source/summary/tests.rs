@@ -1,7 +1,10 @@
 use super::*;
 use crate::source::tests::{Temporary, run};
 use serde_json::{Value, json};
-use sodashitsu_protocol::agent_conversation::{MESSAGE_COUNT, Role};
+use sodashitsu_protocol::{
+    agent_conversation::{MESSAGE_COUNT, Role},
+    agent_report::Engine,
+};
 use std::{fs, io::Write, path::PathBuf};
 
 fn row(value: Value) -> String {
@@ -56,9 +59,9 @@ async fn summary_reads_verified_real_claude_and_codex_files_and_carries_the_curs
         let sources = Sources::new(Some(home.0.clone()), None, None);
         run(move |context| {
             let input = sources
-                .summary_input(context, engine, &session, None)?
+                .summary_input(context, engine.into(), &session, None)?
                 .unwrap();
-            assert_eq!(input.engine, engine);
+            assert_eq!(input.engine, ReportedEngine::Core(engine));
             assert!(input.session_id == session);
             assert!(!input.remaining() && !input.history_incomplete);
             assert_eq!(input.start.offset(), 0);
@@ -73,15 +76,15 @@ async fn summary_reads_verified_real_claude_and_codex_files_and_carries_the_curs
             assert_eq!(input.messages[1].role, Role::Assistant);
             assert_eq!(input.messages[1].text, "回答");
             assert_eq!(
-                sources.verify_summary_cursor(context, engine, &session, &input.end)?,
+                sources.verify_summary_cursor(context, engine.into(), &session, &input.end)?,
                 Some(input.end.offset())
             );
             let mut append = fs::OpenOptions::new().append(true).open(&file).unwrap();
             append.write_all(b"{}\n").unwrap();
             let empty = sources
-                .summary_input(context, engine, &session, Some(&input.end))?
+                .summary_input(context, engine.into(), &session, Some(&input.end))?
                 .unwrap();
-            assert_eq!(empty.engine, engine);
+            assert_eq!(empty.engine, ReportedEngine::Core(engine));
             assert!(empty.session_id == session);
             assert_eq!(empty.start, input.end);
             assert_eq!(empty.end.offset(), input.end.offset() + 3);
@@ -95,15 +98,15 @@ async fn summary_reads_verified_real_claude_and_codex_files_and_carries_the_curs
                 .write_all(last.trim_end_matches('\n').as_bytes())
                 .unwrap();
             let unfinished = sources
-                .summary_input(context, engine, &session, Some(&empty.end))?
+                .summary_input(context, engine.into(), &session, Some(&empty.end))?
                 .unwrap();
-            assert_eq!(unfinished.engine, engine);
+            assert_eq!(unfinished.engine, ReportedEngine::Core(engine));
             assert!(unfinished.session_id == session);
             assert_eq!(unfinished.end, empty.end);
             assert!(unfinished.remaining() && !unfinished.history_incomplete);
             append.write_all(b"\n").unwrap();
             let next = sources
-                .summary_input(context, engine, &session, Some(&unfinished.end))?
+                .summary_input(context, engine.into(), &session, Some(&unfinished.end))?
                 .unwrap();
             assert!(!next.remaining() && !next.history_incomplete);
             assert_eq!(next.start, empty.end);
@@ -123,23 +126,28 @@ async fn summary_rewinds_on_in_place_edit_truncation_and_same_name_replacement()
     let sources = Sources::new(Some(home.0.clone()), None, None);
     run(move |context| {
         let initial = sources
-            .summary_input(context, Engine::Claude, &session, None)?
+            .summary_input(context, Engine::Claude.into(), &session, None)?
             .unwrap();
         let mut changed = fs::OpenOptions::new().write(true).open(&file).unwrap();
         changed.write_all(b"!").unwrap();
         assert_eq!(
-            sources.verify_summary_cursor(context, Engine::Claude, &session, &initial.end)?,
+            sources.verify_summary_cursor(
+                context,
+                Engine::Claude.into(),
+                &session,
+                &initial.end
+            )?,
             None
         );
         let edited = sources
-            .summary_input(context, Engine::Claude, &session, Some(&initial.end))?
+            .summary_input(context, Engine::Claude.into(), &session, Some(&initial.end))?
             .unwrap();
         assert_eq!(edited.start.offset(), 0);
         assert!(edited.history_incomplete);
 
         fs::write(&file, claude("user", "短い")).unwrap();
         let shorter = sources
-            .summary_input(context, Engine::Claude, &session, Some(&edited.end))?
+            .summary_input(context, Engine::Claude.into(), &session, Some(&edited.end))?
             .unwrap();
         assert_eq!(shorter.start.offset(), 0);
         assert!(!shorter.history_incomplete);
@@ -148,11 +156,16 @@ async fn summary_rewinds_on_in_place_edit_truncation_and_same_name_replacement()
         fs::rename(&file, file.with_extension("old")).unwrap();
         fs::write(&file, claude("user", "短い")).unwrap();
         assert_eq!(
-            sources.verify_summary_cursor(context, Engine::Claude, &session, &shorter.end)?,
+            sources.verify_summary_cursor(
+                context,
+                Engine::Claude.into(),
+                &session,
+                &shorter.end
+            )?,
             None
         );
         let replaced = sources
-            .summary_input(context, Engine::Claude, &session, Some(&shorter.end))?
+            .summary_input(context, Engine::Claude.into(), &session, Some(&shorter.end))?
             .unwrap();
         assert_eq!(replaced.start.offset(), 0);
         assert_ne!(replaced.end.revision(), shorter.end.revision());
@@ -163,7 +176,7 @@ async fn summary_rewinds_on_in_place_edit_truncation_and_same_name_replacement()
 
 fn captured(bytes: &[u8]) -> Captured {
     capture(
-        Engine::Claude,
+        Engine::Claude.into(),
         &SessionId::parse("bounds").unwrap(),
         bytes.len() as u64,
         0,
@@ -207,7 +220,7 @@ fn summary_byte_budget_counts_actual_io_across_long_record_windows() {
     for size in [SOURCE_BYTES, SOURCE_BYTES + 4] {
         let mut read = 0;
         let input = capture(
-            Engine::Claude,
+            Engine::Claude.into(),
             &SessionId::parse("bytes").unwrap(),
             size,
             0,
@@ -276,7 +289,7 @@ fn summary_can_skip_a_long_record_that_exceeds_the_normal_page_scan() {
 fn summary_reports_a_single_record_that_cannot_fit_the_whole_budget() {
     let mut read = 0;
     let result = capture(
-        Engine::Claude,
+        Engine::Claude.into(),
         &SessionId::parse("blocked").unwrap(),
         SOURCE_BYTES + 1,
         0,
@@ -310,17 +323,95 @@ async fn summary_rejects_an_open_descriptor_after_its_directory_is_replaced() {
             }
         });
         let caught = sources
-            .summary_input(context, Engine::Claude, &session, None)
+            .summary_input(context, Engine::Claude.into(), &session, None)
             .unwrap_err();
         assert!(matches!(
             caught.kind,
             Kind::IdentityChanged | Kind::ParentChanged
         ));
         let current = sources
-            .summary_input(context, Engine::Claude, &session, None)?
+            .summary_input(context, Engine::Claude.into(), &session, None)?
             .unwrap();
         assert_eq!(current.messages.len(), 1);
         assert_eq!(current.messages[0].text, "新しい記録");
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn copilot_summary_checks_same_record_header_for_input_and_cursor() {
+    const ID: &str = "0452ef55-ed70-4f22-9fd7-0c2b457f8f2e";
+    const OTHER: &str = "1452ef55-ed70-4f22-9fd7-0c2b457f8f2e";
+    let home = Temporary::new();
+    let directory = home.0.join(".copilot/session-state").join(ID);
+    fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("events.jsonl");
+    let header = |id| row(json!({"type":"session.start","data":{"sessionId":id}}));
+    let message = |content| row(json!({"type":"user.message","data":{"content":content}}));
+    fs::write(&file, header(ID) + &message("初回")).unwrap();
+    let sources = Sources::new(Some(home.0.clone()), None, None);
+    let session = ReportedEngine::Copilot.parse_session(ID).unwrap();
+    run(move |context| {
+        let initial = sources
+            .summary_input(context, ReportedEngine::Copilot, &session, None)?
+            .unwrap();
+        assert_eq!(initial.engine, ReportedEngine::Copilot);
+        assert_eq!(initial.messages.len(), 1);
+        assert_eq!(initial.messages[0].text, "初回");
+        let mut append = fs::OpenOptions::new().append(true).open(&file).unwrap();
+        append
+            .write_all(message("追記").trim_end().as_bytes())
+            .unwrap();
+        let partial = sources
+            .summary_input(
+                context,
+                ReportedEngine::Copilot,
+                &session,
+                Some(&initial.end),
+            )?
+            .unwrap();
+        assert_eq!(partial.end, initial.end);
+        assert!(partial.remaining());
+        append.write_all(b"\n").unwrap();
+        drop(append);
+        let next = sources
+            .summary_input(
+                context,
+                ReportedEngine::Copilot,
+                &session,
+                Some(&initial.end),
+            )?
+            .unwrap();
+        assert_eq!(next.messages.len(), 1);
+        assert_eq!(next.messages[0].text, "追記");
+        assert!(
+            sources
+                .verify_summary_cursor(context, ReportedEngine::Copilot, &session, &next.end)?
+                .is_some()
+        );
+        fs::write(&file, header(OTHER) + &message("無関係")).unwrap();
+        assert!(
+            sources
+                .summary_input(context, ReportedEngine::Copilot, &session, None)?
+                .is_none()
+        );
+        assert!(
+            sources
+                .verify_summary_cursor(context, ReportedEngine::Copilot, &session, &next.end)?
+                .is_none()
+        );
+        fs::write(&file, header(ID).trim_end()).unwrap();
+        assert!(
+            sources
+                .summary_input(context, ReportedEngine::Copilot, &session, None)?
+                .is_none()
+        );
+        assert!(
+            sources
+                .verify_summary_cursor(context, ReportedEngine::Copilot, &session, &next.end)?
+                .is_none()
+        );
         Ok(())
     })
     .await;

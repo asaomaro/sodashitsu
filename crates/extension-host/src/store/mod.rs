@@ -40,6 +40,7 @@ pub enum StoreError {
     Busy,
     ApprovalUnreadable,
     ApprovalInvalid,
+    ApprovalChanged,
     StateUnreadable,
     StateInvalid,
     InvalidInput,
@@ -69,6 +70,7 @@ impl std::fmt::Display for StoreError {
                 Self::Busy => "記録を書いている途中です。しばらくしてからもう一度試してください",
                 Self::ApprovalUnreadable => "承認の記録を読めないので、書き換えませんでした",
                 Self::ApprovalInvalid => "承認の記録が不正なので、書き換えませんでした",
+                Self::ApprovalChanged => "承認の記録が変更されています。読み直してください",
                 Self::StateInvalid => "拡張の無効の記録が不正なので、書き換えませんでした",
                 Self::StateUnreadable => "拡張の無効の記録を読めないので、書き換えませんでした",
                 Self::InvalidInput => "記録する値の形が正しくありません",
@@ -110,6 +112,11 @@ pub struct PendingWrite {
     inner: sodashitsu_persist::operation::PendingWrite<StoreResult<WriteReport>>,
 }
 impl WriteOperation {
+    /// Wrap one operation from a trusted Rust caller in the controller's IO pool.
+    /// The caller must preserve persistence errors and their target effects.
+    pub fn from_trusted_operation(inner: Operation<StoreResult<WriteReport>>) -> Self {
+        Self { inner }
+    }
     #[cfg(test)]
     pub(crate) fn from_test_operation(inner: Operation<StoreResult<WriteReport>>) -> Self {
         Self { inner }

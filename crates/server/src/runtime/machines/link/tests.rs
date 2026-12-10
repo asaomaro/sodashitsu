@@ -858,3 +858,293 @@ async fn late_buffered_resume_detaches_actual_b_without_revoking_the_original_re
     f.finish().await;
     assert!(expired && detached_by_delivery && preserved);
 }
+
+// A deadline outside the synchronous lock acquisition catches re-entrant lane
+// deadlocks; an async timeout on the same worker cannot do so.
+#[tokio::test]
+async fn remote_pair_shared_lane_is_atomic_and_never_relocks_itself() {
+    use crate::runtime::machines::{graph_proof::RemoteProof, scope::Epoch};
+    use sodashitsu_protocol::{
+        agent_kind::AgentKind,
+        graph_agent::{Evidence, MAX_AGE_MS, Run, Sample},
+    };
+    use std::{
+        sync::{Arc, Mutex, mpsc},
+        time::{Duration, Instant},
+    };
+    let (link, _owner, _peer) = raw();
+    let epoch = Epoch::new(id()).unwrap();
+    let lane = Arc::new(Mutex::new(true));
+    let a_life = Arc::new(Mutex::new(true));
+    let b_life = Arc::new(Mutex::new(true));
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
+    let sample = |pane_id| Sample {
+        run: Run {
+            workspace_id: id(),
+            tab_id: id(),
+            pane_id,
+            run_id: id(),
+            agent_id: id(),
+        },
+        evidence: Evidence::Idle,
+        kind: AgentKind::Claude,
+        completed: 0,
+        approval_round: None,
+        age_ms: 0,
+        display: None,
+    };
+    let now = Instant::now();
+    let a = RemoteProof::from_sample(
+        epoch.clone(),
+        link.clone(),
+        lane.clone(),
+        a_life.clone(),
+        semaphore.clone(),
+        &sample(id()),
+        now,
+        now,
+    )
+    .unwrap();
+    let b = RemoteProof::from_sample(
+        epoch.clone(),
+        link.clone(),
+        lane.clone(),
+        b_life.clone(),
+        semaphore.clone(),
+        &sample(id()),
+        now,
+        now,
+    )
+    .unwrap();
+    let (tx, rx) = mpsc::channel();
+    let (a_thread, b_thread) = (a.clone(), b.clone());
+    std::thread::spawn(move || {
+        let _ = tx.send(a_thread.with_pair(&b_thread, || 42));
+    });
+    assert_eq!(rx.recv_timeout(Duration::from_secs(1)).unwrap(), Some(42));
+    *b_life.lock().unwrap() = false;
+    assert_eq!(a.with_pair(&b, || 42), None);
+    *b_life.lock().unwrap() = true;
+    *a_life.lock().unwrap() = false;
+    assert_eq!(a.with_pair(&b, || 42), None);
+    *a_life.lock().unwrap() = true;
+    let old = Instant::now() - Duration::from_millis(MAX_AGE_MS);
+    let expired = RemoteProof::from_sample(
+        epoch.clone(),
+        link.clone(),
+        lane.clone(),
+        a_life,
+        semaphore.clone(),
+        &sample(id()),
+        old,
+        old,
+    )
+    .unwrap();
+    assert_eq!(a.with_pair(&expired, || 42), None);
+    let wrong_lane = RemoteProof::from_sample(
+        epoch.clone(),
+        link,
+        Arc::new(Mutex::new(true)),
+        b_life,
+        semaphore,
+        &sample(id()),
+        now,
+        now,
+    )
+    .unwrap();
+    assert_eq!(a.with_pair(&wrong_lane, || 42), None);
+    epoch.invalidate();
+    assert_eq!(a.with_pair(&b, || 42), None);
+}
+
+// Hold the second machine's sample lock past the first proof's deadline.
+// Merely checking each proof before its lock wait permits an expired publish.
+#[tokio::test]
+async fn remote_pair_rechecks_first_expiry_after_second_lock_wait() {
+    use crate::runtime::machines::{graph_proof::RemoteProof, scope::Epoch};
+    use sodashitsu_protocol::{
+        agent_kind::AgentKind,
+        graph_agent::{Evidence, MAX_AGE_MS, Run, Sample},
+    };
+    use std::{
+        sync::{Arc, Mutex, mpsc},
+        time::{Duration, Instant},
+    };
+    let (first_link, _first_owner, _first_peer) = raw();
+    let (second_link, _second_owner, _second_peer) = raw();
+    let first_life = Arc::new(Mutex::new(true));
+    let second_life = Arc::new(Mutex::new(true));
+    let sample = |age_ms| Sample {
+        run: Run {
+            workspace_id: id(),
+            tab_id: id(),
+            pane_id: id(),
+            run_id: id(),
+            agent_id: id(),
+        },
+        evidence: Evidence::Idle,
+        kind: AgentKind::Claude,
+        completed: 0,
+        approval_round: None,
+        age_ms,
+        display: None,
+    };
+    let now = Instant::now();
+    let first = RemoteProof::from_sample(
+        Epoch::new(Uuid::from_u128(1)).unwrap(),
+        first_link,
+        Arc::new(Mutex::new(true)),
+        first_life.clone(),
+        Arc::new(tokio::sync::Semaphore::new(1)),
+        &sample(MAX_AGE_MS - 500),
+        now,
+        now,
+    )
+    .unwrap();
+    let second = RemoteProof::from_sample(
+        Epoch::new(Uuid::from_u128(2)).unwrap(),
+        second_link,
+        Arc::new(Mutex::new(true)),
+        second_life.clone(),
+        Arc::new(tokio::sync::Semaphore::new(1)),
+        &sample(0),
+        now,
+        now,
+    )
+    .unwrap();
+    let held = second_life.lock().unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(first.with_pair(&second, || 42));
+    });
+    let until = Instant::now() + Duration::from_millis(400);
+    loop {
+        if first_life.try_lock().is_err() {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "first proof was not locked before expiry"
+        );
+        std::thread::yield_now();
+    }
+    std::thread::sleep(Duration::from_millis(550));
+    drop(held);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(1)).unwrap(), None);
+}
+
+#[tokio::test]
+async fn approval_origin_requires_same_lane_epoch_link_lifetime_and_complete_run() {
+    use crate::runtime::machines::{graph_proof::RemoteProof, scope::Epoch};
+    use sodashitsu_protocol::{
+        agent_kind::AgentKind,
+        graph_agent::{Evidence, MAX_AGE_MS, Run, Sample},
+    };
+    use std::{
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
+    let (link, _owner, _peer) = raw();
+    let (other_link, _other_owner, _other_peer) = raw();
+    let epoch = Epoch::new(id()).unwrap();
+    let lane = Arc::new(Mutex::new(true));
+    let life = Arc::new(Mutex::new(true));
+    let tail_lock = Arc::new(tokio::sync::Semaphore::new(1));
+    let sample = Sample {
+        run: Run {
+            workspace_id: id(),
+            tab_id: id(),
+            pane_id: id(),
+            run_id: id(),
+            agent_id: id(),
+        },
+        evidence: Evidence::Blocked,
+        kind: AgentKind::Claude,
+        completed: 0,
+        approval_round: Some(1),
+        age_ms: 0,
+        display: None,
+    };
+    let now = Instant::now();
+    let old = now - Duration::from_millis(MAX_AGE_MS);
+    let original = RemoteProof::from_sample(
+        epoch.clone(),
+        link.clone(),
+        lane.clone(),
+        life.clone(),
+        tail_lock.clone(),
+        &sample,
+        old,
+        old,
+    )
+    .unwrap();
+    let fresh = RemoteProof::from_sample(
+        epoch.clone(),
+        link.clone(),
+        lane.clone(),
+        life.clone(),
+        tail_lock.clone(),
+        &sample,
+        now,
+        now,
+    )
+    .unwrap();
+    assert!(original.same_approval_origin(&fresh));
+    assert!(original.with_current(|| ()).is_none());
+    assert!(fresh.with_current(|| ()).is_some());
+    let changed = |sample: &Sample,
+                   epoch: Epoch,
+                   link: Handle,
+                   lane: Arc<Mutex<bool>>,
+                   life: Arc<Mutex<bool>>| {
+        RemoteProof::from_sample(epoch, link, lane, life, tail_lock.clone(), sample, now, now)
+            .unwrap()
+    };
+    for field in 0..5 {
+        let mut candidate = sample.clone();
+        match field {
+            0 => candidate.run.workspace_id = id(),
+            1 => candidate.run.tab_id = id(),
+            2 => candidate.run.pane_id = id(),
+            3 => candidate.run.run_id = id(),
+            _ => candidate.run.agent_id = id(),
+        }
+        assert!(!original.same_approval_origin(&changed(
+            &candidate,
+            epoch.clone(),
+            link.clone(),
+            lane.clone(),
+            life.clone()
+        )));
+    }
+    assert!(!original.same_approval_origin(&changed(
+        &sample,
+        Epoch::new(epoch.machine()).unwrap(),
+        link.clone(),
+        lane.clone(),
+        life.clone()
+    )));
+    assert!(!original.same_approval_origin(&changed(
+        &sample,
+        epoch.clone(),
+        other_link,
+        lane.clone(),
+        life.clone()
+    )));
+    assert!(!original.same_approval_origin(&changed(
+        &sample,
+        epoch.clone(),
+        link.clone(),
+        Arc::new(Mutex::new(true)),
+        life.clone()
+    )));
+    assert!(!original.same_approval_origin(&changed(
+        &sample,
+        epoch.clone(),
+        link,
+        lane,
+        Arc::new(Mutex::new(true))
+    )));
+    *life.lock().unwrap() = false;
+    assert!(fresh.with_current(|| ()).is_none());
+}

@@ -23,6 +23,8 @@ use tokio::{
 pub(super) const CONNECTIONS: usize = 64;
 const HANDSHAKES: usize = 8;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+#[derive(Clone, Copy)]
+pub(super) struct AcceptedIp(pub std::net::IpAddr);
 const HTTP_LIFETIME: Duration = Duration::from_secs(20);
 #[cfg(target_os = "linux")]
 #[derive(Clone)]
@@ -132,6 +134,11 @@ async fn accepted(
         preview_writes: Some(shared.preview_controller.clone()),
         ..socket
     };
+    let accepted_ip = socket
+        .stream
+        .peer_addr()
+        .ok()
+        .map(|addr| AcceptedIp(addr.ip().to_canonical()));
     #[cfg(target_os = "linux")]
     let preview_peer = super::http::preview_origin::AcceptedPeer::of(&socket.stream, tls.is_some());
     if let Some(tls) = tls {
@@ -151,6 +158,7 @@ async fn accepted(
             connection(
                 Box::new(socket),
                 shared,
+                accepted_ip,
                 #[cfg(target_os = "linux")]
                 preview_peer,
             )
@@ -160,6 +168,7 @@ async fn accepted(
         connection(
             socket,
             shared,
+            accepted_ip,
             #[cfg(target_os = "linux")]
             preview_peer,
         )
@@ -169,9 +178,14 @@ async fn accepted(
 async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: T,
     shared: Arc<Shared>,
+    accepted_ip: Option<AcceptedIp>,
     #[cfg(target_os = "linux")] preview_peer: Option<super::http::preview_origin::AcceptedPeer>,
 ) {
     let router = super::http::router(shared.clone());
+    let router = match accepted_ip {
+        Some(ip) => router.layer(axum::Extension(ip)),
+        None => router,
+    };
     #[cfg(target_os = "linux")]
     let router = match preview_peer {
         Some(peer) => router.layer(axum::Extension(peer)),
@@ -341,6 +355,8 @@ pub(super) async fn run(
     drop(local_tui);
     shared.agents.stop();
     #[cfg(target_os = "linux")]
+    shared.cdp.stop();
+    #[cfg(target_os = "linux")]
     shared.terminal_files.stop();
     // Cleanup owns Shared even when the public shutdown deadline expires.
     let mut drain = tokio::spawn(async move {
@@ -396,11 +412,37 @@ pub(super) async fn finish_services(
     };
     shared.clients.drained().await;
     #[cfg(target_os = "linux")]
+    shared
+        .cdp
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
+    #[cfg(target_os = "linux")]
+    if !shared.desktop_owner.drained().await {
+        return Err(Error::ShutdownIncomplete);
+    }
+    #[cfg(target_os = "linux")]
+    shared
+        .desktop_settings
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
+    #[cfg(target_os = "linux")]
+    shared.agent_integrations.drain().await;
+    #[cfg(target_os = "linux")]
+    shared
+        .web_preferences
+        .shutdown()
+        .await
+        .map_err(|_| Error::ShutdownIncomplete)?;
+    #[cfg(target_os = "linux")]
     let notifications = shared.notifications.drain().await;
     #[cfg(target_os = "linux")]
     let git_history = shared.git_history.drain().await;
     #[cfg(target_os = "linux")]
     let agent_usage = shared.agent_usage.drain().await;
+    #[cfg(target_os = "linux")]
+    let resource_monitor = shared.resource_monitor.drain().await;
     #[cfg(target_os = "linux")]
     let session_tools = shared.session_tools.drain().await;
     #[cfg(target_os = "linux")]
@@ -460,6 +502,8 @@ pub(super) async fn finish_services(
     git_history?;
     #[cfg(target_os = "linux")]
     agent_usage?;
+    #[cfg(target_os = "linux")]
+    resource_monitor?;
     #[cfg(target_os = "linux")]
     work_transfer?;
     #[cfg(target_os = "linux")]
