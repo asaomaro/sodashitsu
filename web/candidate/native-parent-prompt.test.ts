@@ -35,3 +35,18 @@ it('keeps history target for a current unavailable active count and retires it w
  const selected=NativeComposition.prototype.codexHistoryTarget.call(fake as unknown as NativeComposition,'p');expect(selected?.current()).toBe(true);
  subagents.set('p',{instance:'agent',snapshot:{...snapshot,history_available:false}});expect(selected?.current()).toBe(false);
 });
+
+it('keeps Grok usage bound to the displayed attempt before the first open',()=>{
+ const source={kind:'grok',session_id:'parent',report_revision:'first'} as const;
+ const owner={pane:{workspace_id:'w',pane_id:'p',run_id:'r'},instance:'agent',source,current:()=>true};
+ const child={agent_id:'same',started_at_ms:10,transcript_available:false,usage_available:true,birth_witness:'a'.repeat(64)};
+ const snapshot={provider:'grok',source,agents:[child]};
+ const subagents=new Map([['p',{instance:'agent',snapshot}]]);
+ const fake={subagentTarget:()=>owner,subagents,childSelectionTarget:(NativeComposition.prototype as any).childSelectionTarget};
+ const selected=NativeComposition.prototype.childUsageTarget.call(fake as unknown as NativeComposition,'p','same','first',10,undefined,child.birth_witness);
+ expect(selected?.before()).toBe(true);
+ child.birth_witness='b'.repeat(64);
+ expect(selected?.before()).toBe(false);
+ expect(NativeComposition.prototype.childUsageTarget.call(fake as unknown as NativeComposition,'p','same','first',10,undefined,'a'.repeat(64))).toBeNull();
+ expect(NativeComposition.prototype.childTranscriptTarget.call(fake as unknown as NativeComposition,'p','same','first')).toBeNull();
+});

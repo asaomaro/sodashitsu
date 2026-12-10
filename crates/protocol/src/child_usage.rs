@@ -31,6 +31,25 @@ pub struct Usage {
     pub partial: bool,
     pub scanning: bool,
     pub basis: &'static str,
+    #[serde(
+        rename = "cost_usd",
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_ticks"
+    )]
+    pub cost_ticks: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_partial: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_as_of_ms: Option<u64>,
+}
+fn serialize_ticks<S: serde::Serializer>(
+    value: &Option<u64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match value {
+        Some(ticks) => serializer.serialize_f64(*ticks as f64 / 10_000_000_000.0),
+        None => serializer.serialize_none(),
+    }
 }
 
 pub fn encode(

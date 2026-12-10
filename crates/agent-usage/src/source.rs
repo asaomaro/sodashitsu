@@ -253,6 +253,21 @@ struct Search {
 }
 
 impl Search {
+    fn has_budget(
+        &self,
+        reserve_bytes: usize,
+        reserve_dirs: usize,
+        reserve_names: usize,
+        reserve_time: std::time::Duration,
+    ) -> bool {
+        READ_BYTES.saturating_sub(self.bytes) >= reserve_bytes
+            && DIRECTORIES.saturating_sub(self.visited) >= reserve_dirs
+            && NAMES.saturating_sub(self.names) >= reserve_names
+            && self.cutoff.is_none_or(|cutoff| {
+                cutoff.saturating_duration_since(Instant::now()) >= reserve_time
+            })
+    }
+
     fn within_cutoff(&mut self) -> bool {
         if self.cutoff.is_some_and(|cutoff| Instant::now() >= cutoff) {
             self.partial = true;

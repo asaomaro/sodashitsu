@@ -93,9 +93,12 @@ export function subagentUsageView(state: SubagentUsageState): ChildUsageView {
       ? sources[u.source]
       : undefined;
   if (source) view.rows.push({ label: "取得元", value: source });
-  if (u.costBasis === "reported") view.notes.push("コスト: 製品が報告したUSD");
+  if (u.costBasis === "reported") view.notes.push(u.source === "grok-usage" ? "コスト: Grok の報告値" : "コスト: 製品が報告したUSD");
   else if (u.costBasis === "cost-state") view.notes.push("コスト: 会計記録");
-  if (u.partial || u.costPartial) view.notes.push("一部取得（全量とは限りません）");
+  if (u.source === "grok-usage") {
+    if (u.partial) view.notes.push("利用量は一部取得（全量とは限りません）");
+    if (u.costPartial) view.notes.push("コストは一部のみ");
+  } else if (u.partial || u.costPartial) view.notes.push("一部取得（全量とは限りません）");
   if (u.scanning) view.notes.push("走査中");
   return view;
 }

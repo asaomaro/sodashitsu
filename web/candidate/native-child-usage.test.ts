@@ -50,3 +50,13 @@ it('opens formal usage as a separate purpose and preserves captured source',asyn
   expect(open).toHaveBeenCalledWith('usage',pane,'child','revision','entry',expect.any(Function),expect.any(Function));
   expect(active).not.toHaveBeenCalled();owner.dispose();
 });
+
+it('forwards the displayed Grok witness to the initial usage open',async()=>{
+ const witness='a'.repeat(64),open=vi.fn(async()=> 'selected');
+ const native={childUsageTarget:vi.fn(()=>({pane,before:()=>true,current:()=>true})),onReportedSessionChanged:()=>()=>{},client:{localManagementConnection:()=>()=>true,openChildUsage:open,readChildUsage:async()=>({result:{status:'unavailable'},running:false}),closeChildTranscript:async()=>{}}};
+ const owner=new NativeChildUsage(native as unknown as NativeComposition,'p','same','revision',1,()=>{},()=>true,undefined,witness);
+ await owner.refresh();
+ expect(native.childUsageTarget).toHaveBeenCalledWith('p','same','revision',1,undefined,witness);
+ expect(open).toHaveBeenCalledWith(pane,'same','revision',expect.any(Function),expect.any(Function),witness);
+ owner.dispose();
+});

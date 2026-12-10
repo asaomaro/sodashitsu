@@ -1332,9 +1332,10 @@ export class Client {
     this.childReadFlight=flight;
     try {await flight;return result;} finally {if(this.childReadFlight===flight)this.childReadFlight=undefined;}
   }
-  async openChildUsage(pane: AgentDisplayTarget, agent: string, revision: string, before: () => boolean, current: () => boolean): Promise<string> {
+  async openChildUsage(pane: AgentDisplayTarget, agent: string, revision: string, before: () => boolean, current: () => boolean, birthWitness?: string): Promise<string> {
     const connection=this.localManagementConnection(),valid=()=>connection()&&current(); let selection='';
-    await this.control('child_usage_open',{...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision)},value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
+    if (birthWitness !== undefined && !/^[a-f0-9]{64}$/.test(birthWitness)) throw new ProtocolError();
+    await this.control('child_usage_open',{...agentDisplayTarget(pane),agent_id:childId(agent),report_revision:uuid(revision),...(birthWitness === undefined ? {} : {birth_witness:birthWitness})},value=>{selection=childSelection(value);},()=>{if(!valid()||!before())throw new OperationError('stale_connection');},valid);
     return selection;
   }
   async readChildUsage(selection:string, agent:string, current:()=>boolean):Promise<ChildUsageResult> {

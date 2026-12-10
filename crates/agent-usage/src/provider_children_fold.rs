@@ -1,6 +1,7 @@
 //! Isolated provider lifecycle fold. Not an authority until complete EOF,
 //! parent `still_named`, associated binding and descriptor verification.
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sodashitsu_protocol::agent_report::ReportedEngine;
 use std::collections::{BTreeMap, BTreeSet};
 const MAX_LINE: usize = 256 * 1024;
@@ -38,6 +39,10 @@ pub(crate) struct ProviderFold {
     pub invalid: bool,
     pub limited: bool,
     agy_steps: BTreeMap<u64, AgyStep>,
+    grok_events: BTreeMap<String, [u8; 32]>,
+    grok_attempts: BTreeMap<String, BTreeSet<String>>,
+    pub grok_working: BTreeSet<String>,
+    pub grok_models: BTreeMap<String, String>,
 }
 impl ProviderFold {
     pub fn new(engine: ReportedEngine, parent: &str) -> Self {
@@ -52,6 +57,10 @@ impl ProviderFold {
             invalid: false,
             limited: false,
             agy_steps: BTreeMap::new(),
+            grok_events: BTreeMap::new(),
+            grok_attempts: BTreeMap::new(),
+            grok_working: BTreeSet::new(),
+            grok_models: BTreeMap::new(),
         }
     }
     pub fn partial(&self) -> bool {
@@ -94,7 +103,193 @@ impl ProviderFold {
             ReportedEngine::Muse => self.muse(row),
             ReportedEngine::Agy => self.agy(row),
             ReportedEngine::Copilot => self.copilot(row),
+            ReportedEngine::Grok => self.grok(row),
             _ => {}
+        }
+    }
+    fn grok(&mut self, row: &Value) {
+        if row["method"] != "_x.ai/session/update" {
+            return;
+        }
+        let p = &row["params"];
+        let u = &p["update"];
+        let Some(kind) = u["sessionUpdate"]
+            .as_str()
+            .filter(|s| s.starts_with("subagent_"))
+        else {
+            return;
+        };
+        let text = |v: &Value, max: usize| {
+            v.as_str()
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.encode_utf16().count() <= max
+                        && !s
+                            .chars()
+                            .any(|c| c <= '\u{1f}' || ('\u{7f}'..='\u{9f}').contains(&c))
+                })
+                .map(str::to_owned)
+        };
+        let parsed = (|| {
+            let id = u["child_session_id"].as_str()?;
+            ReportedEngine::Grok.parse_session(id)?;
+            if id == self.parent
+                || u["subagent_id"].as_str()? != id
+                || p["sessionId"].as_str()? != self.parent
+            {
+                return None;
+            }
+            let event = text(&p["_meta"]["eventId"], 256)?;
+            let at = p["_meta"]["agentTimestampMs"]
+                .as_u64()
+                .filter(|n| *n <= 9_007_199_254_740_991)?;
+            let attempt = match u.get("attempt_id") {
+                None => String::new(),
+                Some(v) => text(v, 128)?,
+            };
+            if !matches!(
+                kind,
+                "subagent_spawned" | "subagent_progress" | "subagent_finished"
+            ) {
+                return None;
+            }
+            Some((id.to_owned(), event, at, attempt))
+        })();
+        let Some((id, event, at, attempt)) = parsed else {
+            self.invalid = true;
+            return;
+        };
+        let fields = match kind {
+            "subagent_spawned" => vec![
+                u["parent_session_id"].clone(),
+                u["model"].clone(),
+                u["subagent_type"].clone(),
+                u["description"].clone(),
+            ],
+            "subagent_progress" => vec![u["parent_session_id"].clone()],
+            _ => vec![u["status"].clone()],
+        };
+        let fingerprint: [u8; 32] = Sha256::digest(
+            serde_json::to_vec(&(kind, &id, &attempt, at, fields)).expect("bounded JSON"),
+        )
+        .into();
+        if let Some(old) = self.grok_events.get(&event) {
+            if *old != fingerprint {
+                self.invalid = true;
+            }
+            return;
+        }
+        if self.grok_events.len() >= MAX_EVENTS {
+            self.limited = true;
+            return;
+        }
+        self.grok_events.insert(event.clone(), fingerprint);
+        self.seen = true;
+        if kind == "subagent_spawned" {
+            if u["parent_session_id"].as_str() != Some(self.parent.as_str())
+                || u.get("model").is_some_and(|v| text(v, 128).is_none())
+                || u.get("subagent_type")
+                    .is_some_and(|v| text(v, 200).is_none())
+                || u.get("description")
+                    .is_some_and(|v| text(v, 2000).is_none())
+            {
+                self.invalid = true;
+                return;
+            }
+            if !self.facts.contains_key(&id) && self.facts.len() >= MAX_CHILDREN {
+                self.limited = true;
+                return;
+            }
+            if self
+                .grok_attempts
+                .get(&id)
+                .is_some_and(|a| a.contains(&attempt))
+            {
+                return;
+            }
+            if self.facts.get(&id).is_some_and(|f| at <= f.birth_us / 1000) {
+                self.invalid = true;
+                return;
+            }
+            let attempts = self.grok_attempts.entry(id.clone()).or_default();
+            if attempts.len() >= 256 {
+                self.limited = true;
+                return;
+            }
+            attempts.insert(attempt.clone());
+            let Some(birth_us) = at.checked_mul(1000) else {
+                self.invalid = true;
+                return;
+            };
+            self.grok_working.remove(&id);
+            self.grok_models.remove(&id);
+            if let Some(model) = text(&u["model"], 128) {
+                self.grok_models.insert(id.clone(), model);
+            }
+            self.facts.insert(
+                id.clone(),
+                ChildFact {
+                    id,
+                    birth_us,
+                    start_event: event,
+                    binding: Some(attempt),
+                    objective: text(&u["description"], 2000),
+                    kind: text(&u["subagent_type"], 200),
+                    terminal: None,
+                    active: true,
+                    messages: BTreeMap::new(),
+                    public_invalid: false,
+                    public_omitted: false,
+                },
+            );
+            return;
+        }
+        if !self
+            .grok_attempts
+            .get(&id)
+            .is_some_and(|a| a.contains(&attempt))
+        {
+            self.invalid = true;
+            return;
+        }
+        let Some(fact) = self.facts.get_mut(&id) else {
+            self.invalid = true;
+            return;
+        };
+        if fact.binding.as_deref() != Some(attempt.as_str()) {
+            return;
+        }
+        if at < fact.birth_us / 1000 {
+            self.invalid = true;
+            return;
+        }
+        if kind == "subagent_progress" {
+            if u["parent_session_id"].as_str() != Some(self.parent.as_str()) || !fact.active {
+                self.invalid = true;
+                return;
+            }
+            self.grok_working.insert(id);
+        } else {
+            if !fact.active {
+                self.invalid = true;
+                return;
+            }
+            let status = match u["status"].as_str() {
+                Some("completed") => "completed",
+                Some("failed") => "error",
+                Some("cancelled") => "aborted",
+                _ => {
+                    self.invalid = true;
+                    return;
+                }
+            };
+            let Some(end) = at.checked_mul(1000) else {
+                self.invalid = true;
+                return;
+            };
+            fact.active = false;
+            fact.terminal = Some((event, end, status));
+            self.grok_working.remove(&id);
         }
     }
     fn agy(&mut self, row: &Value) {
@@ -493,6 +688,116 @@ mod tests {
     }
     fn muse_event(id: &str, kind: &str, version: u64, at: u64, body: Value) -> Value {
         json!({"schema_version":1,"payload_schema_version":version,"record_type":"event","durability":"durable","id":id,"recorded_at":at,"stream":{"kind":"session","id":"parent"},"payload_type":format!("subagent.control.{kind}"),"payload":{"kind":"subagent_control","record":body}})
+    }
+    #[test]
+    fn grok_attempts_and_conflicting_event_ids_fail_closed() {
+        let parent = "11111111-1111-4111-8111-111111111111";
+        let child = "22222222-2222-4222-8222-222222222222";
+        let event = |kind: &str, id: &str, at: u64, attempt: &str, extra: Value| {
+            let mut update = json!({"sessionUpdate":kind,"child_session_id":child,"subagent_id":child,"attempt_id":attempt});
+            update
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            json!({"method":"_x.ai/session/update","params":{"sessionId":parent,"update":update,"_meta":{"eventId":id,"agentTimestampMs":at}}})
+        };
+        let mut f = ProviderFold::new(ReportedEngine::Grok, parent);
+        let spawn = event(
+            "subagent_spawned",
+            "s1",
+            10,
+            "a",
+            json!({"parent_session_id":parent}),
+        );
+        push(&mut f, spawn.clone());
+        push(&mut f, spawn);
+        push(
+            &mut f,
+            event(
+                "subagent_spawned",
+                "s2",
+                20,
+                "b",
+                json!({"parent_session_id":parent}),
+            ),
+        );
+        push(
+            &mut f,
+            event(
+                "subagent_finished",
+                "old",
+                30,
+                "a",
+                json!({"status":"completed"}),
+            ),
+        );
+        assert!(f.facts[child].active);
+        push(
+            &mut f,
+            event(
+                "subagent_progress",
+                "progress",
+                21,
+                "b",
+                json!({"parent_session_id":parent}),
+            ),
+        );
+        assert!(f.grok_working.contains(child));
+        push(
+            &mut f,
+            event(
+                "subagent_finished",
+                "end",
+                22,
+                "b",
+                json!({"status":"completed"}),
+            ),
+        );
+        assert!(!f.facts[child].active);
+        push(
+            &mut f,
+            event(
+                "subagent_finished",
+                "end",
+                22,
+                "b",
+                json!({"status":"failed"}),
+            ),
+        );
+        assert!(f.invalid);
+        let mut f2 = ProviderFold::new(ReportedEngine::Grok, parent);
+        push(
+            &mut f2,
+            event(
+                "subagent_spawned",
+                "s1",
+                10,
+                "a",
+                json!({"parent_session_id":parent}),
+            ),
+        );
+        push(
+            &mut f2,
+            event(
+                "subagent_finished",
+                "e1",
+                12,
+                "a",
+                json!({"status":"completed"}),
+            ),
+        );
+        assert!(!f2.invalid && !f2.facts[child].active);
+        push(
+            &mut f2,
+            event(
+                "subagent_finished",
+                "e2",
+                13,
+                "a",
+                json!({"status":"failed"}),
+            ),
+        );
+        assert!(f2.invalid);
     }
     #[test]
     fn muse_unknown_events_are_bounded_and_stop_consumption() {

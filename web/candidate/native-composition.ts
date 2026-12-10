@@ -488,7 +488,7 @@ export class NativeComposition {
   }
   subagentTarget(pane: string): { pane: import('../src/agent-display').DisplayTarget; instance: string; source: import('../src/agent-conversation').ConversationSource; current: () => boolean } | null {
     const target = this.conversationTarget(pane), row = this.displayRows.get(pane);
-    if (!target || !['claude','codex','agy','muse','copilot'].includes(target.source.kind) || !row || row.status !== 'observed' || row.agent.kind !== target.source.kind ||
+    if (!target || !['claude','codex','agy','muse','copilot','grok'].includes(target.source.kind) || !row || row.status !== 'observed' || row.agent.kind !== target.source.kind ||
         row.workspace_id !== target.pane.workspace_id || row.run_id !== target.pane.run_id) return null;
     const instance = row.agent.id;
     const current = () => { const now = this.displayRows.get(pane); return target.current() && now?.status === 'observed' && now.agent.id === instance && now.workspace_id === target.pane.workspace_id && now.run_id === target.pane.run_id && (this.displayDeadlines.get(pane) ?? 0) > performance.now(); };
@@ -518,7 +518,7 @@ export class NativeComposition {
       const row=value.agents.find(row=>row.agent_id===agent);
       if(sourceRevision!==revision||!row)return false;
       if('provider' in value && value.provider!=='codex') {
-        if(owner.source.kind!==value.provider)return false;
+        if(owner.source.kind!==value.provider || (value.provider==='grok' && purpose==='transcript'))return false;
         const child=value.agents.find(item=>item.agent_id===agent);
         return purpose==='transcript' ? child?.transcript_available===true : child?.usage_available===true;
       }
@@ -532,17 +532,19 @@ export class NativeComposition {
   childTranscriptTarget(pane:string,agent:string,revision:string,history?:import('../src/session-tools').ReportRef) {
     return this.childSelectionTarget('transcript',pane,agent,revision,history);
   }
-  childUsageTarget(pane:string,agent:string,revision:string,startedAt:number|undefined,history?:import('../src/session-tools').ReportRef): {pane:import('../src/agent-display').DisplayTarget;before:()=>boolean;current:()=>boolean}|null {
+  childUsageTarget(pane:string,agent:string,revision:string,startedAt:number|undefined,history?:import('../src/session-tools').ReportRef,birthWitness?:string): {pane:import('../src/agent-display').DisplayTarget;before:()=>boolean;current:()=>boolean}|null {
     const owner=this.childSelectionTarget('usage',pane,agent,revision,history);if(!owner)return null;
     if(history)return owner;
     const entry=()=>this.subagents.get(pane)?.snapshot.agents.find(row=>row.agent_id===agent);
-    if(startedAt===undefined||entry()?.started_at_ms!==startedAt)return null;
-    const current=()=>owner.current()&&(entry()===undefined||entry()?.started_at_ms===startedAt);
-    return {pane:owner.pane,current,before:()=>current()&&owner.before()&&entry()?.started_at_ms===startedAt};
+    const grok=this.subagentTarget(pane)?.source.kind==='grok';
+    const matchesBirth=()=>{const row=entry();return !!row && row.started_at_ms===startedAt && (!grok || ('birth_witness' in row && row.birth_witness===birthWitness));};
+    if(startedAt===undefined || (grok && !birthWitness) || !matchesBirth())return null;
+    const current=()=>owner.current()&&(entry()===undefined||matchesBirth());
+    return {pane:owner.pane,current,before:()=>current()&&owner.before()&&matchesBirth()};
   }
   codexHistoryTarget(pane: string): { pane: import('../src/agent-display').DisplayTarget; source: import('../src/session-tools').ReportRef; current: () => boolean } | null {
     const owner=this.subagentTarget(pane), value=this.subagents.get(pane);
-    if(!owner || !['codex','agy','muse','copilot'].includes(owner.source.kind) || !value || value.instance!==owner.instance || !('provider' in value.snapshot) || !value.snapshot.source || value.snapshot.provider!=='codex' && value.snapshot.history_available!==true)return null;
+    if(!owner || !['codex','agy','muse','copilot','grok'].includes(owner.source.kind) || !value || value.instance!==owner.instance || !('provider' in value.snapshot) || !value.snapshot.source || value.snapshot.provider!=='codex' && value.snapshot.history_available!==true)return null;
     const source=value.snapshot.source;
     const current=()=>{const now=this.subagents.get(pane);return owner.current() && !!now && now.instance===owner.instance && 'provider' in now.snapshot && !!now.snapshot.source && (now.snapshot.provider==='codex'||now.snapshot.history_available===true) && sameSource(now.snapshot.source,source);};
     return current()?{pane:owner.pane,source,current}:null;

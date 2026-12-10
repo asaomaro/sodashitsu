@@ -64,7 +64,6 @@ it('projects current Codex turn metadata without treating launch type as current
   expect(item).toMatchObject({type:'launch-label',state:'unknown',startedAt:20});expect(item?.model).toBeUndefined();expect(item?.reasoningEffort).toBeUndefined();
   expect(projectSession(document,{...facts,subagents:new Map([['p',{instance:'other',snapshot}]])}).panes[0]?.agent?.subagents).toBeUndefined();
 });
-
 it('projects an app anchor separately while preserving the worker and view identities',async()=>{
  const {projectSession}=await import('./native-projection');
  const document:Document={schema_version:1,snapshot:{saved_ms:0,groups:[],focus:null,workspaces:[{id:'w',label:'w',cwd:'/tmp',project_dir:null,group_id:null,active_tab_id:'t',tabs:[{id:'t',label:'t',app_perspective:'app',focused_pane_id:'worker',zoomed_pane_id:'worker',layout:{kind:'split',id:'split',direction:'right',ratio:0.5,first:{kind:'pane',pane_id:'anchor'},second:{kind:'pane',pane_id:'worker'}},panes:[{id:'anchor',label:null,content:{kind:'app',binding:{id:'instance',extension_key:'user:test'}}},{id:'worker',label:null,content:{kind:'terminal',cwd:'/tmp',shell:'/bin/sh'}}],views:[{id:'view-id',extension_key:'user:test',view_id:'v',target:'pane',pane_id:'worker',placement:'right'}]}]}]}};
@@ -84,7 +83,6 @@ it('projects provider child capabilities without inventing model or direct input
  expect(subagents?.canRequestHistory).toBe(true);expect(subagents?.items[0]).toMatchObject({canRequestTranscript:false,canRequestUsage:true,reportRevision:'rev'});expect(subagents?.items[0]).toMatchObject({model:'muse-model',modelBasis:'turn',reasoningEffort:'high',reasoningEffortBasis:'session'});
  expect(projectSession(document,{...facts,subagents:new Map([['p',{instance:'other',snapshot}]])}).panes[0]?.agent?.subagents).toBeUndefined();
 });
-
 it('retains current provider history capability when active count is unknown',async()=>{
  const {projectSession}=await import('./native-projection');
  const document:Document={schema_version:1,snapshot:{saved_ms:0,groups:[],focus:null,workspaces:[{id:'w',label:'w',cwd:'/tmp',project_dir:null,group_id:null,active_tab_id:'t',tabs:[{id:'t',label:'t',focused_pane_id:'p',zoomed_pane_id:null,layout:{kind:'pane',pane_id:'p'},panes:[{id:'p',label:null,content:{kind:'terminal',cwd:'/tmp',shell:'/bin/sh'}}],views:[]}]}]}};
@@ -95,4 +93,16 @@ it('retains current provider history capability when active count is unknown',as
  const agent=projectSession(document,facts).panes[0]?.agent;expect(agent?.canRequestChildHistory).toBe(true);expect(agent?.subagents).toBeUndefined();
  expect(projectSession(document,{...facts,reports:new Map([['p',{kind:'muse' as const,session_id:'other',workspace_id:'w',run_id:'run'}]])}).panes[0]?.agent?.canRequestChildHistory).toBeUndefined();
  expect(projectSession(document,{...facts,subagents:new Map([['p',{instance:'other',snapshot}]])}).panes[0]?.agent?.canRequestChildHistory).toBeUndefined();
+});
+
+it('projects the displayed Grok birth witness and observed model',async()=>{
+ const {projectSession}=await import('./native-projection');
+ const document:Document={schema_version:1,snapshot:{saved_ms:0,groups:[],focus:null,workspaces:[{id:'w',label:'w',cwd:'/tmp',project_dir:null,group_id:null,active_tab_id:'t',tabs:[{id:'t',label:'t',focused_pane_id:'p',zoomed_pane_id:null,layout:{kind:'pane',pane_id:'p'},panes:[{id:'p',label:null,content:{kind:'terminal',cwd:'/tmp',shell:'/bin/sh'}}],views:[]}]}]}};
+ const row={workspace_id:'w',pane_id:'p',run_id:'run',status:'observed' as const,agent:{id:'agent',kind:'grok',state:'idle' as const,since_ms:1,completion_seq:0,seen_seq:0},observed_at_ms:1,expires_at_ms:5001};
+ const source={kind:'grok' as const,session_id:'01991c52-9c00-7000-8000-000000000001',report_revision:'rev'};
+ const snapshot={provider:'grok' as const,source,history_available:true,status:'ok' as const,count:1,count_basis:'alive' as const,agents:[{agent_id:'child',started_at_ms:10,agent_type:null,description:null,state:'unknown' as const,transcript_available:false,usage_available:true,birth_witness:'a'.repeat(64),model:'grok-model',model_basis:'creation' as const,reasoning_effort:'high',reasoning_effort_basis:'session' as const}],list_truncated:false,count_incomplete:false};
+ const facts={host:null,serverVersion:null,scrollbackLines:null,statuses:new Map(),frames:new Map(),agentDisplay:new Map([['p',row]]),subagents:new Map([['p',{instance:'agent',snapshot}]])};
+ const subagents=projectSession(document,facts).panes[0]?.agent?.subagents;
+ expect(subagents?.items[0]?.birthWitness).toBe('a'.repeat(64));expect(subagents?.canRequestHistory).toBe(true);expect(subagents?.items[0]).toMatchObject({canRequestTranscript:false,canRequestUsage:true,reportRevision:'rev'});expect(subagents?.items[0]).toMatchObject({model:'grok-model',modelBasis:'creation',reasoningEffort:'high',reasoningEffortBasis:'session'});
+ expect(projectSession(document,{...facts,subagents:new Map([['p',{instance:'other',snapshot}]])}).panes[0]?.agent?.subagents).toBeUndefined();
 });

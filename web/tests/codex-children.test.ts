@@ -73,3 +73,13 @@ it('accepts only Muse current child model turn and effort session provenance',()
  const agy={...muse,kind:'agy',session_id:'11111111-1111-4111-8111-111111111111'} as const;
  expect(()=>codexChildren({...value,source:agy},target,agy)).toThrow();
 });
+it('binds Grok active usage to its displayed birth witness',()=>{
+ const grok={kind:'grok',session_id:'11111111-1111-4111-8111-111111111111',report_revision:source.report_revision} as const;
+ const agent={...row.agents[0],transcript_available:false,usage_available:true,birth_witness:'ab'.repeat(32),model:'grok model',model_basis:'creation',reasoning_effort:null,reasoning_effort_basis:null};
+ const value={...row,source:grok,history_available:true,agents:[agent]};
+ expect(codexChildren(value,target,grok).agents[0]).toMatchObject({birth_witness:agent.birth_witness,model:'grok model'});
+ const {birth_witness:_w,...missing}=agent;
+ expect(()=>codexChildren({...value,agents:[missing]},target,grok)).toThrow();
+ expect(codexChildren({...value,agents:[{...missing,usage_available:false}]},target,grok).agents[0]?.usage_available).toBe(false);
+ expect(()=>codexChildren({...value,agents:[{...agent,birth_witness:'AB'.repeat(32)}]},target,grok)).toThrow();
+});

@@ -3807,3 +3807,214 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
     drop(shared);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn grok_child_displayed_birth_and_formal_history_are_distinct() {
+    use sodashitsu_protocol::agent_report::GrokSessionId;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    const BORN: u64 = 1_700_000_000_000;
+    let f = AgentHttpFixture::with_shell().await;
+    let group = f.root.join(".grok/sessions/group");
+    let parent = group.join(PARENT);
+    let child = group.join(CHILD);
+    fs::create_dir_all(&parent).unwrap();
+    fs::create_dir_all(&child).unwrap();
+    let event = |kind: &str, index: u64, attempt: &str, extra: Value| {
+        let mut update = json!({"sessionUpdate":kind,"subagent_id":CHILD,"child_session_id":CHILD,"attempt_id":attempt});
+        update
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({"method":"_x.ai/session/update","params":{"sessionId":PARENT,"update":update,"_meta":{"eventId":format!("fixture-{index}"),"agentTimestampMs":BORN+index}}}).to_string()+"\n"
+    };
+    let updates = parent.join("updates.jsonl");
+    let append = |value: String| {
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&updates)
+            .unwrap();
+        file.write_all(value.as_bytes()).unwrap();
+    };
+    append(event(
+        "subagent_spawned",
+        1,
+        "A",
+        json!({"parent_session_id":PARENT,"model":"grok-child"}),
+    ));
+    fs::write(
+        child.join("chat_history.jsonl"),
+        format!("{}\n", json!({"type":"assistant","content":"public child"})),
+    )
+    .unwrap();
+    fs::write(child.join("usage.json"), json!({"sessionId":CHILD,"updatedAt":"2023-11-14T22:13:20.500Z","session":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":30,"cacheCreationTokens":10,"reasoningTokens":5,"totalTokens":120,"modelCalls":1,"costUsdTicks":123456789}}).to_string()).unwrap();
+    let shared = f.server.shared.clone();
+    shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), f.pane).await;
+    claim.operation = Invocation::AgentReport(Event::GrokStart {
+        session: GrokSessionId::parse(PARENT).unwrap(),
+    });
+    let actor = f.root.join("grok");
+    fs::copy("/usr/bin/python3", &actor).unwrap();
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("grok-child-actor.py");
+    fs::write(&script,r#"import os,pathlib,socket,sys,time
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+ peer.connect('\0'+os.environ['SODA_PANE_SOCKET']); peer.sendall(pathlib.Path(sys.argv[1]).read_bytes()); reply=peer.makefile('rb').readline()
+pathlib.Path(sys.argv[2]).write_bytes(reply)
+while not pathlib.Path(sys.argv[3]).exists(): time.sleep(.01)
+"#).unwrap();
+    let claim_path = f.root.join("grok-child-claim");
+    let ready = f.root.join("grok-child-ready");
+    let stop = f.root.join("grok-child-stop");
+    fs::write(&claim_path, claim.encode()).unwrap();
+    let command = format!(
+        "{} {} {} {} {}\n",
+        actor.display(),
+        script.display(),
+        claim_path.display(),
+        ready.display(),
+        stop.display()
+    );
+    let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Input(
+                f.pane,
+                f.run,
+                lease.grant(&shared.auth).unwrap(),
+                command.into_bytes(),
+            ),
+        )
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(7), async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        Reply::parse(&fs::read(&ready).unwrap()).unwrap(),
+        Reply::ReportAccepted(claim.target)
+    );
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let first = socket.call("codex_subagents", Some(target.clone())).await;
+    let revision = first["result"]["source"]["report_revision"].clone();
+    let witness = first["result"]["agents"][0]["birth_witness"].clone();
+    assert_eq!(
+        first["result"]["agents"][0]["usage_available"], true,
+        "{first}"
+    );
+    let mut open = target.clone();
+    open["agent_id"] = json!(CHILD);
+    open["report_revision"] = revision.clone();
+    open["birth_witness"] = witness;
+    append(event(
+        "subagent_spawned",
+        2,
+        "B",
+        json!({"parent_session_id":PARENT,"model":"grok-child"}),
+    ));
+    assert!(socket.call("child_usage_open", Some(open.clone())).await["error"].is_object());
+    let listed = socket.call("codex_subagents", Some(target.clone())).await;
+    open["birth_witness"] = listed["result"]["agents"][0]["birth_witness"].clone();
+    let active = socket.call("child_usage_open", Some(open.clone())).await;
+    let live_selection = active["result"]["selection_id"].clone();
+    let usage = socket
+        .call(
+            "child_usage_read",
+            Some(json!({"selection_id":live_selection})),
+        )
+        .await;
+    assert_eq!(usage["result"]["usage"]["tokens"]["total"], 120, "{usage}");
+    assert!(
+        socket
+            .call("child_transcript_open", Some(open.clone()))
+            .await["error"]
+            .is_object()
+    );
+    append(event(
+        "subagent_finished",
+        3,
+        "B",
+        json!({"status":"completed"}),
+    ));
+    assert!(
+        socket
+            .call(
+                "child_usage_read",
+                Some(json!({"selection_id":live_selection}))
+            )
+            .await["error"]
+            .is_object()
+    );
+    let mut history = target.clone();
+    history["report_revision"] = revision.clone();
+    let history = socket.call("child_history", Some(history)).await;
+    let entry = history["result"]["items"][0]["entry_id"].clone();
+    assert_eq!(
+        history["result"]["items"][0]["model"], "grok-child",
+        "{history}"
+    );
+    let mut formal = target.clone();
+    formal["report_revision"] = revision;
+    formal["agent_id"] = json!(CHILD);
+    formal["entry_id"] = entry;
+    let usage_open = socket
+        .call("child_history_usage_open", Some(formal.clone()))
+        .await;
+    let usage_id = usage_open["result"]["selection_id"].clone();
+    let usage = socket
+        .call("child_usage_read", Some(json!({"selection_id":usage_id})))
+        .await;
+    assert_eq!(usage["result"]["usage"]["tokens"]["total"], 120, "{usage}");
+    assert_eq!(usage["result"]["usage"]["source"], "grok-usage", "{usage}");
+    assert!((usage["result"]["usage"]["cost_usd"].as_f64().unwrap() - 0.0123456789).abs() < 1e-12);
+    let text_open = socket
+        .call("child_history_transcript_open", Some(formal.clone()))
+        .await;
+    let text_id = text_open["result"]["selection_id"].clone();
+    let text = socket
+        .call(
+            "child_transcript_read",
+            Some(json!({"selection_id":text_id})),
+        )
+        .await;
+    assert!(text.to_string().contains("public child"), "{text}");
+    append(event(
+        "subagent_spawned",
+        4,
+        "C",
+        json!({"parent_session_id":PARENT}),
+    ));
+    assert!(
+        socket
+            .call("child_usage_read", Some(json!({"selection_id":usage_id})))
+            .await["error"]
+            .is_object()
+    );
+    assert!(
+        socket
+            .call(
+                "child_transcript_read",
+                Some(json!({"selection_id":text_id}))
+            )
+            .await["error"]
+            .is_object()
+    );
+    socket.close().await;
+    fs::write(stop, b"").unwrap();
+    drop(lease);
+    drop(shared);
+    f.finish().await;
+}

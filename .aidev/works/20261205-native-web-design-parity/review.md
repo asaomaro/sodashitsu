@@ -124,3 +124,11 @@ D121実行補完: 通常pairと採用Vueで両providerの現在本文→元All�
 D122 server修正の限定再点検: numeric-only scopeのprovider originを最終同期発行でも検査し、endedはreport/配置/numeric gateを監視するよう修正。server-review-v2で未解決Must/Should0。追加専用peer試験のheadless表現を独立点検し、開始前に実socketをclose、正after採用後に再接続して初回Usageを要求するfixtureへ修正、server-tests-review-v2で追加Must/Should0。socket close直後のserver lease破棄を別assertした証拠やticket helperの二度目kernel captureの証拠とはしない。
 
 D122実行補完: 同じ通常pair/採用VueでGrok/Cursorの数値・費用／モデル／effortとsource切替消去、Cursor設定versionの実生成物による負対照→正例、更新後server14件が成功。source freezeを守り、domain/protocolの短検証・独立修正点検後に重いbuildを各1度だけ行った。未解決Must/Should0の限定checkpointとしてcommitする。work全体の独立最終reviewを済ませたとは扱わない。
+
+## D123 限定点検（正式T4全体点検の前）
+- 適用前root点検で3点を補正：`provider_children.rs`の子leaf probeで`search.partial`/`changed`を局所隔離し親再検証への波及を防止、`provider_selected.rs`の`updated_at`を`u64::try_from`化および子重複/partial時の早期`Ok(None)`（`grok_uses_child_ledger_and_formal_terminal_history`の失敗から修正）、`SubagentUsagePanel.vue`の履歴時`birthWitness`除外と`identity`整合、`web/src/child-usage.ts`の`source`型絞込み。
+- 別コンテキスト独立点検（30 owned files）はMust3/Should0。
+  - [must][conv:-] `probe_page`が共有`Search.visited`/`names`を予約せず多数子で親再検証が`IdentityChanged`になり得る / 対応: `Search::has_budget`（bytes/dirs/names/cutoff時間マージン）を追加し必須leaf(256KiB/64/500/250ms)・任意model(512KiB/96/1000/350ms)を制限、30子回帰試験（時間マージン追加前はcutoff超過で失敗→追加後PASS）で確認。
+  - [must][conv:-] 終了済み現在attemptへの別`eventId`の`subagent_finished`が`fact.terminal`を上書きする / 対応: `provider_children_fold.rs`で`!fact.active`時に`self.invalid = true`とし回帰試験を追加。
+  - 既出`(child, attempt)`への重複`subagent_spawned`をinvalid化すべきとの指摘は、原典`GrokSubagentRecords.ts:47-48`および`design-v2.md:9`（「同じspawnの再送は無作用」）と照合し取り下げ。
+- 修正差分のみの独立再点検でMust0/Should0を確認。通常release `soda`、隔離GUI（`grok-child-history.png`目視確認）、対象server8件が成功。正式T4全体点検・cross・fresh finalの代替にはしない。

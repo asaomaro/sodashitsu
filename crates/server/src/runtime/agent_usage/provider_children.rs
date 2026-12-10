@@ -81,6 +81,7 @@ pub(in crate::runtime) struct Observation {
 pub(in crate::runtime) enum Read {
     Open {
         usage: bool,
+        birth_witness: Option<String>,
     },
     Transcript {
         selection: Uuid,
@@ -104,7 +105,7 @@ pub(in crate::runtime) struct Selected {
 fn valid_engine(e: ReportedEngine) -> bool {
     matches!(
         e,
-        ReportedEngine::Agy | ReportedEngine::Muse | ReportedEngine::Copilot
+        ReportedEngine::Agy | ReportedEngine::Muse | ReportedEngine::Copilot | ReportedEngine::Grok
     )
 }
 fn changed() -> sodashitsu_persist::Error {
@@ -138,7 +139,13 @@ fn label(value: &Option<String>, max: usize) -> Option<String> {
     })
 }
 fn item(c: &sodashitsu_agent_usage::ProviderChild, engine: ReportedEngine) -> serde_json::Value {
-    serde_json::json!({"agent_id":c.id,"started_at_ms":u64::try_from(c.started_at_ms).ok(),"agent_type":label(&c.kind,64),"description":label(&c.description,200),"state":if matches!(c.state,"idle" | "working") { c.state } else { "unknown" },"model":null,"model_basis":null,"reasoning_effort":null,"reasoning_effort_basis":null,"transcript_available":engine != ReportedEngine::Copilot && capable(c,false),"usage_available":engine != ReportedEngine::Copilot && capable(c,true)})
+    let mut row = serde_json::json!({"agent_id":c.id,"started_at_ms":u64::try_from(c.started_at_ms).ok(),"agent_type":label(&c.kind,64),"description":label(&c.description,200),"state":if matches!(c.state,"idle" | "working") { c.state } else { "unknown" },"model":label(&c.model,128),"model_basis":c.model_basis,"reasoning_effort":label(&c.reasoning_effort,64),"reasoning_effort_basis":c.reasoning_effort_basis,"transcript_available":engine != ReportedEngine::Copilot && engine != ReportedEngine::Grok && capable(c,false),"usage_available":engine != ReportedEngine::Copilot && capable(c,true)});
+    if engine == ReportedEngine::Grok {
+        if let Some(witness) = c.proof.as_ref().and_then(ProviderChildRef::birth_witness) {
+            row["birth_witness"] = witness.into();
+        }
+    }
+    row
 }
 impl State {
     fn adopt(
@@ -189,7 +196,16 @@ impl State {
                 proof: proof.clone(),
                 entry,
             });
-            items.push(serde_json::json!({"entry_id":entry,"agent_id":terminal.child.id,"terminal_status":terminal.terminal_status,"started_at_ms":u64::try_from(terminal.child.started_at_ms).ok(),"ended_at_ms":terminal.ended_at_ms.and_then(|n|u64::try_from(n).ok()),"description":label(&terminal.child.description,200),"agent_type":label(&terminal.child.kind,64),"transcript_available":capable(&terminal.child,false),"usage_available":engine != ReportedEngine::Copilot && capable(&terminal.child,true)}));
+            let mut item = serde_json::json!({"entry_id":entry,"agent_id":terminal.child.id,"terminal_status":terminal.terminal_status,"started_at_ms":u64::try_from(terminal.child.started_at_ms).ok(),"ended_at_ms":terminal.ended_at_ms.and_then(|n|u64::try_from(n).ok()),"description":label(&terminal.child.description,200),"agent_type":label(&terminal.child.kind,64),"transcript_available":capable(&terminal.child,false),"usage_available":engine != ReportedEngine::Copilot && capable(&terminal.child,true)});
+            if engine == ReportedEngine::Grok {
+                item["model"] = serde_json::json!(label(&terminal.child.model, 128));
+                item["model_basis"] = serde_json::json!(terminal.child.model_basis);
+                item["reasoning_effort"] =
+                    serde_json::json!(label(&terminal.child.reasoning_effort, 64));
+                item["reasoning_effort_basis"] =
+                    serde_json::json!(terminal.child.reasoning_effort_basis);
+            }
+            items.push(item);
         }
         if self.revision.is_none()
             || self.facts.len() != facts.len()
@@ -323,7 +339,7 @@ impl Broker {
                 {
                     return Ok((scan, page, engine, None, permit));
                 }
-                let usage = matches!(read, Read::Open { usage: true } | Read::Usage { .. });
+                let usage = matches!(read, Read::Open { usage: true, .. } | Read::Usage { .. });
                 let (child, live) = if let Some(entry_id) = history {
                     let fact = facts
                         .iter()
@@ -344,6 +360,9 @@ impl Broker {
                 } else if let Some(child) = page.items.iter().find(|c| c.id == sid.as_str()) {
                     (child, true)
                 } else if let Some(old) = old.as_ref() {
+                    if engine == ReportedEngine::Grok {
+                        return Err(changed());
+                    }
                     let t = page
                         .terminals
                         .iter()
@@ -359,11 +378,29 @@ impl Broker {
                 } else {
                     return Err(changed());
                 };
-                if !capable(child, usage) || (engine == ReportedEngine::Copilot && (live || usage))
+                if !capable(child, usage)
+                    || (engine == ReportedEngine::Copilot && (live || usage))
+                    || (engine == ReportedEngine::Grok && live && !usage)
                 {
                     return Err(changed());
                 }
                 let proof = child.proof.as_ref().ok_or_else(changed)?.clone();
+                if let Read::Open {
+                    usage,
+                    birth_witness,
+                } = &read
+                {
+                    if engine == ReportedEngine::Grok && *usage && live && history.is_none() {
+                        if birth_witness
+                            .as_ref()
+                            .is_none_or(|witness| proof.birth_witness().as_ref() != Some(witness))
+                        {
+                            return Err(changed());
+                        }
+                    } else if birth_witness.is_some() {
+                        return Err(changed());
+                    }
+                }
                 if let Some(old) = old.as_ref() {
                     if old.id != sid
                         || old.history != history

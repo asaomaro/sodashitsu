@@ -384,12 +384,24 @@ pub(super) fn start_child(
                 if current.report_revision() != input.report_revision {
                     return Err(Failure::Changed.into());
                 }
+                if input.birth_witness.is_some()
+                    && !matches!(
+                        current.check_report()?,
+                        State::Reported {
+                            engine: ReportedEngine::Grok,
+                            ..
+                        }
+                    )
+                {
+                    return Err(Failure::Invalid.into());
+                }
                 if matches!(
                     current.check_report()?,
                     State::Reported {
                         engine: ReportedEngine::Agy
                             | ReportedEngine::Muse
-                            | ReportedEngine::Copilot,
+                            | ReportedEngine::Copilot
+                            | ReportedEngine::Grok,
                         ..
                     }
                 ) {
@@ -401,7 +413,10 @@ pub(super) fn start_child(
                             input.agent_id.clone(),
                             None,
                             entry_id,
-                            agent_usage::provider_children::Read::Open { usage },
+                            agent_usage::provider_children::Read::Open {
+                                usage,
+                                birth_witness: input.birth_witness.clone(),
+                            },
                             deadline,
                         )
                         .await?;
@@ -1243,9 +1258,9 @@ pub(super) fn start(
                     {
                         return Err(Failure::Changed.into());
                     }
-                    let provider = source
-                        .as_ref()
-                        .is_some_and(|s| matches!(s.kind.as_str(), "agy" | "muse" | "copilot"));
+                    let provider = source.as_ref().is_some_and(|s| {
+                        matches!(s.kind.as_str(), "agy" | "muse" | "copilot" | "grok")
+                    });
                     if provider {
                         let ((observation, proof), scope) = shared
                             .agent_usage

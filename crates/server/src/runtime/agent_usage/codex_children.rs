@@ -494,6 +494,7 @@ impl State {
                     .into_iter()
                     .map(|child| Agent {
                         agent_id: child.id,
+                        birth_witness: None,
                         started_at_ms: u64::try_from(child.started_at_ms).ok(),
                         agent_type: child.kind,
                         description: child.description,

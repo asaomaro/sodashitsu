@@ -15,11 +15,24 @@ pub struct Open {
     pub run_id: Uuid,
     pub agent_id: Id,
     pub report_revision: Uuid,
+    pub birth_witness: Option<String>,
 }
 impl Open {
     pub fn parse(value: Value) -> Option<Self> {
         let fields = value.as_object()?;
-        if fields.len() != 5 {
+        if !(5..=6).contains(&fields.len())
+            || fields.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "workspace_id"
+                        | "pane_id"
+                        | "run_id"
+                        | "agent_id"
+                        | "report_revision"
+                        | "birth_witness"
+                )
+            })
+        {
             return None;
         }
         let uuid = |name: &str| parse_id(fields.get(name)?.as_str()?);
@@ -29,6 +42,20 @@ impl Open {
             run_id: uuid("run_id")?,
             agent_id: Id::parse_child(fields.get("agent_id")?.as_str()?)?,
             report_revision: uuid("report_revision")?,
+            birth_witness: match fields.get("birth_witness") {
+                None => None,
+                Some(value) => {
+                    let text = value.as_str()?;
+                    if text.len() != 64
+                        || !text
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    {
+                        return None;
+                    }
+                    Some(text.to_owned())
+                }
+            },
         };
         if result.workspace_id == result.pane_id
             || result.workspace_id == result.run_id
@@ -185,6 +212,14 @@ mod tests {
         let id = |n| Uuid::from_u128(n).to_string();
         let open = json!({"workspace_id":id(1),"pane_id":id(2),"run_id":id(3),"agent_id":"child-1","report_revision":id(4)});
         assert!(Open::parse(open.clone()).is_some());
+        let mut witnessed = open.clone();
+        witnessed["birth_witness"] = json!("ab".repeat(32));
+        assert!(Open::parse(witnessed.clone()).is_some());
+        witnessed["birth_witness"] = json!("AB".repeat(32));
+        assert!(Open::parse(witnessed.clone()).is_none());
+        witnessed["birth_witness"] = json!("ab".repeat(32));
+        witnessed["entry_id"] = json!(id(8));
+        assert!(HistoryOpen::parse(witnessed).is_none());
         let mut historical = open.clone();
         historical["entry_id"] = json!(id(8));
         assert!(HistoryOpen::parse(historical.clone()).is_some());

@@ -202,6 +202,8 @@ export interface SubagentInfo {
   canRequestTranscript?: boolean;
   canRequestUsage?: boolean;
   reportRevision?: string;
+  /** Opaque identity of the displayed Grok child attempt. */
+  birthWitness?: string;
 }
 
 export interface AgentInfo {

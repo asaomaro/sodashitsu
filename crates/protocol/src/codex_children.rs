@@ -97,6 +97,8 @@ pub struct Agent {
     pub model_basis: Option<&'static str>,
     pub reasoning_effort: Option<String>,
     pub reasoning_effort_basis: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub birth_witness: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Item {

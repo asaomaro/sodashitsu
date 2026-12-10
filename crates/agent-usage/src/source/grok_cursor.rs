@@ -11,6 +11,7 @@ use std::{
 pub(super) enum Leaf {
     Conversation,
     GrokUsage,
+    Updates,
 }
 
 pub(super) fn visit<T>(
@@ -44,7 +45,7 @@ pub(super) fn visit_leaf<T>(
     leaf: Leaf,
     mut use_record: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
 ) -> Result<Option<T>> {
-    if matches!(leaf, Leaf::GrokUsage) && engine != ReportedEngine::Grok {
+    if matches!(leaf, Leaf::GrokUsage | Leaf::Updates) && engine != ReportedEngine::Grok {
         return Ok(None);
     }
     if !matches!(engine, ReportedEngine::Grok | ReportedEngine::Cursor)
@@ -101,6 +102,8 @@ pub(super) fn visit_leaf<T>(
         }
         let filename = if matches!(leaf, Leaf::GrokUsage) {
             PathBuf::from("usage.json")
+        } else if matches!(leaf, Leaf::Updates) {
+            PathBuf::from("updates.jsonl")
         } else if engine == ReportedEngine::Grok {
             PathBuf::from("chat_history.jsonl")
         } else {

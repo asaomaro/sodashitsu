@@ -1,7 +1,8 @@
 //! Selection-bound provider child reads.
 use super::provider_children::ProviderChildRef;
 use super::{
-    Record, Search, Sources, agy, child_transcript, conversation, record_metadata_with_limit,
+    Record, Search, Sources, agy, child_transcript, conversation, grok_cursor,
+    record_metadata_with_limit,
 };
 use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
 use sodashitsu_protocol::{
@@ -13,6 +14,98 @@ use std::path::Path;
 const HEADER: u64 = 256 * 1024;
 
 impl Sources {
+    fn with_grok_child<T>(
+        &self,
+        context: &Context,
+        parent: &SessionId,
+        proof: &ProviderChildRef,
+        leaf: grok_cursor::Leaf,
+        maximum: u64,
+        mut read: impl FnMut(&mut Search, Record<'_, '_>) -> Result<Option<T>>,
+    ) -> Result<Option<T>> {
+        let Some(child) = ReportedEngine::Grok.parse_session(proof.id()) else {
+            return Ok(None);
+        };
+        let mut search = Search::default();
+        let result = grok_cursor::visit_leaf(
+            context,
+            &mut search,
+            self.grok.as_deref(),
+            ReportedEngine::Grok,
+            parent,
+            512 * 1024 * 1024,
+            grok_cursor::Leaf::Updates,
+            |search, parent_record| {
+                if parent_record.file.metadata() != proof.seal() {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                let selected = grok_cursor::visit_leaf(
+                    context,
+                    search,
+                    self.grok.as_deref(),
+                    ReportedEngine::Grok,
+                    &child,
+                    maximum,
+                    leaf,
+                    |search, record| {
+                        let meta = record.file.metadata();
+                        let value = read(search, record)?;
+                        let same = grok_cursor::visit_leaf(
+                            context,
+                            search,
+                            self.grok.as_deref(),
+                            ReportedEngine::Grok,
+                            &child,
+                            maximum,
+                            leaf,
+                            |search, again| {
+                                Ok(Some(
+                                    again.file.metadata() == meta
+                                        && again.still_named(context, search)?,
+                                ))
+                            },
+                        )? == Some(true);
+                        if !same {
+                            return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                        }
+                        Ok(Some(value))
+                    },
+                )?;
+                let Some(value) = selected.flatten() else {
+                    return Ok(None);
+                };
+                if search.partial || search.changed {
+                    return Ok(None);
+                }
+                if !parent_record.still_named(context, search)? {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                let same = grok_cursor::visit_leaf(
+                    context,
+                    search,
+                    self.grok.as_deref(),
+                    ReportedEngine::Grok,
+                    parent,
+                    512 * 1024 * 1024,
+                    grok_cursor::Leaf::Updates,
+                    |search, again| {
+                        Ok(Some(
+                            again.file.metadata() == proof.seal()
+                                && again.still_named(context, search)?,
+                        ))
+                    },
+                )? == Some(true);
+                if !same {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                Ok(Some(Some(value)))
+            },
+        )?;
+        if search.partial || search.changed {
+            return Ok(None);
+        }
+        Ok(result.flatten())
+    }
     pub fn provider_child_transcript(
         &self,
         context: &Context,
@@ -26,6 +119,46 @@ impl Sources {
             return Ok(child_transcript::empty("unreadable", cursor));
         }
         let id = proof.id();
+        if engine == ReportedEngine::Grok {
+            if !proof.is_terminal() {
+                return Ok(child_transcript::empty("unreadable", cursor));
+            }
+            let value = self.with_grok_child(
+                context,
+                parent,
+                proof,
+                grok_cursor::Leaf::Conversation,
+                512 * 1024 * 1024,
+                |search, record| {
+                    child_transcript::page(
+                        context,
+                        search,
+                        &record,
+                        parent,
+                        id,
+                        selection,
+                        cursor,
+                        |row| {
+                            let Some((role, text)) = crate::conversation::grok_message_text(row)
+                            else {
+                                return Vec::new();
+                            };
+                            let kind = match role {
+                                sodashitsu_protocol::agent_conversation::Role::User => "prompt",
+                                sodashitsu_protocol::agent_conversation::Role::Assistant => "say",
+                            };
+                            let at = row["created_at"]
+                                .as_str()
+                                .filter(|s| s.len() <= 64)
+                                .map(str::to_owned);
+                            vec![child_transcript::entry(kind, &text, None, at, None)]
+                        },
+                    )
+                    .map(Some)
+                },
+            )?;
+            return Ok(value.unwrap_or_else(|| child_transcript::empty("unreadable", cursor)));
+        }
         let (value, partial) = self.with_conversation_record(
             context,
             engine,
@@ -294,6 +427,63 @@ impl Sources {
         ProviderChildUsageScan,
         Option<sodashitsu_protocol::child_usage::Usage>,
     )> {
+        if engine == ReportedEngine::Grok && proof.belongs_to(engine, parent) {
+            let _claim = self.grok_usage.claim(proof.id())?;
+            let Some(child) = ReportedEngine::Grok.parse_session(proof.id()) else {
+                return Ok((ProviderChildUsageScan::default(), None));
+            };
+            let usage = self.with_grok_child(
+                context,
+                parent,
+                proof,
+                grok_cursor::Leaf::GrokUsage,
+                2 * 1024 * 1024,
+                |search, record| {
+                    let size = record.file.metadata().len as usize;
+                    let Some(bytes) = search.window(context, &record.file, 0, size)? else {
+                        return Ok(None);
+                    };
+                    let Some(reading) = crate::grok::parse_grok(&bytes, &child) else {
+                        return Ok(None);
+                    };
+                    let sodashitsu_protocol::agent_usage::State::Grok { usage: Some(value) } =
+                        reading.state
+                    else {
+                        return Ok(None);
+                    };
+                    let Ok(updated_at) = u64::try_from(value.updated_at) else {
+                        return Ok(None);
+                    };
+                    if updated_at < proof.birth() / 1000 {
+                        return Ok(None);
+                    }
+                    let positive = value.cost_ticks.filter(|v| *v > 0);
+                    let t = value.tokens;
+                    Ok(Some(sodashitsu_protocol::child_usage::Usage {
+                        source: "grok-usage",
+                        consumption_scope: "subtree",
+                        observed_at_ms: Some(updated_at),
+                        tokens: Some(sodashitsu_protocol::child_usage::Tokens {
+                            input: Some(t.input),
+                            output: t.output,
+                            cache_read: Some(t.cache_read),
+                            cache_write: Some(t.cache_write),
+                            total: Some(t.total),
+                            reasoning: t.reasoning,
+                        }),
+                        context_tokens: None,
+                        context_window_tokens: None,
+                        partial: reading.partial,
+                        scanning: false,
+                        basis: "cumulative",
+                        cost_ticks: positive,
+                        cost_partial: value.cost_partial.then_some(true),
+                        cost_as_of_ms: positive.map(|_| updated_at),
+                    }))
+                },
+            )?;
+            return Ok((ProviderChildUsageScan::default(), usage));
+        }
         if !proof.belongs_to(engine, parent)
             || !matches!(engine, ReportedEngine::Muse | ReportedEngine::Agy)
         {

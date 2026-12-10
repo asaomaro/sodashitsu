@@ -1,6 +1,6 @@
 //! Bounded scans of verified provider-owned child records.
 use super::provider_agy_descriptors::{DescriptorPhase, DescriptorScan};
-use super::{Record, Search, Sources, agy, conversation, copilot};
+use super::{Record, Search, Sources, agy, conversation, copilot, grok_cursor};
 use crate::{READ_BYTES, provider_children_fold::ProviderFold};
 use sha2::{Digest, Sha256};
 use sodashitsu_persist::{Error, Kind, Result, Stage, file::Metadata, operation::Context};
@@ -88,6 +88,22 @@ impl ProviderChildRef {
     pub(super) fn public_message_matches(&self, id: &str, fingerprint: &[u8; 32]) -> bool {
         self.public_messages.get(id) == Some(fingerprint)
     }
+    pub fn birth_witness(&self) -> Option<String> {
+        if self.engine != ReportedEngine::Grok {
+            return None;
+        }
+        let mut hash = Sha256::new();
+        for value in [&self.parent, &self.namespace, &self.id, &self.binding] {
+            hash.update((value.len() as u64).to_be_bytes());
+            hash.update(value.as_bytes());
+        }
+        hash.update(self.birth.to_be_bytes());
+        let mut out = String::new();
+        for byte in hash.finalize() {
+            write!(&mut out, "{byte:02x}").expect("hex");
+        }
+        Some(out)
+    }
     pub fn same_birth_binding(&self, other: &Self) -> bool {
         self.engine == other.engine
             && self.parent == other.parent
@@ -118,6 +134,10 @@ pub struct ProviderChild {
     pub kind: Option<String>,
     pub transcript_available: bool,
     pub usage_available: bool,
+    pub model: Option<String>,
+    pub model_basis: Option<&'static str>,
+    pub reasoning_effort: Option<String>,
+    pub reasoning_effort_basis: Option<&'static str>,
     pub proof: Option<ProviderChildRef>,
 }
 #[derive(Clone)]
@@ -178,29 +198,78 @@ impl Sources {
     ) -> Result<(ProviderParentScan, ProviderParentPage)> {
         if !matches!(
             engine,
-            ReportedEngine::Muse | ReportedEngine::Agy | ReportedEngine::Copilot
+            ReportedEngine::Muse
+                | ReportedEngine::Agy
+                | ReportedEngine::Copilot
+                | ReportedEngine::Grok
         ) {
             return Ok((ProviderParentScan::default(), unavailable()));
         }
         let mut scan = Some(scan);
-        let (selected, partial) = self.with_conversation_record(
-            context,
-            engine,
-            parent,
-            PARENT_LIMIT,
-            |search, record| {
-                read_parent(
-                    self,
-                    context,
-                    search,
-                    record,
-                    engine,
-                    parent,
-                    scan.take()
-                        .ok_or_else(|| Error::new(Kind::IdentityChanged, Stage::Read))?,
-                )
-            },
-        )?;
+        let (selected, partial) = if engine == ReportedEngine::Grok {
+            let mut search = Search::default();
+            let value = grok_cursor::visit_leaf(
+                context,
+                &mut search,
+                self.grok.as_deref(),
+                engine,
+                parent,
+                PARENT_LIMIT,
+                grok_cursor::Leaf::Updates,
+                |search, record| {
+                    let metadata = record.file.metadata();
+                    let result = read_parent(
+                        self,
+                        context,
+                        search,
+                        record,
+                        engine,
+                        parent,
+                        scan.take()
+                            .ok_or_else(|| Error::new(Kind::IdentityChanged, Stage::Read))?,
+                    )?;
+                    let same = grok_cursor::visit_leaf(
+                        context,
+                        search,
+                        self.grok.as_deref(),
+                        engine,
+                        parent,
+                        PARENT_LIMIT,
+                        grok_cursor::Leaf::Updates,
+                        |search, check| {
+                            Ok(Some(
+                                check.file.metadata() == metadata
+                                    && check.still_named(context, search)?,
+                            ))
+                        },
+                    )? == Some(true);
+                    if !same {
+                        return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                    }
+                    Ok(Some(result))
+                },
+            )?;
+            (value, search.partial || search.changed)
+        } else {
+            self.with_conversation_record(
+                context,
+                engine,
+                parent,
+                PARENT_LIMIT,
+                |search, record| {
+                    read_parent(
+                        self,
+                        context,
+                        search,
+                        record,
+                        engine,
+                        parent,
+                        scan.take()
+                            .ok_or_else(|| Error::new(Kind::IdentityChanged, Stage::Read))?,
+                    )
+                },
+            )?
+        };
         match selected.flatten() {
             Some(value) if !partial => Ok(value),
             _ => Ok((ProviderParentScan::default(), unavailable())),
@@ -363,6 +432,10 @@ fn read_parent(
                 kind: desc.kind.clone(),
                 transcript_available: false,
                 usage_available: false,
+                model: None,
+                model_basis: None,
+                reasoning_effort: None,
+                reasoning_effort_basis: None,
                 proof: Some(proof),
             };
             if let Some(event_id) = terminal {
@@ -418,10 +491,14 @@ fn read_parent(
             .iter()
             .map(|(id, hash)| (id.clone(), *hash))
             .collect();
-        let terminal = fact
-            .terminal
-            .as_ref()
-            .map(|(end, at, _)| format!("{}:{}:{}", fact.start_event, end, at));
+        let terminal = fact.terminal.as_ref().map(|(end, at, status)| {
+            if engine == ReportedEngine::Grok {
+                serde_json::to_string(&(&fact.start_event, end, at, status))
+                    .expect("bounded terminal")
+            } else {
+                format!("{}:{}:{}", fact.start_event, end, at)
+            }
+        });
         let proof = binding
             .filter(|_| !fact.start_event.is_empty())
             .map(|binding| ProviderChildRef {
@@ -429,7 +506,11 @@ fn read_parent(
                 parent: parent.as_str().into(),
                 namespace: ns.clone(),
                 id: fact.id.clone(),
-                binding,
+                binding: if engine == ReportedEngine::Grok {
+                    serde_json::to_string(&(binding, &fact.start_event)).expect("bounded binding")
+                } else {
+                    binding
+                },
                 birth: fact.birth_us,
                 terminal: terminal.clone(),
                 seal: metadata,
@@ -446,7 +527,11 @@ fn read_parent(
         let child = ProviderChild {
             id: fact.id.clone(),
             started_at_ms: (fact.birth_us / 1000) as i64,
-            state: "unknown",
+            state: if engine == ReportedEngine::Grok && fold.grok_working.contains(&fact.id) {
+                "working"
+            } else {
+                "unknown"
+            },
             description: fact
                 .objective
                 .as_deref()
@@ -454,6 +539,10 @@ fn read_parent(
             kind: fact.kind.clone(),
             transcript_available: can_read,
             usage_available: false,
+            model: fold.grok_models.get(&fact.id).cloned(),
+            model_basis: fold.grok_models.get(&fact.id).map(|_| "creation"),
+            reasoning_effort: None,
+            reasoning_effort_basis: None,
             proof,
         };
         if fact.active {
@@ -463,6 +552,9 @@ fn read_parent(
             }
         }
         if let (Some((_, at, status)), Some(event_id)) = (&fact.terminal, terminal) {
+            if engine == ReportedEngine::Grok && fact.binding.as_deref() == Some("") {
+                continue;
+            }
             terminals.push(ProviderTerminal {
                 child,
                 ended_at_ms: Some((at / 1000) as i64),
@@ -470,6 +562,14 @@ fn read_parent(
                 event_id,
             });
         }
+    }
+    if engine == ReportedEngine::Grok
+        && fold
+            .facts
+            .values()
+            .any(|f| f.terminal.is_some() && f.binding.as_deref() == Some(""))
+    {
+        terminals.clear();
     }
     let count = if fold.uncertain.is_empty() {
         Some(count)
@@ -485,7 +585,11 @@ fn read_parent(
         namespace: Some(ns),
         metadata: Some(metadata),
         scanning: false,
-        partial: false,
+        partial: engine == ReportedEngine::Grok
+            && fold
+                .facts
+                .values()
+                .any(|f| f.terminal.is_some() && f.binding.as_deref() == Some("")),
     };
     probe_page(
         sources,
@@ -531,6 +635,149 @@ fn probe_page(
         let Some(proof) = child.proof.as_mut() else {
             continue;
         };
+        if proof.engine == ReportedEngine::Grok {
+            let Some(id) = ReportedEngine::Grok.parse_session(proof.id()) else {
+                continue;
+            };
+            if !search.has_budget(256 * 1024, 64, 500, std::time::Duration::from_millis(250)) {
+                page.partial = true;
+                if deferred.is_none() {
+                    deferred = Some(index);
+                }
+                continue;
+            }
+            let has = |search: &mut Search,
+                       leaf: grok_cursor::Leaf,
+                       limit,
+                       page_partial: &mut bool|
+             -> Result<bool> {
+                let old_partial = search.partial;
+                let old_changed = search.changed;
+                search.partial = false;
+                search.changed = false;
+                let found = grok_cursor::visit_leaf(
+                    context,
+                    search,
+                    sources.grok.as_deref(),
+                    ReportedEngine::Grok,
+                    &id,
+                    limit,
+                    leaf,
+                    |search, child| {
+                        let metadata = child.file.metadata();
+                        if !child.still_named(context, search)? {
+                            return Ok(Some(false));
+                        }
+                        let same = grok_cursor::visit_leaf(
+                            context,
+                            search,
+                            sources.grok.as_deref(),
+                            ReportedEngine::Grok,
+                            &id,
+                            limit,
+                            leaf,
+                            |search, again| {
+                                Ok(Some(
+                                    again.file.metadata() == metadata
+                                        && again.still_named(context, search)?,
+                                ))
+                            },
+                        )? == Some(true);
+                        Ok(Some(same))
+                    },
+                )?;
+                if search.partial || search.changed {
+                    *page_partial = true;
+                }
+                search.partial = old_partial;
+                search.changed = old_changed;
+                Ok(found == Some(true))
+            };
+            child.usage_available = has(
+                search,
+                grok_cursor::Leaf::GrokUsage,
+                2 * 1024 * 1024,
+                &mut page.partial,
+            )?;
+            child.transcript_available = proof.is_terminal()
+                && has(
+                    search,
+                    grok_cursor::Leaf::Conversation,
+                    PARENT_LIMIT,
+                    &mut page.partial,
+                )?;
+            if !search.has_budget(512 * 1024, 96, 1000, std::time::Duration::from_millis(350)) {
+                page.partial = true;
+                continue;
+            }
+            // Optional observation shares the budget, but its own failures do not
+            // remove the already verified parent lifecycle or child capabilities.
+            let old_partial = search.partial;
+            let old_changed = search.changed;
+            search.partial = false;
+            search.changed = false;
+            let model = grok_cursor::visit_leaf(
+                context,
+                search,
+                sources.grok.as_deref(),
+                ReportedEngine::Grok,
+                &id,
+                PARENT_LIMIT,
+                grok_cursor::Leaf::Updates,
+                |search, record| {
+                    let size = record.file.metadata().len;
+                    let len = size.min(256 * 1024) as usize;
+                    let Some(bytes) =
+                        search.window(context, &record.file, size - len as u64, len)?
+                    else {
+                        return Ok(None);
+                    };
+                    let value = grok_model_observation(
+                        &bytes,
+                        proof.id(),
+                        proof.birth() / 1000,
+                        size > len as u64,
+                    );
+                    let meta = record.file.metadata();
+                    if !record.still_named(context, search)? {
+                        return Ok(None);
+                    }
+                    let same = grok_cursor::visit_leaf(
+                        context,
+                        search,
+                        sources.grok.as_deref(),
+                        ReportedEngine::Grok,
+                        &id,
+                        PARENT_LIMIT,
+                        grok_cursor::Leaf::Updates,
+                        |search, again| {
+                            Ok(Some(
+                                again.file.metadata() == meta
+                                    && again.still_named(context, search)?,
+                            ))
+                        },
+                    )? == Some(true);
+                    if !same {
+                        return Ok(None);
+                    }
+                    Ok(Some(value))
+                },
+            );
+            let probe_partial = search.partial;
+            let probe_changed = search.changed;
+            search.partial = old_partial;
+            search.changed = old_changed;
+            if probe_partial || probe_changed || model.is_err() {
+                page.partial = true;
+            }
+            if let Ok(Some(Some((model, effort)))) = model {
+                child.model = model;
+                child.model_basis = child.model.as_ref().map(|_| "session");
+                child.reasoning_effort = effort;
+                child.reasoning_effort_basis = child.reasoning_effort.as_ref().map(|_| "session");
+            }
+            continue;
+        }
         if proof.engine == ReportedEngine::Copilot {
             child.transcript_available = proof.terminal.is_some()
                 && !proof.public_invalid
@@ -637,12 +884,266 @@ fn probe_page(
     Ok(())
 }
 
+fn grok_model_observation(
+    bytes: &[u8],
+    child: &str,
+    born: u64,
+    partial_head: bool,
+) -> Option<(Option<String>, Option<String>)> {
+    let mut lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').collect();
+    let tail = lines.pop().unwrap_or_default();
+    if tail
+        .windows(b"\"model_changed\"".len())
+        .any(|w| w == b"\"model_changed\"")
+    {
+        return Some((None, None));
+    }
+    if partial_head && !lines.is_empty() {
+        lines.remove(0);
+    }
+    for line in lines.into_iter().rev() {
+        if !line
+            .windows(b"\"model_changed\"".len())
+            .any(|w| w == b"\"model_changed\"")
+        {
+            continue;
+        }
+        let Some(row) = crate::parse_line(line) else {
+            return Some((None, None));
+        };
+        if row["method"] != "_x.ai/session/update"
+            || row["params"]["update"]["sessionUpdate"] != "model_changed"
+        {
+            continue;
+        }
+        let p = &row["params"];
+        let u = &p["update"];
+        if p["sessionId"].as_str() != Some(child)
+            || !p["_meta"]["agentTimestampMs"]
+                .as_u64()
+                .is_some_and(|n| n >= born && n <= 9_007_199_254_740_991)
+        {
+            return Some((None, None));
+        }
+        let model = u["model_id"]
+            .as_str()
+            .filter(|s| {
+                !s.is_empty()
+                    && s.encode_utf16().count() <= 128
+                    && !s
+                        .chars()
+                        .any(|c| c <= '\u{1f}' || ('\u{7f}'..='\u{9f}').contains(&c))
+            })
+            .map(str::to_owned);
+        let effort = u["reasoning_effort"]
+            .as_str()
+            .filter(|s| {
+                matches!(
+                    *s,
+                    "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+                )
+            })
+            .map(str::to_owned);
+        return Some((model, effort));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::source::tests::{Temporary, run};
     use serde_json::json;
     use std::fs;
+    #[test]
+    fn grok_model_change_replaces_creation_and_clears_partial_update() {
+        let child = "22222222-2222-4222-8222-222222222222";
+        let row = json!({"method":"_x.ai/session/update","params":{"sessionId":child,"update":{"sessionUpdate":"model_changed","model_id":"grok-v2","reasoning_effort":"high"},"_meta":{"agentTimestampMs":12}}});
+        assert_eq!(
+            grok_model_observation(format!("{}\n", row).as_bytes(), child, 10, false),
+            Some((Some("grok-v2".into()), Some("high".into())))
+        );
+        assert_eq!(
+            grok_model_observation(b"{\"model_changed\"", child, 10, false),
+            Some((None, None))
+        );
+        assert_eq!(
+            grok_model_observation(format!("{}\n", row).as_bytes(), child, 13, false),
+            Some((None, None))
+        );
+    }
+    #[tokio::test]
+    async fn grok_uses_child_ledger_and_formal_terminal_history() {
+        let home = Temporary::new();
+        let parent = "11111111-1111-4111-8111-111111111111";
+        let child = "22222222-2222-4222-8222-222222222222";
+        let root = home.0.join(".grok/sessions/one");
+        let parent_dir = root.join(parent);
+        let child_dir = root.join(child);
+        fs::create_dir_all(&parent_dir).unwrap();
+        fs::create_dir_all(&child_dir).unwrap();
+        let event = |kind: &str, e: &str, at: u64, extra: serde_json::Value| {
+            let mut update = json!({"sessionUpdate":kind,"child_session_id":child,"subagent_id":child,"attempt_id":"a"});
+            update
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            json!({"method":"_x.ai/session/update","params":{"sessionId":parent,"update":update,"_meta":{"eventId":e,"agentTimestampMs":at}}})
+        };
+        let start = event(
+            "subagent_spawned",
+            "start",
+            1,
+            json!({"parent_session_id":parent,"model":"grok-child"}),
+        );
+        let finish = event(
+            "subagent_finished",
+            "finish",
+            2,
+            json!({"status":"completed"}),
+        );
+        fs::write(
+            parent_dir.join("updates.jsonl"),
+            format!("{}\n{}\n", start, finish),
+        )
+        .unwrap();
+        fs::write(
+            child_dir.join("chat_history.jsonl"),
+            format!("{}\n", json!({"type":"assistant","content":"result"})),
+        )
+        .unwrap();
+        fs::write(child_dir.join("usage.json"),json!({"sessionId":child,"updatedAt":"2026-12-01T00:00:00Z","session":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":10,"cacheCreationTokens":5,"reasoningTokens":2,"totalTokens":120,"modelCalls":1,"costUsdTicks":123456789}}).to_string()).unwrap();
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        run(move |ctx| {
+            let parent = ReportedEngine::Grok.parse_session(parent).unwrap();
+            let (_, page) = roots.provider_children(
+                ctx,
+                ReportedEngine::Grok,
+                &parent,
+                ProviderParentScan::default(),
+            )?;
+            assert_eq!(page.count, Some(0));
+            assert_eq!(page.terminals.len(), 1);
+            let proof = page.terminals[0].child.proof.as_ref().unwrap();
+            let (_, usage) = roots.provider_child_usage(
+                ctx,
+                ReportedEngine::Grok,
+                &parent,
+                proof,
+                Default::default(),
+            )?;
+            let usage = usage.unwrap();
+            assert_eq!(usage.tokens.unwrap().total, Some(120));
+            assert_eq!(usage.cost_ticks, Some(123456789));
+            let transcript = roots.provider_child_transcript(
+                ctx,
+                ReportedEngine::Grok,
+                &parent,
+                proof,
+                [1; 16],
+                None,
+            )?;
+            assert_eq!(transcript.entries[0].text, "result");
+            fs::create_dir_all(home.0.join(".grok/sessions/two").join(child)).unwrap();
+            assert!(
+                roots
+                    .provider_child_usage(
+                        ctx,
+                        ReportedEngine::Grok,
+                        &parent,
+                        proof,
+                        Default::default()
+                    )?
+                    .1
+                    .is_none()
+            );
+            Ok(())
+        })
+        .await;
+    }
+    #[tokio::test]
+    async fn grok_optional_model_probe_failure_keeps_usage_and_empty_attempt_terminal_is_partial() {
+        let home = Temporary::new();
+        let parent = "11111111-1111-4111-8111-111111111111";
+        let child1 = "22222222-2222-4222-8222-222222222222";
+        let child2 = "33333333-3333-4333-8333-333333333333";
+        let root = home.0.join(".grok/sessions/one");
+        let parent_dir = root.join(parent);
+        let child1_dir = root.join(child1);
+        let child2_dir = root.join(child2);
+        fs::create_dir_all(&parent_dir).unwrap();
+        fs::create_dir_all(&child1_dir).unwrap();
+        fs::create_dir_all(&child2_dir).unwrap();
+        let spawn1 = json!({"method":"_x.ai/session/update","params":{"sessionId":parent,"update":{"sessionUpdate":"subagent_spawned","child_session_id":child1,"subagent_id":child1,"attempt_id":"a","parent_session_id":parent,"model":"grok-init"},"_meta":{"eventId":"s1","agentTimestampMs":1}}});
+        let spawn2 = json!({"method":"_x.ai/session/update","params":{"sessionId":parent,"update":{"sessionUpdate":"subagent_spawned","child_session_id":child2,"subagent_id":child2,"parent_session_id":parent},"_meta":{"eventId":"s2","agentTimestampMs":2}}});
+        let finish2 = json!({"method":"_x.ai/session/update","params":{"sessionId":parent,"update":{"sessionUpdate":"subagent_finished","child_session_id":child2,"subagent_id":child2,"status":"completed"},"_meta":{"eventId":"f2","agentTimestampMs":3}}});
+        fs::write(
+            parent_dir.join("updates.jsonl"),
+            format!("{spawn1}\n{spawn2}\n{finish2}\n"),
+        )
+        .unwrap();
+        fs::write(child1_dir.join("usage.json"), json!({"sessionId":child1,"updatedAt":"2026-12-01T00:00:00Z","session":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":10,"cacheCreationTokens":5,"reasoningTokens":2,"totalTokens":120,"modelCalls":1}}).to_string()).unwrap();
+        // Make child1 updates.jsonl a symlink so optional model probe fails closed without dropping usage_available.
+        std::os::unix::fs::symlink(
+            parent_dir.join("updates.jsonl"),
+            child1_dir.join("updates.jsonl"),
+        )
+        .unwrap();
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        run(move |ctx| {
+            let parent = ReportedEngine::Grok.parse_session(parent).unwrap();
+            let (_, page) = roots.provider_children(
+                ctx,
+                ReportedEngine::Grok,
+                &parent,
+                ProviderParentScan::default(),
+            )?;
+            assert_eq!(page.count, Some(1));
+            assert_eq!(page.items.len(), 1);
+            assert!(page.items[0].usage_available);
+            assert!(!page.items[0].transcript_available);
+            assert_eq!(page.items[0].model.as_deref(), Some("grok-init"));
+            assert_eq!(page.items[0].model_basis, Some("creation"));
+            assert!(page.terminals.is_empty());
+            assert!(page.partial);
+            Ok(())
+        })
+        .await;
+    }
+    #[tokio::test]
+    async fn grok_many_children_reserve_budget_for_parent_recheck() {
+        let home = Temporary::new();
+        let parent = "11111111-1111-4111-8111-111111111111";
+        let root = home.0.join(".grok/sessions/one");
+        let parent_dir = root.join(parent);
+        fs::create_dir_all(&parent_dir).unwrap();
+        let mut lines = String::new();
+        for i in 1..=30u32 {
+            let child = format!("22222222-2222-4222-8222-{i:012}");
+            let child_dir = root.join(&child);
+            fs::create_dir_all(&child_dir).unwrap();
+            fs::write(child_dir.join("usage.json"), json!({"sessionId":child,"updatedAt":"2026-12-01T00:00:00Z","session":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":10,"cacheCreationTokens":5,"reasoningTokens":2,"totalTokens":120,"modelCalls":1}}).to_string()).unwrap();
+            lines.push_str(&json!({"method":"_x.ai/session/update","params":{"sessionId":parent,"update":{"sessionUpdate":"subagent_spawned","child_session_id":child,"subagent_id":child,"attempt_id":"a","parent_session_id":parent},"_meta":{"eventId":format!("s{i}"),"agentTimestampMs":i as u64}}}).to_string());
+            lines.push('\n');
+        }
+        fs::write(parent_dir.join("updates.jsonl"), lines).unwrap();
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        run(move |ctx| {
+            let parent = ReportedEngine::Grok.parse_session(parent).unwrap();
+            let (_, page) = roots.provider_children(
+                ctx,
+                ReportedEngine::Grok,
+                &parent,
+                ProviderParentScan::default(),
+            )?;
+            assert_eq!(page.status, "ok");
+            assert_eq!(page.count, Some(30));
+            assert_eq!(page.items.len(), 30);
+            assert!(page.items.iter().any(|c| c.usage_available));
+            Ok(())
+        })
+        .await;
+    }
     #[tokio::test]
     async fn copilot_terminal_without_public_messages_remains_history_only() {
         let home = Temporary::new();

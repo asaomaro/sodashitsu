@@ -9,12 +9,12 @@ use std::{collections::BTreeSet, sync::Mutex};
 const MAX: u64 = 2 * 1024 * 1024;
 #[derive(Default)]
 pub(super) struct Cache(Mutex<BTreeSet<String>>);
-struct Claim<'a> {
+pub(super) struct Claim<'a> {
     cache: &'a Cache,
     id: String,
 }
 impl Cache {
-    fn claim(&self, id: &str) -> Result<Claim<'_>> {
+    pub(super) fn claim(&self, id: &str) -> Result<Claim<'_>> {
         let mut held = self
             .0
             .lock()

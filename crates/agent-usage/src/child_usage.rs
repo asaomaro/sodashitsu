@@ -167,6 +167,9 @@ impl Accumulator {
             partial: self.partial || scanning,
             scanning,
             basis: "transcript",
+            cost_ticks: None,
+            cost_partial: None,
+            cost_as_of_ms: None,
         })
     }
 }

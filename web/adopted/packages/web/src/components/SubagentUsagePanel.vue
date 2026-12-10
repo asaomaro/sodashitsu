@@ -17,6 +17,7 @@ const props = withDefaults(
     reportRevision?: string;
     historySource?: ReportRef;
     initialStartedAt?: number;
+    initialBirthWitness?: string;
     active?: boolean;
     initialOpen?: boolean;
     open?: boolean | null;
@@ -47,7 +48,7 @@ const identity = computed(() => {
   const child = session.panes
     .get(props.paneId)
     ?.agent?.subagents?.items.find((c) => c.id === props.agentId);
-  return JSON.stringify([parent, props.agentId, child ? child.startedAt ?? null : initialBirth ?? null]);
+  return JSON.stringify([parent, props.agentId, child ? child.startedAt ?? null : initialBirth ?? null, child ? child.birthWitness ?? null : props.initialBirthWitness ?? null]);
 });
 const view = computed(() => subagentUsageView(state.value));
 let reader: NativeChildUsage | null = null,
@@ -70,7 +71,8 @@ watch(
     reader = new NativeChildUsage(native,props.paneId,props.agentId,revision,birth,
       value => { if (g === generation) state.value = value; },
       () => expanded.value && props.active && document.visibilityState !== "hidden",
-      props.historyEntryId && props.historySource ? {entryId:props.historyEntryId,source:props.historySource} : undefined);
+      props.historyEntryId && props.historySource ? {entryId:props.historyEntryId,source:props.historySource} : undefined,
+      props.historyEntryId ? undefined : (props.initialBirthWitness ?? child?.birthWitness));
     reader.start();
   },
   { immediate: true, flush: "sync" },
@@ -87,7 +89,8 @@ watch([expanded, () => props.active], ([open, active]) => {
   reader = new NativeChildUsage(native, props.paneId, props.agentId, revision, birth,
     value => { if (g === generation) state.value = value; },
     () => expanded.value && props.active && document.visibilityState !== "hidden",
-      props.historyEntryId && props.historySource ? {entryId:props.historyEntryId,source:props.historySource} : undefined);
+      props.historyEntryId && props.historySource ? {entryId:props.historyEntryId,source:props.historySource} : undefined,
+      props.historyEntryId ? undefined : (props.initialBirthWitness ?? child?.birthWitness));
   reader.start();
 });
 function visible(): void {

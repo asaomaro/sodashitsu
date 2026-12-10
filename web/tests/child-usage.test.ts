@@ -38,3 +38,11 @@ it('rejects missing input, unknown source and missing selection',()=>{
   expect(()=>childUsage({...row,usage:{...usage,source:'unknown'}},selection,'child')).toThrow();
   expect(()=>childUsage({...row,selection_id:null},selection,'child')).toThrow();
 });
+it('accepts only reported Grok subtree cost and keeps independent partial cost',()=>{
+  const grok={...usage,source:'grok-usage',consumption_scope:'subtree',basis:'cumulative',observed_at_ms:1,tokens:{input:85,output:20,cache_read:10,cache_write:5,total:120,reasoning:2},cost_usd:0.0123456789,cost_as_of_ms:1,cost_partial:true};
+  expect(childUsage({...row,usage:grok},selection,'child').result.usage).toMatchObject({source:'grok-usage',consumptionScope:'subtree',costUsd:0.0123456789,costAsOf:1,costPartial:true,tokens:{total:120,basis:'cumulative'}});
+  expect(()=>childUsage({...row,usage:{...grok,cost_usd:0}},selection,'child')).toThrow();
+  const {cost_usd:_cost,cost_as_of_ms:_at,...noCost}=grok;
+  expect(childUsage({...row,usage:noCost},selection,'child').result.usage?.costPartial).toBe(true);
+  expect(()=>childUsage({...row,usage:{...noCost,cost_as_of_ms:1}},selection,'child')).toThrow();
+});
