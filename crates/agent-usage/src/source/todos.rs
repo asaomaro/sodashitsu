@@ -271,7 +271,112 @@ pub(super) fn snapshot(
                 }
             })
         }
-        ReportedEngine::Grok | ReportedEngine::Cursor => None,
+        ReportedEngine::Grok | ReportedEngine::Cursor => {
+            if row["schema_version"] == 1 && row["payload_schema_version"] == 1 {
+                let event = row["payload"]
+                    .get("event")
+                    .filter(|v| !v.is_null())
+                    .or_else(|| row["payload"]["record"].get("fact"));
+                if let Some(event) = event.filter(|e| e["kind"] == "todo_snapshot_updated") {
+                    return Some(provider_normalize(&event["items"], partial));
+                }
+            }
+            if row["type"] == "tool.execution_start" {
+                let d = &row["data"];
+                if matches!(
+                    d["toolName"].as_str(),
+                    Some("TodoWrite" | "write_todos" | "update_todo" | "update_plan")
+                ) {
+                    let args = match d.get("arguments") {
+                        Some(Value::String(s)) => serde_json::from_str::<Value>(s).ok(),
+                        Some(v) => Some(v.clone()),
+                        None => None,
+                    };
+                    return Some(match args {
+                        Some(args) => provider_normalize(
+                            args.get("todos")
+                                .filter(|v| !v.is_null())
+                                .or_else(|| args.get("plan").filter(|v| !v.is_null()))
+                                .or_else(|| args.get("items"))
+                                .unwrap_or(&Value::Null),
+                            partial,
+                        ),
+                        None => {
+                            *partial = true;
+                            None
+                        }
+                    });
+                }
+            } else if row["type"] == "PLANNER_RESPONSE" {
+                if let Some(tools) = row.get("tool_calls").and_then(Value::as_array) {
+                    let mut found = None;
+                    for tool in tools {
+                        if !matches!(
+                            tool["name"].as_str(),
+                            Some("TodoWrite" | "write_todos" | "update_todo" | "update_plan")
+                        ) {
+                            continue;
+                        }
+                        let args = match tool.get("args") {
+                            Some(Value::String(s)) => serde_json::from_str::<Value>(s).ok(),
+                            Some(v) => Some(v.clone()),
+                            None => None,
+                        };
+                        found = Some(match args {
+                            Some(args) => provider_normalize(
+                                args.get("todos")
+                                    .filter(|v| !v.is_null())
+                                    .or_else(|| args.get("plan").filter(|v| !v.is_null()))
+                                    .or_else(|| args.get("items"))
+                                    .unwrap_or(&Value::Null),
+                                partial,
+                            ),
+                            None => {
+                                *partial = true;
+                                None
+                            }
+                        });
+                    }
+                    if found.is_some() {
+                        return found;
+                    }
+                }
+            }
+            if let Some(blocks) = row
+                .get("message")
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_array)
+            {
+                let mut found = None;
+                for block in blocks {
+                    if block["type"] == "tool_use" && block["name"] == "TodoWrite" {
+                        found = Some(provider_normalize(&block["input"]["todos"], partial));
+                    }
+                }
+                if found.is_some() {
+                    return found;
+                }
+            }
+            let p = &row["payload"];
+            if row["type"] == "response_item"
+                && p["type"] == "function_call"
+                && p["name"]
+                    .as_str()
+                    .is_some_and(|s| s == "update_plan" || s.ends_with(".update_plan"))
+            {
+                let args = p["arguments"]
+                    .as_str()
+                    .and_then(|s| serde_json::from_str::<Value>(s).ok());
+                return Some(match args {
+                    Some(args) => provider_normalize(&args["plan"], partial),
+                    None => {
+                        *partial = true;
+                        None
+                    }
+                });
+            }
+            None
+        }
     }
 }
 fn cap_output(items: &mut Vec<TodoItem>, partial: &mut bool) {
@@ -295,9 +400,6 @@ impl Sources {
         engine: ReportedEngine,
         session: &SessionId,
     ) -> Result<TodoContent> {
-        if matches!(engine, ReportedEngine::Grok | ReportedEngine::Cursor) {
-            return Ok(unavailable(TodoReason::Unsupported, false));
-        }
         let result = self.with_conversation_record(
             context,
             engine,
@@ -379,7 +481,11 @@ impl Sources {
                     }
                     None if matches!(
                         engine,
-                        ReportedEngine::Copilot | ReportedEngine::Agy | ReportedEngine::Muse
+                        ReportedEngine::Copilot
+                            | ReportedEngine::Agy
+                            | ReportedEngine::Muse
+                            | ReportedEngine::Grok
+                            | ReportedEngine::Cursor
                     ) =>
                     {
                         unavailable(TodoReason::Unsupported, false)
@@ -932,6 +1038,134 @@ mod file_tests {
             assert_eq!(empty.state, TodoState::Available);
             assert!(!empty.partial);
             assert!(empty.items.is_empty());
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn grok_and_cursor_read_common_todo_snapshots_and_mark_absent_as_unsupported() {
+        let home = Temporary::new();
+        let grok_id = "11111111-1111-4111-8111-111111111111";
+        let grok_empty_id = "22222222-2222-4222-8222-222222222222";
+        let grok_none_id = "33333333-3333-4333-8333-333333333333";
+        let cursor_id = "44444444-4444-4444-8444-444444444444";
+        let cursor_invalid_id = "55555555-5555-4555-8555-555555555555";
+
+        let grok_group = home.0.join(".grok/sessions/g1");
+        fs::create_dir_all(grok_group.join(grok_id)).unwrap();
+        fs::create_dir_all(grok_group.join(grok_empty_id)).unwrap();
+        fs::create_dir_all(grok_group.join(grok_none_id)).unwrap();
+        fs::write(
+            grok_group.join(grok_id).join("chat_history.jsonl"),
+            format!(
+                "{}\n{}\n",
+                json!({"type":"assistant","content":"working"}),
+                json!({"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[{"id":"1","content":"check grok","status":"inProgress"}]}}]}})
+            ),
+        )
+        .unwrap();
+        fs::write(
+            grok_group.join(grok_empty_id).join("chat_history.jsonl"),
+            format!(
+                "{}\n",
+                json!({"type":"response_item","payload":{"type":"function_call","name":"update_plan","arguments":"{\"plan\":[]}"}})
+            ),
+        )
+        .unwrap();
+        fs::write(
+            grok_group.join(grok_none_id).join("chat_history.jsonl"),
+            format!("{}\n", json!({"type":"user","content":"no todos here"})),
+        )
+        .unwrap();
+
+        let cursor_group = home.0.join(".cursor/projects/p1/agent-transcripts");
+        fs::create_dir_all(cursor_group.join(cursor_id)).unwrap();
+        fs::create_dir_all(cursor_group.join(cursor_invalid_id)).unwrap();
+        fs::write(
+            cursor_group
+                .join(cursor_id)
+                .join(format!("{cursor_id}.jsonl")),
+            format!(
+                "{}\n",
+                json!({"type":"tool.execution_start","data":{"toolName":"write_todos","arguments":{"todos":[{"id":"a","text":"cursor step","status":"completed"}]}}})
+            ),
+        )
+        .unwrap();
+        // Valid older snapshot followed by an invalid newer snapshot must fail closed.
+        fs::write(
+            cursor_group
+                .join(cursor_invalid_id)
+                .join(format!("{cursor_invalid_id}.jsonl")),
+            format!(
+                "{}\n{}\n",
+                json!({"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":[{"id":"old","content":"stale","status":"pending"}]}}]}}),
+                json!({"message":{"content":[{"type":"tool_use","name":"TodoWrite","input":{"todos":"not-an-array"}}]}})
+            ),
+        )
+        .unwrap();
+
+        let roots = Sources::new(Some(home.0.clone()), None, None);
+        run(move |context| {
+            let grok = roots.todos(
+                context,
+                ReportedEngine::Grok,
+                &ReportedEngine::Grok.parse_session(grok_id).unwrap(),
+            )?;
+            assert_eq!(grok.state, TodoState::Available);
+            assert!(!grok.partial);
+            assert_eq!(grok.items.len(), 1);
+            assert_eq!(grok.items[0].text, "check grok");
+            assert_eq!(grok.items[0].status, TodoStatus::InProgress);
+
+            let grok_empty = roots.todos(
+                context,
+                ReportedEngine::Grok,
+                &ReportedEngine::Grok.parse_session(grok_empty_id).unwrap(),
+            )?;
+            assert_eq!(grok_empty.state, TodoState::Available);
+            assert!(!grok_empty.partial);
+            assert!(grok_empty.items.is_empty());
+
+            let grok_none = roots.todos(
+                context,
+                ReportedEngine::Grok,
+                &ReportedEngine::Grok.parse_session(grok_none_id).unwrap(),
+            )?;
+            assert_eq!(grok_none.state, TodoState::Unavailable);
+            assert_eq!(grok_none.reason, Some(TodoReason::Unsupported));
+            assert!(!grok_none.partial);
+
+            let cursor = roots.todos(
+                context,
+                ReportedEngine::Cursor,
+                &ReportedEngine::Cursor.parse_session(cursor_id).unwrap(),
+            )?;
+            assert_eq!(cursor.state, TodoState::Available);
+            assert_eq!(cursor.items.len(), 1);
+            assert_eq!(cursor.items[0].text, "cursor step");
+            assert_eq!(cursor.items[0].status, TodoStatus::Completed);
+
+            let cursor_invalid = roots.todos(
+                context,
+                ReportedEngine::Cursor,
+                &ReportedEngine::Cursor
+                    .parse_session(cursor_invalid_id)
+                    .unwrap(),
+            )?;
+            assert_eq!(cursor_invalid.state, TodoState::Unavailable);
+            assert_eq!(cursor_invalid.reason, Some(TodoReason::Limited));
+            assert!(cursor_invalid.partial);
+
+            // Ambiguous duplicate Grok directory fails closed as Unreadable.
+            fs::create_dir_all(home.0.join(".grok/sessions/g2").join(grok_id)).unwrap();
+            let dup = roots.todos(
+                context,
+                ReportedEngine::Grok,
+                &ReportedEngine::Grok.parse_session(grok_id).unwrap(),
+            )?;
+            assert_eq!(dup.state, TodoState::Unavailable);
+            assert_eq!(dup.reason, Some(TodoReason::Unreadable));
             Ok(())
         })
         .await;

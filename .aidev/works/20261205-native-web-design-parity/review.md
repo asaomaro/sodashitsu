@@ -132,3 +132,6 @@ D122実行補完: 同じ通常pair/採用VueでGrok/Cursorの数値・費用／�
   - [must][conv:-] 終了済み現在attemptへの別`eventId`の`subagent_finished`が`fact.terminal`を上書きする / 対応: `provider_children_fold.rs`で`!fact.active`時に`self.invalid = true`とし回帰試験を追加。
   - 既出`(child, attempt)`への重複`subagent_spawned`をinvalid化すべきとの指摘は、原典`GrokSubagentRecords.ts:47-48`および`design-v2.md:9`（「同じspawnの再送は無作用」）と照合し取り下げ。
 - 修正差分のみの独立再点検でMust0/Should0を確認。通常release `soda`、隔離GUI（`grok-child-history.png`目視確認）、対象server8件が成功。正式T4全体点検・cross・fresh finalの代替にはしない。
+
+## D124 限定点検（正式T4全体点検の前）
+- 別コンテキスト独立点検（`crates/agent-usage/src/source/todos.rs`）は Must 0 / Should 0。共通スナップショット形式のみの一致、最新不正時のfail-closed（`Limited`）、未検出時`Unsupported`・明示空`Available([])`、および`still_named`・重複ディレクトリ拒否の維持を確認。正式T4全体点検の代替にはしない。

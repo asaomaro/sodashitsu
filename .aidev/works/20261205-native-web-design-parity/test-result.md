@@ -2511,3 +2511,8 @@ D122は通常candidate/既存Vueと対象domain/protocol/CLI/Web/serverで限定
 - 隔離GUI検証: `check-grok-children.mjs`（D123 `soda`＋D122 `sodactl`＋`candidate-d123-v1`）exit0/16s、`/tmp/soda-agy-gui-r5PTYg/result.json`（`PASS`）。現在子一覧（`GROK_CHILD_OBJECTIVE`・`fixture-child-model high`）・birth witness付き`child_usage_open`・子利用量120/`$0.1`（親99,999と分離）・終了後の正式履歴から公開本文`GROK_CHILD_PUBLIC`と子利用量120/`$0.1`（`grok-usage`/`subtree`/`cumulative`）・`child_send` 0件・JS errors 0を確認。`grok-child-history.png`を目視確認済み。実vendor/実モデル実行の証拠にはしない。
 - 対象server libtest: `cargo test --release --locked -p sodashitsu-server --lib` ビルド1回（11m04s、SHA `c1531e7a8c504eb6c9fe7b6d68e5f7540c8d7545f994e0e62ae72102567eb8e1`）。`grok_child_displayed_birth_and_formal_history_are_distinct`（A表示→同UUID B spawn→A open拒否→B live 120→active transcript拒否→B終了後live grant拒否→正式履歴usage 120+USD・本文→新attempt C後の旧履歴usage/本文拒否）および関連provider/codex_children 7件の計8件（重複除く）すべてPASS。
 - scoped `rustfmt --edition 2024 --config skip_children=true` 16ファイル、`git diff --check` 異常なし。T4残差・正式T4/cross/fresh final・committed別worktree smoke・配布切替・T6/T7・main統合は継続、受入重み82.7%/完全67.2%は据置き。
+
+## D124 限定検証（Grok/Cursor共通ToDo）
+対象HEAD `97579454` 上の `crates/agent-usage/src/source/todos.rs`（元からの別所有11path WIPは不変更・対象外）。
+- `cargo test --release --locked -p sodashitsu-agent-usage -- source::todos:: --test-threads=2` exit0（12件PASS、新規 `grok_and_cursor_read_common_todo_snapshots_and_mark_absent_as_unsupported` を含む）。Grok/Cursor の有効スナップショット・明示空・未検出時 `Unsupported`・最新不正時 `Limited`・重複ディレクトリ時 `Unreadable` を確認。
+- scoped `rustfmt`・`git diff --check`・`./scripts/aidev verify --strict` PASS。server再ビルドと実GUIは次段のバッチへ集約、正式T4・進捗率は据置き。
