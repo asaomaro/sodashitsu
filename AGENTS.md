@@ -1,6 +1,6 @@
 # Sodashitsu Rust版
 
-作業フォルダは利用者指定の`/workspaces/sodashiitsu-rust`。製品名Sodashitsu、server/端末版は`soda`、外部CLIは`sodactl`。
+作業フォルダは`/workspaces/sodashitsu-rust`。製品名Sodashitsu、server/端末版は`soda`、外部CLIは`sodactl`。
 
 ## 最優先方針（2026-11-15）
 完全に新規利用を始めるユーザー向け。Node版の初回引継ぎ/旧保存・認証形式/後方互換/JSやxtermのquirk再現は本体から削除し、今後実装しない。設定変換が必要になった場合だけ独立コンバーターとし、本体へ組み込まない。旧workの互換受入やgolden完全一致指示は失効した。最新は`docs/migration/policy.md`と`.aidev/works/20261115-native-sodashitsu/`。

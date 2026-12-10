@@ -2,7 +2,7 @@
 
 ## 再開場所と最初の操作
 
-- 作業フォルダは `/workspaces/sodashiitsu-rust`（sodashiitsu は ii）。`/workspaces/sodashitsu` はTypeScript版であり編集しない。
+- 作業フォルダは `/workspaces/sodashitsu-rust`。`/workspaces/sodashitsu` はTypeScript版であり編集しない。
 - ブランチは `feature/native-workspace-organization`。同じフォルダで再開する。新規cloneだけでは未コミットの既存作業・`.git` 内の私有提案や検証成果物は引き継がれない。
 - `AGENTS.md`、この文書、`.aidev/current`、current workの `state.yml`・`tasks.md`・`decisions.md`・`review.md`・`test-result.md` を読む。
 - aidevスキルが使えるエージェントでは `aidev-00-start` から再開。スキルが未登録なら `/home/asaomaro/.agents/skills/aidev-00-start/SKILL.md` と共通 `protocol.md` を読み、リポジトリの `./scripts/aidev` を使う。状態・metricsを手で編集しない。
@@ -63,3 +63,7 @@ Grokの現在子一覧→子自身のsubtree台帳→正式終了履歴から公
 - 各完了単位をlocal commitし作業ブランチへpush。PR不要、履歴を保持する。mainへは全体の正式検証・独立最終review後にmergeする。
 
 引き継ぎ時点でcompiler/GUI/試験/サブエージェントの実行はない。利用者は別エージェントへの引き継ぎを依頼しており、ここから元セッションは製品実装を進めない。
+
+## 作業フォルダ名の訂正（2026-12-10）
+
+実フォルダを `/workspaces/sodashitsu-rust` へ変更した。Gitのworktree接続を修復し、現在の引継ぎ資料・D123草案のパスと私有実行helperを更新した。過去の実行receipt/logにある旧パスは当時の実行場所なので書き換えていない。古い私有recipeを再実行するときは、main作業フォルダの絶対パスとcwdを現在の名前に直して使う。既存のsmoke用worktreeのフォルダ名は変更していない。バイナリ・検証結果は再作成していない。

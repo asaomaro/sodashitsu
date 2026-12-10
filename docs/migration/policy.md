@@ -18,7 +18,7 @@
 
 ## 進め方
 
-`/workspaces/sodashiitsu-rust`でfull/autonomous aidevを使い、必要な利用者判断以外で停止しない。各taskを検証・必要な独立点検後にlocal commitし、その都度GitHubの作業ブランチへpushする。Rust移行ではPRを作成せず、workの結合検証・独立最終review・strict検査を通した作業ブランチをmainへ自律的にmergeし、mainもpushする。コミット履歴を保持し、squash/rebase/force pushはしない。main更新を取り込んだ修正や競合解消には、影響する検証と独立点検を行う。この運用は2026-11-29の利用者指示による。
+`/workspaces/sodashitsu-rust`でfull/autonomous aidevを使い、必要な利用者判断以外で停止しない。各taskを検証・必要な独立点検後にlocal commitし、その都度GitHubの作業ブランチへpushする。Rust移行ではPRを作成せず、workの結合検証・独立最終review・strict検査を通した作業ブランチをmainへ自律的にmergeし、mainもpushする。コミット履歴を保持し、squash/rebase/force pushはしない。main更新を取り込んだ修正や競合解消には、影響する検証と独立点検を行う。この運用は2026-11-29の利用者指示による。
 
 元repo `/workspaces/sodashitsu`、固定参照 `/workspaces/sodashitsu-main-live-assistant-agents`、稼働server・実state・資格情報には触れない。参照元は必要な機能の調査/性能比較だけに用い、旧実装とのbyte/quirk一致を受入条件にしない。
 
