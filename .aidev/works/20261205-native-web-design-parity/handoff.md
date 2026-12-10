@@ -67,3 +67,12 @@ Grokの現在子一覧→子自身のsubtree台帳→正式終了履歴から公
 ## 作業フォルダ名の訂正（2026-12-10）
 
 実フォルダを `/workspaces/sodashitsu-rust` へ変更した。Gitのworktree接続を修復し、現在の引継ぎ資料・D123草案のパスと私有実行helperを更新した。過去の実行receipt/logにある旧パスは当時の実行場所なので書き換えていない。古い私有recipeを再実行するときは、main作業フォルダの絶対パスとcwdを現在の名前に直して使う。既存のsmoke用worktreeのフォルダ名は変更していない。バイナリ・検証結果は再作成していない。
+
+
+## 不要な検証フォルダの整理（2026-12-10）
+
+利用者の指示により、稼働プロセスのcwdと未保存変更を確認し、Rustの旧検証worktree27個と、TypeScriptのmainへ統合済みworktree4個を `git worktree remove` で削除した。Git履歴・既存ブランチは削除していない。`/workspaces`直下の関連フォルダは40個から9個になった。
+
+開発本体 `sodashitsu` / `sodashitsu-rust`、参照元 `sodashitsu-main-live-assistant-agents` と、TS側の未統合6worktree（final-unit-fixtures、native-prepare-null、signin-cleanup、signin-policy-fix、transport-final-timers、transport-zero-custom）は保全した。Rust本体の既存11path WIP、D123草案、保存済みbinary/receiptと共有web依存は保持している。
+
+旧kitty-cli-smokeの未保存metrics.yml 1件は `.git/verification-folder-cleanup-backup/` に元ファイルとpatchを退避。削除計画・HEAD・依存symlink・実行結果は `.git/verification-folder-cleanup-{inventory,ts-audit,plan,results}.json` に保存した。残った未統合worktreeの整理はこの削除に含めない。従来の `sodashitsu-local-work-smoke-dec04` も削除済みのため、正式smoke時は現在のコミットから新しい隔離worktreeを作成する。
