@@ -638,3 +638,10 @@ D121統合時の一次補正: 固定PastSessions.vueの種類フィルターは5
 - 設定/検証: Cursorのdesired current-setはstart/afterの2登録で点検し、必要な登録の欠落を通常のNeedsUpdateとして既存更新で補う。旧形式専用の移行処理は作らない。まずprotocol/domain/CLI/codecの短い対象試験、続いて既存server所有/公開と既存Vue代表をまとめて検証する。実vendorのafter payload/祖先形・自然発火は制御fixtureと区別する。正式T4の受入は残差全体の完了後。
 
 D122一次確認の補足: installed Cursor公開bundleの純hooks validatorはroot versionのJS number整数>=1を要求する。新規configはversion:1、存在する無効versionは拒否し、有効な既存versionを保持する。D121通常binaryの実設定画面から新規導入した実出力がversion欠如で拒否される負対照を取得した。これは現在の設定生成の不具合修正であり、旧設定の救済readerや移行処理を追加する理由にはしない。plugin loaderのvalidator呼出しとbundled hook writerは静的に確認したが、実Cursorの自然発火とは区別する。
+
+
+## D123: Grokの現在子と正式終了履歴を既存の一覧・本文・利用量へ接続する
+- 背景: D122の親利用量とCursor afterを7c2ce82aでcommit/push。通常pair/既存Vue・対象server14が成功し、T4のGrok子対応が残る。rootは固定TS GrokSubagentRecords/Reader/GrokChildObservations/SubagentUsageResolver+Serviceと正式history統合fixtureを全文一次読解、既存Rust provider scan/selection/codecと照合した。Sol私有設計v2と独立Sol再点検（4Must/4Should→未解決0）をrootが読解した。
+- 決定: 親updates.jsonlの正式_x.ai/session/updateからmembership/attempt/進行/正式終了をfoldし、既存ProviderParentScan/ProviderChildRef/child view ownershipへGrokだけを追加する。512MiB・4MiB/回・256KiB行、20k events/256children/256attempts-per-childの上限、同event異値/不正正式更新/曖昧なlocatorは不明とする。exact Updates locator/安定FDと親子の再照合を共有し、親本文・親台帳の存在から権限を作らない。
+- 選択と値: 現子の初回usage openはGrok専用のopaque birth witnessとfresh proofで同attemptへ固定する。正式履歴は既存opaque entry/terminal proofで子session公開本文と子自身usage台帳を開く。D122のsafe parser・USD/partial/timeを再用しconsumptionScope=subtree、親99999に対して子120の原典代表と次attempt後の旧履歴失効を確認する。旧live grantからterminalへのfallbackはGrokで拒否するが、正式history usageは元機能として接続する。各本文行のattempt帰属は推定しない。
+- 補足/範囲: 子model/effortは出生記録と子の最新model_changedのみ。任意metadataの読取失敗を所属/正しい台帳の能力へ波及させず、共有の予算と親/必須leaf再検査を優先。既存Vueの現子・正式履歴の受付を両方接続し、レイアウト・画面・汎用FS/認可基盤は作らない。現在子本文・fork・子送信・GraphDoneはこの対応から許可しない。domain/protocol/source→server owner→既存Vue代表の順で短検証/限定独立点検を先行し、重いreleaseの重複を避ける。正式T4/cross/freshfinal/T6/T7/配布切替は残差全体の後。
