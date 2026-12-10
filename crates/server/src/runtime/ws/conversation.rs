@@ -778,7 +778,7 @@ pub(super) fn start_child(
                     else {
                         return Err(Failure::Internal.into());
                     };
-                    let refresh = page.status == "ok" && history.is_none();
+                    let refresh = page.status == "ok" && selected.live && history.is_none();
                     let encoded = page
                         .encode_state(
                             id,

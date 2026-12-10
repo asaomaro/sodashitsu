@@ -144,3 +144,8 @@ D122実行補完: 同じ通常pair/採用VueでGrok/Cursorの数値・費用／�
   - [should][conv:-] `agent_type`長上限がRust(200)とWeb codec(64)で不一致 / 対応: 送信時に`label_utf16(..., 64)`で統一。
   - [should][conv:-] `Read::Usage`が`snapshot_seal`/context変更時に選択を失効しない / 対応: 不一致時は`Err(changed())`を返却。
 - 修正差分の独立再点検で Must 0 / Should 0 を確認。正式T4全体点検・cross・fresh finalの代替にはしない。
+
+## T4 タスク点検ログ
+- [must] `crates/server/src/runtime/ws/conversation.rs:781` の Codex `ChildTranscriptRead` が `selected.live` を検査せず、停止済み Codex 子の本文読取で `success_until` を 30 分延長してしまう / 対応: `page.status == "ok" && selected.live && history.is_none()` に修正済み。 [conv:-]
+- [should] `crates/server/src/runtime/agent_usage/codex_children.rs:248` の `Broker::codex_children` が `read_record` 前および失敗時に `state.view = None` をクリアせず、待機中 `codex_selected::Proof::publish` を失効しない / 対応: `read_record` 前に `state.view = None`、失敗時に `scan` と `view` をリセットするよう修正済み。 [conv:-]
+- R1 report 2 → 修正後 R2 は `CHECK: ok` / `FINDINGS: 0`（CLI report 0）。正式配布・別 worktree smoke・全画素比較・fresh final は T7/test/review へ継承。

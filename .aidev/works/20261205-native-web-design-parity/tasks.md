@@ -48,7 +48,7 @@
 
       中間実績: terminal-launch current APIと既存Vue作成3経路、保存focus/rename/tab-close接続、旧prefs初回移行除去を候補で検証。共有設定の保存/通知/CASと現在選択対象のpane/tab/workspace閉鎖を追加で実接続検証。項目単位のグループ作成/所属/並べ替え、実Git本体/linkedのatomic所属、ペインD&D、mobile追加キー/実入力/fit/desktop復帰を候補で追加検証。非表示対象/関連worktree一括、OTP/TOTP/追加ログイン設定とworktree専用一覧/既存・新規branch作成も実接続検証。worktree削除・関連一括/非選択閉鎖、端末画像/ファイル・入力モード、設定復帰後IMEとPTYテーマ問い合わせも実接続検証。独自commands 3種と外観/キー設定の残代表を追加で実接続検証。正式T3taskcheck R1/R2の指摘3件を修正し負対照/正例を確認。R2修正の独立再確認はround上限を維持してfresh finalへ継承。T3は隔離Linux候補の限定完了であり、配布入口/正式別worktree smoke/全画素と実機の範囲はT7/testへ継承する。
 
-- [ ] T4: エージェントと作業管理を既存画面へ接続する
+- [x] T4: エージェントと作業管理を既存画面へ接続する
       D106追加対象: `crates/server/src/runtime/machines/graph_proof.rs`、`panes/graph_jobs.rs`、`panes/graph_delivery/`、`crates/domain/src/graph_links.rs`、採用`LinkPanel.vue`、現行`NativeGraph`と関連試験。通常TriggerのB↔C・同B別paneを既存予約/履歴で検証し、重要境界は独立点検する。
       対象: TS `packages/web/src/screens/screens.ts::SCREENS` と監査表の `ConversationWindow.vue::load/show/cached/generate`、`SessionToolsWindow.vue::dirty/save/sessionKey`、`ScheduleView.vue::refresh/save/run/remove`。関連する native の入口は `web/src/components/WorkspaceSession.vue::template` と監査表の機能別処理。
       依存: T3

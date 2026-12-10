@@ -246,7 +246,8 @@ impl Broker {
             .try_acquire_owned()
             .map_err(|_| Failure::Busy)?;
         let (scan, mut turn_cursor) = {
-            let state = entry.state.lock().map_err(|_| Failure::Internal)?;
+            let mut state = entry.state.lock().map_err(|_| Failure::Internal)?;
+            state.view = None;
             (state.scan.clone(), state.turn_cursor)
         };
         let cache = self.codex_children.clone();
@@ -413,7 +414,14 @@ impl Broker {
                 }
                 Ok((scan, page, permit, turns, turn_cursor, HashMap::new()))
             })
-            .await?;
+            .await
+            .map_err(|error| {
+                if let Ok(mut state) = entry.state.lock() {
+                    state.scan = Default::default();
+                    state.view = None;
+                }
+                error
+            })?;
         let (scan, page, _permit, turns, turn_cursor, states) = result;
         scope.check_report()?;
         let mut state = entry.state.lock().map_err(|_| Failure::Internal)?;
