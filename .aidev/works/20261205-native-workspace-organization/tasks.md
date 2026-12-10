@@ -34,13 +34,15 @@
       検証: 既存保存ゲートで受付後に受信側を切断しても owner が保存することを確認する。既知の保存失敗と不明の分類を対象試験で分ける。メタデータ更新の後に存続する実行の同一 PID/run と通常入出力を確認する結合観測は T3 に置く。
       点検: 独立 taskcheck。既存 schema、確定の比較値、認証と遠隔経路、無操作の判定、保存後の公開と応答結果を精査する。
 
-- [ ] T2: 通常 Web/CLI/TUI の操作、確定、現況照会、入力復帰をつなぐ。
+- [x] T2: 通常 Web/CLI/TUI の操作、確定、現況照会、入力復帰をつなぐ。
       対象: `web/src/components/WorkspaceSession.vue:233,1425,2046,2114,2136`、`web/src/client.ts::{localManagementConnection,refreshState}`、整理 dialog と wire/UI の小さな検証モジュール（新規）、`crates/sodactl/src/workspace.rs::{state,mutation}` と `crates/sodactl/src/main.rs:56`、`crates/tui/src/{input.rs,interactive.rs,connection.rs,navigation.rs,view/tab.rs}`、`crates/tui/src/connection/tab.rs::read_selection_state`、`crates/tui/src/view/tab/workspace_management.rs::{manage_displayed_workspace,recover_workspace_management}` と既存 Draft/overlay。根拠は調査「利用入口と適用結果」「既存 UI パターンとの比較」。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
       実装: Vue は通常 sidebar のグループ表示と整理 dialog を追加し、汎用の pane 解決・選択と独立に折り畳みを表示する。IME、別の確定、focus 所有、背景入力遮断、保留中応答・現在状態の読取りをつなぐ。CLI は既存 normal session HTTP と `workspace organize` をつなぎ、削除のプレビューと確認の照合、対象付き JSON を返す。TUI は通常 `Ctrl+B U` の全件管理、入力隔離、確認・取消、同じ実行の描画を確かめる既存復帰をつなぐ。
       検証: 関連 CLI/TUI の release Rust 試験と Web unit で、正規 UUID・op 応答照合、戻る/取消・送信一回・不明の扱い、現在行を残す折り畳み、既存キーの競合と対象外、入力隔離・現行の復帰条件を確認する。Web の型検査は上記配布前ビルドで確認し、実ブラウザの複数入力・フォーカスと実 TTY の一巡は T3 に置く。
       点検: 独立 taskcheck。状態更新で現在選択を変えないこと、厳密な結果分類、入力遮断、送信後の画面所有と既存導線の差分を精査する。
+
+      実績: Web 側は `20261205-native-web-design-parity` で採用 Vue（`Sidebar.vue`・`GroupPickerDialog.vue`・`native-management.ts`）へ統合済みのため、旧再構成 UI 向け WIP 2 件を整理し、`web/tests/workspace-organization.test.ts`・`web/candidate/{native-management,organization-position}.test.ts`（3 files / 16 件）PASS を確認。CLI（`sodactl workspace organize`）と TUI（`Ctrl+B U`）は T2 独立点検 R1 指摘 4 件＋R2 `Limits` 補完を修正し、`sodactl workspace::` 16 件・`sodashitsu-tui --lib workspace_organization` 4 件が全 PASS。
 
 - [ ] T3: 固定した配布候補で三つの通常入口を正式確認する fixture と手順を揃える。
       対象: 専用の Python smoke（新規、`scripts/smoke_terminal_workspace_management.py` と `scripts/smoke_terminal_tab_management.py` の TTY/HTTP fixture を参照）、`web/tests/workspace-organization.spec.ts`（新規、`web/tests/harness.ts` と `browser.spec.ts:162,197,208,222` を参照）、`web/playwright.config.ts`、`scripts/smoke` の固定候補分岐、`.aidev/config.yml` の専用 smoke コマンド、`docs/{web,tui,sodactl}.md`。根拠は調査「検証を拡張する起点」。

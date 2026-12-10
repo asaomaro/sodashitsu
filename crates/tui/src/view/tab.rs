@@ -53,6 +53,7 @@ mod pane_transfer;
 mod scrollback;
 mod tab_management;
 mod workspace_management;
+mod workspace_organization;
 use scrollback::{BrowsePhase, BrowseSession, CopyIntent, ForwardGesture, FrameWitness};
 mod questions;
 use questions::QuestionView;
@@ -193,6 +194,8 @@ fn new_viewer<'a>(
         history_return_pending: false,
         tab_return: None,
         workspace_return: None,
+        organization_unknown: None,
+        organization_observed: false,
         waiting_handoff: false,
         endpoint,
         session,
@@ -290,6 +293,11 @@ struct Viewer<'a> {
     history_return_pending: bool,
     tab_return: Option<tab_management::Return>,
     workspace_return: Option<workspace_management::Return>,
+    organization_unknown: Option<(
+        sodashitsu_protocol::workspace_organization::Op,
+        Option<Uuid>,
+    )>,
+    organization_observed: bool,
     waiting_handoff: bool,
     endpoint: Endpoint,
     session: &'a str,
@@ -546,6 +554,7 @@ impl Signals {
                                 TabManagementKey::WorkspaceAdd
                                     | TabManagementKey::WorkspaceRename
                                     | TabManagementKey::WorkspaceClose
+                                    | TabManagementKey::WorkspaceOrganize
                             )
                         });
                         input.set_priority_notice(Some(Cow::Borrowed(
@@ -574,6 +583,7 @@ impl Signals {
                         TabManagementKey::Add
                             | TabManagementKey::Rename
                             | TabManagementKey::Close
+                            | TabManagementKey::WorkspaceOrganize
                             | TabManagementKey::WorkspaceAdd
                             | TabManagementKey::WorkspaceRename
                             | TabManagementKey::WorkspaceClose
@@ -1382,6 +1392,7 @@ impl Viewer<'_> {
                         TabManagementKey::Add
                             | TabManagementKey::Rename
                             | TabManagementKey::Close
+                            | TabManagementKey::WorkspaceOrganize
                             | TabManagementKey::WorkspaceAdd
                             | TabManagementKey::WorkspaceRename
                             | TabManagementKey::WorkspaceClose
@@ -1391,7 +1402,9 @@ impl Viewer<'_> {
                             | TabManagementKey::PaneTransfer
                     )
                 }) {
-                    let exit = if matches!(key, TabManagementKey::PaneTransfer) {
+                    let exit = if matches!(key, TabManagementKey::WorkspaceOrganize) {
+                        self.organize_workspaces().await?
+                    } else if matches!(key, TabManagementKey::PaneTransfer) {
                         self.begin_transfer().await?
                     } else if matches!(key, TabManagementKey::PaneArrange) {
                         self.begin_arrangement().await?

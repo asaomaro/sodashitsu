@@ -376,11 +376,12 @@ impl Viewer<'_> {
         }
     }
 
-    async fn recover_workspace_management(
+    pub(super) async fn recover_workspace_management(
         &mut self,
         proof: &TabRestore,
         notice: &'static str,
     ) -> Result<Option<Exit>, Error> {
+        self.suspend_for_switch().await?;
         self.overlay_restore_by = None;
         self.signals.tab_management_keys.clear();
         let endpoint = self.endpoint;

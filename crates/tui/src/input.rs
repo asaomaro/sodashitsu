@@ -65,6 +65,7 @@ pub(crate) enum TabManagementKey {
     Add,
     Rename,
     Close,
+    WorkspaceOrganize,
     WorkspaceAdd,
     WorkspaceRename,
     WorkspaceClose,
@@ -800,6 +801,9 @@ fn route_key(
                 b"H" if tab_action_allowed => Some(Action::History(HistoryKey::Open)),
                 b"G" if tab_action_allowed => Some(Action::Git(GitKey::Open)),
                 b"a" if tab_action_allowed => Some(Action::Graph(GraphKey::Open)),
+                b"U" if tab_action_allowed => {
+                    Some(Action::TabManagement(TabManagementKey::WorkspaceOrganize))
+                }
                 b"N" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::WorkspaceAdd))
                 }
