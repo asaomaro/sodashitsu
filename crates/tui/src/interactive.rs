@@ -1776,6 +1776,16 @@ mod tests {
     }
 
     #[test]
+    fn workspace_organization_chord_and_input_isolation() {
+        let mut input = Interactive::new();
+        input.ready(&crate::input::test_modes(false, false, false), 0);
+        assert!(matches!(input.read(b"\x02U"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::WorkspaceOrganize]));
+        input.begin_overlay(Overlay::TabManagementRename, 0);
+        assert!(matches!(input.read(b"\x1b[200~y\x1b[201~"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Paste(vec![b'y'])]));
+        assert!(matches!(input.read(b"\x03"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Cancel]));
+        assert!(input.take().is_none());
+    }
+    #[test]
     fn tab_management_chords_reach_fixed_and_stopped_tabs() {
         let mut input = Interactive::new();
         input.ready(&crate::input::test_modes(false, false, false), 0);

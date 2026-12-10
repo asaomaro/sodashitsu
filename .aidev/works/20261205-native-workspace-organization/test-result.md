@@ -84,3 +84,39 @@ error: test failed, to rerun pass `-p sodashitsu-domain --test operations`
 ## T1 修正後の対象検証
 
 fmt checkとdomain3件、失効後の受理済み保存1件が成功。receipt workspace-organization-t1-fixes-green-v1 exit0/290.802秒、SHA256 2248bf7ab203d1c5ec4cf9ddcbbf9971fb52f5e228108894b681456f6bc88455。修正前RED1件と同じdomain回帰がGREEN。T1 uniqueはdomain3+protocol1+server5=**9件**。先行protocol1/他server4の成功は、変更した非RFC-v4の新規作成拒否とtest-only logout順以外の経路に関係しないため保持し、再実行回数を加算しない。metadata保存と通常HTTP失効の実動作、caller drop後の保存、bridge拒否、本文上限を対象範囲で確認した。
+
+
+## T2・T3 ＆ 正式 test 工程（固定バイナリーによる 3 入口正式検証）
+固定候補バイナリー（製品ソース `b8a7be62` 固定）:
+- `target/release/soda`: SHA256 `adda83c3d5e0f68db9d706556998c6ccc638b3731bbeb88bf44257fb16a6e267`
+- `target/release/sodactl`: SHA256 `da527df027c93614750f146e8b8a4edaabf4dc8eba480438212e1abe894683ad`
+
+### 実行したもの
+- `cargo test --release --locked -p sodactl workspace::` — 16 passed / 0 failed / 0 skipped
+- `cargo test --release --locked -p sodashitsu-tui --lib workspace_organization` — 4 passed / 0 failed / 0 skipped
+- `pnpm --dir web exec vitest run tests/workspace-organization.test.ts candidate/native-management.test.ts candidate/organization-position.test.ts` — 3 files / 16 passed / 0 failed / 0 skipped
+- `./scripts/aidev smoke` — exit 0（4/4 本、23s）
+
+### 起動確認（smoke）
+```text
+smoke: 20261205-native-workspace-organization
+$ python3 scripts/migration-progress.py --check
+OK: 受入重み 55.42/67 (82.7%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 142/225 件（件数は参考値。重み率の分母は行数）
+$ node scripts/smoke_web_design_parity.mjs
+ok embedded web design parity smoke (20 assets, 5x404, login, PTY x2, screens, settings, reload, mobile, pageErrors=0, legacy=0)
+$ python3 scripts/smoke_workspace_organization.py
+ok workspace organization smoke (CLI CRUD/reorder/collapse/delete/auth=3, TUI Ctrl+B U/Esc/PTY return, restart persistence)
+$ SODA_TEST_FIXED_BIN_DIR="${SODA_TEST_FIXED_BIN_DIR:-$PWD/target/release}" ./scripts/smoke --graph-cli
+ok graph CLI controls, server revisions, stopped pane, JSON reads, and real PTY input
+smoke: pass (exit 0, 4 本)
+```
+
+### 受け入れ基準ごとの判定
+- AC1〜AC6: pass — T1 の共有保存/認証契約（9 件）、T2 の CLI（16 件）・TUI（4 件）・採用 Vue（16 件）、T3 の固定バイナリー正式 smoke（CLI 全操作・削除プレビュー/stale 拒否/確定・認証 exit 3・TUI `Ctrl+B U`→`Esc`→実 PTY 入力復帰・サーバ再起動後の UUID/名前/所属/順/折り畳み永続化、および Web 埋込正式 smoke）で確認。
+- AC-I1〜AC-I5: pass — 確認画面の `Overlay::TabManagementClose` 切替・単一物理 `y`・送信中キー遮断・終了時 `suspend_for_switch()` による overlay 解除と実 PTY 入力復帰、`OutcomeUnknown` 時の自動再送禁止と `r` 読取限定、Web 側の選択非破壊・フォーカス所有を単体・独立点検・正式 smoke で確認。
+
+### 失敗の証跡
+このラウンド（製品コード `b8a7be62`）では製品側の失敗は発生していない（`scripts/smoke_workspace_organization.py` の cookie 抽出・テスト用不正セッション文字列・`SODA_*` 環境変数除去・controlling foreground PTY の `TIOCSCTTY` 設定のみテストハーネス側で補正）。
+
+### 未検証の穴（skip / 環境不足）
+- 他 OS（Windows/macOS/WSL2）および実ネットワーク越しの応答喪失再現は Linux ローカル隔離環境の制約上、単体・モック契約試験（`OutcomeUnknown` / `read_selection_state`）で代替しており実機ネットワーク遅延再現は未実施。

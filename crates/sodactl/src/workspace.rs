@@ -11,6 +11,7 @@ use std::{
 
 mod files;
 mod git;
+mod organize;
 mod project;
 mod reference;
 mod work;
@@ -109,6 +110,7 @@ fn absolute(v: &OsString) -> Result<String, Failure> {
 }
 enum Action {
     List,
+    Organize(organize::Action),
     File(files::Action),
     Git(git::Action),
     Create(String, String),
@@ -126,6 +128,9 @@ struct Args {
 impl Args {
     fn parse(args: &[OsString]) -> Result<Self, Failure> {
         let first = args.first().and_then(|s| s.to_str()).ok_or_else(syntax)?;
+        if first == "organize" {
+            return organize::parse(args);
+        }
         if first == "file" || first == "git" {
             return parse_subcommand(first, args);
         }
@@ -432,6 +437,7 @@ async fn execute(args: Args) -> Result<Value, Error> {
             error
         })?;
     match args.action {
+        Action::Organize(action) => organize::execute(&server, action).await,
         Action::File(action) => files::execute(&server, action).await,
         Action::Git(action) => git::execute(&server, action).await,
         Action::List => {

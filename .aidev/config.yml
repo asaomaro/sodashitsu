@@ -2,6 +2,7 @@
 smokeCommands:
   - python3 scripts/migration-progress.py --check
   - node scripts/smoke_web_design_parity.mjs
+  - python3 scripts/smoke_workspace_organization.py
   - SODA_TEST_FIXED_BIN_DIR="${SODA_TEST_FIXED_BIN_DIR:-$PWD/target/release}" ./scripts/smoke --graph-cli
 smokeTimeoutSec: 420
 tracker: none

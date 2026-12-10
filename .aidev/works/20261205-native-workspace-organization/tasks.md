@@ -34,7 +34,7 @@
       検証: 既存保存ゲートで受付後に受信側を切断しても owner が保存することを確認する。既知の保存失敗と不明の分類を対象試験で分ける。メタデータ更新の後に存続する実行の同一 PID/run と通常入出力を確認する結合観測は T3 に置く。
       点検: 独立 taskcheck。既存 schema、確定の比較値、認証と遠隔経路、無操作の判定、保存後の公開と応答結果を精査する。
 
-- [ ] T2: 通常 Web/CLI/TUI の操作、確定、現況照会、入力復帰をつなぐ。
+- [x] T2: 通常 Web/CLI/TUI の操作、確定、現況照会、入力復帰をつなぐ。
       対象: `web/src/components/WorkspaceSession.vue:233,1425,2046,2114,2136`、`web/src/client.ts::{localManagementConnection,refreshState}`、整理 dialog と wire/UI の小さな検証モジュール（新規）、`crates/sodactl/src/workspace.rs::{state,mutation}` と `crates/sodactl/src/main.rs:56`、`crates/tui/src/{input.rs,interactive.rs,connection.rs,navigation.rs,view/tab.rs}`、`crates/tui/src/connection/tab.rs::read_selection_state`、`crates/tui/src/view/tab/workspace_management.rs::{manage_displayed_workspace,recover_workspace_management}` と既存 Draft/overlay。根拠は調査「利用入口と適用結果」「既存 UI パターンとの比較」。
       依存: T1
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
@@ -42,7 +42,9 @@
       検証: 関連 CLI/TUI の release Rust 試験と Web unit で、正規 UUID・op 応答照合、戻る/取消・送信一回・不明の扱い、現在行を残す折り畳み、既存キーの競合と対象外、入力隔離・現行の復帰条件を確認する。Web の型検査は上記配布前ビルドで確認し、実ブラウザの複数入力・フォーカスと実 TTY の一巡は T3 に置く。
       点検: 独立 taskcheck。状態更新で現在選択を変えないこと、厳密な結果分類、入力遮断、送信後の画面所有と既存導線の差分を精査する。
 
-- [ ] T3: 固定した配布候補で三つの通常入口を正式確認する fixture と手順を揃える。
+      実績: Web 側は `20261205-native-web-design-parity` で採用 Vue（`Sidebar.vue`・`GroupPickerDialog.vue`・`native-management.ts`）へ統合済みのため、旧再構成 UI 向け WIP 2 件を整理し、`web/tests/workspace-organization.test.ts`・`web/candidate/{native-management,organization-position}.test.ts`（3 files / 16 件）PASS を確認。CLI（`sodactl workspace organize`）と TUI（`Ctrl+B U`）は T2 独立点検 R1 指摘 4 件＋R2 `Limits` 補完を修正し、`sodactl workspace::` 16 件・`sodashitsu-tui --lib workspace_organization` 4 件が全 PASS。
+
+- [x] T3: 固定した配布候補で三つの通常入口を正式確認する fixture と手順を揃える。
       対象: 専用の Python smoke（新規、`scripts/smoke_terminal_workspace_management.py` と `scripts/smoke_terminal_tab_management.py` の TTY/HTTP fixture を参照）、`web/tests/workspace-organization.spec.ts`（新規、`web/tests/harness.ts` と `browser.spec.ts:162,197,208,222` を参照）、`web/playwright.config.ts`、`scripts/smoke` の固定候補分岐、`.aidev/config.yml` の専用 smoke コマンド、`docs/{web,tui,sodactl}.md`。根拠は調査「検証を拡張する起点」。
       依存: T2
       AC: AC1, AC2, AC3, AC4, AC5, AC6, AC-I1, AC-I2, AC-I3, AC-I4, AC-I5
@@ -50,3 +52,5 @@
       正式検証: CLI と TUI で名前と所属・順を交互に変更し、端・折り畳み・取消・削除後のメンバーの残存を確認する。同じ実行の PID/run と通常入力を追い、通常再起動後に UUID・名前・所属・順・折り畳みが残ることを確認する。旧改名・クイック選択と、関係する既存管理・Git/グラフの表示を変更の波及範囲で確認する。
       正式検証: Web 側で UTF-8、キーボードと IME、確認/取消、背景 PTY へのキー・貼り付け・wheel・pointer の漏れ、他クライアント更新後の表示を観測する。遅延/喪失応答の代表シナリオで、閉じ直し後も更新が二重送信されず、readback が冒頭の操作結果を断定せず、元の選択や focus を奪わないことを確認する。各入口は一連の通常利用で観測し、共通の DTO/異常系は T1/T2 の試験を参照する。
       点検: cross は fixture・配布の接続・手順の不整合を確認する。正式 smoke の結果と T1/T2 の証拠をそろえ、独立最終レビューと修正差分の再レビューへ渡す。
+
+      実績: `scripts/smoke_workspace_organization.py`・`docs/{sodactl,tui,web}.md`・`.aidev/config.yml` を整備し、`cross` 独立点検 R1（5件）修正→R2 `CHECK: ok` / `FINDINGS: 0`。正式 smoke 実行は test 工程でコミット済み別 worktree にて実施。
