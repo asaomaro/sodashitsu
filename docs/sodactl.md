@@ -35,6 +35,24 @@ sodactl workspace project operation --operation-id "$OPERATION_ID" --url "$SODA_
 
 `close` は同じ完全 ID の確認が必要です。PJ 変更の結果を確認できなかった場合は返された operation ID で照会し、自動再送しません。終了の Busy では一部のペインが停止している場合があるため、workspace 一覧を確認します。
 
+### ワークスペースの整理（手動グループ・順序・折り畳み）
+
+```sh
+sodactl workspace organize list --url "$SODA_URL"
+sodactl workspace organize group-create --label "作業" --url "$SODA_URL"
+sodactl workspace organize group-rename --group "$GROUP_ID" --label "本番" --url "$SODA_URL"
+sodactl workspace organize collapse-group --group "$GROUP_ID" --url "$SODA_URL"
+sodactl workspace organize expand-group --group "$GROUP_ID" --url "$SODA_URL"
+sodactl workspace organize move-group --group "$GROUP_ID" --direction next --url "$SODA_URL"
+sodactl workspace organize set-membership --workspace "$WORKSPACE_ID" --expect-group none --group "$GROUP_ID" --url "$SODA_URL"
+sodactl workspace organize set-membership --workspace "$WORKSPACE_ID" --expect-group "$GROUP_ID" --group none --url "$SODA_URL"
+sodactl workspace organize move-workspace --workspace "$WORKSPACE_ID" --expect-group "$GROUP_ID" --direction previous --url "$SODA_URL"
+sodactl workspace organize group-delete --group "$GROUP_ID" --url "$SODA_URL"
+sodactl workspace organize group-delete --group "$GROUP_ID" --confirm "$GROUP_ID" --expect-label "本番" --expect-members "$WORKSPACE_ID" --url "$SODA_URL"
+```
+
+すべての ID は省略しない完全な UUID です。`--expect-group` / `--group` は未所属を `none` で指定します。`group-delete` は `--confirm` 省略時に削除対象と所属ワークスペース一覧をプレビューし、確定時は `--confirm`・`--expect-label`・`--expect-members`（カンマ区切りの完全 UUID 列、所属なしは `none`）の完全一致を照合します（削除後もワークスペース自体は残り未所属末尾へ移ります）。応答を確認できなかった場合は `OutcomeUnknown` を返し自動再送しません。`workspace organize list` で現在状態を確認してください。終了コードは成功 0、入力不正 2、認証拒否 3、その他 1 です。
+
 ### 規約・スキルの参照
 
 ```sh

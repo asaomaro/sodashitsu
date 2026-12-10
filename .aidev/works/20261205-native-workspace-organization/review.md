@@ -30,6 +30,9 @@
   - [should] `crates/tui/src/view/tab.rs:548-555` — `WorkspaceOrganize` 非対応時に `tab_management::UNAVAILABLE` を出していた / 対応: `workspace` 分岐へ追加。 [conv:-]
 - T2 R2: 上記 4 件の修正解消を確認。`json::parse` の `Limits` 引数補完（FINDINGS: 1）を即時反映し `sodactl workspace::` 16 件・`sodashitsu-tui --lib workspace_organization` 4 件・Web 3 files / 16 件が全 PASS（`Limits` 補完の最終確認は fresh final へ継承）。
 
+- cross R1: 独立点検（`scripts/smoke_workspace_organization.py`・`.aidev/config.yml`・`docs/{sodactl,tui,web}.md`）。CHECK: findings / FINDINGS: 5（ハイフン付きサブコマンド名・トップレベル JSON・`docs/sodactl.md` 整合・`start_server` `expect_token` 分離・`move-group`/`expand-group`/unassign 追加）。
+- cross R2: 上記 5 件すべての修正を確認。CHECK: ok / FINDINGS: 0。
+
 ## 最終独立レビュー
 
 未実施。
