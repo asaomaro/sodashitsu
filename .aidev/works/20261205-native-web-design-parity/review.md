@@ -149,3 +149,7 @@ D122実行補完: 同じ通常pair/採用VueでGrok/Cursorの数値・費用／�
 - [must] `crates/server/src/runtime/ws/conversation.rs:781` の Codex `ChildTranscriptRead` が `selected.live` を検査せず、停止済み Codex 子の本文読取で `success_until` を 30 分延長してしまう / 対応: `page.status == "ok" && selected.live && history.is_none()` に修正済み。 [conv:-]
 - [should] `crates/server/src/runtime/agent_usage/codex_children.rs:248` の `Broker::codex_children` が `read_record` 前および失敗時に `state.view = None` をクリアせず、待機中 `codex_selected::Proof::publish` を失効しない / 対応: `read_record` 前に `state.view = None`、失敗時に `scan` と `view` をリセットするよう修正済み。 [conv:-]
 - R1 report 2 → 修正後 R2 は `CHECK: ok` / `FINDINGS: 0`（CLI report 0）。正式配布・別 worktree smoke・全画素比較・fresh final は T7/test/review へ継承。
+
+## T6 タスク点検ログ
+- [should] `crates/server/src/runtime/desktop_share/settings.rs:364,398,434` の `DesktopSettingsStore::execute` が、途中の `grant.publish` 失効（ログアウト／接続失効）を `Kind::ConditionChanged` に丸めて `Error::Conflict`（HTTP 409）を返していた / 対応: `grant_revoked` フラグを追加し、`settled.effect == TargetEffect::None && !changed_on_disk` かつ失効時は `Error::Unauthorized`（HTTP 403）を返すよう修正済み。 [conv:-]
+- R1 report 1 → 修正後 R2 は `CHECK: ok` / `FINDINGS: 0`（CLI report 0）。実 OS 画素／入力・files・他 OS の残差は維持し、正式配布・別 worktree smoke・fresh final は T7/test/review へ継承。

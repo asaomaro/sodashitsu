@@ -83,7 +83,7 @@
       配色/最大化の追加対象: 原典themeVars/固定CSSとcurrent frame protocol/bridge/renderer/Host/NativeFrame/DisplayFocus。D82に従い同一iframeのlive配色、実ユーザー操作でのpopoverと復帰、失効/非表示のcleanup、text空白を検証する。
       検証: 質問/成果物、通知/履歴、拡張承認/管理、表示面/アプリ、ファイル/Git を接続する。回答の単送信と隔離、表示した digest と確認待ち、frame/ack・permit、ファイルの版と結果照会を確認し、所有・権限と保存結果を独立点検する。
 
-- [ ] T6: 機器接続と遠隔 Web・desktop を既存導線へ接続する
+- [x] T6: 機器接続と遠隔 Web・desktop を既存導線へ接続する
       対象: 監査表の TS `ConnectionsScreen`／`MachineSwitcher`、`WebPreview.vue::watch/disable/open/reset`、`RemoteDesktopWindow.vue`／`DesktopFiles.vue`、native `web/src/client.ts::Client`、`web/src/components/PreviewViewer.vue`。根拠は監査表の接続・遠隔3行。
       依存: T3
       AC: AC2, AC4, AC5, AC-I1, AC-I2, AC-I4, AC-I5

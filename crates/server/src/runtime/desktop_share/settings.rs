@@ -342,6 +342,8 @@ impl DesktopSettingsStore {
         // ordinary stale client revision or revoked grant.
         let disk_changed = Arc::new(AtomicBool::new(false));
         let observed_change = disk_changed.clone();
+        let grant_revoked = Arc::new(AtomicBool::new(false));
+        let revoked = grant_revoked.clone();
         let publish = latest.clone();
         let retire_source = source_retirement.clone();
         let pool = files.pool.clone();
@@ -361,7 +363,10 @@ impl DesktopSettingsStore {
                         return Err(condition());
                     }
                     if unchanged {
-                        grant.publish(|| ()).map_err(|_| condition())?;
+                        grant.publish(|| ()).map_err(|_| {
+                            revoked.store(true, Ordering::Release);
+                            condition()
+                        })?;
                         return Ok(expected);
                     }
                     let write = PreparedWrite::prepare(ctx, &parent, Path::new(FILE), &bytes)?;
@@ -395,7 +400,10 @@ impl DesktopSettingsStore {
                                     retire_source.send_replace((generation, true));
                                     rename()
                                 })
-                                .map_err(|_| condition())?
+                                .map_err(|_| {
+                                    revoked.store(true, Ordering::Release);
+                                    condition()
+                                })?
                         },
                     )?;
                     let saved = read(ctx, &parent)?.ok_or_else(condition)?;
@@ -430,6 +438,9 @@ impl DesktopSettingsStore {
         }
         let changed_on_disk = disk_changed.load(Ordering::Acquire);
         if settled.effect == TargetEffect::None && !changed_on_disk {
+            if grant_revoked.load(Ordering::Acquire) {
+                return Err(Error::Unauthorized);
+            }
             return match actual {
                 Some(Err(e)) if e.kind == Kind::ConditionChanged => Err(Error::Conflict),
                 _ => Err(Error::Persistence),
