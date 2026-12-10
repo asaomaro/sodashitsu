@@ -76,3 +76,4 @@ events:
   - { ts: 2026-12-10T15:55:59Z, phase: test, event: smoke, metrics: { result: fail, exit_code: 1, commands: 106, failed_index: 1 } }
   - { ts: 2026-12-10T15:56:15Z, phase: test, event: smoke, metrics: { result: fail, exit_code: 1, commands: 106, failed_index: 1 } }
   - { ts: 2026-12-10T16:02:35Z, phase: test, event: smoke, metrics: { result: fail, exit_code: 1, commands: 106, failed_index: 13 } }
+  - { ts: 2026-12-10T22:05:54Z, phase: test, event: smoke, metrics: { result: pass, exit_code: 0, commands: 3 } }

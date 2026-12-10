@@ -2577,3 +2577,17 @@ D122は通常candidate/既存Vueと対象domain/protocol/CLI/Web/serverで限定
 ### 未検証の穴（skip / 環境不足）
 - 実 Windows/macOS/WSL2 環境・実 OS 画面共有の画素/入力/clipboard/files・実 VSCode CDP・実ベンダー LLM CLI の自然発火は Linux 隔離環境の制約上、引き続き残差（未受入）として明示する。
 - `ui-style-compare.mjs` の全 48 ショット一括比較は固定 TS 側 E2E サーバ一式を要するため、本ラウンドでは同アルゴリズムによる LoginView（desktop/mobile）実測比較と各画面の目視確認（`desktop-terminal.png`・`desktop-settings.png`・`mobile-main.png`）で代替した。
+
+### `./scripts/aidev smoke` ＆ `./scripts/aidev verify --strict` 最終出力
+```text
+smoke: 20261205-native-web-design-parity
+$ python3 scripts/migration-progress.py --check
+OK: 受入重み 55.42/67 (82.7%）、完全受入 45/67 (67.2%)。行内訳: 完全 45、部分 20、未受入 2。段階: 受入済み 142/225 件（件数は参考値。重み率の分母は行数）
+$ node scripts/smoke_web_design_parity.mjs
+ok embedded web design parity smoke (20 assets, 5x404, login, PTY x2, screens, settings, reload, mobile, pageErrors=0, legacy=0)
+$ SODA_TEST_FIXED_BIN_DIR="${SODA_TEST_FIXED_BIN_DIR:-$PWD/target/release}" ./scripts/smoke --graph-cli
+ok graph CLI controls, server revisions, stopped pane, JSON reads, and real PTY input
+smoke: pass (exit 0, 3 本)
+verify: 20261205-native-web-design-parity
+  OK
+```
