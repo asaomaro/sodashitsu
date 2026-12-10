@@ -45,6 +45,6 @@
 WorkspaceOrganization、PaneArrangementDialog、PaneTransferDialog、独立MachineManager/ExtensionManager/DisplaySettings/AppManager、AgentObservationの独自画面構成は既存の機能・導線と重複する。画面構成を廃止する対象であり、必要な処理の削除許可とは同一ではない。候補の承認がなくても既存機能の再利用と接続の作業は進められる。
 
 ## 証拠と限界
-既存のテーマ/viewport/tab順/group/sidebar/key制御6files172単体と、会話/質問/承認/通知/表示面/ファイル/利用状況の7files168単体は今回PASS（計13files340件）。実ブラウザの全機能、再構成版との全品質比較、native統合と外観一致はまだ未検証。外観は既存scripts/ui-style-compare.mjsと44shotの条件を使い、同一機械/browser/font/DPR/viewport/theme/styleで期待・実測・差分を確認する。機能欠落をマスクして一致としない。
+既存のテーマ/viewport/tab順/group/sidebar/key制御6files172単体と、会話/質問/承認/通知/表示面/ファイル/利用状況の7files168単体はPASS（計13files340件）。T2〜T8の現行API接続・不具合継承・独立点検およびT7配布入口切替後、`pnpm --dir web build`・`pnpm --dir web test`（153files/1282件）とコミット済み別worktree（`68589688`）の正式smoke（埋め込み静的資産20経路HTTP200・非許可5経路404・固定TS`176b2025`との同条件画素比較`desktop-login` 0px / `mobile-login` 揺れ許容内・実ログイン/実PTY入出力/画面切替寸法維持/設定/再読込再接続/モバイル表示、`pageErrors: 0`・旧HTTP 0）を確認済み（詳細と残差＝他OS・実OS画面共有・実VSCode CDP・実vendor自然発火・48shot一括比較は `.aidev/works/20261205-native-web-design-parity/test-result.md` を参照）。
 
 受入率82.71%のうち主要4行の寄与は4.64ppだが、廃棄工数/確定取消額ではない（workのprogress-impact.md）。解析だけで加点しない。

@@ -157,3 +157,8 @@ D122実行補完: 同じ通常pair/採用VueでGrok/Cursorの数値・費用／�
 ## cross タスク点検ログ
 - [must] `crates/server/src/runtime/http.rs:1246-1255` に `assets.rs` へ追加した 4 静的パス（`/assets/microphoneWorklet.js`・`/theme-boot.js`・`/logo.svg`・`/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf`）の Axum ルート登録が抜けていた / 対応: `http.rs` に 4 ルートを `get(super::assets::serve)` で追加済み。 [conv:-]
 - R1 report 1 → 修正後 R2 は `CHECK: ok` / `FINDINGS: 0`（CLI report 0）。旧 `web/src/App.vue`・`web/src/style.css` の本番非混入、`#soda-native-agent=...` 経路維持、保全 WIP 2件・未採用候補 2件の維持を確認。
+
+## 独立最終レビュー（fresh final — Round 1）
+- 対象: コミット `68589688` までの最終差分・全 AC（AC1–AC8, AC-I1–AC-I5、`aidev coverage` 13/13 100%）・正式 `test-result.md` 証跡・`AGENTS.md` および規約（`e2e-observe-browser`, `regression-negative-control`）。
+- 判定: **approve**（`MUST: 0 / SHOULD: 0 / NIT: 1`）
+- [nit][conv:-] `docs/migration/frontend-audit.md:48` の「証拠と限界」節が T1 静的解析時点のままのため、deliver の台帳同期に合わせて T7/正式 smoke 後の実測結果と残差参照へ更新する。

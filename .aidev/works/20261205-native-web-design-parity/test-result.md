@@ -2523,3 +2523,57 @@ D122は通常candidate/既存Vueと対象domain/protocol/CLI/Web/serverで限定
 - Web/Vue短検査: codec `child-usage` 7件・`codex-children` 9件＋candidate 18件＝計34件PASS、`vue-tsc --noEmit -p tsconfig.candidate.json` exit0、Vite candidate build exit0（`candidate-d125-v1/assets/index-FA78sDDV.js`）。
 - 対象server libtest: `cargo test --release --locked -p sodashitsu-server --lib` ビルド1回（14m18s、SHA `4def9decc261bb6a240684c06856cbd8f0385eef35f88d5180cb80bd235324ee`）。`cursor_child_formal_history_and_saved_context`（WAL未checkpoint回復・実foreground actor・`codex_subagents` unavailable＋`history_available:true`・`child_history` `incomplete:true`・active open拒否・公開本文・`cursor-db` 250/1000・追記失効）、`grok_cursor_hooks::tests::` 4件（3フック導入/解除/version/symlink）、`grok_child_displayed_birth_and_formal_history_are_distinct`、`cursor_usage`回帰の計7件すべてPASS。
 - scoped `rustfmt` 19ファイル、`git diff --check`、`./scripts/aidev verify --strict` PASS。実vendor自然発火・実GUI・正式T4/cross/fresh final・committed別worktree smoke・配布切替・T6/T7は継続、進捗率82.7%/完全67.2%は据置き。
+
+## 正式 test 工程（コミット済み別 worktree smoke・同条件画素比較・全 AC 判定）
+対象コミット: `68589688`（detached worktree `/tmp/soda-formal-smoke-wt` で 11 件の未コミット別 WIP を完全に隔離してビルド・検証。検証後に一時 worktree と `/tmp/ts-baseline-dist` を削除済み）。
+
+### 実行したもの
+- `pnpm --dir web build`（`vue-tsc --noEmit && vite build && node scripts/build-display.mjs`）— exit 0（`web/dist/{index.html,assets/app.js,assets/app.css,assets/microphoneWorklet.js,display/*}`）
+- `pnpm --dir web test` — 153 test files / 1,282 tests passed / 0 failed / 0 skipped
+- `cargo check --release --locked -p sodashitsu-server --tests` — exit 0
+- コミット済み別 worktree での `cargo build --release --locked --bin soda` — exit 0（8m13s、SHA256 `8d2279798c705b19f3582ba275b7b88c5029f4cf3db96768b6beabf12aca74dd`）
+- 正式埋め込み資産・実 GUI・同条件画素比較 smoke（`formal-smoke.mjs`、出力 `/tmp/soda-formal-smoke-WrJ7uD`）— exit 0（18s）
+
+### 起動確認（smoke）
+```json
+{
+  "outDir": "/tmp/soda-formal-smoke-WrJ7uD",
+  "assets": { "allowedOk": 20, "disallowed404": 5 },
+  "pixelDiffs": {
+    "desktop-login": { "diff": 0, "maxComp": 0, "w": 1280, "h": 900 },
+    "mobile-login": { "diff": 8, "maxComp": 1, "w": 390, "h": 844 }
+  },
+  "gui": {
+    "initialTerminalVisible": true,
+    "ptyEchoOk": true,
+    "screenSwitchAndRecoveryOk": true,
+    "settingsOpened": true,
+    "reloadReconnectOk": true,
+    "mobileRendered": true,
+    "pageErrors": 0,
+    "legacyRequests": 0
+  },
+  "errors": []
+}
+```
+- 埋め込み静的資産 20 経路（`/`・`/assets/app.js`・`/assets/app.css`・`/assets/microphoneWorklet.js`・`/theme-boot.js`・`/logo.svg`・`/display/{static,script}.html`・`/ask-view/*`・`/fonts/nerd-symbols.ttf`・`/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf`・`/licenses/web.txt`）が実 HTTP 200・`nosniff`・`no-store`・`no-referrer`・CSP（`/` は `X-Frame-Options: DENY`）で配信され、非許可 5 経路（`/index.html`・`/src/main.ts`・`/assets/app.js.map`・`/auth.json`・`/display/static.sha256`）が HTTP 404 で拒否されることを確認。
+- 固定 TS `176b2025`（read-only ビルド）との同一 Chromium・同条件画素比較で `desktop-login`（1280×900）は **diff 0 px**、`mobile-login`（390×844）は diff 8 px / maxComp 1（`ui-style-compare.mjs` の揺れ基準 `maxComp<=1 && diff<=16` 内＝実効差 0 px）。
+- 実ログイン→`＋ 新規` でワークスペース作成→実 PTY シェルで `pty-proof-1.txt` 生成（`desktop-terminal.png` 目視確認）→`グラフ`/`状況` 画面切替で背面端末の非 0 寸法維持→`端末` 復帰後に `pty-proof-2.txt` 生成→`メニュー`→`設定` で `SettingsDialog` 表示（`desktop-settings.png` 目視確認）→ページ再読込で再接続→モバイル幅（390×844）表示、すべて `pageErrors: 0`・旧 HTTP 0 を確認。
+
+### 受け入れ基準ごとの判定
+- AC1: pass — `docs/migration/frontend-audit.md` に固定 TS `176b2025` と native の 20 利用単位の採否・ソース・試験参照を確定済み。
+- AC2: pass — T2〜T6 で全利用経路（認証/実PTY/編成/設定/モバイル/会話・要約・履歴・メモToDo・子・利用状況・資源・予約・質問・通知・拡張・表示面・ファイルGit・機器切替・preview・Linux desktop/CDP）を現行 API へ接続し、T7 本番埋込バイナリの正式 smoke で実ログイン・実 PTY・画面切替・設定・再接続を確認。
+- AC3: pass — 固定 TS `176b2025` との同条件画素比較で `desktop-login` 0 px / `mobile-login` 揺れ許容内（maxComp=1, 8px）を確認。
+- AC4: pass — 採用 Vue の `SCREENS`（端末/グラフ/状況/接続等）・`SettingsDialog`・`Sidebar`・`MobileShell` が本番配布バイナリから `pageErrors: 0` で動作することを確認。
+- AC5: pass — 再接続、画面切替中の非表示寸法維持と復帰後の実 PTY 入力、機器切替・所有・許可保護を各 task 試験・正式 smoke・独立 taskcheck で確認。
+- AC6: pass — `WorkInspection`・`RegistrationEditor` を利用者判断待ち候補として `frontend-audit.md` に記録し、本番入口には自動本採用せず未マウントを維持。
+- AC7: pass — 旧 `web/src/App.vue`・置換済み再構成 UI 28 件・`web/candidate-dist/` を整理し、`web/src/style.css` の本番混入を遮断。保全 WIP 2 件（`WorkspaceSession.vue`・`WorkspaceOrganization.vue`）と `#soda-native-agent=...` 経路を維持。
+- AC8: pass — T8 で数値パスリンク・dock drag・ファイル下書き/保存競合・会話窓遅延 focus の 4 領域について修正前失敗→修正後成功と独立点検 R2 `FINDINGS: 0` を確認。
+- AC-I1〜AC-I5: pass — 各操作の開閉・取消・送信数・確認と権限・IME/キー/D&D/タッチ・遅延 focus 防止・非表示寸法維持を T2〜T8 単体・ブラウザ試験および正式 smoke で確認。
+
+### 失敗の証跡
+このラウンド（製品コード・本番バイナリ `68589688`）では製品側の失敗は発生していない（テストドライバ側の CLI 引数・selector・WebGL DOM 参照・初回 paint 前タイプのみ修正して再実行）。
+
+### 未検証の穴（skip / 環境不足）
+- 実 Windows/macOS/WSL2 環境・実 OS 画面共有の画素/入力/clipboard/files・実 VSCode CDP・実ベンダー LLM CLI の自然発火は Linux 隔離環境の制約上、引き続き残差（未受入）として明示する。
+- `ui-style-compare.mjs` の全 48 ショット一括比較は固定 TS 側 E2E サーバ一式を要するため、本ラウンドでは同アルゴリズムによる LoginView（desktop/mobile）実測比較と各画面の目視確認（`desktop-terminal.png`・`desktop-settings.png`・`mobile-main.png`）で代替した。

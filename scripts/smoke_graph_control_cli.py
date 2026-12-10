@@ -80,7 +80,8 @@ def exercise(root, cli_binary):
             link, = [link for link in after['links'] if link['id'] in new - old]
             assert uuid.UUID(link['id']).version == 4
             assert link == {'id': link['id'], 'from': start, 'to': end, 'rule': rule,
-                            'limit': limit, 'paused': False}
+                            'limit': limit, 'paused': False, 'used': 0,
+                            'user_paused': False, 'limit_reached': False}
             return link['id']
 
         before, after = change('link', 'add', a, b)
