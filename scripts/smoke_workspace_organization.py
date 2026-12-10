@@ -44,11 +44,10 @@ def login_session(url, token):
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
         assert resp.status == 200
-        cookie = resp.headers.get("Set-Cookie") or ""
-        for part in cookie.split(";"):
-            if part.strip().startswith("soda_session="):
-                return part.strip().split("=", 1)[1]
-    raise AssertionError("failed to obtain soda_session cookie")
+        cookie = (resp.headers.get("Set-Cookie") or "").split(";", 1)[0].strip()
+        if "=" in cookie:
+            return cookie.split("=", 1)[1]
+    raise AssertionError(f"failed to obtain session cookie from Set-Cookie={resp.headers.get('Set-Cookie')!r}")
 
 
 def start_server(state_dir, env, expect_token=True):
@@ -99,6 +98,10 @@ def exercise_tui_overlay_and_pty_return(url, state_dir, env, proof_path):
     """Open soda tui on an outer PTY, open Ctrl+B U, cancel with Esc, and prove PTY input returns."""
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 100, 0, 0))
+    def set_ctty():
+        os.setsid()
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
     proc = subprocess.Popen(
         [str(SODA), "--state-dir", str(state_dir)],
         env=env,
@@ -106,7 +109,7 @@ def exercise_tui_overlay_and_pty_return(url, state_dir, env, proof_path):
         stdout=slave,
         stderr=slave,
         close_fds=True,
-        start_new_session=True,
+        preexec_fn=set_ctty,
     )
     os.close(slave)
     buf = bytearray()
@@ -124,13 +127,18 @@ def exercise_tui_overlay_and_pty_return(url, state_dir, env, proof_path):
                     break
 
     try:
-        read_for(2.0)
+        # Advance initial prompt if shown, then answer DECRQM terminal capability queries
+        read_for(0.8)
+        os.write(master, b"\n")
+        read_for(0.8)
+        os.write(master, b"\x1b[?25;2$y\x1b[?1049;2$y\x1b[?2004;2$y")
+        read_for(1.5)
         # Open Ctrl+B U workspace organization overlay
         os.write(master, b"\x02U")
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline and b"Workspace organization" not in buf:
             read_for(0.2)
-        assert b"Workspace organization" in buf, f"Ctrl+B U overlay did not appear (got {len(buf)} bytes)"
+        assert b"Workspace organization" in buf, f"Ctrl+B U overlay did not appear (got {len(buf)} bytes: {bytes(buf)!r})"
         # Cancel with Esc -> must restore overlay to None and return PTY input
         os.write(master, b"\x1b")
         read_for(1.2)
@@ -168,7 +176,7 @@ def main():
         for d in (home, state, work, root / "xdg-config", root / "xdg-state", root / "xdg-data"):
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
         env = {
-            **os.environ,
+            **{k: v for k, v in os.environ.items() if not k.startswith("SODA_")},
             "HOME": str(home),
             "XDG_CONFIG_HOME": str(root / "xdg-config"),
             "XDG_STATE_HOME": str(root / "xdg-state"),
@@ -223,8 +231,9 @@ def main():
             run_cli(["workspace", "organize", "set-membership", "--workspace", w2, "--expect-group", g2, "--group", "none", "--url", url], cli_env)
             run_cli(["workspace", "organize", "collapse-group", "--group", g2, "--url", url], cli_env)
 
-            # 5. Auth rejection returns exit code 3
-            unauth = run_cli(["workspace", "organize", "group-create", "--label", "x", "--url", url], {**env, "SODA_SESSION": "invalid-session"}, check=False)
+            # 5. Auth rejection returns exit code 3 (valid session format, wrong secret)
+            wrong_session = session[:-2] + ("A" if session[-2] != "A" else "B") + session[-1]
+            unauth = run_cli(["workspace", "organize", "group-create", "--label", "x", "--url", url], {**env, "SODA_SESSION": wrong_session}, check=False)
             assert unauth.returncode == 3, f"expected exit 3 on unauthorized, got {unauth.returncode}: {unauth.stderr}"
 
             # 6. TUI Ctrl+B U overlay + Esc cancel + real PTY input return
