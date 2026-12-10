@@ -135,3 +135,12 @@ D122実行補完: 同じ通常pair/採用VueでGrok/Cursorの数値・費用／�
 
 ## D124 限定点検（正式T4全体点検の前）
 - 別コンテキスト独立点検（`crates/agent-usage/src/source/todos.rs`）は Must 0 / Should 0。共通スナップショット形式のみの一致、最新不正時のfail-closed（`Limited`）、未検出時`Unsupported`・明示空`Available([])`、および`still_named`・重複ディレクトリ拒否の維持を確認。正式T4全体点検の代替にはしない。
+
+## D125 限定点検（正式T4全体点検の前）
+- 別コンテキスト独立点検（Cursor正式子履歴23ファイル）は Must 3 / Should 2。
+  - [must][conv:-] `Inbox::drain`が`read_record`失敗/取消時に受領済みhook報告を永続喪失する / 対応: `peek()`＋コミット時のみ`consume(rev, consumed, overflow)`へ変更。
+  - [must][conv:-] 再開後の子`Observation`が変更後`child_meta`へ旧`terminal`を引き継ぐ / 対応: `Observation`で旧`terminal`を引き継がず`None`を代入。
+  - [must][conv:-] WALモード`store.db`＋`-wal`複製を`SQLITE_OPEN_READ_ONLY`で開くと`-shm`不在で回復失敗する / 対応: 私有`0700`一時ディレクトリ内の複製を`SQLITE_OPEN_READ_WRITE | SQLITE_OPEN_NO_MUTEX`（`CREATE`なし）で開き`PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;`を設定、WAL未checkpoint試験を追加。
+  - [should][conv:-] `agent_type`長上限がRust(200)とWeb codec(64)で不一致 / 対応: 送信時に`label_utf16(..., 64)`で統一。
+  - [should][conv:-] `Read::Usage`が`snapshot_seal`/context変更時に選択を失効しない / 対応: 不一致時は`Err(changed())`を返却。
+- 修正差分の独立再点検で Must 0 / Should 0 を確認。正式T4全体点検・cross・fresh finalの代替にはしない。

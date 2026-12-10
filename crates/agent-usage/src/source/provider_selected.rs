@@ -106,6 +106,102 @@ impl Sources {
         }
         Ok(result.flatten())
     }
+    pub fn cursor_child_transcript(
+        &self,
+        context: &Context,
+        parent: &SessionId,
+        child: &str,
+        expected_parent: &sodashitsu_persist::file::Metadata,
+        expected_child: &sodashitsu_persist::file::Metadata,
+        selection: [u8; 16],
+        cursor: Option<&Cursor>,
+    ) -> Result<sodashitsu_protocol::child_transcript::Page> {
+        if sodashitsu_protocol::agent_report::CursorSessionId::parse(child).is_none()
+            || child == parent.as_str()
+        {
+            return Ok(child_transcript::empty("unreadable", cursor));
+        }
+        let mut search = Search::default();
+        let child_file = std::path::PathBuf::from(format!("{child}.jsonl"));
+        let page = grok_cursor::visit(
+            context,
+            &mut search,
+            self.cursor.as_deref(),
+            ReportedEngine::Cursor,
+            parent,
+            512 * 1024 * 1024,
+            |search, parent_record| {
+                if parent_record.file.metadata() != *expected_parent {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                let Some(subagents_dir) = search.child(
+                    context,
+                    parent_record.parent,
+                    std::path::Path::new("subagents"),
+                )?
+                else {
+                    return Ok(None);
+                };
+                let Some(meta) = record_metadata_with_limit(
+                    context,
+                    search,
+                    &subagents_dir,
+                    &child_file,
+                    512 * 1024 * 1024,
+                )?
+                else {
+                    return Ok(None);
+                };
+                if meta != *expected_child {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                let Some(record) = Record::open_with_limit(
+                    context,
+                    search,
+                    &subagents_dir,
+                    &child_file,
+                    meta,
+                    512 * 1024 * 1024,
+                )?
+                else {
+                    return Ok(None);
+                };
+                let value = child_transcript::page(
+                    context,
+                    search,
+                    &record,
+                    parent,
+                    child,
+                    selection,
+                    cursor,
+                    |row| {
+                        let Some((role, text)) = crate::conversation::cursor_message_text(row)
+                        else {
+                            return Vec::new();
+                        };
+                        let kind = match role {
+                            sodashitsu_protocol::agent_conversation::Role::User => "prompt",
+                            sodashitsu_protocol::agent_conversation::Role::Assistant => "say",
+                        };
+                        vec![child_transcript::entry(kind, &text, None, None, None)]
+                    },
+                )?;
+                if !record.still_named(context, search)?
+                    || record.file.metadata() != *expected_child
+                    || !parent_record.still_named(context, search)?
+                    || parent_record.file.metadata() != *expected_parent
+                {
+                    return Err(Error::new(Kind::IdentityChanged, Stage::Read));
+                }
+                Ok(Some(value))
+            },
+        )?;
+        if search.partial || search.changed {
+            return Ok(child_transcript::empty("unreadable", cursor));
+        }
+        Ok(page.unwrap_or_else(|| child_transcript::empty("unreadable", cursor)))
+    }
+
     pub fn provider_child_transcript(
         &self,
         context: &Context,

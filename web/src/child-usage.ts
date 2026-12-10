@@ -13,9 +13,9 @@ export function childUsage(value:unknown, selection:string, agent:string):ChildU
   const extra=['cost_usd','cost_partial','cost_as_of_ms'].filter(k=>!!raw&&Object.hasOwn(raw,k));
   const u=object(row.usage,['source','consumption_scope','basis','observed_at_ms','tokens','context_tokens','context_window_tokens','partial','scanning',...extra]);
   const source=u.source;
-  if(source!=='grok-usage'&&source!=='transcript'&&source!=='rollout'&&source!=='muse-events'&&source!=='agy-transcript')throw new ProtocolError();
-  const grok=source==='grok-usage';
-  if(u.consumption_scope!==(grok?'subtree':'self')||u.basis!==(grok?'cumulative':'transcript')||typeof u.partial!=='boolean'||typeof u.scanning!=='boolean'||(!grok&&extra.length>0))throw new ProtocolError();
+  if(source!=='grok-usage'&&source!=='cursor-db'&&source!=='transcript'&&source!=='rollout'&&source!=='muse-events'&&source!=='agy-transcript')throw new ProtocolError();
+  const grok=source==='grok-usage',cursorDb=source==='cursor-db';
+  if(u.consumption_scope!==(grok?'subtree':'self')||u.basis!==(grok?'cumulative':cursorDb?'context':'transcript')||typeof u.partial!=='boolean'||typeof u.scanning!=='boolean'||(!grok&&extra.length>0))throw new ProtocolError();
   if(grok&&((Object.hasOwn(u,'cost_usd')&&(typeof u.cost_usd!=='number'||!Number.isFinite(u.cost_usd)||u.cost_usd<=0))||(Object.hasOwn(u,'cost_partial')&&u.cost_partial!==true)||(Object.hasOwn(u,'cost_usd')!==Object.hasOwn(u,'cost_as_of_ms'))))throw new ProtocolError();
   const costAt=Object.hasOwn(u,'cost_as_of_ms')?safe(u.cost_as_of_ms):undefined;
   const observed=nullable(u.observed_at_ms),context=nullable(u.context_tokens),window=nullable(u.context_window_tokens);
@@ -26,6 +26,9 @@ export function childUsage(value:unknown, selection:string, agent:string):ChildU
     const parts=[safe(t.input),safe(t.output),safe(t.cache_read),safe(t.cache_write)];
     const total=parts.reduce((sum,n)=>sum+n,0);
     if(!Number.isSafeInteger(total)||total!==safe(t.total))throw new ProtocolError();
+  }
+  if(cursorDb) {
+    if(t!==null || observed!==null || context===null || window===null || u.partial!==true || u.scanning!==false)throw new ProtocolError();
   }
   const tokens=t ? {basis:(grok?'cumulative':'transcript') as 'cumulative'|'transcript',...(t.input===null?{}:{input:safe(t.input)}),output:safe(t.output),...(t.cache_read===null?{}:{cacheRead:safe(t.cache_read)}),...(t.cache_write===null?{}:{cacheWrite:safe(t.cache_write)}),...(t.total===null?{}:{total:safe(t.total)}),...(t.reasoning===null?{}:{reasoning:safe(t.reasoning)})} : undefined;
   return {running:row.running,result:{status:'ok',...(reason===undefined?{}:{reason}),usage:{source,consumptionScope:grok?'subtree':'self',...(grok&&Object.hasOwn(u,'cost_usd')?{costUsd:u.cost_usd as number,costBasis:'reported' as const,costAsOf:costAt}:{}),...(u.cost_partial===true?{costPartial:true}:{}),...(observed===null?{}:{observedAt:observed}),...(context===null?{}:{contextTokens:context}),...(window===null?{}:{contextWindowTokens:window}),...(context!==null&&window!==null?{contextUsedPct:Math.min(100,Math.round(context/window*1000)/10)}:{}),...(tokens?{tokens}:{}),partial:u.partial,scanning:u.scanning}}};

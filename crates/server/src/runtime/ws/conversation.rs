@@ -284,6 +284,7 @@ struct ChildSelection {
     usage: Option<ChildUsageState>,
     codex: Option<CodexState>,
     provider: Option<ProviderState>,
+    cursor: Option<agent_usage::cursor_children::Selection>,
 }
 #[derive(Clone)]
 struct ProviderState {
@@ -436,6 +437,7 @@ pub(super) fn start_child(
                             selection: selected.selection,
                             scan: Default::default(),
                         }),
+                        cursor: None,
                     };
                     let encoded = encode(
                         &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
@@ -446,6 +448,63 @@ pub(super) fn start_child(
                         payload: Payload::Encoded(encoded),
                         scope: Arc::new(scope),
                         subject: publication::Subject::ProviderChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: Some((selection_id, selection)),
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: None,
+                    });
+                }
+                if matches!(
+                    current.check_report()?,
+                    State::Reported {
+                        engine: ReportedEngine::Cursor,
+                        ..
+                    }
+                ) {
+                    let Some(entry_id) = entry_id else {
+                        return Err(Failure::Changed.into());
+                    };
+                    let selection_id = Uuid::new_v4();
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .cursor_selected(
+                            current,
+                            input.agent_id.clone(),
+                            None,
+                            entry_id,
+                            agent_usage::cursor_children::Read::Open { usage },
+                            deadline,
+                        )
+                        .await?;
+                    let selection = ChildSelection {
+                        target,
+                        scope: scope.clone(),
+                        id: input.agent_id,
+                        revision: input.report_revision,
+                        expires: Instant::now() + Duration::from_secs(30 * 60),
+                        usage: usage.then(|| ChildUsageState {
+                            started_at: None,
+                            scan: Default::default(),
+                            success_until: None,
+                        }),
+                        codex: None,
+                        provider: None,
+                        cursor: Some(selected.selection),
+                    };
+                    let encoded = encode(
+                        &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
+                        1024,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CursorChild(selected.proof),
                         connection,
                         attachment: None,
                         deadline,
@@ -500,6 +559,7 @@ pub(super) fn start_child(
                             scan: Default::default(),
                             success_until: None,
                         }),
+                        cursor: None,
                     };
                     let encoded = encode(
                         &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
@@ -572,6 +632,7 @@ pub(super) fn start_child(
                     usage: usage_state,
                     provider: None,
                     codex: None,
+                    cursor: None,
                 };
                 let encoded = encode(
                     &json!({"id":id,"result":{"version":1,"selection_id":selection_id}}),
@@ -613,6 +674,44 @@ pub(super) fn start_child(
             selection_key = Some(input.selection_id);
             let shared = shared.clone();
             Box::pin(async move {
+                if let Some(state) = selection.cursor.clone() {
+                    let history = state.history();
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .cursor_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state),
+                            history,
+                            agent_usage::cursor_children::Read::Transcript {
+                                selection: input.selection_id,
+                                cursor: input.cursor,
+                            },
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::cursor_children::Payload::Transcript(page) = selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    let encoded = page
+                        .encode(id, input.selection_id, selection.id.as_str(), false)
+                        .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CursorChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: None,
+                    });
+                }
                 if let Some(state) = selection.provider.clone() {
                     let (selected, scope) = shared
                         .agent_usage
@@ -770,6 +869,48 @@ pub(super) fn start_child(
             selection_key = Some(selection_id);
             let shared = shared.clone();
             Box::pin(async move {
+                if let Some(state) = selection.cursor.clone() {
+                    let history = state.history();
+                    let (selected, scope) = shared
+                        .agent_usage
+                        .cursor_selected(
+                            selection.scope.clone(),
+                            selection.id.clone(),
+                            Some(state),
+                            history,
+                            agent_usage::cursor_children::Read::Usage,
+                            deadline,
+                        )
+                        .await?;
+                    let agent_usage::cursor_children::Payload::Usage(usage) = selected.payload
+                    else {
+                        return Err(Failure::Internal.into());
+                    };
+                    let reason = usage.is_none().then_some("子の利用状況を取得できません");
+                    let encoded = sodashitsu_protocol::child_usage::encode(
+                        id,
+                        selection_id,
+                        selection.id.as_str(),
+                        usage.as_ref(),
+                        reason,
+                        false,
+                    )
+                    .map_err(|_| Failure::Internal)?;
+                    return Ok(Prepared {
+                        payload: Payload::Encoded(encoded),
+                        scope: Arc::new(scope),
+                        subject: publication::Subject::CursorChild(selected.proof),
+                        connection,
+                        attachment: None,
+                        deadline,
+                        mutation: false,
+                        subscription: None,
+                        child_open: None,
+                        child_usage_update: None,
+                        codex_update: None,
+                        provider_update: None,
+                    });
+                }
                 if let Some(state) = selection.provider.clone() {
                     let (selected, scope) = shared
                         .agent_usage
@@ -1261,7 +1402,33 @@ pub(super) fn start(
                     let provider = source.as_ref().is_some_and(|s| {
                         matches!(s.kind.as_str(), "agy" | "muse" | "copilot" | "grok")
                     });
-                    if provider {
+                    let cursor = source.as_ref().is_some_and(|s| s.kind == "cursor");
+                    if cursor {
+                        if history {
+                            let ((view, proof), scope) =
+                                shared.agent_usage.cursor_history(scope, deadline).await?;
+                            subject = publication::Subject::CursorChild(proof);
+                            let (start, end, reset) =
+                                sodashitsu_protocol::codex_children::history_range(
+                                    view.items.len(),
+                                    request.offset,
+                                    request.limit,
+                                    request.revision,
+                                    view.revision,
+                                );
+                            let result = json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":"ok","items":&view.items[start..end],"offset":end,"revision":view.revision,"reset":reset,"more":end<view.items.len(),"omitted_before":true,"incomplete":true});
+                            (
+                                sodashitsu_protocol::codex_children::encode(id, result, true),
+                                scope,
+                            )
+                        } else {
+                            let result = json!({"version":1,"workspace_id":request.workspace_id,"pane_id":request.pane_id,"run_id":request.run_id,"source":source,"status":"unavailable","history_available":true,"count":null,"count_basis":null,"agents":[],"list_truncated":false,"count_incomplete":true});
+                            (
+                                sodashitsu_protocol::codex_children::encode(id, result, false),
+                                scope,
+                            )
+                        }
+                    } else if provider {
                         let ((observation, proof), scope) = shared
                             .agent_usage
                             .provider_children(

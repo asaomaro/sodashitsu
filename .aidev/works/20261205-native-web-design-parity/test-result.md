@@ -2516,3 +2516,10 @@ D122は通常candidate/既存Vueと対象domain/protocol/CLI/Web/serverで限定
 対象HEAD `97579454` 上の `crates/agent-usage/src/source/todos.rs`（元からの別所有11path WIPは不変更・対象外）。
 - `cargo test --release --locked -p sodashitsu-agent-usage -- source::todos:: --test-threads=2` exit0（12件PASS、新規 `grok_and_cursor_read_common_todo_snapshots_and_mark_absent_as_unsupported` を含む）。Grok/Cursor の有効スナップショット・明示空・未検出時 `Unsupported`・最新不正時 `Limited`・重複ディレクトリ時 `Unreadable` を確認。
 - scoped `rustfmt`・`git diff --check`・`./scripts/aidev verify --strict` PASS。server再ビルドと実GUIは次段のバッチへ集約、正式T4・進捗率は据置き。
+
+## D125 限定検証（Cursor正式子履歴・3フック設定）
+対象HEAD `782ffe6f` 上のD125 owned 24ファイル（元からの別所有11path WIPは不変更・対象外）。全体受入・進捗加点は行わない。
+- domain/protocol/CLI短検査: `cargo check --release --locked -p sodashitsu-protocol --no-default-features` exit0、`sodashitsu-protocol --features json -- cursor_child` PASS、`sodashitsu-agent-usage -- cursor_child` PASS、`sodactl -- agent_hook` PASS、`cargo check --release --locked -p sodashitsu-server --tests` exit0。
+- Web/Vue短検査: codec `child-usage` 7件・`codex-children` 9件＋candidate 18件＝計34件PASS、`vue-tsc --noEmit -p tsconfig.candidate.json` exit0、Vite candidate build exit0（`candidate-d125-v1/assets/index-FA78sDDV.js`）。
+- 対象server libtest: `cargo test --release --locked -p sodashitsu-server --lib` ビルド1回（14m18s、SHA `4def9decc261bb6a240684c06856cbd8f0385eef35f88d5180cb80bd235324ee`）。`cursor_child_formal_history_and_saved_context`（WAL未checkpoint回復・実foreground actor・`codex_subagents` unavailable＋`history_available:true`・`child_history` `incomplete:true`・active open拒否・公開本文・`cursor-db` 250/1000・追記失効）、`grok_cursor_hooks::tests::` 4件（3フック導入/解除/version/symlink）、`grok_child_displayed_birth_and_formal_history_are_distinct`、`cursor_usage`回帰の計7件すべてPASS。
+- scoped `rustfmt` 19ファイル、`git diff --check`、`./scripts/aidev verify --strict` PASS。実vendor自然発火・実GUI・正式T4/cross/fresh final・committed別worktree smoke・配布切替・T6/T7は継続、進捗率82.7%/完全67.2%は据置き。

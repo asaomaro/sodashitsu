@@ -116,6 +116,7 @@ pub enum Operation {
     AgentReport(Event),
     AgentUsageReport(crate::agent_usage_report::Report),
     CursorUsageReport(crate::cursor_usage_report::Report),
+    CursorChildReport(crate::cursor_child_report::Report),
     AgentSessionNotes,
     AgentSessionTodos,
     ApprovalReply(approval_reply::Request),
@@ -218,6 +219,9 @@ impl Request {
             "cursor_usage_report" if fields.len() == 6 => Operation::CursorUsageReport(
                 crate::cursor_usage_report::Report::parse(fields.get("report")?)?,
             ),
+            "cursor_child_report" if fields.len() == 6 => Operation::CursorChildReport(
+                crate::cursor_child_report::Report::parse(fields.get("report")?)?,
+            ),
             "agent_usage_report" if fields.len() == 6 => Operation::AgentUsageReport(
                 crate::agent_usage_report::Report::parse(fields.get("report")?)?,
             ),
@@ -251,6 +255,7 @@ impl Request {
             Operation::AgentReport(_) => "agent_report",
             Operation::AgentUsageReport(_) => "agent_usage_report",
             Operation::CursorUsageReport(_) => "cursor_usage_report",
+            Operation::CursorChildReport(_) => "cursor_child_report",
             Operation::AgentSessionNotes => "agent_session_notes",
             Operation::AgentSessionTodos => "agent_session_todos",
             Operation::ApprovalReply(_) => approval_reply::OPERATION,
@@ -289,6 +294,7 @@ impl Request {
                 message["report"] = serde_json::to_value(report).expect("report serialization")
             }
             Operation::CursorUsageReport(report) => message["report"] = report.wire(),
+            Operation::CursorChildReport(report) => message["report"] = report.wire(),
             Operation::ApprovalReply(request) => message["params"] = request.parameters(),
             Operation::Preview(command) => message["params"] = command.params(),
             Operation::PreviewOpen(request) => message["params"] = request.params(),

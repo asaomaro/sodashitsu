@@ -4,6 +4,7 @@ pub(in crate::runtime) mod accounts;
 pub(in crate::runtime) mod codex_children;
 pub(in crate::runtime) mod codex_control;
 pub(in crate::runtime) mod codex_selected;
+pub(in crate::runtime) mod cursor_children;
 mod history;
 mod insights;
 mod muse_metadata;

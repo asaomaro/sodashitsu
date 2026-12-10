@@ -59,11 +59,15 @@ fn owned(value: &Value, provider: Provider) -> bool {
         })
 }
 const CURSOR_AFTER: &str = "sodactl agent report-hook --engine cursor --after";
+const CURSOR_SUBAGENT_STOP: &str = "sodactl agent report-hook --engine cursor --subagent-stop";
 fn cursor_after() -> Value {
     json!({"type":"command","command":CURSOR_AFTER})
 }
+fn cursor_subagent_stop() -> Value {
+    json!({"type":"command","command":CURSOR_SUBAGENT_STOP})
+}
 
-fn cursor_inspect(root: &Value) -> Result<(bool, bool), ()> {
+fn cursor_inspect(root: &Value) -> Result<(bool, bool, bool), ()> {
     let obj = root.as_object().ok_or(())?;
     if !obj
         .get("version")
@@ -73,13 +77,14 @@ fn cursor_inspect(root: &Value) -> Result<(bool, bool), ()> {
         return Err(());
     }
     let Some(hooks) = obj.get("hooks") else {
-        return Ok((false, false));
+        return Ok((false, false, false));
     };
     let hooks = hooks.as_object().ok_or(())?;
-    let mut present = [false, false];
+    let mut present = [false, false, false];
     for (index, (event, entry)) in [
         ("sessionStart", Provider::Cursor.entry()),
         ("afterAgentResponse", cursor_after()),
+        ("subagentStop", cursor_subagent_stop()),
     ]
     .into_iter()
     .enumerate()
@@ -99,11 +104,11 @@ fn cursor_inspect(root: &Value) -> Result<(bool, bool), ()> {
             }
         }
     }
-    Ok((present[0], present[1]))
+    Ok((present[0], present[1], present[2]))
 }
 fn cursor_edit(mut root: Value, install: bool) -> Result<Option<Value>, ()> {
-    let (start, after) = cursor_inspect(&root)?;
-    if (install && start && after) || (!install && !start && !after) {
+    let (start, after, stop) = cursor_inspect(&root)?;
+    if (install && start && after && stop) || (!install && !start && !after && !stop) {
         return Ok(None);
     }
     let hooks = root
@@ -116,6 +121,7 @@ fn cursor_edit(mut root: Value, install: bool) -> Result<Option<Value>, ()> {
     for (event, entry, present) in [
         ("sessionStart", Provider::Cursor.entry(), start),
         ("afterAgentResponse", cursor_after(), after),
+        ("subagentStop", cursor_subagent_stop(), stop),
     ] {
         if install && !present {
             hooks
@@ -180,8 +186,8 @@ fn inspect(root: &Value, provider: Provider) -> Result<usize, ()> {
 pub(super) fn classify(root: &Value, provider: Provider) -> HookStatus {
     if matches!(provider, Provider::Cursor) {
         return match cursor_inspect(root) {
-            Ok((true, true)) => HookStatus::Installed,
-            Ok((false, false)) => HookStatus::NotInstalled,
+            Ok((true, true, true)) => HookStatus::Installed,
+            Ok((false, false, false)) => HookStatus::NotInstalled,
             Ok(_) => HookStatus::NeedsUpdate,
             Err(()) => HookStatus::Unknown,
         };
@@ -332,7 +338,7 @@ mod tests {
             ),
             (
                 Provider::Cursor,
-                json!({"version":1,"hooks":{"sessionStart":[{"type":"command","command":"echo user"}],"afterAgentResponse":[{"command":"keep"}]},"other":1}),
+                json!({"version":1,"hooks":{"sessionStart":[{"type":"command","command":"echo user"}],"afterAgentResponse":[{"command":"keep"}],"subagentStop":[{"command":"keep-stop"}]},"other":1}),
             ),
         ] {
             assert_eq!(classify(&before, provider), HookStatus::NotInstalled);
@@ -365,7 +371,7 @@ mod tests {
         assert_eq!(updated["version"], 2);
         assert_eq!(
             updated["hooks"]["subagentStop"],
-            before["hooks"]["subagentStop"]
+            json!([{"command":"keep"}, cursor_subagent_stop()])
         );
         assert!(
             edit(updated.clone(), Provider::Cursor, true)
@@ -376,6 +382,10 @@ mod tests {
         assert_eq!(
             removed["hooks"]["afterAgentResponse"],
             json!([{"command":"echo user"}])
+        );
+        assert_eq!(
+            removed["hooks"]["subagentStop"],
+            json!([{"command":"keep"}])
         );
         for invalid in [
             json!({}),

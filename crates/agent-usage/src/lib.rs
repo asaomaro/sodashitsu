@@ -17,6 +17,7 @@ pub mod conversation;
 #[cfg(target_os = "linux")]
 pub mod copilot;
 pub mod cursor;
+pub mod cursor_child;
 pub mod grok;
 pub mod history;
 #[cfg(target_os = "linux")]

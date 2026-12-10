@@ -287,4 +287,6 @@ pub mod agent_usage_analysis;
 pub mod desktop_cdp;
 
 #[cfg(feature = "json")]
+pub mod cursor_child_report;
+#[cfg(feature = "json")]
 pub mod cursor_usage_report;

@@ -46,3 +46,9 @@ it('accepts only reported Grok subtree cost and keeps independent partial cost',
   expect(childUsage({...row,usage:noCost},selection,'child').result.usage?.costPartial).toBe(true);
   expect(()=>childUsage({...row,usage:{...noCost,cost_as_of_ms:1}},selection,'child')).toThrow();
 });
+it('accepts Cursor child saved context usage and rejects token or non-partial shapes',()=>{
+  const cursor={source:'cursor-db',consumption_scope:'self',basis:'context',observed_at_ms:null,tokens:null,context_tokens:250,context_window_tokens:1000,partial:true,scanning:false};
+  expect(childUsage({...row,usage:cursor},selection,'child').result.usage).toMatchObject({source:'cursor-db',consumptionScope:'self',contextTokens:250,contextWindowTokens:1000,contextUsedPct:25,partial:true,scanning:false});
+  expect(()=>childUsage({...row,usage:{...cursor,partial:false}},selection,'child')).toThrow();
+  expect(()=>childUsage({...row,usage:{...cursor,tokens:usage.tokens}},selection,'child')).toThrow();
+});

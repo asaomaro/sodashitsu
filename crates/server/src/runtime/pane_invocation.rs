@@ -482,7 +482,7 @@ async fn connection(
                 let mut authenticated = Authenticated::new(request, deadline);
                 if matches!(
                     &authenticated.request.operation,
-                    Operation::CursorUsageReport(_)
+                    Operation::CursorUsageReport(_) | Operation::CursorChildReport(_)
                 ) {
                     authenticated = match shared.panes.cursor_ticket(authenticated).await {
                         Ok(authenticated) => authenticated,
@@ -506,7 +506,9 @@ async fn connection(
                     Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),
                     Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(AgentKind::Claude),
                     Operation::AgentUsageReport(_) => Some(AgentKind::Claude),
-                    Operation::CursorUsageReport(_) => Some(AgentKind::Cursor),
+                    Operation::CursorUsageReport(_) | Operation::CursorChildReport(_) => {
+                        Some(AgentKind::Cursor)
+                    }
                     _ => None,
                 };
                 let _initial = if let Some(engine) = engine

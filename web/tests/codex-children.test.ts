@@ -83,3 +83,10 @@ it('binds Grok active usage to its displayed birth witness',()=>{
  expect(codexChildren({...value,agents:[{...missing,usage_available:false}]},target,grok).agents[0]?.usage_available).toBe(false);
  expect(()=>codexChildren({...value,agents:[{...agent,birth_witness:'AB'.repeat(32)}]},target,grok)).toThrow();
 });
+it('accepts Cursor formal history availability without active child rows',()=>{
+ const cursor={kind:'cursor',session_id:'11111111-1111-4111-8111-111111111111',report_revision:source.report_revision} as const;
+ const listed={...row,source:cursor,status:'unavailable',history_available:true,count:null,count_basis:null,agents:[],list_truncated:false,count_incomplete:true};
+ expect(codexChildren(listed,target,cursor)).toMatchObject({provider:'cursor',status:'unavailable',history_available:true,count:null});
+ const history={version:1,workspace_id:target.workspace_id,pane_id:target.pane_id,run_id:target.run_id,source:cursor,status:'ok',items:[{entry_id:source.report_revision,agent_id:'22222222-2222-4222-8222-222222222222',terminal_status:'completed',started_at_ms:10,ended_at_ms:null,description:null,agent_type:'explore',transcript_available:true,usage_available:true,model:'claude-4-sonnet',model_basis:'session',reasoning_effort:'high',reasoning_effort_basis:'session'}],offset:1,revision:source.report_revision,reset:false,more:false,omitted_before:true,incomplete:true};
+ expect(codexHistory(history,target,cursor).items[0]).toMatchObject({model:'claude-4-sonnet',modelBasis:'session',reasoningEffort:'high',reasoningEffortBasis:'session',canRequestTranscript:true,canRequestUsage:true});
+});

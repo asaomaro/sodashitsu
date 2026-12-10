@@ -36,6 +36,8 @@ pub(in crate::runtime) struct Context {
     pub(in crate::runtime) names: super::Names,
     #[cfg(target_os = "linux")]
     pub(in crate::runtime) quota: crate::runtime::agent_usage::accounts::ClaudeStore,
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) cursor_children: crate::runtime::agent_usage::cursor_children::Inbox,
 }
 #[derive(Clone)]
 enum TargetAuthority {
@@ -245,6 +247,8 @@ impl Context {
             names: super::Names::default(),
             #[cfg(target_os = "linux")]
             quota: crate::runtime::agent_usage::accounts::ClaudeStore::default(),
+            #[cfg(target_os = "linux")]
+            cursor_children: crate::runtime::agent_usage::cursor_children::Inbox::default(),
         }))
     }
     pub(in crate::runtime) fn caller(&self, secret: Secret) -> Result<CallerGrant> {

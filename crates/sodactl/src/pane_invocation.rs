@@ -122,6 +122,7 @@ pub(super) mod linux {
             | (Operation::AgentReport(_), Some(reply @ Reply::ReportAccepted(target)))
             | (Operation::AgentUsageReport(_), Some(reply @ Reply::ReportAccepted(target)))
             | (Operation::CursorUsageReport(_), Some(reply @ Reply::ReportAccepted(target)))
+            | (Operation::CursorChildReport(_), Some(reply @ Reply::ReportAccepted(target)))
                 if target == request.target =>
             {
                 Ok(reply)

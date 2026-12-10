@@ -81,6 +81,7 @@ pub struct Sources {
     grok: Option<PathBuf>,
     grok_usage: grok_usage::Cache,
     cursor: Option<PathBuf>,
+    cursor_chats: Option<PathBuf>,
     muse_usage: muse_usage::Cache,
     agy_usage: agy_usage::Cache,
     copilot_usage: copilot_usage::Cache,
@@ -149,6 +150,17 @@ impl Sources {
             let home = PathBuf::from(home);
             sources.cursor = home.is_absolute().then(|| home.join("projects"));
         }
+        if let Some(cfg) = env::var_os("CURSOR_CONFIG_DIR")
+            .filter(|v| v.to_str().is_some_and(|s| !s.trim().is_empty()))
+        {
+            let cfg = PathBuf::from(cfg);
+            sources.cursor_chats = cfg.is_absolute().then(|| cfg.join("chats"));
+        } else if let Some(xdg) = env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| v.to_str().is_some_and(|s| !s.trim().is_empty()))
+        {
+            let xdg = PathBuf::from(xdg);
+            sources.cursor_chats = xdg.is_absolute().then(|| xdg.join("cursor/chats"));
+        }
         sources.claude_project_name = env::var_os("CLAUDE_CODE_PROJECT_DIR_NAME");
         if let Some(home) = env::var_os("COPILOT_HOME").filter(|path| !path.is_empty()) {
             let home = PathBuf::from(home);
@@ -187,6 +199,7 @@ impl Sources {
             .map(|path| path.join(".local/share/muse/sessions"));
         let grok = home.as_ref().map(|path| path.join(".grok/sessions"));
         let cursor = home.as_ref().map(|path| path.join(".cursor/projects"));
+        let cursor_chats = home.as_ref().map(|path| path.join(".cursor/chats"));
         let codex = codex_home
             .filter(|path| path.is_absolute())
             .or_else(|| home.map(|path| path.join(".codex")))
@@ -197,6 +210,7 @@ impl Sources {
             grok,
             grok_usage: grok_usage::Cache::default(),
             cursor,
+            cursor_chats,
             copilot,
             copilot_usage: copilot_usage::Cache::default(),
             agy,
@@ -213,6 +227,14 @@ impl Sources {
             #[cfg(feature = "test-support")]
             after_catalogue_open: std::sync::Mutex::new(None),
         }
+    }
+
+    pub fn cursor_projects_root(&self) -> Option<&Path> {
+        self.cursor.as_deref()
+    }
+
+    pub fn cursor_chats_root(&self) -> Option<&Path> {
+        self.cursor_chats.as_deref()
     }
 
     pub fn read(&self, context: &Context, engine: Engine, session: &SessionId) -> Result<Reading> {

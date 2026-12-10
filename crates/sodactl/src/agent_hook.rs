@@ -10,7 +10,11 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     let after = args.len() == 5 && args[4] == "--after";
-    if !(args.len() == 4 || after) || args[2] != "--engine" || (after && args[3] != "cursor") {
+    let subagent_stop = args.len() == 5 && args[4] == "--subagent-stop";
+    if !(args.len() == 4 || after || subagent_stop)
+        || args[2] != "--engine"
+        || ((after || subagent_stop) && args[3] != "cursor")
+    {
         return Err(Failure::input(
             "expected sodactl agent report-hook --engine claude|codex|copilot|agy|muse|grok|cursor",
         ));
@@ -28,6 +32,8 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     #[cfg(target_os = "linux")]
     if after {
         linux::report_after();
+    } else if subagent_stop {
+        linux::report_subagent_stop();
     } else {
         linux::report(engine);
     }
@@ -391,6 +397,208 @@ mod linux {
         };
         report.has_observation().then_some(report)
     }
+    fn parse_cursor_child_effort(
+        row: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<sodashitsu_protocol::cursor_usage_report::Effort> {
+        row.get("model_params")
+            .and_then(|v| v.as_array())
+            .filter(|v| v.len() <= 32)
+            .and_then(|params| {
+                let matches = params
+                    .iter()
+                    .filter(|p| p["id"] == "effort")
+                    .collect::<Vec<_>>();
+                if matches.len() != 1 {
+                    return None;
+                }
+                sodashitsu_protocol::cursor_usage_report::Effort::parse(
+                    matches[0]["value"].as_str()?,
+                )
+            })
+    }
+
+    fn parse_cursor_child_model(
+        row: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<sodashitsu_protocol::cursor_usage_report::ModelLabel> {
+        let selected = row
+            .get("model_id")
+            .filter(|v| hook_truthy(v))
+            .or_else(|| row.get("model"))
+            .and_then(|v| v.as_str())?;
+        sodashitsu_protocol::cursor_usage_report::ModelLabel::parse(selected)
+    }
+
+    fn parse_cursor_child_after(
+        input: &[u8],
+    ) -> Option<sodashitsu_protocol::cursor_child_report::Report> {
+        use sodashitsu_protocol::{
+            agent_report::CursorSessionId, cursor_child_report::Report,
+            cursor_usage_report::GenerationId,
+        };
+        let value = parse(
+            input,
+            Limits {
+                input_bytes: INPUT_BYTES,
+                output_bytes: INPUT_BYTES,
+                max_depth: 16,
+                max_nodes: 2048,
+            },
+        )
+        .ok()?;
+        let row = value.as_object()?;
+        if let Some(name) = row.get("hook_event_name") {
+            if name.as_str()? != "afterAgentResponse" {
+                return None;
+            }
+        }
+        let child_str = row.get("conversation_id")?.as_str()?;
+        let child = CursorSessionId::parse(child_str)?;
+        for key in ["session_id", "sessionId"] {
+            if let Some(v) = row.get(key) {
+                if !v.is_null() && v.as_str() != Some(child_str) {
+                    return None;
+                }
+            }
+        }
+        if let Some(v) = row.get("child_conversation_id") {
+            if !v.is_null() && v.as_str() != Some(child_str) {
+                return None;
+            }
+        }
+        let parent = match row.get("parent_conversation_id") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => {
+                let s = v.as_str()?;
+                if s == child_str {
+                    None
+                } else {
+                    Some(CursorSessionId::parse(s)?)
+                }
+            }
+        };
+        let generation = GenerationId::parse(row.get("generation_id")?.as_str()?)?;
+        let model = parse_cursor_child_model(row);
+        let effort = parse_cursor_child_effort(row);
+        Some(Report::Observation {
+            child,
+            parent,
+            generation,
+            model,
+            effort,
+        })
+    }
+
+    fn parse_cursor_subagent_stop(
+        input: &[u8],
+    ) -> Option<sodashitsu_protocol::cursor_child_report::Report> {
+        use sodashitsu_protocol::{
+            agent_report::CursorSessionId,
+            cursor_child_report::{ChildType, LogicalId, Report, TerminalStatus},
+            cursor_usage_report::GenerationId,
+        };
+        let value = parse(
+            input,
+            Limits {
+                input_bytes: STOP_INPUT_BYTES,
+                output_bytes: STOP_INPUT_BYTES,
+                max_depth: 16,
+                max_nodes: 2048,
+            },
+        )
+        .ok()?;
+        let row = value.as_object()?;
+        if row.get("hook_event_name")?.as_str()? != "subagentStop" {
+            return None;
+        }
+        let parent = CursorSessionId::parse(row.get("parent_conversation_id")?.as_str()?)?;
+        let child_str = row.get("child_conversation_id")?.as_str()?;
+        let child = CursorSessionId::parse(child_str)?;
+        if parent == child {
+            return None;
+        }
+        let logical_id = LogicalId::parse(row.get("subagent_id")?.as_str()?)?;
+        let child_type = ChildType::parse(row.get("subagent_type")?.as_str()?)?;
+        let status = TerminalStatus::parse(row.get("status")?.as_str()?)?;
+        let generation = match row.get("generation_id") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => Some(GenerationId::parse(v.as_str()?)?),
+        };
+        let settings_observed = row.get("conversation_id").and_then(|v| v.as_str())
+            == Some(child_str)
+            && ["session_id", "sessionId"].into_iter().all(|k| {
+                row.get(k)
+                    .is_none_or(|v| v.is_null() || v.as_str() == Some(child_str))
+            });
+        let (model, effort) = if settings_observed {
+            (
+                parse_cursor_child_model(row),
+                parse_cursor_child_effort(row),
+            )
+        } else {
+            (None, None)
+        };
+        Some(Report::Stop {
+            parent,
+            child,
+            logical_id,
+            child_type,
+            status,
+            generation,
+            settings_observed,
+            model,
+            effort,
+        })
+    }
+
+    fn fit_cursor_child(
+        request: &mut sodashitsu_protocol::pane_invocation::Request,
+        mut report: sodashitsu_protocol::cursor_child_report::Report,
+    ) -> bool {
+        use sodashitsu_protocol::{cursor_child_report::Report, pane_invocation::LINE_BYTES};
+        let (model, effort) = match &mut report {
+            Report::Observation { model, effort, .. } | Report::Stop { model, effort, .. } => {
+                (model.take(), effort.take())
+            }
+        };
+        request.operation = Operation::CursorChildReport(report);
+        if request.encode().len() > LINE_BYTES {
+            return false;
+        }
+        if let Some(m) = model {
+            if let Operation::CursorChildReport(
+                Report::Observation { model, .. } | Report::Stop { model, .. },
+            ) = &mut request.operation
+            {
+                *model = Some(m);
+            }
+            if request.encode().len() > LINE_BYTES {
+                if let Operation::CursorChildReport(
+                    Report::Observation { model, .. } | Report::Stop { model, .. },
+                ) = &mut request.operation
+                {
+                    *model = None;
+                }
+            }
+        }
+        if let Some(e) = effort {
+            if let Operation::CursorChildReport(
+                Report::Observation { effort, .. } | Report::Stop { effort, .. },
+            ) = &mut request.operation
+            {
+                *effort = Some(e);
+            }
+            if request.encode().len() > LINE_BYTES {
+                if let Operation::CursorChildReport(
+                    Report::Observation { effort, .. } | Report::Stop { effort, .. },
+                ) = &mut request.operation
+                {
+                    *effort = None;
+                }
+            }
+        }
+        request.encode().len() <= LINE_BYTES
+    }
+
     pub(super) fn report_after() {
         let deadline = Instant::now() + DEADLINE;
         let Some((address, mut request)) = pane_invocation::linux::scope() else {
@@ -402,10 +610,33 @@ mod linux {
         let Some(bytes) = read_input(input.as_fd(), deadline, INPUT_BYTES) else {
             return;
         };
-        let Some(report) = parse_after(&bytes) else {
+        if let Some(report) = parse_after(&bytes) {
+            if fit_after(&mut request, report) {
+                let _ = pane_invocation::linux::call(&address, &request, deadline);
+            }
+        }
+        if let Some(child_report) = parse_cursor_child_after(&bytes) {
+            if fit_cursor_child(&mut request, child_report) {
+                let _ = pane_invocation::linux::call(&address, &request, deadline);
+            }
+        }
+    }
+
+    pub(super) fn report_subagent_stop() {
+        let deadline = Instant::now() + DEADLINE;
+        let Some((address, mut request)) = pane_invocation::linux::scope() else {
             return;
         };
-        if !fit_after(&mut request, report) {
+        let Some(input) = nonblocking_pipe(io::stdin().as_fd()) else {
+            return;
+        };
+        let Some(bytes) = read_input(input.as_fd(), deadline, STOP_INPUT_BYTES) else {
+            return;
+        };
+        let Some(report) = parse_cursor_subagent_stop(&bytes) else {
+            return;
+        };
+        if !fit_cursor_child(&mut request, report) {
             return;
         }
         let _ = pane_invocation::linux::call(&address, &request, deadline);

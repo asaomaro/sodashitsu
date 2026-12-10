@@ -4214,14 +4214,51 @@ impl State {
                 {
                     let result = (|| {
                         let request = authenticated.request();
-                        let pane_invocation::Operation::CursorUsageReport(report) =
-                            &request.operation
-                        else {
-                            return Err(Failure::InvalidRequest);
-                        };
                         let slot = self.invocation_slot(request)?;
-                        if !matches!(slot.report.parent(), agent_report::State::Reported { engine: agent_report::ReportedEngine::Cursor, session, .. } if session.as_str() == report.session.as_str())
-                        {
+                        let session_ok = match (&request.operation, slot.report.parent()) {
+                            (
+                                pane_invocation::Operation::CursorUsageReport(report),
+                                agent_report::State::Reported {
+                                    engine: agent_report::ReportedEngine::Cursor,
+                                    session,
+                                    ..
+                                },
+                            ) => session.as_str() == report.session.as_str(),
+                            (
+                                pane_invocation::Operation::CursorChildReport(report),
+                                agent_report::State::Reported {
+                                    engine: agent_report::ReportedEngine::Cursor,
+                                    session,
+                                    ..
+                                },
+                            ) => match report {
+                                sodashitsu_protocol::cursor_child_report::Report::Observation {
+                                    child,
+                                    parent,
+                                    ..
+                                } => {
+                                    child.as_str() != session.as_str()
+                                        && parent
+                                            .as_ref()
+                                            .is_none_or(|p| p.as_str() == session.as_str())
+                                }
+                                sodashitsu_protocol::cursor_child_report::Report::Stop {
+                                    parent,
+                                    child,
+                                    ..
+                                } => {
+                                    parent.as_str() == session.as_str()
+                                        && child.as_str() != session.as_str()
+                                }
+                            },
+                            (
+                                pane_invocation::Operation::CursorUsageReport(_)
+                                | pane_invocation::Operation::CursorChildReport(_),
+                                _,
+                            ) => false,
+                            _ => return Err(Failure::InvalidRequest),
+                        };
+                        if !session_ok {
                             return Err(Failure::StalePane);
                         }
                         let origin = slot.report_origin.clone().ok_or(Failure::StalePane)?;
@@ -4260,6 +4297,7 @@ impl State {
                         &request.operation,
                         pane_invocation::Operation::AgentUsageReport(_)
                             | pane_invocation::Operation::CursorUsageReport(_)
+                            | pane_invocation::Operation::CursorChildReport(_)
                     );
                     let result =
                         if matches!(request.operation, pane_invocation::Operation::Split { .. }) {
@@ -4486,6 +4524,54 @@ impl State {
                 {
                     generation.cursor_gate.close();
                 }
+                Reply::ReportAccepted(request.target)
+            }
+            pane_invocation::Operation::CursorChildReport(report) => {
+                let (Some(ticket), Some(origin)) = (cursor_ticket, report_origin) else {
+                    return Reply::Rejected(Failure::StalePane);
+                };
+                let session_ok = match slot.report.parent() {
+                    agent_report::State::Reported {
+                        engine: agent_report::ReportedEngine::Cursor,
+                        session,
+                        ..
+                    } => match &report {
+                        sodashitsu_protocol::cursor_child_report::Report::Observation {
+                            child,
+                            parent,
+                            ..
+                        } => {
+                            child.as_str() != session.as_str()
+                                && parent
+                                    .as_ref()
+                                    .is_none_or(|p| p.as_str() == session.as_str())
+                        }
+                        sodashitsu_protocol::cursor_child_report::Report::Stop {
+                            parent,
+                            child,
+                            ..
+                        } => {
+                            parent.as_str() == session.as_str()
+                                && child.as_str() != session.as_str()
+                        }
+                    },
+                    _ => false,
+                };
+                let valid = session_ok
+                    && slot.report_origin.as_ref().is_some_and(|current| {
+                        current.same_process(&ticket.origin) && current.same_process(&origin)
+                    })
+                    && slot.handle.as_ref().is_some_and(|handle| {
+                        origin.report_is_foreground(&handle.directory_probe())
+                    })
+                    && slot
+                        .report_generation
+                        .as_ref()
+                        .is_some_and(|generation| generation.revision == ticket.revision);
+                if !valid {
+                    return Reply::Rejected(Failure::StalePane);
+                }
+                slot.agents.cursor_children.offer(ticket.revision, report);
                 Reply::ReportAccepted(request.target)
             }
             pane_invocation::Operation::AgentUsageReport(report) => {

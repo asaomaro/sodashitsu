@@ -4018,3 +4018,284 @@ while not pathlib.Path(sys.argv[3]).exists(): time.sleep(.01)
     drop(shared);
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cursor_child_formal_history_and_saved_context() {
+    use sha2::{Digest, Sha256};
+    use sodashitsu_protocol::{
+        agent_report::CursorSessionId,
+        cursor_child_report::{ChildType, LogicalId, Report as ChildReport, TerminalStatus},
+        cursor_usage_report::{Effort, GenerationId, ModelLabel},
+    };
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+    const CHILD: &str = "22222222-2222-4222-8222-222222222222";
+    let f = AgentHttpFixture::with_shell().await;
+    let group_hex = "0123456789abcdef0123456789abcdef";
+    let parent_db_dir = f.root.join(".cursor/chats").join(group_hex).join(PARENT);
+    let child_db_dir = f.root.join(".cursor/chats").join(group_hex).join(CHILD);
+    let parent_tx_dir = f
+        .root
+        .join(".cursor/projects/p1/agent-transcripts")
+        .join(PARENT);
+    let subagents_dir = parent_tx_dir.join("subagents");
+    fs::create_dir_all(&parent_db_dir).unwrap();
+    fs::create_dir_all(&child_db_dir).unwrap();
+    fs::create_dir_all(&subagents_dir).unwrap();
+
+    // Parent store.db (exists) and parent transcript.
+    let _pconn = rusqlite::Connection::open(parent_db_dir.join("store.db")).unwrap();
+    fs::write(
+        parent_tx_dir.join(format!("{PARENT}.jsonl")),
+        format!(
+            "{}\n",
+            json!({"role":"user","message":{"content":[{"type":"text","text":"CURSOR_PARENT"}]}})
+        ),
+    )
+    .unwrap();
+
+    // Child transcript with public assistant message and formal turn_ended marker.
+    let child_tx_path = subagents_dir.join(format!("{CHILD}.jsonl"));
+    fs::write(
+        &child_tx_path,
+        format!(
+            "{}\n{}\n",
+            json!({"role":"assistant","message":{"content":[{"type":"text","text":"CURSOR_CHILD_PUBLIC"}]}}),
+            json!({"type":"turn_ended","status":"success"})
+        ),
+    )
+    .unwrap();
+
+    // Child store.db with exact meta + blobs tables and protobuf context (250 / 1000).
+    let proto_blob = [0x2au8, 6, 0x08, 0xfa, 0x01, 0x10, 0xe8, 0x07];
+    let root_id: String = Sha256::digest(proto_blob)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let meta_json = json!({
+        "agentId": CHILD,
+        "createdAt": 1_700_000_000_000u64,
+        "latestRootBlobId": root_id,
+        "subagentInfo": {
+            "parentAgentId": PARENT,
+            "rootParentAgentId": PARENT,
+            "toolCallId": "tool_1",
+            "typeName": "explore"
+        }
+    })
+    .to_string();
+    let meta_hex: String = meta_json
+        .as_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    // Keep cconn open so WAL stays uncheckpointed during copy + recovery.
+    let cconn = rusqlite::Connection::open(child_db_dir.join("store.db")).unwrap();
+    cconn
+        .execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA wal_autocheckpoint=0;
+             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+             CREATE TABLE blobs (id TEXT PRIMARY KEY, data BLOB);",
+        )
+        .unwrap();
+    cconn
+        .execute(
+            "INSERT INTO meta (key, value) VALUES ('0', ?1)",
+            [&meta_hex],
+        )
+        .unwrap();
+    cconn
+        .execute(
+            "INSERT INTO blobs (id, data) VALUES (?1, ?2)",
+            rusqlite::params![&root_id, &proto_blob[..]],
+        )
+        .unwrap();
+
+    let shared = f.server.shared.clone();
+    shared
+        .agent_usage
+        .fixture_sources(Sources::new(Some(f.root.clone()), None, None));
+
+    // Start Cursor parent report + child observation + formal stop via real foreground actor.
+    let (_, mut claim) = child_scope(&f.server, &f.secret(), f.pane).await;
+    let expected_target = claim.target;
+    let p1 = f.root.join("c1");
+    let p2 = f.root.join("c2");
+    let p3 = f.root.join("c3");
+    claim.operation = Invocation::AgentReport(Event::CursorStart {
+        session: CursorSessionId::parse(PARENT).unwrap(),
+    });
+    fs::write(&p1, claim.encode()).unwrap();
+    claim.operation = Invocation::CursorChildReport(ChildReport::Observation {
+        child: CursorSessionId::parse(CHILD).unwrap(),
+        parent: Some(CursorSessionId::parse(PARENT).unwrap()),
+        generation: GenerationId::parse("g1").unwrap(),
+        model: Some(ModelLabel::parse("claude-4-sonnet").unwrap()),
+        effort: Some(Effort::parse("high").unwrap()),
+    });
+    fs::write(&p2, claim.encode()).unwrap();
+    claim.operation = Invocation::CursorChildReport(ChildReport::Stop {
+        parent: CursorSessionId::parse(PARENT).unwrap(),
+        child: CursorSessionId::parse(CHILD).unwrap(),
+        logical_id: LogicalId::parse("sub-1").unwrap(),
+        child_type: ChildType::parse("explore").unwrap(),
+        status: TerminalStatus::Completed,
+        generation: Some(GenerationId::parse("g2").unwrap()),
+        settings_observed: false,
+        model: None,
+        effort: None,
+    });
+    fs::write(&p3, claim.encode()).unwrap();
+
+    let actor = f.root.join("cursor-agent");
+    fs::copy("/usr/bin/python3", &actor).unwrap();
+    fs::set_permissions(&actor, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = f.root.join("cursor-child-actor.py");
+    fs::write(
+        &script,
+        r#"import os,pathlib,socket,sys,time
+def send(path):
+ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+  peer.connect('\0'+os.environ['SODA_PANE_SOCKET']); peer.sendall(pathlib.Path(path).read_bytes()); return peer.makefile('rb').readline()
+r1=send(sys.argv[1]); r2=send(sys.argv[2]); r3=send(sys.argv[3])
+pathlib.Path(sys.argv[4]).write_bytes(r1+r2+r3)
+while not pathlib.Path(sys.argv[5]).exists(): time.sleep(.01)
+"#,
+    )
+    .unwrap();
+    let ready = f.root.join("cursor-child-ready");
+    let stop = f.root.join("cursor-child-stop");
+    let command = format!(
+        "{} {} {} {} {} {} {}\n",
+        actor.display(),
+        script.display(),
+        p1.display(),
+        p2.display(),
+        p3.display(),
+        ready.display(),
+        stop.display()
+    );
+    let lease = shared.clients.register(&shared.auth, f.secret()).unwrap();
+    shared
+        .panes
+        .call(
+            f.secret(),
+            Operation::Input(
+                f.pane,
+                f.run,
+                lease.grant(&shared.auth).unwrap(),
+                command.into_bytes(),
+            ),
+        )
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(7), async {
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let replies = fs::read(&ready).unwrap();
+    for line in replies.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+        let mut with_nl = line.to_vec();
+        with_nl.push(b'\n');
+        assert_eq!(
+            Reply::parse(&with_nl).unwrap(),
+            Reply::ReportAccepted(expected_target)
+        );
+    }
+
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    let target = json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run});
+    let listed = socket.call("codex_subagents", Some(target.clone())).await;
+    assert_eq!(listed["result"]["status"], "unavailable", "{listed}");
+    assert_eq!(listed["result"]["history_available"], true, "{listed}");
+    assert!(listed["result"]["count"].is_null(), "{listed}");
+    let revision = listed["result"]["source"]["report_revision"].clone();
+
+    let mut history_req = target.clone();
+    history_req["report_revision"] = revision.clone();
+    let history = socket.call("child_history", Some(history_req)).await;
+    assert_eq!(history["result"]["status"], "ok", "{history}");
+    assert_eq!(history["result"]["incomplete"], true, "{history}");
+    let item = &history["result"]["items"][0];
+    assert_eq!(item["agent_id"], CHILD, "{history}");
+    assert_eq!(item["model"], "claude-4-sonnet", "{history}");
+    assert_eq!(item["reasoning_effort"], "high", "{history}");
+    assert_eq!(item["transcript_available"], true, "{history}");
+    assert_eq!(item["usage_available"], true, "{history}");
+    let entry_id = item["entry_id"].clone();
+
+    // Active opens must be rejected for Cursor.
+    let mut live_open = target.clone();
+    live_open["report_revision"] = revision.clone();
+    live_open["agent_id"] = json!(CHILD);
+    assert!(
+        socket
+            .call("child_transcript_open", Some(live_open.clone()))
+            .await["error"]
+            .is_object()
+    );
+    assert!(socket.call("child_usage_open", Some(live_open)).await["error"].is_object());
+
+    // Formal history transcript & cursor-db context usage.
+    let mut formal = target.clone();
+    formal["report_revision"] = revision;
+    formal["agent_id"] = json!(CHILD);
+    formal["entry_id"] = entry_id;
+    let tx_open = socket
+        .call("child_history_transcript_open", Some(formal.clone()))
+        .await;
+    let tx_id = tx_open["result"]["selection_id"].clone();
+    let tx = socket
+        .call("child_transcript_read", Some(json!({"selection_id":tx_id})))
+        .await;
+    assert!(tx.to_string().contains("CURSOR_CHILD_PUBLIC"), "{tx}");
+
+    let usage_open = socket.call("child_history_usage_open", Some(formal)).await;
+    let usage_id = usage_open["result"]["selection_id"].clone();
+    let usage = socket
+        .call("child_usage_read", Some(json!({"selection_id":usage_id})))
+        .await;
+    assert_eq!(usage["result"]["usage"]["source"], "cursor-db", "{usage}");
+    assert_eq!(usage["result"]["usage"]["context_tokens"], 250, "{usage}");
+    assert_eq!(
+        usage["result"]["usage"]["context_window_tokens"], 1000,
+        "{usage}"
+    );
+    assert_eq!(usage["result"]["usage"]["partial"], true, "{usage}");
+
+    // Appending a later message revokes the old terminal binding.
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(&child_tx_path)
+        .unwrap();
+    writeln!(
+        file,
+        "{}",
+        json!({"role":"user","message":{"content":[{"type":"text","text":"new"}]}})
+    )
+    .unwrap();
+    assert!(
+        socket
+            .call("child_transcript_read", Some(json!({"selection_id":tx_id})))
+            .await["error"]
+            .is_object()
+    );
+    assert!(
+        socket
+            .call("child_usage_read", Some(json!({"selection_id":usage_id})))
+            .await["error"]
+            .is_object()
+    );
+
+    socket.close().await;
+    drop(cconn);
+    fs::write(stop, b"").unwrap();
+    drop(lease);
+    drop(shared);
+    f.finish().await;
+}

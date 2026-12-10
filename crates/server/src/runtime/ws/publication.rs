@@ -27,6 +27,7 @@ pub(super) enum Subject {
     ChildUsage(sodashitsu_protocol::agent_report::ChildUsageProof),
     CodexChild(crate::runtime::agent_usage::codex_selected::Proof),
     ProviderChild(crate::runtime::agent_usage::provider_children::Proof),
+    CursorChild(crate::runtime::agent_usage::cursor_children::Proof),
     AgentSummary(Arc<crate::runtime::agent_summary::Authority>),
     NoticeSummary(
         Arc<crate::runtime::panes::NoticeSummaryAuthority>,
@@ -98,6 +99,12 @@ impl Authority {
                     })
             }
             Subject::ProviderChild(proof) => {
+                self.scope
+                    .publish_report(&self.connection, self.actor.as_ref(), || {
+                        proof.publish(effect)?
+                    })
+            }
+            Subject::CursorChild(proof) => {
                 self.scope
                     .publish_report(&self.connection, self.actor.as_ref(), || {
                         proof.publish(effect)?
