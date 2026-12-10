@@ -137,6 +137,7 @@ import { ViewSync } from "./term/ViewSync.js";
  * の判定——1 列レイアウトへの切り替え（`isMobileViewport()`）とは別軸。`App.vue` 側で行う）。
  */
 
+export async function mountNativeApp(): Promise<void> {
 const DESKTOP_TERMINAL_CAPACITY = 24; // D28・D60（LRU の容量）
 const DESKTOP_WEBGL_CAPACITY = 12; // D60（表示中の WebGL の上限）
 const MOBILE_TERMINAL_CAPACITY = 2; // D28（モバイルの LRU＝表示中＋直前）
@@ -1259,3 +1260,4 @@ await loadTerminalFonts(() => registry.refreshFonts());
 app.mount("#app");
 
 conn.connect();
+}

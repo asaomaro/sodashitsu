@@ -7,8 +7,9 @@ const entry=(n:number,at=Date.now())=>{const v=notice(n);return {key:v.notice_id
 describe('native history storage',()=>{
   beforeEach(()=>{const values=new Map<string,string>();vi.stubGlobal('localStorage',{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v)});setActivePinia(createPinia());});
   it('keeps the newest per pane, fifty rows and seven days with explicit Notice',()=>{
-    const store=useNotificationsStore();store.addHistory(entry(1,Date.now()-8*86400000));
-    for(let n=1;n<=51;n++)store.addHistory(entry(n));
+    const now=Date.now();
+    const store=useNotificationsStore();store.addHistory(entry(1,now-8*86400000));
+    for(let n=1;n<=51;n++)store.addHistory(entry(n,now+n));
     expect(store.history.length).toBe(50);expect(store.history.at(-1)?.notice.notice_id).toBe(id(251));
     expect(localStorage.getItem(NOTIFY_HISTORY_STORAGE_KEY)).not.toContain('instanceId');
     store.reconcileHistory(n=>n.notice_id===id(251));expect(store.history).toHaveLength(1);

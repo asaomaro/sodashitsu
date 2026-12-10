@@ -153,3 +153,7 @@ D122実行補完: 同じ通常pair/採用VueでGrok/Cursorの数値・費用／�
 ## T6 タスク点検ログ
 - [should] `crates/server/src/runtime/desktop_share/settings.rs:364,398,434` の `DesktopSettingsStore::execute` が、途中の `grant.publish` 失効（ログアウト／接続失効）を `Kind::ConditionChanged` に丸めて `Error::Conflict`（HTTP 409）を返していた / 対応: `grant_revoked` フラグを追加し、`settled.effect == TargetEffect::None && !changed_on_disk` かつ失効時は `Error::Unauthorized`（HTTP 403）を返すよう修正済み。 [conv:-]
 - R1 report 1 → 修正後 R2 は `CHECK: ok` / `FINDINGS: 0`（CLI report 0）。実 OS 画素／入力・files・他 OS の残差は維持し、正式配布・別 worktree smoke・fresh final は T7/test/review へ継承。
+
+## cross タスク点検ログ
+- [must] `crates/server/src/runtime/http.rs:1246-1255` に `assets.rs` へ追加した 4 静的パス（`/assets/microphoneWorklet.js`・`/theme-boot.js`・`/logo.svg`・`/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf`）の Axum ルート登録が抜けていた / 対応: `http.rs` に 4 ルートを `get(super::assets::serve)` で追加済み。 [conv:-]
+- R1 report 1 → 修正後 R2 は `CHECK: ok` / `FINDINGS: 0`（CLI report 0）。旧 `web/src/App.vue`・`web/src/style.css` の本番非混入、`#soda-native-agent=...` 経路維持、保全 WIP 2件・未採用候補 2件の維持を確認。

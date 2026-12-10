@@ -12,6 +12,7 @@ vi.mock('../src/client', () => ({ Client: class {
   connectionId = 'connection'; statuses = new Map();
   constructor(hooks: typeof fixture.hooks) { fixture.hooks = hooks; }
   canResize() { return fixture.painted; }
+  enableGraphLimitNotices() {}
 } }));
 vi.mock('./native-terminal', () => ({ NativeTerminalBridge: class {
   async render() { return true; }

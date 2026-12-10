@@ -93,11 +93,13 @@
       CDPの追加対象: 原典DesktopCdpView/Devices/Relay/Peer、外部vscode-desktop companionと既存device/relay/E2E、current auth/persist/machine mux/物理fence。D99のBでの招待・任意登録→Aから選択/閲覧/明示操作/fit/停止/forgetとsource/owner失効を同じT6で結ぶ。外部clientはcore Node依存にせず、Windows/WSL自動起動と実VSCode確認を残差として記録する。
       検証: 機器/SSH と切替、実 helper の preview、遠隔 desktop の映像・操作・ファイル/clipboard を結ぶ。許可された接続先、offer/期限、失効、機器をまたぐ値・入力・フォーカスの隔離を確認し、権限・所有・接続の寿命を独立点検する。
 
-- [ ] T7: 配布入口を切り替え、重複を整理し、正式検証を準備する
+- [x] T7: 配布入口を切り替え、重複を整理し、正式検証を準備する
       対象: native `web/src/App.vue::template`、`web/src/components/WorkspaceSession.vue::template`、`web/vite.config.ts`、TS `scripts/ui-style-compare.mjs`、比較手順 `design.md`「検証と画素比較」。
       依存: T4, T5, T6, T8
       AC: AC3, AC4, AC6, AC7
       検証: 先行で動作と保護を確認した経路を通常の配布入口に集約し、参照が外れた再構成 UI・制御・試験・静的資産を整理する。候補の利用者判断を配布範囲へ反映する。実際の静的配布と旧入口の除去を確認し、正式 smoke と全画像比較の fixture・実行手順を揃える。正式な全ケース確認は test 工程で一度行う。
+
+      実績: `web/index.html`・`web/src/main.ts`・`web/vite.config.ts`・`web/tsconfig.json` を採用 Vue（`mountNativeApp`）へ切替（`#soda-native-agent=...` の `AgentTerminalWindow` は維持、旧 `web/src/style.css` のグローバル混入を遮断）。未参照の再構成 UI 29件と `web/candidate-dist/` を整理し、保全 WIP 2件（`WorkspaceSession.vue`/`WorkspaceOrganization.vue`）と利用者判断待ち候補 2件（`WorkInspection.vue`/`RegistrationEditor.vue`、未マウント）を維持。`crates/server/src/runtime/assets.rs` と `http.rs` に `/theme-boot.js`・`/logo.svg`・`/assets/microphoneWorklet.js`・`/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf` を埋め込み登録。`pnpm --dir web build`（`vue-tsc` + Vite 単一 `assets/app.js` + `assets/app.css` + `build-display`）、`pnpm --dir web test` 153files/1282件 PASS、`cross` 独立点検 R1（`http.rs` ルート登録漏れ Must 1件）修正→R2 `CHECK: ok` / `FINDINGS: 0`。正式 smoke・画素比較は test 工程のコミット済み別 worktree で実施。
 
 - [x] T8: 再構成版で有効な不具合修正を既存Vueへ継承する（利用者追補）
       対象: TS/採用 `term/fileLinks.ts::findPathCandidates`、`display/dockDrag.ts::createDockDrag`、`components/WorkspaceView.vue::read/save`、`components/ConversationWindow.vue::watch/close`、再構成 `web/src/terminal-file-links.ts`／`PaneView.vue`／`WorkspaceFiles.vue`／`ConversationSummary.vue`、対応する既存回帰試験。

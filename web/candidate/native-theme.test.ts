@@ -95,8 +95,8 @@ it('keeps resize fenced until the current connection has accepted its theme', as
 });
 
 it('boots only the native cached theme before the module', () => {
-  const boot = readFileSync(new URL('./public/theme-boot.js', import.meta.url), 'utf8');
-  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const boot = readFileSync(new URL('../public/theme-boot.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   expect(html.indexOf('src="/theme-boot.js"')).toBeLessThan(html.indexOf('type="module"'));
   const run = (auto: boolean, dark: boolean) => {
     const values: Record<string, string> = {}, attrs: Record<string, string> = {}, keys: string[] = [];

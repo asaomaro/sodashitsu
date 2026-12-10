@@ -1248,10 +1248,17 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .route("/display-artifacts/{*rest}", any(artifacts::serve))
         .route("/assets/app.js", get(super::assets::serve))
         .route("/assets/app.css", get(super::assets::serve))
+        .route("/assets/microphoneWorklet.js", get(super::assets::serve))
+        .route("/theme-boot.js", get(super::assets::serve))
+        .route("/logo.svg", get(super::assets::serve))
         .route("/display/static.html", get(super::assets::serve))
         .route("/display/script.html", get(super::assets::serve))
         .route("/ask-view/{*path}", get(super::assets::serve))
         .route("/fonts/nerd-symbols.ttf", get(super::assets::serve))
+        .route(
+            "/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf",
+            get(super::assets::serve),
+        )
         .route("/licenses/web.txt", get(super::assets::serve))
         .route(
             "/health",
