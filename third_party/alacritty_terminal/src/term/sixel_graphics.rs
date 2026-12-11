@@ -83,24 +83,51 @@ fn hls(h: usize, l: usize, s: usize) -> [u8; 3] {
         ((b + m) * 255.0 + 0.5) as u8,
     ]
 }
+const VT340_DEFAULT_PALETTE: [[u8; 3]; 16] = [
+    [0, 0, 0],       // 0: black
+    [51, 51, 204],   // 1: blue
+    [204, 33, 33],   // 2: red
+    [51, 204, 51],   // 3: green
+    [204, 51, 204],  // 4: magenta
+    [51, 204, 204],  // 5: cyan
+    [204, 204, 51],  // 6: yellow
+    [135, 135, 135], // 7: gray 50%
+    [66, 66, 66],    // 8: gray 25%
+    [84, 84, 153],   // 9: less saturated blue
+    [153, 66, 66],   // 10: less saturated red
+    [84, 153, 84],   // 11: less saturated green
+    [153, 84, 153],  // 12: less saturated magenta
+    [84, 153, 153],  // 13: less saturated cyan
+    [153, 153, 84],  // 14: less saturated yellow
+    [204, 204, 204], // 15: gray 75%
+];
+
 fn scan(data: &[u8], mut output: Option<(&mut [u8], usize)>) -> Option<(usize, usize)> {
     let mut i = 0;
-    if data.get(i) != Some(&b'"') {
-        return None;
-    }
-    i += 1;
-    let pan = number(data, &mut i)?;
-    separator(data, &mut i)?;
-    let pad = number(data, &mut i)?;
-    separator(data, &mut i)?;
-    let mut width = number(data, &mut i)?;
-    separator(data, &mut i)?;
-    let mut height = number(data, &mut i)?;
-    if pan != 1 || pad != 1 || width == 0 || height == 0 || width > 1024 || height > 1024 {
-        return None;
+    let (mut width, mut height) = (0usize, 0usize);
+    if data.get(i) == Some(&b'"') {
+        i += 1;
+        let pan = number(data, &mut i)?;
+        separator(data, &mut i)?;
+        let pad = number(data, &mut i)?;
+        if pan == 0 || pad == 0 || pan > 10 || pad > 10 {
+            return None;
+        }
+        if data.get(i) == Some(&b';') {
+            i += 1;
+            width = number(data, &mut i)?;
+            separator(data, &mut i)?;
+            height = number(data, &mut i)?;
+            if width == 0 || height == 0 || width > 1024 || height > 1024 {
+                return None;
+            }
+        }
     }
     let (mut x, mut y, mut work, mut selected) = (0usize, 0usize, 0usize, 0usize);
     let mut palette: [Option<[u8; 3]>; 256] = [None; 256];
+    for (idx, color) in VT340_DEFAULT_PALETTE.iter().enumerate() {
+        palette[idx] = Some(*color);
+    }
     while i < data.len() {
         let b = data[i];
         i += 1;
@@ -181,6 +208,9 @@ fn scan(data: &[u8], mut output: Option<(&mut [u8], usize)>) -> Option<(usize, u
             _ => return None,
         }
     }
+    if width == 0 || height == 0 {
+        return None;
+    }
     Some((width, height))
 }
 
@@ -229,17 +259,34 @@ mod tests {
     #[test]
     fn strict_syntax_palette_and_budget() {
         for data in [
-            &b"~"[..],
-            &b"\"1;1;1;1~"[..],
-            &b"\"2;1;1;1?"[..],
+            &b""[..],
+            &b"?"[..],
+            &b"\"2;1?"[..],
+            &b"\"0;1;1;1?"[..],
+            &b"\"11;1;1;1?"[..],
+            &b"\"1;1;1;1#16~"[..],
             &b"\"1;1;1;1!0?"[..],
             &b"\"1;1;1;1!87382?"[..],
             &b"\"1;1;1;1#256"[..],
         ] {
-            assert!(scan(data, None).is_none());
+            assert!(scan(data, None).is_none(), "should reject {:?}", std::str::from_utf8(data));
         }
         assert_eq!(hls(0, 50, 100), [0, 0, 255]);
         assert_eq!(hls(120, 50, 100), [255, 0, 0]);
         assert_eq!(scan(b"\"1;1;1;17#1;2;100;0;0~-~", None), Some((1, 17)));
+        // Omitted raster with default VT340 palette (#1 blue)
+        assert_eq!(scan(b"#1~~", None), Some((2, 6)));
+        // 2-argument VT340 raster ("2;1) with default palette
+        assert_eq!(scan(b"\"2;1#2~", None), Some((1, 6)));
+        let mut f = SixelFrame::new((2, 6), None);
+        f.bytes = b"#2~".to_vec();
+        let img = f.complete().unwrap();
+        assert_eq!((img.cols, img.rows), (1, 1));
+        let mut reader = png::Decoder::new(std::io::Cursor::new(img.png))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        assert_eq!(&pixels[..4], &[204, 33, 33, 255]);
     }
 }

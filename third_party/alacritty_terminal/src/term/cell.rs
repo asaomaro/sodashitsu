@@ -304,6 +304,23 @@ impl Cell {
     pub(super) fn set_inline_image(&mut self, tile: InlineImageTile) {
         self.with_extra(|extra| extra.get_or_insert_with(CellExtra::default).inline_image = Some(tile));
     }
+
+    pub(super) fn clear_inline_image(&mut self) {
+        let should_drop = self.extra().is_none_or(|extra| {
+            extra.zerowidth.is_empty()
+                && extra.underline_color.is_none()
+                && extra.hyperlink.is_none()
+        });
+        if should_drop {
+            self.replace_extra(None);
+        } else {
+            self.with_extra(|extra| {
+                if let Some(extra) = extra.as_mut() {
+                    extra.inline_image = None;
+                }
+            });
+        }
+    }
 }
 
 impl GridCell for Cell {

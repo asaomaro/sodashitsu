@@ -578,4 +578,157 @@ mod tests {
         }
         assert_eq!(session.session.operation_count(), 0);
     }
+
+    #[test]
+    fn kitty_extra_protocols_rgb_png_store_delete_query_and_cursor_invariance() {
+        let mut live = session(12, 4, 8);
+        let mut ctx = QueryContext::default();
+        ctx.cell_pixels = Some(crate::CellPixels::new(8, 16).unwrap());
+        live.update_context(ctx).unwrap();
+
+        // f=24 RGB with multi-row r=2 and C=1 preserves cursor (line=0, col=1)
+        write(
+            &mut live,
+            "A\x1b_Ga=T,f=24,s=1,v=1,c=2,r=2,C=1,z=-1;/wAA\x1b\\B",
+        );
+        assert!(live.session.term.has_inline_images());
+        let view = live.view().active();
+        assert_eq!(view.cell(0, 0).unwrap().character(), 'A');
+        assert_eq!(view.cell(0, 1).unwrap().character(), 'B');
+        assert!(view.cell(1, 1).unwrap().0.inline_image().is_some());
+
+        // a=t store + a=p put + a=d (d=i keeps stored, d=I frees stored)
+        // Minimal valid 1x1 red RGBA PNG (68 bytes)
+        let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        write(&mut live, &format!("\x1b_Ga=t,f=100,i=42;{png_b64}\x1b\\"));
+        write(&mut live, "\x1b[3;1H\x1b_Ga=p,i=42\x1b\\");
+        assert!(
+            live.view()
+                .active()
+                .cell(2, 0)
+                .unwrap()
+                .0
+                .inline_image()
+                .is_some()
+        );
+
+        // Lowercase d=i removes grid placement but keeps stored image for a=p
+        write(&mut live, "\x1b_Ga=d,d=i,i=42\x1b\\");
+        assert!(
+            live.view()
+                .active()
+                .cell(2, 0)
+                .unwrap()
+                .0
+                .inline_image()
+                .is_none()
+        );
+        write(&mut live, "\x1b[3;1H\x1b_Ga=p,i=42\x1b\\");
+        assert!(
+            live.view()
+                .active()
+                .cell(2, 0)
+                .unwrap()
+                .0
+                .inline_image()
+                .is_some()
+        );
+
+        // Uppercase d=I removes grid placement AND frees stored image
+        write(&mut live, "\x1b_Ga=d,d=I,i=42\x1b\\");
+        assert!(
+            live.view()
+                .active()
+                .cell(2, 0)
+                .unwrap()
+                .0
+                .inline_image()
+                .is_none()
+        );
+        write(&mut live, "\x1b[3;1H\x1b_Ga=p,i=42\x1b\\");
+        assert!(
+            live.view()
+                .active()
+                .cell(2, 0)
+                .unwrap()
+                .0
+                .inline_image()
+                .is_none()
+        );
+
+        // a=q responses (OK and ENOTSUP for t=f / o=z) and q=1/q=2 suppression
+        let _ = live.take_responses();
+        write(&mut live, "\x1b_Ga=q,i=7,f=100,t=d\x1b\\");
+        write(&mut live, "\x1b_Ga=q,i=8,t=f\x1b\\");
+        write(&mut live, "\x1b_Ga=q,i=9,o=z\x1b\\");
+        write(&mut live, "\x1b_Ga=q,i=10,q=1,f=32\x1b\\");
+        write(&mut live, "\x1b_Ga=q,i=11,q=2,t=f\x1b\\");
+        let responses = live.take_responses();
+        assert_eq!(
+            responses,
+            vec![
+                "\x1b_Gi=7;OK\x1b\\".to_string(),
+                "\x1b_Gi=8;ENOTSUP\x1b\\".to_string(),
+                "\x1b_Gi=9;ENOTSUP\x1b\\".to_string(),
+            ]
+        );
+
+        // Rejected t=f followed by plain text & valid chunked f=100 PNG auto-sized
+        write(&mut live, "\x1b_Ga=d,d=A\x1b\\");
+        assert!(!live.session.term.has_inline_images());
+        write(&mut live, "\x1b_Ga=T,t=f,f=100;L2V0Yy9wYXNzd2Q=\x1b\\");
+        assert!(!live.session.term.has_inline_images());
+        let split = (png_b64.len() / 2) & !3;
+        write(
+            &mut live,
+            &format!(
+                "\x1b[1;1HQ\x1b_Ga=T,f=100,m=1;{}\x1b\\\x1b_Gm=0;{}\x1b\\R",
+                &png_b64[..split],
+                &png_b64[split..]
+            ),
+        );
+        let view = live.view().active();
+        assert_eq!(view.cell(0, 0).unwrap().character(), 'Q');
+        assert!(view.cell(0, 1).unwrap().0.inline_image().is_some());
+        assert_eq!(view.cell(0, 2).unwrap().character(), 'R');
+    }
+
+    #[test]
+    fn sixel_extra_protocols_omitted_raster_vt340_default_palette_and_recovery() {
+        let mut live = session(12, 4, 8);
+        let mut ctx = QueryContext::default();
+        ctx.cell_pixels = Some(crate::CellPixels::new(2, 6).unwrap());
+        live.update_context(ctx).unwrap();
+
+        // Omitted raster + VT340 default #2 (red)
+        write(&mut live, "\x1b[1;1H\x1bPq#2~~\x1b\\");
+        assert!(
+            live.view()
+                .active()
+                .cell(0, 0)
+                .unwrap()
+                .0
+                .inline_image()
+                .is_some()
+        );
+
+        // 2-param VT340 raster ("2;1) + default #1 (blue)
+        write(&mut live, "\x1b[2;1H\x1bPq\"2;1#1~\x1b\\");
+        assert!(
+            live.view()
+                .active()
+                .cell(1, 0)
+                .unwrap()
+                .0
+                .inline_image()
+                .is_some()
+        );
+
+        // Undefined #16 and #256 rejected cleanly, subsequent text continues
+        write(&mut live, "\x1b[3;1H\x1bPq#16~\x1b\\\x1bPq#256~\x1b\\OK");
+        let view = live.view().active();
+        assert!(view.cell(2, 0).unwrap().0.inline_image().is_none());
+        assert_eq!(view.cell(2, 0).unwrap().character(), 'O');
+        assert_eq!(view.cell(2, 1).unwrap().character(), 'K');
+    }
 }

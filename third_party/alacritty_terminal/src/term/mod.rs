@@ -1140,13 +1140,25 @@ impl<T> Dimensions for Term<T> {
 }
 
 impl<T: EventListener> Term<T> {
-    fn place_inline_image(&mut self, image: std::sync::Arc<InlineImage>, advance: bool) {
+    fn place_inline_image(
+        &mut self,
+        image: std::sync::Arc<InlineImage>,
+        advance: bool,
+        preserve_cursor: bool,
+    ) {
+        let saved_cursor = self.grid.cursor.point;
+        let saved_wrap = self.grid.cursor.input_needs_wrap;
+        let mut scrolled = 0usize;
         let left = self.grid.cursor.point.column.0;
         let right = (left + image.cols).min(self.columns());
         self.grid.cursor.input_needs_wrap = false;
         for y in 0..image.rows {
             if y > 0 {
+                let before_line = self.grid.cursor.point.line;
                 self.linefeed();
+                if self.grid.cursor.point.line == before_line {
+                    scrolled += 1;
+                }
             }
             let line = self.grid.cursor.point.line;
             let row = &mut self.grid[line];
@@ -1159,7 +1171,55 @@ impl<T: EventListener> Term<T> {
             }
             self.damage.damage_line(line.0 as usize, left, right - 1);
         }
-        if advance { self.move_forward(image.cols); }
+        if preserve_cursor {
+            self.damage_cursor();
+            let restored_line = Line((saved_cursor.line.0 - scrolled as i32).max(0));
+            self.grid.cursor.point = Point::new(restored_line, saved_cursor.column);
+            self.grid.cursor.input_needs_wrap = saved_wrap;
+            self.damage_cursor();
+        } else if advance {
+            self.move_forward(image.cols);
+        }
+    }
+
+    fn clear_inline_images(&mut self, kitty_id: Option<u32>) {
+        let screen_lines = self.grid.screen_lines();
+        let columns = self.grid.columns();
+        let top = self.grid.topmost_line().0;
+        let bottom = self.grid.bottommost_line().0;
+        for line_idx in top..=bottom {
+            let line = Line(line_idx);
+            let mut damaged = false;
+            let row = &mut self.grid[line];
+            for col in 0..columns {
+                let matches = row[Column(col)].inline_image().is_some_and(|tile| {
+                    kitty_id.is_none_or(|id| tile.image.kitty_id == Some(id))
+                });
+                if matches {
+                    row[Column(col)].clear_inline_image();
+                    damaged = true;
+                }
+            }
+            if damaged && line_idx >= 0 && (line_idx as usize) < screen_lines && columns > 0 {
+                self.damage.damage_line(line_idx as usize, 0, columns - 1);
+            }
+        }
+        let inact_cols = self.inactive_grid.columns();
+        let inact_top = self.inactive_grid.topmost_line().0;
+        let inact_bottom = self.inactive_grid.bottommost_line().0;
+        for line_idx in inact_top..=inact_bottom {
+            let row = &mut self.inactive_grid[Line(line_idx)];
+            for col in 0..inact_cols {
+                let matches = row[Column(col)].inline_image().is_some_and(|tile| {
+                    kitty_id.is_none_or(|id| tile.image.kitty_id == Some(id))
+                });
+                if matches {
+                    row[Column(col)].clear_inline_image();
+                }
+            }
+        }
+        self.grid.discard_cached_rows();
+        self.inactive_grid.discard_cached_rows();
     }
 }
 
@@ -1218,7 +1278,7 @@ impl<T: EventListener> Handler for Term<T> {
             if !self.inline_images.admit_slot() { return; }
         }
         if let Some(image) = self.inline_images.insert_png(&done.png, done.cols, done.rows) {
-            self.place_inline_image(image, false);
+            self.place_inline_image(image, false, false);
         }
     }
     fn inline_image(&mut self, fields: &[&[u8]]) {
@@ -1231,19 +1291,41 @@ impl<T: EventListener> Handler for Term<T> {
             }
         }
         let Some(image) = self.inline_images.insert(fields) else { return };
-        self.place_inline_image(image, false);
+        self.place_inline_image(image, false, false);
     }
     fn kitty_apc_start(&mut self) { self.kitty_graphics.start(); }
     fn kitty_apc_put(&mut self, byte: u8) { self.kitty_graphics.put(byte); }
     fn kitty_apc_abort(&mut self) { self.kitty_graphics.cancel(); }
     fn kitty_apc_end(&mut self) {
-        let Some(done) = self.kitty_graphics.end() else { return };
-        if !self.inline_images.admit_slot() {
-            self.grid.discard_cached_rows(); self.inactive_grid.discard_cached_rows();
-            if !self.inline_images.admit_slot() { return; }
-        }
-        if let Some(image) = self.inline_images.insert_png(&done.png, done.cols, done.rows) {
-            self.place_inline_image(image, true);
+        match self.kitty_graphics.end(self.sixel_cell) {
+            kitty_graphics::KittyOutcome::None => {},
+            kitty_graphics::KittyOutcome::Response(resp) => {
+                self.event_proxy.send_event(Event::PtyWrite(resp));
+            },
+            kitty_graphics::KittyOutcome::Delete(target) => {
+                let id = match target {
+                    kitty_graphics::KittyDelete::All => None,
+                    kitty_graphics::KittyDelete::ById(id) => Some(id),
+                };
+                self.clear_inline_images(id);
+            },
+            kitty_graphics::KittyOutcome::Display(done) => {
+                if !self.inline_images.admit_slot() {
+                    self.grid.discard_cached_rows();
+                    self.inactive_grid.discard_cached_rows();
+                    if !self.inline_images.admit_slot() {
+                        return;
+                    }
+                }
+                if let Some(image) = self.inline_images.insert_png_with_id(
+                    &done.image.png,
+                    done.image.cols,
+                    done.image.rows,
+                    done.kitty_id,
+                ) {
+                    self.place_inline_image(image, done.move_cursor, !done.move_cursor);
+                }
+            },
         }
     }
 
@@ -2096,6 +2178,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn reset_state(&mut self) {
         self.cancel_graphics();
+        self.kitty_graphics.reset_stored();
         self.sixel_fixed = false;
         self.sixel_right = false;
         self.report_color_scheme = false;
