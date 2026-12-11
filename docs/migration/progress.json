@@ -1296,12 +1296,16 @@
         {
           "id": "T8.17.claude-completion",
           "title": "Claude Codeの完了を受け取る",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "crates/server/src/runtime/panes/hub.rs",
+            "scripts/smoke_claude_completion.py",
+            ".aidev/works/20261211-native-claude-completion-acceptance/test-result.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。入力待ちと別に実際の完了・run交代を確認。",
+          "progressNote": "2026-12-11受入: crates/server/src/runtime/panes/hub.rs で Claude CompletionScope の auto_update 限定ゲートを外し begin_completed を Kind::Claude へ拡張、sodactl agent_hook 5/5・server completion テスト・実PTY/WS スモーク(scripts/smoke_claude_completion.py: 未認証WS 401・不正Stop 2種非捏造・正常Stopのkind=completedおよび別WS再接続でのnotice_id保持・pane停止/再起動のrun1/run2隔離)で受入確認。",
           "weight": "1/9"
         },
         {

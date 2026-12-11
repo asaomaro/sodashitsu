@@ -10,6 +10,7 @@ smokeCommands:
   - python3 scripts/smoke_state_schema_boundary.py
   - python3 scripts/smoke_sodactl_command_contract.py
   - python3 scripts/smoke_no_initial_migration.py
+  - python3 scripts/smoke_claude_completion.py
   - SODA_TEST_FIXED_BIN_DIR="${SODA_TEST_FIXED_BIN_DIR:-$PWD/target/release}" ./scripts/smoke --graph-cli
 smokeTimeoutSec: 420
 tracker: none
