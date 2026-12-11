@@ -1562,12 +1562,13 @@
         {
           "id": "T9.01.command-contract",
           "title": "対応コマンド全体の結果と利用手順を照合する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-sodactl-command-contract/test-result.md",
+            "docs/sodactl.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。JSON、終了コード、失敗・取消、通常設定、利用者手順。個別機能CLIはT9.04にも記録。",
+          "progressNote": "sodactl 全 21 スイート 209 試験（agent integrations の grok/cursor 欠落修正含む）、scripts/smoke_sodactl_command_contract.py（終了 0/2/3・単一行 JSON・非 loopback 拒否・認証/logout 失効・8 管理コマンド＋debug）、および docs/sodactl.md 共通契約照合で受入。",
           "weight": "1/6"
         },
         {

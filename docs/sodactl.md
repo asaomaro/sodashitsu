@@ -1,5 +1,19 @@
 # sodactl
 
+## ログイン・セッションと共通契約
+
+通常管理コマンドは `--url` に検証済み HTTPS（専用 CA は `--ca-file` に絶対パス）または loopback HTTP を指定します。非 loopback の平文 HTTP は接続前に拒否します。
+
+```sh
+export SODA_SESSION="$(SODA_TOKEN="$TOKEN" sodactl login --url "$SODA_URL")"
+sodactl session --url "$SODA_URL"
+sodactl state --url "$SODA_URL"
+sodactl logout --url "$SODA_URL"
+```
+
+- `login` は `SODA_TOKEN`（43 文字の base64url 秘密鍵）を読み、成功時は新しい 43 文字の `SODA_SESSION` 値を標準出力へ 1 行返します。
+- その他の HTTP/WS 管理コマンドは `SODA_SESSION` を読み、成功時は標準出力へ JSON 1 行（`agent integrations` の `--json` 省略時など表形式指定コマンドを除く）を返します。`logout` 後の旧セッションは直ちに失効し、以降の呼出しは認証拒否となります。
+- 失敗時の標準出力は空で、標準エラーに JSON 1 行のエラーを返します。共通の終了コードは成功 `0`、実行時エラー・観測不能 `1`、引数・URL・入力形式の誤り `2`、認証拒否 `3` です。
 
 ## 稼働中の拡張を管理する
 
