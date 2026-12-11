@@ -6,6 +6,7 @@ smokeCommands:
   - node scripts/smoke_web_settings.mjs
   - node scripts/smoke_web_mobile_and_a11y.mjs
   - node scripts/smoke_web_cli_desktop_integrations.mjs
+  - node scripts/smoke_web_extended_questions.mjs
   - python3 scripts/smoke_workspace_organization.py
   - python3 scripts/smoke_additional_agents.py
   - python3 scripts/smoke_state_schema_boundary.py
