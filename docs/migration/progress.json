@@ -3260,12 +3260,12 @@
         {
           "id": "T11.03.future-schema",
           "title": "通常更新時の状態スキーマ境界を確認する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-20261211-native-state-schema-boundary/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。差のある現行Rust stateが生じた場合の提供範囲を確定し、拒否・復旧・状態保全を検証する。",
+          "progressNote": "domain/persist 単体と scripts/smoke_state_schema_boundary.py により session.json（将来 schema_version:2・未知フィールド・破損 JSON）および auth.json（将来 schema_version:2）の fail-closed 拒否＋元バイト列・0600 保全、および正常 v1 復元後の再起動復旧・UUID 保持を受入。",
           "weight": "1/8"
         }
       ],
