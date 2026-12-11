@@ -1441,12 +1441,17 @@
         {
           "id": "T8.18.other-lineage",
           "title": "ほかの入口から親子関係を作り確認する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "scripts/smoke_graph_other_lineage.mjs",
+            ".aidev/works/20261211-native-graph-other-lineage/test-result.md",
+            ".aidev/works/20261124-native-local-agent-lineage-split/test-result.md",
+            ".aidev/works/20261204-native-web-graph-pane-create/test-result.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。CLI分割のほかの対象UI・起動方法を検証。",
+          "progressNote": "2026-12-11受入: 既受入のCLI分割親子線（20261124-native-local-agent-lineage-split）およびWebグラフ新規ペイン＋任意監督（20261204-native-web-graph-pane-create）に加え、sodashitsu-server lineage単体8/8・WebグラフVitest 3ファイル21試験・実Chromium＋固定release soda/sodactl E2E（scripts/smoke_graph_other_lineage.mjs: 未認証401・親PTY内sodactl pane split→子PTY Claude SessionStart→from=child/to=parent自動親子線2本のsodactl graph show --json＆Webグラフ可視ノード/SVGエッジ確認・リロード後保持・親ペイン実PTYエコー・pageErrors=0・legacy=0）で受入確認。",
           "weight": "1/11"
         },
         {

@@ -8,6 +8,7 @@ smokeCommands:
   - node scripts/smoke_web_cli_desktop_integrations.mjs
   - node scripts/smoke_web_extended_questions.mjs
   - node scripts/smoke_web_conversation_actions.mjs
+  - node scripts/smoke_graph_other_lineage.mjs
   - python3 scripts/smoke_workspace_organization.py
   - python3 scripts/smoke_additional_agents.py
   - python3 scripts/smoke_state_schema_boundary.py
