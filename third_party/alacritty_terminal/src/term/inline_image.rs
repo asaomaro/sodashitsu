@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-const MAX_PNG_BYTES: usize = 48_000;
+pub(super) const MAX_PNG_BYTES: usize = 48_000;
 const MAX_PNG_SIDE: u32 = 1024;
 const MAX_PNG_PIXELS: u32 = 64_000;
 const MAX_PNG_OUTPUT: usize = MAX_PNG_PIXELS as usize * 8;
@@ -18,6 +18,7 @@ pub struct InlineImage {
     pub cols: usize,
     pub rows: usize,
     pub base64: String,
+    pub kitty_id: Option<u32>,
 }
 
 /// One cell's image content at a coordinate in the original placement.
@@ -45,8 +46,24 @@ impl InlineImages {
     }
 
     pub(super) fn insert_png(&mut self, png: &[u8], cols: usize, rows: usize) -> Option<Arc<InlineImage>> {
+        self.insert_png_with_id(png, cols, rows, None)
+    }
+
+    pub(super) fn insert_png_with_id(
+        &mut self,
+        png: &[u8],
+        cols: usize,
+        rows: usize,
+        kitty_id: Option<u32>,
+    ) -> Option<Arc<InlineImage>> {
         let id = self.last_id.checked_add(1)?;
-        let image = Arc::new(InlineImage { id, cols, rows, base64: STANDARD.encode(png) });
+        let image = Arc::new(InlineImage {
+            id,
+            cols,
+            rows,
+            base64: STANDARD.encode(png),
+            kitty_id,
+        });
         self.last_id = id;
         self.images.push(Arc::downgrade(&image));
         Some(image)
@@ -97,15 +114,17 @@ impl InlineImages {
             return None;
         }
         let png = STANDARD.decode(encoded).ok()?;
-        if png.len() != size || !valid_png(&png) {
+        if png.len() != size {
             return None;
         }
-        let base64 = STANDARD.encode(strip_metadata(&png)?);
+        let (clean, _, _) = validate_and_strip_png(&png)?;
+        let base64 = STANDARD.encode(clean);
         let image = Arc::new(InlineImage {
             id,
             cols,
             rows,
             base64,
+            kitty_id: None,
         });
         self.last_id = id;
         self.images.push(Arc::downgrade(&image));
@@ -139,8 +158,18 @@ fn decimal(bytes: &[u8]) -> Option<usize> {
     std::str::from_utf8(bytes).ok()?.parse().ok()
 }
 
-fn valid_png(bytes: &[u8]) -> bool {
+pub(super) fn validate_and_strip_png(bytes: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
+    if bytes.is_empty() || bytes.len() > MAX_PNG_BYTES {
+        return None;
+    }
+    let (width, height) = valid_png_dimensions(bytes)?;
+    let clean = strip_metadata(bytes)?;
+    Some((clean, width, height))
+}
+
+fn valid_png_dimensions(bytes: &[u8]) -> Option<(usize, usize)> {
     let mut input = Cursor::new(bytes);
+    let (width, height);
     {
         let limits = png::Limits {
             bytes: 2 * 1024 * 1024,
@@ -148,34 +177,35 @@ fn valid_png(bytes: &[u8]) -> bool {
         let mut decoder = png::Decoder::new_with_limits(&mut input, limits);
         decoder.set_ignore_text_chunk(true);
         decoder.set_ignore_iccp_chunk(true);
-        let Ok(header) = decoder.read_header_info() else {
-            return false;
-        };
-        if header.width > MAX_PNG_SIDE
+        let header = decoder.read_header_info().ok()?;
+        if header.width == 0
+            || header.height == 0
+            || header.width > MAX_PNG_SIDE
             || header.height > MAX_PNG_SIDE
-            || header.width * header.height > MAX_PNG_PIXELS
+            || header.width.checked_mul(header.height)? > MAX_PNG_PIXELS
         {
-            return false;
+            return None;
         }
-        let Ok(mut reader) = decoder.read_info() else {
-            return false;
-        };
+        width = header.width as usize;
+        height = header.height as usize;
+        let mut reader = decoder.read_info().ok()?;
         if reader.info().animation_control.is_some() {
-            return false;
+            return None;
         }
-        let Some(output_bytes) = reader.output_buffer_size() else {
-            return false;
-        };
+        let output_bytes = reader.output_buffer_size()?;
         if output_bytes > MAX_PNG_OUTPUT {
-            return false;
+            return None;
         }
         let mut output = vec![0; output_bytes];
         if reader.next_frame(&mut output).is_err()
             || reader.finish().is_err()
             || reader.info().animation_control.is_some()
         {
-            return false;
+            return None;
         }
     }
-    input.position() == bytes.len() as u64
+    if input.position() != bytes.len() as u64 {
+        return None;
+    }
+    Some((width, height))
 }

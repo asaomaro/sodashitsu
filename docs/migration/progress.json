@@ -2580,13 +2580,17 @@
         {
           "id": "T13.01.extra-protocols",
           "title": "受入済みの範囲を越える画像命令を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "scripts/smoke_extra_image_protocols.mjs",
+            ".aidev/works/20261211-native-extra-image-protocols/test-result.md",
+            "docs/web.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。KittyとSixelの残る必須範囲と端末の制限を確認する。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "2026-12-11受入: Rust端末エンジン（alacritty_terminal/sodashitsu-terminal）へKitty f=24(RGB)・f=100(PNG分割/メタデータ除去)・c/r自動寸法・C=1(複数行カーソル非移動)・z・a=t/a=p/a=d(d=a/d=i配置除去・d=A/d=I保存解放・FIFO上限8)・a=q(OK/ENOTSUP)およびSixelラスタ省略・2引数ラスタ・VT340既定16色パレットを実装。t=f/t=t/t=s/o=z/#16未定義/#256・48KB/64000px上限拒否後回復と採用済みVue実ChromiumのSixel画素描画・PTYエコー（scripts/smoke_extra_image_protocols.mjs）を検証し受入。"
         },
         {
           "id": "T13.01.more-linux",
