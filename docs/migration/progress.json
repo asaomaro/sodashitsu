@@ -939,34 +939,37 @@
         {
           "id": "T8.08.other-conversations",
           "title": "ほかの追加エンジンの会話を開く",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-additional-agents-acceptance/test-result.md",
+            ".aidev/works/20261205-native-web-design-parity/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。エンジン別の取得・履歴・提供範囲を確認。",
+          "progressNote": "AGY/Muse/Grok/Cursor の会話本文・履歴・子履歴・fail-closed・stale-run 失効を単体/契約試験と scripts/smoke_additional_agents.py で受入。",
           "weight": "1/6"
         },
         {
           "id": "T8.08.other-usage",
           "title": "ほかの追加エンジンのペイン別利用状況を読む",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-additional-agents-acceptance/test-result.md",
+            ".aidev/works/20261205-native-web-design-parity/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。取得と表示、数値・単位・未提供値をエンジン別に確認。",
+          "progressNote": "AGY/Muse/Grok/Cursor のペイン別利用状況・親子分離・追記・未提供値非捏造を単体/Web契約試験と scripts/smoke_additional_agents.py で受入。",
           "weight": "1/6"
         },
         {
           "id": "T8.08.account-quota",
           "title": "アカウント別の利用枠を確認する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-additional-agents-acceptance/test-result.md",
+            ".aidev/works/20261205-native-web-design-parity/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。利用枠の取得と表示を提供エンジン別に確認。",
+          "progressNote": "Codex/Claude アカウント利用枠・キャッシュ・agent_usage_account_cost・未知フィールド/未認証拒否・sodactl statusline-run を単体/Web契約試験と scripts/smoke_additional_agents.py で受入。",
           "weight": "1/6"
         }
       ],
