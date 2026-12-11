@@ -2686,23 +2686,25 @@
         {
           "id": "T13.02.terminal-settings",
           "title": "端末・表示・接続に関する残る設定を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-web-settings-acceptance/test-result.md",
+            ".aidev/works/20261205-native-web-design-parity/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。全設定の現行項目のうち既に受入済みの機能設定を除き、保存・復元と反映を確認。",
+          "progressNote": "採用済み Vue 設定ダイアログ（テーマ・表示・端末・ログイン／接続）で catppuccin-latte テーマ・ボタン配色・表示トグルの変更→リロード後の DOM 反映＆設定復元・実 PTY 入力継続を Vitest 10 ファイル 61 試験および scripts/smoke_web_settings.mjs で受入。",
           "weight": "1/7"
         },
         {
           "id": "T13.02.agent-settings",
           "title": "エージェント・通知・関連機能の残る設定を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-web-settings-acceptance/test-result.md",
+            ".aidev/works/20261205-native-web-design-parity/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。現行機能の設定・保存・復元・失効と対象画面を一覧化して確認。",
+          "progressNote": "採用済み Vue 設定ダイアログ（通知・エージェント連携）で通知トグル変更→リロード後復元および実サーバ agent_integrations_status 由来のエージェント状態表示・pageErrors=0・legacy=0 を Vitest 10 ファイル 61 試験および scripts/smoke_web_settings.mjs で受入。",
           "weight": "1/7"
         }
       ],
