@@ -5,7 +5,7 @@
 
 集計時点: 2026-12-05T01:16:19Z
 
-受入重み 56.88/67 (84.9%）、完全受入 46/67 (68.7%)。行内訳: 完全 46、部分 19、未受入 2。段階: 受入済み 153/225 件（件数は参考値。重み率の分母は行数）
+受入重み 57.22/67 (85.4%）、完全受入 46/67 (68.7%)。行内訳: 完全 46、部分 20、未受入 1。段階: 受入済み 154/225 件（件数は参考値。重み率の分母は行数）
 
 定義した受入範囲の達成度であり、工数や残り時間の割合ではありません。
 従来の完全受入率との差は新しい定義による再算定です。
@@ -77,7 +77,7 @@
 | T11.01 | Linux、WSL、Windows、macOSの配布と機能別実機検証 | 1/6 | いいえ | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L237)、[.aidev/works/20261123-native-linux-core-release/test-result.md](../../.aidev/works/20261123-native-linux-core-release/test-result.md) |
 | T11.02 | 同条件のNode版とRust版のPSS・CPU・遅延比較 | 3/5 | いいえ | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L238)、[.aidev/works/20261123-native-paired-linux-idle/test-result.md](../../.aidev/works/20261123-native-paired-linux-idle/test-result.md)、[.aidev/works/20261123-native-paired-linux-load/test-result.md](../../.aidev/works/20261123-native-paired-linux-load/test-result.md)、[.aidev/works/20261123-native-paired-linux-input-latency/test-result.md](../../.aidev/works/20261123-native-paired-linux-input-latency/test-result.md)、[.aidev/works/20261123-native-paired-linux-terminal-snapshot/test-result.md](../../.aidev/works/20261123-native-paired-linux-terminal-snapshot/test-result.md)、[.aidev/works/20261123-native-paired-linux-layout-rpc/test-result.md](../../.aidev/works/20261123-native-paired-linux-layout-rpc/test-result.md)、[.aidev/works/20261123-native-paired-linux-startup/test-result.md](../../.aidev/works/20261123-native-paired-linux-startup/test-result.md)、[.aidev/works/20261123-native-paired-linux-stability/test-result.md](../../.aidev/works/20261123-native-paired-linux-stability/test-result.md) |
 | T11.03 | 新規インストール、Rust版の通常更新・再起動・障害復旧 | 1/2 | いいえ | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L239)、[.aidev/works/20261123-native-linux-core-release/test-result.md](../../.aidev/works/20261123-native-linux-core-release/test-result.md)、[.aidev/works/20261123-native-linux-core-release/test-result.md](../../.aidev/works/20261123-native-linux-core-release/test-result.md)、[.aidev/works/20261123-native-linux-core-release/test-result.md](../../.aidev/works/20261123-native-linux-core-release/test-result.md)、[.aidev/works/20261211-20261211-native-state-schema-boundary/test-result.md](../../.aidev/works/20261211-20261211-native-state-schema-boundary/test-result.md) |
-| T12.01 | 全機能の統合受入と初回移行処理が本体にないことの最終確認 | 0 | いいえ | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L245) |
+| T12.01 | 全機能の統合受入と初回移行処理が本体にないことの最終確認 | 1/3 | いいえ | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L245)、[.aidev/works/20261211-native-no-initial-migration-audit/test-result.md](../../.aidev/works/20261211-native-no-initial-migration-audit/test-result.md)、[docs/migration/policy.md](policy.md) |
 | T12.02 | タスク別のローカル履歴を維持して最終push | 1/2 | いいえ | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L246)、[AGENTS.md](../../AGENTS.md)、[docs/migration/policy.md](policy.md)、[.aidev/works/20261128-native-tui-remote-git-review/review.md](../../.aidev/works/20261128-native-tui-remote-git-review/review.md) |
 
 ## 受入済みの段階
@@ -234,6 +234,7 @@
 - T11.03 / WSL2でRustコアを通常更新し再起動する（重み 1/8）: 二つの固定配布物で現行状態・対象を保持し、旧ペイン終了。根拠: [.aidev/works/20261123-native-linux-core-release/test-result.md](../../.aidev/works/20261123-native-linux-core-release/test-result.md)
 - T11.03 / WSL2でRustコアの起動障害から復旧する（重み 1/8）: 起動失敗時に現行状態を保持し、同じ範囲で復旧。根拠: [.aidev/works/20261123-native-linux-core-release/test-result.md](../../.aidev/works/20261123-native-linux-core-release/test-result.md)
 - T11.03 / 通常更新時の状態スキーマ境界を確認する（重み 1/8）: domain/persist 単体と scripts/smoke_state_schema_boundary.py により session.json（将来 schema_version:2・未知フィールド・破損 JSON）および auth.json（将来 schema_version:2）の fail-closed 拒否＋元バイト列・0600 保全、および正常 v1 復元後の再起動復旧・UUID 保持を受入。根拠: [.aidev/works/20261211-20261211-native-state-schema-boundary/test-result.md](../../.aidev/works/20261211-20261211-native-state-schema-boundary/test-result.md)
+- T12.01 / 最終成果物に初回Node引継ぎ処理がないことを確認する（重み 1/3）: scripts/smoke_no_initial_migration.py により crates/ 全 965 非テスト .rs 禁止シンボル 0・永続化/認証 serde(alias 0・主要 4 docs 禁止語 0・組込み /assets/app.js 旧経路 0・旧 Node 4 経路 HTTP 404・sodactl compat 終了 2・schema_version 欠落 session/auth の独立 fail-closed 拒否＋元バイト列/0600 保全を検証し受入。根拠: [.aidev/works/20261211-native-no-initial-migration-audit/test-result.md](../../.aidev/works/20261211-native-no-initial-migration-audit/test-result.md)、[docs/migration/policy.md](policy.md)
 - T12.02 / 既存のRust開発履歴を作業ブランチとmainで公開する（重み 1/2）: 11月29日指示の現行運用。GitHubへ公開した作業を記録し、採取時のローカル追跡参照でorigin/main・origin/feature/rust-migration-implementationが02b48628に一致。旧「リモートなし・最後のみpush」は失効。根拠: [AGENTS.md](../../AGENTS.md)、[docs/migration/policy.md](policy.md)、[.aidev/works/20261128-native-tui-remote-git-review/review.md](../../.aidev/works/20261128-native-tui-remote-git-review/review.md)
 
 ## 未完了の段階
@@ -346,7 +347,6 @@
 
 ### T12.01 全機能の統合受入と初回移行処理が本体にないことの最終確認
 - 全製品でAC1〜AC17の統合受入を行う（重み 1/3）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。各入口の連続した独立受入と残る穴、外部起動・E2E、OS、性能、更新、docsを最終成果物に照合。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
-- 最終成果物に初回Node引継ぎ処理がないことを確認する（重み 1/3）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。最終tree、配布物、設定・案内の全体を監査し、現行Rust更新と区別。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - 最終の独立レビューと記録の照合を終える（重み 1/3）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17、独立レビュー、修正再レビュー、必要な最終スモーク・strict検証。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 
 ### T12.02 タスク別のローカル履歴を維持して最終push
