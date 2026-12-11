@@ -2,6 +2,7 @@
 smokeCommands:
   - python3 scripts/migration-progress.py --check
   - node scripts/smoke_web_design_parity.mjs
+  - node scripts/smoke_web_usage_and_controls.mjs
   - python3 scripts/smoke_workspace_organization.py
   - python3 scripts/smoke_additional_agents.py
   - python3 scripts/smoke_state_schema_boundary.py
