@@ -2824,12 +2824,13 @@
         {
           "id": "T13.03.usage",
           "title": "利用状況とアカウント枠を確認する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-web-usage-and-controls/test-result.md",
+            ".aidev/works/20261211-native-additional-agents-acceptance/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。個別の受入済みペイン別取得を土台に、ダッシュボード・対象エンジン・機器・アカウント枠を照合。",
+          "progressNote": "採用済み Vue ダッシュボード（状況画面）で隔離 CODEX_HOME フィクスチャ由来の Codex アカウント利用枠（Codex・12.5%/13%・Plus）実表示・非エージェントペイン非捏造・pageErrors=0・端末復帰後実 PTY 入力を Vitest 6 ファイル 22 試験および scripts/smoke_web_usage_and_controls.mjs で受入。",
           "weight": "1/12"
         },
         {
@@ -2846,22 +2847,17 @@
         {
           "id": "T13.03.other-controls",
           "title": "作業先・タブ・エージェントの残る画面管理を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md",
+            ".aidev/works/20261211-native-web-usage-and-controls/test-result.md",
+            ".aidev/works/20261205-native-workspace-organization/test-result.md",
             ".aidev/works/20261204-native-web-graph-pane-create/test-result.md",
-            ".aidev/works/20261204-native-web-graph-pane-create/review.md",
             ".aidev/works/20261204-native-web-pane-transfer/test-result.md",
-            ".aidev/works/20261204-native-web-pane-transfer/review.md",
-            ".aidev/works/20261204-native-web-pane-transfer/acceptance-scope.md",
-            ".aidev/works/20261205-native-web-pane-arrangement/test-result.md",
-            ".aidev/works/20261205-native-web-pane-arrangement/review.md",
-            ".aidev/works/20261205-native-web-pane-arrangement/acceptance-scope.md"
+            ".aidev/works/20261205-native-web-pane-arrangement/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既存の画面・機能の受入を照合し、残る配置・任意の work binding 管理・操作の入口を検証。",
           "weight": "1/12",
-          "progressNote": "Linux通常Vueのグラフからのペイン追加・初期担当名・任意監督、別tabへの端末移動に加え、同tab内の入替え・辺移動・明示置換を受入。同UUID/runの出力と入力、停止sourceの見出し、隠れた存続端末の描画、再起動後の配置、結果不明の保持/現接続Verify/focusを確認した。残る具体的な画面管理としてworkspace命名・順・手動group等の入口を照合する。固定TSに任意work binding GUIは見つからず、その新設を必須残件にしない。広い段階はremainingを維持する"
+          "progressNote": "既存のグラフペイン追加・別タブ移動・同タブ配置調整に加え、採用済み Vue 画面でのワークスペース作成・手動グループ作成（SmokeGroup）・タブ追加／切替・リロード後復元・sodactl サーバ状態一致・実 PTY 入力継続を scripts/smoke_web_usage_and_controls.mjs で受入（固定 TS に存在しない任意 work binding GUI の新設は非対象）。"
         }
       ],
       "weight": "1/1"
