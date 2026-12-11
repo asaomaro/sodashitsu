@@ -48,6 +48,8 @@ fn table(status: &Status) -> String {
         ("copilot", &status.agents.copilot),
         ("agy", &status.agents.agy),
         ("muse", &status.agents.muse),
+        ("grok", &status.agents.grok),
+        ("cursor", &status.agents.cursor),
     ] {
         let cli = match agent.cli {
             CliStatus::Detected => "あり",
