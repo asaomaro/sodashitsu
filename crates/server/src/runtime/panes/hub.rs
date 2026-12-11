@@ -2220,19 +2220,6 @@ impl State {
             let Some(scope) = slot.completion_check.clone() else {
                 continue;
             };
-            if scope.kind() == sodashitsu_agent_observation::Kind::Claude {
-                let enabled = self
-                    .auto_shared
-                    .get()
-                    .and_then(std::sync::Weak::upgrade)
-                    .and_then(|shared| shared.summary_settings.auto_snapshot().ok())
-                    .and_then(|snapshot| snapshot.settings)
-                    .is_some_and(|settings| settings.auto_update);
-                if !enabled {
-                    slot.cancel_completion();
-                    continue;
-                }
-            }
             if now >= scope.deadline {
                 slot.cancel_completion();
                 continue;
@@ -2388,13 +2375,15 @@ impl State {
         if scope.kind() == sodashitsu_agent_observation::Kind::Claude {
             slot.claude_completion.take();
         }
-        if scope.kind() == sodashitsu_agent_observation::Kind::Codex
-            && scope
-                .with_current(|| {
-                    slot.notices
-                        .begin_completed(scope.clone(), scope.occurred_at)
-                })
-                .is_none()
+        if matches!(
+            scope.kind(),
+            sodashitsu_agent_observation::Kind::Codex | sodashitsu_agent_observation::Kind::Claude
+        ) && scope
+            .with_current(|| {
+                slot.notices
+                    .begin_completed(scope.clone(), scope.occurred_at)
+            })
+            .is_none()
         {
             slot.cancel_completion();
         }
@@ -4441,19 +4430,6 @@ impl State {
         completion_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
         cursor_ticket: Option<super::super::pane_invocation::CursorTicket>,
     ) -> Reply {
-        let auto_enabled = matches!(
-            &request.operation,
-            pane_invocation::Operation::AgentReport(agent_report::Event::ClaudeTurn {
-                activity: agent_report::ClaudeTurnActivity::Stopped,
-                ..
-            })
-        ) && self
-            .auto_shared
-            .get()
-            .and_then(std::sync::Weak::upgrade)
-            .and_then(|shared| shared.summary_settings.auto_snapshot().ok())
-            .and_then(|snapshot| snapshot.settings)
-            .is_some_and(|settings| settings.auto_update);
         let pending_summary = match &request.operation {
             pane_invocation::Operation::AgentReport(agent_report::Event::Start {
                 engine,
@@ -4810,9 +4786,7 @@ impl State {
                                     proof.as_ref(),
                                     |a, b| a.same_process(b),
                                 ) {
-                                    if !auto_enabled {
-                                        slot.claude_completion = None;
-                                    } else if !checking
+                                    if !checking
                                         && let Some(handle) = slot.handle.as_ref()
                                         && let Ok(occurred_at) = crate::runtime::agents::now()
                                     {
