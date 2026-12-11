@@ -3295,12 +3295,13 @@
         {
           "id": "T12.01.no-initial-migration",
           "title": "最終成果物に初回Node引継ぎ処理がないことを確認する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-no-initial-migration-audit/test-result.md",
+            "docs/migration/policy.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。最終tree、配布物、設定・案内の全体を監査し、現行Rust更新と区別。",
+          "progressNote": "scripts/smoke_no_initial_migration.py により crates/ 全 965 非テスト .rs 禁止シンボル 0・永続化/認証 serde(alias 0・主要 4 docs 禁止語 0・組込み /assets/app.js 旧経路 0・旧 Node 4 経路 HTTP 404・sodactl compat 終了 2・schema_version 欠落 session/auth の独立 fail-closed 拒否＋元バイト列/0600 保全を検証し受入。",
           "weight": "1/3"
         },
         {

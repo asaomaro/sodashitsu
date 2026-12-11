@@ -242,7 +242,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 
 | ID | 機能 | 状態 | 根拠・残る作業 |
 |---|---|---|---|
-| T12.01 | 全機能の統合受入と初回移行処理が本体にないことの最終確認 | 未受入 | AC1〜AC17を通して統合試験・外部起動と独立レビューを行う。 |
+| T12.01 | 全機能の統合受入と初回移行処理が本体にないことの最終確認 | 部分受入 | 初回 Node 引継ぎ処理・旧互換フォールバック非混入（`T12.01.no-initial-migration`）を `scripts/smoke_no_initial_migration.py`（965 非テスト `.rs`・4 docs・組込み `/assets/app.js`・旧 4 経路 HTTP 404・`sodactl compat` 終了 2・`schema_version` 欠落 `session`/`auth` の fail-closed 拒否＋保全）で受入。[非混入監査](../20261211-native-no-initial-migration-audit/test-result.md) 全製品での AC1〜AC17 統合受入と最終独立レビューが残る。 |
 | T12.02 | タスク別のローカル履歴を維持して最終push | 部分受入 | 2026-11-29に全既存履歴をGitHubへ公開し、以後タスクcommit後push・PRなしmain統合の運用へ変更済み。全体受入後の最終成果物と公開履歴の同期・照合は残る。 [公開記録](../20261128-native-tui-remote-git-review/decisions.md#d14-利用者の最新指示によるgithub作成全履歴push) |
 
 ## 受け入れの履歴
