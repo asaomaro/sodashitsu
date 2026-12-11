@@ -2920,23 +2920,25 @@
         {
           "id": "T13.04.mobile-features",
           "title": "全機能を実モバイル画面と入力で使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-web-mobile-a11y/test-result.md",
+            ".aidev/works/20261205-native-web-design-parity/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。基盤の狭幅検証を越え、追加画面、タッチ・ソフトIME・端末復帰を確認。",
+          "progressNote": "実 Chromium モバイルコンテキスト（390x844・hasTouch・isMobile）で MobileShell・PanePicker・ダッシュボード遷移＆復帰・ExtraKeys 補助キーボード・連携グラフ・設定ダイアログ・実 PTY 入力（pageErrors=0/legacy=0）を scripts/smoke_web_mobile_and_a11y.mjs で受入。",
           "weight": "1/9"
         },
         {
           "id": "T13.04.accessibility",
           "title": "全機能をキーボード・支援機能で使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261211-native-web-mobile-a11y/test-result.md",
+            ".aidev/works/20261205-native-web-design-parity/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。主要画面とモーダルの読み上げ・フォーカス・キーボードの連続操作。",
+          "progressNote": "Vitest 3 ファイル 11 試験（keyboard/clipboard-key/display-focus）および実 Chromium デスクトップで ARIA ロール／ラベル・キーボードのみの設定起動・Space スイッチ切替・Escape フォーカス復帰・Tab 端末復帰＆実 PTY 入力（pageErrors=0/legacy=0）を scripts/smoke_web_mobile_and_a11y.mjs で受入。",
           "weight": "1/9"
         },
         {
