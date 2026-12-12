@@ -101,6 +101,8 @@ Linux X11のFcitx5/Mozcでは、端末をクリックして日本語を変換で
 
 WSL2 + WSLg 環境では、XWayland 経由の `GDK_BACKEND=x11`（`DISPLAY=:0` 等）で通常 WebView（`操舵室 WebView`）および固定 run 専用窓（`エージェント端末 WebView`）を起動します。ローカル X11 の `xclip` を用いた「画像を貼り付け」（PNG・JPEG・GIF・WebP、`POST /api/v1/panes/{id}/clipboard-image`）、同一オリジン境界、および「閉じる」での正常終了（終了コード 0・WebKit 子プロセス回収・サーバー側 PTY 継続）に対応します。また、既検証の Linux X11 WebKitGTK 環境と区別した追加提供環境として、WSL2 + WSLg（`GDK_BACKEND=x11`）の `soda-desktop-webview` でも Rust 拡張および Node.js JS 拡張のメインアプリ表示（承認前未起動→承認→UI 操作→通常閉鎖・再ログイン後の状態維持→無効化時の旧実行アクション拒否および状態反映→通常閉鎖後のサーバー・別セッション PTY 継続）に対応します。WSLg のネイティブ Wayland（Weston / `GDK_BACKEND=wayland`）では WebKitGTK の描画・読込が進行しないため非対応とし、WSL 上では `GDK_BACKEND=x11` を指定してください（SSH 接続先では引き続きローカルクリップボードを読みません）。
 
+Windows 11（`x86_64-pc-windows-msvc` + Microsoft Edge WebView2 Runtime）では、`cargo build --release --locked -p sodashitsu-desktop-assistant --features native-webview --bin soda-desktop-webview` で生成される `soda-desktop-webview.exe` が Linux 版と同一の CLI 契約（`--url http://127.0.0.1:PORT` および専用窓 `--workspace UUID --pane UUID --run UUID`、不正引数・非ループバック・非正規 UUID は終了コード 2）およびセキュリティ境界（インプライベート `with_incognito(true)`・DevTools 無効 `with_devtools(false)`・新規ウィンドウ/権限拒否・ループバック同一オリジンおよび専用窓固定 URL 制限）で動作します。通常窓（`操舵室 WebView`）での日本語 IME 入力・クリップボード PNG 画像貼り付け（`POST /api/v1/panes/{id}/clipboard-image`）・OSC 1337 端末内画像表示、専用窓（`エージェント端末 WebView`）での同一 run PTY 継続、および `WM_CLOSE` による終了コード 0 の正常終了と再起動時の資格非残存に対応します（実機検証: `python3 scripts/smoke_windows_desktop_webview.py`）。Windows 版の拡張専用窓検証（`T7.14.windows`）およびネイティブ GTK 代替 UI（`T10.01.windows`）は別範囲です。
+
 ### 一つのエージェント端末を開く
 
 ワークスペース・ペイン・現在の実行の完全なUUIDをそろえて指定すると、その実行の端末を専用窓で開きます。

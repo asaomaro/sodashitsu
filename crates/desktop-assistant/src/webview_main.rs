@@ -1,36 +1,29 @@
 #[cfg(target_os = "linux")]
 mod webview_clipboard;
 
-#[cfg(target_os = "linux")]
-mod linux {
-    use super::webview_clipboard::{Backend, Clipboard};
-    use gtk::prelude::*;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod common {
     use sodashitsu_management_client::loopback::Loopback;
     use sodashitsu_protocol::pane_invocation::parse_id;
-    use std::{ffi::OsString, net::IpAddr, process::ExitCode, rc::Rc};
+    use std::{ffi::OsString, net::IpAddr};
     use url::{Host, Url};
     use uuid::Uuid;
-    use webkit2gtk::{InputMethodContextExt, WebViewExt};
-    use wry::{
-        NewWindowResponse, PermissionResponse, WebViewBuilder, WebViewBuilderExtUnix,
-        WebViewExtUnix,
-    };
 
-    const USAGE: &str = "Usage: soda-desktop-webview --url http://IP:PORT [--workspace UUID --pane UUID --run UUID]";
+    pub(super) const USAGE: &str = "Usage: soda-desktop-webview --url http://IP:PORT [--workspace UUID --pane UUID --run UUID]";
 
-    struct Launch {
-        endpoint: Loopback,
-        target: Option<Target>,
+    pub(super) struct Launch {
+        pub(super) endpoint: Loopback,
+        pub(super) target: Option<Target>,
     }
 
-    struct Target {
-        workspace: Uuid,
-        pane: Uuid,
-        run: Uuid,
+    pub(super) struct Target {
+        pub(super) workspace: Uuid,
+        pub(super) pane: Uuid,
+        pub(super) run: Uuid,
     }
 
     impl Launch {
-        fn parse(args: &[OsString]) -> Result<Self, &'static str> {
+        pub(super) fn parse(args: &[OsString]) -> Result<Self, &'static str> {
             let mut url = None;
             let mut workspace = None;
             let mut pane = None;
@@ -67,7 +60,7 @@ mod linux {
             Ok(Self { endpoint, target })
         }
 
-        fn location(&self) -> Url {
+        pub(super) fn location(&self) -> Url {
             let mut location = Url::parse(&format!("http://{}/", self.endpoint.address()))
                 .expect("validated numeric loopback URL");
             if let Some(target) = &self.target {
@@ -78,139 +71,27 @@ mod linux {
             }
             location
         }
+
+        pub(super) fn title(&self) -> &'static str {
+            match &self.target {
+                Some(_) => "エージェント端末 WebView",
+                None => "操舵室 WebView",
+            }
+        }
     }
 
-    pub(super) fn run() -> ExitCode {
-        let args: Vec<_> = std::env::args_os().skip(1).collect();
-        if args == ["--help"] {
-            println!("{USAGE}");
-            return ExitCode::SUCCESS;
-        }
-        let launch = match Launch::parse(&args) {
-            Ok(launch) => launch,
-            Err(error) => {
-                eprintln!("{error}");
-                return ExitCode::from(2);
-            }
-        };
-        // GTK may consume WAYLAND_SOCKET while opening an inherited connection.
-        let socket_fd = std::env::var_os("WAYLAND_SOCKET").is_some();
-        if gtk::init().is_err() {
-            eprintln!("could not open the Linux desktop display");
-            return ExitCode::from(1);
-        }
-        if display(launch, socket_fd).is_err() {
-            eprintln!("could not start the Linux WebView");
-            return ExitCode::from(1);
-        }
-        ExitCode::SUCCESS
-    }
-
-    fn display(launch: Launch, socket_fd: bool) -> wry::Result<()> {
-        let title = match &launch.target {
-            Some(_) => "エージェント端末 WebView",
-            None => "操舵室 WebView",
-        };
-        let window = gtk::Window::builder()
-            .title(title)
-            .default_width(960)
-            .default_height(680)
-            .build();
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        window.add(&content);
-        let location = launch.location();
-        let display = window.display();
-        let backend = Backend::for_display(display.type_().name(), socket_fd);
-        let clipboard =
-            backend.map(|backend| Clipboard::new(location.origin().ascii_serialization(), backend));
-        let endpoint = launch.endpoint;
-        let locked_location = launch.target.as_ref().map(|_| location.clone());
-        let view = Rc::new(
-            WebViewBuilder::new()
-                .with_url(location.as_str())
-                .with_incognito(true)
-                .with_navigation_handler(move |url| {
-                    permits_navigation(endpoint, locked_location.as_ref(), &url)
-                })
-                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-                .with_permission_handler(|_| PermissionResponse::Deny)
-                .with_devtools(false)
-                .build_gtk(&content)?,
-        );
-        // Let the existing terminal receive the full native composition lifecycle.
-        if let Some(input_method) = view.webview().input_method_context() {
-            input_method.set_enable_preedit(true);
-        }
-
-        let close = gtk::Button::with_label("閉じる");
-        close.set_halign(gtk::Align::End);
-        let target = window.downgrade();
-        close.connect_clicked(move |_| {
-            if let Some(window) = target.upgrade() {
-                window.close();
-            }
-        });
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let paste = gtk::Button::with_label("画像を貼り付け");
-        paste.set_sensitive(backend.is_some_and(|backend| backend.allows(&display)));
-        paste.set_focus_on_click(false);
-        paste.set_can_focus(false);
-        let mut seat_watch = None;
-        if let (Some(backend), Some(clipboard)) = (backend, &clipboard) {
-            let paste_clipboard = Rc::downgrade(clipboard);
-            let paste_view = Rc::downgrade(&view);
-            paste.connect_clicked(move |button| {
-                if backend.allows(&button.display())
-                    && let (Some(clipboard), Some(view)) =
-                        (paste_clipboard.upgrade(), paste_view.upgrade())
-                {
-                    clipboard.paste(&view);
-                }
-            });
-            if backend == Backend::Wayland {
-                let clipboard = Rc::downgrade(clipboard);
-                let view = Rc::downgrade(&view);
-                let button = paste.downgrade();
-                let seat_changed = move |display: &gtk::gdk::Display, _: &gtk::gdk::Seat| {
-                    if let (Some(clipboard), Some(view)) = (clipboard.upgrade(), view.upgrade()) {
-                        clipboard.cancel(Some(&view));
-                    }
-                    if let Some(button) = button.upgrade() {
-                        button.set_sensitive(backend.allows(display));
-                    }
-                };
-                seat_watch = Some([
-                    display.connect_seat_added(seat_changed.clone()),
-                    display.connect_seat_removed(seat_changed),
-                ]);
-            }
-        }
-        actions.pack_start(&paste, false, false, 0);
-        actions.pack_end(&close, false, false, 0);
-        content.pack_end(&actions, false, false, 0);
-        window.connect_destroy(|_| gtk::main_quit());
-        window.show_all();
-        gtk::main();
-        if let Some(watch) = seat_watch {
-            for signal in watch {
-                display.disconnect(signal);
-            }
-        }
-        if let Some(clipboard) = clipboard {
-            clipboard.cancel(None);
-        }
-        drop(view);
-        Ok(())
-    }
-
-    fn permits_navigation(endpoint: Loopback, pinned: Option<&Url>, candidate: &str) -> bool {
+    pub(super) fn permits_navigation(
+        endpoint: Loopback,
+        pinned: Option<&Url>,
+        candidate: &str,
+    ) -> bool {
         match pinned {
             Some(location) => Url::parse(candidate).is_ok_and(|parsed| parsed == *location),
             None => permits(endpoint, candidate),
         }
     }
 
-    fn permits(endpoint: Loopback, candidate: &str) -> bool {
+    pub(super) fn permits(endpoint: Loopback, candidate: &str) -> bool {
         let Ok(url) = Url::parse(candidate) else {
             return false;
         };
@@ -246,6 +127,7 @@ mod linux {
             let url = "http://[::1]:4400";
             let ordinary = launch(&["--url", url]).unwrap();
             assert_eq!(ordinary.location().as_str(), format!("{url}/"));
+            assert_eq!(ordinary.title(), "操舵室 WebView");
             let agent = launch(&[
                 "--workspace",
                 WORKSPACE,
@@ -257,6 +139,7 @@ mod linux {
                 PANE,
             ])
             .unwrap();
+            assert_eq!(agent.title(), "エージェント端末 WebView");
             let location = agent.location();
             assert_eq!(
                 location.as_str(),
@@ -352,12 +235,357 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
+mod linux {
+    use super::common::{Launch, USAGE, permits_navigation};
+    use super::webview_clipboard::{Backend, Clipboard};
+    use gtk::prelude::*;
+    use std::{process::ExitCode, rc::Rc};
+    use webkit2gtk::{InputMethodContextExt, WebViewExt};
+    use wry::{
+        NewWindowResponse, PermissionResponse, WebViewBuilder, WebViewBuilderExtUnix,
+        WebViewExtUnix,
+    };
+
+    pub(super) fn run() -> ExitCode {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if args == ["--help"] {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        let launch = match Launch::parse(&args) {
+            Ok(launch) => launch,
+            Err(error) => {
+                eprintln!("{error}");
+                return ExitCode::from(2);
+            }
+        };
+        // GTK may consume WAYLAND_SOCKET while opening an inherited connection.
+        let socket_fd = std::env::var_os("WAYLAND_SOCKET").is_some();
+        if gtk::init().is_err() {
+            eprintln!("could not open the Linux desktop display");
+            return ExitCode::from(1);
+        }
+        if display(launch, socket_fd).is_err() {
+            eprintln!("could not start the Linux WebView");
+            return ExitCode::from(1);
+        }
+        ExitCode::SUCCESS
+    }
+
+    fn display(launch: Launch, socket_fd: bool) -> wry::Result<()> {
+        let window = gtk::Window::builder()
+            .title(launch.title())
+            .default_width(960)
+            .default_height(680)
+            .build();
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        window.add(&content);
+        let location = launch.location();
+        let display = window.display();
+        let backend = Backend::for_display(display.type_().name(), socket_fd);
+        let clipboard =
+            backend.map(|backend| Clipboard::new(location.origin().ascii_serialization(), backend));
+        let endpoint = launch.endpoint;
+        let locked_location = launch.target.as_ref().map(|_| location.clone());
+        let view = Rc::new(
+            WebViewBuilder::new()
+                .with_url(location.as_str())
+                .with_incognito(true)
+                .with_navigation_handler(move |url| {
+                    permits_navigation(endpoint, locked_location.as_ref(), &url)
+                })
+                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                .with_permission_handler(|_| PermissionResponse::Deny)
+                .with_devtools(false)
+                .build_gtk(&content)?,
+        );
+        // Let the existing terminal receive the full native composition lifecycle.
+        if let Some(input_method) = view.webview().input_method_context() {
+            input_method.set_enable_preedit(true);
+        }
+
+        let close = gtk::Button::with_label("閉じる");
+        close.set_halign(gtk::Align::End);
+        let target = window.downgrade();
+        close.connect_clicked(move |_| {
+            if let Some(window) = target.upgrade() {
+                window.close();
+            }
+        });
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let paste = gtk::Button::with_label("画像を貼り付け");
+        paste.set_sensitive(backend.is_some_and(|backend| backend.allows(&display)));
+        paste.set_focus_on_click(false);
+        paste.set_can_focus(false);
+        let mut seat_watch = None;
+        if let (Some(backend), Some(clipboard)) = (backend, &clipboard) {
+            let paste_clipboard = Rc::downgrade(clipboard);
+            let paste_view = Rc::downgrade(&view);
+            paste.connect_clicked(move |button| {
+                if backend.allows(&button.display())
+                    && let (Some(clipboard), Some(view)) =
+                        (paste_clipboard.upgrade(), paste_view.upgrade())
+                {
+                    clipboard.paste(&view);
+                }
+            });
+            if backend == Backend::Wayland {
+                let clipboard = Rc::downgrade(clipboard);
+                let view = Rc::downgrade(&view);
+                let button = paste.downgrade();
+                let seat_changed = move |display: &gtk::gdk::Display, _: &gtk::gdk::Seat| {
+                    if let (Some(clipboard), Some(view)) = (clipboard.upgrade(), view.upgrade()) {
+                        clipboard.cancel(Some(&view));
+                    }
+                    if let Some(button) = button.upgrade() {
+                        button.set_sensitive(backend.allows(display));
+                    }
+                };
+                seat_watch = Some([
+                    display.connect_seat_added(seat_changed.clone()),
+                    display.connect_seat_removed(seat_changed),
+                ]);
+            }
+        }
+        actions.pack_start(&paste, false, false, 0);
+        actions.pack_end(&close, false, false, 0);
+        content.pack_end(&actions, false, false, 0);
+        window.connect_destroy(|_| gtk::main_quit());
+        window.show_all();
+        gtk::main();
+        if let Some(watch) = seat_watch {
+            for signal in watch {
+                display.disconnect(signal);
+            }
+        }
+        if let Some(clipboard) = clipboard {
+            clipboard.cancel(None);
+        }
+        drop(view);
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows {
+    use super::common::{Launch, USAGE, permits_navigation};
+    use raw_window_handle::{
+        HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
+    };
+    use std::{num::NonZeroIsize, path::PathBuf, process::ExitCode, ptr};
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, S_FALSE, S_OK, WPARAM},
+        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+        System::{
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+            LibraryLoader::GetModuleHandleW,
+        },
+        UI::WindowsAndMessaging::{
+            CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
+            DispatchMessageW, GetMessageW, IsWindow, MSG, PostQuitMessage, RegisterClassExW,
+            SW_SHOW, ShowWindow, TranslateMessage, WM_DESTROY, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
+            WS_VISIBLE,
+        },
+    };
+    use wry::{NewWindowResponse, PermissionResponse, WebContext, WebViewBuilder};
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    struct ComGuard {
+        initialized: bool,
+    }
+
+    impl ComGuard {
+        fn init_sta() -> Result<Self, &'static str> {
+            // SAFETY: Standard Win32 COM STA initialization on the UI thread.
+            let hr = unsafe { CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+            if hr == S_OK || hr == S_FALSE {
+                Ok(Self { initialized: true })
+            } else {
+                Err("could not initialize COM for Windows WebView2")
+            }
+        }
+    }
+
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.initialized {
+                // SAFETY: Paired with a successful S_OK / S_FALSE CoInitializeEx on this thread.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    struct WindowGuard {
+        hwnd: HWND,
+    }
+
+    impl WindowGuard {
+        fn create(title: &str) -> Result<Self, &'static str> {
+            let class_name = wide("SodashitsuWebViewWindow");
+            let window_title = wide(title);
+            // SAFETY: Registering a simple top-level Win32 window class and creating one window
+            // owned by this thread. `wnd_proc` only forwards messages and posts quit on WM_DESTROY.
+            unsafe {
+                let hinstance = GetModuleHandleW(ptr::null());
+                let wc = WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    style: CS_HREDRAW | CS_VREDRAW,
+                    lpfnWndProc: Some(wnd_proc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: hinstance,
+                    hIcon: ptr::null_mut(),
+                    hCursor: ptr::null_mut(),
+                    hbrBackground: (COLOR_WINDOW + 1) as HBRUSH,
+                    lpszMenuName: ptr::null(),
+                    lpszClassName: class_name.as_ptr(),
+                    hIconSm: ptr::null_mut(),
+                };
+                // Ignore ERROR_CLASS_ALREADY_EXISTS if re-registered in the same process.
+                let _ = RegisterClassExW(&wc);
+                let hwnd = CreateWindowExW(
+                    0,
+                    class_name.as_ptr(),
+                    window_title.as_ptr(),
+                    WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                    CW_USEDEFAULT,
+                    CW_USEDEFAULT,
+                    960,
+                    680,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    hinstance,
+                    ptr::null(),
+                );
+                if hwnd.is_null() {
+                    return Err("could not create the Windows WebView window");
+                }
+                ShowWindow(hwnd, SW_SHOW);
+                Ok(Self { hwnd })
+            }
+        }
+    }
+
+    impl Drop for WindowGuard {
+        fn drop(&mut self) {
+            // SAFETY: Only destroy the owned HWND if Win32 has not already destroyed it via WM_CLOSE.
+            unsafe {
+                if !self.hwnd.is_null() && IsWindow(self.hwnd) != 0 {
+                    DestroyWindow(self.hwnd);
+                }
+            }
+        }
+    }
+
+    struct Win32Window(HWND);
+
+    impl HasWindowHandle for Win32Window {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            let hwnd = NonZeroIsize::new(self.0 as isize).ok_or(HandleError::Unavailable)?;
+            let handle = Win32WindowHandle::new(hwnd);
+            // SAFETY: `self.0` is a live top-level Win32 HWND owned by `WindowGuard`
+            // for the entire lifetime of `Win32Window` and the `WebView` built on it.
+            Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(handle)) })
+        }
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_DESTROY {
+            // SAFETY: Standard Win32 quit notification when our top-level window is destroyed.
+            unsafe { PostQuitMessage(0) };
+            return 0;
+        }
+        // SAFETY: Forward all other messages (including WM_CLOSE -> DestroyWindow) to Win32 default.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    fn user_data_dir() -> Option<PathBuf> {
+        if let Some(dir) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(dir));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(local).join("Sodashitsu").join("WebView2"));
+        }
+        Some(std::env::temp_dir().join("soda-desktop-webview"))
+    }
+
+    pub(super) fn run() -> ExitCode {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if args == ["--help"] {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        let launch = match Launch::parse(&args) {
+            Ok(launch) => launch,
+            Err(error) => {
+                eprintln!("{error}");
+                return ExitCode::from(2);
+            }
+        };
+        if let Err(error) = display(launch) {
+            eprintln!("{error}");
+            return ExitCode::from(1);
+        }
+        ExitCode::SUCCESS
+    }
+
+    fn display(launch: Launch) -> Result<(), String> {
+        let com = ComGuard::init_sta().map_err(str::to_owned)?;
+        let window = WindowGuard::create(launch.title()).map_err(str::to_owned)?;
+        let location = launch.location();
+        let endpoint = launch.endpoint;
+        let locked_location = launch.target.as_ref().map(|_| location.clone());
+        let mut web_context = WebContext::new(user_data_dir());
+        let host = Win32Window(window.hwnd);
+        let view = WebViewBuilder::new_with_web_context(&mut web_context)
+            .with_url(location.as_str())
+            .with_incognito(true)
+            .with_navigation_handler(move |url| {
+                permits_navigation(endpoint, locked_location.as_ref(), &url)
+            })
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_permission_handler(|_| PermissionResponse::Deny)
+            .with_devtools(false)
+            .build(&host)
+            .map_err(|error| format!("could not start the Windows WebView: {error}"))?;
+
+        // SAFETY: Standard Win32 STA message loop on the thread that created `window.hwnd`.
+        // `GetMessageW` returns > 0 for messages, 0 on WM_QUIT, and -1 on error.
+        unsafe {
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        drop(view);
+        drop(web_context);
+        drop(window);
+        drop(com);
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     linux::run()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 fn main() -> std::process::ExitCode {
-    eprintln!("the standalone GTK WebView requires Linux");
+    windows::run()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn main() -> std::process::ExitCode {
+    eprintln!("the standalone WebView requires Linux or Windows");
     std::process::ExitCode::from(2)
 }

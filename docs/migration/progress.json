@@ -2317,13 +2317,19 @@
         {
           "id": "T10.02.windows",
           "title": "Windowsの通常・専用WebViewを使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "crates/desktop-assistant/src/webview_main.rs",
+            "scripts/smoke_windows_desktop_webview.py",
+            "scripts/win_cdp_webview_driver.mjs",
+            ".aidev/works/20261212-native-windows-desktop-webview/test-result.md",
+            "docs/desktop-assistant.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機のウィンドウ連携、IME・画像、資格、同じrunと終了。",
-          "weight": "1/8"
+          "weight": "1/8",
+          "progressNote": "2026-12-12受入: 実機Windows 11（x86_64-pc-windows-msvc + Rust 1.100.0 + Microsoft Edge WebView2 Runtime 158.0.4370.61）上でwry 0.57.2 ベースの soda-desktop-webview.exe（SHA-256: 5ed80c92...）をビルド・単体試験（Windows 3/3・Linux回帰 4/4）し、scripts/smoke_windows_desktop_webview.py で CLI境界（--help=0、非ループバック・不完全・非正規UUID=2）、未認証401（state・clipboard-image）、通常窓（操舵室 WebView: ログイン・日本語IME→実PTY・クリップボードPNG貼り付けHTTP 201＆保存＆PTYパス反映・OSC 1337 840px実描画・外部オリジン遷移遮断・WM_CLOSE exit 0）、同一WEBVIEW2_USER_DATA_FOLDER再起動での資格非残存（with_incognito(true)）、専用窓（エージェント端末 WebView: #soda-native-agent固定・同一run PTY継続・固定外遷移遮断・WM_CLOSE exit 0・PTY継続）を実機確認。docs/desktop-assistant.md へ追記して受入（T7.14.windows・T10.01.windows・T10.02.wayland-input・T10.02.macosは別範囲で不変）。"
         },
         {
           "id": "T10.02.macos",

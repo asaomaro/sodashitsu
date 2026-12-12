@@ -3074,6 +3074,7 @@ dependencies = [
  "gtk",
  "nix",
  "png",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "sodashitsu-domain",
@@ -3086,6 +3087,7 @@ dependencies = [
  "url",
  "uuid",
  "webkit2gtk",
+ "windows-sys 0.61.2",
  "wry",
 ]
 

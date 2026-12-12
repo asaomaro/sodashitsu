@@ -18,7 +18,7 @@ uuid.workspace = true
 
 [features]
 native-ui = ["dep:cairo-rs", "dep:gdkx11", "dep:gtk", "dep:png", "dep:sodashitsu-persist"]
-native-webview = ["dep:base64", "dep:gtk", "dep:sodashitsu-tui", "dep:url", "dep:webkit2gtk", "dep:wry"]
+native-webview = ["dep:base64", "dep:gtk", "dep:raw-window-handle", "dep:sodashitsu-tui", "dep:url", "dep:webkit2gtk", "dep:windows-sys", "dep:wry"]
 
 [[bin]]
 name = "soda-desktop-assistant"
@@ -30,6 +30,10 @@ name = "soda-desktop-webview"
 path = "src/webview_main.rs"
 required-features = ["native-webview"]
 
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+url = { version = "=2.5.8", optional = true }
+wry = { version = "=0.57.2", default-features = false, features = ["os-webview"], optional = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "=0.31.3", features = ["signal", "process", "fs"] }
 base64 = { version = "=0.22.1", optional = true }
@@ -39,6 +43,8 @@ gtk = { version = "=0.18.2", optional = true }
 png = { version = "=0.18.1", optional = true }
 sodashitsu-persist = { workspace = true, features = ["io"], optional = true }
 sodashitsu-tui = { path = "../tui", optional = true }
-url = { version = "=2.5.8", optional = true }
 webkit2gtk = { version = "=2.0.2", optional = true }
-wry = { version = "=0.57.2", default-features = false, features = ["os-webview"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = { version = "=0.6.2", optional = true }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"], optional = true }
