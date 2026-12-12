@@ -16,14 +16,33 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-unknown-linux-gnu"
 PROGRAMS = ("soda", "sodactl")
+FULL_PROGRAMS = ("soda", "sodactl", "soda-desktop-assistant", "soda-desktop-webview")
 CURSOR_ADAPTER = "libexec/sodashitsu/cursor-summary/"
 CURSOR_FILES = ("worker.mjs", "runtime.mjs", "package.json", "package-lock.json")
+VOICE_CORE_SRC = "crates/server/assets/voice-core"
+VOICE_CORE_DST = "share/sodashitsu/voice-core/"
 
 
 def cursor_adapter(source):
     """Ship our adapter only; the SDK is an explicit optional user install."""
     return {CURSOR_ADAPTER + name: (source / CURSOR_ADAPTER / name).read_bytes()
             for name in CURSOR_FILES}
+
+
+def voice_core_assets(source):
+    """Collect pinned Python voice-core assets for --full archives."""
+    base = source / VOICE_CORE_SRC
+    out = {}
+    for path in sorted(base.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(base)
+        if "__pycache__" in rel.parts or path.suffix == ".pyc":
+            continue
+        out[VOICE_CORE_DST + rel.as_posix()] = path.read_bytes()
+    if not out:
+        raise ValueError(f"voice-core assets missing under {base}")
+    return out
 
 
 def revision_commit(revision):
@@ -41,13 +60,10 @@ def fixed_source(commit, directory):
             raise ValueError("git archive failed")
 
 
-def build(source, build_dir):
-    version = subprocess.check_output(["rustc", "-vV"], cwd=source, text=True)
-    if f"host: {TARGET}" not in version.splitlines():
-        raise ValueError(f"building this archive requires a {TARGET} Rust toolchain")
+def run_cargo_build(source, build_dir, extra_args, expected):
     command = [
         "cargo", "build", "--release", "--locked", "--target", TARGET,
-        "--target-dir", str(build_dir), "-p", "sodashitsu-server", "-p", "sodactl", "--bins",
+        "--target-dir", str(build_dir), *extra_args,
         "--message-format=json-render-diagnostics",
     ]
     artifacts = {}
@@ -59,13 +75,46 @@ def build(source, build_dir):
             if event["reason"] != "compiler-artifact" or not event.get("executable"):
                 continue
             target = event["target"]
-            if target["name"] in PROGRAMS and target["kind"] == ["bin"]:
+            if target["name"] in expected and target["kind"] == ["bin"]:
                 artifacts[target["name"]] = Path(event["executable"])
         if cargo.wait() != 0:
             raise ValueError("release build failed")
-    if set(artifacts) != set(PROGRAMS):
-        raise ValueError("Cargo did not produce both release executables")
-    return {name: artifacts[name].read_bytes() for name in PROGRAMS}, version.splitlines()[0]
+    if set(artifacts) != set(expected):
+        raise ValueError(f"Cargo did not produce expected executables: {sorted(expected)}")
+    return {name: artifacts[name].read_bytes() for name in expected}
+
+
+def build(source, build_dir, full=False):
+    version = subprocess.check_output(["rustc", "-vV"], cwd=source, text=True)
+    if f"host: {TARGET}" not in version.splitlines():
+        raise ValueError(f"building this archive requires a {TARGET} Rust toolchain")
+    binaries = run_cargo_build(source, build_dir, ["-p", "sodashitsu-server", "-p", "sodactl", "--bins"], PROGRAMS)
+    if full:
+        binaries.update(run_cargo_build(
+            source, build_dir,
+            ["-p", "sodashitsu-desktop-assistant", "--features", "native-ui", "--bin", "soda-desktop-assistant"],
+            ("soda-desktop-assistant",),
+        ))
+        binaries.update(run_cargo_build(
+            source, build_dir,
+            ["-p", "sodashitsu-desktop-assistant", "--features", "native-webview", "--bin", "soda-desktop-webview"],
+            ("soda-desktop-webview",),
+        ))
+    return binaries, version.splitlines()[0]
+
+
+def load_prebuilt(prebuilt_dir, programs):
+    rustc_bin = "rustc"
+    if not os.path.exists("/usr/bin/rustc") and (Path.home() / ".cargo/bin/rustc").is_file():
+        rustc_bin = str(Path.home() / ".cargo/bin/rustc")
+    version = subprocess.check_output([rustc_bin, "-vV"], cwd=ROOT, text=True)
+    binaries = {}
+    for name in programs:
+        path = prebuilt_dir / name
+        if not path.is_file():
+            raise FileNotFoundError(f"prebuilt release binary missing: {path}")
+        binaries[name] = path.read_bytes()
+    return binaries, version.splitlines()[0]
 
 
 def add_file(archive, name, data, mode):
@@ -99,6 +148,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_directory", type=Path)
     parser.add_argument("--revision", default="HEAD", help="Git revision to package, default HEAD")
+    parser.add_argument("--full", action="store_true", help="Include desktop binaries and voice-core assets")
+    parser.add_argument("--prebuilt-dir", type=Path, default=None, help="Reuse fixed release binaries from this directory")
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("this packager is for GNU Linux")
@@ -109,25 +160,34 @@ def main():
     instructions = subprocess.check_output(
         ["git", "show", f"{instructions_commit}:docs/linux-release.md"], cwd=ROOT,
     )
+    programs = FULL_PROGRAMS if args.full else PROGRAMS
     with tempfile.TemporaryDirectory(prefix="soda-linux-src-") as temporary:
         source = Path(temporary)
-        name = f"sodashitsu-linux-x86_64-{commit[:12]}"
+        suffix = f"full-{commit[:12]}" if args.full else commit[:12]
+        name = f"sodashitsu-linux-x86_64-{suffix}"
         if (directory / (name + ".tar.gz")).exists():
             raise FileExistsError(f"archive already exists in {directory} for {commit}")
         fixed_source(commit, source)
         # Git archives carry commit timestamps. A shared Cargo target could
         # consider an older exported source up to date against another revision.
-        adapter = cursor_adapter(source)
-        binaries, rustc = build(source, source / "target")
-        files = {"INSTALL.md": instructions, **{f"bin/{name}": data for name, data in binaries.items()},
-                 **adapter}
+        extra_files = cursor_adapter(source)
+        if args.full:
+            extra_files.update(voice_core_assets(source))
+        if args.prebuilt_dir is not None:
+            binaries, rustc = load_prebuilt(args.prebuilt_dir.resolve(), programs)
+        else:
+            binaries, rustc = build(source, source / "target", full=args.full)
+        files = {"INSTALL.md": instructions, **{f"bin/{prog}": data for prog, data in binaries.items()},
+                 **extra_files}
         metadata = {
             "sourceCommit": commit, "target": TARGET, "profile": "release", "rustc": rustc,
             "instructionsCommit": instructions_commit,
-            "files": {name: {"bytes": len(data), "sha256": sha256(data).hexdigest()}
-                      for name, data in files.items()},
+            "files": {path: {"bytes": len(data), "sha256": sha256(data).hexdigest()}
+                      for path, data in files.items()},
         }
-        print(write_archive(directory, name, binaries, instructions, metadata, adapter))
+        if args.full:
+            metadata["bundle"] = "full"
+        print(write_archive(directory, name, binaries, instructions, metadata, extra_files))
 
 
 if __name__ == "__main__":
