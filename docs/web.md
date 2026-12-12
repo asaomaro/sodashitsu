@@ -154,3 +154,12 @@ Vueを変更したときは`web/dist`の固定HTML/JS/CSSも再ビルドして�
 ## プロジェクトのファイル
 
 上部の「ファイル」から、明示設定したPJの一覧・名前/本文検索・UTF-8本文の閲覧と編集・一回保存ができます。未保存の確認、保存結果の手動確認、競合時の入力保持と制限は[PJのファイル](workspace-files.md)を参照してください。
+
+## WSL2 + WSLg 環境での画像・ファイル・IME・選択の提供範囲
+
+既検証の Linux X11 環境とは区別した追加提供環境として、WSL2 + WSLg 環境では以下の範囲に対応します。
+
+- **ブラウザー（Chromium on WSL2）**: 採用済み Vue 上でインライン画像 3 方式（OSC 1337 iTerm2 PNG・Kitty `f=100` PNG・Sixel）の実画素描画、端末ペイン（`.terminal-pane`）への単一・複数ファイルドロップ（`POST /api/v1/panes/{id}/dropped-file`→`dropped-files` 隔離保存と順序付き引用パスの実 PTY 貼り付け）、フォーカス済み端末へのクリップボード PNG 貼り付け（`POST /api/v1/panes/{id}/clipboard-image`→`clipboard-images` 隔離保存と実 PTY 貼り付け）、IME 合成確定入力（DOM Composition による日本語 UTF-8 入力）および端末テキスト選択の組合せに対応します。
+- **WSLg WebView（`soda-desktop-webview`, `GDK_BACKEND=x11`）**: ローカル X11 の `xclip` を用いた「画像を貼り付け」（PNG→実 PTY 到達）および通常閉鎖（終了コード 0・WebKit 子プロセス回収・サーバー PTY 継続）に対応します。
+- **WSL2 端末（TUI / 実 PTY）**: 実 PTY でのインライン画像出力および TUI 側のクリップボード・インライン画像処理に対応します。
+- **除外・非対応境界**: WSLg ネイティブ Wayland（`GDK_BACKEND=wayland`）、未検証の Linux ディストリビューション、外部 IME 実デーモン（Fcitx5/IBus の実変換は既検証 Linux X11 範囲）、および WSLg WebView 内での OS ファイルピッカー・外部端末エミュレーター実画素の自動検証は本提供範囲に含めません。

@@ -2607,12 +2607,15 @@
         {
           "id": "T13.01.more-linux",
           "title": "Linux/WSLの追加環境で画像とファイルを扱う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261212-native-wsl-media-and-files/test-result.md",
+            "scripts/smoke_wsl_browser_media_files.mjs",
+            "scripts/smoke_wsl_desktop_webview.py",
+            "docs/web.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。ブラウザー・WebView・端末、IME・選択の組合せを提供範囲で確認。",
+          "progressNote": "2026-12-12 受入完了: 実機 WSL2 + WSLg 上で固定 release バイナリー（soda・soda-desktop-webview）を用い、(1) scripts/smoke_wsl_browser_media_files.mjs により未認証 401x2・採用済み Vue 実 Chromium でのインライン画像 3 方式（OSC 1337 1176px / Kitty f=100 1176px / Sixel 288px）実画素描画・端末ペインへの単一/複数ファイルドロップと dropped-files 保存＆順序付き引用パス実 PTY 貼り付け・クリップボード PNG 貼り付けと clipboard-images 保存＆実 PTY 到達・IME 日本語確定（日本語入力）＆端末テキスト選択非空取得・pageErrors=0/legacy=0/PTY 継続、(2) scripts/smoke_wsl_desktop_webview.py による WSLg WebView xclip PNG 貼り付け・通常閉鎖、(3) sodashitsu-tui clipboard(10)/graphics(17)/image(5) 全通過を確認し、docs/web.md へ WSL2 + WSLg 提供範囲と非対応境界を明記した。残余 T13.01.windows/macos は remaining 維持。",
           "weight": "1/11"
         },
         {
