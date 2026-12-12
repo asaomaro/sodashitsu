@@ -2,6 +2,8 @@
 
 LinuxでGTK 3の開発ライブラリを用意し、`cargo build --release --locked -p sodashitsu-desktop-assistant --features native-ui` でビルドします。実行先にはGTK 3の実行ライブラリが必要です。
 
+WSL2 + WSLg 環境では、既検証の隔離 Linux X11 環境と同様に `GDK_BACKEND=x11`（`DISPLAY=:0` 等）を指定することで、`portrait`・`portrait --live`・`settings`・`notices`・`conversation`・`reminders`・`screenshot` の 7 画面すべてが実機 WSLg XWayland 上で動作し、`SODA_SESSION` 認証での隔離サーバー接続と「閉じる」での正常終了（終了コード 0・サーバー側 PTY 継続）に対応します。WSLg ネイティブ Wayland（`GDK_BACKEND=wayland`）は対象外のため `GDK_BACKEND=x11` を指定してください。
+
 ## 立ち絵を表示する
 
 `soda-desktop-assistant portrait` で女性船長を表示します。男性船長は `captain-male`、女性船長は `captain-female`、ロボット船長は `captain-robot`、操舵室アイコンは `sodashitsu-icon` を指定します。アイコンのSVG表示にはGdkPixbufのSVGローダーが必要です。
