@@ -350,3 +350,14 @@ sodactl agent todos PANE --url https://127.0.0.1:7780 --ca-file /absolute/path/t
 ペイン内で対象を省略すると、そのペインと実行に限定した読み取り口を使います。管理ログインは不要です。対象を明示する場合は同じサーバーへの通常ログインが必要で、ペインの UUID または一意な 4 文字以上の先頭部分を指定します。両経路は互いにフォールバックしません。CLI は読み取り専用です。
 
 成功時は `source` と `notes`、または `source`、`state`、`partial`、`items` を持つ JSON を標準出力へ 1 行で出します。ToDo の空、部分、取得不可も正常な応答なら終了コード 0 です。失敗時は標準出力を空にし、理由を標準エラーへ出します。認証・自ペイン権限の拒否は 3、引数不正は 2、対象変更・通信などその他の失敗は 1 です。[対象と操作](session-tools.md)
+
+## Windows x86_64 MSVC 配布 CLI（`sodactl.exe`）
+
+Windows 11 x86_64 向けには `scripts/package-windows-cli.py` で配布アーカイブ `sodashitsu-windows-x86_64-cli-<commit12>.zip`（`bin/sodactl.exe`・`INSTALL.md`・全ファイル SHA-256 記載の `manifest.json`）を生成・展開して利用できます。
+
+- **起動・認証・状態取得・終了**:
+  - `sodactl.exe --help`（終了コード `0`）
+  - `SODA_TOKEN` を設定して `sodactl.exe login --url http://127.0.0.1:<port>` を実行し、1 行 43 文字のセッショントークンを取得（終了コード `0`）
+  - `SODA_SESSION` を設定して `sodactl.exe session --url <url>`（`{"authenticated":true}`）・`sodactl.exe state --url <url>`（単一行 JSON `snapshot`）・`sodactl.exe logout --url <url>`（`{"authenticated":false}`、終了コード `0`）を実行。ログアウト後に同じ `SODA_SESSION` で `session` を呼ぶと失効済みとして終了コード `3` で拒否されます。
+- **終了コード契約**: 成功 `0`、引数不正・`SODA_SESSION` 未設定・非ループバック HTTP URL 拒否は `2`（標準出力空・標準エラー単一行 JSON）、不正 43 文字セッションやログアウト後失効などの認証拒否は `3`（標準出力空・標準エラー単一行 JSON）です。
+- **除外境界**: Windows ネイティブのサーバー・TUI・メディア/質問/通知・管理操作全体・製品全体配布は別段階（`T9.02.windows`〜`T9.04.windows`・`T11.01.windows`〜`T11.03.windows`）、macOS は別段階（`T9.01.macos`）で扱います。
