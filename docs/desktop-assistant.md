@@ -99,7 +99,7 @@ Linux WaylandセッションでGTKがWaylandに接続しているときは、`wl
 
 Linux X11のFcitx5/Mozcでは、端末をクリックして日本語を変換できます。確定した文字が端末へ届きます。「画像を貼り付け」は変換の確定後に使えます。
 
-WSL2 + WSLg 環境では、XWayland 経由の `GDK_BACKEND=x11`（`DISPLAY=:0` 等）で通常 WebView（`操舵室 WebView`）および固定 run 専用窓（`エージェント端末 WebView`）を起動します。ローカル X11 の `xclip` を用いた「画像を貼り付け」（PNG・JPEG・GIF・WebP、`POST /api/v1/panes/{id}/clipboard-image`）、同一オリジン境界、および「閉じる」での正常終了（終了コード 0・WebKit 子プロセス回収・サーバー側 PTY 継続）に対応します。WSLg のネイティブ Wayland（Weston / `GDK_BACKEND=wayland`）では WebKitGTK の描画・読込が進行しないため非対応とし、WSL 上では `GDK_BACKEND=x11` を指定してください（SSH 接続先では引き続きローカルクリップボードを読みません）。
+WSL2 + WSLg 環境では、XWayland 経由の `GDK_BACKEND=x11`（`DISPLAY=:0` 等）で通常 WebView（`操舵室 WebView`）および固定 run 専用窓（`エージェント端末 WebView`）を起動します。ローカル X11 の `xclip` を用いた「画像を貼り付け」（PNG・JPEG・GIF・WebP、`POST /api/v1/panes/{id}/clipboard-image`）、同一オリジン境界、および「閉じる」での正常終了（終了コード 0・WebKit 子プロセス回収・サーバー側 PTY 継続）に対応します。また、既検証の Linux X11 WebKitGTK 環境と区別した追加提供環境として、WSL2 + WSLg（`GDK_BACKEND=x11`）の `soda-desktop-webview` でも Rust 拡張および Node.js JS 拡張のメインアプリ表示（承認前未起動→承認→UI 操作→通常閉鎖・再ログイン後の状態維持→無効化時の旧実行アクション拒否および状態反映→通常閉鎖後のサーバー・別セッション PTY 継続）に対応します。WSLg のネイティブ Wayland（Weston / `GDK_BACKEND=wayland`）では WebKitGTK の描画・読込が進行しないため非対応とし、WSL 上では `GDK_BACKEND=x11` を指定してください（SSH 接続先では引き続きローカルクリップボードを読みません）。
 
 ### 一つのエージェント端末を開く
 

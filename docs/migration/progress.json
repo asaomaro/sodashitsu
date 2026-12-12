@@ -655,12 +655,14 @@
         {
           "id": "T7.14.linux-wsl",
           "title": "Linuxの追加環境とWSLで専用窓を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261212-native-wsl-extension-webview/test-result.md",
+            "scripts/smoke_wsl_extension_webview.py",
+            "docs/desktop-assistant.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既検証のWebKitGTK環境と区別し、追加提供環境を実機で確認。",
+          "progressNote": "2026-12-12 受入完了: 実機 WSL2 + WSLg（GDK_BACKEND=x11, GTK 3.24.41 / WebKitGTK 2.52.6）上で固定 release バイナリー（soda・soda-desktop-webview・Rust 拡張 examples/app・Node.js JS 拡張 app.mjs）を用い、scripts/smoke_wsl_extension_webview.py --mode xvfb（実 WSL_INTEROP/WSL_DISTRO_NAME 下で未認証 401・承認前未起動→承認→実 X11 ログイン・操作 0→1→通常閉鎖・再ログイン状態維持 1→無効化時旧 run アクション 404 拒否＆UI/API 反映→通常閉鎖・WebKit 子プロセス全回収・別セッション実 PTY 継続）および --mode wslg（実機 WSLg DISPLAY=:0 起動・AT-SPI 観測・閉じる exit 0・WebKit 子プロセス全回収・拡張＆PTY 継続）を通過し、docs/desktop-assistant.md へ WSL 提供水準と Wayland 非対応境界を明記した。残余 T7.14.conversation/notification/windows/macos は remaining 維持。",
           "weight": "1/6"
         }
       ],

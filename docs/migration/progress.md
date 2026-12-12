@@ -5,7 +5,7 @@
 
 集計時点: 2026-12-05T01:16:19Z
 
-受入重み 58.06/67 (86.7%）、完全受入 47/67 (70.1%)。行内訳: 完全 47、部分 19、未受入 1。段階: 受入済み 162/225 件（件数は参考値。重み率の分母は行数）
+受入重み 58.23/67 (86.9%）、完全受入 47/67 (70.1%)。行内訳: 完全 47、部分 19、未受入 1。段階: 受入済み 163/225 件（件数は参考値。重み率の分母は行数）
 
 定義した受入範囲の達成度であり、工数や残り時間の割合ではありません。
 従来の完全受入率との差は新しい定義による再算定です。
@@ -38,7 +38,7 @@
 | T7.11 | 固定PJの規約・スキル・付属資料をCLIとMCPで参照 | 1 | はい | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L173)、[.aidev/works/20261120-native-machine-operator-project-skill-mcp/test-result.md](../../.aidev/works/20261120-native-machine-operator-project-skill-mcp/test-result.md) |
 | T7.12 | 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存 | 1 | はい | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L174)、[.aidev/works/20261120-native-machine-operator-project-memory-mcp/test-result.md](../../.aidev/works/20261120-native-machine-operator-project-memory-mcp/test-result.md) |
 | T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 1 | はい | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L175)、[.aidev/works/20261120-native-machine-operator-codex-stop/test-result.md](../../.aidev/works/20261120-native-machine-operator-codex-stop/test-result.md) |
-| T7.14 | 拡張と専用デスクトップの接続 | 1/6 | いいえ | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L176)、[.aidev/works/20261123-native-desktop-extension-webview/test-result.md](../../.aidev/works/20261123-native-desktop-extension-webview/test-result.md) |
+| T7.14 | 拡張と専用デスクトップの接続 | 1/3 | いいえ | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L176)、[.aidev/works/20261123-native-desktop-extension-webview/test-result.md](../../.aidev/works/20261123-native-desktop-extension-webview/test-result.md)、[.aidev/works/20261212-native-wsl-extension-webview/test-result.md](../../.aidev/works/20261212-native-wsl-extension-webview/test-result.md)、[scripts/smoke_wsl_extension_webview.py](../../scripts/smoke_wsl_extension_webview.py)、[docs/desktop-assistant.md](../desktop-assistant.md) |
 | T7.15 | プラグインアプリの画面・操作とplugin CLI | 1 | はい | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L177)、[.aidev/works/20261116-native-plugin-applications/test-result.md](../../.aidev/works/20261116-native-plugin-applications/test-result.md) |
 | T7.16 | 拡張の成果物登録・取得とVue導線 | 1 | はい | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L178)、[.aidev/works/20261117-native-extension-artifacts/test-result.md](../../.aidev/works/20261117-native-extension-artifacts/test-result.md) |
 | T7.17 | 拡張タスクの登録・保存・起動とVue導線 | 1 | はい | [親台帳](../../.aidev/works/20261115-native-sodashitsu/tasks.md#L179)、[.aidev/works/20261117-native-extension-tasks/test-result.md](../../.aidev/works/20261117-native-extension-tasks/test-result.md) |
@@ -109,6 +109,7 @@
 - T7.12 / 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存（重み 1/1）: 親台帳に記載された入口・OS・検証範囲で受入済み。根拠: [.aidev/works/20261120-native-machine-operator-project-memory-mcp/test-result.md](../../.aidev/works/20261120-native-machine-operator-project-memory-mcp/test-result.md)
 - T7.13 / 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領（重み 1/1）: 親台帳に記載された入口・OS・検証範囲で受入済み。根拠: [.aidev/works/20261120-native-machine-operator-codex-stop/test-result.md](../../.aidev/works/20261120-native-machine-operator-codex-stop/test-result.md)
 - T7.14 / Linuxの専用窓で拡張を承認・操作し無効化する（重み 1/6）: 実Wry/WebKitGTK。RustとNodeのJS。無効化の失効、別セッションの維持、窓の終了と再ログイン。根拠: [.aidev/works/20261123-native-desktop-extension-webview/test-result.md](../../.aidev/works/20261123-native-desktop-extension-webview/test-result.md)
+- T7.14 / Linuxの追加環境とWSLで専用窓を使う（重み 1/6）: 2026-12-12 受入完了: 実機 WSL2 + WSLg（GDK_BACKEND=x11, GTK 3.24.41 / WebKitGTK 2.52.6）上で固定 release バイナリー（soda・soda-desktop-webview・Rust 拡張 examples/app・Node.js JS 拡張 app.mjs）を用い、scripts/smoke_wsl_extension_webview.py --mode xvfb（実 WSL_INTEROP/WSL_DISTRO_NAME 下で未認証 401・承認前未起動→承認→実 X11 ログイン・操作 0→1→通常閉鎖・再ログイン状態維持 1→無効化時旧 run アクション 404 拒否＆UI/API 反映→通常閉鎖・WebKit 子プロセス全回収・別セッション実 PTY 継続）および --mode wslg（実機 WSLg DISPLAY=:0 起動・AT-SPI 観測・閉じる exit 0・WebKit 子プロセス全回収・拡張＆PTY 継続）を通過し、docs/desktop-assistant.md へ WSL 提供水準と Wayland 非対応境界を明記した。残余 T7.14.conversation/notification/windows/macos は remaining 維持。根拠: [.aidev/works/20261212-native-wsl-extension-webview/test-result.md](../../.aidev/works/20261212-native-wsl-extension-webview/test-result.md)、[scripts/smoke_wsl_extension_webview.py](../../scripts/smoke_wsl_extension_webview.py)、[docs/desktop-assistant.md](../desktop-assistant.md)
 - T7.15 / プラグインアプリの画面・操作とplugin CLI（重み 1/1）: 親台帳に記載された入口・OS・検証範囲で受入済み。根拠: [.aidev/works/20261116-native-plugin-applications/test-result.md](../../.aidev/works/20261116-native-plugin-applications/test-result.md)
 - T7.16 / 拡張の成果物登録・取得とVue導線（重み 1/1）: 親台帳に記載された入口・OS・検証範囲で受入済み。根拠: [.aidev/works/20261117-native-extension-artifacts/test-result.md](../../.aidev/works/20261117-native-extension-artifacts/test-result.md)
 - T7.17 / 拡張タスクの登録・保存・起動とVue導線（重み 1/1）: 親台帳に記載された入口・OS・検証範囲で受入済み。根拠: [.aidev/works/20261117-native-extension-tasks/test-result.md](../../.aidev/works/20261117-native-extension-tasks/test-result.md)
@@ -252,7 +253,6 @@
 - 通知から拡張へ進む（重み 1/6）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。通知の発行・失効、対象への導線。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - Windowsの専用窓で拡張を使う（重み 1/6）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WebViewで承認・操作・失効・終了。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 - macOSの専用窓で拡張を使う（重み 1/6）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WebViewで承認・操作・失効・終了。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
-- Linuxの追加環境とWSLで専用窓を使う（重み 1/6）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既検証のWebKitGTK環境と区別し、追加提供環境を実機で確認。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
 
 ### T8.16 リモートデスクトップ共有と操作
 - 実機のデスクトップを共有して閲覧する（重み 1/5）: 受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。表示、解像度追従、開始・終了。根拠: [.aidev/works/20261115-native-sodashitsu/tasks.md](../../.aidev/works/20261115-native-sodashitsu/tasks.md)、[.aidev/works/20261115-native-sodashitsu/requirements.md](../../.aidev/works/20261115-native-sodashitsu/requirements.md)
