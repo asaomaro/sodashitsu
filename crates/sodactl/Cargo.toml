@@ -11,7 +11,7 @@ sodashitsu-agent-observation.workspace = true
 sodashitsu-protocol = { workspace = true, features = ["json"] }
 sodashitsu-management-client.workspace = true
 sodashitsu-preview-helper.workspace = true
-sodashitsu-extension-host.workspace = true
+sodashitsu-extension-host = { workspace = true, features = ["registration"] }
 sodashitsu-domain.workspace = true
 sodashitsu-apps.workspace = true
 sodashitsu-machines.workspace = true

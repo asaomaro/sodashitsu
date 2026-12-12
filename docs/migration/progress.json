@@ -1585,12 +1585,15 @@
         {
           "id": "T9.01.windows",
           "title": "WindowsのCLIを起動・認証して終了する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261212-native-windows-cli/test-result.md",
+            "scripts/package-windows-cli.py",
+            "scripts/smoke_windows_cli.py",
+            "docs/sodactl.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。配布物による実機の起動・認証・終了。",
+          "progressNote": "2026-12-12 受入完了: crates/sodactl/Cargo.toml の sodashitsu-extension-host 依存へ features=[\"registration\"] を明示（修正前 Windows MSVC E0433 負対照→修正後 x86_64-pc-windows-msvc Rust 1.100.0 で sodactl.exe リリースビルド成功＋Linux cargo test --release --locked -p sodactl 全通過）。scripts/package-windows-cli.py で sodashitsu-windows-x86_64-cli-<commit12>.zip（bin/sodactl.exe・INSTALL.md・manifest.json SHA-256）を生成し、scripts/smoke_windows_cli.py により Windows 11 実機展開後の --help(0)・未設定/非ループバック HTTP(2)・不正43文字セッション(3)・login/session/state/logout(0)・ログアウト後失効(3) を実機検証し、docs/sodactl.md へ提供範囲と除外境界を明記した。残余 T9.01.macos・T9.02.windows〜T9.04.windows・T11.01.windows〜T11.03.windows は remaining 維持。",
           "weight": "1/6"
         },
         {
