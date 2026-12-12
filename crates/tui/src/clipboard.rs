@@ -71,17 +71,21 @@ fn local_source(
     get: impl Fn(&str) -> Option<OsString>,
 ) -> Option<Source> {
     let set = |name| get(name).is_some_and(|value| !value.is_empty());
-    if [
-        "SSH_CONNECTION",
-        "SSH_TTY",
-        "SSH_CLIENT",
-        "WSL_INTEROP",
-        "WSL_DISTRO_NAME",
-    ]
-    .into_iter()
-    .any(set)
+    if ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]
+        .into_iter()
+        .any(set)
     {
         return None;
+    }
+    let wsl = ["WSL_INTEROP", "WSL_DISTRO_NAME"].into_iter().any(set);
+    if wsl {
+        if requested == Some(Source::Wayland) {
+            return None;
+        }
+        return get("DISPLAY")
+            .and_then(|value| value.into_string().ok())
+            .filter(|value| local_display(value))
+            .map(|_| Source::X11);
     }
     if requested == Some(Source::Wayland) || (requested.is_none() && set("WAYLAND_DISPLAY")) {
         return Some(Source::Wayland);
@@ -300,14 +304,8 @@ mod tests {
     }
 
     #[test]
-    fn selects_the_declared_local_session_and_excludes_ssh_and_wsl() {
-        for key in [
-            "SSH_CONNECTION",
-            "SSH_TTY",
-            "SSH_CLIENT",
-            "WSL_INTEROP",
-            "WSL_DISTRO_NAME",
-        ] {
+    fn selects_the_declared_local_session_and_excludes_ssh_and_wsl_wayland() {
+        for key in ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"] {
             for requested in [None, Some(Source::X11), Some(Source::Wayland)] {
                 assert_eq!(
                     local_source(requested, |name| match name {
@@ -319,6 +317,25 @@ mod tests {
                     None
                 );
             }
+        }
+        for key in ["WSL_INTEROP", "WSL_DISTRO_NAME"] {
+            let wsl_env = |name: &str| match name {
+                "DISPLAY" => Some(":0".into()),
+                "WAYLAND_DISPLAY" => Some("wayland-0".into()),
+                name if name == key => Some("1".into()),
+                _ => None,
+            };
+            assert_eq!(local_source(None, wsl_env), Some(Source::X11));
+            assert_eq!(local_source(Some(Source::X11), wsl_env), Some(Source::X11));
+            assert_eq!(local_source(Some(Source::Wayland), wsl_env), None);
+            assert_eq!(
+                local_source(Some(Source::X11), |name| match name {
+                    "DISPLAY" => Some("10.0.0.1:0".into()),
+                    name if name == key => Some("1".into()),
+                    _ => None,
+                }),
+                None
+            );
         }
         assert_eq!(local_source(None, |_| None), None);
         assert_eq!(

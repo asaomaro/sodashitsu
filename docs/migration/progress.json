@@ -2293,13 +2293,17 @@
         {
           "id": "T10.02.wsl",
           "title": "WSLのWebViewと専用窓を実機確認する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "scripts/smoke_wsl_desktop_webview.py",
+            ".aidev/works/20261212-native-wsl-desktop-webview/test-result.md",
+            "docs/desktop-assistant.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。提供水準、入力・画像・終了を記録。",
-          "weight": "1/8"
+          "weight": "1/8",
+          "progressNote": "2026-12-12受入: 実機WSL2+WSLg（DISPLAY=:0, GDK_BACKEND=x11）上で通常WebView（操舵室 WebView）および固定run専用窓（エージェント端末 WebView）の起動・AT-SPI・通常閉鎖（exit 0・WebKit子プロセス全回収）を確認。さらにWSL環境でxclip画像貼付を阻害していたcrates/tui/src/clipboard.rs::local_sourceを修正（SSHおよびWSL Wayland拒否維持・WSLローカルX11許可）し、実WSL_INTEROP/WSL_DISTRO_NAME下でのscripts/smoke_wsl_desktop_webview.py（未認証401・同一オリジン/別オリジン/リダイレクト/ポップアップ/IPC境界・通常窓実X11ログイン/PTY実行/xclip画像貼付→POST /api/v1/panes/{id}/clipboard-image→同一PTYパス到達・固定run専用窓実入力・通常閉鎖exit 0・WebKit回収・サーバーPTY継続）通過とdocs/desktop-assistant.mdへのWSLg提供水準（GDK_BACKEND=x11必須・WSLg Wayland非対応）記載で受入。"
         },
         {
           "id": "T10.02.windows",
