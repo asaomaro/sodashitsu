@@ -171,4 +171,5 @@ Windows 11 実機上のネイティブブラウザー（`Google Chrome for Windo
 - **インライン画像表示**: OSC 1337 iTerm2 PNG・Kitty `f=100` PNG・Sixel の実画素描画（Chrome で 3 方式、Edge で OSC 1337 実画素描画を確認）。
 - **ファイル受け渡し**: 端末ペイン（`.terminal-pane`）への単一・複数ファイルドロップ（`POST /api/v1/panes/{id}/dropped-file`→`dropped-files` 隔離保存と順序付き引用パスの実 PTY 貼り付け）。
 - **クリップボード画像貼り付け**: フォーカス済み端末へのクリップボード PNG 貼り付け（`POST /api/v1/panes/{id}/clipboard-image`→`clipboard-images` 隔離保存と実 PTY 貼り付け）。
-- **除外・非対応境界**: Windows ネイティブ `.exe` 版 `soda` / `soda-desktop-webview`（WebView2） / Windows ネイティブ TUI は別段階（`T9.01.windows`・`T10.02.windows` 等）で扱い、Windows ブラウザーでの IME・アクセシビリティ・CLI 画面連携は `T13.04.windows` で確認します。
+- **IME・支援機能・既存 CLI 画面連携**: 信頼済み DOM Composition による日本語 UTF-8 確定入力（Chrome・Edge 双方で確認）、主要 ARIA 要素・メニュー閉鎖時のキーボード `Escape` フォーカス復帰およびブラウザー側キーボード入力継続、ならびに実 PTY 上の `sodactl ask`（`<ask-form>` 質問回答→exit `0` JSON）および `sodactl display set`・`close`（パネル表示・非表示）による画面連携に対応します。
+- **除外・非対応境界**: Windows ネイティブ `.exe` 版 `soda` / `soda-desktop-webview`（WebView2、`T10.02.windows`） / Windows ネイティブ CLI・TUI（`T9.01.windows` 等）、Windows OS ネイティブ IME デーモン（MS-IME）の実変換、外部スクリーンリーダー（NVDA/Narrator）の音声実機確認、および macOS 実機（`T13.01.macos`・`T13.04.macos`）は本提供範囲に含めません。
