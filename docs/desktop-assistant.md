@@ -97,6 +97,8 @@ Linux WaylandセッションでGTKがWaylandに接続しているときは、`wl
 
 Linux X11のFcitx5/Mozcでは、端末をクリックして日本語を変換できます。確定した文字が端末へ届きます。「画像を貼り付け」は変換の確定後に使えます。
 
+WSL2 + WSLg 環境では、XWayland 経由の `GDK_BACKEND=x11`（`DISPLAY=:0` 等）で通常 WebView（`操舵室 WebView`）および固定 run 専用窓（`エージェント端末 WebView`）を起動します。ローカル X11 の `xclip` を用いた「画像を貼り付け」（PNG・JPEG・GIF・WebP、`POST /api/v1/panes/{id}/clipboard-image`）、同一オリジン境界、および「閉じる」での正常終了（終了コード 0・WebKit 子プロセス回収・サーバー側 PTY 継続）に対応します。WSLg のネイティブ Wayland（Weston / `GDK_BACKEND=wayland`）では WebKitGTK の描画・読込が進行しないため非対応とし、WSL 上では `GDK_BACKEND=x11` を指定してください（SSH 接続先では引き続きローカルクリップボードを読みません）。
+
 ### 一つのエージェント端末を開く
 
 ワークスペース・ペイン・現在の実行の完全なUUIDをそろえて指定すると、その実行の端末を専用窓で開きます。
