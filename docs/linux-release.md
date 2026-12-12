@@ -48,3 +48,34 @@ python3 scripts/package-linux.py /absolute/package-output
 ```
 
 既定はHEADです。別の固定コミットを使う場合は `--revision COMMIT` を指定します。Gitから書き出した固定ソースでRustをリリースビルドします。同梱の利用手順書は配布スクリプト側のHEADから読みます。アーカイブの互換性はビルド環境のGNU libcとシステムライブラリに依存します。
+
+## 全配布要素（拡張・音声・デスクトップ含む）アーカイブ
+
+コア（`bin/soda`・`bin/sodactl`・`libexec/sodashitsu/cursor-summary/`）に加えてデスクトップ実行ファイルと音声合成資産をまとめた全配布アーカイブは、`--full` で生成できます（既定のコアアーカイブ形式は変わりません）。固定 release バイナリーを再利用する場合は `--prebuilt-dir target/release` を指定します。
+
+```sh
+python3 scripts/package-linux.py /absolute/package-output --full
+# 固定 release バイナリーを再利用する場合:
+python3 scripts/package-linux.py /absolute/package-output --full --prebuilt-dir target/release
+```
+
+生成物 `sodashitsu-linux-x86_64-full-コミット.tar.gz` には以下を同梱し、`manifest.json`（`"bundle": "full"`）へ全ファイルのバイト数と SHA-256 を記録します。
+- `bin/soda`, `bin/sodactl`, `bin/soda-desktop-assistant`, `bin/soda-desktop-webview`（`0755`）
+- `libexec/sodashitsu/cursor-summary/`（`0644`）
+- `share/sodashitsu/voice-core/`（固定 Python 音声ワーカー資産、`0644`）
+- `INSTALL.md`, `manifest.json`（`0644`）
+
+### WSL2 + WSLg での機能別提供水準
+
+| 機能領域 | 提供水準（WSL2 + WSLg） | 主な前提・非対応境界 |
+| --- | --- | --- |
+| コア（`soda` / `sodactl` / 組込み Vue / PTY） | 対応（実機検証済み） | 隔離 `0700` 状態、未認証 `401`、通常更新・障害復旧で状態保持 |
+| 拡張（Rust / Node.js JS） | 対応（実機検証済み） | プロジェクト承認後に起動、v1→v2 更新・復旧後も承認状態と再稼働を保持 |
+| 音声合成・再生（`soda voice`） | 対応（実機検証済み） | 同梱 `share/sodashitsu/voice-core/`＋VOICEVOX CORE 0.17.1＋`aplay`＋WSLg `PULSE_SERVER`（PipeWire/ALSA `default`/`pipewire`/`null`）。WSL1・WSLg 非搭載・物理スピーカー自動鳴動は対象外 |
+| ネイティブ GTK デスクトップ（`soda-desktop-assistant`） | 対応（実機検証済み） | WSLg XWayland `GDK_BACKEND=x11`（`DISPLAY=:0`）、`$XDG_CONFIG_HOME/sodashitsu/desktop.json` を更新・復旧で保持。WSLg ネイティブ Wayland（`GDK_BACKEND=wayland`）非対応 |
+| WebView 専用窓（`soda-desktop-webview`） | 対応（実機検証済み） | WSLg XWayland `GDK_BACKEND=x11`、`xclip` 画像貼り付け・拡張メインアプリ・正常閉鎖（exit 0＋WebKit 子プロセス回収）。WSLg ネイティブ Wayland 非対応 |
+
+### 全配布アーカイブの通常更新と障害復旧
+
+1. **通常更新**: 新版フルアーカイブを別フォルダーへ展開し、旧版 `bin/soda` を `SIGTERM` で停止後、同一の `--state-dir` と `$XDG_CONFIG_HOME` で新版 `bin/soda` を起動します。既存セッション・ワークスペース UUID・承認済み拡張・デスクトップ設定（`desktop.json`）が引き継がれ、新版の `bin/sodactl`・`bin/soda-desktop-assistant`・`bin/soda-desktop-webview`・`share/sodashitsu/voice-core/` をそのまま利用できます。
+2. **障害復旧**: ポート競合や設定不備などで起動が非 0 終了した場合でも、保存済み状態ディレクトリ（`session`・`auth`・承認済み拡張台帳等）は書き換えられません。原因を解消したうえで同一 `--state-dir` を指定して再起動すると、ワークスペース・承認済み拡張・デスクトップ設定を含めて復旧します。
