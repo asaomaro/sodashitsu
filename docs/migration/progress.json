@@ -2621,12 +2621,15 @@
         {
           "id": "T13.01.windows",
           "title": "Windowsで画像とファイルを扱う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261212-native-windows-browser-media-files/test-result.md",
+            "scripts/smoke_windows_browser_media_files.mjs",
+            "scripts/win_cdp_media_driver.mjs",
+            "docs/web.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機の画像表示、ファイル受け渡し、クリップボード。",
+          "progressNote": "2026-12-12 受入完了: 実機 Windows 11 ホスト上のネイティブ node.exe (win32) + chrome.exe / msedge.exe (navigator.platform==='Win32') から固定 release バイナリー target/release/soda（採用済み Vue）へ接続し、scripts/smoke_windows_browser_media_files.mjs + scripts/win_cdp_media_driver.mjs により未認証 401x2、Windows Chrome でのインライン画像 3 方式（OSC 1337 840px / Kitty f=100 840px / Sixel 288px）実画素描画・単一/複数ファイルドロップ（dropped-files 保存＆実 PTY 順序付き引用パス）・クリップボード PNG 貼り付け（clipboard-images 保存＆実 PTY 到達）、Windows Edge (Edg/) でのログイン・OSC 1337 840px 実画素描画・実 PTY 継続、および双方 pageErrors=0/legacy=0 を確認し、docs/web.md へ Windows 実機ブラウザー提供範囲と除外境界を明記した。残余 T13.01.macos は remaining 維持。",
           "weight": "1/11"
         },
         {

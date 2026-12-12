@@ -163,3 +163,12 @@ Vueを変更したときは`web/dist`の固定HTML/JS/CSSも再ビルドして�
 - **WSLg WebView（`soda-desktop-webview`, `GDK_BACKEND=x11`）**: ローカル X11 の `xclip` を用いた「画像を貼り付け」（PNG→実 PTY 到達）および通常閉鎖（終了コード 0・WebKit 子プロセス回収・サーバー PTY 継続）に対応します。
 - **WSL2 端末（TUI / 実 PTY）**: 実 PTY でのインライン画像出力および TUI 側のクリップボード・インライン画像処理に対応します。
 - **除外・非対応境界**: WSLg ネイティブ Wayland（`GDK_BACKEND=wayland`）、未検証の Linux ディストリビューション、外部 IME 実デーモン（Fcitx5/IBus の実変換は既検証 Linux X11 範囲）、および WSLg WebView 内での OS ファイルピッカー・外部端末エミュレーター実画素の自動検証は本提供範囲に含めません。
+
+## Windows 実機ブラウザー（Chrome / Edge）での画像・ファイル・クリップボード提供範囲
+
+Windows 11 実機上のネイティブブラウザー（`Google Chrome for Windows` / `Microsoft Edge for Windows`、`Win32`）からローカル `soda`（採用済み Vue）へ接続する利用経路では、以下の範囲に対応します。
+
+- **インライン画像表示**: OSC 1337 iTerm2 PNG・Kitty `f=100` PNG・Sixel の実画素描画（Chrome で 3 方式、Edge で OSC 1337 実画素描画を確認）。
+- **ファイル受け渡し**: 端末ペイン（`.terminal-pane`）への単一・複数ファイルドロップ（`POST /api/v1/panes/{id}/dropped-file`→`dropped-files` 隔離保存と順序付き引用パスの実 PTY 貼り付け）。
+- **クリップボード画像貼り付け**: フォーカス済み端末へのクリップボード PNG 貼り付け（`POST /api/v1/panes/{id}/clipboard-image`→`clipboard-images` 隔離保存と実 PTY 貼り付け）。
+- **除外・非対応境界**: Windows ネイティブ `.exe` 版 `soda` / `soda-desktop-webview`（WebView2） / Windows ネイティブ TUI は別段階（`T9.01.windows`・`T10.02.windows` 等）で扱い、Windows ブラウザーでの IME・アクセシビリティ・CLI 画面連携は `T13.04.windows` で確認します。
