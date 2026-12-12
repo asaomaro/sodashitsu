@@ -2195,13 +2195,17 @@
         {
           "id": "T10.01.linux-wsl",
           "title": "Linuxの追加環境とWSLでネイティブ表示を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "scripts/smoke_wsl_desktop_assistant.py",
+            ".aidev/works/20261212-native-wsl-desktop-assistant/test-result.md",
+            "docs/desktop-assistant.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既検証環境と対応範囲を区別する。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "2026-12-12受入: 実機WSL2+WSLg（DISPLAY=:0, GDK_BACKEND=x11, 実WSL_INTEROP/WSL_DISTRO_NAME, 隔離HOME/XDG_* 0700）上で固定release soda・soda-desktop-assistantを用い、scripts/smoke_wsl_desktop_assistant.pyで未認証401、7種ネイティブGTK画面（portrait/portrait --live/settings/notices/conversation/reminders/screenshot）のAT-SPI実ウィンドウ観測、サーバー接続型4画面の認証済み接続完了状態（担当がいません/入力待ち 0件/現在の会話はありません/予約+届いたお知らせ+新しい予約）、全7画面の閉じるによる通常終了（exit 0）、およびサーバー＆同一run PTY継続を確認。soda-desktop-assistant単体14/14通過およびdocs/desktop-assistant.mdへのWSLg提供水準記載で受入（T10.03不変）。"
         },
         {
           "id": "T10.01.windows",
