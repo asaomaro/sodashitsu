@@ -2469,12 +2469,14 @@
         {
           "id": "T10.04.linux-wsl",
           "title": "追加Linux環境とWSLで合成・再生する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261212-20261212-native-wsl-voice-playback/test-result.md",
+            "scripts/smoke_wsl_voice_playback.py",
+            "docs/voice-core.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。対応デバイス、出力と停止の提供範囲を検証。",
+          "progressNote": "2026-12-12 受入完了: 実機 WSL2 + WSLg（PULSE_SERVER=unix:/mnt/wslg/PulseServer, PipeWire + ALSA aplay）上で固定 release バイナリー target/release/soda と実 VOICEVOX CORE 0.17.1 を用い、scripts/smoke_wsl_voice_playback.py により aplay -L（default/pipewire/null）、隔離 ALSA での既定/明示デバイス全 PCM 45056 バイト一致、無効デバイス拒否、SIGINT(130)/SIGTERM(143) 停止・プロセスグループ全回収・同デバイス再実行・不正 WAV/aplay 不在拒否、実機 WSLg での soda voice speak --device null および無音 WAV による default/pipewire 経路疎通を確認し、docs/voice-core.md へ WSL2 + WSLg 提供範囲と非対応/除外境界を明記した。残余 T10.04.windows/macos は remaining 維持。",
           "weight": "1/6"
         },
         {
