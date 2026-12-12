@@ -173,7 +173,7 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 | T7.11 | 固定PJの規約・スキル・付属資料をCLIとMCPで参照 | 受入済 | [検証](../20261120-native-machine-operator-project-skill-mcp/test-result.md) |
 | T7.12 | 固定PJの依頼元ペインごとの作業メモをMCPで一覧・読取り・保存 | 受入済 | 両SDKの4実PTYと実OpenSSHで共有・版競合・領域差し替え・返信喪失・失効を確認した。 [検証](../20261120-native-machine-operator-project-memory-mcp/test-result.md) |
 | T7.13 | 実Claude Code・Codexの初回指示と追加指示、長時間待機からの受領 | 受入済 | 両SDKで両エンジンの初回指示と追加指示が実モデル経路へ届いた。Claude Codeの長時間待機とCodexの公式Stopの後、同じ会話への一回だけの配送を確認した。 [検証](../20261120-native-machine-operator-codex-stop/test-result.md) |
-| T7.14 | 拡張と専用デスクトップの接続 | 部分受入 | Linuxの実Wry/WebKitGTKでRust製とNode.js上のJS製拡張の承認、表示・操作、無効化、旧操作と画面の失効、別セッションを維持した窓の終了と再ログインを受入。会話からの拡張専用の操作と通知、他OSが残る。 [検証](../20261123-native-desktop-extension-webview/test-result.md) |
+| T7.14 | 拡張と専用デスクトップの接続 | 部分受入 | Linuxの実Wry/WebKitGTKおよびWSL2+WSLg（GDK_BACKEND=x11）でRust製とNode.js上のJS製拡張の承認、表示・操作、再ログイン状態維持、無効化、旧操作404と画面の失効、別セッションを維持した窓の終了を受入。会話からの拡張専用の操作と通知、Windows/macOSが残る。 [Linux検証](../20261123-native-desktop-extension-webview/test-result.md) [WSL検証](../20261212-native-wsl-extension-webview/test-result.md) |
 | T7.15 | プラグインアプリの画面・操作とplugin CLI | 受入済 | T8のpluginCLIに対応。操作の一覧・実行・結果照会まで。[検証](../20261116-native-plugin-applications/test-result.md) |
 | T7.16 | 拡張の成果物登録・取得とVue導線 | 受入済 | [検証](../20261117-native-extension-artifacts/test-result.md) |
 | T7.17 | 拡張タスクの登録・保存・起動とVue導線 | 受入済 | [検証](../20261117-native-extension-tasks/test-result.md) |
