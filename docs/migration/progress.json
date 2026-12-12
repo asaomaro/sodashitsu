@@ -2995,12 +2995,15 @@
         {
           "id": "T13.04.windows",
           "title": "Windowsで対応ブラウザー・WebViewの画面連携を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261212-native-windows-browser-integrations/test-result.md",
+            "scripts/smoke_windows_browser_integrations.mjs",
+            "scripts/win_cdp_integrations_driver.mjs",
+            "docs/web.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機のIME、支援機能と既存CLI・画面連携。",
+          "progressNote": "2026-12-12 受入完了: 実機 Windows 11 ホスト上のネイティブ node.exe (win32) + chrome.exe / msedge.exe (navigator.platform==='Win32') から固定 release バイナリー target/release/soda・sodactl（採用済み Vue）へ接続し、scripts/smoke_windows_browser_integrations.mjs + scripts/win_cdp_integrations_driver.mjs により未認証 401、Windows Chrome での信頼済み CDP IME 日本語確定（日本語連携確認）実 PTY 到達・ARIA 要素＆キーボード Escape フォーカス復帰＋ブラウザーキーボード入力 PTY マーカー生成・sodactl ask（<ask-form> shadowRoot 回答→exit 0 JSON 一致）・sodactl display set/close 表示＆非表示、Windows Edge (Edg/) でのログイン・IME 日本語確定（エッジ日本語）実 PTY 到達、および双方 pageErrors=0/legacy=0 を確認し、docs/web.md へ提供範囲と除外境界を明記した。残余 T13.04.macos は remaining 維持。",
           "weight": "1/9"
         },
         {
