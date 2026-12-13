@@ -3094,13 +3094,16 @@
         {
           "id": "T11.01.windows",
           "title": "Windowsで製品を導入し対象機能を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/package-windows.py",
+            "scripts/smoke_windows_release.py",
+            "docs/windows-release.md",
+            ".aidev/works/20261213-native-windows-release/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。コア、端末、拡張、音声・デスクトップの提供範囲と実機台帳。",
-          "weight": "1/6"
+          "weight": "1/6",
+          "progressNote": "2026-12-13受入: scripts/package-windows.py で Windows 11 x86_64 MSVC 統合アーカイブ（bin/{sodactl,soda-desktop-webview,soda-desktop-screenshot}.exe・INSTALL.md・manifest.json）を生成し、scripts/smoke_windows_release.py により Windows 11 実機で manifest SHA-256 検証・展開導入・3 バイナリー（CLI 認証/状態/ワークスペース＋実 PTY・WebView2 通常窓起動/WM_CLOSE exit 0・Win32 画面取得 WDA_EXCLUDEFROMCAPTURE/1回限定/PNG 3200x2000 保存）の実機動作を確認。機能別提供水準および非対象境界（サーバー本体/TUI/GTK/VOICEVOX/macOS）を docs/windows-release.md へ明記して受入。"
         },
         {
           "id": "T11.01.macos",
@@ -3304,13 +3307,16 @@
         {
           "id": "T11.03.windows",
           "title": "Windowsで導入・通常更新・復旧する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/package-windows.py",
+            "scripts/smoke_windows_release.py",
+            "docs/windows-release.md",
+            ".aidev/works/20261213-native-windows-release/test-result.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で保存・停止・失敗と状態の保持を確認。",
-          "weight": "1/8"
+          "weight": "1/8",
+          "progressNote": "2026-12-13受入: 実機 Windows 11 上で scripts/smoke_windows_release.py により 2 版アーカイブ（v1: f93932757f27 → v2: c2348cccf66f）の新規導入、既存アーカイブ上書き拒否、v1→v2 通常更新（ステージ検証・バックアップ退避・切替後の既存セッション/ワークスペース UUID/実 PTY 継続と v2 3 バイナリー動作）、および改ざんアーカイブの切替前 SHA-256 拒否と既存バイナリー/サーバー状態 SHA-256 不変・継続利用・logout 失効（exit 3）を確認。更新・ロールバック・削除手順を docs/windows-release.md へ明記して受入。"
         },
         {
           "id": "T11.03.macos",
