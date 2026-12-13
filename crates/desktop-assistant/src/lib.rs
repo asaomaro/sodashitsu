@@ -7,7 +7,10 @@ pub mod preferences;
 #[cfg(target_os = "linux")]
 pub mod reminder_voice;
 pub mod reminders;
-#[cfg(all(target_os = "linux", feature = "native-ui"))]
+#[cfg(any(
+    all(target_os = "linux", feature = "native-ui"),
+    feature = "native-windows-capture"
+))]
 pub mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod settings_voice;
