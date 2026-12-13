@@ -5,7 +5,7 @@
       AC: AC1, AC2
       対象: `crates/desktop-assistant/Cargo.toml`, `crates/desktop-assistant/src/lib.rs`, `crates/desktop-assistant/src/screenshot.rs`, `crates/desktop-assistant/src/screenshot_main.rs`
       検証: `VirtualRect` / `VirtualChoice` / `bgra_to_rgba` / `write_png_new` および Windows Win32 画面取得ウィンドウ（`EnumDisplayMonitors`・`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`＋失敗時非表示フォールバック・`BitBlt`+`GetDIBits`・プレビュー描画・`GetSaveFileNameW`/`--save-path`・`WM_CLOSE`）を実装し、Linux 単体テスト（`--lib screenshot`）・Windows MSVC 単体テスト（`--lib screenshot` および `--bin soda-desktop-screenshot`）・Windows MSVC リリースビルド・`cargo fmt -p sodashitsu-desktop-assistant -- --check` を通す。
-- [ ] T2: Windows 11 実機 GUI スモーク検証
+- [x] T2: Windows 11 実機 GUI スモーク検証
       AC: AC1, AC3
       対象: `scripts/smoke_windows_screenshot.py`
       検証: Windows 11 実機上で `soda-desktop-screenshot.exe` を起動し、CLI 境界（`--help`=0, 不正引数=2）、モニター一覧表示・更新・未取得閉鎖（ファイル未作成・exit 0）、`GetWindowDisplayAffinity == WDA_EXCLUDEFROMCAPTURE`（自窓非混入）、明示 `"取得"`→プレビュー→`"PNGを保存…"`（有効 PNG・実モニター寸法一致）、および既存ファイル保護（バイト列不変・exit 0）を確認する。
