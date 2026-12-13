@@ -633,13 +633,16 @@
         {
           "id": "T7.14.windows",
           "title": "Windowsの専用窓で拡張を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261212-native-windows-extension-webview/test-result.md",
+            "scripts/smoke_windows_extension_webview.py",
+            "scripts/win_cdp_extension_driver.mjs",
+            "docs/desktop-assistant.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WebViewで承認・操作・失効・終了。",
-          "weight": "1/6"
+          "weight": "1/6",
+          "progressNote": "2026-12-13受入: 実機Windows 11 WebView2（soda-desktop-webview.exe SHA-256: 5ed80c92...）上で scripts/smoke_windows_extension_webview.py（scripts/win_cdp_extension_driver.mjs）を実行し、未認証401（GET /api/v1/extensions, POST /api/v1/extensions/reload）、Rust拡張（examples/app）およびNode.js JS拡張（app.mjs）の承認前未起動（decision=pending, run_id=None）→承認→サンドボックスiframe（OOPIF）内の実ポインター操作（ev.isTrusted=true）による0→1更新（POST /api/v1/displays/action HTTP 202, pageErrors=0）→WM_CLOSE正常終了（exit 0）とサーバー側PTY/拡張run_id継続→同一WEBVIEW2_USER_DATA_FOLDER再起動でのインプライベート再ログインと永続状態1維持→無効化時のrun_id=None・UIボタン消滅・旧run displays/action HTTP 404拒否→最終WM_CLOSE後のサーバー/PTY継続を実機確認。docs/desktop-assistant.mdへ追記して受入（T7.14.conversation・T7.14.notification・T7.14.macosは別範囲で不変）。"
         },
         {
           "id": "T7.14.macos",
