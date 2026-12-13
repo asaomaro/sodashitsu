@@ -2381,13 +2381,17 @@
         {
           "id": "T10.03.windows-capture",
           "title": "Windowsで画面取得する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/desktop-assistant/src/screenshot.rs",
+            "crates/desktop-assistant/src/screenshot_main.rs",
+            "scripts/smoke_windows_screenshot.py",
+            ".aidev/works/20261213-native-windows-screenshot/test-result.md",
+            "docs/desktop-assistant.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機の画面選択、権限、確認、終了。",
-          "weight": "1/7"
+          "weight": "1/7",
+          "progressNote": "2026-12-13受入: 実機Windows 11（x86_64-pc-windows-msvc）向けに soda-desktop-screenshot.exe（--features native-windows-capture、SHA-256: adc20ca3...）と共有コア（VirtualRect/VirtualChoice/bgra_to_rgba/write_png_new）を実装し、Linux単体テスト6/6・Windows MSVC単体テスト（--lib screenshot 6/6・--bin soda-desktop-screenshot 1/1）・実機Win32 GUIスモーク（scripts/smoke_windows_screenshot.py）を通過。実モニター（\\\\.\\DISPLAY1 3200x2000）一覧と更新（0回取得）・WDA_EXCLUDEFROMCAPTURE(0x11)自窓非混入・1回限定取得と2回目拒否・プレビュー・有効PNG保存（3200x2000 / 1,203,739 bytes）・既存ファイル保護（SHA-256不変）・WM_CLOSE終了コード0を確認。docs/desktop-assistant.mdへ追記して受入（T10.03.wayland-capture/macos-capture/audio-recording/materials/os-speechは別範囲で不変）。"
         },
         {
           "id": "T10.03.macos-capture",

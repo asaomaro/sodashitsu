@@ -1,6 +1,8 @@
 //! Bounded one-shot acquisition and PNG encoding for the native X11 window.
 use std::{
+    fs::OpenOptions,
     io::{self, Write},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -180,6 +182,140 @@ fn encoding_error(error: png::EncodingError) -> Error {
 
 pub fn encode_png(pixels: Pixels<'_>) -> Result<Vec<u8>, Error> {
     encode_bounded(pixels, PNG_BYTES)
+}
+
+/// Physical pixel rectangle on a virtual desktop (supports negative multi-monitor coordinates).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VirtualRect {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl VirtualRect {
+    pub fn pixels(self) -> Result<(u32, u32), Error> {
+        if self.width <= 0 || self.height <= 0 {
+            return Err(Error::Bounds);
+        }
+        let width = u32::try_from(self.width).map_err(|_| Error::Bounds)?;
+        let height = u32::try_from(self.height).map_err(|_| Error::Bounds)?;
+        dimensions(width, height)?;
+        Ok((width, height))
+    }
+
+    pub fn inside(self, desktop: VirtualRect) -> Result<(), Error> {
+        self.pixels()?;
+        if desktop.width <= 0 || desktop.height <= 0 {
+            return Err(Error::Bounds);
+        }
+        let right = self.left.checked_add(self.width).ok_or(Error::Bounds)?;
+        let bottom = self.top.checked_add(self.height).ok_or(Error::Bounds)?;
+        let desktop_right = desktop
+            .left
+            .checked_add(desktop.width)
+            .ok_or(Error::Bounds)?;
+        let desktop_bottom = desktop
+            .top
+            .checked_add(desktop.height)
+            .ok_or(Error::Bounds)?;
+        if self.left < desktop.left
+            || self.top < desktop.top
+            || right > desktop_right
+            || bottom > desktop_bottom
+        {
+            return Err(Error::Bounds);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VirtualMonitor<K> {
+    pub identity: K,
+    pub rect: VirtualRect,
+}
+
+pub struct VirtualChoice<K> {
+    listed: Instant,
+    generation: u64,
+    expected: VirtualMonitor<K>,
+    used: bool,
+}
+
+impl<K: PartialEq> VirtualChoice<K> {
+    pub fn new(listed: Instant, generation: u64, expected: VirtualMonitor<K>) -> Self {
+        Self {
+            listed,
+            generation,
+            expected,
+            used: false,
+        }
+    }
+
+    pub fn capture<T>(
+        &mut self,
+        current: (u64, Option<&VirtualMonitor<K>>),
+        desktop: VirtualRect,
+        now: Instant,
+        read: impl FnOnce(VirtualRect) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if self.used {
+            return Err(Error::Used);
+        }
+        if now
+            .checked_duration_since(self.listed)
+            .is_none_or(|age| age >= SELECTION_LIFETIME)
+        {
+            return Err(Error::Expired);
+        }
+        if current != (self.generation, Some(&self.expected)) {
+            return Err(Error::Changed);
+        }
+        let rect = self.expected.rect;
+        rect.inside(desktop)?;
+        self.used = true;
+        read(rect)
+    }
+}
+
+/// Convert a top-down 32-bit BGRA buffer to opaque RGBA bytes suitable for `encode_png`.
+pub fn bgra_to_rgba(bgra: &[u8], width: u32, height: u32, stride: usize) -> Result<Vec<u8>, Error> {
+    dimensions(width, height)?;
+    let row_bytes = (width as usize).checked_mul(4).ok_or(Error::Pixels)?;
+    let h = height as usize;
+    let last_start = stride.checked_mul(h - 1).ok_or(Error::Pixels)?;
+    let minimum = last_start.checked_add(row_bytes).ok_or(Error::Pixels)?;
+    if stride < row_bytes || bgra.len() < minimum {
+        return Err(Error::Pixels);
+    }
+    let total = row_bytes.checked_mul(h).ok_or(Error::Pixels)?;
+    let mut rgba = vec![0u8; total];
+    for y in 0..h {
+        let src = &bgra[y * stride..y * stride + row_bytes];
+        let dst = &mut rgba[y * row_bytes..(y + 1) * row_bytes];
+        for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+            d[0] = s[2];
+            d[1] = s[1];
+            d[2] = s[0];
+            d[3] = 255;
+        }
+    }
+    Ok(rgba)
+}
+
+/// Write a new PNG file without overwriting any existing file.
+pub fn write_png_new(path: &Path, png_bytes: &[u8]) -> io::Result<()> {
+    if png_bytes.is_empty() || png_bytes.len() > PNG_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "PNG size out of bounds",
+        ));
+    }
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(png_bytes)?;
+    file.sync_all()?;
+    Ok(())
 }
 
 fn encode_bounded(pixels: Pixels<'_>, limit: usize) -> Result<Vec<u8>, Error> {
@@ -381,5 +517,158 @@ mod tests {
             }),
             Err(Error::Pixels)
         );
+    }
+
+    #[test]
+    fn virtual_choice_enforces_expiry_change_single_use_and_negative_bounds() {
+        let now = Instant::now();
+        let desktop = VirtualRect {
+            left: -1920,
+            top: 0,
+            width: 3840,
+            height: 1080,
+        };
+        let secondary = VirtualMonitor {
+            identity: "\\\\.\\DISPLAY2".to_string(),
+            rect: VirtualRect {
+                left: -1920,
+                top: 0,
+                width: 1920,
+                height: 1080,
+            },
+        };
+        let reads = Cell::new(0usize);
+
+        // Expired choice must not read
+        let mut expired = VirtualChoice::new(now, 1, secondary.clone());
+        assert_eq!(
+            expired.capture(
+                (1, Some(&secondary)),
+                desktop,
+                now + SELECTION_LIFETIME,
+                |_| {
+                    reads.set(reads.get() + 1);
+                    Ok(())
+                }
+            ),
+            Err(Error::Expired)
+        );
+        assert_eq!(reads.get(), 0);
+
+        // Replaced monitor / generation must not read
+        let mut changed = VirtualChoice::new(now, 1, secondary.clone());
+        let moved = VirtualMonitor {
+            identity: secondary.identity.clone(),
+            rect: VirtualRect {
+                left: -1920,
+                top: 0,
+                width: 1280,
+                height: 720,
+            },
+        };
+        assert_eq!(
+            changed.capture((1, Some(&moved)), desktop, now, |_| {
+                reads.set(reads.get() + 1);
+                Ok(())
+            }),
+            Err(Error::Changed)
+        );
+        assert_eq!(
+            changed.capture((2, Some(&secondary)), desktop, now, |_| {
+                reads.set(reads.get() + 1);
+                Ok(())
+            }),
+            Err(Error::Changed)
+        );
+        assert_eq!(reads.get(), 0);
+
+        // Oversized monitor must not read
+        let huge = VirtualMonitor {
+            identity: "\\\\.\\DISPLAY3".to_string(),
+            rect: VirtualRect {
+                left: 0,
+                top: 0,
+                width: 8193,
+                height: 100,
+            },
+        };
+        let mut huge_choice = VirtualChoice::new(now, 1, huge.clone());
+        assert_eq!(
+            huge_choice.capture(
+                (1, Some(&huge)),
+                VirtualRect {
+                    left: 0,
+                    top: 0,
+                    width: 10000,
+                    height: 10000,
+                },
+                now,
+                |_| {
+                    reads.set(reads.get() + 1);
+                    Ok(())
+                }
+            ),
+            Err(Error::Bounds)
+        );
+        assert_eq!(reads.get(), 0);
+
+        // Valid negative-origin secondary monitor reads exactly once, second attempt fails with Used
+        let mut valid = VirtualChoice::new(now, 1, secondary.clone());
+        assert_eq!(
+            valid.capture((1, Some(&secondary)), desktop, now, |r| {
+                reads.set(reads.get() + 1);
+                Ok(r)
+            }),
+            Ok(secondary.rect)
+        );
+        assert_eq!(reads.get(), 1);
+        assert_eq!(
+            valid.capture((1, Some(&secondary)), desktop, now, |_| {
+                reads.set(reads.get() + 1);
+                Ok(())
+            }),
+            Err(Error::Used)
+        );
+        assert_eq!(reads.get(), 1);
+    }
+
+    #[test]
+    fn bgra_conversion_and_no_overwrite_png_save() {
+        // 2x1 BGRA pixels: (B=10, G=20, R=30, A=0) and (B=40, G=50, R=60, A=128)
+        let bgra = [10u8, 20, 30, 0, 40, 50, 60, 128];
+        let rgba = bgra_to_rgba(&bgra, 2, 1, 8).unwrap();
+        assert_eq!(rgba, vec![30, 20, 10, 255, 60, 50, 40, 255]);
+        let png = encode_png(Pixels {
+            width: 2,
+            height: 1,
+            stride: 8,
+            channels: 4,
+            bytes: &rgba,
+        })
+        .unwrap();
+
+        let dir = std::env::temp_dir().join(format!(
+            "soda-screenshot-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("capture.png");
+
+        write_png_new(&target, &png).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), png);
+
+        // Existing file must NOT be overwritten
+        let sentinel = b"existing-sentinel-bytes";
+        let existing = dir.join("existing.png");
+        std::fs::write(&existing, sentinel).unwrap();
+        let err = write_png_new(&existing, &png).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&existing).unwrap(), sentinel);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
