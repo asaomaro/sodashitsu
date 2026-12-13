@@ -74,11 +74,13 @@ fn run_platform(save_path: Option<PathBuf>) -> ExitCode {
 
 #[cfg(target_os = "windows")]
 mod windows {
+    use std::cell::RefCell;
     use std::ffi::OsStr;
     use std::mem::{size_of, zeroed};
     use std::os::windows::ffi::OsStrExt;
     use std::path::PathBuf;
     use std::ptr::{null, null_mut};
+    use std::sync::Arc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -135,7 +137,7 @@ mod windows {
         width: u32,
         height: u32,
         bgra: Vec<u8>,
-        png: Vec<u8>,
+        png: Arc<Vec<u8>>,
     }
 
     struct AppState {
@@ -146,6 +148,7 @@ mod windows {
         generation: u64,
         listed_at: Instant,
         monitors: Vec<MonitorEntry>,
+        choice_used: bool,
         captured: Option<CapturedImage>,
         capture_count: usize,
     }
@@ -161,6 +164,7 @@ mod windows {
         fn refresh_monitors(&mut self) {
             self.generation = self.generation.saturating_add(1);
             self.listed_at = Instant::now();
+            self.choice_used = false;
             self.monitors = enumerate_monitors();
             unsafe {
                 SendMessageW(self.list_hwnd, LB_RESETCONTENT, 0, 0);
@@ -188,44 +192,28 @@ mod windows {
             ));
         }
 
-        fn capture_selected(&mut self, hwnd: HWND) {
+        fn prepare_capture(
+            &self,
+        ) -> Result<(VirtualMonitor<String>, u64, Instant, bool), &'static str> {
+            if self.choice_used {
+                return Err("同じ選択からは一度だけ取得できます");
+            }
             let idx = unsafe { SendMessageW(self.list_hwnd, LB_GETCURSEL, 0, 0) };
             if idx < 0 || (idx as usize) >= self.monitors.len() {
-                self.set_status("モニターを選択してください");
-                return;
+                return Err("モニターを選択してください");
             }
-            let selected = self.monitors[idx as usize].monitor.clone();
-            let mut choice = VirtualChoice::new(self.listed_at, self.generation, selected.clone());
-            let live_monitors = enumerate_monitors();
-            let live_match = live_monitors
-                .iter()
-                .find(|m| m.monitor.identity == selected.identity)
-                .map(|m| &m.monitor);
-            let desktop = virtual_desktop_rect();
+            Ok((
+                self.monitors[idx as usize].monitor.clone(),
+                self.generation,
+                self.listed_at,
+                !self.affinity_excluded,
+            ))
+        }
 
-            let hide_fallback = !self.affinity_excluded;
-            if hide_fallback {
-                unsafe {
-                    ShowWindow(hwnd, SW_HIDE);
-                }
-                thread::sleep(Duration::from_millis(80));
-            }
-
-            let result = choice.capture(
-                (self.generation, live_match),
-                desktop,
-                Instant::now(),
-                |rect| capture_gdi_rect(rect),
-            );
-
-            if hide_fallback {
-                unsafe {
-                    ShowWindow(hwnd, SW_SHOW);
-                }
-            }
-
+        fn finish_capture(&mut self, hwnd: HWND, result: Result<CapturedImage, CaptureError>) {
             match result {
                 Ok(img) => {
+                    self.choice_used = true;
                     self.capture_count += 1;
                     let summary = format!(
                         "取得完了: {}x{} / PNG {} bytes（回数 {}）",
@@ -258,24 +246,21 @@ mod windows {
             }
         }
 
-        fn save_captured(&mut self, hwnd: HWND) {
+        fn prepare_save(&self) -> Result<(Arc<Vec<u8>>, Option<PathBuf>), &'static str> {
             let Some(img) = self.captured.as_ref() else {
-                self.set_status("先に「取得」を押してください");
+                return Err("先に「取得」を押してください");
+            };
+            Ok((Arc::clone(&img.png), self.save_path.clone()))
+        }
+
+        fn finish_save(&self, target: Option<PathBuf>, png: &[u8]) {
+            let Some(path) = target else {
+                self.set_status("保存を取り消しました");
                 return;
             };
-            let target = match &self.save_path {
-                Some(path) => path.clone(),
-                None => match prompt_save_png(hwnd) {
-                    Some(path) => path,
-                    None => {
-                        self.set_status("保存を取り消しました");
-                        return;
-                    }
-                },
-            };
-            match write_png_new(&target, &img.png) {
+            match write_png_new(&path, png) {
                 Ok(()) => {
-                    self.set_status(&format!("保存完了: {} bytes", img.png.len()));
+                    self.set_status(&format!("保存完了: {} bytes", png.len()));
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
                     self.set_status("既存ファイルがあるため上書きしませんでした");
@@ -285,6 +270,66 @@ mod windows {
                 }
             }
         }
+    }
+
+    fn handle_capture_command(cell: &RefCell<AppState>, hwnd: HWND) {
+        let prepared = {
+            let state = cell.borrow();
+            match state.prepare_capture() {
+                Ok(v) => v,
+                Err(msg) => {
+                    state.set_status(msg);
+                    return;
+                }
+            }
+        };
+        let (selected, generation, listed_at, hide_fallback) = prepared;
+        let mut choice = VirtualChoice::new(listed_at, generation, selected.clone());
+        let live_monitors = enumerate_monitors();
+        let live_match = live_monitors
+            .iter()
+            .find(|m| m.monitor.identity == selected.identity)
+            .map(|m| &m.monitor);
+        let desktop = virtual_desktop_rect();
+
+        // No RefCell borrow is held across ShowWindow / GDI capture.
+        if hide_fallback {
+            unsafe {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+            thread::sleep(Duration::from_millis(80));
+        }
+
+        let result = choice.capture((generation, live_match), desktop, Instant::now(), |rect| {
+            capture_gdi_rect(rect)
+        });
+
+        if hide_fallback {
+            unsafe {
+                ShowWindow(hwnd, SW_SHOW);
+            }
+        }
+
+        cell.borrow_mut().finish_capture(hwnd, result);
+    }
+
+    fn handle_save_command(cell: &RefCell<AppState>, hwnd: HWND) {
+        let (png, preset_path) = {
+            let state = cell.borrow();
+            match state.prepare_save() {
+                Ok(v) => v,
+                Err(msg) => {
+                    state.set_status(msg);
+                    return;
+                }
+            }
+        };
+        // No RefCell borrow is held across modal GetSaveFileNameW (which re-enters wnd_proc).
+        let target = match preset_path {
+            Some(path) => Some(path),
+            None => prompt_save_png(hwnd),
+        };
+        cell.borrow().finish_save(target, &png);
     }
 
     fn virtual_desktop_rect() -> VirtualRect {
@@ -382,6 +427,8 @@ mod windows {
                 rect.top,
                 SRCCOPY,
             );
+            // Deselect bitmap from mem_dc before calling GetDIBits per Win32 GDI contract.
+            SelectObject(mem_dc, prev);
             let mut bmi: BITMAPINFO = zeroed();
             bmi.bmiHeader = BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -405,7 +452,6 @@ mod windows {
             } else {
                 0
             };
-            SelectObject(mem_dc, prev);
             DeleteObject(bitmap);
             DeleteDC(mem_dc);
             ReleaseDC(null_mut(), screen_dc);
@@ -415,13 +461,13 @@ mod windows {
         }
 
         let rgba = bgra_to_rgba(&bgra, width, height, stride)?;
-        let png = encode_png(Pixels {
+        let png = Arc::new(encode_png(Pixels {
             width,
             height,
             stride,
             channels: 4,
             bytes: &rgba,
-        })?;
+        })?);
         Ok(CapturedImage {
             width,
             height,
@@ -460,16 +506,17 @@ mod windows {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut AppState;
+        let state_ptr =
+            unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<AppState>;
         match msg {
             WM_COMMAND => {
                 if !state_ptr.is_null() {
-                    let state = unsafe { &mut *state_ptr };
+                    let cell = unsafe { &*state_ptr };
                     let id = wparam & 0xffff;
                     match id {
-                        IDC_REFRESH => state.refresh_monitors(),
-                        IDC_CAPTURE => state.capture_selected(hwnd),
-                        IDC_SAVE => state.save_captured(hwnd),
+                        IDC_REFRESH => cell.borrow_mut().refresh_monitors(),
+                        IDC_CAPTURE => handle_capture_command(cell, hwnd),
+                        IDC_SAVE => handle_save_command(cell, hwnd),
                         IDC_CLOSE => {
                             unsafe { DestroyWindow(hwnd) };
                         }
@@ -481,8 +528,10 @@ mod windows {
             WM_PAINT => {
                 let res = unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
                 if !state_ptr.is_null() {
-                    let state = unsafe { &*state_ptr };
-                    if let Some(img) = state.captured.as_ref() {
+                    let cell = unsafe { &*state_ptr };
+                    if let Ok(state) = cell.try_borrow()
+                        && let Some(img) = state.captured.as_ref()
+                    {
                         unsafe {
                             let mut rc: RECT = zeroed();
                             GetClientRect(hwnd, &mut rc);
@@ -532,7 +581,7 @@ mod windows {
                 if !state_ptr.is_null() {
                     unsafe {
                         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-                        drop(Box::from_raw(state_ptr));
+                        drop(Box::from_raw(state_ptr as *mut RefCell<AppState>));
                     }
                 }
                 unsafe { PostQuitMessage(0) };
@@ -570,7 +619,7 @@ mod windows {
                 0,
                 class_name.as_ptr(),
                 title.as_ptr(),
-                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 680,
@@ -650,7 +699,7 @@ mod windows {
             )
         };
 
-        let mut state = Box::new(AppState {
+        let mut state = AppState {
             save_path,
             affinity_excluded,
             list_hwnd,
@@ -658,11 +707,12 @@ mod windows {
             generation: 0,
             listed_at: Instant::now(),
             monitors: Vec::new(),
+            choice_used: false,
             captured: None,
             capture_count: 0,
-        });
+        };
         state.refresh_monitors();
-        let state_ptr = Box::into_raw(state);
+        let state_ptr = Box::into_raw(Box::new(RefCell::new(state)));
         unsafe {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
             ShowWindow(hwnd, SW_SHOW);

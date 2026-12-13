@@ -30,6 +30,8 @@ Alt+Tab などで立ち絵の窓を選ぶと、Tab・Shift+Tab で操作を選�
 
 取得上限は一辺8192画素、合計16,777,216画素、PNG 8 MiBです。既存ファイルは保持します。保存先の確定前に取消または終了した場合はファイルを作りません。確定後に窓を閉じると、保存結果を待ってから終了します。X11セッションで利用でき、ログインは不要です。
 
+Windows 11（`x86_64-pc-windows-msvc`）では、`cargo build --release --locked -p sodashitsu-desktop-assistant --features native-windows-capture --bin soda-desktop-screenshot` で生成される `soda-desktop-screenshot.exe` により、ログイン不要でネイティブ Win32 ウィンドウ「画面取得」を開き、実モニター一覧（`EnumDisplayMonitors`・物理画素寸法）の選択・更新（未取得時は 0 回取得）、明示の「取得」（30 秒選択期限・1 回限定・`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` および失敗時非表示フォールバックによる自窓非混入・一辺 8192 画素／合計 16,777,216 画素／PNG 8 MiB 上限・メモリ内プレビュー）、および「PNGを保存…」（`create_new(true)` による既存ファイル非上書き保存）と「閉じる」／`WM_CLOSE`（未保存データ破棄・終了コード 0）を利用できます（実機検証: `python3 scripts/smoke_windows_screenshot.py`）。Wayland 画面取得（`T10.03.wayland-capture`）・macOS 画面取得（`T10.03.macos-capture`）・録音・素材取り込み・OS 読み上げは別範囲です。
+
 ## エージェントの待機通知を見る
 
 認証済みのローカル操舵室から、指定したワークスペースで入力を待っているエージェントをLinuxのネイティブウィンドウに表示します。行にはペインと現在の端末実行の短縮IDが出ます。「入力待ち 0件」は、現在の待機を取得して該当する行が無かった状態です。切断や認証の失敗時は接続状態を表示します。

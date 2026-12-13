@@ -9,7 +9,7 @@
       AC: AC1, AC3
       対象: `scripts/smoke_windows_screenshot.py`
       検証: Windows 11 実機上で `soda-desktop-screenshot.exe` を起動し、CLI 境界（`--help`=0, 不正引数=2）、モニター一覧表示・更新・未取得閉鎖（ファイル未作成・exit 0）、`GetWindowDisplayAffinity == WDA_EXCLUDEFROMCAPTURE`（自窓非混入）、明示 `"取得"`→プレビュー→`"PNGを保存…"`（有効 PNG・実モニター寸法一致）、および既存ファイル保護（バイト列不変・exit 0）を確認する。
-- [ ] T3: ドキュメント更新・標準スモーク・台帳同期・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・標準スモーク・台帳同期・独立最終レビュー・マージ
       AC: AC4
       対象: `docs/desktop-assistant.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261213-native-windows-screenshot/{decisions,test-result,review}.md`
       検証: `docs/desktop-assistant.md` 追記、`T10.03.windows-capture` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。

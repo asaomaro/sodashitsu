@@ -98,10 +98,14 @@ try {
     $afterRefreshStatus = [Win32Driver]::GetText($statusHwnd)
 
     $afterCaptureStatus = ""
+    $afterSecondCaptureStatus = ""
     $afterSaveStatus = ""
     if ($mode -eq "capture-save") {
         [void][Win32Driver]::SendMessageW($hwnd, 0x0111, [IntPtr]103, [IntPtr]::Zero)
         $afterCaptureStatus = [Win32Driver]::GetText($statusHwnd)
+        # Second capture without refresh must be rejected (single-use choice)
+        [void][Win32Driver]::SendMessageW($hwnd, 0x0111, [IntPtr]103, [IntPtr]::Zero)
+        $afterSecondCaptureStatus = [Win32Driver]::GetText($statusHwnd)
         [void][Win32Driver]::SendMessageW($hwnd, 0x0111, [IntPtr]104, [IntPtr]::Zero)
         $afterSaveStatus = [Win32Driver]::GetText($statusHwnd)
     }
@@ -122,6 +126,7 @@ try {
         initialStatus = $initialStatus
         afterRefreshStatus = $afterRefreshStatus
         afterCaptureStatus = $afterCaptureStatus
+        afterSecondCaptureStatus = $afterSecondCaptureStatus
         afterSaveStatus = $afterSaveStatus
         exitCode = $proc.ExitCode
     } | ConvertTo-Json -Compress
@@ -234,6 +239,7 @@ def main() -> int:
         assert save_res["exitCode"] == 0, save_res
         assert save_res["affinityOk"] is True and save_res["affinity"] == 0x11, save_res
         assert "取得完了" in save_res["afterCaptureStatus"] and "回数 1" in save_res["afterCaptureStatus"], save_res
+        assert "一度だけ取得" in save_res["afterSecondCaptureStatus"], save_res
         assert "保存完了" in save_res["afterSaveStatus"], save_res
         assert out_png_wsl.is_file(), f"expected saved PNG at {out_png_wsl}"
 
