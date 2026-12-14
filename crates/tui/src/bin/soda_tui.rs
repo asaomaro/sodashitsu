@@ -1,11 +1,15 @@
 //! Native Windows console terminal client (`soda-tui`) using `sodashitsu-tui`.
 
-use sodashitsu_management_client::loopback::validate_session;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use sodashitsu_management_client::loopback::{
+    Error as LoopbackError, HttpError, Loopback, validate_session,
+};
 use sodashitsu_protocol::pane_invocation::parse_id;
 use sodashitsu_tui::{
     connection::{
         Connection, Endpoint, Error as ConnError, IncomingFrame, KEEPALIVE_INTERVAL, PendingInput,
-        TabScope,
+        TabScope, UploadError,
     },
     projection::Projection,
     screen::{CursorMode, Size, paint, reconnecting},
@@ -13,18 +17,22 @@ use sodashitsu_tui::{
 use std::{
     collections::VecDeque,
     io::{self, Read, Write},
+    path::PathBuf,
     process::ExitCode,
     time::Duration,
 };
 use tokio::{
     sync::mpsc,
-    time::{Instant, MissedTickBehavior, interval_at, sleep},
+    time::{Instant, MissedTickBehavior, interval_at, sleep, timeout},
 };
+use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 
 const RECONNECT_TIME: Duration = Duration::from_secs(12);
 const MAX_QUEUED_BYTES: usize = 64 * 1024;
 const INPUT_CHUNK_BYTES: usize = 4096;
+const MAX_UPLOAD_BYTES: usize = 16 * 1024 * 1024;
+const WS_OP_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq, Eq)]
 enum CliAction {
@@ -34,11 +42,45 @@ enum CliAction {
         pane: Uuid,
         cols: Option<usize>,
         rows: Option<usize>,
+        inline_images: bool,
+    },
+    UploadImage {
+        url: String,
+        pane: Uuid,
+        file: PathBuf,
+    },
+    UploadFile {
+        url: String,
+        pane: Uuid,
+        file: PathBuf,
+    },
+    ClipboardPaste {
+        url: String,
+        pane: Uuid,
+    },
+    Questions {
+        url: String,
+    },
+    Answer {
+        url: String,
+        question: Uuid,
+        run: Uuid,
+        answers: Option<Value>,
+    },
+    Notices {
+        url: String,
     },
 }
 
 fn usage() -> &'static str {
-    "Usage: soda-tui --url http://127.0.0.1:PORT --pane <UUID> [--cols N] [--rows N]\n\
+    "Usage:\n\
+       soda-tui --url http://127.0.0.1:PORT --pane <UUID> [--cols N] [--rows N] [--inline-images]\n\
+       soda-tui upload-image --url http://127.0.0.1:PORT --pane <UUID> --file <PNG_PATH>\n\
+       soda-tui upload-file --url http://127.0.0.1:PORT --pane <UUID> --file <PATH>\n\
+       soda-tui clipboard-paste --url http://127.0.0.1:PORT --pane <UUID>\n\
+       soda-tui questions --url http://127.0.0.1:PORT\n\
+       soda-tui answer --url http://127.0.0.1:PORT --question <UUID> --run <UUID> (--answers <JSON_OBJ> | --cancel)\n\
+       soda-tui notices --url http://127.0.0.1:PORT\n\
      \n\
      Environment:\n\
        SODA_SESSION  Authenticated 43-character session token\n\
@@ -53,15 +95,26 @@ where
     I: IntoIterator<Item = S>,
     S: Into<String>,
 {
-    let mut iter = args.into_iter().map(Into::into);
-    let mut url: Option<String> = None;
-    let mut pane: Option<Uuid> = None;
-    let mut cols: Option<usize> = None;
-    let mut rows: Option<usize> = None;
+    let items: Vec<String> = args.into_iter().map(Into::into).collect();
+    if items.iter().any(|a| a == "-h" || a == "--help") {
+        return Ok(CliAction::Help);
+    }
+    match items.first().map(String::as_str) {
+        Some("upload-image") => parse_upload(&items[1..], true),
+        Some("upload-file") => parse_upload(&items[1..], false),
+        Some("clipboard-paste") => parse_clipboard_paste(&items[1..]),
+        Some("questions") => parse_url_only(&items[1..]).map(|url| CliAction::Questions { url }),
+        Some("answer") => parse_answer(&items[1..]),
+        Some("notices") => parse_url_only(&items[1..]).map(|url| CliAction::Notices { url }),
+        _ => parse_run(&items),
+    }
+}
 
+fn parse_url_only(args: &[String]) -> Result<String, String> {
+    let mut iter = args.iter();
+    let mut url: Option<String> = None;
     while let Some(arg) = iter.next() {
         match arg.as_str() {
-            "-h" | "--help" => return Ok(CliAction::Help),
             "--url" => {
                 if url.is_some() {
                     return Err("duplicate --url".to_owned());
@@ -70,7 +123,30 @@ where
                     .next()
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| "missing value for --url".to_owned())?;
-                url = Some(v);
+                url = Some(v.clone());
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    url.ok_or_else(|| "missing required --url".to_owned())
+}
+
+fn parse_upload(args: &[String], is_image: bool) -> Result<CliAction, String> {
+    let mut iter = args.iter();
+    let mut url: Option<String> = None;
+    let mut pane: Option<Uuid> = None;
+    let mut file: Option<PathBuf> = None;
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--url" => {
+                if url.is_some() {
+                    return Err("duplicate --url".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "missing value for --url".to_owned())?;
+                url = Some(v.clone());
             }
             "--pane" => {
                 if pane.is_some() {
@@ -79,7 +155,162 @@ where
                 let v = iter
                     .next()
                     .ok_or_else(|| "missing value for --pane".to_owned())?;
-                let id = parse_id(&v).ok_or_else(|| "invalid pane UUID".to_owned())?;
+                pane = Some(parse_id(v).ok_or_else(|| "invalid pane UUID".to_owned())?);
+            }
+            "--file" => {
+                if file.is_some() {
+                    return Err("duplicate --file".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "missing value for --file".to_owned())?;
+                file = Some(PathBuf::from(v));
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    let url = url.ok_or_else(|| "missing required --url".to_owned())?;
+    let pane = pane.ok_or_else(|| "missing required --pane".to_owned())?;
+    let file = file.ok_or_else(|| "missing required --file".to_owned())?;
+    Ok(if is_image {
+        CliAction::UploadImage { url, pane, file }
+    } else {
+        CliAction::UploadFile { url, pane, file }
+    })
+}
+
+fn parse_clipboard_paste(args: &[String]) -> Result<CliAction, String> {
+    let mut iter = args.iter();
+    let mut url: Option<String> = None;
+    let mut pane: Option<Uuid> = None;
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--url" => {
+                if url.is_some() {
+                    return Err("duplicate --url".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "missing value for --url".to_owned())?;
+                url = Some(v.clone());
+            }
+            "--pane" => {
+                if pane.is_some() {
+                    return Err("duplicate --pane".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .ok_or_else(|| "missing value for --pane".to_owned())?;
+                pane = Some(parse_id(v).ok_or_else(|| "invalid pane UUID".to_owned())?);
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    Ok(CliAction::ClipboardPaste {
+        url: url.ok_or_else(|| "missing required --url".to_owned())?,
+        pane: pane.ok_or_else(|| "missing required --pane".to_owned())?,
+    })
+}
+
+fn parse_answer(args: &[String]) -> Result<CliAction, String> {
+    let mut iter = args.iter();
+    let mut url: Option<String> = None;
+    let mut question: Option<Uuid> = None;
+    let mut run: Option<Uuid> = None;
+    let mut answers: Option<Value> = None;
+    let mut cancel = false;
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--url" => {
+                if url.is_some() {
+                    return Err("duplicate --url".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "missing value for --url".to_owned())?;
+                url = Some(v.clone());
+            }
+            "--question" => {
+                if question.is_some() {
+                    return Err("duplicate --question".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .ok_or_else(|| "missing value for --question".to_owned())?;
+                question = Some(parse_id(v).ok_or_else(|| "invalid question UUID".to_owned())?);
+            }
+            "--run" => {
+                if run.is_some() {
+                    return Err("duplicate --run".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .ok_or_else(|| "missing value for --run".to_owned())?;
+                run = Some(parse_id(v).ok_or_else(|| "invalid run UUID".to_owned())?);
+            }
+            "--answers" => {
+                if answers.is_some() {
+                    return Err("duplicate --answers".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .ok_or_else(|| "missing value for --answers".to_owned())?;
+                let parsed: Value =
+                    serde_json::from_str(v).map_err(|_| "invalid JSON for --answers".to_owned())?;
+                if !parsed.is_object() {
+                    return Err("--answers must be a JSON object".to_owned());
+                }
+                answers = Some(parsed);
+            }
+            "--cancel" => cancel = true,
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    if cancel && answers.is_some() {
+        return Err("cannot combine --cancel with --answers".to_owned());
+    }
+    if !cancel && answers.is_none() {
+        return Err("either --answers <JSON_OBJ> or --cancel is required".to_owned());
+    }
+    Ok(CliAction::Answer {
+        url: url.ok_or_else(|| "missing required --url".to_owned())?,
+        question: question.ok_or_else(|| "missing required --question".to_owned())?,
+        run: run.ok_or_else(|| "missing required --run".to_owned())?,
+        answers: if cancel { None } else { answers },
+    })
+}
+
+fn parse_run(args: &[String]) -> Result<CliAction, String> {
+    let mut iter = args.iter();
+    let mut url: Option<String> = None;
+    let mut pane: Option<Uuid> = None;
+    let mut cols: Option<usize> = None;
+    let mut rows: Option<usize> = None;
+    let mut inline_images = false;
+
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--url" => {
+                if url.is_some() {
+                    return Err("duplicate --url".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "missing value for --url".to_owned())?;
+                url = Some(v.clone());
+            }
+            "--pane" => {
+                if pane.is_some() {
+                    return Err("duplicate --pane".to_owned());
+                }
+                let v = iter
+                    .next()
+                    .ok_or_else(|| "missing value for --pane".to_owned())?;
+                let id = parse_id(v).ok_or_else(|| "invalid pane UUID".to_owned())?;
                 pane = Some(id);
             }
             "--cols" => {
@@ -104,6 +335,7 @@ where
                     .ok_or_else(|| "invalid --rows (4..=500)".to_owned())?;
                 rows = Some(n);
             }
+            "--inline-images" => inline_images = true,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -115,6 +347,7 @@ where
         pane,
         cols,
         rows,
+        inline_images,
     })
 }
 
@@ -472,6 +705,247 @@ async fn reconnect_same_run(
     }
 }
 
+#[cfg(target_os = "windows")]
+mod win_clipboard {
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, OpenClipboard,
+    };
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+
+    const CF_UNICODETEXT: u32 = 13;
+    const MAX_CLIPBOARD_UNITS: usize = 64 * 1024;
+
+    struct ClipboardGuard;
+    impl Drop for ClipboardGuard {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseClipboard();
+            }
+        }
+    }
+
+    pub fn read_text() -> Result<String, String> {
+        unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                return Err("failed to open Windows clipboard".to_owned());
+            }
+            let _guard = ClipboardGuard;
+            let handle = GetClipboardData(CF_UNICODETEXT);
+            if handle.is_null() {
+                return Err("Windows clipboard has no Unicode text".to_owned());
+            }
+            let ptr = GlobalLock(handle) as *const u16;
+            if ptr.is_null() {
+                return Err("failed to lock Windows clipboard data".to_owned());
+            }
+            let mut units = Vec::new();
+            for offset in 0..MAX_CLIPBOARD_UNITS {
+                let ch = *ptr.add(offset);
+                if ch == 0 {
+                    break;
+                }
+                units.push(ch);
+            }
+            let _ = GlobalUnlock(handle);
+            String::from_utf16(&units).map_err(|_| "invalid UTF-16 in Windows clipboard".to_owned())
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod win_clipboard {
+    pub fn read_text() -> Result<String, String> {
+        Err("clipboard-paste is only supported on Windows".to_owned())
+    }
+}
+
+fn read_bounded_file(path: &PathBuf) -> Result<Vec<u8>, (ExitCode, String)> {
+    let mut f = std::fs::File::open(path).map_err(|e| {
+        (
+            ExitCode::from(1),
+            format!("failed to open {}: {e}", path.display()),
+        )
+    })?;
+    let mut buf = Vec::new();
+    let mut limited = (&mut f).take((MAX_UPLOAD_BYTES as u64) + 1);
+    limited.read_to_end(&mut buf).map_err(|e| {
+        (
+            ExitCode::from(1),
+            format!("failed to read {}: {e}", path.display()),
+        )
+    })?;
+    if buf.len() > MAX_UPLOAD_BYTES {
+        return Err((ExitCode::from(1), "file exceeds 16 MiB limit".to_owned()));
+    }
+    Ok(buf)
+}
+
+fn map_upload_err(err: UploadError) -> (ExitCode, String) {
+    match err {
+        UploadError::Unauthorized => (ExitCode::from(3), "authentication rejected".to_owned()),
+        other => (ExitCode::from(1), format!("upload failed: {other:?}")),
+    }
+}
+
+async fn ws_rpc_call(
+    socket: &mut sodashitsu_management_client::loopback::WebSocket,
+    id: u64,
+    method: &str,
+    params: Option<Value>,
+) -> Result<Value, (ExitCode, String)> {
+    let req = match params {
+        Some(p) => json!({"id": id, "method": method, "params": p}),
+        None => json!({"id": id, "method": method}),
+    };
+    timeout(
+        WS_OP_TIMEOUT,
+        socket.send(Message::Text(req.to_string().into())),
+    )
+    .await
+    .map_err(|_| (ExitCode::from(1), "ws send timeout".to_owned()))?
+    .map_err(|e| (ExitCode::from(1), format!("ws send failed: {e}")))?;
+
+    let deadline = Instant::now() + WS_OP_TIMEOUT;
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err((
+                ExitCode::from(1),
+                format!("timeout waiting for {method} reply"),
+            ));
+        }
+        let next = timeout(deadline - now, socket.next()).await.map_err(|_| {
+            (
+                ExitCode::from(1),
+                format!("timeout waiting for {method} reply"),
+            )
+        })?;
+        let Some(msg) = next else {
+            return Err((ExitCode::from(1), "ws closed before reply".to_owned()));
+        };
+        let msg = msg.map_err(|e| (ExitCode::from(1), format!("ws read error: {e}")))?;
+        let Message::Text(text) = msg else {
+            continue;
+        };
+        let val: Value = serde_json::from_str(&text)
+            .map_err(|e| (ExitCode::from(1), format!("invalid ws JSON: {e}")))?;
+        if val.get("id").and_then(Value::as_u64) == Some(id) {
+            if let Some(err) = val.get("error") {
+                return Err((ExitCode::from(1), format!("{method} error: {err}")));
+            }
+            return Ok(val.get("result").cloned().unwrap_or(Value::Null));
+        }
+    }
+}
+
+async fn open_question_ws(
+    url: &str,
+    session: &str,
+) -> Result<sodashitsu_management_client::loopback::WebSocket, (ExitCode, String)> {
+    let lb =
+        Loopback::parse(url).map_err(|e| (ExitCode::from(2), format!("invalid url: {e:?}")))?;
+    let mut ws = lb.open(session).await.map_err(|e| match e {
+        LoopbackError::Unauthorized => (ExitCode::from(3), "authentication rejected".to_owned()),
+        other => (ExitCode::from(1), format!("ws connect failed: {other:?}")),
+    })?;
+    // Read initial welcome event
+    let next = timeout(WS_OP_TIMEOUT, ws.next())
+        .await
+        .map_err(|_| (ExitCode::from(1), "welcome timeout".to_owned()))?;
+    let Some(Ok(Message::Text(text))) = next else {
+        return Err((ExitCode::from(1), "missing welcome frame".to_owned()));
+    };
+    let val: Value = serde_json::from_str(&text)
+        .map_err(|e| (ExitCode::from(1), format!("invalid welcome JSON: {e}")))?;
+    if val.get("event").and_then(Value::as_str) != Some("welcome") {
+        return Err((ExitCode::from(1), "unexpected initial frame".to_owned()));
+    }
+    let _ = ws_rpc_call(&mut ws, 1, "question_subscribe_text", None).await?;
+    Ok(ws)
+}
+
+async fn run_clipboard_paste(
+    endpoint: &Endpoint,
+    pane: Uuid,
+    session: &str,
+) -> Result<Value, (ExitCode, String)> {
+    let mut conn = endpoint.connect(pane, session).await.map_err(|e| match e {
+        ConnError::Unauthorized => (ExitCode::from(3), "authentication rejected".to_owned()),
+        other => (ExitCode::from(1), other.to_string()),
+    })?;
+    let text = win_clipboard::read_text().map_err(|e| (ExitCode::from(1), e))?;
+    let mut projection = Projection::new(conn.target);
+    let deadline = Instant::now() + WS_OP_TIMEOUT;
+    let mut acked = false;
+    while !acked {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err((
+                ExitCode::from(1),
+                "timeout waiting for initial terminal frame".to_owned(),
+            ));
+        }
+        let frame = timeout(deadline - now, conn.reader.next_frame())
+            .await
+            .map_err(|_| {
+                (
+                    ExitCode::from(1),
+                    "timeout waiting for terminal frame".to_owned(),
+                )
+            })?
+            .map_err(|e| match e {
+                ConnError::Unauthorized => {
+                    (ExitCode::from(3), "authentication rejected".to_owned())
+                }
+                other => (ExitCode::from(1), other.to_string()),
+            })?;
+        if let IncomingFrame::Terminal(raw) = frame
+            && let Ok(Some(snapshot)) = projection.receive(raw.as_bytes())
+        {
+            let seq = snapshot.sequence();
+            conn.writer
+                .ack(seq)
+                .await
+                .map_err(|e| (ExitCode::from(1), e.to_string()))?;
+            acked = true;
+        }
+    }
+    let bytes = text.as_bytes();
+    for chunk in bytes.chunks(INPUT_CHUNK_BYTES) {
+        let pending = conn
+            .writer
+            .input(chunk)
+            .await
+            .map_err(|e| (ExitCode::from(1), e.to_string()))?;
+        let chunk_deadline = Instant::now() + WS_OP_TIMEOUT;
+        loop {
+            let now = Instant::now();
+            if now >= chunk_deadline {
+                return Err((
+                    ExitCode::from(1),
+                    "timeout waiting for input reply".to_owned(),
+                ));
+            }
+            let frame = timeout(chunk_deadline - now, conn.reader.next_frame())
+                .await
+                .map_err(|_| {
+                    (
+                        ExitCode::from(1),
+                        "timeout waiting for input reply".to_owned(),
+                    )
+                })?
+                .map_err(|e| (ExitCode::from(1), e.to_string()))?;
+            if let IncomingFrame::Reply(reply) = frame {
+                pending
+                    .accept(&reply)
+                    .map_err(|e| (ExitCode::from(1), e.to_string()))?;
+                break;
+            }
+        }
+    }
+    Ok(json!({ "pasted_bytes": bytes.len() }))
+}
+
 fn main() -> ExitCode {
     let action = match parse_args(std::env::args().skip(1)) {
         Ok(action) => action,
@@ -480,20 +954,23 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let (url, pane, cols, rows) = match action {
-        CliAction::Help => {
-            print!("{}", usage());
-            return ExitCode::SUCCESS;
-        }
-        CliAction::Run {
-            url,
-            pane,
-            cols,
-            rows,
-        } => (url, pane, cols, rows),
+    if matches!(action, CliAction::Help) {
+        print!("{}", usage());
+        return ExitCode::SUCCESS;
+    }
+
+    let url_str = match &action {
+        CliAction::Run { url, .. }
+        | CliAction::UploadImage { url, .. }
+        | CliAction::UploadFile { url, .. }
+        | CliAction::ClipboardPaste { url, .. }
+        | CliAction::Questions { url }
+        | CliAction::Answer { url, .. }
+        | CliAction::Notices { url } => url.clone(),
+        CliAction::Help => unreachable!(),
     };
 
-    let endpoint = match Endpoint::parse(&url) {
+    let base_endpoint = match Endpoint::parse(&url_str) {
         Ok(ep) => ep,
         Err(err) => {
             eprintln!("soda-tui: {err}");
@@ -519,59 +996,244 @@ fn main() -> ExitCode {
         }
     };
 
-    rt.block_on(async move {
-        let initial = match endpoint.connect(pane, &session).await {
-            Ok(conn) => conn,
-            Err(ConnError::Unauthorized) => {
-                eprintln!("soda-tui: authentication rejected");
-                return ExitCode::from(3);
-            }
-            Err(err) => {
-                eprintln!("soda-tui: {err}");
-                return ExitCode::from(1);
-            }
-        };
-
-        let run_id = initial.target.run_id;
-        let scope = initial.tab_scope();
-        let heading = format!("Sodashitsu TUI · Ctrl+B q で離脱");
-        let guard = console::ConsoleGuard::enter();
-        let size = guard.size(cols, rows);
-        let mut input_rx = spawn_stdin_reader();
-        let mut decoder = PrefixDecoder::default();
-        let mut queued_input = VecDeque::new();
-        let mut current = initial;
-
-        loop {
-            match run_connected(
-                current,
-                size,
-                &heading,
-                &mut input_rx,
-                &mut decoder,
-                &mut queued_input,
-            )
-            .await
-            {
-                SessionOutcome::Detached => return ExitCode::SUCCESS,
-                SessionOutcome::Fatal(code, msg) => {
-                    if !msg.is_empty() {
-                        eprintln!("soda-tui: {msg}");
-                    }
+    match action {
+        CliAction::Help => ExitCode::SUCCESS,
+        CliAction::UploadImage { pane, file, .. } => rt.block_on(async move {
+            let bytes = match read_bounded_file(&file) {
+                Ok(b) => b,
+                Err((code, msg)) => {
+                    eprintln!("soda-tui: {msg}");
                     return code;
                 }
-                SessionOutcome::Reconnect => {
-                    match reconnect_same_run(&endpoint, pane, &session, scope, run_id, size).await {
-                        Ok(next) => current = next,
-                        Err((code, msg)) => {
-                            eprintln!("soda-tui: {msg}");
+            };
+            let conn = match base_endpoint.connect(pane, &session).await {
+                Ok(c) => c,
+                Err(ConnError::Unauthorized) => {
+                    eprintln!("soda-tui: authentication rejected");
+                    return ExitCode::from(3);
+                }
+                Err(err) => {
+                    eprintln!("soda-tui: {err}");
+                    return ExitCode::from(1);
+                }
+            };
+            match base_endpoint
+                .upload_clipboard(&session, conn.clipboard, "image/png", bytes)
+                .await
+            {
+                Ok(path) => {
+                    println!("{}", json!({ "path": path }));
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    let (code, msg) = map_upload_err(err);
+                    eprintln!("soda-tui: {msg}");
+                    code
+                }
+            }
+        }),
+        CliAction::UploadFile { pane, file, .. } => rt.block_on(async move {
+            let file_name = match file.file_name().and_then(|n| n.to_str()) {
+                Some(n) if !n.is_empty() => n.to_owned(),
+                _ => {
+                    eprintln!("soda-tui: invalid file name");
+                    return ExitCode::from(2);
+                }
+            };
+            let bytes = match read_bounded_file(&file) {
+                Ok(b) => b,
+                Err((code, msg)) => {
+                    eprintln!("soda-tui: {msg}");
+                    return code;
+                }
+            };
+            let conn = match base_endpoint.connect(pane, &session).await {
+                Ok(c) => c,
+                Err(ConnError::Unauthorized) => {
+                    eprintln!("soda-tui: authentication rejected");
+                    return ExitCode::from(3);
+                }
+                Err(err) => {
+                    eprintln!("soda-tui: {err}");
+                    return ExitCode::from(1);
+                }
+            };
+            match base_endpoint
+                .upload_dropped_file(&session, conn.clipboard, &file_name, bytes)
+                .await
+            {
+                Ok(path) => {
+                    println!("{}", json!({ "path": path }));
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    let (code, msg) = map_upload_err(err);
+                    eprintln!("soda-tui: {msg}");
+                    code
+                }
+            }
+        }),
+        CliAction::ClipboardPaste { pane, .. } => rt.block_on(async move {
+            match run_clipboard_paste(&base_endpoint, pane, &session).await {
+                Ok(val) => {
+                    println!("{val}");
+                    ExitCode::SUCCESS
+                }
+                Err((code, msg)) => {
+                    eprintln!("soda-tui: {msg}");
+                    code
+                }
+            }
+        }),
+        CliAction::Questions { url } => rt.block_on(async move {
+            let mut ws = match open_question_ws(&url, &session).await {
+                Ok(ws) => ws,
+                Err((code, msg)) => {
+                    eprintln!("soda-tui: {msg}");
+                    return code;
+                }
+            };
+            match ws_rpc_call(&mut ws, 2, "question_list", None).await {
+                Ok(res) => {
+                    println!("{res}");
+                    ExitCode::SUCCESS
+                }
+                Err((code, msg)) => {
+                    eprintln!("soda-tui: {msg}");
+                    code
+                }
+            }
+        }),
+        CliAction::Answer {
+            url,
+            question,
+            run,
+            answers,
+        } => rt.block_on(async move {
+            let mut ws = match open_question_ws(&url, &session).await {
+                Ok(ws) => ws,
+                Err((code, msg)) => {
+                    eprintln!("soda-tui: {msg}");
+                    return code;
+                }
+            };
+            let params = match answers {
+                Some(ans) => json!({
+                    "id": question.to_string(),
+                    "run_id": run.to_string(),
+                    "action": "answer",
+                    "answers": ans,
+                }),
+                None => json!({
+                    "id": question.to_string(),
+                    "run_id": run.to_string(),
+                    "action": "cancel",
+                }),
+            };
+            match ws_rpc_call(&mut ws, 2, "question_respond", Some(params)).await {
+                Ok(res) => {
+                    println!("{res}");
+                    ExitCode::SUCCESS
+                }
+                Err((code, msg)) => {
+                    eprintln!("soda-tui: {msg}");
+                    code
+                }
+            }
+        }),
+        CliAction::Notices { url } => rt.block_on(async move {
+            let lb = match Loopback::parse(&url) {
+                Ok(lb) => lb,
+                Err(err) => {
+                    eprintln!("soda-tui: {err:?}");
+                    return ExitCode::from(2);
+                }
+            };
+            match lb.api_get(&session, "/api/v1/extension-notices").await {
+                Ok(resp) if resp.status.is_success() => {
+                    let text = String::from_utf8_lossy(&resp.body);
+                    println!("{}", text.trim());
+                    ExitCode::SUCCESS
+                }
+                Err(HttpError::Unauthorized) => {
+                    eprintln!("soda-tui: authentication rejected");
+                    ExitCode::from(3)
+                }
+                Ok(resp) => {
+                    eprintln!("soda-tui: HTTP {}", resp.status.as_u16());
+                    ExitCode::from(1)
+                }
+                Err(err) => {
+                    eprintln!("soda-tui: {err:?}");
+                    ExitCode::from(1)
+                }
+            }
+        }),
+        CliAction::Run {
+            pane,
+            cols,
+            rows,
+            inline_images,
+            ..
+        } => {
+            let endpoint = base_endpoint.with_inline_images(inline_images);
+            rt.block_on(async move {
+                let initial = match endpoint.connect(pane, &session).await {
+                    Ok(conn) => conn,
+                    Err(ConnError::Unauthorized) => {
+                        eprintln!("soda-tui: authentication rejected");
+                        return ExitCode::from(3);
+                    }
+                    Err(err) => {
+                        eprintln!("soda-tui: {err}");
+                        return ExitCode::from(1);
+                    }
+                };
+
+                let run_id = initial.target.run_id;
+                let scope = initial.tab_scope();
+                let heading = "Sodashitsu TUI · Ctrl+B q で離脱".to_owned();
+                let guard = console::ConsoleGuard::enter();
+                let size = guard.size(cols, rows);
+                let mut input_rx = spawn_stdin_reader();
+                let mut decoder = PrefixDecoder::default();
+                let mut queued_input = VecDeque::new();
+                let mut current = initial;
+
+                loop {
+                    match run_connected(
+                        current,
+                        size,
+                        &heading,
+                        &mut input_rx,
+                        &mut decoder,
+                        &mut queued_input,
+                    )
+                    .await
+                    {
+                        SessionOutcome::Detached => return ExitCode::SUCCESS,
+                        SessionOutcome::Fatal(code, msg) => {
+                            if !msg.is_empty() {
+                                eprintln!("soda-tui: {msg}");
+                            }
                             return code;
+                        }
+                        SessionOutcome::Reconnect => {
+                            match reconnect_same_run(&endpoint, pane, &session, scope, run_id, size)
+                                .await
+                            {
+                                Ok(next) => current = next,
+                                Err((code, msg)) => {
+                                    eprintln!("soda-tui: {msg}");
+                                    return code;
+                                }
+                            }
                         }
                     }
                 }
-            }
+            })
         }
-    })
+    }
 }
 
 #[cfg(test)]
@@ -582,6 +1244,7 @@ mod tests {
     fn cli_parses_valid_and_rejects_invalid_args() {
         assert_eq!(parse_args(["--help"]), Ok(CliAction::Help));
         let pane_str = "5b15d403-f80e-4307-b7ab-cc6db37a6678";
+        let run_str = "11111111-1111-4111-8111-111111111111";
         assert_eq!(
             parse_args([
                 "--url",
@@ -592,18 +1255,126 @@ mod tests {
                 "100",
                 "--rows",
                 "30",
+                "--inline-images",
             ]),
             Ok(CliAction::Run {
                 url: "http://127.0.0.1:4400".to_owned(),
                 pane: Uuid::parse_str(pane_str).unwrap(),
                 cols: Some(100),
                 rows: Some(30),
+                inline_images: true,
+            })
+        );
+        assert_eq!(
+            parse_args([
+                "upload-image",
+                "--url",
+                "http://127.0.0.1:4400",
+                "--pane",
+                pane_str,
+                "--file",
+                "sample.png",
+            ]),
+            Ok(CliAction::UploadImage {
+                url: "http://127.0.0.1:4400".to_owned(),
+                pane: Uuid::parse_str(pane_str).unwrap(),
+                file: PathBuf::from("sample.png"),
+            })
+        );
+        assert_eq!(
+            parse_args([
+                "upload-file",
+                "--url",
+                "http://127.0.0.1:4400",
+                "--pane",
+                pane_str,
+                "--file",
+                "note.txt",
+            ]),
+            Ok(CliAction::UploadFile {
+                url: "http://127.0.0.1:4400".to_owned(),
+                pane: Uuid::parse_str(pane_str).unwrap(),
+                file: PathBuf::from("note.txt"),
+            })
+        );
+        assert_eq!(
+            parse_args([
+                "clipboard-paste",
+                "--url",
+                "http://127.0.0.1:4400",
+                "--pane",
+                pane_str,
+            ]),
+            Ok(CliAction::ClipboardPaste {
+                url: "http://127.0.0.1:4400".to_owned(),
+                pane: Uuid::parse_str(pane_str).unwrap(),
+            })
+        );
+        assert_eq!(
+            parse_args(["questions", "--url", "http://127.0.0.1:4400"]),
+            Ok(CliAction::Questions {
+                url: "http://127.0.0.1:4400".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_args([
+                "answer",
+                "--url",
+                "http://127.0.0.1:4400",
+                "--question",
+                pane_str,
+                "--run",
+                run_str,
+                "--answers",
+                r#"{"q1":"a"}"#,
+            ]),
+            Ok(CliAction::Answer {
+                url: "http://127.0.0.1:4400".to_owned(),
+                question: Uuid::parse_str(pane_str).unwrap(),
+                run: Uuid::parse_str(run_str).unwrap(),
+                answers: Some(json!({"q1": "a"})),
+            })
+        );
+        assert_eq!(
+            parse_args([
+                "answer",
+                "--url",
+                "http://127.0.0.1:4400",
+                "--question",
+                pane_str,
+                "--run",
+                run_str,
+                "--cancel",
+            ]),
+            Ok(CliAction::Answer {
+                url: "http://127.0.0.1:4400".to_owned(),
+                question: Uuid::parse_str(pane_str).unwrap(),
+                run: Uuid::parse_str(run_str).unwrap(),
+                answers: None,
+            })
+        );
+        assert_eq!(
+            parse_args(["notices", "--url", "http://127.0.0.1:4400"]),
+            Ok(CliAction::Notices {
+                url: "http://127.0.0.1:4400".to_owned(),
             })
         );
         assert!(parse_args(["--url", "http://127.0.0.1:4400"]).is_err());
         assert!(parse_args(["--pane", pane_str]).is_err());
         assert!(parse_args(["--url", "http://127.0.0.1:4400", "--pane", "not-a-uuid"]).is_err());
         assert!(parse_args(["--unknown"]).is_err());
+        assert!(
+            parse_args([
+                "answer",
+                "--url",
+                "http://127.0.0.1:4400",
+                "--question",
+                pane_str,
+                "--run",
+                run_str,
+            ])
+            .is_err()
+        );
     }
 
     #[test]

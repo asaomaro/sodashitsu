@@ -1,4 +1,5 @@
 use super::{Endpoint, Error, Target, decode};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, StatusCode, body::Bytes, client::conn::http1, header};
 use hyper_util::rt::TokioIo;
@@ -22,6 +23,10 @@ pub struct ClipboardTarget {
 impl ClipboardTarget {
     pub(super) fn new(connection: Uuid, target: Target) -> Self {
         Self { connection, target }
+    }
+
+    pub fn connection_id(&self) -> Uuid {
+        self.connection
     }
 }
 
@@ -123,6 +128,122 @@ impl Endpoint {
             }
         }
     }
+
+    pub async fn upload_dropped_file(
+        &self,
+        session: &str,
+        scope: ClipboardTarget,
+        file_name: &str,
+        bytes: Vec<u8>,
+    ) -> Result<String, UploadError> {
+        let trimmed = file_name.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 255
+            || trimmed.contains('/')
+            || trimmed.contains('\\')
+            || trimmed == "."
+            || trimmed == ".."
+            || trimmed.chars().any(char::is_control)
+        {
+            return Err(UploadError::Invalid);
+        }
+        let max_bytes = 16 * 1024 * 1024;
+        if bytes.len() > max_bytes {
+            return Err(UploadError::Limit);
+        }
+        let pane = scope.target.pane_id;
+        let encoded_name = URL_SAFE_NO_PAD.encode(trimmed.as_bytes());
+        let request = self
+            .request(&format!("/api/v1/panes/{pane}/dropped-file"), session)
+            .method(Method::POST)
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .header(header::CONTENT_LENGTH, bytes.len().to_string())
+            .header("soda-connection-id", scope.connection.to_string())
+            .header("soda-run-id", scope.target.run_id.to_string())
+            .header("soda-file-name", encoded_name)
+            .header("soda-file-length", bytes.len().to_string())
+            .body(Full::new(Bytes::from(bytes)))
+            .map_err(|_| UploadError::Failed)?;
+        let (status, reply) = timeout(UPLOAD_TIME, async {
+            let stream = self.connect_http().await.map_err(|error| match error {
+                Error::Unauthorized => UploadError::Unauthorized,
+                _ => UploadError::Failed,
+            })?;
+            let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
+                .await
+                .map_err(|_| UploadError::Failed)?;
+            let exchange = async {
+                let mut response = sender
+                    .send_request(request)
+                    .await
+                    .map_err(|_| UploadError::Failed)?;
+                let status = response.status();
+                let mut received = Vec::new();
+                while let Some(frame) = response.body_mut().frame().await {
+                    let frame = frame.map_err(|_| UploadError::Failed)?;
+                    if let Some(chunk) = frame.data_ref() {
+                        if received.len() + chunk.len() > REPLY_BYTES {
+                            return Err(UploadError::Failed);
+                        }
+                        received.extend_from_slice(chunk);
+                    }
+                }
+                Ok::<(StatusCode, Vec<u8>), UploadError>((status, received))
+            };
+            tokio::pin!(exchange);
+            tokio::select! {
+                biased;
+                result = &mut exchange => result,
+                result = connection => {
+                    result.map_err(|_| UploadError::Failed)?;
+                    exchange.await
+                }
+            }
+        })
+        .await
+        .map_err(|_| UploadError::Timeout)??;
+        match status {
+            StatusCode::OK | StatusCode::CREATED => dropped_file_path(&reply),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(UploadError::Unauthorized),
+            StatusCode::CONFLICT | StatusCode::GONE | StatusCode::NOT_FOUND => {
+                Err(UploadError::Changed)
+            }
+            StatusCode::TOO_MANY_REQUESTS => Err(UploadError::Busy),
+            StatusCode::PAYLOAD_TOO_LARGE => Err(UploadError::Limit),
+            StatusCode::BAD_REQUEST | StatusCode::UNSUPPORTED_MEDIA_TYPE => {
+                Err(UploadError::Invalid)
+            }
+            _ => Err(UploadError::Failed),
+        }
+    }
+}
+
+fn is_safe_posix_server_path(raw: &str) -> bool {
+    raw.starts_with('/')
+        && raw.len() <= MAX_PATH_BYTES
+        && !raw.chars().any(char::is_control)
+        && !raw.split('/').any(|seg| seg == "..")
+}
+
+fn dropped_file_path(bytes: &[u8]) -> Result<String, UploadError> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct DropReply {
+        path: String,
+    }
+    let reply: DropReply = decode(bytes).map_err(|_| UploadError::Failed)?;
+    if !is_safe_posix_server_path(&reply.path) {
+        return Err(UploadError::Failed);
+    }
+    let mut parts = reply.path.rsplit('/');
+    let file_name = parts.next().unwrap_or("");
+    let drop_dir = parts.next().unwrap_or("");
+    let parent_dir = parts.next().unwrap_or("");
+    if file_name.is_empty() || !drop_dir.starts_with("soda-drop-") || parent_dir != "dropped-files"
+    {
+        return Err(UploadError::Failed);
+    }
+    Ok(reply.path)
 }
 
 fn image_path(bytes: &[u8], format: Format) -> Result<String, UploadError> {
@@ -133,20 +254,19 @@ fn image_path(bytes: &[u8], format: Format) -> Result<String, UploadError> {
     }
     let reply: ImageReply = decode(bytes).map_err(|_| UploadError::Failed)?;
     let path = Path::new(&reply.path);
-    if !path.is_absolute()
+    let parent_is_dir = reply
+        .path
+        .rsplit('/')
+        .nth(1)
+        .is_some_and(|dir| dir == DIRECTORY);
+    let file_str = reply.path.rsplit('/').next().unwrap_or("");
+    if !(path.is_absolute() || is_safe_posix_server_path(&reply.path))
         || reply.path.len() > MAX_PATH_BYTES
         || reply.path.chars().any(char::is_control)
-        || path
-            .parent()
-            .and_then(Path::file_name)
-            .and_then(|name| name.to_str())
-            != Some(DIRECTORY)
-        || path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(ImageName::parse)
-            .is_none()
-        || path.extension().and_then(|extension| extension.to_str()) != Some(format.extension())
+        || reply.path.split('/').any(|seg| seg == "..")
+        || !parent_is_dir
+        || ImageName::parse(file_str).is_none()
+        || !file_str.ends_with(&format!(".{}", format.extension()))
     {
         return Err(UploadError::Failed);
     }
