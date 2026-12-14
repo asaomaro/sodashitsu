@@ -5,7 +5,7 @@
       AC: AC1
       対象: `crates/desktop-assistant/Cargo.toml`, `crates/desktop-assistant/src/lib.rs`, `crates/desktop-assistant/src/windows_assistant.rs`, `crates/desktop-assistant/src/windows_assistant_main.rs`
       検証: `rustfmt --edition 2024 --check`、Linux `CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-desktop-assistant --lib windows_assistant`・`--bin soda-desktop-assistant-win` および Linux リリースビルド、Windows MSVC `cargo.exe test --release --locked -p sodashitsu-desktop-assistant --lib windows_assistant`・`--bin soda-desktop-assistant-win` およびリリースビルド（`soda-desktop-assistant-win.exe`）を通す。
-- [ ] T2: Windows 11 実機 4 種 Win32 窓＋設定 fail-closed＋認証境界スモークの実装と実行
+- [x] T2: Windows 11 実機 4 種 Win32 窓＋設定 fail-closed＋認証境界スモークの実装と実行
       AC: AC1, AC2
       対象: `scripts/smoke_windows_desktop_assistant.py`
       検証: `python3 -m py_compile scripts/smoke_windows_desktop_assistant.py && timeout -k 5 120 python3 scripts/smoke_windows_desktop_assistant.py` を実行し、Windows 11 実機 `soda-desktop-assistant-win.exe`（PE `MZ`・SHA-256）での境界 exit 0/1/2/3、設定 schema 1 永続化＆schema 2 fail-closed、4 種実 Win32 窓の可視観測・`WM_CLOSE` exit 0、およびサーバー PTY 継続を確認する。
