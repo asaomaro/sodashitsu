@@ -5,7 +5,7 @@
       AC: AC1
       対象: `crates/desktop-assistant/Cargo.toml`, `crates/desktop-assistant/src/lib.rs`, `crates/desktop-assistant/src/windows_voice.rs`, `crates/desktop-assistant/src/voice_main.rs`
       検証: `rustfmt --edition 2024 --check`、Linux `CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-desktop-assistant --lib windows_voice`・`--bin soda-desktop-voice` および Linux リリースビルド、Windows MSVC `cargo.exe test --release --locked -p sodashitsu-desktop-assistant --lib windows_voice`・`--bin soda-desktop-voice` およびリリースビルド（`soda-desktop-voice.exe`）を通す。
-- [ ] T2: Windows 11 実機 Python 合成＋`waveOut` 再生・停止・再再生スモークの実装と実行
+- [x] T2: Windows 11 実機 Python 合成＋`waveOut` 再生・停止・再再生スモークの実装と実行
       AC: AC1, AC2
       対象: `scripts/smoke_windows_voice.py`
       検証: `python3 -m py_compile scripts/smoke_windows_voice.py && timeout -k 5 120 python3 scripts/smoke_windows_voice.py` を実行し、Windows 11 実機 `soda-desktop-voice.exe`（PE `MZ`・SHA-256）と実 `C:\Python314\python.exe` でのデバイス列挙・`speakers`・`synthesize` 非上書き保護・`speak` 完了・`"stop\n"` 即時停止＆同デバイス再再生・残留 `python.exe` 0 件・不正 WAV／不明デバイス拒否を確認する。
