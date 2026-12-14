@@ -3,12 +3,18 @@ import {stdio,appCall} from '@sodashitsu/extension-sdk';
 import {uuid} from '../src/wire.mjs';
 const MAX=18446744073709551615n;
 let session;
+const enableNotices=process.argv.includes('--enable-notices');
 try {
  session=await stdio();
- const registered=await session.call('app.register',{operations:[
+ const operations=[
   {name:'increment',description:'カウンターを増やす',input_schema:{type:'object',properties:{amount:{type:'integer',minimum:0}},additionalProperties:false}},
   {name:'echo',description:'入力をそのまま返す',input_schema:{type:'object'}}
- ]});
+ ];
+ if(enableNotices){
+  operations.push({name:'notify',description:'拡張通知を発行する',input_schema:{type:'object'}});
+  operations.push({name:'revoke_notice',description:'拡張通知を失効する',input_schema:{type:'object'}});
+ }
+ const registered=await session.call('app.register',{operations});
  const key=registered?.key,version=registered?.version;
  if(typeof key!=='string'||!uuid(version))throw Error('missing registration');
  let count=0n,faces=[];
@@ -56,7 +62,7 @@ try {
    let reply;
    try {
     if(target.run_id!==session.hello.runId||target.extension_key!==key||target.registration_version!==version||!faces.some(face=>face.instance===target.instance_id&&face.pane===target.pane_id))throw Error('stale target');
-    const result=call.operation==='increment'?increment(call.params):call.operation==='echo'?call.params:(()=>{throw Error('unknown operation');})();
+    const result=call.operation==='increment'?increment(call.params):call.operation==='echo'?call.params:(enableNotices&&call.operation==='notify')?await session.call('notice.publish',call.params):(enableNotices&&call.operation==='revoke_notice')?await session.call('notice.revoke',call.params):(()=>{throw Error('unknown operation');})();
     await refresh();reply={call_id:call.call_id,ok:true,result};
    }catch{reply={call_id:call.call_id,ok:false,error:'operation rejected or display update incomplete'};}
    await session.call('app.result',reply);continue;

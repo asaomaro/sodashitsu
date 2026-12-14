@@ -3,6 +3,7 @@ mod control;
 #[cfg(test)]
 pub(in crate::runtime) use control::ScreenPorts;
 mod journal;
+pub(crate) mod notices;
 mod package;
 mod package_management;
 mod registration;
@@ -81,6 +82,7 @@ pub(super) struct Host {
     apps: Arc<crate::runtime::apps::Broker>,
     artifacts: Option<Arc<crate::runtime::artifacts::Broker>>,
     tasks: Option<Arc<crate::runtime::tasks::Broker>>,
+    notices: Arc<notices::ExtensionNotices>,
     send: mpsc::Sender<Job>,
     startup: Arc<Mutex<Startup>>,
     journal: Arc<Journal>,
@@ -219,15 +221,18 @@ impl Host {
             std::env::var_os("PATH").unwrap_or_default(),
         )?;
         tasks.bind(task_hub)?;
+        let notices = Arc::new(notices::ExtensionNotices::default());
         let ports = Arc::new(
             control::ScreenPorts::new(clients.clone(), displays.clone(), Some(apps.clone()))?
                 .with_artifacts(artifacts.clone())
-                .with_tasks(tasks.clone()),
+                .with_tasks(tasks.clone())
+                .with_notices(notices.clone()),
         );
         let controller = Controller::with_ports(options, ports).map_err(controller_error)?;
         let mut host = Self::own(controller, files, clients, auth, source, displays, apps)?;
         host.artifacts = Some(artifacts);
         host.tasks = Some(tasks);
+        host.notices = notices;
         Ok(host)
     }
     fn own(
@@ -264,6 +269,7 @@ impl Host {
             apps,
             artifacts: None,
             tasks: None,
+            notices: Arc::new(notices::ExtensionNotices::default()),
             send,
             startup,
             journal,
@@ -282,6 +288,9 @@ impl Host {
     }
     pub fn displays(&self) -> Arc<Broker> {
         self.displays.clone()
+    }
+    pub(crate) fn notices(&self) -> Arc<notices::ExtensionNotices> {
+        self.notices.clone()
     }
     pub fn view(&self) -> Value {
         let startup = self.startup.lock().unwrap_or_else(|p| p.into_inner());

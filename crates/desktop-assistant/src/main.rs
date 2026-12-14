@@ -174,17 +174,47 @@ mod linux {
         }
         let (updates, display) = watch::channel(Update::connecting());
         let (actions, requests) = mpsc::channel(1);
+        let (ext_cmd_tx, mut ext_cmd_rx) = mpsc::channel::<ExtNoticeCmd>(8);
+        let (ext_evt_tx, ext_evt_rx) = mpsc::channel::<ExtNoticeEvt>(16);
         let endpoint = options.endpoint;
+        let worker_session = options.session.clone();
         let worker = match Worker::start("soda-notices", move |cancelled| async move {
-            notices::follow(
+            let (notice_cancel_tx, notice_cancel_rx) = tokio::sync::oneshot::channel();
+            let (ext_cancel_tx, mut ext_cancel_rx) = tokio::sync::oneshot::channel();
+            tokio::spawn(async move {
+                let _ = cancelled.await;
+                let _ = notice_cancel_tx.send(());
+                let _ = ext_cancel_tx.send(());
+            });
+            let notice_fut = notices::follow(
                 options.endpoint,
                 &options.session,
                 options.workspace,
                 updates,
                 Some(requests),
-                cancelled,
-            )
-            .await;
+                notice_cancel_rx,
+            );
+            let ext_fut = async move {
+                loop {
+                    tokio::select! {
+                        _ = &mut ext_cancel_rx => break,
+                        cmd = ext_cmd_rx.recv() => {
+                            let Some(cmd) = cmd else { break; };
+                            match cmd {
+                                ExtNoticeCmd::List => {
+                                    let res = sodashitsu_desktop_assistant::extension_notices::list_notices(endpoint, &worker_session).await;
+                                    let _ = ext_evt_tx.send(ExtNoticeEvt::Listed(res)).await;
+                                }
+                                ExtNoticeCmd::Confirm(notice) => {
+                                    let res = sodashitsu_desktop_assistant::extension_notices::confirm_open(endpoint, &worker_session, &notice).await;
+                                    let _ = ext_evt_tx.send(ExtNoticeEvt::Confirmed(res)).await;
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            tokio::join!(notice_fut, ext_fut);
         }) {
             Ok(worker) => worker,
             Err(_) => {
@@ -192,7 +222,7 @@ mod linux {
                 return ExitCode::from(1);
             }
         };
-        let _window = window(display, endpoint, actions);
+        let _window = window(display, endpoint, actions, ext_cmd_tx, ext_evt_rx);
         gtk::main();
         if !worker.stop() {
             eprintln!("the desktop notice connection ended unexpectedly");
@@ -358,10 +388,63 @@ mod linux {
         }
     }
 
+    enum ExtNoticeCmd {
+        List,
+        Confirm(sodashitsu_desktop_assistant::extension_notices::ExtensionNotice),
+    }
+
+    enum ExtNoticeEvt {
+        Listed(
+            Result<
+                Vec<sodashitsu_desktop_assistant::extension_notices::ExtensionNotice>,
+                sodashitsu_desktop_assistant::extension_notices::NoticeError,
+            >,
+        ),
+        Confirmed(
+            Result<
+                sodashitsu_desktop_assistant::extension_notices::ConfirmStatus,
+                sodashitsu_desktop_assistant::extension_notices::NoticeError,
+            >,
+        ),
+    }
+
+    fn reap_ext_children(children: &mut Vec<std::process::Child>) {
+        children.retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_))));
+    }
+
+    fn terminate_ext_children(children: &mut Vec<std::process::Child>) {
+        for child in children.iter_mut() {
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        children.clear();
+    }
+
+    fn spawn_ext_webview(endpoint: Loopback) -> Result<std::process::Child, String> {
+        let exe = std::env::current_exe().map_err(|e| format!("バイナリー位置取得失敗: {e}"))?;
+        let webview = exe
+            .parent()
+            .ok_or_else(|| "親ディレクトリーが見つかりません".to_owned())?
+            .join("soda-desktop-webview");
+        std::process::Command::new(&webview)
+            .arg("--url")
+            .arg(format!("http://{}", endpoint.address()))
+            .env_remove("SODA_SESSION")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("専用窓の起動失敗: {e}"))
+    }
+
     fn window(
         mut updates: watch::Receiver<Update>,
         endpoint: Loopback,
         actions: mpsc::Sender<Action>,
+        ext_cmd_tx: mpsc::Sender<ExtNoticeCmd>,
+        mut ext_evt_rx: mpsc::Receiver<ExtNoticeEvt>,
     ) -> gtk::Window {
         let window = gtk::Window::builder()
             .title("操舵室の待機通知")
@@ -417,6 +500,70 @@ mod linux {
             }
         });
         layout.pack_end(&close, false, false, 0);
+        // Extension notifications panel (T7.14.notification)
+        let ext_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let ext_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let ext_refresh = gtk::Button::with_label("拡張通知を更新");
+        if let Some(acc) = ext_refresh.accessible() {
+            acc.set_name("拡張通知を更新");
+        }
+        let ext_combo = gtk::ComboBoxText::new();
+        if let Some(acc) = ext_combo.accessible() {
+            acc.set_name("拡張通知");
+        }
+        let ext_open = gtk::Button::with_label("拡張へ進む");
+        ext_open.set_sensitive(false);
+        if let Some(acc) = ext_open.accessible() {
+            acc.set_name("拡張へ進む");
+        }
+        ext_row.pack_start(&ext_refresh, false, false, 0);
+        ext_row.pack_start(&ext_combo, true, true, 0);
+        ext_row.pack_end(&ext_open, false, false, 0);
+        ext_box.pack_start(&ext_row, false, false, 0);
+
+        let ext_result = gtk::Label::new(Some("拡張通知: 未取得"));
+        ext_result.set_xalign(0.0);
+        ext_result.set_line_wrap(true);
+        ext_result.set_selectable(true);
+        if let Some(acc) = ext_result.accessible() {
+            acc.set_name("拡張通知結果");
+        }
+        ext_box.pack_start(&ext_result, false, false, 0);
+        layout.pack_start(&ext_box, false, false, 0);
+
+        let ext_items: Rc<
+            RefCell<Vec<sodashitsu_desktop_assistant::extension_notices::ExtensionNotice>>,
+        > = Rc::new(RefCell::new(Vec::new()));
+        let ext_children: Rc<RefCell<Vec<std::process::Child>>> = Rc::new(RefCell::new(Vec::new()));
+
+        {
+            let tx = ext_cmd_tx.clone();
+            let res_label = ext_result.clone();
+            ext_refresh.connect_clicked(move |_| {
+                res_label.set_label("拡張通知を取得中...");
+                let _ = tx.try_send(ExtNoticeCmd::List);
+            });
+        }
+        {
+            let tx = ext_cmd_tx.clone();
+            let items_ref = Rc::clone(&ext_items);
+            let combo_ref = ext_combo.clone();
+            let res_label = ext_result.clone();
+            ext_open.connect_clicked(move |_| {
+                let Some(idx) = combo_ref.active() else {
+                    res_label.set_label("拡張通知が選択されていません");
+                    return;
+                };
+                let items = items_ref.borrow();
+                let Some(item) = items.get(idx as usize).cloned() else {
+                    res_label.set_label("拡張通知が見つかりません");
+                    return;
+                };
+                res_label.set_label("拡張通知を確認中...");
+                let _ = tx.try_send(ExtNoticeCmd::Confirm(item));
+            });
+        }
+
         window.add(&layout);
 
         let initial = updates.borrow_and_update().clone();
@@ -433,9 +580,67 @@ mod linux {
                 update.rendered();
             }
         });
+        let ext_watcher = {
+            let items_ref = Rc::clone(&ext_items);
+            let combo_ref = ext_combo.clone();
+            let open_ref = ext_open.clone();
+            let res_label = ext_result.clone();
+            let children_ref = Rc::clone(&ext_children);
+            glib::MainContext::default().spawn_local(async move {
+                while let Some(evt) = ext_evt_rx.recv().await {
+                    match evt {
+                        ExtNoticeEvt::Listed(Ok(items)) => {
+                            combo_ref.remove_all();
+                            for item in &items {
+                                combo_ref.append_text(&item.display_label());
+                            }
+                            let has = !items.is_empty();
+                            if has {
+                                combo_ref.set_active(Some(0));
+                                res_label.set_label(&format!("拡張通知: {} 件取得", items.len()));
+                            } else {
+                                res_label.set_label("拡張通知はありません");
+                            }
+                            open_ref.set_sensitive(has);
+                            *items_ref.borrow_mut() = items;
+                        }
+                        ExtNoticeEvt::Listed(Err(err)) => {
+                            combo_ref.remove_all();
+                            items_ref.borrow_mut().clear();
+                            open_ref.set_sensitive(false);
+                            res_label.set_label(&err.to_string());
+                        }
+                        ExtNoticeEvt::Confirmed(Ok(
+                            sodashitsu_desktop_assistant::extension_notices::ConfirmStatus::Current,
+                        )) => {
+                            let mut list = children_ref.borrow_mut();
+                            reap_ext_children(&mut list);
+                            match spawn_ext_webview(endpoint) {
+                                Ok(child) => {
+                                    list.push(child);
+                                    res_label.set_label("拡張専用窓を開きました");
+                                }
+                                Err(msg) => res_label.set_label(&msg),
+                            }
+                        }
+                        ExtNoticeEvt::Confirmed(Ok(
+                            sodashitsu_desktop_assistant::extension_notices::ConfirmStatus::Stale,
+                        )) => {
+                            res_label.set_label("この拡張通知は失効しました");
+                        }
+                        ExtNoticeEvt::Confirmed(Err(err)) => {
+                            res_label.set_label(&err.to_string());
+                        }
+                    }
+                }
+            })
+        };
+        let ext_children_cleanup = Rc::clone(&ext_children);
         window.connect_destroy(move |_| {
             launcher.alive.set(false);
             watcher.abort();
+            ext_watcher.abort();
+            terminate_ext_children(&mut ext_children_cleanup.borrow_mut());
             gtk::main_quit();
         });
         window

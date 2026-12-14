@@ -95,13 +95,19 @@ async fn refresh(client: &Client, faces: &mut [Face], count: u64) -> Result<()> 
     Ok(())
 }
 async fn run() -> Result<()> {
+    let enable_notices = std::env::args().any(|a| a == "--enable-notices");
     let mut session = Session::stdio(Options::default()).await?;
     let run = session.hello().run_id();
     let client = session.client();
-    let registered=rpc(&client,"app.register",json!({"operations":[
-        {"name":"increment","description":"カウンターを増やす","input_schema":{"type":"object","properties":{"amount":{"type":"integer","minimum":0}},"additionalProperties":false}},
-        {"name":"echo","description":"入力をそのまま返す","input_schema":{"type":"object"}}
-    ]})).await?;
+    let mut ops = vec![
+        json!({"name":"increment","description":"カウンターを増やす","input_schema":{"type":"object","properties":{"amount":{"type":"integer","minimum":0}},"additionalProperties":false}}),
+        json!({"name":"echo","description":"入力をそのまま返す","input_schema":{"type":"object"}}),
+    ];
+    if enable_notices {
+        ops.push(json!({"name":"notify","description":"拡張通知を発行する","input_schema":{"type":"object"}}));
+        ops.push(json!({"name":"revoke_notice","description":"拡張通知を失効する","input_schema":{"type":"object"}}));
+    }
+    let registered = rpc(&client, "app.register", json!({"operations": ops})).await?;
     let key = registered["key"].as_str().ok_or("missing key")?.to_owned();
     let version = registered["version"]
         .as_str()
@@ -136,6 +142,12 @@ async fn run() -> Result<()> {
                 match call.operation().as_str() {
                     "increment" => increment(&mut count, call.params()),
                     "echo" => Ok(call.params().clone()),
+                    "notify" if enable_notices => {
+                        rpc(&client, "notice.publish", call.params().clone()).await
+                    }
+                    "revoke_notice" if enable_notices => {
+                        rpc(&client, "notice.revoke", call.params().clone()).await
+                    }
                     _ => Err("unknown operation".into()),
                 }
             };

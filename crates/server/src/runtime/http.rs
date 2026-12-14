@@ -489,6 +489,54 @@ async fn extensions(
     }
     extension_response(shared.extensions.bounded_view())
 }
+async fn extension_notices_list(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if !body.is_empty() {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    Json(shared.extensions.notices().list_json()).into_response()
+}
+async fn extension_notices_confirm_open(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authenticated(&headers, &shared) {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    if body.len() > 2048 {
+        return failure(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ConfirmBody {
+        notice_id: String,
+        extension_key: String,
+        run_id: String,
+    }
+    let Ok(req) = serde_json::from_slice::<ConfirmBody>(&body) else {
+        return failure(StatusCode::BAD_REQUEST);
+    };
+    let Ok(notice_id) = uuid::Uuid::parse_str(&req.notice_id) else {
+        return failure(StatusCode::BAD_REQUEST);
+    };
+    if notice_id.is_nil() || notice_id.to_string() != req.notice_id {
+        return failure(StatusCode::BAD_REQUEST);
+    }
+    Json(
+        shared
+            .extensions
+            .notices()
+            .confirm_open_json(notice_id, &req.extension_key, &req.run_id),
+    )
+    .into_response()
+}
 async fn extension_package_candidates(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -1286,6 +1334,11 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             post(apps::plugin_operation),
         )
         .route("/api/v1/extensions", get(extensions))
+        .route("/api/v1/extension-notices", get(extension_notices_list))
+        .route(
+            "/api/v1/extension-notices/confirm-open",
+            post(extension_notices_confirm_open),
+        )
         .route("/api/v1/extensions/approvals", get(extension_approvals))
         .route(
             "/api/v1/extensions/package-candidates",

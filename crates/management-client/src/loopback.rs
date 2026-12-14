@@ -579,6 +579,10 @@ mod tests {
     #[test]
     fn api_path_allowlist_accepts_only_scoped_endpoints() {
         assert!(is_allowed_api_path("/api/v1/extensions"));
+        assert!(is_allowed_api_path("/api/v1/extension-notices"));
+        assert!(is_allowed_api_path(
+            "/api/v1/extension-notices/confirm-open"
+        ));
         assert!(is_allowed_api_path("/api/v1/plugin-operations/list"));
         assert!(is_allowed_api_path("/api/v1/plugin-operations/call"));
         assert!(is_allowed_api_path("/api/v1/plugin-operations/operation"));
@@ -596,6 +600,8 @@ fn is_allowed_api_path(path: &str) -> bool {
     if matches!(
         path,
         "/api/v1/extensions"
+            | "/api/v1/extension-notices"
+            | "/api/v1/extension-notices/confirm-open"
             | "/api/v1/plugin-operations/list"
             | "/api/v1/plugin-operations/call"
             | "/api/v1/plugin-operations/operation"
