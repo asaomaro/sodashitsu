@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_os_speech.py`
       検証: `python3 -m py_compile scripts/smoke_os_speech.py && timeout -k 5 120 python3 scripts/smoke_os_speech.py` を実行し、Windows 11 実機 `soda-desktop-speech.exe`（PE `MZ`・SHA-256）での音声一覧・実デバイス読み上げ・途中 `"stop"` 停止・非無音 WAV 出力・既存保護・境界 exit 0/1/2 および Linux 境界を確認する。
-- [ ] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/desktop-assistant.md`, `docs/windows-release.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-os-speech/{decisions,test-result,review}.md`
       検証: `docs/desktop-assistant.md`・`docs/windows-release.md` 追記、`T10.03.os-speech` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。

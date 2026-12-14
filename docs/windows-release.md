@@ -30,6 +30,7 @@ python3 scripts/package-windows.py <出力ディレクトリ> --prebuilt-dir <Wi
 | 通常・専用 WebView（日本語 IME・画像貼付・OSC 1337・資格分離） | 対応（`bin/soda-desktop-webview.exe`） | Microsoft Edge WebView2 Runtime が必要。インプライベート境界・DevTools 無効 |
 | 拡張専用窓（Rust 拡張・Node.js JS 拡張の承認・操作・失効） | 対応（`bin/soda-desktop-webview.exe`） | サンドボックス iframe での実ポインター操作・再ログイン状態維持・旧 run 拒否に対応 |
 | ネイティブ画面取得（モニター選択・プレビュー・非上書き PNG 保存） | 対応（`bin/soda-desktop-screenshot.exe`） | `WDA_EXCLUDEFROMCAPTURE` による自窓非混入、30 秒期限、8192px / 8 MiB 上限 |
+| OS 音声合成（SAPI 音声一覧・実オーディオデバイス読み上げ・即時停止・非上書き WAV 出力） | 対応（`soda-desktop-speech.exe`） | `cargo build --release --locked -p sodashitsu-desktop-assistant --bin soda-desktop-speech`（`x86_64-pc-windows-msvc`）。Windows 11 実機 SAPI（`Microsoft Haruka Desktop` / `Microsoft Zira Desktop`）、標準入力 `stop` による即時停止（残留子プロセス 0）、`--out-wav` 非上書き保護、終了コード 0/1/2。Python VOICEVOX（`T10.04.windows`）および macOS は別範囲 |
 | Windows スタンドアロン TUI（通常描画・日本語 UTF-8 入力・自動再接続・離脱・メディア／クリップボード／ファイル／質問／通知） | 対応（`soda-tui.exe`） | `cargo build --release --locked -p sodashitsu-tui --bin soda-tui`（`x86_64-pc-windows-msvc`）。`Ctrl+B q` 正常離脱（サーバー PTY 継続）、`Ctrl+B Ctrl+B` リテラル `0x02`、切断時 `"Reconnecting"` 表示と同一 `run_id` 自動再接続（12 秒上限・有界バックオフ）、Win32 コンソール RAII 復元。`--inline-images` アタッチ、PNG 画像アップロード（`upload-image`）、ファイルアップロード（`upload-file`）、Win32 実クリップボード貼付（`clipboard-paste`）、質問一覧・回答／取消（`questions`/`answer`）、拡張通知一覧（`notices`）に対応。管理操作は上段の CLI・TUI 管理操作を参照。`T9.03.macos` およびネイティブ端末ピクセル描画（Kitty/Sixel）は別範囲 |
 | サーバー本体（`soda serve`）・GTK 代替 UI・VOICEVOX 音声再生・macOS | 本アーカイブ非対象（別範囲） | サーバー本体・GTK・音声合成は Linux / WSL2 配布（`docs/linux-release.md`）を利用 |
 

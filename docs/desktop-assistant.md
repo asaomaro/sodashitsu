@@ -179,3 +179,10 @@ Linuxでは `soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-pr
 - **窓レイヤー（`appearance.window_layer`）**: `normal`（通常）／`always_on_top`（常に手前）。設定窓および静的／連動立ち絵窓へ `set_keep_above` として反映します。
 - **トレイ常駐設定（`appearance.tray_enabled`）**: `true` / `false` の設定値を `desktop.json` へ永続化し、再起動時に設定窓へ復元します。
 - **厳格検証（fail-closed）**: 未知のテーマ値・窓レイヤー値・未知フィールドを含む `desktop.json` は拒否して読み込みエラーを表示し、元の設定ファイルを上書きしません。Windows／macOS のネイティブ設定（`T10.01.windows` / `T10.01.macos`）は別範囲です。
+
+## OS 音声合成の読み上げと停止（`soda-desktop-speech` / `os-speech`、`T10.03.os-speech`）
+- **エントリ**: 独立バイナリー `soda-desktop-speech`（Linux / Windows 両対応）および Linux `soda-desktop-assistant os-speech` から、OS 標準の音声合成エンジンによる音声一覧取得・読み上げ・即時停止を行えます。
+  - `soda-desktop-speech voices`: 利用可能な OS 音声一覧を 1 行 JSON（`{"backend":"...","voices":[...]}`）で返します。
+  - `soda-desktop-speech speak --text <TEXT> [--voice <NAME>] [--rate -10..10] [--volume 0..100] [--out-wav <PATH>] [--timeout-ms 1000..120000]`: 既定オーディオデバイスまたは指定 WAV ファイルへ合成し、完了時は exit `0`（`{"status":"completed",...}`）を返します。読み上げ中に標準入力へ `stop` 行を送ると子プロセスを即座に終了・回収し、exit `0`（`{"status":"stopped",...}`）で戻ります。
+- **入力・ファイル境界と終了コード**: 本文は 1..=4096 UTF-8 バイト（`\n`/`\r`/`\t` 以外の制御文字・NUL 拒否）、音声名は 1..=128 バイト（制御文字拒否）。不正引数・範囲外は exit `2`、存在しない音声名・既存 WAV 上書き・シンボリックリンク・親ディレクトリ不在・OS エンジン未導入は exit `1`（構造化 JSON エラー）で拒否します。
+- **提供範囲と非対象**: Windows 11 実機では SAPI（`Microsoft Haruka Desktop` / `Microsoft Zira Desktop`）で音声一覧・実デバイス再生・途中 `stop` 停止（残留子プロセス 0）・非無音 PCM WAV 出力・既存保護を検証済みです。Linux では `espeak-ng` / `espeak` / `spd-say` を検出し、未導入環境では捏造成功せず `backend_unavailable`（exit `1`）を返します。macOS（`say` 実機）および Python VOICEVOX（`T10.04.*`）・録音（`T10.03.audio-recording`）は別範囲です。
