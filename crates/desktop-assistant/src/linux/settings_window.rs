@@ -397,6 +397,7 @@ impl Ui {
                 .unwrap_or_default(),
             size: self.size.value_as_int(),
             reduced: self.reduced.is_active(),
+            custom_material: self.draft.borrow().values.custom_material.clone(),
             profile: self.profile.text().to_string(),
             speaker: self.speaker.active_id().and_then(|v| v.parse().ok()),
             enabled: self.enabled.is_active(),

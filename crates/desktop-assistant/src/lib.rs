@@ -1,4 +1,6 @@
 pub mod conversation;
+#[cfg(all(target_os = "linux", feature = "native-ui"))]
+pub mod materials;
 pub mod notice_detail;
 pub mod notices;
 pub mod portrait_catalog;

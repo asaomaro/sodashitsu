@@ -29,6 +29,7 @@ pub struct Values {
     pub character: Character,
     pub size: i32,
     pub reduced: bool,
+    pub custom_material: Option<String>,
     pub profile: String,
     pub speaker: Option<i32>,
     pub enabled: bool,
@@ -41,6 +42,7 @@ impl Values {
             character: value.portrait.character,
             size: value.portrait.size,
             reduced: value.portrait.reduced_motion,
+            custom_material: value.portrait.custom_material.clone(),
             profile: value.voice.profile.clone().unwrap_or_default(),
             speaker: value.voice.speaker,
             enabled: value.voice.enabled,
@@ -80,6 +82,7 @@ impl Values {
                 character: self.character,
                 size: self.size,
                 reduced_motion: self.reduced,
+                custom_material: self.custom_material.clone(),
             },
             voice: VoicePreferences {
                 profile,
