@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_windows_desktop_assistant.py`
       検証: `python3 -m py_compile scripts/smoke_windows_desktop_assistant.py && timeout -k 5 120 python3 scripts/smoke_windows_desktop_assistant.py` を実行し、Windows 11 実機 `soda-desktop-assistant-win.exe`（PE `MZ`・SHA-256）での境界 exit 0/1/2/3、設定 schema 1 永続化＆schema 2 fail-closed、4 種実 Win32 窓の可視観測・`WM_CLOSE` exit 0、およびサーバー PTY 継続を確認する。
-- [ ] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/desktop-assistant.md`, `docs/windows-release.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-windows-desktop-assistant/{decisions,test-result,review}.md`
       検証: `docs/desktop-assistant.md`・`docs/windows-release.md` 追記、`T10.01.windows` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。

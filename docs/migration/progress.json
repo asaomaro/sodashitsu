@@ -2247,12 +2247,13 @@
         {
           "id": "T10.01.windows",
           "title": "Windowsでネイティブ表示と関連操作を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-windows-desktop-assistant/test-result.md",
+            ".aidev/works/20261214-native-windows-desktop-assistant/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。通知・会話・設定・立ち絵とウィンドウの実機検証。",
+          "progressNote": "2026-12-15: crates/desktop-assistant へ windows_assistant コアおよび soda-desktop-assistant-win.exe（PE MZ）を実装。Windows 11 実機で 4 種の実 Win32 トップレベル窓（操舵室の立ち絵・操舵室の待機通知・操舵室の会話・操舵室の設定）の可視表示観測と WM_CLOSE exit 0 終了、認証境界（exit 2/3）、schema 1 設定永続化と未知 schema 2 fail-closed 拒否（元ファイル不変）、およびサーバー PTY 同一 run_id 継続を検証し独立最終レビュー通過。T10.01.macos およびタスクトレイ常駐アイコン本体は別範囲。",
           "weight": "1/11"
         },
         {
