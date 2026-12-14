@@ -1920,12 +1920,13 @@
         {
           "id": "T9.03.windows",
           "title": "Windowsの端末版でメディア・質問・通知を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-windows-tui-media/test-result.md",
+            ".aidev/works/20261214-native-windows-tui-media/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画像・クリップボード・ファイルと操作の提供範囲を実機で確認。",
+          "progressNote": "2026-12-15: Windows 11 実機 soda-tui.exe（PE MZ）で未認証 exit 3 境界、--inline-images アタッチ／離脱、PNG upload-image、UTF-8 upload-file、実 Win32 クリップボード日本語 clipboard-paste、実 sodactl ask 連携の questions/answer、承認済み拡張の notices、および PTY 同一 run_id 継続を検証し独立最終レビュー通過。T9.03.macos とネイティブ端末ピクセル描画（Kitty/Sixel）は別範囲。",
           "weight": "1/11"
         },
         {

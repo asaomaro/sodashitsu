@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_windows_tui_media.py`
       検証: `python3 -m py_compile scripts/smoke_windows_tui_media.py && python3 scripts/smoke_windows_tui_media.py` を実行し、未認証 exit 3、`--inline-images` アタッチ／離脱、`upload-image`、`upload-file`、実 Win32 クリップボードからの日本語 `clipboard-paste`、`questions`/`answer`（実 `sodactl ask` 完了）、`notices`、および PTY 継続を確認する。
-- [ ] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/windows-release.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-windows-tui-media/{decisions,test-result,review}.md`
       検証: `docs/windows-release.md` 追記、`T9.03.windows` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。
