@@ -161,4 +161,12 @@ Linuxでは `soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-pr
 - **対象一致検証**: 操作一覧の取得（`拡張操作を更新`）および実行（`拡張操作を実行`）の前に、`GET /api/v1/panes/<pane_id>/status` で対象ペインが `running` かつ起動時の `run_id` と一致することを検証します。ペインが終了または別 `run_id` へ切り替わっている場合は「対象不一致」として拒否し、拡張を呼び出しません。
 - **操作実行と結果確認**: `拡張操作` から操作を選び、`拡張操作引数`（JSON オブジェクト、空欄時は `{}`）を指定して `拡張操作を実行` を押すと、サーバーの `/api/v1/plugin-operations/call` と `/api/v1/plugin-operations/operation` を通じて結果を取得し、`拡張操作結果` へ表示します。
 - **拡張専用窓への導線と回収**: `拡張専用窓を開く` で同一接続先の `soda-desktop-webview` を起動して更新後の拡張画面を確認できます。会話窓を閉じるとバックグラウンド接続と起動した子プロセスを回収して終了します（サーバー側の PTY および拡張 `run_id` は継続します）。
-- **非対象範囲**: 通知から拡張へ進む導線（`T7.14.notification`）および macOS（`T7.14.macos`）は別範囲です。
+- **非対象範囲**: macOS（`T7.14.macos`）は別範囲です。通知から拡張へ進む導線については次節を参照してください。
+
+### 通知から拡張へ進む（T7.14.notification）
+
+承認済み拡張は NDJSON RPC の `notice.publish` / `notice.revoke` で有界通知（全体最大 64 件・run あたり最大 8 件・既定 TTL 300 秒）を発行・失効できます。拡張の停止・無効化または TTL 経過時にはサーバー側で自動失効します。
+
+- **HTTP 入口**: `GET /api/v1/extension-notices`（有効な拡張通知一覧）および `POST /api/v1/extension-notices/confirm-open`（`(notice_id, extension_key, run_id)` の有効性確認：`current` / `stale`）。未認証リクエストは HTTP 401 で拒否します。
+- **通知窓からの遷移**: `soda-desktop-assistant notices --url http://IP:PORT --workspace <UUID>` の通知窓（`操舵室の待機通知`）で `拡張通知を更新` を押して通知一覧を取得し、`拡張通知` から対象を選んで `拡張へ進む` を押すと、サーバーへ `confirm-open` を問い合わせます。`current` の場合のみ `soda-desktop-webview` を起動・追跡（窓閉鎖時に回収）し、失効済みの場合は「この拡張通知は失効しました」を表示して専用窓を開きません。
+- **非対象範囲**: macOS（`T7.14.macos`）は別範囲です。

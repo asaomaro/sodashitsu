@@ -38,7 +38,7 @@ import smoke_machine_ssh as fixture
 from smoke_agent_conversation import login
 from smoke_agent_extra_detection import output, pane_status, with_socket
 from smoke_desktop_extension_conversation import extract_session, wait_label_contains
-from smoke_desktop_extension_webview import Operator, TITLE, WINDOW, prepare_project
+from smoke_desktop_extension_webview import Operator, TITLE, prepare_project
 from smoke_desktop_webview import terminal_output
 from smoke_web_preview_registration import pane
 
@@ -219,6 +219,7 @@ def run_extension_notice_case(
                 BTN_REFRESH_EXT_NOTICE,
                 BTN_OPEN_EXT_NOTICE,
                 LBL_EXT_NOTICE_RESULT,
+                "閉じる",
             )
             assert nodes[BTN_REFRESH_EXT_NOTICE].do_action(0)
             listed_msg = wait_label_contains(screen, notices_proc.pid, LBL_EXT_NOTICE_RESULT, "拡張通知: 1 件取得")
@@ -240,10 +241,10 @@ def run_extension_notice_case(
             assert nodes[BTN_OPEN_EXT_NOTICE].do_action(0)
             stale_msg = wait_label_contains(screen, notices_proc.pid, LBL_EXT_NOTICE_RESULT, "この拡張通知は失効しました")
 
-            # Close notices window cleanly via SIGTERM or WM close? Use Alt+F4 / terminate check?
-            # Actually send WM_DELETE_WINDOW via xdotool or close button if present; fallback to close via AT-SPI frame or SIGTERM.
-            notices_proc.terminate()
-            notices_proc.wait(timeout=15)
+            close_nodes = screen.observe(notices_proc.pid, "閉じる")
+            assert close_nodes["閉じる"].do_action(0)
+            rc = notices_proc.wait(timeout=15)
+            assert rc == 0, f"notices window exited {rc}: stderr={notices_proc.stderr.read()}"
         finally:
             if notices_proc.poll() is None:
                 notices_proc.kill()

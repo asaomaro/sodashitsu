@@ -628,12 +628,21 @@
         {
           "id": "T7.14.notification",
           "title": "通知から拡張へ進む",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/server/src/runtime/extensions/notices.rs",
+            "crates/server/src/runtime/extensions/control.rs",
+            "crates/server/src/runtime/extensions.rs",
+            "crates/server/src/runtime/http.rs",
+            "crates/desktop-assistant/src/extension_notices.rs",
+            "crates/desktop-assistant/src/main.rs",
+            "scripts/smoke_desktop_extension_notification.py",
+            "docs/desktop-assistant.md",
+            ".aidev/works/20261214-native-extension-notification/test-result.md",
+            ".aidev/works/20261214-native-extension-notification/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。通知の発行・失効、対象への導線。",
+          "progressNote": "2026-12-14 受入完了: サーバー側拡張通知ストアおよび RPC（notice.publish / notice.revoke、停止・無効化・TTL 自動失効、crates/server/src/runtime/extensions/notices.rs）と HTTP API（GET /api/v1/extension-notices、POST /api/v1/extension-notices/confirm-open、未認証 401）、デスクトップ通知窓（soda-desktop-assistant notices）の拡張通知確認・専用 WebView 起動・失効拒否 UI（crates/desktop-assistant/src/{extension_notices.rs,main.rs}）を実装。単体テストおよび実機 Linux X11 + GTK/AT-SPI + WebKitGTK スモーク（scripts/smoke_desktop_extension_notification.py）で Rust 拡張（examples/app --enable-notices）と Node.js JS 拡張（app.mjs --enable-notices）双方の未認証 401・通知発行・専用窓遷移・明示失効後の stale 拒否・無効化自動失効・PTY 継続を確認。T7.14.macos は remaining 維持。",
           "weight": "1/6"
         },
         {
