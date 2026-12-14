@@ -1,3 +1,4 @@
+pub mod audio_recording;
 pub mod conversation;
 pub mod extension_actions;
 pub mod extension_notices;
