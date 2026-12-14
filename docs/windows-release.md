@@ -26,11 +26,11 @@ python3 scripts/package-windows.py <出力ディレクトリ> --prebuilt-dir <Wi
 
 | 機能領域 | Windows 11 での提供水準 | 備考・前提 |
 | --- | --- | --- |
-| CLI 認証・セッション・状態・ワークスペース操作 | 対応（`bin/sodactl.exe`） | 接続先サーバー（`soda serve`）は Linux / WSL2 側ループバックまたは保護経路で稼働 |
+| CLI 認証・セッション・状態・管理操作（一覧・ワークスペース／グループ整理・グラフ・権限分離・失効） | 対応（`bin/sodactl.exe` + `soda-tui.exe`） | 接続先サーバー（`soda serve`）は Linux / WSL2 側ループバックまたは保護経路で稼働。リモート HTTP 管理コマンド（`state`, `workspace`, `workspace organize`, `ext list`, `machine list`, `agent list`, `agent integrations --json`, `graph show --json`, `login/session/logout`）と `soda-tui.exe` 連携に対応。Linux 専用コマンド（`work mcp`, `pane --current`, ローカルホスト専用 `work file/skill/git/exec`, `preview`, `ask`, `display`, `plugin`）および `T9.03.windows`・`T9.04.macos` は別範囲 |
 | 通常・専用 WebView（日本語 IME・画像貼付・OSC 1337・資格分離） | 対応（`bin/soda-desktop-webview.exe`） | Microsoft Edge WebView2 Runtime が必要。インプライベート境界・DevTools 無効 |
 | 拡張専用窓（Rust 拡張・Node.js JS 拡張の承認・操作・失効） | 対応（`bin/soda-desktop-webview.exe`） | サンドボックス iframe での実ポインター操作・再ログイン状態維持・旧 run 拒否に対応 |
 | ネイティブ画面取得（モニター選択・プレビュー・非上書き PNG 保存） | 対応（`bin/soda-desktop-screenshot.exe`） | `WDA_EXCLUDEFROMCAPTURE` による自窓非混入、30 秒期限、8192px / 8 MiB 上限 |
-| Windows スタンドアロン TUI（通常描画・日本語 UTF-8 入力・自動再接続・離脱） | 対応（`soda-tui.exe`） | `cargo build --release --locked -p sodashitsu-tui --bin soda-tui`（`x86_64-pc-windows-msvc`）。`Ctrl+B q` 正常離脱（サーバー PTY 継続）、`Ctrl+B Ctrl+B` リテラル `0x02`、切断時 `"Reconnecting"` 表示と同一 `run_id` 自動再接続（12 秒上限・有界バックオフ）、Win32 コンソール RAII 復元。メディア／質問／通知（`T9.03.windows`）および一覧・管理操作（`T9.04.windows`）は別範囲 |
+| Windows スタンドアロン TUI（通常描画・日本語 UTF-8 入力・自動再接続・離脱） | 対応（`soda-tui.exe`） | `cargo build --release --locked -p sodashitsu-tui --bin soda-tui`（`x86_64-pc-windows-msvc`）。`Ctrl+B q` 正常離脱（サーバー PTY 継続）、`Ctrl+B Ctrl+B` リテラル `0x02`、切断時 `"Reconnecting"` 表示と同一 `run_id` 自動再接続（12 秒上限・有界バックオフ）、Win32 コンソール RAII 復元。管理操作は上段の CLI・TUI 管理操作を参照。メディア／質問／通知（`T9.03.windows`）は別範囲 |
 | サーバー本体（`soda serve`）・GTK 代替 UI・VOICEVOX 音声再生・macOS | 本アーカイブ非対象（別範囲） | サーバー本体・GTK・音声合成は Linux / WSL2 配布（`docs/linux-release.md`）を利用 |
 
 ## 新規導入手順

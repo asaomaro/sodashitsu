@@ -2075,12 +2075,15 @@
         {
           "id": "T9.04.windows",
           "title": "WindowsのCLI・TUIで対応する管理操作を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/smoke_windows_mgmt.py",
+            "docs/windows-release.md",
+            ".aidev/works/20261214-native-windows-mgmt/test-result.md",
+            ".aidev/works/20261214-native-windows-mgmt/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。",
+          "progressNote": "2026-12-14 受入完了: scripts/smoke_windows_mgmt.py により Windows 11 実機で sodactl.exe（PE MZ・SHA-256 c323a73eddb118f118ee625c07cf11e65df03ed3e558151c91e0ffef0d54db58）および soda-tui.exe（SHA-256 12f66144fda54b8908964423c3943cf9d40258d7829b40be1d0e5c550df264c3）の権限分離（不明サブコマンド/SODA_SESSION未設定/非ループバック HTTP exit 2、無効 43 文字セッションでの 9 管理コマンド exit 3）、認証済み 8 種管理照会・workspace create・UTF-8 workspace organize CRUD・graph show --json 検証・soda-tui.exe 連携離脱（exit 0・同一 run_id 維持）、および logout 後の 4 管理コマンド失効拒否（exit 3）を確認。docs/windows-release.md に提供範囲と Linux 専用コマンド境界を明記。T9.03.windows・T9.04.macos は remaining 維持。",
           "weight": "1/12"
         },
         {
