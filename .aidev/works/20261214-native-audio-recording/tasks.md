@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_audio_recording.py`
       検証: `python3 -m py_compile scripts/smoke_audio_recording.py && env DISPLAY=:98 dbus-run-session -- timeout -k 5 120 /usr/bin/python3 scripts/smoke_audio_recording.py` を実行し、Windows 11 実機 `soda-desktop-recorder.exe`（PE `MZ`・SHA-256）での実 `waveIn` デバイス列挙・録音／停止／WAV 保存・既存保護・取消、および Linux X11 実 GTK3/AT-SPI 窓での操作・既存保護・終了を確認する。
-- [ ] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/desktop-assistant.md`, `docs/windows-release.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-audio-recording/{decisions,test-result,review}.md`
       検証: `docs/desktop-assistant.md`・`docs/windows-release.md` 追記、`T10.03.audio-recording` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。

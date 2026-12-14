@@ -297,6 +297,7 @@ mod backend {
     struct WaveInGuard {
         handle: HWAVEIN,
         headers: Vec<Box<WAVEHDR>>,
+        prepared_count: usize,
         _buffers: Vec<Box<[u8]>>,
     }
 
@@ -304,7 +305,7 @@ mod backend {
         fn drop(&mut self) {
             unsafe {
                 let _ = waveInReset(self.handle);
-                for hdr in &mut self.headers {
+                for hdr in self.headers.iter_mut().take(self.prepared_count) {
                     let _ = waveInUnprepareHeader(
                         self.handle,
                         hdr.as_mut(),
@@ -366,37 +367,40 @@ mod backend {
             })
             .collect();
 
-        for hdr in &mut headers {
+        let mut guard = WaveInGuard {
+            handle,
+            headers,
+            prepared_count: 0,
+            _buffers: buffers,
+        };
+
+        for idx in 0..guard.headers.len() {
             let prep = unsafe {
-                waveInPrepareHeader(handle, hdr.as_mut(), std::mem::size_of::<WAVEHDR>() as u32)
+                waveInPrepareHeader(
+                    guard.handle,
+                    guard.headers[idx].as_mut(),
+                    std::mem::size_of::<WAVEHDR>() as u32,
+                )
             };
             if prep != MMSYSERR_NOERROR {
-                unsafe {
-                    let _ = waveInClose(handle);
-                }
                 return Err(RecordError::Failed(format!(
                     "waveInPrepareHeader failed with code {prep}"
                 )));
             }
+            guard.prepared_count = idx + 1;
             let add = unsafe {
-                waveInAddBuffer(handle, hdr.as_mut(), std::mem::size_of::<WAVEHDR>() as u32)
+                waveInAddBuffer(
+                    guard.handle,
+                    guard.headers[idx].as_mut(),
+                    std::mem::size_of::<WAVEHDR>() as u32,
+                )
             };
             if add != MMSYSERR_NOERROR {
-                unsafe {
-                    let _ = waveInReset(handle);
-                    let _ = waveInClose(handle);
-                }
                 return Err(RecordError::Failed(format!(
                     "waveInAddBuffer failed with code {add}"
                 )));
             }
         }
-
-        let mut guard = WaveInGuard {
-            handle,
-            headers,
-            _buffers: buffers,
-        };
 
         let start_rc = unsafe { waveInStart(guard.handle) };
         if start_rc != MMSYSERR_NOERROR {
