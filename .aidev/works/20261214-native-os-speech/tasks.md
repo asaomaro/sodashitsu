@@ -5,7 +5,7 @@
       AC: AC1
       対象: `crates/desktop-assistant/Cargo.toml`, `crates/desktop-assistant/src/lib.rs`, `crates/desktop-assistant/src/os_speech.rs`, `crates/desktop-assistant/src/speech_main.rs`, `crates/desktop-assistant/src/main.rs`
       検証: `rustfmt --edition 2024 --check`、Linux `CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-desktop-assistant --features native-ui --lib os_speech`・`--bin soda-desktop-speech`・`--features native-ui --bin soda-desktop-assistant` および両バイナリーの Linux リリースビルド、Windows MSVC `cargo.exe test --release --locked -p sodashitsu-desktop-assistant --lib os_speech`・`--bin soda-desktop-speech` およびリリースビルド（`soda-desktop-speech.exe`）を通す。
-- [ ] T2: Windows 11 実機 SAPI 読み上げ・停止・WAV 検証＆Linux 境界スモークの実装と実行
+- [x] T2: Windows 11 実機 SAPI 読み上げ・停止・WAV 検証＆Linux 境界スモークの実装と実行
       AC: AC1, AC2
       対象: `scripts/smoke_os_speech.py`
       検証: `python3 -m py_compile scripts/smoke_os_speech.py && timeout -k 5 120 python3 scripts/smoke_os_speech.py` を実行し、Windows 11 実機 `soda-desktop-speech.exe`（PE `MZ`・SHA-256）での音声一覧・実デバイス読み上げ・途中 `"stop"` 停止・非無音 WAV 出力・既存保護・境界 exit 0/1/2 および Linux 境界を確認する。
