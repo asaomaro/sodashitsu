@@ -5,7 +5,7 @@
       AC: AC1, AC2, AC3
       対象: `crates/desktop-assistant/src/lib.rs`, `crates/desktop-assistant/src/materials.rs`, `crates/desktop-assistant/src/preferences.rs`, `crates/desktop-assistant/src/main.rs`, `crates/desktop-assistant/src/linux/materials_window.rs`, `crates/desktop-assistant/src/linux/portrait_window.rs`
       検証: `cargo fmt -p sodashitsu-desktop-assistant -- --check`、`cargo test --release --locked -p sodashitsu-desktop-assistant --features native-ui --lib materials`、`--lib preferences`、および `cargo build --release --locked -p sodashitsu-desktop-assistant --features native-ui --bin soda-desktop-assistant` を通す。
-- [ ] T2: 隔離 X11 実 GTK E2E スモーク作成と実行
+- [x] T2: 隔離 X11 実 GTK E2E スモーク作成と実行
       AC: AC2, AC3
       対象: `scripts/smoke_desktop_materials.py`
       検証: 隔離 X11（`xvfb-run` + `dbus-run-session` + `GDK_BACKEND=x11` + `NO_AT_BRIDGE=0`）上で `soda-desktop-assistant materials`（正常取り込み・`0600` 権限・不正形式/破損 PNG/シンボリックリンク/不在 ID 関連づけ拒否と既存状態 SHA-256 不変・GTK 窓起動＆閉じる）および `soda-desktop-assistant portrait`（関連づけ素材表示・`--material` 表示・`--character` 上書き・削除後フォールバック）を確認する。
