@@ -5,7 +5,7 @@
       AC: AC1, AC2
       対象: `crates/desktop-assistant/src/preferences.rs`, `crates/desktop-assistant/src/linux/settings_window.rs`, `crates/desktop-assistant/src/linux/settings_window/draft.rs`, `crates/desktop-assistant/src/linux/portrait_window.rs`, `crates/desktop-assistant/src/linux/live_portrait_window.rs`
       検証: `rustfmt --edition 2024 --check`、`CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-desktop-assistant --features native-ui --lib preferences`、`CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-desktop-assistant --features native-ui --bin soda-desktop-assistant`、`CARGO_BUILD_JOBS=2 cargo build --release --locked -p sodashitsu-desktop-assistant --features native-ui --bin soda-desktop-assistant` を通す。
-- [ ] T2: Linux X11 + GTK/AT-SPI 実機設定・反映・負対照スモークの実装と実行
+- [x] T2: Linux X11 + GTK/AT-SPI 実機設定・反映・負対照スモークの実装と実行
       AC: AC2, AC3
       対象: `scripts/smoke_desktop_settings_actions.py`
       検証: `DISPLAY=:98 dbus-run-session -- /usr/bin/python3 scripts/smoke_desktop_settings_actions.py` を実行し、テーマ・窓レイヤー・トレイ常駐の保存／再起動復元／立ち絵窓反映／不正値 fail-closed を確認する。
