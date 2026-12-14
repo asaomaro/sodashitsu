@@ -88,24 +88,66 @@ impl Loopback {
         path: &str,
         body: Vec<u8>,
     ) -> Result<HttpResponse, HttpError> {
+        if !path.starts_with("/api/v1/desktop-reminders/") {
+            return Err(HttpError::BeforeSend);
+        }
+        self.send_json_request(session, method, path, body).await
+    }
+
+    /// Bounded loopback HTTP/1 request restricted to pane status, extensions, and plugin-operations APIs.
+    pub async fn api_request(
+        self,
+        session: &str,
+        method: hyper::Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
+        if !is_allowed_api_path(path) {
+            return Err(HttpError::BeforeSend);
+        }
+        self.send_json_request(session, method, path, body).await
+    }
+
+    pub async fn api_get(self, session: &str, path: &str) -> Result<HttpResponse, HttpError> {
+        self.api_request(session, hyper::Method::GET, path, Vec::new())
+            .await
+    }
+
+    pub async fn api_post(
+        self,
+        session: &str,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
+        self.api_request(session, hyper::Method::POST, path, body)
+            .await
+    }
+
+    async fn send_json_request(
+        self,
+        session: &str,
+        method: hyper::Method,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
         if validate_session(session).is_err() {
             return Err(HttpError::Unauthorized);
         }
-        if !path.starts_with("/api/v1/desktop-reminders/")
-            || path.chars().any(|c| matches!(c, '\r' | '\n' | '?' | '#'))
-            || body.len() > 32 * 1024
-        {
+        if path.chars().any(|c| matches!(c, '\r' | '\n' | '?' | '#')) || body.len() > 64 * 1024 {
             return Err(HttpError::BeforeSend);
         }
         let host = self.0.to_string();
-        let request = Request::builder()
-            .method(method.clone())
+        let mut builder = Request::builder()
+            .method(method)
             .uri(path)
             .header(header::HOST, &host)
             .header(header::COOKIE, format!("soda_rust_session={session}"))
             .header(header::ORIGIN, format!("http://{host}"))
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::CONNECTION, "close")
+            .header(header::CONNECTION, "close");
+        if !body.is_empty() {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+        }
+        let request = builder
             .body(Full::new(Bytes::from(body)))
             .map_err(|_| HttpError::BeforeSend)?;
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -533,4 +575,37 @@ mod tests {
             std::io::ErrorKind::UnexpectedEof
         );
     }
+
+    #[test]
+    fn api_path_allowlist_accepts_only_scoped_endpoints() {
+        assert!(is_allowed_api_path("/api/v1/extensions"));
+        assert!(is_allowed_api_path("/api/v1/plugin-operations/list"));
+        assert!(is_allowed_api_path("/api/v1/plugin-operations/call"));
+        assert!(is_allowed_api_path("/api/v1/plugin-operations/operation"));
+        assert!(is_allowed_api_path(
+            "/api/v1/panes/11111111-1111-4111-8111-111111111111/status"
+        ));
+        assert!(!is_allowed_api_path("/api/v1/panes/not-a-uuid/status"));
+        assert!(!is_allowed_api_path("/api/v1/auth/login"));
+        assert!(!is_allowed_api_path("/api/v1/extensions?reload=1"));
+        assert!(!is_allowed_api_path("/api/v1/plugin-operations/other"));
+    }
+}
+
+fn is_allowed_api_path(path: &str) -> bool {
+    if matches!(
+        path,
+        "/api/v1/extensions"
+            | "/api/v1/plugin-operations/list"
+            | "/api/v1/plugin-operations/call"
+            | "/api/v1/plugin-operations/operation"
+    ) {
+        return true;
+    }
+    if let Some(rest) = path.strip_prefix("/api/v1/panes/")
+        && let Some(id) = rest.strip_suffix("/status")
+    {
+        return uuid::Uuid::parse_str(id).is_ok_and(|u| !u.is_nil() && u.to_string() == id);
+    }
+    false
 }
