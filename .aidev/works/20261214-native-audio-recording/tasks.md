@@ -5,7 +5,7 @@
       AC: AC1
       対象: `crates/desktop-assistant/Cargo.toml`, `crates/desktop-assistant/src/lib.rs`, `crates/desktop-assistant/src/audio_recording.rs`, `crates/desktop-assistant/src/recorder_main.rs`, `crates/desktop-assistant/src/linux/recording_window.rs`, `crates/desktop-assistant/src/main.rs`
       検証: `rustfmt --edition 2024 --check`、Linux `CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-desktop-assistant --features native-ui --lib audio_recording`・`--bin soda-desktop-recorder`・`--features native-ui --bin soda-desktop-assistant` および両バイナリーの Linux リリースビルド、Windows MSVC `cargo.exe test --release --locked -p sodashitsu-desktop-assistant --lib audio_recording`・`--bin soda-desktop-recorder` およびリリースビルド（`soda-desktop-recorder.exe`）を通す。
-- [ ] T2: Windows 11 実機 `waveIn` 録音・停止・取消・非上書き保存＆Linux X11 実 GTK3/AT-SPI 録音窓スモークの実装と実行
+- [x] T2: Windows 11 実機 `waveIn` 録音・停止・取消・非上書き保存＆Linux X11 実 GTK3/AT-SPI 録音窓スモークの実装と実行
       AC: AC1, AC2
       対象: `scripts/smoke_audio_recording.py`
       検証: `python3 -m py_compile scripts/smoke_audio_recording.py && env DISPLAY=:98 dbus-run-session -- timeout -k 5 120 /usr/bin/python3 scripts/smoke_audio_recording.py` を実行し、Windows 11 実機 `soda-desktop-recorder.exe`（PE `MZ`・SHA-256）での実 `waveIn` デバイス列挙・録音／停止／WAV 保存・既存保護・取消、および Linux X11 実 GTK3/AT-SPI 窓での操作・既存保護・終了を確認する。
