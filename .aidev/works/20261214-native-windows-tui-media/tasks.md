@@ -5,7 +5,7 @@
       AC: AC1
       対象: `crates/tui/Cargo.toml`, `crates/tui/src/connection.rs`, `crates/tui/src/connection/clipboard.rs`, `crates/tui/src/bin/soda_tui.rs`
       検証: `rustfmt --edition 2024 --check`、Linux `CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-tui --lib clipboard` および `--bin soda-tui`、Windows MSVC `cargo.exe test --release --locked -p sodashitsu-tui`（`--lib`＋`--bin soda-tui` 双方）および Windows MSVC リリースビルド（`soda-tui.exe`）を通す。
-- [ ] T2: Windows 11 実機 TUI メディア・クリップボード・ファイル・質問・通知スモークの実装と実行
+- [x] T2: Windows 11 実機 TUI メディア・クリップボード・ファイル・質問・通知スモークの実装と実行
       AC: AC1, AC2
       対象: `scripts/smoke_windows_tui_media.py`
       検証: `python3 -m py_compile scripts/smoke_windows_tui_media.py && python3 scripts/smoke_windows_tui_media.py` を実行し、未認証 exit 3、`--inline-images` アタッチ／離脱、`upload-image`、`upload-file`、実 Win32 クリップボードからの日本語 `clipboard-paste`、`questions`/`answer`（実 `sodactl ask` 完了）、`notices`、および PTY 継続を確認する。
