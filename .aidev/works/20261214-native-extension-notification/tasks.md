@@ -5,7 +5,7 @@
       AC: AC1, AC2
       対象: `crates/server/src/runtime/extensions.rs`, `crates/server/src/runtime/extensions/notices.rs`, `crates/server/src/runtime/extensions/control.rs`, `crates/server/src/runtime/http.rs`, `crates/server/src/runtime/mod.rs`, `crates/management-client/src/loopback.rs`, `crates/desktop-assistant/src/extension_notices.rs`, `crates/desktop-assistant/src/lib.rs`, `crates/desktop-assistant/src/main.rs`, `crates/extension-sdk/examples/app.rs`, `packages/extension-sdk/examples/app.mjs`
       検証: `rustfmt --edition 2024 --check`、単体テスト（`sodashitsu-server` 拡張通知、`sodashitsu-management-client loopback`、`sodashitsu-desktop-assistant --lib extension_notices`）、およびリリースビルド（`soda`, `soda-desktop-assistant`, `examples/app`）を通す。
-- [ ] T2: Linux X11 + GTK/AT-SPI + 専用 WebView 実機スモーク実装と実行
+- [x] T2: Linux X11 + GTK/AT-SPI + 専用 WebView 実機スモーク実装と実行
       AC: AC2, AC3
       対象: `scripts/smoke_desktop_extension_notification.py`
       検証: `DISPLAY=:98 dbus-run-session -- /usr/bin/python3 scripts/smoke_desktop_extension_notification.py` を実行し、未認証 401、Rust 拡張・Node.js JS 拡張の通知発行・通知窓からの専用窓起動・明示失効後の `stale` 拒否・拡張無効化による自動失効・PTY 継続を確認する。
