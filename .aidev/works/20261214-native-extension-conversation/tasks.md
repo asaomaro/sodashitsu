@@ -5,7 +5,7 @@
       AC: AC1, AC2
       対象: `crates/management-client/src/loopback.rs`, `crates/desktop-assistant/src/extension_actions.rs`, `crates/desktop-assistant/src/lib.rs`, `crates/desktop-assistant/src/linux/conversation_window.rs`
       検証: `rustfmt --edition 2024 --check`、Linux `CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-management-client loopback`、`CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-desktop-assistant --lib extension_actions`、および `CARGO_BUILD_JOBS=2 cargo build --release --locked -p sodashitsu-desktop-assistant --features native-ui --bin soda-desktop-assistant` を通す。
-- [ ] T2: Linux X11 + GTK/AT-SPI + 専用 WebView 実機スモーク実装と実行
+- [x] T2: Linux X11 + GTK/AT-SPI + 専用 WebView 実機スモーク実装と実行
       AC: AC2, AC3
       対象: `scripts/smoke_desktop_extension_conversation.py`
       検証: `DISPLAY=:98 dbus-run-session -- /usr/bin/python3 scripts/smoke_desktop_extension_conversation.py` を実行し、Rust 拡張・Node.js JS 拡張の会話窓からの操作・結果表示・専用窓確認・旧 `run_id` 対象不一致拒否・ウィンドウ終了後の PTY 継続を確認する。
