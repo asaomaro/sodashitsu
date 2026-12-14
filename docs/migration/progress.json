@@ -2534,12 +2534,13 @@
         {
           "id": "T10.04.windows",
           "title": "WindowsでPython合成から再生・停止する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-windows-voice/test-result.md",
+            ".aidev/works/20261214-native-windows-voice/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。サポートする配布物・出力の実機検証。",
+          "progressNote": "2026-12-15: crates/desktop-assistant へ windows_voice コア・soda-desktop-voice.exe を実装。Windows 11 実機で実 Python 3.14 (C:\\Python314\\python.exe) ＋ worker.py 契約ワーカー・ループバック HTTP・WAV 厳格検証・Win32 waveOut (WaveOutGuard RAII) による実デバイス5台列挙・speakers・synthesize 非上書き保存・実再生完了・途中 stop 即時停止(0.044s)＆同デバイス再再生・残留 python.exe 0 件・不正 WAV / 不明デバイス exit 1 拒否を検証し独立最終レビュー通過。VOICEVOX CORE 同梱・T10.04.macos は別範囲。",
           "weight": "1/6"
         },
         {

@@ -29,3 +29,11 @@ CLIは合成とワーカーの正常終了を確認してから出力します�
 - 対応デバイス: WSLg 環境の `aplay -L` で列挙される `default`・`pipewire`・`null` を利用でき、`--device NAME` で明示指定できます。存在しないデバイス名を指定した場合は終了コード 1（`Check the output device`）で拒否します。
 - 停止と回収: 再生中の `Ctrl+C`（SIGINT）・`SIGTERM` はプロセスグループ単位で出力プロセスを停止・回収し、それぞれ終了コード 130・143 を返します。停止後も同じデバイスで次の再生を再実行できます。
 - 除外・非対応境界: 自動検証では物理スピーカーへの実音声鳴動を行わず、隔離 ALSA での全 PCM 照合・`--device null` 実合成再生・無音 WAV による実機 WSLg `default`/`pipewire` 経路疎通までを対象とします。WSLg 非搭載環境（WSL1 や `/mnt/wslg/PulseServer` 不在の WSL2）は非対応です。
+
+## Windows 11 での Python 合成と `waveOut` 再生・停止（`soda-desktop-voice.exe`、`T10.04.windows`）
+
+Windows 11（`x86_64-pc-windows-msvc`）では、ネイティブバイナリー `soda-desktop-voice.exe` により既存の Python VOICEVOX CORE ワーカー契約（`worker.py`: `--runtime-dir`, `--data-dir`, `--managed`, `--port 0`, `--expected-version` → `{"ready":true,"port":...}` → ループバック HTTP `/speakers`・`/audio_query`・`/synthesis`）を呼び出し、Rust 側で PCM WAV を厳格検証して Win32 `waveOut` デバイスへ再生・即時停止できます。
+
+- コマンド: `soda-desktop-voice.exe devices`（実 `waveOut` 出力デバイス列挙）、`speakers`、`synthesize --output <PATH>`（事前検査＋原子的非上書き保存）、`speak [--device INDEX]`（再生中の標準入力 `stop` 行で即座に `waveOutReset` 停止し、停止後も同デバイスで再再生可能）。
+- 境界と回収: 引数不正・相対パス・空文字・非数値 `--device` は exit `2`、不正 WAV・存在しないデバイス・既存ファイル・通信失敗は exit `1`。Python ワーカーは `WorkerGuard` RAII により完了・停止・失敗の全経路で確実に終了・回収されます。
+- 前提と非対象: VOICEVOX CORE 本体（DLL・話者モデル・辞書）は同梱せず、利用者が導入した Python／ランタイムを `--python` / `--runtime-dir` / `--data-dir` で指定します。macOS（`T10.04.macos`）は別範囲です。
