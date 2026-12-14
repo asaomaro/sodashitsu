@@ -43,6 +43,7 @@ pub(in crate::runtime) struct ScreenPorts {
     apps: Option<Arc<crate::runtime::apps::Broker>>,
     artifacts: Option<Arc<crate::runtime::artifacts::Broker>>,
     tasks: Option<Arc<crate::runtime::tasks::Broker>>,
+    notices: Option<Arc<super::notices::ExtensionNotices>>,
 }
 impl ScreenPorts {
     pub fn new(
@@ -56,6 +57,7 @@ impl ScreenPorts {
             apps,
             artifacts: None,
             tasks: None,
+            notices: None,
             base: NoServices::new().map_err(|_| Error::Internal)?,
         })
     }
@@ -67,6 +69,10 @@ impl ScreenPorts {
 impl ScreenPorts {
     pub fn with_tasks(mut self, tasks: Arc<crate::runtime::tasks::Broker>) -> Self {
         self.tasks = Some(tasks);
+        self
+    }
+    pub fn with_notices(mut self, notices: Arc<super::notices::ExtensionNotices>) -> Self {
+        self.notices = Some(notices);
         self
     }
 }
@@ -106,6 +112,11 @@ impl Ports for ScreenPorts {
                 .map(str::to_owned),
             );
         }
+        if self.notices.is_some() {
+            features
+                .methods
+                .extend(["notice.publish".into(), "notice.revoke".into()]);
+        }
         Ok(features)
     }
     fn handle<'a>(
@@ -114,6 +125,11 @@ impl Ports for ScreenPorts {
         r: &'a sodashitsu_extension_host::request::Request,
     ) -> HandlerFuture<'a> {
         Box::pin(async move {
+            if let Some(notices) = &self.notices
+                && let Some(value) = notices.handle(c, r)?
+            {
+                return Ok(Some(value));
+            }
             if let Some(tasks) = &self.tasks
                 && tasks.available(c)
                 && let Some(value) = tasks.handle(c, r).await?
@@ -134,6 +150,9 @@ impl Ports for ScreenPorts {
         })
     }
     fn stopped(&self, c: &RunContext) {
+        if let Some(notices) = &self.notices {
+            notices.stopped(c);
+        }
         if let Some(tasks) = &self.tasks {
             tasks.stopped(c);
         }

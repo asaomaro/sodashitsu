@@ -1,5 +1,6 @@
 pub mod conversation;
 pub mod extension_actions;
+pub mod extension_notices;
 #[cfg(all(target_os = "linux", feature = "native-ui"))]
 pub mod materials;
 pub mod notice_detail;
