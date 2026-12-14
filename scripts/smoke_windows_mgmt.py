@@ -272,11 +272,22 @@ def main() -> None:
             t_out.start()
             t_err.start()
 
-            wait_for_condition(
-                lambda: len(out_buf) > 0,
-                15.0,
-                f"soda-tui.exe produced no paint; rc={tui_proc.poll()}, err={bytes(err_buf)!r}",
-            )
+            def out_len() -> int:
+                with out_lock:
+                    return len(out_buf)
+
+            def err_bytes() -> bytes:
+                with out_lock:
+                    return bytes(err_buf)
+
+            try:
+                wait_for_condition(
+                    lambda: out_len() > 0,
+                    15.0,
+                    "soda-tui.exe produced no paint",
+                )
+            except AssertionError as exc:
+                raise AssertionError(f"{exc}; rc={tui_proc.poll()}, err={err_bytes()!r}") from exc
             tui_proc.stdin.write(b"\x02q")
             tui_proc.stdin.flush()
             detach_rc = tui_proc.wait(timeout=15)
