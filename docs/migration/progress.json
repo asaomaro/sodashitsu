@@ -1763,12 +1763,16 @@
         {
           "id": "T9.02.windows",
           "title": "Windowsの端末で通常操作と再接続を行う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/tui/src/bin/soda_tui.rs",
+            "scripts/smoke_windows_tui.py",
+            "docs/windows-release.md",
+            ".aidev/works/20261214-native-windows-tui/test-result.md",
+            ".aidev/works/20261214-native-windows-tui/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画面、IME・キー、構造操作、終了時の端末復元。",
+          "progressNote": "2026-12-14 受入完了: crates/tui へ Windows 対応スタンドアロン TUI バイナリー soda-tui.exe（crates/tui/src/bin/soda_tui.rs、Win32 ConsoleGuard RAII 復元、PrefixDecoder による Ctrl+B q 離脱／Ctrl+B Ctrl+B リテラル送信、Projection 描画・ACK・Reply 同期、12 秒上限の同一 run_id 自動再接続）を追加し、Linux・Windows MSVC 単体テストおよび Windows 11 実機スモーク（scripts/smoke_windows_tui.py）で CLI/認証境界(0/2/3)・通常描画・UTF-8 日本語入力・強制 TCP 切断からの Reconnecting 表示と同一 run_id 環境変数維持再接続・Ctrl+B q 離脱(exit 0・PTY 継続)を確認。T9.03.windows・T9.04.windows・T9.02.macos は remaining 維持。",
           "weight": "1/12"
         },
         {

@@ -9,7 +9,7 @@
       AC: AC1, AC2, AC3
       対象: `scripts/smoke_windows_tui.py`
       検証: Windows 11 実機で `python3 scripts/smoke_windows_tui.py` を実行し、CLI/認証境界（0/2/3）、端末描画、通常キー・日本語 UTF-8 入力、強制 TCP 切断からの同一 `run_id` 自動再接続と環境変数継続、および `Ctrl+B q` 離脱（exit 0・PTY 継続）を確認する。
-- [ ] T3: ドキュメント更新・標準スモーク・台帳同期・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・標準スモーク・台帳同期・独立最終レビュー・マージ
       AC: AC4
       対象: `docs/windows-release.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-windows-tui/{decisions,test-result,review}.md`
       検証: `docs/windows-release.md` 追記、`T9.02.windows` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。

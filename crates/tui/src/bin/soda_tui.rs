@@ -225,8 +225,8 @@ mod console {
                 if !self.stdout_handle.is_null() && self.stdout_handle != INVALID_HANDLE_VALUE {
                     let mut info: CONSOLE_SCREEN_BUFFER_INFO = zeroed();
                     if GetConsoleScreenBufferInfo(self.stdout_handle, &mut info) != 0 {
-                        let w = info.srWindow.Right - info.srWindow.Left + 1;
-                        let h = info.srWindow.Bottom - info.srWindow.Top + 1;
+                        let w = i32::from(info.srWindow.Right) - i32::from(info.srWindow.Left) + 1;
+                        let h = i32::from(info.srWindow.Bottom) - i32::from(info.srWindow.Top) + 1;
                         if w > 0 && h > 0 {
                             cols = w as usize;
                             rows = h as usize;
@@ -367,8 +367,17 @@ async fn run_connected(
                                 if let Ok(rendered) = paint(snapshot, size, heading, CursorMode::Terminal) {
                                     let _ = write_stdout(&rendered);
                                 }
-                                if snapshot.finished() || snapshot.failed() {
-                                    return SessionOutcome::Fatal(ExitCode::SUCCESS, String::new());
+                                if snapshot.failed() {
+                                    return SessionOutcome::Fatal(
+                                        ExitCode::from(1),
+                                        "pane failed".to_owned(),
+                                    );
+                                }
+                                if snapshot.finished() {
+                                    return SessionOutcome::Fatal(
+                                        ExitCode::from(1),
+                                        "pane finished".to_owned(),
+                                    );
                                 }
                             }
                             Ok(None) => {}
