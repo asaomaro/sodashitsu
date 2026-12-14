@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_windows_voice.py`
       検証: `python3 -m py_compile scripts/smoke_windows_voice.py && timeout -k 5 120 python3 scripts/smoke_windows_voice.py` を実行し、Windows 11 実機 `soda-desktop-voice.exe`（PE `MZ`・SHA-256）と実 `C:\Python314\python.exe` でのデバイス列挙・`speakers`・`synthesize` 非上書き保護・`speak` 完了・`"stop\n"` 即時停止＆同デバイス再再生・残留 `python.exe` 0 件・不正 WAV／不明デバイス拒否を確認する。
-- [ ] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/voice-core.md`, `docs/windows-release.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-windows-voice/{decisions,test-result,review}.md`
       検証: `docs/voice-core.md`・`docs/windows-release.md` 追記、`T10.04.windows` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。
