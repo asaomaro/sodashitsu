@@ -42,4 +42,4 @@ tokio = { version = "=1.54.1", features = ["io-util", "process", "sync"] }
 rustix-openpty = "=0.2.0"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Memory"] }

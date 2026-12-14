@@ -30,11 +30,9 @@ use tokio::{
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
 
-#[cfg(target_os = "linux")]
 mod clipboard;
 #[cfg(target_os = "linux")]
 pub(crate) mod dropped_file;
-#[cfg(target_os = "linux")]
 pub use clipboard::{ClipboardTarget, UploadError};
 #[cfg(target_os = "linux")]
 pub(crate) mod fork;
@@ -174,7 +172,7 @@ impl Endpoint {
         self.loopback.address()
     }
 
-    pub(crate) fn with_inline_images(mut self, enabled: bool) -> Self {
+    pub fn with_inline_images(mut self, enabled: bool) -> Self {
         self.inline_images = enabled;
         self
     }
@@ -471,7 +469,6 @@ impl Endpoint {
         let (sink, stream) = socket.split();
         Ok(Connection {
             target: owner,
-            #[cfg(target_os = "linux")]
             clipboard: ClipboardTarget::new(_connection_id, owner),
             workspace_id: navigation.scope.workspace,
             reader: Reader {
@@ -590,7 +587,6 @@ async fn bounded_body_with_limit(
 
 pub struct Connection {
     pub target: Target,
-    #[cfg(target_os = "linux")]
     pub clipboard: ClipboardTarget,
     pub workspace_id: Uuid,
     pub reader: Reader,
