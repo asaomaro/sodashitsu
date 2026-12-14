@@ -2436,12 +2436,13 @@
         {
           "id": "T10.03.audio-recording",
           "title": "ネイティブ窓で録音して確認・保存または停止する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-audio-recording/test-result.md",
+            ".aidev/works/20261214-native-audio-recording/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。対象OSごとのデバイス、権限、入力・停止・取消。",
+          "progressNote": "2026-12-15: crates/desktop-assistant へクロスプラットフォーム audio_recording コア（16kHz/16-bit モノラル WAV・上限60s/1.92MiB・create_new 既存非上書き＆symlink拒否保存）、Linux GTK3 録音窓（soda-desktop-assistant record）、および Win32 waveIn RAII 録音バイナリー（soda-desktop-recorder.exe）を実装。Windows 11 実機で実マイク3台列挙・実録音→stop停止(0.033s)・有効WAV(8302B)・開始前既存保護・cancel未作成を検証し、Linux X11 実GTK3/AT-SPI窓で開始→停止→確認→既存保存拒否→取消・録音中取消・閉じる終了(0残留)を検証、独立最終レビュー通過。macOS は別範囲。",
           "weight": "1/7"
         },
         {
