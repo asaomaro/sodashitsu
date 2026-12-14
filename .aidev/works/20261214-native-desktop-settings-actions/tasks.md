@@ -9,7 +9,7 @@
       AC: AC2, AC3
       対象: `scripts/smoke_desktop_settings_actions.py`
       検証: `DISPLAY=:98 dbus-run-session -- /usr/bin/python3 scripts/smoke_desktop_settings_actions.py` を実行し、テーマ・窓レイヤー・トレイ常駐の保存／再起動復元／立ち絵窓反映／不正値 fail-closed を確認する。
-- [ ] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・進捗台帳同期・標準スモーク・独立最終レビュー・マージ
       AC: AC4
       対象: `docs/desktop-assistant.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-desktop-settings-actions/{decisions,test-result,review}.md`
       検証: `docs/desktop-assistant.md` 追記、`T10.01.settings-actions` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。

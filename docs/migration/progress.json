@@ -2197,17 +2197,23 @@
         {
           "id": "T10.01.settings-actions",
           "title": "音声・外見などのネイティブ設定を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md",
+            "crates/desktop-assistant/src/preferences.rs",
+            "crates/desktop-assistant/src/linux/settings_window.rs",
+            "crates/desktop-assistant/src/linux/settings_window/draft.rs",
+            "crates/desktop-assistant/src/linux/portrait_window.rs",
+            "crates/desktop-assistant/src/linux/live_portrait_window.rs",
+            "scripts/smoke_desktop_settings_actions.py",
             ".aidev/works/20261203-native-desktop-preferences/test-result.md",
             ".aidev/works/20261203-native-desktop-preferences/review.md",
+            ".aidev/works/20261214-native-desktop-settings-actions/test-result.md",
+            ".aidev/works/20261214-native-desktop-settings-actions/review.md",
             "docs/desktop-assistant.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。永続化と利用時への反映を含む。",
           "weight": "1/11",
-          "progressNote": "Linux GTKの同梱外見とローカルCORE音声の部分を実装・検証した。全設定CAS、草稿/keep-discard/競合/不明保存、ネイティブ選択と試聴、CLI優先と次回適用、WM/会話/別PTYの継続を確認。テーマ・トレイ・窓レイヤー/起動管理・素材拡張・外部VOICEVOX/OS音声・OCR/文字起こし等が残るため、この段階全体はremainingを維持する。"
+          "progressNote": "2026-12-14 受入完了: 既存の接続先・立ち絵・音声設定（20261203-native-desktop-preferences）に加え、AppearancePreferences（theme: system/light/dark、window_layer: normal/always_on_top、tray_enabled: bool）を desktop.json（schema 1）へ追加し、設定窓（settings_window.rs / draft.rs COUNT=10）・静的立ち絵窓（portrait_window.rs）・連動立ち絵窓（live_portrait_window.rs）へ反映した。単体テスト（preferences 8件・bin 14件）および実機 Linux X11 + GTK/AT-SPI スモーク（scripts/smoke_desktop_settings_actions.py）で ダーク/常に手前/トレイ常駐 ON の保存（0600）・再起動復元・立ち絵窓適用（exit 0・設定不変）・不正 theme=\"neon\" の fail-closed 拒否とファイル保全を確認。T10.01.windows・T10.01.macos は remaining 維持。"
         },
         {
           "id": "T10.01.reminder",

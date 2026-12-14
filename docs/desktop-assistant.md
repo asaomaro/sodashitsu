@@ -170,3 +170,12 @@ Linuxでは `soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-pr
 - **HTTP 入口**: `GET /api/v1/extension-notices`（有効な拡張通知一覧）および `POST /api/v1/extension-notices/confirm-open`（`(notice_id, extension_key, run_id)` の有効性確認：`current` / `stale`）。未認証リクエストは HTTP 401 で拒否します。
 - **通知窓からの遷移**: `soda-desktop-assistant notices --url http://IP:PORT --workspace <UUID>` の通知窓（`操舵室の待機通知`）で `拡張通知を更新` を押して通知一覧を取得し、`拡張通知` から対象を選んで `拡張へ進む` を押すと、サーバーへ `confirm-open` を問い合わせます。`current` の場合のみ `soda-desktop-webview` を起動・追跡（窓閉鎖時に回収）し、失効済みの場合は「この拡張通知は失効しました」を表示して専用窓を開きません。
 - **非対象範囲**: macOS（`T7.14.macos`）は別範囲です。
+
+### デスクトップ全体の外見・窓レイヤー・トレイ常駐設定（T10.01.settings-actions）
+
+`soda-desktop-assistant settings` の設定窓から、従来の接続先・立ち絵・音声設定に加え、デスクトップ全体の外見と窓の挙動を `desktop.json`（現行 schema 1、`0600`）へ保存できます。
+
+- **デスクトップテーマ（`appearance.theme`）**: `system`（システム）／`light`（ライト）／`dark`（ダーク）。設定窓および立ち絵窓へ GTK の `gtk-application-prefer-dark-theme` として反映します。
+- **窓レイヤー（`appearance.window_layer`）**: `normal`（通常）／`always_on_top`（常に手前）。設定窓および静的／連動立ち絵窓へ `set_keep_above` として反映します。
+- **トレイ常駐設定（`appearance.tray_enabled`）**: `true` / `false` の設定値を `desktop.json` へ永続化し、再起動時に設定窓へ復元します。
+- **厳格検証（fail-closed）**: 未知のテーマ値・窓レイヤー値・未知フィールドを含む `desktop.json` は拒否して読み込みエラーを表示し、元の設定ファイルを上書きしません。Windows／macOS のネイティブ設定（`T10.01.windows` / `T10.01.macos`）は別範囲です。
