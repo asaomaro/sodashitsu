@@ -19,7 +19,7 @@ pub enum CursorMode {
     Cell,
 }
 
-pub(crate) fn reconnecting(size: Size, cursor_mode: CursorMode) -> String {
+pub fn reconnecting(size: Size, cursor_mode: CursorMode) -> String {
     clear_and_heading(size, "Reconnecting to the same pane", cursor_mode)
 }
 
