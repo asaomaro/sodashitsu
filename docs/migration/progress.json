@@ -611,12 +611,18 @@
         {
           "id": "T7.14.conversation",
           "title": "会話から拡張専用の操作をする",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/management-client/src/loopback.rs",
+            "crates/desktop-assistant/src/extension_actions.rs",
+            "crates/desktop-assistant/src/linux/conversation_window.rs",
+            "scripts/smoke_desktop_extension_conversation.py",
+            "docs/desktop-assistant.md",
+            ".aidev/works/20261214-native-extension-conversation/test-result.md",
+            ".aidev/works/20261214-native-extension-conversation/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。会話と対象の一致、操作、結果を専用窓で確認。",
+          "progressNote": "2026-12-14 受入完了: Loopback::api_request/api_get/api_post（crates/management-client/src/loopback.rs）、会話対象 run_id 一致検証付き拡張操作クライアント（crates/desktop-assistant/src/extension_actions.rs）、およびネイティブ会話窓の拡張操作パネル・専用窓起動と子回収（crates/desktop-assistant/src/linux/conversation_window.rs）を実装。単体テスト（loopback 8件、extension_actions 4件）および実機 Linux X11 + GTK/AT-SPI + WebKitGTK スモーク（scripts/smoke_desktop_extension_conversation.py）で Rust 拡張（examples/app）と Node.js JS 拡張（app.mjs）双方について会話窓からの操作一覧・increment 実行・成功結果表示・専用 WebView での count=1 反映・旧 run_id 対象不一致拒否・ウィンドウ終了後の PTY 継続を確認。T7.14.notification・T7.14.macos は remaining 維持。",
           "weight": "1/6"
         },
         {
