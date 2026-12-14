@@ -5,7 +5,7 @@
       AC: AC1
       対象: `crates/tui/Cargo.toml`, `crates/tui/src/screen.rs`, `crates/tui/src/connection.rs`, `crates/tui/src/bin/soda_tui.rs`
       検証: `cargo fmt -p sodashitsu-tui -- --check`、Linux `cargo test --release --locked -p sodashitsu-tui --bin soda-tui`、Windows MSVC `cargo test --release --locked -p sodashitsu-tui --bin soda-tui` および Windows MSVC リリースビルド（`soda-tui.exe`）を通す。
-- [ ] T2: Windows 11 実機 TUI 通常操作・日本語入力・強制切断再接続・離脱スモーク
+- [x] T2: Windows 11 実機 TUI 通常操作・日本語入力・強制切断再接続・離脱スモーク
       AC: AC1, AC2, AC3
       対象: `scripts/smoke_windows_tui.py`
       検証: Windows 11 実機で `python3 scripts/smoke_windows_tui.py` を実行し、CLI/認証境界（0/2/3）、端末描画、通常キー・日本語 UTF-8 入力、強制 TCP 切断からの同一 `run_id` 自動再接続と環境変数継続、および `Ctrl+B q` 離脱（exit 0・PTY 継続）を確認する。
