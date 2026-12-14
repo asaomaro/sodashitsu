@@ -1,11 +1,14 @@
 use sodashitsu_desktop_assistant::{
     portrait_catalog::Character,
-    preferences::{PortraitPreferences, Preferences, VoicePreferences, origin},
+    preferences::{
+        AppearancePreferences, DesktopTheme, PortraitPreferences, Preferences, VoicePreferences,
+        WindowLayer, origin,
+    },
 };
 use sodashitsu_management_client::loopback::Loopback;
 use std::path::Path;
 
-pub const COUNT: usize = 7;
+pub const COUNT: usize = 10;
 pub const URL: usize = 0;
 pub const CHARACTER: usize = 1;
 pub const SIZE: usize = 2;
@@ -13,6 +16,9 @@ pub const MOTION: usize = 3;
 pub const PROFILE: usize = 4;
 pub const ENABLED: usize = 5;
 pub const MUTED: usize = 6;
+pub const THEME: usize = 7;
+pub const WINDOW_LAYER: usize = 8;
+pub const TRAY: usize = 9;
 pub const NAMES: [&str; COUNT] = [
     "接続先",
     "素材",
@@ -21,6 +27,9 @@ pub const NAMES: [&str; COUNT] = [
     "プロファイル・話者",
     "音声有効",
     "ミュート",
+    "デスクトップテーマ",
+    "窓レイヤー",
+    "トレイ常駐",
 ];
 
 #[derive(Clone, PartialEq, Eq)]
@@ -34,6 +43,9 @@ pub struct Values {
     pub speaker: Option<i32>,
     pub enabled: bool,
     pub muted: bool,
+    pub theme: DesktopTheme,
+    pub window_layer: WindowLayer,
+    pub tray_enabled: bool,
 }
 impl Values {
     pub fn from_preferences(value: &Preferences) -> Self {
@@ -47,6 +59,9 @@ impl Values {
             speaker: value.voice.speaker,
             enabled: value.voice.enabled,
             muted: value.voice.muted,
+            theme: value.appearance.theme,
+            window_layer: value.appearance.window_layer,
+            tray_enabled: value.appearance.tray_enabled,
         }
     }
     pub fn validated(&self) -> Result<Preferences, &'static str> {
@@ -90,6 +105,11 @@ impl Values {
                 enabled: self.enabled,
                 muted: self.muted,
             },
+            appearance: AppearancePreferences {
+                theme: self.theme,
+                window_layer: self.window_layer,
+                tray_enabled: self.tray_enabled,
+            },
         })
     }
     fn same(&self, other: &Self, field: usize) -> bool {
@@ -101,6 +121,9 @@ impl Values {
             PROFILE => self.profile == other.profile && self.speaker == other.speaker,
             ENABLED => self.enabled == other.enabled,
             MUTED => self.muted == other.muted,
+            THEME => self.theme == other.theme,
+            WINDOW_LAYER => self.window_layer == other.window_layer,
+            TRAY => self.tray_enabled == other.tray_enabled,
             _ => unreachable!(),
         }
     }
@@ -116,6 +139,9 @@ impl Values {
             }
             ENABLED => self.enabled = other.enabled,
             MUTED => self.muted = other.muted,
+            THEME => self.theme = other.theme,
+            WINDOW_LAYER => self.window_layer = other.window_layer,
+            TRAY => self.tray_enabled = other.tray_enabled,
             _ => unreachable!(),
         }
     }
@@ -148,6 +174,23 @@ impl Values {
             ),
             "音声有効" => if self.enabled { "有効" } else { "無効" }.into(),
             "ミュート" => if self.muted { "ミュート" } else { "解除" }.into(),
+            "デスクトップテーマ" => match self.theme {
+                DesktopTheme::System => "システム",
+                DesktopTheme::Light => "ライト",
+                DesktopTheme::Dark => "ダーク",
+            }
+            .into(),
+            "窓レイヤー" => match self.window_layer {
+                WindowLayer::Normal => "通常",
+                WindowLayer::AlwaysOnTop => "常に手前",
+            }
+            .into(),
+            "トレイ常駐" => if self.tray_enabled {
+                "有効"
+            } else {
+                "無効"
+            }
+            .into(),
             _ => String::new(),
         }
     }

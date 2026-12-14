@@ -22,6 +22,7 @@ pub(super) fn run(
     size: i32,
     endpoint: Loopback,
     reduced_motion: bool,
+    appearance: sodashitsu_desktop_assistant::preferences::AppearancePreferences,
 ) -> ExitCode {
     if gtk::init().is_err() {
         eprintln!("could not open the Linux desktop display");
@@ -79,6 +80,7 @@ pub(super) fn run(
         display,
         diagnostic,
         reduced_motion,
+        &appearance,
     );
     gtk::main();
     if worker.is_some_and(|worker| !worker.stop()) {
@@ -474,13 +476,14 @@ fn window(
     mut updates: watch::Receiver<Update>,
     mut diagnostics: watch::Receiver<&'static str>,
     reduced_motion: bool,
+    appearance: &sodashitsu_desktop_assistant::preferences::AppearancePreferences,
 ) -> (gtk::Window, Rc<Owner>) {
     let window = gtk::Window::builder()
         .title("操舵室の立ち絵")
         .decorated(false)
         .resizable(false)
         .build();
-    window.set_keep_above(true);
+    super::settings_window::apply_appearance(&window, appearance);
     window.set_focus_on_map(false);
     window.set_accept_focus(true);
     window.set_app_paintable(true);
