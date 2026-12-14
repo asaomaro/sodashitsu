@@ -1,9 +1,13 @@
 use super::{USAGE, Worker, endpoint, session};
 use gtk::{glib, prelude::*};
-use sodashitsu_desktop_assistant::conversation::{self, Role, Target, View};
+use sodashitsu_desktop_assistant::{
+    conversation::{self, Role, Target, View},
+    extension_actions::{self, ExtensionOperation},
+};
 use sodashitsu_management_client::loopback::Loopback;
 use sodashitsu_protocol::pane_invocation::parse_id;
 use std::process::ExitCode;
+use std::process::{Child, Command, Stdio};
 use tokio::sync::{mpsc, watch};
 
 struct Options {
@@ -70,22 +74,54 @@ pub(super) fn run(args: &[String]) -> ExitCode {
     };
     let (updates, display) = watch::channel(View::Connecting);
     let (refresh, reload) = mpsc::channel(1);
+    let (ext_cmd_tx, mut ext_cmd_rx) = mpsc::channel::<ExtCommand>(8);
+    let (ext_evt_tx, ext_evt_rx) = mpsc::channel::<ExtEvent>(16);
+    let worker_endpoint = options.endpoint;
+    let worker_session = session.clone();
     let start = Worker::start("soda-conversation", move |cancelled| async move {
-        conversation::follow(
-            options.endpoint,
-            &session,
+        let (conv_cancel_tx, conv_cancel_rx) = tokio::sync::oneshot::channel();
+        let (ext_cancel_tx, mut ext_cancel_rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let _ = cancelled.await;
+            let _ = conv_cancel_tx.send(());
+            let _ = ext_cancel_tx.send(());
+        });
+        let conv_fut = conversation::follow(
+            worker_endpoint,
+            &worker_session,
             target,
             updates,
             reload,
-            cancelled,
-        )
-        .await;
+            conv_cancel_rx,
+        );
+        let ext_session = worker_session.clone();
+        let ext_fut = async move {
+            loop {
+                tokio::select! {
+                    _ = &mut ext_cancel_rx => break,
+                    cmd = ext_cmd_rx.recv() => {
+                        let Some(cmd) = cmd else { break; };
+                        match cmd {
+                            ExtCommand::List => {
+                                let res = extension_actions::list_for_target(worker_endpoint, &ext_session, target).await;
+                                let _ = ext_evt_tx.send(ExtEvent::Listed(res)).await;
+                            }
+                            ExtCommand::Invoke { op, params_text } => {
+                                let res = extension_actions::invoke_for_target(worker_endpoint, &ext_session, target, &op, &params_text).await;
+                                let _ = ext_evt_tx.send(ExtEvent::Invoked(res)).await;
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        tokio::join!(conv_fut, ext_fut);
     });
     let Ok(worker) = start else {
         eprintln!("could not start the desktop conversation connection");
         return ExitCode::from(1);
     };
-    let _window = window(display, refresh);
+    let _window = window(options.endpoint, display, refresh, ext_cmd_tx, ext_evt_rx);
     gtk::main();
     if !worker.stop() {
         eprintln!("the desktop conversation connection ended unexpectedly");
@@ -94,7 +130,56 @@ pub(super) fn run(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn window(mut updates: watch::Receiver<View>, refresh_requests: mpsc::Sender<()>) -> gtk::Window {
+enum ExtCommand {
+    List,
+    Invoke {
+        op: ExtensionOperation,
+        params_text: String,
+    },
+}
+
+enum ExtEvent {
+    Listed(Result<Vec<ExtensionOperation>, extension_actions::ActionError>),
+    Invoked(Result<extension_actions::OperationOutcome, extension_actions::ActionError>),
+}
+
+fn reap_finished_children(children: &mut Vec<Child>) {
+    children.retain_mut(|child| !matches!(child.try_wait(), Ok(Some(_))));
+}
+
+fn terminate_children(children: &mut Vec<Child>) {
+    for child in children.iter_mut() {
+        if matches!(child.try_wait(), Ok(None)) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+    children.clear();
+}
+
+fn spawn_extension_webview(endpoint: Loopback) -> Result<Child, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("バイナリー位置取得失敗: {e}"))?;
+    let webview = exe
+        .parent()
+        .ok_or_else(|| "親ディレクトリーが見つかりません".to_owned())?
+        .join("soda-desktop-webview");
+    Command::new(&webview)
+        .arg("--url")
+        .arg(format!("http://{}", endpoint.address()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("専用窓の起動失敗 ({}): {e}", webview.display()))
+}
+
+fn window(
+    endpoint: Loopback,
+    mut updates: watch::Receiver<View>,
+    refresh_requests: mpsc::Sender<()>,
+    ext_cmd_tx: mpsc::Sender<ExtCommand>,
+    mut ext_evt_rx: mpsc::Receiver<ExtEvent>,
+) -> gtk::Window {
     let window = gtk::Window::builder()
         .title("操舵室の会話")
         .default_width(680)
@@ -122,6 +207,101 @@ fn window(mut updates: watch::Receiver<View>, refresh_requests: mpsc::Sender<()>
     scroll.add(&text);
     layout.pack_start(&scroll, true, true, 0);
 
+    // Extension dedicated actions bound to the conversation target.
+    let ext_frame = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let ext_row1 = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let ext_refresh = gtk::Button::with_label("拡張操作を更新");
+    if let Some(acc) = ext_refresh.accessible() {
+        acc.set_name("拡張操作を更新");
+    }
+    let ext_combo = gtk::ComboBoxText::new();
+    if let Some(acc) = ext_combo.accessible() {
+        acc.set_name("拡張操作");
+    }
+    let ext_open_window = gtk::Button::with_label("拡張専用窓を開く");
+    if let Some(acc) = ext_open_window.accessible() {
+        acc.set_name("拡張専用窓を開く");
+    }
+    ext_row1.pack_start(&ext_refresh, false, false, 0);
+    ext_row1.pack_start(&ext_combo, true, true, 0);
+    ext_row1.pack_end(&ext_open_window, false, false, 0);
+    ext_frame.pack_start(&ext_row1, false, false, 0);
+
+    let ext_row2 = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let ext_params = gtk::Entry::new();
+    ext_params.set_text("{}");
+    if let Some(acc) = ext_params.accessible() {
+        acc.set_name("拡張操作引数");
+    }
+    let ext_run = gtk::Button::with_label("拡張操作を実行");
+    ext_run.set_sensitive(false);
+    if let Some(acc) = ext_run.accessible() {
+        acc.set_name("拡張操作を実行");
+    }
+    ext_row2.pack_start(&ext_params, true, true, 0);
+    ext_row2.pack_end(&ext_run, false, false, 0);
+    ext_frame.pack_start(&ext_row2, false, false, 0);
+
+    let ext_result = gtk::Label::new(Some("拡張操作: 未取得"));
+    ext_result.set_xalign(0.0);
+    ext_result.set_line_wrap(true);
+    ext_result.set_selectable(true);
+    if let Some(acc) = ext_result.accessible() {
+        acc.set_name("拡張操作結果");
+    }
+    ext_frame.pack_start(&ext_result, false, false, 0);
+    layout.pack_start(&ext_frame, false, false, 0);
+
+    let ext_ops: Rc<RefCell<Vec<ExtensionOperation>>> = Rc::new(RefCell::new(Vec::new()));
+    let webview_children: Rc<RefCell<Vec<Child>>> = Rc::new(RefCell::new(Vec::new()));
+
+    {
+        let tx = ext_cmd_tx.clone();
+        let res_label = ext_result.clone();
+        ext_refresh.connect_clicked(move |_| {
+            res_label.set_label("拡張操作を取得中...");
+            let _ = tx.try_send(ExtCommand::List);
+        });
+    }
+    {
+        let tx = ext_cmd_tx.clone();
+        let ops_ref = Rc::clone(&ext_ops);
+        let combo_ref = ext_combo.clone();
+        let params_ref = ext_params.clone();
+        let res_label = ext_result.clone();
+        ext_run.connect_clicked(move |_| {
+            let Some(idx) = combo_ref.active() else {
+                res_label.set_label("拡張操作が選択されていません");
+                return;
+            };
+            let ops = ops_ref.borrow();
+            let Some(op) = ops.get(idx as usize).cloned() else {
+                res_label.set_label("拡張操作が見つかりません");
+                return;
+            };
+            let params_text = params_ref.text().to_string();
+            res_label.set_label("拡張操作を実行中...");
+            let _ = tx.try_send(ExtCommand::Invoke { op, params_text });
+        });
+    }
+    {
+        let children_ref = Rc::clone(&webview_children);
+        let res_label = ext_result.clone();
+        ext_open_window.connect_clicked(move |_| {
+            let mut list = children_ref.borrow_mut();
+            reap_finished_children(&mut list);
+            match spawn_extension_webview(endpoint) {
+                Ok(child) => {
+                    list.push(child);
+                    res_label.set_label("拡張専用窓を開きました");
+                }
+                Err(msg) => {
+                    res_label.set_label(&msg);
+                }
+            }
+        });
+    }
+
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let refresh = gtk::Button::with_label("更新");
     refresh.connect_clicked(move |_| {
@@ -147,8 +327,50 @@ fn window(mut updates: watch::Receiver<View>, refresh_requests: mpsc::Sender<()>
             render(&status, &buffer, &refresh, &view);
         }
     });
+    let ext_watcher = {
+        let ops_ref = Rc::clone(&ext_ops);
+        let combo_ref = ext_combo.clone();
+        let run_ref = ext_run.clone();
+        let res_label = ext_result.clone();
+        glib::MainContext::default().spawn_local(async move {
+            while let Some(evt) = ext_evt_rx.recv().await {
+                match evt {
+                    ExtEvent::Listed(Ok(ops)) => {
+                        combo_ref.remove_all();
+                        for op in &ops {
+                            combo_ref.append_text(&op.display_label());
+                        }
+                        let has_ops = !ops.is_empty();
+                        if has_ops {
+                            combo_ref.set_active(Some(0));
+                            res_label.set_label(&format!("拡張操作: {} 件取得", ops.len()));
+                        } else {
+                            res_label.set_label("拡張操作: 対象に利用可能な操作はありません");
+                        }
+                        run_ref.set_sensitive(has_ops);
+                        *ops_ref.borrow_mut() = ops;
+                    }
+                    ExtEvent::Listed(Err(err)) => {
+                        combo_ref.remove_all();
+                        ops_ref.borrow_mut().clear();
+                        run_ref.set_sensitive(false);
+                        res_label.set_label(&err.to_string());
+                    }
+                    ExtEvent::Invoked(Ok(outcome)) => {
+                        res_label.set_label(&outcome.summary_line());
+                    }
+                    ExtEvent::Invoked(Err(err)) => {
+                        res_label.set_label(&err.to_string());
+                    }
+                }
+            }
+        })
+    };
+    let children_cleanup = Rc::clone(&webview_children);
     window.connect_destroy(move |_| {
         watcher.abort();
+        ext_watcher.abort();
+        terminate_children(&mut children_cleanup.borrow_mut());
         gtk::main_quit();
     });
     window
