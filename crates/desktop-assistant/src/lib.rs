@@ -22,4 +22,5 @@ pub mod screenshot;
 pub mod settings_voice;
 #[cfg(target_os = "linux")]
 pub mod voice_profile;
+pub mod windows_assistant;
 pub mod windows_voice;
