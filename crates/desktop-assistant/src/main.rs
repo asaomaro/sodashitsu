@@ -23,13 +23,14 @@ mod linux {
 
     mod conversation_window;
     mod live_portrait_window;
+    mod materials_window;
     mod notice_detail_ui;
     mod portrait_window;
     mod reminders_window;
     mod screenshot_window;
     mod settings_window;
 
-    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] [--workspace UUID --pane UUID --run UUID]\n       soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-profile ABS]\n       soda-desktop-assistant settings\n       soda-desktop-assistant screenshot\n       soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices, conversation, reminders and live portrait.";
+    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] [--workspace UUID --pane UUID --run UUID]\n       soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-profile ABS]\n       soda-desktop-assistant settings\n       soda-desktop-assistant screenshot\n       soda-desktop-assistant materials [import <PATH> [--label NAME] | list | use <ID> | clear | remove <ID>]\n       soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID | --material ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices, conversation, reminders and live portrait.";
 
     fn session() -> Result<String, &'static str> {
         let session = std::env::var("SODA_SESSION").map_err(|_| "SODA_SESSION is required")?;
@@ -139,6 +140,11 @@ mod linux {
         }
         if args == ["screenshot"] {
             return screenshot_window::run();
+        }
+        if let [verb, flags @ ..] = args.as_slice()
+            && verb == "materials"
+        {
+            return materials_window::run(flags);
         }
         if let [verb, flags @ ..] = args.as_slice()
             && verb == "reminders"

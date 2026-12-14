@@ -3,6 +3,7 @@ use gtk::{
     prelude::*,
 };
 use sodashitsu_desktop_assistant::{
+    materials::{MaterialStore, is_valid_material_id},
     portrait_catalog::{ARTWORKS as CATALOG, Character},
     preferences::PortraitPreferences,
 };
@@ -54,10 +55,11 @@ impl Artwork {
     }
 }
 
-const USAGE: &str = "Usage: soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID] [--size N]";
+const USAGE: &str = "Usage: soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID | --material ID] [--size N]";
 
 struct Options<'a> {
     character: Option<Character>,
+    material: Option<&'a str>,
     size: Option<i32>,
     live: bool,
     url: Option<&'a str>,
@@ -65,6 +67,7 @@ struct Options<'a> {
 impl<'a> Options<'a> {
     fn parse(flags: &'a [String]) -> Result<Self, &'static str> {
         let mut selected = None;
+        let mut material = None;
         let mut size = None;
         let mut live = false;
         let mut url = None;
@@ -79,7 +82,7 @@ impl<'a> Options<'a> {
                 index += 1;
                 continue;
             }
-            if !matches!(flag, "--url" | "--character" | "--size") {
+            if !matches!(flag, "--url" | "--character" | "--material" | "--size") {
                 return Err(USAGE);
             }
             let value = flags
@@ -90,6 +93,12 @@ impl<'a> Options<'a> {
                 "--url" if url.is_none() => url = Some(value.as_str()),
                 "--character" if selected.is_none() => {
                     selected = Some(Character::parse(value).ok_or("unknown built-in portrait ID")?)
+                }
+                "--material" if material.is_none() => {
+                    if !is_valid_material_id(value) {
+                        return Err("invalid material ID");
+                    }
+                    material = Some(value.as_str());
                 }
                 "--size" if size.is_none() => {
                     size = Some(
@@ -104,11 +113,15 @@ impl<'a> Options<'a> {
             }
             index += 2;
         }
-        if !live && url.is_some() {
+        if (!live && url.is_some())
+            || (selected.is_some() && material.is_some())
+            || (live && material.is_some())
+        {
             return Err(USAGE);
         }
         Ok(Self {
             character: selected,
+            material,
             size,
             live,
             url,
@@ -140,6 +153,19 @@ pub(super) fn portrait(artwork: &Artwork, size: i32) -> Option<Pixbuf> {
         scaled(height),
         InterpType::Bilinear,
     )
+}
+
+fn custom_portrait_pixbuf(bytes: Vec<u8>, size: i32) -> Option<Pixbuf> {
+    let source = Pixbuf::from_read(Cursor::new(bytes)).ok()?;
+    let (width, height) = (i64::from(source.width()), i64::from(source.height()));
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let longest = width.max(height);
+    let size = i64::from(size);
+    let scaled =
+        |side: i64| ((size * side + longest / 2) / longest).clamp(1, i64::from(i32::MAX)) as i32;
+    source.scale_simple(scaled(width), scaled(height), InterpType::Bilinear)
 }
 
 pub(super) fn run(flags: &[String]) -> ExitCode {
@@ -191,9 +217,49 @@ pub(super) fn run(flags: &[String]) -> ExitCode {
         eprintln!("could not open the Linux desktop display");
         return ExitCode::from(1);
     }
-    let Some(pixbuf) = portrait(artwork, size) else {
-        eprintln!("could not load the built-in portrait");
-        return ExitCode::from(1);
+    let custom_choice = if let Some(id) = options.material {
+        match MaterialStore::for_current_user().and_then(|s| s.load(id)) {
+            Ok((meta, bytes)) => Some((meta.label, bytes)),
+            Err(err) => {
+                eprintln!("could not load custom material {id}: {err}");
+                return ExitCode::from(2);
+            }
+        }
+    } else if options.character.is_none() {
+        saved_portrait.custom_material.as_deref().and_then(|id| {
+            match MaterialStore::for_current_user().and_then(|s| s.load(id)) {
+                Ok((meta, bytes)) => Some((meta.label, bytes)),
+                Err(err) => {
+                    eprintln!("saved custom material {id} unavailable ({err}); falling back to built-in portrait");
+                    None
+                }
+            }
+        })
+    } else {
+        None
+    };
+
+    let (pixbuf, accessible_name) = if let Some((label, bytes)) = custom_choice {
+        match custom_portrait_pixbuf(bytes, size) {
+            Some(pb) => (pb, label),
+            None => {
+                if options.material.is_some() {
+                    eprintln!("could not decode custom material image");
+                    return ExitCode::from(2);
+                }
+                let Some(pb) = portrait(artwork, size) else {
+                    eprintln!("could not load the built-in portrait");
+                    return ExitCode::from(1);
+                };
+                (pb, artwork.name().to_owned())
+            }
+        }
+    } else {
+        let Some(pb) = portrait(artwork, size) else {
+            eprintln!("could not load the built-in portrait");
+            return ExitCode::from(1);
+        };
+        (pb, artwork.name().to_owned())
     };
 
     let window = gtk::Window::builder()
@@ -205,7 +271,7 @@ pub(super) fn run(flags: &[String]) -> ExitCode {
     let image = gtk::Image::from_pixbuf(Some(&pixbuf));
     image.set_halign(gtk::Align::Center);
     if let Some(accessible) = image.accessible() {
-        accessible.set_name(artwork.name());
+        accessible.set_name(&accessible_name);
     }
     layout.pack_start(&image, false, false, 0);
     let close = gtk::Button::with_label("閉じる");
@@ -254,6 +320,8 @@ mod tests {
             vec!["--unknown"],
             vec!["--size", "64", "--size", "64"],
             vec!["--live", "--url", "a", "--url", "b"],
+            vec!["--character", "captain-robot", "--material", "mat-1"],
+            vec!["--live", "--material", "mat-1"],
         ] {
             assert!(
                 matches!(Options::parse(&args(&flags)), Err(USAGE)),
@@ -262,12 +330,18 @@ mod tests {
         }
         assert!(Options::parse(&args(&["--size", "63"])).is_err());
         assert!(Options::parse(&args(&["--character", "unknown"])).is_err());
+        assert!(Options::parse(&args(&["--material", "../escape"])).is_err());
+        let mat_flags = args(&["--material", "mat-01_ok", "--size", "128"]);
+        let mat = Options::parse(&mat_flags).unwrap();
+        assert_eq!(mat.material, Some("mat-01_ok"));
+        assert_eq!(mat.size, Some(128));
         let defaults = Options::parse(&[]).unwrap();
         assert!(!defaults.live);
         let saved = PortraitPreferences {
             character: Character::CaptainMale,
             size: 250,
             reduced_motion: true,
+            custom_material: None,
         };
         assert_eq!(defaults.resolve(&saved).0.character, Character::CaptainMale);
         assert_eq!(defaults.resolve(&saved).1, 250);

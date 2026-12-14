@@ -55,6 +55,8 @@ pub struct PortraitPreferences {
     pub character: Character,
     pub size: i32,
     pub reduced_motion: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_material: Option<String>,
 }
 
 impl Default for PortraitPreferences {
@@ -63,6 +65,7 @@ impl Default for PortraitPreferences {
             character: Character::default(),
             size: 192,
             reduced_motion: false,
+            custom_material: None,
         }
     }
 }
@@ -149,6 +152,11 @@ impl Preferences {
     fn validate(&self) -> Result<(), ()> {
         if !(64..=512).contains(&self.portrait.size) {
             return Err(());
+        }
+        if let Some(material) = &self.portrait.custom_material {
+            if !crate::materials::is_valid_material_id(material) {
+                return Err(());
+            }
         }
         if let Some(path) = &self.voice.profile {
             if path.len() > 4096 || path.contains('\0') || !Path::new(path).is_absolute() {
@@ -477,6 +485,9 @@ mod tests {
             br#"{"schema":1,"server_origin":"http://192.0.2.1:4000"}"#,
             br#"{"schema":1,"portrait":{"size":63}}"#,
             br#"{"schema":1,"portrait":{"character":"unknown"}}"#,
+            br#"{"schema":1,"portrait":{"custom_material":"../escape"}}"#,
+            br#"{"schema":1,"portrait":{"custom_material":"UPPER"}}"#,
+            br#"{"schema":1,"portrait":{"custom_material":""}}"#,
             br#"{"schema":1,"voice":{"speaker":1}}"#,
             br#"{"schema":1,"voice":{"profile":"relative"}}"#,
             br#"{"schema":1,"voice":{"unknown":true}}"#,
@@ -550,9 +561,14 @@ mod tests {
         assert_eq!(url.portrait, PortraitPreferences::default());
         let mut offline = Preferences::default();
         offline.portrait.size = 512;
+        offline.portrait.custom_material = Some("mat-01_abc".to_owned());
         let decoded = Document::decode(&Document::encode(&offline).unwrap()).unwrap();
         assert!(decoded.server_origin.is_none());
         assert_eq!(decoded.portrait.size, 512);
+        assert_eq!(
+            decoded.portrait.custom_material.as_deref(),
+            Some("mat-01_abc")
+        );
         offline.voice.profile = Some(format!("/{}", "x".repeat(4096)));
         assert!(Document::encode(&offline).is_err());
         offline.voice.profile = Some(format!("/{}", "\"".repeat(4095)));
