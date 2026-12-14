@@ -30,7 +30,7 @@ mod linux {
     mod screenshot_window;
     mod settings_window;
 
-    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] [--workspace UUID --pane UUID --run UUID]\n       soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-profile ABS]\n       soda-desktop-assistant settings\n       soda-desktop-assistant screenshot\n       soda-desktop-assistant materials [import <PATH> [--label NAME] | list | use <ID> | clear | remove <ID>]\n       soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID | --material ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices, conversation, reminders and live portrait.";
+    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] [--workspace UUID --pane UUID --run UUID]\n       soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-profile ABS]\n       soda-desktop-assistant settings\n       soda-desktop-assistant screenshot\n       soda-desktop-assistant materials [import <PATH> [--label NAME] | list | use <ID> | clear | remove <ID>]\n       soda-desktop-assistant os-speech [voices | speak --text TEXT [--voice NAME] [--rate N] [--volume N] [--out-wav PATH] [--timeout-ms MS]]\n       soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID | --material ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices, conversation, reminders and live portrait.";
 
     fn session() -> Result<String, &'static str> {
         let session = std::env::var("SODA_SESSION").map_err(|_| "SODA_SESSION is required")?;
@@ -145,6 +145,11 @@ mod linux {
             && verb == "materials"
         {
             return materials_window::run(flags);
+        }
+        if let [verb, flags @ ..] = args.as_slice()
+            && verb == "os-speech"
+        {
+            return sodashitsu_desktop_assistant::os_speech::run_cli(flags);
         }
         if let [verb, flags @ ..] = args.as_slice()
             && verb == "reminders"
