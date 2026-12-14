@@ -111,6 +111,9 @@ struct Ui {
     speaker: gtk::ComboBoxText,
     enabled: gtk::CheckButton,
     muted: gtk::CheckButton,
+    theme: gtk::ComboBoxText,
+    window_layer: gtk::ComboBoxText,
+    tray: gtk::CheckButton,
     status: gtk::Label,
     audio_status: gtk::Label,
     save: gtk::Button,
@@ -140,6 +143,17 @@ struct Ui {
     store_closed: Cell<bool>,
     voice_closed: Cell<bool>,
     failed_on_close: Cell<bool>,
+}
+
+pub(super) fn apply_appearance(
+    window: &gtk::Window,
+    appearance: &sodashitsu_desktop_assistant::preferences::AppearancePreferences,
+) {
+    use sodashitsu_desktop_assistant::preferences::{DesktopTheme, WindowLayer};
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_application_prefer_dark_theme(appearance.theme == DesktopTheme::Dark);
+    }
+    window.set_keep_above(appearance.window_layer == WindowLayer::AlwaysOnTop);
 }
 
 fn named_label(text: &str) -> gtk::Label {
@@ -205,6 +219,20 @@ impl Ui {
         let muted = gtk::CheckButton::with_label("ミュート");
         inputs.pack_start(&enabled, false, false, 0);
         inputs.pack_start(&muted, false, false, 0);
+        let theme = gtk::ComboBoxText::new();
+        theme.append(Some("system"), "システム");
+        theme.append(Some("light"), "ライト");
+        theme.append(Some("dark"), "ダーク");
+        labelled(&inputs, "デスクトップテーマ", &theme);
+        let window_layer = gtk::ComboBoxText::new();
+        window_layer.append(Some("normal"), "通常");
+        window_layer.append(Some("always_on_top"), "常に手前");
+        labelled(&inputs, "窓レイヤー", &window_layer);
+        let tray = gtk::CheckButton::with_label("トレイに常駐する");
+        if let Some(accessible) = tray.accessible() {
+            accessible.set_name("トレイ常駐");
+        }
+        inputs.pack_start(&tray, false, false, 0);
         let audio = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let list = gtk::Button::with_label("話者一覧を取得");
         let preview = gtk::Button::with_label("試し聞き");
@@ -242,6 +270,9 @@ impl Ui {
             speaker,
             enabled,
             muted,
+            theme,
+            window_layer,
+            tray,
             status,
             audio_status,
             save,
@@ -290,6 +321,9 @@ impl Ui {
         edited!(ui.speaker, connect_changed);
         edited!(ui.enabled, connect_toggled);
         edited!(ui.muted, connect_toggled);
+        edited!(ui.theme, connect_changed);
+        edited!(ui.window_layer, connect_changed);
+        edited!(ui.tray, connect_toggled);
         let weak = Rc::downgrade(&ui);
         choose.connect_clicked(move |b| {
             if let Some(ui) = weak.upgrade() {
@@ -402,6 +436,17 @@ impl Ui {
             speaker: self.speaker.active_id().and_then(|v| v.parse().ok()),
             enabled: self.enabled.is_active(),
             muted: self.muted.is_active(),
+            theme: self
+                .theme
+                .active_id()
+                .and_then(|v| sodashitsu_desktop_assistant::preferences::DesktopTheme::parse(&v))
+                .unwrap_or_default(),
+            window_layer: self
+                .window_layer
+                .active_id()
+                .and_then(|v| sodashitsu_desktop_assistant::preferences::WindowLayer::parse(&v))
+                .unwrap_or_default(),
+            tray_enabled: self.tray.is_active(),
         }
     }
     fn edited(&self) {
@@ -443,6 +488,18 @@ impl Ui {
         }
         self.enabled.set_active(values.enabled);
         self.muted.set_active(values.muted);
+        self.theme.set_active_id(Some(values.theme.as_str()));
+        self.window_layer
+            .set_active_id(Some(values.window_layer.as_str()));
+        self.tray.set_active(values.tray_enabled);
+        apply_appearance(
+            &self.window,
+            &sodashitsu_desktop_assistant::preferences::AppearancePreferences {
+                theme: values.theme,
+                window_layer: values.window_layer,
+                tray_enabled: values.tray_enabled,
+            },
+        );
         self.render_speakers_inner(values.speaker);
         self.rendering.set(false);
         self.controls();

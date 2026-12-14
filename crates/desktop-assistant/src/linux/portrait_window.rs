@@ -211,6 +211,10 @@ pub(super) fn run(flags: &[String]) -> ExitCode {
             size,
             endpoint,
             saved_portrait.reduced_motion,
+            preferences
+                .as_ref()
+                .map(|p| p.appearance.clone())
+                .unwrap_or_default(),
         );
     }
     if gtk::init().is_err() {
@@ -266,6 +270,11 @@ pub(super) fn run(flags: &[String]) -> ExitCode {
         .title("操舵室の立ち絵")
         .resizable(false)
         .build();
+    let appearance = preferences
+        .as_ref()
+        .map(|p| p.appearance.clone())
+        .unwrap_or_default();
+    super::settings_window::apply_appearance(&window, &appearance);
     let layout = gtk::Box::new(gtk::Orientation::Vertical, 12);
     layout.set_border_width(12);
     let image = gtk::Image::from_pixbuf(Some(&pixbuf));

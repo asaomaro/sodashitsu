@@ -79,11 +79,71 @@ pub struct VoicePreferences {
     pub muted: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopTheme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl DesktopTheme {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "system" => Some(Self::System),
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowLayer {
+    #[default]
+    Normal,
+    AlwaysOnTop,
+}
+
+impl WindowLayer {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::AlwaysOnTop => "always_on_top",
+        }
+    }
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "normal" => Some(Self::Normal),
+            "always_on_top" => Some(Self::AlwaysOnTop),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AppearancePreferences {
+    pub theme: DesktopTheme,
+    pub window_layer: WindowLayer,
+    pub tray_enabled: bool,
+}
+
 #[derive(Clone, Default)]
 pub struct Preferences {
     pub server_origin: Option<Loopback>,
     pub portrait: PortraitPreferences,
     pub voice: VoicePreferences,
+    pub appearance: AppearancePreferences,
 }
 
 impl PartialEq for Preferences {
@@ -91,6 +151,7 @@ impl PartialEq for Preferences {
         self.server_origin.map(Loopback::address) == other.server_origin.map(Loopback::address)
             && self.portrait == other.portrait
             && self.voice == other.voice
+            && self.appearance == other.appearance
     }
 }
 impl Eq for Preferences {}
@@ -105,6 +166,8 @@ struct Document {
     portrait: PortraitPreferences,
     #[serde(default)]
     voice: VoicePreferences,
+    #[serde(default)]
+    appearance: AppearancePreferences,
 }
 
 impl Document {
@@ -124,6 +187,7 @@ impl Document {
             server_origin,
             portrait: document.portrait,
             voice: document.voice,
+            appearance: document.appearance,
         };
         preferences.validate().map_err(|_| invalid())?;
         Ok(preferences)
@@ -138,6 +202,7 @@ impl Document {
             server_origin: preferences.server_origin.map(origin),
             portrait: preferences.portrait.clone(),
             voice: preferences.voice.clone(),
+            appearance: preferences.appearance.clone(),
         })
         .map_err(|_| persist::Error::new(Kind::InvalidLimit, Stage::Prepare))?;
         bytes.push(b'\n');
@@ -600,5 +665,31 @@ mod tests {
         );
         assert_eq!(result.await.unwrap().unwrap_err().kind, Kind::TimedOut);
         assert_eq!(monitor.settled().await.effect, TargetEffect::None);
+    }
+
+    #[test]
+    fn appearance_preferences_roundtrip_defaults_and_rejects_invalid_values() {
+        let missing_appearance = br#"{"schema":1}"#;
+        let decoded = Document::decode(missing_appearance).unwrap();
+        assert_eq!(decoded.appearance, AppearancePreferences::default());
+
+        let mut prefs = Preferences::default();
+        prefs.appearance = AppearancePreferences {
+            theme: DesktopTheme::Dark,
+            window_layer: WindowLayer::AlwaysOnTop,
+            tray_enabled: true,
+        };
+        let encoded = Document::encode(&prefs).unwrap();
+        let reloaded = Document::decode(&encoded).unwrap();
+        assert_eq!(reloaded.appearance, prefs.appearance);
+
+        let bad_theme = br#"{"schema":1,"appearance":{"theme":"neon"}}"#;
+        assert!(Document::decode(bad_theme).is_err());
+
+        let bad_layer = br#"{"schema":1,"appearance":{"window_layer":"floating"}}"#;
+        assert!(Document::decode(bad_layer).is_err());
+
+        let unknown_field = br#"{"schema":1,"appearance":{"extra":true}}"#;
+        assert!(Document::decode(unknown_field).is_err());
     }
 }
