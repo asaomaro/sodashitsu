@@ -1,0 +1,1101 @@
+//! Windows Python VOICEVOX worker synthesis and Win32 `waveOut` playback/stop (`T10.04.windows`).
+//!
+//! Spawns a user-configured Python VOICEVOX CORE worker (`worker.py` contract), communicates over
+//! loopback HTTP (`127.0.0.1`), strictly validates the returned PCM WAV, and plays it via Win32
+//! `waveOut*` with `WaveOutGuard` RAII cleanup and immediate stdin `"stop"` interruption.
+
+use crate::audio_recording::{RecordError, save_wav_exclusive, validate_out_wav_target};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{self, BufRead, BufReader, Read, Write},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, ExitCode, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+pub const MAX_TEXT_BYTES: usize = 4096;
+pub const MAX_WAV_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_READY_LINE_BYTES: usize = 4096;
+pub const WORKER_READY_TIMEOUT: Duration = Duration::from_secs(30);
+pub const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+pub const PLAY_TIMEOUT: Duration = Duration::from_secs(130);
+
+pub const USAGE: &str = "Usage: soda-desktop-voice --help\n\
+       soda-desktop-voice devices\n\
+       soda-desktop-voice <speakers|synthesize|speak> --python ABS [--python-path ABS] --assets-dir ABS --runtime-dir ABS --data-dir ABS --core-version VERSION\n\
+       synthesize|speak: --speaker ID --text TEXT\n\
+       synthesize: --output PATH    speak: [--device INDEX]\n\
+Send 'stop' on stdin during 'speak' to stop playback immediately (exit 0 with status='stopped').";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VoiceError {
+    Input(&'static str),
+    Unavailable(String),
+    Failed(String),
+}
+
+impl VoiceError {
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::Input(_) => 2,
+            Self::Unavailable(_) | Self::Failed(_) => 1,
+        }
+    }
+
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Input(_) => "invalid_input",
+            Self::Unavailable(_) => "device_unavailable",
+            Self::Failed(_) => "voice_failed",
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Input(m) => m,
+            Self::Unavailable(m) | Self::Failed(m) => m,
+        }
+    }
+}
+
+impl From<RecordError> for VoiceError {
+    fn from(err: RecordError) -> Self {
+        match err {
+            RecordError::Input(m) => Self::Input(m),
+            RecordError::Unavailable(m) => Self::Unavailable(m),
+            RecordError::Failed(m) => Self::Failed(m),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OutputDevice {
+    pub index: u32,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Profile {
+    pub python: PathBuf,
+    pub python_path: Option<PathBuf>,
+    pub assets_dir: PathBuf,
+    pub runtime_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub core_version: String,
+}
+
+impl Profile {
+    pub fn validate(&self) -> Result<(), VoiceError> {
+        for (path, label) in [
+            (&self.python, "--python must be an absolute path"),
+            (&self.assets_dir, "--assets-dir must be an absolute path"),
+            (&self.runtime_dir, "--runtime-dir must be an absolute path"),
+            (&self.data_dir, "--data-dir must be an absolute path"),
+        ] {
+            if !path.is_absolute() || path.to_string_lossy().contains('\0') {
+                return Err(VoiceError::Input(label));
+            }
+        }
+        if let Some(pp) = &self.python_path {
+            if !pp.is_absolute() || pp.to_string_lossy().contains('\0') {
+                return Err(VoiceError::Input("--python-path must be an absolute path"));
+            }
+        }
+        if self.core_version.is_empty()
+            || self.core_version.len() > 64
+            || !self
+                .core_version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        {
+            return Err(VoiceError::Input("invalid --core-version"));
+        }
+        Ok(())
+    }
+}
+
+pub fn validate_text_and_speaker(speaker: u32, text: &str) -> Result<(), VoiceError> {
+    if speaker > i32::MAX as u32 {
+        return Err(VoiceError::Input("speaker id exceeds i32::MAX"));
+    }
+    if text.trim().is_empty() {
+        return Err(VoiceError::Input("text must not be empty"));
+    }
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(VoiceError::Input("text exceeds 4096 UTF-8 bytes"));
+    }
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(VoiceError::Input(
+            "text contains disallowed control characters",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedWav {
+    pub channels: u16,
+    pub sample_rate: u32,
+    pub bits_per_sample: u16,
+    pub byte_rate: u32,
+    pub block_align: u16,
+    pub pcm_bytes: Vec<u8>,
+}
+
+impl ParsedWav {
+    pub fn parse(bytes: &[u8]) -> Result<Self, VoiceError> {
+        if bytes.len() < 44 || bytes.len() > MAX_WAV_BYTES {
+            return Err(VoiceError::Failed("WAV size out of bounds".into()));
+        }
+        if &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+            return Err(VoiceError::Failed("invalid RIFF/WAVE header".into()));
+        }
+        let mut offset = 12usize;
+        let mut fmt_info: Option<(u16, u32, u16, u32, u16)> = None;
+        let mut pcm: Option<&[u8]> = None;
+
+        while offset + 8 <= bytes.len() {
+            let id = &bytes[offset..offset + 4];
+            let size = u32::from_le_bytes([
+                bytes[offset + 4],
+                bytes[offset + 5],
+                bytes[offset + 6],
+                bytes[offset + 7],
+            ]) as usize;
+            offset += 8;
+            let Some(end) = offset.checked_add(size) else {
+                return Err(VoiceError::Failed("WAV chunk length overflow".into()));
+            };
+            if end > bytes.len() {
+                return Err(VoiceError::Failed("truncated WAV chunk".into()));
+            }
+            let chunk = &bytes[offset..end];
+            if id == b"fmt " {
+                if chunk.len() < 16 {
+                    return Err(VoiceError::Failed("WAV fmt chunk too short".into()));
+                }
+                let audio_format = u16::from_le_bytes([chunk[0], chunk[1]]);
+                let channels = u16::from_le_bytes([chunk[2], chunk[3]]);
+                let sample_rate = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+                let byte_rate = u32::from_le_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]);
+                let block_align = u16::from_le_bytes([chunk[12], chunk[13]]);
+                let bits_per_sample = u16::from_le_bytes([chunk[14], chunk[15]]);
+                if audio_format != 1
+                    || !(1..=2).contains(&channels)
+                    || !(8000..=192_000).contains(&sample_rate)
+                    || bits_per_sample != 16
+                    || block_align != channels * 2
+                    || byte_rate != sample_rate * u32::from(block_align)
+                {
+                    return Err(VoiceError::Failed("unsupported WAV PCM format".into()));
+                }
+                fmt_info = Some((
+                    channels,
+                    sample_rate,
+                    bits_per_sample,
+                    byte_rate,
+                    block_align,
+                ));
+            } else if id == b"data" {
+                pcm = Some(chunk);
+            }
+            offset = end + (size & 1);
+        }
+
+        let (channels, sample_rate, bits_per_sample, byte_rate, block_align) =
+            fmt_info.ok_or_else(|| VoiceError::Failed("WAV missing fmt chunk".into()))?;
+        let pcm = pcm.ok_or_else(|| VoiceError::Failed("WAV missing data chunk".into()))?;
+        if pcm.is_empty() || !pcm.len().is_multiple_of(usize::from(block_align)) {
+            return Err(VoiceError::Failed("invalid WAV PCM data length".into()));
+        }
+        Ok(Self {
+            channels,
+            sample_rate,
+            bits_per_sample,
+            byte_rate,
+            block_align,
+            pcm_bytes: pcm.to_vec(),
+        })
+    }
+
+    pub fn duration_ms(&self) -> u64 {
+        let frames = (self.pcm_bytes.len() / usize::from(self.block_align)) as u64;
+        (frames * 1000) / u64::from(self.sample_rate)
+    }
+}
+
+pub fn percent_encode_query(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 3);
+    for &b in input.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+#[derive(Deserialize)]
+struct WorkerReady {
+    ready: bool,
+    port: u16,
+}
+
+struct WorkerGuard {
+    stdin: Option<ChildStdin>,
+    child: Child,
+    port: u16,
+}
+
+impl Drop for WorkerGuard {
+    fn drop(&mut self) {
+        drop(self.stdin.take());
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl WorkerGuard {
+    fn spawn(profile: &Profile) -> Result<Self, VoiceError> {
+        let worker_py = profile.assets_dir.join("worker.py");
+        if !worker_py.is_file() {
+            return Err(VoiceError::Failed(format!(
+                "worker.py not found under {}",
+                profile.assets_dir.display()
+            )));
+        }
+        let mut cmd = Command::new(&profile.python);
+        cmd.arg(&worker_py)
+            .arg("--runtime-dir")
+            .arg(&profile.runtime_dir)
+            .arg("--data-dir")
+            .arg(&profile.data_dir)
+            .arg("--managed")
+            .arg("--port")
+            .arg("0")
+            .arg("--expected-version")
+            .arg(&profile.core_version)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if let Some(pp) = &profile.python_path {
+            cmd.env("PYTHONPATH", pp);
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| VoiceError::Failed(format!("failed to start Python voice worker: {e}")))?;
+        let stdin = child.stdin.take();
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| VoiceError::Failed("worker stdout unavailable".into()))?;
+
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout.take(MAX_READY_LINE_BYTES as u64 + 1));
+            let mut line = String::new();
+            let res = reader.read_line(&mut line).map(|_| line);
+            let _ = tx.send(res);
+        });
+
+        let mut guard = Self {
+            stdin,
+            child,
+            port: 0,
+        };
+        let line = match rx.recv_timeout(WORKER_READY_TIMEOUT) {
+            Ok(Ok(l)) => l,
+            Ok(Err(e)) => {
+                return Err(VoiceError::Failed(format!(
+                    "failed reading worker ready line: {e}"
+                )));
+            }
+            Err(_) => {
+                return Err(VoiceError::Failed("voice worker ready timed out".into()));
+            }
+        };
+        if line.len() > MAX_READY_LINE_BYTES || line.trim().is_empty() {
+            return Err(VoiceError::Failed(
+                "voice worker closed without ready JSON".into(),
+            ));
+        }
+        let ready: WorkerReady = serde_json::from_str(line.trim())
+            .map_err(|e| VoiceError::Failed(format!("invalid worker ready JSON: {e}")))?;
+        if !ready.ready || ready.port == 0 {
+            return Err(VoiceError::Failed("voice worker reported not ready".into()));
+        }
+        guard.port = ready.port;
+        Ok(guard)
+    }
+
+    fn http_request(
+        &self,
+        method: &str,
+        path_and_query: &str,
+        body: Option<&[u8]>,
+        content_type: Option<&str>,
+        max_reply_bytes: usize,
+    ) -> Result<Vec<u8>, VoiceError> {
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), self.port);
+        let mut stream = TcpStream::connect_timeout(&addr, HTTP_TIMEOUT)
+            .map_err(|e| VoiceError::Failed(format!("could not connect to voice worker: {e}")))?;
+        let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
+        let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
+
+        let payload = body.unwrap_or(&[]);
+        let mut req = format!(
+            "{method} {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nContent-Length: {}\r\n",
+            self.port,
+            payload.len()
+        );
+        if let Some(ct) = content_type {
+            req.push_str(&format!("Content-Type: {ct}\r\n"));
+        }
+        req.push_str("\r\n");
+        stream
+            .write_all(req.as_bytes())
+            .and_then(|_| stream.write_all(payload))
+            .and_then(|_| stream.flush())
+            .map_err(|e| {
+                VoiceError::Failed(format!("failed sending HTTP request to worker: {e}"))
+            })?;
+
+        let mut raw = Vec::new();
+        let limit = max_reply_bytes + 16 * 1024;
+        stream
+            .take(limit as u64 + 1)
+            .read_to_end(&mut raw)
+            .map_err(|e| {
+                VoiceError::Failed(format!("failed reading HTTP reply from worker: {e}"))
+            })?;
+        if raw.len() > limit {
+            return Err(VoiceError::Failed(
+                "worker HTTP reply exceeded size bound".into(),
+            ));
+        }
+        let header_end = raw
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or_else(|| VoiceError::Failed("malformed HTTP response from worker".into()))?;
+        let header_text = std::str::from_utf8(&raw[..header_end])
+            .map_err(|_| VoiceError::Failed("non-UTF8 HTTP headers from worker".into()))?;
+        let status_line = header_text
+            .lines()
+            .next()
+            .ok_or_else(|| VoiceError::Failed("empty HTTP status line from worker".into()))?;
+        let status_code: u16 = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| VoiceError::Failed("invalid HTTP status code from worker".into()))?;
+        if status_code != 200 {
+            return Err(VoiceError::Failed(format!(
+                "voice worker returned HTTP {status_code}"
+            )));
+        }
+        let is_chunked = header_text.lines().skip(1).any(|line| {
+            let lower = line.to_ascii_lowercase();
+            lower.starts_with("transfer-encoding:") && lower.contains("chunked")
+        });
+        let body_slice = &raw[header_end + 4..];
+        let decoded = if is_chunked {
+            decode_chunked(body_slice, max_reply_bytes)?
+        } else {
+            if body_slice.len() > max_reply_bytes {
+                return Err(VoiceError::Failed(
+                    "worker response body exceeded limit".into(),
+                ));
+            }
+            body_slice.to_vec()
+        };
+        Ok(decoded)
+    }
+
+    fn speakers(&self) -> Result<serde_json::Value, VoiceError> {
+        let bytes = self.http_request("GET", "/speakers", None, None, MAX_JSON_BYTES)?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| VoiceError::Failed(format!("invalid /speakers JSON: {e}")))
+    }
+
+    fn synthesize(&self, speaker: u32, text: &str) -> Result<Vec<u8>, VoiceError> {
+        let query_path = format!(
+            "/audio_query?text={}&speaker={speaker}",
+            percent_encode_query(text)
+        );
+        let query_json = self.http_request("POST", &query_path, Some(&[]), None, MAX_JSON_BYTES)?;
+        let synth_path = format!("/synthesis?speaker={speaker}");
+        self.http_request(
+            "POST",
+            &synth_path,
+            Some(&query_json),
+            Some("application/json"),
+            MAX_WAV_BYTES,
+        )
+    }
+}
+
+fn decode_chunked(mut input: &[u8], max_bytes: usize) -> Result<Vec<u8>, VoiceError> {
+    let mut out = Vec::new();
+    loop {
+        let crlf = input
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .ok_or_else(|| VoiceError::Failed("malformed chunked HTTP response".into()))?;
+        let size_str = std::str::from_utf8(&input[..crlf])
+            .map_err(|_| VoiceError::Failed("invalid chunk size header".into()))?
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let size = usize::from_str_radix(size_str, 16)
+            .map_err(|_| VoiceError::Failed("invalid hex chunk size".into()))?;
+        input = &input[crlf + 2..];
+        if size == 0 {
+            break;
+        }
+        if input.len() < size + 2 || &input[size..size + 2] != b"\r\n" {
+            return Err(VoiceError::Failed("truncated HTTP chunk body".into()));
+        }
+        if out.len() + size > max_bytes {
+            return Err(VoiceError::Failed(
+                "chunked HTTP response exceeded limit".into(),
+            ));
+        }
+        out.extend_from_slice(&input[..size]);
+        input = &input[size + 2..];
+    }
+    Ok(out)
+}
+
+#[cfg(target_os = "windows")]
+mod playback {
+    use super::*;
+    use windows_sys::Win32::Media::Audio::{
+        CALLBACK_NULL, HWAVEOUT, WAVE_FORMAT_PCM, WAVEFORMATEX, WAVEHDR, WAVEOUTCAPSW, WHDR_DONE,
+        waveOutClose, waveOutGetDevCapsW, waveOutGetNumDevs, waveOutOpen, waveOutPrepareHeader,
+        waveOutReset, waveOutUnprepareHeader, waveOutWrite,
+    };
+
+    const MMSYSERR_NOERROR: u32 = 0;
+
+    pub const NAME: &str = "windows-waveout";
+
+    pub fn list_output_devices() -> Result<Vec<OutputDevice>, VoiceError> {
+        let count = unsafe { waveOutGetNumDevs() };
+        if count == 0 {
+            return Err(VoiceError::Unavailable(
+                "no Windows waveOut playback devices found".into(),
+            ));
+        }
+        let mut devices = Vec::with_capacity(count as usize);
+        for index in 0..count {
+            let mut caps: WAVEOUTCAPSW = unsafe { std::mem::zeroed() };
+            let rc = unsafe {
+                waveOutGetDevCapsW(
+                    index as usize,
+                    &mut caps,
+                    std::mem::size_of::<WAVEOUTCAPSW>() as u32,
+                )
+            };
+            if rc != MMSYSERR_NOERROR {
+                continue;
+            }
+            let sz = caps.szPname;
+            let nul = sz.iter().position(|&c| c == 0).unwrap_or(sz.len());
+            let name = String::from_utf16_lossy(&sz[..nul]).trim().to_string();
+            devices.push(OutputDevice {
+                index,
+                name: if name.is_empty() {
+                    format!("Audio Output #{index}")
+                } else {
+                    name
+                },
+            });
+        }
+        if devices.is_empty() {
+            return Err(VoiceError::Unavailable(
+                "no readable Windows waveOut playback devices found".into(),
+            ));
+        }
+        Ok(devices)
+    }
+
+    struct WaveOutGuard {
+        handle: HWAVEOUT,
+        header: Box<WAVEHDR>,
+        prepared: bool,
+        _pcm: Box<[u8]>,
+    }
+
+    impl Drop for WaveOutGuard {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = waveOutReset(self.handle);
+                if self.prepared {
+                    let _ = waveOutUnprepareHeader(
+                        self.handle,
+                        self.header.as_mut(),
+                        std::mem::size_of::<WAVEHDR>() as u32,
+                    );
+                }
+                let _ = waveOutClose(self.handle);
+            }
+        }
+    }
+
+    pub fn play_wav(
+        wav: &ParsedWav,
+        device_index: Option<u32>,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<(&'static str, u32, u64), VoiceError> {
+        let devices = list_output_devices()?;
+        let chosen = match device_index {
+            Some(idx) => devices
+                .iter()
+                .find(|d| d.index == idx)
+                .map(|d| d.index)
+                .ok_or_else(|| {
+                    VoiceError::Failed(format!("playback device index {idx} not found"))
+                })?,
+            None => devices[0].index,
+        };
+
+        let format = WAVEFORMATEX {
+            wFormatTag: WAVE_FORMAT_PCM as u16,
+            nChannels: wav.channels,
+            nSamplesPerSec: wav.sample_rate,
+            nAvgBytesPerSec: wav.byte_rate,
+            nBlockAlign: wav.block_align,
+            wBitsPerSample: wav.bits_per_sample,
+            cbSize: 0,
+        };
+
+        let mut handle: HWAVEOUT = std::ptr::null_mut();
+        let rc = unsafe { waveOutOpen(&mut handle, chosen, &format, 0, 0, CALLBACK_NULL) };
+        if rc != MMSYSERR_NOERROR || handle.is_null() {
+            return Err(VoiceError::Failed(format!(
+                "waveOutOpen failed with code {rc}"
+            )));
+        }
+
+        let mut pcm = wav.pcm_bytes.clone().into_boxed_slice();
+        let mut hdr: WAVEHDR = unsafe { std::mem::zeroed() };
+        hdr.lpData = pcm.as_mut_ptr();
+        hdr.dwBufferLength = u32::try_from(pcm.len())
+            .map_err(|_| VoiceError::Failed("PCM length overflow".into()))?;
+        let mut guard = WaveOutGuard {
+            handle,
+            header: Box::new(hdr),
+            prepared: false,
+            _pcm: pcm,
+        };
+
+        let prep = unsafe {
+            waveOutPrepareHeader(
+                guard.handle,
+                guard.header.as_mut(),
+                std::mem::size_of::<WAVEHDR>() as u32,
+            )
+        };
+        if prep != MMSYSERR_NOERROR {
+            return Err(VoiceError::Failed(format!(
+                "waveOutPrepareHeader failed with code {prep}"
+            )));
+        }
+        guard.prepared = true;
+
+        let started = Instant::now();
+        let write_rc = unsafe {
+            waveOutWrite(
+                guard.handle,
+                guard.header.as_mut(),
+                std::mem::size_of::<WAVEHDR>() as u32,
+            )
+        };
+        if write_rc != MMSYSERR_NOERROR {
+            return Err(VoiceError::Failed(format!(
+                "waveOutWrite failed with code {write_rc}"
+            )));
+        }
+
+        loop {
+            if stop.load(Ordering::Acquire) {
+                drop(guard);
+                return Ok(("stopped", chosen, started.elapsed().as_millis() as u64));
+            }
+            if (guard.header.dwFlags & WHDR_DONE) != 0 {
+                drop(guard);
+                return Ok(("completed", chosen, started.elapsed().as_millis() as u64));
+            }
+            if started.elapsed() >= PLAY_TIMEOUT {
+                drop(guard);
+                return Err(VoiceError::Failed(
+                    "Windows waveOut playback timed out".into(),
+                ));
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod playback {
+    use super::*;
+
+    pub const NAME: &str = "unsupported";
+
+    pub fn list_output_devices() -> Result<Vec<OutputDevice>, VoiceError> {
+        Err(VoiceError::Unavailable(
+            "soda-desktop-voice playback requires Windows (use 'soda voice' on Linux)".into(),
+        ))
+    }
+
+    pub fn play_wav(
+        _wav: &ParsedWav,
+        _device_index: Option<u32>,
+        _stop: &Arc<AtomicBool>,
+    ) -> Result<(&'static str, u32, u64), VoiceError> {
+        Err(VoiceError::Unavailable(
+            "soda-desktop-voice playback requires Windows (use 'soda voice' on Linux)".into(),
+        ))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliCommand {
+    Help,
+    Devices,
+    Speakers(Profile),
+    Synthesize {
+        profile: Profile,
+        speaker: u32,
+        text: String,
+        output: PathBuf,
+    },
+    Speak {
+        profile: Profile,
+        speaker: u32,
+        text: String,
+        device: Option<u32>,
+    },
+}
+
+pub fn parse_args(args: &[String]) -> Result<CliCommand, VoiceError> {
+    let Some((cmd, rest)) = args.split_first() else {
+        return Err(VoiceError::Input(USAGE));
+    };
+    match cmd.as_str() {
+        "--help" | "-h" => {
+            if rest.is_empty() {
+                Ok(CliCommand::Help)
+            } else {
+                Err(VoiceError::Input("unexpected arguments after --help"))
+            }
+        }
+        "devices" => {
+            if rest.is_empty() {
+                Ok(CliCommand::Devices)
+            } else {
+                Err(VoiceError::Input("devices does not accept extra arguments"))
+            }
+        }
+        "speakers" | "synthesize" | "speak" => {
+            let mut python: Option<PathBuf> = None;
+            let mut python_path: Option<PathBuf> = None;
+            let mut assets_dir: Option<PathBuf> = None;
+            let mut runtime_dir: Option<PathBuf> = None;
+            let mut data_dir: Option<PathBuf> = None;
+            let mut core_version: Option<String> = None;
+            let mut speaker: Option<u32> = None;
+            let mut text: Option<String> = None;
+            let mut output: Option<PathBuf> = None;
+            let mut device: Option<u32> = None;
+
+            let mut i = 0;
+            while i < rest.len() {
+                let flag = rest[i].as_str();
+                if flag == "--help" || flag == "-h" {
+                    return Ok(CliCommand::Help);
+                }
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(VoiceError::Input("missing value for flag"));
+                };
+                match flag {
+                    "--python" => python = Some(PathBuf::from(val)),
+                    "--python-path" => python_path = Some(PathBuf::from(val)),
+                    "--assets-dir" => assets_dir = Some(PathBuf::from(val)),
+                    "--runtime-dir" => runtime_dir = Some(PathBuf::from(val)),
+                    "--data-dir" => data_dir = Some(PathBuf::from(val)),
+                    "--core-version" => core_version = Some(val.clone()),
+                    "--speaker" => {
+                        speaker = Some(
+                            val.parse::<u32>()
+                                .map_err(|_| VoiceError::Input("invalid --speaker integer"))?,
+                        );
+                    }
+                    "--text" => text = Some(val.clone()),
+                    "--output" => {
+                        if val.trim().is_empty() || val.contains('\0') {
+                            return Err(VoiceError::Input(
+                                "--output path is empty or contains NUL",
+                            ));
+                        }
+                        output = Some(PathBuf::from(val));
+                    }
+                    "--device" => {
+                        device = Some(
+                            val.parse::<u32>()
+                                .map_err(|_| VoiceError::Input("invalid --device index"))?,
+                        );
+                    }
+                    _ => return Err(VoiceError::Input("unknown flag")),
+                }
+                i += 2;
+            }
+
+            let profile = Profile {
+                python: python.ok_or(VoiceError::Input("--python is required"))?,
+                python_path,
+                assets_dir: assets_dir.ok_or(VoiceError::Input("--assets-dir is required"))?,
+                runtime_dir: runtime_dir.ok_or(VoiceError::Input("--runtime-dir is required"))?,
+                data_dir: data_dir.ok_or(VoiceError::Input("--data-dir is required"))?,
+                core_version: core_version
+                    .ok_or(VoiceError::Input("--core-version is required"))?,
+            };
+            profile.validate()?;
+
+            match cmd.as_str() {
+                "speakers" => {
+                    if speaker.is_some() || text.is_some() || output.is_some() || device.is_some() {
+                        return Err(VoiceError::Input("unexpected flag for speakers"));
+                    }
+                    Ok(CliCommand::Speakers(profile))
+                }
+                "synthesize" => {
+                    if device.is_some() {
+                        return Err(VoiceError::Input("--device is not valid for synthesize"));
+                    }
+                    let speaker = speaker.ok_or(VoiceError::Input("--speaker is required"))?;
+                    let text = text.ok_or(VoiceError::Input("--text is required"))?;
+                    let output = output.ok_or(VoiceError::Input("--output is required"))?;
+                    validate_text_and_speaker(speaker, &text)?;
+                    Ok(CliCommand::Synthesize {
+                        profile,
+                        speaker,
+                        text,
+                        output,
+                    })
+                }
+                "speak" => {
+                    if output.is_some() {
+                        return Err(VoiceError::Input("--output is not valid for speak"));
+                    }
+                    let speaker = speaker.ok_or(VoiceError::Input("--speaker is required"))?;
+                    let text = text.ok_or(VoiceError::Input("--text is required"))?;
+                    validate_text_and_speaker(speaker, &text)?;
+                    Ok(CliCommand::Speak {
+                        profile,
+                        speaker,
+                        text,
+                        device,
+                    })
+                }
+                _ => unreachable!(),
+            }
+        }
+        _ => Err(VoiceError::Input(
+            "unknown subcommand (expected devices, speakers, synthesize, or speak)",
+        )),
+    }
+}
+
+fn emit_error(err: &VoiceError) -> ExitCode {
+    let payload = serde_json::json!({
+        "error": {
+            "code": err.code(),
+            "message": err.message(),
+        }
+    });
+    let _ = writeln!(io::stderr().lock(), "{payload}");
+    ExitCode::from(err.exit_code())
+}
+
+pub fn run_cli(args: &[String]) -> ExitCode {
+    let cmd = match parse_args(args) {
+        Ok(c) => c,
+        Err(err) => return emit_error(&err),
+    };
+    match cmd {
+        CliCommand::Help => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        CliCommand::Devices => match playback::list_output_devices() {
+            Ok(devices) => {
+                let payload = serde_json::json!({
+                    "backend": playback::NAME,
+                    "devices": devices,
+                });
+                let _ = writeln!(io::stdout().lock(), "{payload}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => emit_error(&err),
+        },
+        CliCommand::Speakers(profile) => {
+            let worker = match WorkerGuard::spawn(&profile) {
+                Ok(w) => w,
+                Err(err) => return emit_error(&err),
+            };
+            let speakers = match worker.speakers() {
+                Ok(v) => v,
+                Err(err) => return emit_error(&err),
+            };
+            drop(worker);
+            let payload = serde_json::json!({
+                "backend": playback::NAME,
+                "speakers": speakers,
+            });
+            let _ = writeln!(io::stdout().lock(), "{payload}");
+            ExitCode::SUCCESS
+        }
+        CliCommand::Synthesize {
+            profile,
+            speaker,
+            text,
+            output,
+        } => {
+            if let Err(err) = validate_out_wav_target(&output) {
+                return emit_error(&VoiceError::from(err));
+            }
+            let worker = match WorkerGuard::spawn(&profile) {
+                Ok(w) => w,
+                Err(err) => return emit_error(&err),
+            };
+            let raw_wav = match worker.synthesize(speaker, &text) {
+                Ok(w) => w,
+                Err(err) => return emit_error(&err),
+            };
+            drop(worker);
+            let parsed = match ParsedWav::parse(&raw_wav) {
+                Ok(p) => p,
+                Err(err) => return emit_error(&err),
+            };
+            if let Err(err) = save_wav_exclusive(&output, &raw_wav) {
+                return emit_error(&VoiceError::from(err));
+            }
+            let payload = serde_json::json!({
+                "status": "completed",
+                "output": output.to_string_lossy(),
+                "bytes": raw_wav.len(),
+                "sample_rate": parsed.sample_rate,
+                "channels": parsed.channels,
+            });
+            let _ = writeln!(io::stdout().lock(), "{payload}");
+            ExitCode::SUCCESS
+        }
+        CliCommand::Speak {
+            profile,
+            speaker,
+            text,
+            device,
+        } => {
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_reader = Arc::clone(&stop);
+            let _stdin_watcher = thread::spawn(move || {
+                let stdin = io::stdin();
+                let mut line = String::new();
+                while let Ok(n) = stdin.lock().read_line(&mut line) {
+                    if n == 0 {
+                        break;
+                    }
+                    if line.trim().eq_ignore_ascii_case("stop") {
+                        stop_reader.store(true, Ordering::Release);
+                        break;
+                    }
+                    line.clear();
+                }
+            });
+
+            // Validate device availability before spawning Python worker if explicitly requested.
+            let devices = match playback::list_output_devices() {
+                Ok(d) => d,
+                Err(err) => return emit_error(&err),
+            };
+            if let Some(idx) = device {
+                if !devices.iter().any(|d| d.index == idx) {
+                    return emit_error(&VoiceError::Failed(format!(
+                        "playback device index {idx} not found"
+                    )));
+                }
+            }
+
+            let worker = match WorkerGuard::spawn(&profile) {
+                Ok(w) => w,
+                Err(err) => return emit_error(&err),
+            };
+            let raw_wav = match worker.synthesize(speaker, &text) {
+                Ok(w) => w,
+                Err(err) => return emit_error(&err),
+            };
+            drop(worker);
+
+            let parsed = match ParsedWav::parse(&raw_wav) {
+                Ok(p) => p,
+                Err(err) => return emit_error(&err),
+            };
+            match playback::play_wav(&parsed, device, &stop) {
+                Ok((status, chosen, elapsed_ms)) => {
+                    let payload = serde_json::json!({
+                        "status": status,
+                        "backend": playback::NAME,
+                        "device": chosen,
+                        "duration_ms": parsed.duration_ms(),
+                        "elapsed_ms": elapsed_ms,
+                    });
+                    let _ = writeln!(io::stdout().lock(), "{payload}");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => emit_error(&err),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio_recording::encode_wav_pcm16_mono;
+
+    fn s(items: &[&str]) -> Vec<String> {
+        items.iter().map(|v| (*v).to_string()).collect()
+    }
+
+    #[test]
+    fn parse_args_validates_paths_versions_and_flags() {
+        assert_eq!(parse_args(&s(&["--help"])), Ok(CliCommand::Help));
+        assert_eq!(parse_args(&s(&["devices"])), Ok(CliCommand::Devices));
+
+        let abs = if cfg!(windows) {
+            "C:\\soda\\bin"
+        } else {
+            "/opt/soda/bin"
+        };
+        let ok = parse_args(&s(&[
+            "speak",
+            "--python",
+            abs,
+            "--assets-dir",
+            abs,
+            "--runtime-dir",
+            abs,
+            "--data-dir",
+            abs,
+            "--core-version",
+            "0.17.1",
+            "--speaker",
+            "8",
+            "--text",
+            "こんにちは",
+            "--device",
+            "0",
+        ]));
+        assert!(ok.is_ok(), "{ok:?}");
+
+        for bad in [
+            &[][..],
+            &["bogus"],
+            &["devices", "extra"],
+            &[
+                "speak",
+                "--python",
+                "relative/python",
+                "--assets-dir",
+                abs,
+                "--runtime-dir",
+                abs,
+                "--data-dir",
+                abs,
+                "--core-version",
+                "0.17.1",
+                "--speaker",
+                "8",
+                "--text",
+                "hi",
+            ],
+            &[
+                "speak",
+                "--python",
+                abs,
+                "--assets-dir",
+                abs,
+                "--runtime-dir",
+                abs,
+                "--data-dir",
+                abs,
+                "--core-version",
+                "0.17.1",
+                "--speaker",
+                "8",
+                "--text",
+                "   ",
+            ],
+            &[
+                "speak",
+                "--python",
+                abs,
+                "--assets-dir",
+                abs,
+                "--runtime-dir",
+                abs,
+                "--data-dir",
+                abs,
+                "--core-version",
+                "0.17.1",
+                "--speaker",
+                "8",
+                "--text",
+                "hi",
+                "--device",
+                "abc",
+            ],
+        ] {
+            let err = parse_args(&s(bad)).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "case {bad:?} got {err:?}");
+        }
+    }
+
+    #[test]
+    fn wav_parser_accepts_valid_pcm_and_rejects_corrupt() {
+        let wav = encode_wav_pcm16_mono(&vec![0u8; 3200]).unwrap();
+        let parsed = ParsedWav::parse(&wav).unwrap();
+        assert_eq!(parsed.sample_rate, 16_000);
+        assert_eq!(parsed.channels, 1);
+        assert_eq!(parsed.duration_ms(), 100);
+
+        assert!(ParsedWav::parse(b"NOT_A_WAV").is_err());
+        assert!(ParsedWav::parse(&wav[..44]).is_err()); // empty data
+        assert!(ParsedWav::parse(&wav[..20]).is_err()); // truncated
+    }
+
+    #[test]
+    fn percent_encoding_handles_utf8_japanese() {
+        assert_eq!(percent_encode_query("abc-1.2_~"), "abc-1.2_~");
+        assert_eq!(
+            percent_encode_query("テスト"),
+            "%E3%83%86%E3%82%B9%E3%83%88"
+        );
+    }
+}

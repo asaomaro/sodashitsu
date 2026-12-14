@@ -44,6 +44,10 @@ path = "src/speech_main.rs"
 name = "soda-desktop-recorder"
 path = "src/recorder_main.rs"
 
+[[bin]]
+name = "soda-desktop-voice"
+path = "src/voice_main.rs"
+
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 png = { version = "=0.18.1", optional = true }
 url = { version = "=2.5.8", optional = true }
