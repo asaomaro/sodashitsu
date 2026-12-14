@@ -113,7 +113,10 @@ impl<'a> Options<'a> {
             }
             index += 2;
         }
-        if (!live && url.is_some()) || (selected.is_some() && material.is_some()) {
+        if (!live && url.is_some())
+            || (selected.is_some() && material.is_some())
+            || (live && material.is_some())
+        {
             return Err(USAGE);
         }
         Ok(Self {
@@ -154,12 +157,14 @@ pub(super) fn portrait(artwork: &Artwork, size: i32) -> Option<Pixbuf> {
 
 fn custom_portrait_pixbuf(bytes: Vec<u8>, size: i32) -> Option<Pixbuf> {
     let source = Pixbuf::from_read(Cursor::new(bytes)).ok()?;
-    let (width, height) = (source.width(), source.height());
+    let (width, height) = (i64::from(source.width()), i64::from(source.height()));
     if width <= 0 || height <= 0 {
         return None;
     }
     let longest = width.max(height);
-    let scaled = |side: i32| ((size * side + longest / 2) / longest).max(1);
+    let size = i64::from(size);
+    let scaled =
+        |side: i64| ((size * side + longest / 2) / longest).clamp(1, i64::from(i32::MAX)) as i32;
     source.scale_simple(scaled(width), scaled(height), InterpType::Bilinear)
 }
 
@@ -315,6 +320,8 @@ mod tests {
             vec!["--unknown"],
             vec!["--size", "64", "--size", "64"],
             vec!["--live", "--url", "a", "--url", "b"],
+            vec!["--character", "captain-robot", "--material", "mat-1"],
+            vec!["--live", "--material", "mat-1"],
         ] {
             assert!(
                 matches!(Options::parse(&args(&flags)), Err(USAGE)),
@@ -323,6 +330,11 @@ mod tests {
         }
         assert!(Options::parse(&args(&["--size", "63"])).is_err());
         assert!(Options::parse(&args(&["--character", "unknown"])).is_err());
+        assert!(Options::parse(&args(&["--material", "../escape"])).is_err());
+        let mat_flags = args(&["--material", "mat-01_ok", "--size", "128"]);
+        let mat = Options::parse(&mat_flags).unwrap();
+        assert_eq!(mat.material, Some("mat-01_ok"));
+        assert_eq!(mat.size, Some(128));
         let defaults = Options::parse(&[]).unwrap();
         assert!(!defaults.live);
         let saved = PortraitPreferences {

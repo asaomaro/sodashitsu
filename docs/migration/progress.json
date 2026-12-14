@@ -2418,13 +2418,18 @@
         {
           "id": "T10.03.materials",
           "title": "素材を取り込んで利用する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/desktop-assistant/src/materials.rs",
+            "crates/desktop-assistant/src/linux/materials_window.rs",
+            "crates/desktop-assistant/src/linux/portrait_window.rs",
+            "scripts/smoke_desktop_materials.py",
+            ".aidev/works/20261214-native-desktop-materials/test-result.md",
+            "docs/desktop-assistant.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。関連づけ、形式、取消・エラーと実際の利用。",
-          "weight": "1/7"
+          "weight": "1/7",
+          "progressNote": "2026-12-14受入: crates/desktop-assistant へ有界素材ストア（materials.rs: PNG/JPEG/WebP/GIFマジック＋PNG IHDR寸法検証、8 MiB/4096px/16,777,216px上限、シンボリックリンク・パストラバーサル拒否、0700/0600原子的保存）、desktop.json schema 1 互換の portrait.custom_material 関連づけ、GTK素材管理窓・CLI（materials import/list/use/clear/remove）、および portrait（--material・保存関連づけ表示・--character上書き・欠損時安全フォールバック）を実装。単体テスト（materials 1/1・preferences 7/7・bin 14/14）と隔離X11実GTK/AT-SPIスモーク（scripts/smoke_desktop_materials.py）を通過し、docs/desktop-assistant.md へ追記して受入。"
         },
         {
           "id": "T10.03.os-speech",

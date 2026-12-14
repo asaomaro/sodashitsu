@@ -14,6 +14,23 @@ soda-desktop-assistant portrait --character captain-robot --size 192
 
 大きさは立ち絵の長辺で64〜512、既定値は192です。立ち絵だけの窓はサーバーや認証なしで起動でき、「閉じる」で終了します。
 
+### カスタム素材を取り込んで立ち絵に使う
+
+`soda-desktop-assistant materials` でログイン不要の素材管理ウィンドウ（「素材の取り込み」）を開き、PNG・JPEG・WebP・GIF 画像（上限 8 MiB、PNG は一辺 4096 画素・合計 16,777,216 画素まで、最大 64 件、シンボリックリンク・不正形式・破損ヘッダーは拒否）を `$XDG_DATA_HOME/sodashitsu/materials`（ディレクトリ `0700`・ファイル `0600`）へ取り込めます。ファイル選択ダイアログを取り消した場合や形式エラー時は既存素材および設定ファイルを変更しません。
+
+CLI からも同じ操作を行えます。
+
+```sh
+soda-desktop-assistant materials import /path/to/image.png --label "カスタム立ち絵"
+soda-desktop-assistant materials list
+soda-desktop-assistant materials use <material_id>
+soda-desktop-assistant portrait [--material <material_id>] [--size 192]
+soda-desktop-assistant materials clear
+soda-desktop-assistant materials remove <material_id>
+```
+
+関連づけられた素材は `desktop.json` の `portrait.custom_material` へ保存され、次回の `soda-desktop-assistant portrait` で表示されます。明示の `--character` は保存済み素材より優先され、保存済み素材が削除・欠損している場合は組み込み立ち絵へ安全にフォールバックします（実機検証: `DISPLAY=:98 dbus-run-session -- /usr/bin/python3 scripts/smoke_desktop_materials.py`）。
+
 ## 担当の状態を立ち絵で見る
 
 通常のログインセッションを `SODA_SESSION` に渡し、`soda-desktop-assistant portrait --live --url http://127.0.0.1:4400` を実行します。保存済み接続先があれば `--url` は省略できます。素材と大きさは静的な立ち絵と同じように選べます。

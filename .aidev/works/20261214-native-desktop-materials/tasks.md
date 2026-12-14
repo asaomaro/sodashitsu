@@ -9,7 +9,7 @@
       AC: AC2, AC3
       対象: `scripts/smoke_desktop_materials.py`
       検証: 隔離 X11（`xvfb-run` + `dbus-run-session` + `GDK_BACKEND=x11` + `NO_AT_BRIDGE=0`）上で `soda-desktop-assistant materials`（正常取り込み・`0600` 権限・不正形式/破損 PNG/シンボリックリンク/不在 ID 関連づけ拒否と既存状態 SHA-256 不変・GTK 窓起動＆閉じる）および `soda-desktop-assistant portrait`（関連づけ素材表示・`--material` 表示・`--character` 上書き・削除後フォールバック）を確認する。
-- [ ] T3: ドキュメント更新・標準スモーク・台帳同期・独立最終レビュー・マージ
+- [x] T3: ドキュメント更新・標準スモーク・台帳同期・独立最終レビュー・マージ
       AC: AC4
       対象: `docs/desktop-assistant.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-desktop-materials/{decisions,test-result,review}.md`
       検証: `docs/desktop-assistant.md` 追記、`T10.03.materials` のみ `accepted` 同期、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。
