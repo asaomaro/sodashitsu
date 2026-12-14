@@ -2463,12 +2463,13 @@
         {
           "id": "T10.03.os-speech",
           "title": "OSの音声で読み上げて停止する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-os-speech/test-result.md",
+            ".aidev/works/20261214-native-os-speech/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。提供OS別の音声合成、デバイスと停止。",
+          "progressNote": "2026-12-15: crates/desktop-assistant へクロスプラットフォーム os_speech コア・soda-desktop-speech バイナリー・Linux soda-desktop-assistant os-speech 導線を実装。Windows 11 実機 soda-desktop-speech.exe（PE MZ）で SAPI 音声一覧（Microsoft Haruka/Zira）、実オーディオデバイス日本語読み上げ、途中 stop 即時停止（0.029秒・残留プロセス0）、非無音 PCM WAV 出力と既存非上書き保護、exit 0/1/2 境界、および Linux 未導入時の誠実な backend_unavailable 返却を検証し独立最終レビュー通過。macOS 実機・Linux TTS 新規導入・Python VOICEVOX（T10.04）は別範囲。",
           "weight": "1/7"
         }
       ],

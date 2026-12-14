@@ -5,6 +5,7 @@ pub mod extension_notices;
 pub mod materials;
 pub mod notice_detail;
 pub mod notices;
+pub mod os_speech;
 pub mod portrait_catalog;
 #[cfg(all(target_os = "linux", feature = "native-ui"))]
 pub mod preferences;

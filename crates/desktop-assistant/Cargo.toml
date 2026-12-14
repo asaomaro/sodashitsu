@@ -36,6 +36,10 @@ name = "soda-desktop-screenshot"
 path = "src/screenshot_main.rs"
 required-features = ["native-windows-capture"]
 
+[[bin]]
+name = "soda-desktop-speech"
+path = "src/speech_main.rs"
+
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 png = { version = "=0.18.1", optional = true }
 url = { version = "=2.5.8", optional = true }
