@@ -411,9 +411,20 @@ fn detached_report_arguments_are_exact() {
     assert!(!completion_report_arguments(&extra));
 }
 
+#[test]
+fn completion_reporter_rejects_non_sodactl_peer_without_probe() {
+    let deadline = Instant::now() + std::time::Duration::from_secs(2);
+    let err = completion_reporter(std::process::id(), None, deadline).err();
+    assert_eq!(err, Some(E::Changed));
+}
+
 /// Narrow detached-hook provenance for completion notifications only.
+/// Supports both direct Codex (with or without `--no-daemon`, `tty != 0`) and
+/// default shared-daemon Codex (`tty == 0` daemon correlated against the pane's
+/// unique live foreground `codex` process via `probe`).
 pub fn completion_reporter(
     peer: u32,
+    probe: Option<&ObservationProbe>,
     deadline: Instant,
 ) -> Result<(ProcessObservation, std::os::fd::OwnedFd)> {
     let closed = AtomicBool::new(false);
@@ -440,10 +451,7 @@ pub fn completion_reporter(
         executable_pins.push(parent.pin_executable()?);
         if parent.stat.tty != 0 {
             let names = parent.names(&mut budget)?;
-            let args = parent.arguments(&mut budget)?;
-            if names.executable.as_deref() != Some("codex")
-                || args.get(1).is_none_or(|a| a != b"--no-daemon")
-            {
+            if names.executable.as_deref() != Some("codex") {
                 return Err(E::Changed);
             }
             chain.push(parent.clone());
@@ -470,13 +478,48 @@ pub fn completion_reporter(
             drop(executable_pins);
             return Ok((observed, pinned));
         }
-        if parent.stat.session != current.stat.session
-            || parent.stat.pgrp != current.stat.pgrp
-            || !["/bin/sh", "/bin/bash", "/bin/dash"]
+        let is_shell = parent.stat.session == current.stat.session
+            && parent.stat.pgrp == current.stat.pgrp
+            && ["/bin/sh", "/bin/bash", "/bin/dash"]
                 .iter()
-                .any(|p| parent.executable_matches(std::path::Path::new(p)))
-        {
-            return Err(E::Changed);
+                .any(|p| parent.executable_matches(std::path::Path::new(p)));
+        if !is_shell {
+            let names = parent.names(&mut budget)?;
+            if names.executable.as_deref() != Some("codex") {
+                return Err(E::Changed);
+            }
+            chain.push(parent.clone());
+            for item in &chain {
+                item.check(&mut budget)?;
+            }
+            if !chain[0].executable_matches(&sibling) {
+                return Err(E::Changed);
+            }
+            for helper in &chain[1..chain.len() - 1] {
+                if !["/bin/sh", "/bin/bash", "/bin/dash"]
+                    .iter()
+                    .any(|p| helper.executable_matches(std::path::Path::new(p)))
+                {
+                    return Err(E::Changed);
+                }
+            }
+            let Some(probe) = probe else {
+                return Err(E::Changed);
+            };
+            let sample = probe.sample(deadline)?;
+            let mut foreground_codex = sample.into_processes().into_iter().filter(|p| {
+                p.process.stat.tty != 0 && p.names.executable.as_deref() == Some("codex")
+            });
+            let observed = match (foreground_codex.next(), foreground_codex.next()) {
+                (Some(one), None) => one,
+                _ => return Err(E::Changed),
+            };
+            let pinned = observed.pin_process(deadline)?;
+            for item in &chain {
+                item.check(&mut budget)?;
+            }
+            drop(executable_pins);
+            return Ok((observed, pinned));
         }
         chain.push(parent.clone());
         current = parent;
