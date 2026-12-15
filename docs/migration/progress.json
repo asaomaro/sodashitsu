@@ -1243,7 +1243,7 @@
     {
       "id": "T8.17",
       "title": "会話の要約セッションと通知配信",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 201
@@ -1348,12 +1348,13 @@
         {
           "id": "T8.17.additional-delivery",
           "title": "対象となる追加の通知配信を受け取る",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261215-native-additional-notification-delivery/test-result.md",
+            ".aidev/works/20261215-native-additional-notification-delivery/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。既検証のWeb内／ブラウザーOS通知・Linux GTK/TUI以外の配信先、OS、作業要約・返信の提供範囲を確認。",
+          "progressNote": "2026-12-15: Node 版 Sodashitsu の全追加通知配信経路と照合し、TUI 外側端末通知配信（crates/tui/src/notify.rs: OSC 9/99/777/BEL・環境変数自動判定・SODA_TUI_NOTIFY_DELIVERY 上書き・C0/DEL/C1 制御文字除去・OSC 777 セミコロン置換・TMUX パススルー二重 ESC・初回ベースライン／再接続＆WS切替リセット・未閲覧フィルタ・同ペイン抑止）を実装・結線し、実 soda TUI 外側 PTY（7 パターン）＋実 Chromium 採用版 Vue Web Audio ToneSound（非フォーカス通知音 ON 2音発火／OFF 非発火、pageErrors=0）を scripts/smoke_additional_notification_delivery.py で検証・独立最終レビュー通過。これにより T8.17 は全 9/9 段階完全受入。",
           "weight": "1/9"
         }
       ],
