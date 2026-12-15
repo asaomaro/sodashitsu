@@ -26,6 +26,7 @@ const id = ref<string | undefined>(),
   date = ref(""),
   every = ref(60),
   timeout = ref(600);
+const isLocal = computed(() => machines.selectedId === LOCAL_MACHINE_ID);
 const workspaces = computed(() => [...session.workspaces.values()]),
   panes = computed(() => [...session.panes.values()].filter((p) => p.agent && !p.virtual));
 const targets = computed(() =>
@@ -69,7 +70,7 @@ function localDate(value: string) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 function edit(job?: ScheduledJob) {
-  if (busy.value) return;
+  if (busy.value || !isLocal.value) return;
   if(job?.action.type==="reminder"){error.value="リマインダーはデスクトップアシスタントで削除・再登録してください。";return;}
   id.value = job?.id;
   label.value = job?.label ?? "";
@@ -158,7 +159,7 @@ async function remove(job: ScheduledJob) {
 function when(value: string | null) {
   return value ? new Date(value).toLocaleString() : "—";
 }
-function retire() { generation++; opened=false; busy.value=false; if (timer) clearInterval(timer); timer=undefined; port?.closeSchedules(); data.value={jobs:[],runs:[]}; }
+function retire() { generation++; opened=false; busy.value=false; editing.value=false; error.value=""; if (timer) clearInterval(timer); timer=undefined; port?.closeSchedules(); data.value={jobs:[],runs:[]}; }
 function sync() {
   retire();
   if (dead || !visible.value || view.screen !== 'schedule' || view.connectionState !== 'open' || machines.selectedId !== LOCAL_MACHINE_ID || !port) return;
@@ -179,8 +180,10 @@ onBeforeUnmount(() => {
   <section class="schedule-view" aria-label="処理の予約">
     <header>
       <h1>予約</h1>
-      <button data-assistant-action @click="edit()">予約を登録</button><button data-assistant-action @click="refresh">更新</button>
+      <button data-assistant-action :disabled="!isLocal" @click="edit()">予約を登録</button><button data-assistant-action :disabled="!isLocal" @click="refresh">更新</button>
     </header>
+    <p v-if="!isLocal" data-schedule-local-only role="status">予約は操作元のローカル機器でのみ管理できます。</p>
+    <template v-else>
     <p v-if="error" role="alert">{{ error }}</p>
     <form v-if="editing" @submit.prevent="save" class="schedule-editor">
       <label>名前<input v-model="label" required maxlength="100" /></label>
@@ -256,6 +259,7 @@ onBeforeUnmount(() => {
       <pre>{{ run.input }}</pre>
       <pre>{{ run.output || "出力なし" }}</pre>
     </details>
+    </template>
   </section>
 </template>
 <style scoped>

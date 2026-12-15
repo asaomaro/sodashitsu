@@ -78,6 +78,7 @@ pub(in crate::runtime) fn path_allowed(method: &Method, path: &str, kind: Channe
             path,
             "/api/v1/workspaces"
                 | "/api/v1/workspace-operations"
+                | "/api/v1/terminal-launch"
                 | "/api/v1/files/scope"
                 | "/api/v1/files/list"
                 | "/api/v1/files/read"
@@ -682,5 +683,23 @@ mod workspace_organization_tests {
             assert!(!path_allowed(&method, path, ChannelKind::Http));
             assert!(!path_allowed(&method, path, ChannelKind::OperatorRequests));
         }
+    }
+    #[test]
+    fn terminal_launch_is_post_only_http_bridge_route() {
+        assert!(path_allowed(
+            &Method::POST,
+            "/api/v1/terminal-launch",
+            ChannelKind::Http
+        ));
+        assert!(!path_allowed(
+            &Method::GET,
+            "/api/v1/terminal-launch",
+            ChannelKind::Http
+        ));
+        assert!(!path_allowed(
+            &Method::POST,
+            "/api/v1/terminal-launch",
+            ChannelKind::OperatorRequests
+        ));
     }
 }

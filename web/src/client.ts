@@ -3286,10 +3286,13 @@ export class Client {
   }
 
   async observeArrangementPaneStatus(pane: UUID, current: () => boolean): Promise<PaneStatus> {
-    const connection = this.localManagementConnection();
-    if (!connection() || !current()) throw new OperationError('stale_connection');
-    const status = paneStatus(await this.http(`/api/v1/panes/${uuid(pane)}/status`, {}, undefined, {readOnly: true}));
-    if (!connection() || !current()) throw new OperationError('stale_connection');
+    this.requireReady();
+    const epoch = this.epoch, realm = this.realmGeneration, conn = this.connection;
+    const same = () => this.phase === 'ready' && this.epoch === epoch && this.realmGeneration === realm && this.connection === conn;
+    if (!same() || !current()) throw new OperationError('stale_connection');
+    const scoped = this.env.binding !== undefined;
+    const status = paneStatus(await this.http(`/api/v1/panes/${uuid(pane)}/status`, {}, undefined, {readOnly: true, ...(scoped ? {parse: machineJSON} : {})}));
+    if (!same() || !current()) throw new OperationError('stale_connection');
     if (status.pane_id !== pane) throw new ProtocolError();
     return status;
   }
@@ -3661,15 +3664,15 @@ export class Client {
   }
   async launch(intent: LaunchIntent, cwd: LaunchCwd): Promise<LaunchReply> {
     this.requireReady();
-    const connection = this.connection!, epoch = this.epoch, body = launchBody(intent, cwd);
+    const connection = this.connection!, epoch = this.epoch, realm = this.realmGeneration, scoped = this.env.binding !== undefined, body = launchBody(intent, cwd);
     try {
       const result = await this.http('/api/v1/terminal-launch', { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Soda-Connection-Id': connection }, body }, undefined,
-        { expectedStatus: 201, maximum: 8192 });
-      if (this.epoch !== epoch || this.connection !== connection || this.phase !== 'ready') throw new OperationError('outcome_unknown');
+        { expectedStatus: 201, maximum: 8192, ...(scoped ? { parse: machineJSON } : {}) });
+      if (this.epoch !== epoch || this.realmGeneration !== realm || this.connection !== connection || this.phase !== 'ready') throw new OperationError('outcome_unknown');
       return launchReply(result, intent);
     } catch (error) {
-      if (error instanceof ProtocolError || this.epoch !== epoch || this.connection !== connection || this.phase !== 'ready')
+      if (error instanceof ProtocolError || this.epoch !== epoch || this.realmGeneration !== realm || this.connection !== connection || this.phase !== 'ready')
         throw new OperationError('outcome_unknown');
       throw error;
     }
