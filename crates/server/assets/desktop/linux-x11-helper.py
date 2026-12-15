@@ -13,6 +13,7 @@ import base64
 import ctypes
 import json
 import os
+import re
 import select
 import subprocess
 import sys
@@ -23,6 +24,8 @@ MAX_JPEG_BYTES = 2 * 1024 * 1024
 MAX_LINE_BYTES = 3 * 1024 * 1024
 MAX_CLIPBOARD_UTF16 = 8192
 MAX_CLIPBOARD_READ_BYTES = 64 * 1024
+AUDIO_PCM_FRAME_BYTES = 3840  # 20ms @ 48kHz stereo S16LE
+AUDIO_SOURCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 HEARTBEAT_TIMEOUT_S = 15.0
 IDLE_INTERVAL_S = 2.0
 XCLIP_TIMEOUT_S = 3.0
@@ -228,6 +231,11 @@ def _reap_proc(proc: subprocess.Popen) -> None:
         proc.wait(timeout=2.0)
     except Exception:
         pass
+    if proc.stdout is not None:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
 
 
 def clipboard_read() -> str | None:
@@ -295,9 +303,41 @@ def clipboard_write(text: str) -> bool:
             _reap_proc(proc)
 
 
+def _start_audio_ffmpeg(source: str) -> subprocess.Popen | None:
+    try:
+        proc = subprocess.Popen(
+            [
+                "/usr/bin/ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "pulse",
+                "-i",
+                source,
+                "-ac",
+                "2",
+                "-ar",
+                "48000",
+                "-f",
+                "s16le",
+                "-",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        assert proc.stdout is not None
+        os.set_blocking(proc.stdout.fileno(), False)
+        return proc
+    except Exception:
+        return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--allow-clipboard", action="store_true")
+    parser.add_argument("--allow-audio", action="store_true")
     args = parser.parse_args()
 
     try:
@@ -327,12 +367,20 @@ def main() -> None:
         return
 
     allow_clipboard_arg = bool(args.allow_clipboard)
+    allow_audio_arg = bool(args.allow_audio)
     configured = False
     allow_input = False
     allow_clipboard = False
+    allow_audio = False
     control_enabled = False
     clipboard_enabled = False
     clipboard_generation = 0
+    audio_proc: subprocess.Popen | None = None
+    audio_buf = bytearray()
+    audio_generation = 0
+    audio_seq = 0
+    audio_candidates: list[str] = []
+    audio_emitted_any = False
     opt_width = 1280
     opt_fps = 10
     opt_quality = 75
@@ -347,9 +395,37 @@ def main() -> None:
     stdin_fd = sys.stdin.fileno()
     buf = b""
 
+    def stop_audio(notify: bool = True) -> None:
+        nonlocal audio_proc, audio_buf, audio_candidates, audio_emitted_any
+        was_running = audio_proc is not None
+        if audio_proc is not None:
+            _reap_proc(audio_proc)
+            audio_proc = None
+        audio_buf.clear()
+        audio_candidates = []
+        audio_emitted_any = False
+        if notify and allow_audio and was_running:
+            emit({"type": "audio_status", "state": "stopped"})
+
+    def launch_next_audio_candidate() -> bool:
+        nonlocal audio_proc, audio_buf, audio_emitted_any
+        if audio_proc is not None:
+            _reap_proc(audio_proc)
+            audio_proc = None
+        audio_buf.clear()
+        audio_emitted_any = False
+        while audio_candidates:
+            src = audio_candidates.pop(0)
+            proc = _start_audio_ffmpeg(src)
+            if proc is not None:
+                audio_proc = proc
+                return True
+        return False
+
     def handle_line(raw_line: bytes) -> bool:
-        nonlocal configured, allow_input, allow_clipboard, control_enabled
+        nonlocal configured, allow_input, allow_clipboard, allow_audio, control_enabled
         nonlocal clipboard_enabled, clipboard_generation
+        nonlocal audio_generation, audio_seq, audio_candidates
         nonlocal opt_width, opt_fps, opt_quality, acked_seq, last_input_seq, last_heartbeat
 
         msg = json.loads(raw_line.decode("utf-8"))
@@ -364,6 +440,7 @@ def main() -> None:
             opt_quality = max(20, min(90, int(opts.get("quality", 75))))
             allow_input = bool(msg.get("allowInput", False))
             allow_clipboard = bool(msg.get("allowClipboard", False)) and allow_clipboard_arg
+            allow_audio = bool(msg.get("allowAudio", False)) and allow_audio_arg
             rw, rh = root_win.get_width(), root_win.get_height()
             if rw <= 0 or rh <= 0:
                 fail("source_changed")
@@ -378,6 +455,7 @@ def main() -> None:
                     "backend": BACKEND,
                     "allowInput": allow_input,
                     "allowClipboard": allow_clipboard,
+                    "allowAudio": allow_audio,
                     "inputCapabilities": xtest.capabilities() if allow_input else {
                         "keys": [],
                         "text": False,
@@ -441,6 +519,34 @@ def main() -> None:
             else:
                 emit({"type": "clipboard_result", "id": cid, "ok": False})
             return True
+        if kind == "audio_control":
+            want = bool(msg.get("enabled", False))
+            gen = int(msg.get("generation", 0))
+            if not allow_audio:
+                return True
+            if not want:
+                stop_audio(notify=False)
+                emit({"type": "audio_status", "state": "stopped"})
+                return True
+            if gen < 1:
+                emit({"type": "audio_status", "state": "unavailable"})
+                return True
+            stop_audio(notify=False)
+            explicit_src = os.environ.get("SODA_DESKTOP_AUDIO_SOURCE")
+            if explicit_src is not None:
+                if not AUDIO_SOURCE_RE.fullmatch(explicit_src):
+                    emit({"type": "audio_status", "state": "unavailable"})
+                    return True
+                audio_candidates = [explicit_src]
+            else:
+                audio_candidates = ["RDPSink.monitor", "default.monitor"]
+            audio_generation = gen
+            audio_seq = 0
+            if launch_next_audio_candidate():
+                emit({"type": "audio_status", "state": "running"})
+            else:
+                emit({"type": "audio_status", "state": "unavailable"})
+            return True
         if kind == "release":
             control_enabled = False
             xtest.release_all()
@@ -448,6 +554,7 @@ def main() -> None:
         if kind == "stop":
             control_enabled = False
             xtest.release_all()
+            stop_audio(notify=False)
             return False
         return True
 
@@ -463,8 +570,15 @@ def main() -> None:
                 remain = (last_frame_at + frame_period) - now
                 wait_s = max(0.005, min(0.05, remain))
 
-            readable, _, _ = select.select([stdin_fd], [], [], wait_s)
-            if readable:
+            watch_fds = [stdin_fd]
+            audio_fd = None
+            selected_audio_proc = audio_proc
+            if selected_audio_proc is not None and selected_audio_proc.stdout is not None:
+                audio_fd = selected_audio_proc.stdout.fileno()
+                watch_fds.append(audio_fd)
+
+            readable, _, _ = select.select(watch_fds, [], [], wait_s)
+            if stdin_fd in readable:
                 chunk = os.read(stdin_fd, 65536)
                 if not chunk:
                     break
@@ -478,6 +592,43 @@ def main() -> None:
                             break
                 if not keep_running:
                     break
+
+            if (
+                audio_fd is not None
+                and audio_fd in readable
+                and selected_audio_proc is not None
+                and audio_proc is selected_audio_proc
+            ):
+                try:
+                    achunk = os.read(audio_fd, 16384)
+                except BlockingIOError:
+                    achunk = None
+                except OSError:
+                    achunk = b""
+                if achunk == b"":
+                    # EOF: if we haven't emitted any audio yet, try fallback source
+                    if not audio_emitted_any and audio_candidates:
+                        if not launch_next_audio_candidate():
+                            stop_audio(notify=False)
+                            emit({"type": "audio_status", "state": "unavailable"})
+                    else:
+                        stop_audio(notify=True)
+                elif achunk:
+                    audio_buf.extend(achunk)
+                    while len(audio_buf) >= AUDIO_PCM_FRAME_BYTES:
+                        pcm = bytes(audio_buf[:AUDIO_PCM_FRAME_BYTES])
+                        del audio_buf[:AUDIO_PCM_FRAME_BYTES]
+                        audio_seq += 1
+                        audio_emitted_any = True
+                        emit(
+                            {
+                                "type": "audio",
+                                "generation": audio_generation,
+                                "seq": audio_seq,
+                                "timestamp": int(time.time() * 1000),
+                                "data": base64.b64encode(pcm).decode("ascii"),
+                            }
+                        )
 
             now = time.monotonic()
             if configured and frame_seq == acked_seq and (now - last_frame_at) >= frame_period:
@@ -530,6 +681,7 @@ def main() -> None:
                         }
                     )
     finally:
+        stop_audio(notify=False)
         xtest.close()
 
 

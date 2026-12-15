@@ -1,9 +1,13 @@
 import {object,ProtocolError,uuid,type UUID} from './protocol';
-export interface DesktopPolicy {enabled:boolean;allowInput:boolean;allowClipboard:boolean}
+export interface DesktopPolicy {enabled:boolean;allowInput:boolean;allowClipboard:boolean;allowAudio?:boolean}
 export interface DesktopSettings {revision:UUID|null;policy:DesktopPolicy;canConfigure:boolean;supported:true;nativePlatform:'linux-portal'|'linux-x11'}
 export function desktopSettings(value:unknown):DesktopSettings {
  const r=object(value,['revision','policy','canConfigure','supported','nativePlatform']);
- const p=object(r.policy,['enabled','allowInput','allowClipboard']);
- if(typeof p.enabled!=='boolean'||typeof p.allowInput!=='boolean'||typeof p.allowClipboard!=='boolean'||typeof r.canConfigure!=='boolean'||r.supported!==true||(r.nativePlatform!=='linux-portal'&&r.nativePlatform!=='linux-x11'))throw new ProtocolError();
- return {revision:r.revision===null?null:uuid(r.revision),policy:{enabled:p.enabled,allowInput:p.allowInput,allowClipboard:p.allowClipboard},canConfigure:r.canConfigure,supported:true,nativePlatform:r.nativePlatform};
+ const rawPolicy=r.policy;
+ if(!rawPolicy||typeof rawPolicy!=='object'||Array.isArray(rawPolicy))throw new ProtocolError();
+ const p=rawPolicy as Record<string,unknown>;
+ const keys=Object.keys(p);
+ if(keys.some(k=>k!=='enabled'&&k!=='allowInput'&&k!=='allowClipboard'&&k!=='allowAudio'))throw new ProtocolError();
+ if(typeof p.enabled!=='boolean'||typeof p.allowInput!=='boolean'||typeof p.allowClipboard!=='boolean'||(p.allowAudio!==undefined&&typeof p.allowAudio!=='boolean')||typeof r.canConfigure!=='boolean'||r.supported!==true||(r.nativePlatform!=='linux-portal'&&r.nativePlatform!=='linux-x11'))throw new ProtocolError();
+ return {revision:r.revision===null?null:uuid(r.revision),policy:{enabled:p.enabled,allowInput:p.allowInput,allowClipboard:p.allowClipboard,allowAudio:p.allowAudio===true},canConfigure:r.canConfigure,supported:true,nativePlatform:r.nativePlatform};
 }

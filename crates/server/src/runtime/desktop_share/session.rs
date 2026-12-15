@@ -27,6 +27,9 @@ pub(super) struct Session {
     clipboard_last_browser: u64,
     clipboard_last_helper: u64,
     clipboard_pending: Option<ClipboardPending>,
+    audio_capable: bool,
+    audio_enabled: bool,
+    audio_generation: u32,
 }
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ClipboardPending {
@@ -55,6 +58,9 @@ impl Session {
             clipboard_last_browser: 0,
             clipboard_last_helper: 0,
             clipboard_pending: None,
+            audio_capable: false,
+            audio_enabled: false,
+            audio_generation: 0,
         }
     }
     pub fn ready(
@@ -75,6 +81,31 @@ impl Session {
         }
         self.clipboard_capable = policy && source;
         Ok(())
+    }
+    pub fn audio_ready(&mut self, policy: bool, source: bool) -> Result<(), ()> {
+        if self.phase != Phase::Viewing || source && !policy {
+            return Err(());
+        }
+        self.audio_capable = policy && source;
+        Ok(())
+    }
+    pub fn audio_capable(&self) -> bool {
+        self.audio_capable
+    }
+    pub fn audio_enabled(&self) -> bool {
+        self.audio_enabled
+    }
+    pub fn audio_generation(&self) -> u32 {
+        self.audio_generation
+    }
+    pub fn audio_control(&mut self, enabled: bool) -> Result<(u32, bool), ()> {
+        if !matches!(self.phase, Phase::Viewing | Phase::Controlling) {
+            return Err(());
+        }
+        let generation = self.audio_generation.checked_add(1).ok_or(())?;
+        self.audio_generation = generation;
+        self.audio_enabled = enabled && self.audio_capable;
+        Ok((generation, self.audio_enabled))
     }
     /// Called for every grant message. Off retires pending synchronously.
     pub fn clipboard_grant(&mut self, enabled: bool) -> Result<(u64, bool), ()> {
@@ -303,6 +334,7 @@ impl Session {
             self.control_request = None;
             self.clipboard_granted = false;
             self.clipboard_pending = None;
+            self.audio_enabled = false;
         }
     }
     /// Caller passes true only after real child wait + stdout/stderr/stdin joins.

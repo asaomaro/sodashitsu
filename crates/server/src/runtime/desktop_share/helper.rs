@@ -1,8 +1,9 @@
 //! Strict, bounded messages from the fixed Linux Portal helper.
 use super::frame;
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use sodashitsu_protocol::{
-    desktop_view::{HELPER_LINE_BYTES, MAX_SAFE},
+    desktop_view::{AudioPacket, HELPER_LINE_BYTES, MAX_SAFE},
     json::{self, Limits},
 };
 #[derive(Clone, Deserialize, Serialize)]
@@ -27,6 +28,8 @@ struct Ready {
     allow_input: bool,
     #[serde(rename = "allowClipboard")]
     allow_clipboard: bool,
+    #[serde(rename = "allowAudio", default)]
+    allow_audio: bool,
     #[serde(rename = "inputCapabilities")]
     input_capabilities: Capabilities,
     #[serde(rename = "extendedInput")]
@@ -68,6 +71,23 @@ struct Failure {
     backend: String,
     code: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioStatus {
+    #[serde(rename = "type")]
+    kind: String,
+    state: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioChunk {
+    #[serde(rename = "type")]
+    kind: String,
+    generation: u32,
+    seq: u32,
+    timestamp: u64,
+    data: String,
+}
 pub(super) enum Message {
     Ready {
         title: String,
@@ -76,12 +96,20 @@ pub(super) enum Message {
         backend: String,
         allow_input: bool,
         allow_clipboard: bool,
+        allow_audio: bool,
         capabilities: Capabilities,
         extended_input: bool,
     },
     Frame {
         seq: u64,
         packet: Vec<u8>,
+    },
+    Audio {
+        generation: u32,
+        packet: Vec<u8>,
+    },
+    AudioStatus {
+        state: String,
     },
     Control {
         seq: u64,
@@ -101,6 +129,7 @@ pub(super) fn parse(
     expected_frame: u64,
     policy_input: bool,
     policy_clipboard: bool,
+    policy_audio: bool,
 ) -> Result<Message, ()> {
     let value = json::parse(
         line,
@@ -127,6 +156,7 @@ pub(super) fn parse(
                 || v.height > 32768
                 || v.allow_clipboard && !policy_clipboard
                 || v.allow_input && !policy_input
+                || v.allow_audio && !policy_audio
                 || c.keys.len() > 256
                 || c.keys
                     .iter()
@@ -143,6 +173,7 @@ pub(super) fn parse(
                 backend: v.backend,
                 allow_input: v.allow_input,
                 allow_clipboard: v.allow_clipboard,
+                allow_audio: v.allow_audio,
                 capabilities: v.input_capabilities,
                 extended_input: v.extended_input,
             })
@@ -202,6 +233,39 @@ pub(super) fn parse(
             }
             Ok(Message::Failure)
         }
+        "audio_status" => {
+            if !policy_audio {
+                return Err(());
+            }
+            let v: AudioStatus = serde_json::from_value(value).map_err(|_| ())?;
+            if v.kind != "audio_status"
+                || !matches!(
+                    v.state.as_str(),
+                    "starting" | "running" | "unavailable" | "stopped"
+                )
+            {
+                return Err(());
+            }
+            Ok(Message::AudioStatus { state: v.state })
+        }
+        "audio" => {
+            if !policy_audio {
+                return Err(());
+            }
+            let v: AudioChunk = serde_json::from_value(value).map_err(|_| ())?;
+            if v.kind != "audio" || v.data.len() > 12_000 {
+                return Err(());
+            }
+            let pcm = base64::engine::general_purpose::STANDARD
+                .decode(v.data.as_bytes())
+                .map_err(|_| ())?;
+            let packet =
+                AudioPacket::encode(v.generation, v.seq, v.timestamp, &pcm).map_err(|_| ())?;
+            Ok(Message::Audio {
+                generation: v.generation,
+                packet,
+            })
+        }
         _ => Err(()),
     }
 }
@@ -212,11 +276,12 @@ mod tests {
     #[test]
     fn clipboard_capability_requires_policy_and_results_are_closed() {
         let ready = br#"{"type":"ready","title":"Linux / Portal","width":1280,"height":720,"backend":"linux-portal","allowInput":false,"allowClipboard":true,"inputCapabilities":{"keys":[],"text":false,"pointerButtons":[],"wheel":false},"extendedInput":true}"#;
-        assert!(parse(ready, 1280, 1, false, false).is_err());
+        assert!(parse(ready, 1280, 1, false, false, false).is_err());
         assert!(matches!(
-            parse(ready, 1280, 1, false, true),
+            parse(ready, 1280, 1, false, true, false),
             Ok(Message::Ready {
                 allow_clipboard: true,
+                allow_audio: false,
                 ..
             })
         ));
@@ -226,7 +291,8 @@ mod tests {
                 1280,
                 1,
                 false,
-                true
+                true,
+                false
             ),
             Ok(Message::ClipboardResult(_))
         ));
@@ -236,7 +302,8 @@ mod tests {
                 1280,
                 1,
                 false,
-                true
+                true,
+                false
             )
             .is_err()
         );
@@ -245,11 +312,55 @@ mod tests {
     fn portal_ready_accepts_gst_video_marker_without_exposing_regions() {
         let ready = br#"{"type":"ready","title":"Linux / Portal","width":1920,"height":1080,"backend":"linux-portal","allowInput":false,"allowClipboard":false,"inputCapabilities":{"keys":[],"text":false,"pointerButtons":[],"wheel":false},"extendedInput":true,"agentRegions":true}"#;
         assert!(matches!(
-            parse(ready, 1280, 1, false, false),
+            parse(ready, 1280, 1, false, false, false),
             Ok(Message::Ready {
                 allow_input: false,
+                allow_audio: false,
                 ..
             })
+        ));
+    }
+    #[test]
+    fn audio_capability_and_chunks_require_policy() {
+        let ready_audio = br#"{"type":"ready","title":"Linux / X11","width":1280,"height":800,"backend":"linux-x11","allowInput":false,"allowClipboard":false,"allowAudio":true,"inputCapabilities":{"keys":[],"text":false,"pointerButtons":[],"wheel":false},"extendedInput":true}"#;
+        assert!(parse(ready_audio, 1280, 1, false, false, false).is_err());
+        assert!(matches!(
+            parse(ready_audio, 1280, 1, false, false, true),
+            Ok(Message::Ready {
+                allow_audio: true,
+                ..
+            })
+        ));
+        let b64 = base64::engine::general_purpose::STANDARD.encode([0u8; 3840]);
+        let chunk = format!(
+            r#"{{"type":"audio","generation":1,"seq":1,"timestamp":1700000000000,"data":"{b64}"}}"#
+        );
+        assert!(parse(chunk.as_bytes(), 1280, 1, false, false, false).is_err());
+        assert!(matches!(
+            parse(chunk.as_bytes(), 1280, 1, false, false, true),
+            Ok(Message::Audio { generation: 1, .. })
+        ));
+        assert!(
+            parse(
+                br#"{"type":"audio_status","state":"running"}"#,
+                1280,
+                1,
+                false,
+                false,
+                false
+            )
+            .is_err()
+        );
+        assert!(matches!(
+            parse(
+                br#"{"type":"audio_status","state":"running"}"#,
+                1280,
+                1,
+                false,
+                false,
+                true
+            ),
+            Ok(Message::AudioStatus { state }) if state == "running"
         ));
     }
 }

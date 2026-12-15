@@ -17,6 +17,7 @@ async fn accepted_settings_settler_keeps_actual_lease_after_observer_is_dropped(
         enabled: true,
         allow_input: false,
         allow_clipboard: false,
+        allow_audio: false,
     };
     let receipt = shared
         .desktop_settings
@@ -85,6 +86,7 @@ async fn live_observer_receives_lease_through_response_metadata() {
                     enabled: true,
                     allow_input: false,
                     allow_clipboard: false,
+                    allow_audio: false,
                 },
             },
             true,

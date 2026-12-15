@@ -219,12 +219,18 @@ const desktopSettingsRendered = await desktopHeading.isVisible() && await shareC
 if (!desktopSettingsRendered) throw new Error('DesktopSettings did not render');
 await page.keyboard.press('Escape');
 await dialog.waitFor({{ state: 'hidden', timeout: 5000 }}).catch(() => {{}});
+await page.waitForTimeout(300);
 
 // Open RemoteDesktopWindow via ViewerTabBar and verify Linux / X11 banner + real canvas frame
 await page.locator('button[aria-label="接続ビューを追加・選択"]').click();
-const desktopMenuItem = page.locator('[role="menuitem"]:has-text("デスクトップ")').first();
+const desktopMenuItem = page.locator('.viewer-menu [role="menuitem"]:has-text("デスクトップ")').first();
 await desktopMenuItem.waitFor({{ state: 'visible', timeout: 10000 }});
 await desktopMenuItem.click();
+await page.waitForTimeout(500);
+const desktopTab = page.locator('button[role="tab"][aria-label="デスクトップ"]').first();
+if (await desktopTab.isVisible() && (await desktopTab.getAttribute('aria-selected')) !== 'true') {{
+  await desktopTab.click();
+}}
 const platformBanner = page.locator('[data-native-platform]');
 await platformBanner.waitFor({{ state: 'attached', timeout: 20000 }});
 const bannerText = (await platformBanner.textContent()) || '';
@@ -367,6 +373,7 @@ def main() -> None:
                 "enabled": True,
                 "allowInput": True,
                 "allowClipboard": True,
+                "allowAudio": False,
             }, (code, st1)
             rev1 = st1["revision"]
 

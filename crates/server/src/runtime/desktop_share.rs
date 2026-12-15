@@ -280,11 +280,14 @@ async fn run(
             return;
         }
     }
+    let allow_audio_backend =
+        snapshot.policy.allow_audio && worker::native_platform() == "linux-x11";
     let mut worker = worker::start(permit, gate.clone());
     if !worker.send(worker::HelperCommand::Configure {
         options: options.clone(),
         allow_input: snapshot.policy.allow_input,
         allow_clipboard: snapshot.policy.allow_clipboard,
+        allow_audio: allow_audio_backend,
     }) {
         return;
     }
@@ -318,6 +321,19 @@ async fn run(
                                 let queued = worker.clipboard_grant(generation, granted);
                                 if queued && send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"clipboard_state","enabled":granted}).to_string().into())).await.is_ok() { true } else { false }
                             }, Err(_)=>false,
+                        }
+                    },
+                    ViewerMessage::AudioControl{enabled}=>{
+                        match state.audio_control(enabled) {
+                            Ok((generation, effective)) => {
+                                if !state.audio_capable() {
+                                    let status = if enabled { "unavailable" } else { "stopped" };
+                                    send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"audio_status","state":status}).to_string().into())).await.is_ok()
+                                } else {
+                                    worker.send(worker::HelperCommand::AudioControl { enabled: effective, generation })
+                                }
+                            }
+                            Err(_) => false,
                         }
                     },
                     ViewerMessage::Clipboard{id,operation,text}=>{
@@ -362,14 +378,24 @@ async fn run(
                     worker::Event::Discarded(worker::CommandKind::ClipboardControl(_))=>{},
                     worker::Event::Discarded(_)=>break Err(()),
                     worker::Event::Line(line)=>{
-                        let Ok(message)=helper::parse(&line,options.width,expected,snapshot.policy.allow_input,snapshot.policy.allow_clipboard) else{break Err(())};
+                        let Ok(message)=helper::parse(&line,options.width,expected,snapshot.policy.allow_input,snapshot.policy.allow_clipboard,allow_audio_backend) else{break Err(())};
                         let outgoing=match message {
-                            helper::Message::Ready{title,width,height,backend,allow_input,allow_clipboard,capabilities,extended_input}=>{
-                                if state.ready(snapshot.policy.allow_input,allow_input).is_err() || state.clipboard_ready(snapshot.policy.allow_clipboard,allow_clipboard).is_err(){break Err(())}
-                                Some(Message::Text(serde_json::json!({"type":"ready","title":title,"width":width,"height":height,"backend":backend,"allowInput":allow_input,"allowClipboard":allow_clipboard,"inputCapabilities":capabilities,"extendedInput":extended_input}).to_string().into()))
+                            helper::Message::Ready{title,width,height,backend,allow_input,allow_clipboard,allow_audio,capabilities,extended_input}=>{
+                                if state.ready(snapshot.policy.allow_input,allow_input).is_err() || state.clipboard_ready(snapshot.policy.allow_clipboard,allow_clipboard).is_err() || state.audio_ready(allow_audio_backend,allow_audio).is_err(){break Err(())}
+                                Some(Message::Text(serde_json::json!({"type":"ready","title":title,"width":width,"height":height,"backend":backend,"allowInput":allow_input,"allowClipboard":allow_clipboard,"allowAudio":allow_audio,"inputCapabilities":capabilities,"extendedInput":extended_input}).to_string().into()))
                             },
                             helper::Message::Frame{seq,packet}=>{
                                 if state.frame(seq).is_err(){break Err(())}expected=match expected.checked_add(1){Some(v)=>v,None=>break Err(())};Some(Message::Binary(packet.into()))
+                            },
+                            helper::Message::Audio{generation,packet}=>{
+                                if state.audio_enabled() && generation == state.audio_generation() {
+                                    Some(Message::Binary(packet.into()))
+                                } else {
+                                    None
+                                }
+                            },
+                            helper::Message::AudioStatus{state: audio_state}=>{
+                                Some(Message::Text(serde_json::json!({"type":"audio_status","state":audio_state}).to_string().into()))
                             },
                             helper::Message::Control{seq,enabled}=>{
                                 match state.control_ack(seq,enabled) {

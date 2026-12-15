@@ -1171,7 +1171,7 @@
     {
       "id": "T8.16",
       "title": "リモートデスクトップ共有と操作",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 200
@@ -1204,12 +1204,13 @@
         {
           "id": "T8.16.audio",
           "title": "共有先の音を聞く",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261215-native-desktop-share-audio/test-result.md",
+            ".aidev/works/20261215-native-desktop-share-audio/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で音声・停止を確認。",
+          "progressNote": "2026-12-15: allowAudio ポリシー（既定 false）・audio_control・\"SDAU\" バイナリ PCM 配信・Linux X11 ヘルパーの PulseAudio ffmpeg キャプチャ＆確実回収・Vue トグル／Web Audio 再生を実装し、実 WSLg PulseAudio（RDPSink 440Hz 実音、peak=4095）と実 Chromium Vue（chunksReceived=4, pageErrors=0）・停止＆配信中無効化時の残存プロセス 0・allowAudio:false 拒否を scripts/smoke_desktop_share_audio.py で検証して受入（20261215-native-desktop-share-audio）。",
           "weight": "1/5"
         },
         {
