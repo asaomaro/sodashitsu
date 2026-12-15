@@ -242,20 +242,107 @@ impl Pane {
     }
 }
 
+const MAX_REMOTE_NODES: usize = 64;
+const COORDINATE_LIMIT: f64 = 1_000_000.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum Endpoint {
+    Local(Id),
+    Remote { machine_id: Id, pane_id: Id },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteEndpoint {
+    machine_id: Id,
+    pane_id: Id,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawEndpoint {
+    Local(Id),
+    Remote(RemoteEndpoint),
+}
+
+impl<'de> serde::Deserialize<'de> for Endpoint {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match RawEndpoint::deserialize(deserializer)? {
+            RawEndpoint::Local(id) => Ok(Self::Local(id)),
+            RawEndpoint::Remote(r) => Ok(Self::Remote {
+                machine_id: r.machine_id,
+                pane_id: r.pane_id,
+            }),
+        }
+    }
+}
+
+impl serde::Serialize for Endpoint {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Local(id) => id.serialize(serializer),
+            Self::Remote {
+                machine_id,
+                pane_id,
+            } => RemoteEndpoint {
+                machine_id,
+                pane_id,
+            }
+            .serialize(serializer),
+        }
+    }
+}
+
+impl Endpoint {
+    pub(super) fn display_label(&self) -> String {
+        match self {
+            Self::Local(id) => id.0.to_string(),
+            Self::Remote {
+                machine_id,
+                pane_id,
+            } => format!(
+                "{}:{}",
+                &machine_id.0.to_string()[..8],
+                &pane_id.0.to_string()[..8]
+            ),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RemoteNode {
+    pub(super) key: Endpoint,
+    x: f64,
+    y: f64,
+}
+
+impl RemoteNode {
+    fn valid(&self) -> bool {
+        matches!(self.key, Endpoint::Remote { .. })
+            && self.x.is_finite()
+            && self.y.is_finite()
+            && self.x.abs() <= COORDINATE_LIMIT
+            && self.y.abs() <= COORDINATE_LIMIT
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Settings {
     pub(super) revision: u64,
     pub(super) paused: bool,
     pub(super) links: Vec<Link>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) remote_nodes: Vec<RemoteNode>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Link {
     pub(super) id: Id,
-    pub(super) from: Id,
-    pub(super) to: Id,
+    pub(super) from: Endpoint,
+    pub(super) to: Endpoint,
     rule: Rule,
     pub(super) limit: u16,
     pub(super) paused: bool,
@@ -340,8 +427,17 @@ pub(super) fn valid_rule(value: Value) -> bool {
 impl Settings {
     pub(super) fn decode(value: Value) -> Option<Self> {
         let settings: Self = serde_json::from_value(value).ok()?;
-        if settings.revision >= 1 << 53 || settings.links.len() > MAX_LINKS {
+        if settings.revision >= 1 << 53
+            || settings.links.len() > MAX_LINKS
+            || settings.remote_nodes.len() > MAX_REMOTE_NODES
+        {
             return None;
+        }
+        let mut remote_keys = HashSet::new();
+        for node in &settings.remote_nodes {
+            if !node.valid() || !remote_keys.insert(node.key) {
+                return None;
+            }
         }
         let mut ids = HashSet::new();
         let mut directions = HashSet::new();
@@ -508,5 +604,51 @@ mod named_tests {
             value["workspaces"][0]["tabs"][0]["panes"][0]["named_agent"] = bad;
             assert!(Projection::decode(value.clone()).is_none());
         }
+    }
+
+    #[test]
+    fn settings_decodes_remote_nodes_and_remote_link_endpoints() {
+        let machine = "11111111-1111-4111-8111-111111111111";
+        let remote_pane = "22222222-2222-4222-8222-222222222222";
+        let local_pane = "33333333-3333-4333-8333-333333333333";
+        let link_id = "44444444-4444-4444-8444-444444444444";
+        let value = json!({
+            "revision": 3,
+            "paused": false,
+            "remote_nodes": [
+                {"key": {"machine_id": machine, "pane_id": remote_pane}, "x": 120.0, "y": 40.0}
+            ],
+            "links": [{
+                "id": link_id,
+                "from": local_pane,
+                "to": {"machine_id": machine, "pane_id": remote_pane},
+                "rule": {"kind": "trigger", "on": "done", "prompt": "go", "output_lines": null, "when_busy": "wait"},
+                "limit": 5,
+                "used": 0,
+                "user_paused": false,
+                "limit_reached": false,
+                "paused": false
+            }]
+        });
+        let decoded = Settings::decode(value).expect("valid remote graph settings");
+        assert_eq!(decoded.remote_nodes.len(), 1);
+        assert_eq!(decoded.links.len(), 1);
+        assert_eq!(decoded.links[0].to.display_label(), "11111111:22222222");
+
+        // Local key inside remote_nodes or unknown field inside remote endpoint must be rejected
+        let bad_local_key = json!({
+            "revision": 3,
+            "paused": false,
+            "remote_nodes": [{"key": local_pane, "x": 0.0, "y": 0.0}],
+            "links": []
+        });
+        assert!(Settings::decode(bad_local_key).is_none());
+        let bad_extra_field = json!({
+            "revision": 3,
+            "paused": false,
+            "remote_nodes": [{"key": {"machine_id": machine, "pane_id": remote_pane, "extra": 1}, "x": 0.0, "y": 0.0}],
+            "links": []
+        });
+        assert!(Settings::decode(bad_extra_field).is_none());
     }
 }

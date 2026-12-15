@@ -8,19 +8,73 @@ use sodashitsu_protocol::graph_pane::{
 };
 use std::collections::{HashMap, HashSet};
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Endpoint {
+    Local(Uuid),
+    Remote { machine_id: Uuid, pane_id: Uuid },
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteEndpoint {
+    machine_id: Uuid,
+    pane_id: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawEndpoint {
+    Local(Uuid),
+    Remote(RemoteEndpoint),
+}
+impl<'de> serde::Deserialize<'de> for Endpoint {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match RawEndpoint::deserialize(deserializer)? {
+            RawEndpoint::Local(id) => Ok(Self::Local(id)),
+            RawEndpoint::Remote(r) => Ok(Self::Remote {
+                machine_id: r.machine_id,
+                pane_id: r.pane_id,
+            }),
+        }
+    }
+}
+impl Endpoint {
+    fn local(self) -> Option<Uuid> {
+        match self {
+            Self::Local(id) => Some(id),
+            Self::Remote { .. } => None,
+        }
+    }
+    fn short_label(self) -> String {
+        match self {
+            Self::Local(id) => short_id(id),
+            Self::Remote {
+                machine_id,
+                pane_id,
+            } => format!("{}:{}", short_id(machine_id), short_id(pane_id)),
+        }
+    }
+}
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteNode {
+    key: Endpoint,
+    x: f64,
+    y: f64,
+}
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
     revision: u64,
     paused: bool,
     links: Vec<Link>,
+    #[serde(default)]
+    remote_nodes: Vec<RemoteNode>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Link {
     id: Uuid,
-    from: Uuid,
-    to: Uuid,
+    from: Endpoint,
+    to: Endpoint,
     rule: Rule,
     limit: u16,
     paused: bool,
@@ -93,18 +147,54 @@ impl Rule {
         }
     }
 }
+fn valid_canonical_endpoint(v: &Value, remote_only: bool) -> Option<()> {
+    if let Some(s) = v.as_str() {
+        if remote_only {
+            return None;
+        }
+        sodashitsu_protocol::pane_invocation::parse_id(s)?;
+        return Some(());
+    }
+    let obj = v.as_object()?;
+    if obj.len() != 2 {
+        return None;
+    }
+    sodashitsu_protocol::pane_invocation::parse_id(obj.get("machine_id")?.as_str()?)?;
+    sodashitsu_protocol::pane_invocation::parse_id(obj.get("pane_id")?.as_str()?)?;
+    Some(())
+}
 impl Settings {
     fn decode(raw: &str) -> Option<Self> {
         let value: Value = serde_json::from_str(raw).ok()?;
         // UUID's generic deserializer accepts noncanonical spellings; reject those here.
         for link in value.get("links")?.as_array()? {
-            for field in ["id", "from", "to"] {
-                sodashitsu_protocol::pane_invocation::parse_id(link.get(field)?.as_str()?)?;
+            sodashitsu_protocol::pane_invocation::parse_id(link.get("id")?.as_str()?)?;
+            valid_canonical_endpoint(link.get("from")?, false)?;
+            valid_canonical_endpoint(link.get("to")?, false)?;
+        }
+        if let Some(nodes) = value.get("remote_nodes") {
+            for node in nodes.as_array()? {
+                valid_canonical_endpoint(node.get("key")?, true)?;
             }
         }
         let settings: Self = serde_json::from_value(value).ok()?;
-        if settings.revision >= (1 << 53) || settings.links.len() > 512 {
+        if settings.revision >= (1 << 53)
+            || settings.links.len() > 512
+            || settings.remote_nodes.len() > 64
+        {
             return None;
+        }
+        let mut remote_keys = HashSet::new();
+        for node in &settings.remote_nodes {
+            if !matches!(node.key, Endpoint::Remote { .. })
+                || !node.x.is_finite()
+                || !node.y.is_finite()
+                || node.x.abs() > 1_000_000.0
+                || node.y.abs() > 1_000_000.0
+                || !remote_keys.insert(node.key)
+            {
+                return None;
+            }
         }
         let mut ids = HashSet::new();
         let mut directions = HashSet::new();
@@ -603,8 +693,8 @@ impl Form {
                         format!(
                             "{} {} -> {} {} {}",
                             short(l.id),
-                            short(l.from),
-                            short(l.to),
+                            l.from.short_label(),
+                            l.to.short_label(),
                             l.rule.kind(),
                             if l.paused { "paused" } else { "active" }
                         )
@@ -806,8 +896,8 @@ impl Form {
                     format!(
                         "{} {} -> {} {}",
                         short_id(link.id),
-                        short_id(link.from),
-                        short_id(link.to),
+                        link.from.short_label(),
+                        link.to.short_label(),
                         link.rule.kind()
                     ),
                 );
@@ -1013,9 +1103,14 @@ impl Form {
                         };
                         self.selected = self.focus;
                         if let Some(link) = s.links.get(self.focus) {
+                            let (Some(from_id), Some(to_id)) = (link.from.local(), link.to.local())
+                            else {
+                                self.notice = "Remote link cannot be edited in local TUI".into();
+                                return (false, None, true);
+                            };
                             let (Some(from), Some(to)) = (
-                                self.panes.iter().position(|p| p.2 == link.from),
-                                self.panes.iter().position(|p| p.2 == link.to),
+                                self.panes.iter().position(|p| p.2 == from_id),
+                                self.panes.iter().position(|p| p.2 == to_id),
                             ) else {
                                 self.notice = "Endpoints syncing; refresh graph".into();
                                 return (false, None, true);
@@ -1368,6 +1463,7 @@ mod tests {
                 revision: 2,
                 paused: false,
                 links: vec![],
+                remote_nodes: vec![],
             }),
             draft: Draft::new(),
             panes: vec![(ws, tab, a), (ws, tab, b)],
@@ -1792,5 +1888,43 @@ mod tests {
         assert!(Settings::decode(&value.to_string()).is_none());
         value["links"][0]["used"] = json!(0);
         assert!(Settings::decode(&value.to_string()).is_none());
+    }
+    #[test]
+    fn settings_decodes_remote_nodes_and_remote_endpoints_canonically() {
+        let machine = Uuid::from_u128(10);
+        let remote_pane = Uuid::from_u128(20);
+        let local_pane = Uuid::from_u128(30);
+        let value = json!({
+            "revision": 2,
+            "paused": false,
+            "remote_nodes": [
+                {"key": {"machine_id": machine, "pane_id": remote_pane}, "x": 10.0, "y": 20.0}
+            ],
+            "links": [{
+                "id": Uuid::from_u128(1),
+                "from": local_pane,
+                "to": {"machine_id": machine, "pane_id": remote_pane},
+                "rule": {"kind": "supervise"},
+                "limit": 3,
+                "used": 0,
+                "user_paused": false,
+                "limit_reached": false,
+                "paused": false
+            }]
+        });
+        let decoded = Settings::decode(&value.to_string()).expect("remote graph settings");
+        assert_eq!(decoded.remote_nodes.len(), 1);
+        assert_eq!(decoded.links.len(), 1);
+        assert!(decoded.links[0].to.local().is_none());
+
+        let bad_noncanonical = json!({
+            "revision": 2,
+            "paused": false,
+            "remote_nodes": [
+                {"key": {"machine_id": machine.to_string().to_uppercase(), "pane_id": remote_pane}, "x": 0.0, "y": 0.0}
+            ],
+            "links": []
+        });
+        assert!(Settings::decode(&bad_noncanonical.to_string()).is_none());
     }
 }

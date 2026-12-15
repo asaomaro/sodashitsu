@@ -1496,12 +1496,13 @@
         {
           "id": "T8.18.graph-remote",
           "title": "別機器のグラフを確認・操作する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261215-native-graph-remote/test-result.md",
+            ".aidev/works/20261215-native-graph-remote/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機器の現在構成・配送境界。",
+          "progressNote": "2026-12-15: A 所有クロス機器グラフ上のリモートノード・リモートリンク存在時に破綻していた sodactl（graph_reads.rs / wire.rs）および TUI（view/tab/graph/forms.rs）のデコード（remote_nodes・Endpoint::Remote・正規 UUID 検証）を修正し、単体試験＋Web Vitest（native-graph-remote.test.ts）を通過。実 OpenSSH A↔B＋実 PTY＋実 Chromium 採用版 Vue＋実 sodactl graph show（scripts/smoke_graph_remote.py）で B ブリッジ拒否（authentication_required）・リモートカタログ取得・add_node/move_remote_node/add/pause_link/remove/remove_node・sodactl JSON/テーブル出力・Vue 描画（pageErrors=0）・物理 SSH 切断時の設定保持と再接続後の再取得を検証し独立最終レビュー通過。T8.18.other-forks は別範囲。",
           "weight": "1/11"
         }
       ],
