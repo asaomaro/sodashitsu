@@ -347,8 +347,20 @@ it('guards a queued fork by current source but keeps a sent fork associated with
 
   const remote = fixture(true);
   await remote.ready();
-  await expect(remote.c.previewFork(forkSource, () => true)).rejects.toMatchObject({code: 'stale_connection'});
-  expect(remote.sockets[0]!.sent.some(command => command.method === 'agent_fork_preview')).toBe(false);
+  const remoteSocket = remote.sockets[0]!, remoteOriginal = remoteSocket.handler;
+  let remotePreview: Sent | undefined;
+  remoteSocket.handler = command => {
+    if (command.method === 'agent_fork_preview') { remotePreview = command; return; }
+    remoteOriginal(command);
+  };
+  const remoteConn = remote.c.summaryConnection();
+  const remoteCall = remote.c.previewFork(forkSource, remoteConn);
+  await tick();
+  expect(remotePreview).toMatchObject({method: 'agent_fork_preview', params: forkSource});
+  remoteSocket.reply(remotePreview!.id, {status: 'available', session_head: '11111111', preview_id: C, engine: 'codex'});
+  await expect(remoteCall).resolves.toMatchObject({status: 'available', session_head: '11111111', preview_id: C, engine: 'codex'});
+  remote.c.dispose();
+  await expect(remote.c.previewFork(forkSource, remoteConn)).rejects.toMatchObject({code: 'stale_connection'});
 });
 
 it('retries only a busy, read-only fork preview while its source and socket are current', async () => {

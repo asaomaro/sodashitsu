@@ -1084,8 +1084,9 @@ export class Client {
     }).finally(() => { if (epoch === this.epoch) this.controlCount--; });
   }
   summaryConnection(): () => boolean {
-    const epoch = this.epoch, binding = this.env.binding?.();
-    return () => epoch === this.epoch && this.phase === 'ready' && binding !== null &&
+    const epoch = this.epoch, realm = this.realmGeneration, connection = this.connection, binding = this.env.binding?.();
+    return () => epoch === this.epoch && this.realmGeneration === realm && connection !== null &&
+      this.connection === connection && this.phase === 'ready' && binding !== null &&
       binding === this.env.binding?.();
   }
 
@@ -3240,7 +3241,7 @@ export class Client {
 
   private async readForkPreview<T>(method: string, params: unknown, decode: (reply: unknown) => T,
     current: () => boolean): Promise<T> {
-    const sameConnection = this.localManagementConnection();
+    const sameConnection = this.summaryConnection();
     const valid = () => sameConnection() && current();
     for (let retries = 2; ; retries--) {
       try {
@@ -3306,10 +3307,11 @@ export class Client {
   }
 
   async currentForkChild(child: ForkPane, current: () => boolean, cancelled?: Promise<void>): Promise<boolean> {
-    const sameConnection = this.localManagementConnection();
+    const sameConnection = this.summaryConnection();
     const target = forkPane(child);
     if (!sameConnection() || !current()) return false;
-    const status = paneStatus(await this.http(`/api/v1/panes/${target.pane_id}/status`, {}, cancelled, {readOnly: true}));
+    const scoped = this.env.binding !== undefined;
+    const status = paneStatus(await this.http(`/api/v1/panes/${target.pane_id}/status`, {}, cancelled, {readOnly: true, ...(scoped ? {parse: machineJSON} : {})}));
     if (status.pane_id !== target.pane_id) throw new ProtocolError();
     return sameConnection() && current() && status.status === 'running' && status.run_id === target.run_id;
   }
@@ -3318,7 +3320,7 @@ export class Client {
     method: string, params: unknown, decode: (reply: unknown) => T,
     beforeSend: () => boolean, current: () => boolean, sent?: () => void,
   ): Promise<T> {
-    const sameConnection = this.localManagementConnection();
+    const sameConnection = this.summaryConnection();
     const valid = () => sameConnection() && current();
     const check = () => {
       if (!valid() || !beforeSend()) throw new OperationError('stale_connection');

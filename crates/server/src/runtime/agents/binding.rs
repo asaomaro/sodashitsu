@@ -70,6 +70,7 @@ enum TargetAuthority {
 pub(in crate::runtime) struct ForkReader {
     context: Weak<Context>,
     owner: crate::auth::Verifier,
+    actor: Option<crate::runtime::bridge::realm::WeakActor>,
     request: Request,
     identity: Arc<Mutex<ReadinessIdentity>>,
     input: Option<ForkInput>,
@@ -340,15 +341,25 @@ impl Context {
         self: &Arc<Self>,
         secret: &Secret,
         request: Request,
+        actor: Option<&crate::runtime::bridge::realm::Actor>,
     ) -> Result<ForkReader> {
-        if secret.is_bridge() {
-            return Err(Failure::Unauthorized);
-        }
+        let attachment = match (secret.is_bridge(), actor) {
+            (false, None) => None,
+            (true, Some(actor))
+                if actor.role() == sodashitsu_machines::control::Role::TerminalClient
+                    && actor.current()
+                    && actor.downgrade().owns_terminal_session(secret) =>
+            {
+                Some(actor.downgrade())
+            }
+            _ => return Err(Failure::Unauthorized),
+        };
         let owner = crate::auth::verifier(secret);
         self.check_fork_owner(&owner)?;
         Ok(ForkReader {
             context: Arc::downgrade(self),
             owner,
+            actor: attachment,
             request,
             identity: Arc::default(),
             input: None,
@@ -360,8 +371,9 @@ impl Context {
         self: &Arc<Self>,
         secret: &Secret,
         request: Request,
+        actor: Option<&crate::runtime::bridge::realm::Actor>,
     ) -> Result<ForkReader> {
-        let mut reader = self.fork_reader(secret, request)?;
+        let mut reader = self.fork_reader(secret, request, actor)?;
         reader.input = Some(Arc::default());
         Ok(reader)
     }
@@ -857,7 +869,12 @@ impl Target {
                 .ok_or(Failure::Cancelled),
             TargetAuthority::Session { caller, held } => self.context.check(caller, *held),
             #[cfg(target_os = "linux")]
-            TargetAuthority::ForkRead(reader) => self.context.check_fork_owner(&reader.owner),
+            TargetAuthority::ForkRead(reader) => {
+                if reader.actor.as_ref().is_some_and(|actor| !actor.current()) {
+                    return Err(Failure::Unauthorized);
+                }
+                self.context.check_fork_owner(&reader.owner)
+            }
             #[cfg(target_os = "linux")]
             TargetAuthority::Graph(scope) => scope.current().then_some(()).ok_or(Failure::Changed),
             #[cfg(target_os = "linux")]

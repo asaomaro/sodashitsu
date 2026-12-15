@@ -380,7 +380,10 @@ async fn inspect(
 ) -> agents::Result<(BindingScope, Result<Current, Reason>)> {
     let caller = shared.agents.caller(secret)?;
     let target = shared.agents.bind(caller, request)?;
-    let scope = shared.panes.binding_scope(target.clone()).await?;
+    let scope = shared
+        .panes
+        .conversation_scope(target.clone(), shared.actor.as_ref())
+        .await?;
     let reported = scope.check_report()?;
     let current = match reported_session(reported) {
         Ok((engine, session)) => {
@@ -635,6 +638,10 @@ async fn bind_fork_source(
         scope,
         current.engine,
         connection,
+        shared
+            .actor
+            .as_ref()
+            .map(crate::runtime::bridge::realm::Actor::downgrade),
         cancellation,
         Arc::new(current.directory),
         deadline,
@@ -867,10 +874,26 @@ async fn launch_child(
     } else {
         launcher
     };
-    shared.agents.names.prune_closed();
-    let caller = match shared.agents.caller(secret.clone()) {
-        Ok(caller) if caller.check_connection(&source.connection).is_ok() => caller,
-        _ => {
+    let name_deadline = Instant::now() + Duration::from_secs(11 * 60);
+    let mut name_attempt = if shared.actor.is_none() && !secret.is_bridge() {
+        shared.agents.names.prune_closed();
+        let caller = match shared.agents.caller(secret.clone()) {
+            Ok(caller) if caller.check_connection(&source.connection).is_ok() => caller,
+            _ => {
+                return Ok(cancelled_after_msp(
+                    &shared,
+                    operation_id,
+                    &child,
+                    matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
+                )
+                .await);
+            }
+        };
+        let Some(target) = sodashitsu_protocol::agent_start::Target::new(
+            child.workspace_id,
+            child.pane_id,
+            child.run_id,
+        ) else {
             return Ok(cancelled_after_msp(
                 &shared,
                 operation_id,
@@ -878,30 +901,17 @@ async fn launch_child(
                 matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
             )
             .await);
-        }
-    };
-    let Some(target) = sodashitsu_protocol::agent_start::Target::new(
-        child.workspace_id,
-        child.pane_id,
-        child.run_id,
-    ) else {
-        return Ok(cancelled_after_msp(
-            &shared,
-            operation_id,
-            &child,
-            matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
-        )
-        .await);
-    };
-    // Source/connection/both runs and cancellation remain held while the same
-    // Names mutex chooses and records the candidate; no I/O takes these locks.
-    // Covers the existing 30s detection, at most 600s readiness/notice,
-    // and the bounded 4s ordinary name observation, without a new timer.
-    let name_deadline = Instant::now() + Duration::from_secs(11 * 60);
-    let reserved =
-        source
-            .scope
-            .publish_report_to_run(&source.connection, child.run_id, &child.run, || {
+        };
+        // Source/connection/both runs and cancellation remain held while the same
+        // Names mutex chooses and records the candidate; no I/O takes these locks.
+        // Covers the existing 30s detection, at most 600s readiness/notice,
+        // and the bounded 4s ordinary name observation, without a new timer.
+        let reserved = source.scope.publish_report_to_run(
+            &source.connection,
+            source.actor.as_ref(),
+            child.run_id,
+            &child.run,
+            || {
                 source
                     .cancellation
                     .while_open(|| {
@@ -937,43 +947,47 @@ async fn launch_child(
                             })
                     })
                     .unwrap_or(Err(Failure::Changed))
-            });
-    match reserved {
-        Ok(()) => {}
-        Err(Failure::Busy) => {
-            if matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot) {
-                return Ok(Launch::OutcomeUnknown {
-                    operation_id,
-                    child: Some((&child).into()),
+            },
+        );
+        match reserved {
+            Ok(()) => {}
+            Err(Failure::Busy) => {
+                if matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot) {
+                    return Ok(Launch::OutcomeUnknown {
+                        operation_id,
+                        child: Some((&child).into()),
+                    });
+                }
+                return Ok(match shared.panes.discard_empty_fork_child(&child).await {
+                    Ok(true) => Launch::Unavailable {
+                        reason: Reason::NameUnavailable,
+                    },
+                    _ => Launch::OutcomeUnknown {
+                        operation_id,
+                        child: Some((&child).into()),
+                    },
                 });
             }
-            return Ok(match shared.panes.discard_empty_fork_child(&child).await {
-                Ok(true) => Launch::Unavailable {
-                    reason: Reason::NameUnavailable,
-                },
-                _ => Launch::OutcomeUnknown {
+            Err(_) => {
+                return Ok(cancelled_after_msp(
+                    &shared,
                     operation_id,
-                    child: Some((&child).into()),
-                },
-            });
+                    &child,
+                    matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
+                )
+                .await);
+            }
         }
-        Err(_) => {
-            return Ok(cancelled_after_msp(
-                &shared,
-                operation_id,
-                &child,
-                matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot),
-            )
-            .await);
-        }
-    }
-    let mut name_attempt = Some(ForkNameAttempt {
-        context: shared.agents.clone(),
-        caller,
-        target,
-        operation_id,
-        deadline: name_deadline,
-    });
+        Some(ForkNameAttempt {
+            context: shared.agents.clone(),
+            caller,
+            target,
+            operation_id,
+            deadline: name_deadline,
+        })
+    } else {
+        None
+    };
     let sequence = if matches!(engine, ReportedEngine::Muse | ReportedEngine::Copilot) {
         match child.wait_for_shell_fresh(&source).await {
             Ok(sequence) => sequence,
@@ -1001,7 +1015,12 @@ async fn launch_child(
                             attempt
                                 .context
                                 .names
-                                .arm_graph_start(operation_id, target, &child.run, name_deadline)
+                                .arm_graph_start(
+                                    operation_id,
+                                    attempt.target,
+                                    &child.run,
+                                    name_deadline,
+                                )
                                 .is_ok()
                         })
                     })
@@ -1010,9 +1029,11 @@ async fn launch_child(
                     name_attempt = None;
                 }
             }
+            let monitor_actor = shared.actor.clone();
             shared.fork_readiness.record(
                 shared.clone(),
                 monitor_secret,
+                monitor_actor,
                 operation_id,
                 &child,
                 fork_kind(engine).ok_or(Failure::Invalid)?,

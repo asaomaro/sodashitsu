@@ -413,6 +413,7 @@ subprocess.run([actor, script, '-', second], check=True)
         scope,
         Engine::Claude,
         connection.clone(),
+        None,
         cancellation,
         place,
         deadline,
@@ -719,7 +720,7 @@ subprocess.run([actor, script, '-', second], check=True)
     assert!(prior.matches_reported_foreground());
     let reader = shared
         .agents
-        .fork_input_reader(&f.secret(), request)
+        .fork_input_reader(&f.secret(), request, None)
         .unwrap();
     let target = shared.agents.bind_fork_read(&reader).unwrap();
     let fork_report = shared.panes.fork_binding_scope(target).await.unwrap();
@@ -753,7 +754,7 @@ subprocess.run([actor, script, '-', second], check=True)
     );
     assert!(!written, "retired child report must not authorize a write");
     assert!(matches!(
-        prior.publish_report_to_run(&connection, child.run_id, &child.run, || Ok(())),
+        prior.publish_report_to_run(&connection, None, child.run_id, &child.run, || Ok(())),
         Err(crate::runtime::agents::Failure::Changed)
     ));
     input(&mut screen, pane, run, "fork-stop\n").await;

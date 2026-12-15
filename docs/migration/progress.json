@@ -1363,7 +1363,7 @@
     {
       "id": "T8.18",
       "title": "エージェントのforkと連携グラフ",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "完全受入",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 202
@@ -1457,12 +1457,14 @@
         {
           "id": "T8.18.other-forks",
           "title": "他の対象エンジンと別機器で分岐する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/smoke_other_forks.py",
+            ".aidev/works/20261215-native-other-forks/test-result.md",
+            ".aidev/works/20261215-native-other-forks/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。会話、起動、準備と入力を提供するエンジン・機器で確認。",
+          "progressNote": "2026-12-15受入（T8.18 11/11 完全受入）: Server の Role::TerminalClient リモート fork 認可と WeakActor 所有権・失効フェンス（ws/history.rs, ws/agent_fork.rs, readiness.rs, panes/{fork_child.rs,work_binding.rs,owner.rs}, agents/binding.rs）および採用版 Vue（web/src/client.ts, PaneFrame.vue, agentFork.ts, AgentForkDialog.vue, web/dist）を実装・再ビルドし、server agent_fork 単体 17/17・fork Vitest 13/13・実 PTY＋実 OpenSSH A↔B＋実 Chromium 採用版 Vue E2E（scripts/smoke_other_forks.py: ローカル Copilot/Muse 同一ディレクトリ＆worktree＋first_notice=sent、未認証 401・リモート agent_usage_accounts 拒否、採用版 Vue からの B 選択→AgentForkDialog→ready・B 側子ペイン追加・pageErrors=[]）を検証して受入。",
           "weight": "1/11"
         },
         {
