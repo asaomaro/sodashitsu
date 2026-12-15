@@ -1171,7 +1171,7 @@
     {
       "id": "T8.16",
       "title": "リモートデスクトップ共有と操作",
-      "legacyStatus": "未受入",
+      "legacyStatus": "部分受入",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 200
@@ -1180,23 +1180,25 @@
         {
           "id": "T8.16.share",
           "title": "実機のデスクトップを共有して閲覧する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-desktop-share-x11/test-result.md",
+            ".aidev/works/20261214-native-desktop-share-x11/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。表示、解像度追従、開始・終了。",
+          "progressNote": "2026-12-15: Linux X11 ヘルパー（Gdk + GdkPixbuf JPEG）・サーバー desktop_share の linux-x11 バックエンド選択・Vue 許可リストを実装し、実 Xvfb `:98`（1280x800）と実 Chromium Vue（RemoteDesktopWindow）で共有開始・JPEG フレーム配信（27552 bytes）・終了を検証して受入（20261214-native-desktop-share-x11）。",
           "weight": "1/5"
         },
         {
           "id": "T8.16.interact",
           "title": "対象の共有画面を操作する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-desktop-share-x11/test-result.md",
+            ".aidev/works/20261214-native-desktop-share-x11/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。キー、ポインター、フォーカス。",
+          "progressNote": "2026-12-15: 実 X11（libX11 + libXtst）経由のポインター移動・クリック・キー入力が GTK3 Entry へ実到達（\"hi\"）することを scripts/smoke_desktop_share_x11.py で検証して受入（20261214-native-desktop-share-x11）。",
           "weight": "1/5"
         },
         {
@@ -1213,23 +1215,25 @@
         {
           "id": "T8.16.clipboard",
           "title": "テキストをクリップボードで受け渡す",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-desktop-share-x11/test-result.md",
+            ".aidev/works/20261214-native-desktop-share-x11/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実対象・方向・権限を確認。",
+          "progressNote": "2026-12-15: 実 X11 xclip 経由の有界テキスト書き込み・読み取り往復（clipboard_roundtrip: true）と allowClipboard:false 時の拒否を scripts/smoke_desktop_share_x11.py で検証して受入（20261214-native-desktop-share-x11）。",
           "weight": "1/5"
         },
         {
           "id": "T8.16.boundary",
           "title": "共有・操作権限を変更し切断する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261214-native-desktop-share-x11/test-result.md",
+            ".aidev/works/20261214-native-desktop-share-x11/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。認証、拒否、終了、切断と再接続。",
+          "progressNote": "2026-12-15: 未認証 401 拒否、設定 CAS、enabled:false による視聴セッション強制切断とヘルパープロセス回収（残存 0）、allowInput/allowClipboard:false 時の入力・クリップボード拒否を scripts/smoke_desktop_share_x11.py で検証して受入（20261214-native-desktop-share-x11）。",
           "weight": "1/5"
         }
       ],

@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_desktop_share_x11.py`
       検証: `python3 -m py_compile scripts/smoke_desktop_share_x11.py && env DISPLAY=:98 timeout -k 5 180 /usr/bin/python3 scripts/smoke_desktop_share_x11.py` を実行し、未認証 401・設定 CAS・実 JPEG フレーム・実 XTest 入力到達・実 X11 クリップボード往復・`enabled:false` 切断＆ヘルパー回収 0・`allowInput/allowClipboard:false` 境界・実 Chromium Vue 表示（`pageErrors == 0`）を確認する。
-- [ ] T3: 進捗台帳同期・標準スモーク・独立最終レビュー・マージ
+- [x] T3: 進捗台帳同期・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261214-native-desktop-share-x11/{decisions,test-result,review}.md`
       検証: `T8.16.{share,interact,clipboard,boundary}`（`4/5`）のみ `accepted` 同期（`T8.16.audio` は `remaining` 維持）、`python3 scripts/migration-progress.py --check --previous <prev>`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`./scripts/aidev verify --strict` を通して `main` へマージ・push する。

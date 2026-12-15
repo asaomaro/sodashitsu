@@ -3,7 +3,7 @@
 
 Speaks the exact newline-delimited JSON stdin/stdout protocol owned by
 `crates/server/src/runtime/desktop_share/{worker,helper,frame}.rs`.
-Uses Gdk root-window capture + Pillow JPEG encoding, `libX11.so.6` + `libXtst.so.6`
+Uses Gdk root-window capture + GdkPixbuf JPEG encoding, `libX11.so.6` + `libXtst.so.6`
 via `ctypes` for guarded input injection, and fixed-argv `xclip` for bounded
 clipboard read/write.
 """
@@ -11,7 +11,6 @@ clipboard read/write.
 import argparse
 import base64
 import ctypes
-import io
 import json
 import os
 import select
@@ -193,11 +192,21 @@ class XTestInput:
                         self.pressed_keys.discard(kc)
                     self.x11.XFlush(self.display)
         elif kind == "text":
+            shifted_punct = {
+                "!": "1", "@": "2", "#": "3", "$": "4", "%": "5",
+                "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+                "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\",
+                ":": ";", '"': "'", "<": ",", ">": ".", "?": "/", "~": "`",
+            }
             text = str(inp.get("text", ""))
             for ch in text:
                 if " " <= ch <= "~":
-                    need_shift = ch.isupper()
-                    sym = ord(ch.lower()) if need_shift else ord(ch)
+                    if ch in shifted_punct:
+                        need_shift = True
+                        sym = ord(shifted_punct[ch])
+                    else:
+                        need_shift = ch.isupper()
+                        sym = ord(ch.lower()) if need_shift else ord(ch)
                     kc = self.x11.XKeysymToKeycode(self.display, sym)
                     if kc:
                         if need_shift and self.shift_kc:
@@ -209,7 +218,20 @@ class XTestInput:
             self.x11.XFlush(self.display)
 
 
+def _reap_proc(proc: subprocess.Popen) -> None:
+    if proc.poll() is None:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    try:
+        proc.wait(timeout=2.0)
+    except Exception:
+        pass
+
+
 def clipboard_read() -> str | None:
+    proc = None
     try:
         proc = subprocess.Popen(
             ["/usr/bin/xclip", "-selection", "clipboard", "-o"],
@@ -217,20 +239,44 @@ def clipboard_read() -> str | None:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
-        out, _ = proc.communicate(timeout=XCLIP_TIMEOUT_S)
-        if proc.returncode != 0 or len(out) > MAX_CLIPBOARD_READ_BYTES:
+        assert proc.stdout is not None
+        fd = proc.stdout.fileno()
+        deadline = time.monotonic() + XCLIP_TIMEOUT_S
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            remain = deadline - time.monotonic()
+            if remain <= 0:
+                return None
+            rlist, _, _ = select.select([fd], [], [], remain)
+            if not rlist:
+                return None
+            chunk = os.read(fd, 8192)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_CLIPBOARD_READ_BYTES:
+                return None
+            chunks.append(chunk)
+        remain = max(0.1, deadline - time.monotonic())
+        proc.wait(timeout=remain)
+        if proc.returncode != 0:
             return None
-        text = out.decode("utf-8")
+        text = b"".join(chunks).decode("utf-8")
         if utf16_len(text) > MAX_CLIPBOARD_UTF16:
             return None
         return text
     except Exception:
         return None
+    finally:
+        if proc is not None:
+            _reap_proc(proc)
 
 
 def clipboard_write(text: str) -> bool:
     if utf16_len(text) > MAX_CLIPBOARD_UTF16:
         return False
+    proc = None
     try:
         # Redirect stdout/stderr to DEVNULL so xclip's background selection owner
         # does not hold open pipes and block communicate().
@@ -244,6 +290,9 @@ def clipboard_write(text: str) -> bool:
         return proc.returncode == 0
     except Exception:
         return False
+    finally:
+        if proc is not None:
+            _reap_proc(proc)
 
 
 def main() -> None:
@@ -392,7 +441,11 @@ def main() -> None:
             else:
                 emit({"type": "clipboard_result", "id": cid, "ok": False})
             return True
-        if kind in ("release", "stop"):
+        if kind == "release":
+            control_enabled = False
+            xtest.release_all()
+            return True
+        if kind == "stop":
             control_enabled = False
             xtest.release_all()
             return False

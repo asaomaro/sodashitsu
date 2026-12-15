@@ -194,14 +194,62 @@ const settings = await page.evaluate(async () => {{
 if (settings.status !== 200 || settings.body.nativePlatform !== 'linux-x11') {{
   throw new Error('Unexpected desktop-settings in browser: ' + JSON.stringify(settings));
 }}
-// Open Settings dialog and confirm Desktop share controls render
-const settingsBtn = page.getByRole('button', {{ name: /設定|Settings/i }}).first();
-if (await settingsBtn.count()) {{
-  await settingsBtn.click();
-  await page.waitForTimeout(600);
+// Create a workspace so ViewerTabBar is active
+await page.locator('.app-shell').waitFor({{ state: 'visible', timeout: 15000 }});
+await page.locator('button[data-sidebar-act="new"]').click();
+const newMenuItem = page.locator('[role="menuitem"]').first();
+await newMenuItem.waitFor({{ state: 'visible', timeout: 5000 }});
+await newMenuItem.click();
+const createDialog = page.locator('dialog[open]').first();
+if (await createDialog.isVisible({{ timeout: 3000 }}).catch(() => false)) {{
+  await createDialog.locator('button[type="submit"], button:has-text("作成")').first().click();
 }}
+await page.locator('.xterm-helper-textarea').first().waitFor({{ state: 'attached', timeout: 10000 }});
+
+// Open Settings dialog via sidebar menu and assert DesktopSettings renders with its controls
+await page.locator('button[data-sidebar-act="menu"]').click();
+await page.locator('[role="menuitem"]:has-text("設定")').first().click();
+const dialog = page.locator('dialog[open][aria-labelledby="settings-title"]').first();
+await dialog.waitFor({{ state: 'visible', timeout: 10000 }});
+const desktopHeading = dialog.locator('#settings-desktop-sharing');
+await desktopHeading.waitFor({{ state: 'visible', timeout: 10000 }});
+const shareCheckbox = dialog.getByLabel('画面共有を許可');
+await shareCheckbox.waitFor({{ state: 'visible', timeout: 5000 }});
+const desktopSettingsRendered = await desktopHeading.isVisible() && await shareCheckbox.isVisible();
+if (!desktopSettingsRendered) throw new Error('DesktopSettings did not render');
+await page.keyboard.press('Escape');
+await dialog.waitFor({{ state: 'hidden', timeout: 5000 }}).catch(() => {{}});
+
+// Open RemoteDesktopWindow via ViewerTabBar and verify Linux / X11 banner + real canvas frame
+await page.locator('button[aria-label="接続ビューを追加・選択"]').click();
+const desktopMenuItem = page.locator('[role="menuitem"]:has-text("デスクトップ")').first();
+await desktopMenuItem.waitFor({{ state: 'visible', timeout: 10000 }});
+await desktopMenuItem.click();
+const platformBanner = page.locator('[data-native-platform]');
+await platformBanner.waitFor({{ state: 'attached', timeout: 20000 }});
+const bannerText = (await platformBanner.textContent()) || '';
+if (!bannerText.includes('Linux / X11')) {{
+  throw new Error('Expected Linux / X11 platform banner, got: ' + bannerText);
+}}
+const desktopCanvas = page.locator('[aria-label="リモートデスクトップ"] canvas').first();
+await desktopCanvas.waitFor({{ state: 'visible', timeout: 20000 }});
+await page.waitForFunction(() => {{
+  const c = document.querySelector('[aria-label="リモートデスクトップ"] canvas');
+  return Boolean(c && c.width > 0 && c.height > 0);
+}}, {{ timeout: 20000 }});
+const canvasDims = await page.evaluate(() => {{
+  const c = document.querySelector('[aria-label="リモートデスクトップ"] canvas');
+  return c ? [c.width, c.height] : [0, 0];
+}});
 await browser.close();
-console.log(JSON.stringify({{ ok: true, pageErrors: pageErrors.length, nativePlatform: settings.body.nativePlatform }}));
+console.log(JSON.stringify({{
+  ok: true,
+  pageErrors: pageErrors.length,
+  nativePlatform: settings.body.nativePlatform,
+  desktopSettingsRendered,
+  remoteDesktopBanner: bannerText.slice(0, 40),
+  canvasDims,
+}}));
 if (pageErrors.length > 0) process.exit(1);
 """
     env = {
@@ -268,7 +316,7 @@ def main() -> None:
             }
             _, url, token = stack.enter_context(fixture.server(tmp / "state", srv_env, home))
 
-            # 1. Unauthenticated 401 boundaries
+            # 1. Unauthenticated 401 boundaries (settings GET/POST + desktop-share WS upgrade)
             c1, _, _ = fixture.http(url, "GET", "/api/v1/desktop-settings", None, None)
             assert c1 == 401, f"expected 401 on unauth GET desktop-settings, got {c1}"
             c2, _, _ = fixture.http(
@@ -279,6 +327,23 @@ def main() -> None:
                 None,
             )
             assert c2 == 401, f"expected 401 on unauth POST desktop-settings, got {c2}"
+            # Unauthenticated WebSocket upgrade on /api/v1/desktop-share must be rejected with 401
+            parsed = urllib.parse.urlparse(url)
+            ws_unauth_sock = socket.create_connection((parsed.hostname, parsed.port), timeout=5)
+            ws_unauth_sock.sendall(
+                (
+                    f"GET /api/v1/desktop-share HTTP/1.1\r\n"
+                    f"Host: {parsed.netloc}\r\n"
+                    f"Origin: {url}\r\n"
+                    f"Upgrade: websocket\r\n"
+                    f"Connection: Upgrade\r\n"
+                    f"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                    f"Sec-WebSocket-Version: 13\r\n\r\n"
+                ).encode()
+            )
+            unauth_head = ws_unauth_sock.recv(4096).decode("latin-1", "replace")
+            ws_unauth_sock.close()
+            assert unauth_head.startswith("HTTP/1.1 401 "), f"expected 401 on unauth WS /api/v1/desktop-share, got {unauth_head!r}"
 
             cookie = login(url, token)
             session = extract_session(cookie)
@@ -448,6 +513,7 @@ def main() -> None:
             while time.monotonic() < deadline and count_x11_helpers() > 0:
                 time.sleep(0.1)
             assert count_x11_helpers() == 0, "residual linux-x11-helper.py after disable"
+            time.sleep(0.3)
 
             # Re-enable with allowInput=false, allowClipboard=false -> ready reflects false & refuses
             code, _, st3 = fixture.http(
@@ -475,7 +541,7 @@ def main() -> None:
                 lambda op, d: json.loads(d) if op == 1 and json.loads(d).get("type") == "ready" else None
             )
             assert ready2["allowInput"] is False and ready2["allowClipboard"] is False, ready2
-            # Requesting clipboard while allowClipboard=false must fail (ok=false or disconnect)
+            # Requesting clipboard while allowClipboard=false must fail (ok=false)
             ws2.send_json({"type": "clipboard", "id": 9, "operation": "read"})
             cres = ws2.recv_until(
                 lambda op, d: json.loads(d)
@@ -483,8 +549,29 @@ def main() -> None:
                 else None
             )
             assert cres["ok"] is False, cres
-            ws2.send_json({"type": "stop"})
+            # Requesting input control while allowInput=false must be rejected (enabled=false or WS close)
+            ws2.send_json({"type": "control", "enabled": True})
+            input_rejected = False
+            try:
+                ctrl_res = ws2.recv_until(
+                    lambda op, d: (op, json.loads(d)) if op == 1 and json.loads(d).get("type") == "control" else ((op, None) if op == 8 else None),
+                    timeout=5.0,
+                )
+                if ctrl_res[0] == 8 or (ctrl_res[1] is not None and ctrl_res[1].get("enabled") is False):
+                    input_rejected = True
+            except (EOFError, ConnectionError, OSError):
+                input_rejected = True
+            assert input_rejected, "expected control(enabled=true) to be rejected while allowInput=false"
+            try:
+                ws2.send_json({"type": "stop"})
+            except Exception:
+                pass
             ws2.close()
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and count_x11_helpers() > 0:
+                time.sleep(0.1)
+            assert count_x11_helpers() == 0, "residual linux-x11-helper.py after ws2 stop"
+            time.sleep(0.3)
 
             # 7. Real Chromium Playwright Vue verification
             browser_res = verify_chromium_vue(url, token)

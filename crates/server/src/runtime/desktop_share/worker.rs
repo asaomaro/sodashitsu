@@ -42,7 +42,9 @@ const VIDEO: &[u8] = include_bytes!("../../../assets/desktop/linux-native-video.
 const AUDIO: &[u8] = include_bytes!("../../../assets/desktop/linux-native-audio.py");
 
 pub(super) fn native_platform() -> &'static str {
-    if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
+    let has_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+    let has_display = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+    if !has_wayland && has_display {
         "linux-x11"
     } else {
         "linux-portal"
