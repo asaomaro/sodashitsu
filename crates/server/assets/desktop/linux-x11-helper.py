@@ -255,8 +255,8 @@ def main() -> None:
         import gi
 
         gi.require_version("Gdk", "3.0")
-        from gi.repository import Gdk
-        from PIL import Image
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import Gdk, GdkPixbuf
     except Exception:
         fail("dependencies")
         return
@@ -446,25 +446,18 @@ def main() -> None:
                     continue
                 t_cap = int((time.monotonic() - t0) * 1000)
                 t1 = time.monotonic()
-                mode = "RGBA" if pb.get_has_alpha() else "RGB"
-                img = Image.frombytes(
-                    mode,
-                    (pb.get_width(), pb.get_height()),
-                    pb.get_pixels(),
-                    "raw",
-                    mode,
-                    pb.get_rowstride(),
-                )
-                if mode == "RGBA":
-                    img = img.convert("RGB")
-                if img.width > opt_width:
-                    new_h = max(1, int(round(img.height * (opt_width / img.width))))
-                    img = img.resize((opt_width, new_h), Image.Resampling.BILINEAR)
-                out_io = io.BytesIO()
-                img.save(out_io, format="JPEG", quality=opt_quality)
-                jpeg = out_io.getvalue()
+                out_w = pb.get_width()
+                out_h = pb.get_height()
+                if out_w > opt_width:
+                    new_h = max(1, int(round(out_h * (opt_width / out_w))))
+                    scaled = pb.scale_simple(opt_width, new_h, GdkPixbuf.InterpType.BILINEAR)
+                    if scaled is not None:
+                        pb = scaled
+                        out_w = pb.get_width()
+                        out_h = pb.get_height()
+                ok, jpeg = pb.save_to_bufferv("jpeg", ["quality"], [str(opt_quality)])
                 t_enc = int((time.monotonic() - t1) * 1000)
-                if 0 < len(jpeg) <= MAX_JPEG_BYTES:
+                if ok and 0 < len(jpeg) <= MAX_JPEG_BYTES:
                     frame_seq += 1
                     last_frame_at = time.monotonic()
                     emit(
@@ -472,8 +465,8 @@ def main() -> None:
                             "type": "frame",
                             "info": {
                                 "seq": frame_seq,
-                                "width": img.width,
-                                "height": img.height,
+                                "width": out_w,
+                                "height": out_h,
                                 "format": "image/jpeg",
                                 "captureMs": t_cap,
                                 "encodeMs": t_enc,

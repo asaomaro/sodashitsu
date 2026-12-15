@@ -5,7 +5,7 @@
       AC: AC1
       対象: `crates/server/assets/desktop/linux-x11-helper.py`, `crates/server/src/runtime/desktop_share.rs`, `crates/server/src/runtime/desktop_share/{worker.rs,helper.rs}`, `web/src/desktop-settings.ts`, `web/adopted/packages/protocol/src/{desktopNativePlatform.ts,desktop.ts}`, `web/adopted/packages/web/src/components/{RemoteDesktopWindow.vue,DesktopSettings.vue}`, `web/adopted/packages/client-core/src/desktop/DesktopSourceIdle.ts`
       検証: `python3 -m py_compile crates/server/assets/desktop/linux-x11-helper.py`、`cd web && npm run build && npm test`、`rustfmt --edition 2024 --check`、`CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-server --lib desktop_share`、および `CARGO_BUILD_JOBS=2 cargo build --release --locked -p sodashitsu-server --bin soda` を通す。
-- [ ] T2: 実 X11（Xvfb `:98`）＋XTest＋xclip＋実 Chromium Vue E2E スモークの実装と実行
+- [x] T2: 実 X11（Xvfb `:98`）＋XTest＋xclip＋実 Chromium Vue E2E スモークの実装と実行
       AC: AC1, AC2
       対象: `scripts/smoke_desktop_share_x11.py`
       検証: `python3 -m py_compile scripts/smoke_desktop_share_x11.py && env DISPLAY=:98 timeout -k 5 180 /usr/bin/python3 scripts/smoke_desktop_share_x11.py` を実行し、未認証 401・設定 CAS・実 JPEG フレーム・実 XTest 入力到達・実 X11 クリップボード往復・`enabled:false` 切断＆ヘルパー回収 0・`allowInput/allowClipboard:false` 境界・実 Chromium Vue 表示（`pageErrors == 0`）を確認する。
