@@ -409,9 +409,11 @@ def verify_local_engine_forks(
             wait_notice=True,
         )
 
-        # Verify the child PTY actually received the first-notice text in its stdin log
+        # Verify the child PTY (excluding the parent session) actually received the first-notice text
         def notice_logged():
             for p in log_dir.glob(f"{engine}-*.log"):
+                if p.stem == f"{engine}-{parent_session}":
+                    continue
                 txt = p.read_text(encoding="utf-8", errors="replace")
                 if "このセッションは、fork されました" in txt:
                     return True

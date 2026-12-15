@@ -331,7 +331,9 @@ impl State {
         source: ForkSource,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<ForkChild> {
-        if !source.connection.belongs_to(&self.clients)
+        if !source
+            .connection
+            .is_terminal_authorized_for(&self.clients, source.actor.as_ref())
             || source
                 .connection
                 .publish_with_attachment(source.actor.as_ref(), || ())

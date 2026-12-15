@@ -22,13 +22,13 @@
   - `AgentUsage*` のリモート解放（ローカル専用境界を維持）
 
 ## 受入基準
-- [ ] AC1: Server 側の `Role::TerminalClient` リモート fork 許可と所有権・失効境界 —
+- [x] AC1: Server 側の `Role::TerminalClient` リモート fork 許可と所有権・失効境界 —
   1. `AgentForkPreview` / `AgentForkWorktreePreview` / `AgentForkStart` / `AgentForkWorktreeStart` / `AgentForkStatus` / `AgentForkNoticeStatus` がローカル通常セッションおよび正当な `Role::TerminalClient` SSH ブリッジ接続から受理されること。
   2. `Role::TerminalClient` 以外のブリッジ接続（例: `Role::GraphAgent`）、他セッション、または失効した `actor` / 接続からの `AgentFork*`・子ペイン生成・`ForkReader` 監視は fail-closed（`Unauthorized` / 停止）となること。`AgentUsageAccounts` / `AgentUsageInsights` / `AgentUsageAccountCost` は引き続きローカル専用であること。
-- [ ] AC2: 採用版 Vue（`AgentForkDialog.vue`）と `web/src/client.ts` の選択中リモート機器 fork 対応 —
+- [x] AC2: 採用版 Vue（`AgentForkDialog.vue`）と `web/src/client.ts` の選択中リモート機器 fork 対応 —
   1. `web/src/client.ts` の `forkControl` / `readForkPreview` / `currentForkChild` と `AgentForkDialog.vue` がローカル・選択中リモート機器の双方で動作し、機器切替・再接続時は stale 判定で安全に失効すること。
   2. `web/dist/` を再ビルドし、既存 Web 単体試験（Vitest）が通ること。
-- [ ] AC3: 他エンジン（Copilot / Muse）および別機器（実 OpenSSH A↔B）での E2E スモーク — `scripts/smoke_other_forks.py` により、
+- [x] AC3: 他エンジン（Copilot / Muse）および別機器（実 OpenSSH A↔B）での E2E スモーク — `scripts/smoke_other_forks.py` により、
   1. ローカル環境で Copilot および Muse のフェイク CLI 実行体（実 PTY 内の実行プロセス＋正規セッション報告）に対し、`agent_fork_preview`・`agent_fork_worktree_preview`・`agent_fork_start`（同一ディレクトリ）および `agent_fork_worktree_start`（worktree＋`first_notice: true`）が子ペイン起動・`agent_fork_status == ready`・`agent_fork_notice_status == sent` まで完了すること。
   2. 実 OpenSSH A↔B 環境で、A のブラウザ（実 Chromium 採用版 Vue）から別機器 B を選択し、B 上の稼働エージェント（Claude/Codex/Copilot 等）に対して `AgentForkDialog` を開き、プレビュー取得→分岐実行→B 側に新しい子ペインが作成されて `ready` に到達し、`pageErrors == []` であること。あわせて B 側への未認証アクセス（401）および `AgentUsageAccounts` のリモート拒否（`authentication_required`）を確認すること。
-- [ ] AC4: 台帳・回帰・独立レビュー — `T8.18.other-forks` を `accepted` に同期して `T8.18` を `完全受入`（11/11）とし、`migration-progress.py --check --previous`、`aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`aidev verify --strict` を通す。
+- [x] AC4: 台帳・回帰・独立レビュー — `T8.18.other-forks` を `accepted` に同期して `T8.18` を `完全受入`（11/11）とし、`migration-progress.py --check --previous`、`aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`aidev verify --strict` を通す。

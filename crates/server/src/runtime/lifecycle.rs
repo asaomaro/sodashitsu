@@ -370,6 +370,21 @@ impl ConnectionGrant {
         self.belongs_to(clients) && !self.secret.is_bridge()
     }
     #[cfg(target_os = "linux")]
+    pub(super) fn is_terminal_authorized_for(
+        &self,
+        clients: &Arc<Clients>,
+        actor: Option<&super::bridge::realm::WeakActor>,
+    ) -> bool {
+        if !self.belongs_to(clients) {
+            return false;
+        }
+        match (self.secret.is_bridge(), actor) {
+            (false, None) => true,
+            (true, Some(actor)) => actor.current() && actor.owns_terminal_session(&self.secret),
+            _ => false,
+        }
+    }
+    #[cfg(target_os = "linux")]
     pub(super) fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
         Arc::ptr_eq(&self.clients, clients)
     }

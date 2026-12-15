@@ -1,0 +1,5 @@
+# 判断記録: 他の対象エンジンと別機器での分岐（T8.18.other-forks）
+
+1. **リモート fork の認可と所有権フェンス**: `ws/history.rs` で `AgentUsageAccounts` / `AgentUsageInsights` / `AgentUsageAccountCost` はローカル専用を維持しつつ、6 つの `AgentFork*` メソッドのみ `Role::TerminalClient` SSH ブリッジ接続（`operator_requests/resume.rs` と同一の `belongs_to`＋`check_session` 検証）を許可した。さらに `deliver()`・`publish_report_to_run()`・`ForkSource`・`ForkWrite`・`ForkMspWrite`・`wait_for_shell_until()`・`readiness::monitor`・`PromptAuthority::ForkNotice`・`ForkReader` の全経路へ `Option<WeakActor>` を伝播し、SSH 切断・失効時および非対称不一致（`!secret.is_bridge() && actor.is_some()`）を fail-closed とした。
+2. **リモート fork 時のグラフ名自動バインド**: グラフ管理は A 所有のローカル専用境界であるため、リモートブリッジ接続（`shared.actor.is_some() || secret.is_bridge()`）からの fork 起動では `names.reserve_fork_start` / `arm_graph_start` を行わず、不要な予約残置を防いだ。
+3. **採用版 Vue のリモートトリガーと接続世代固定**: リモート機器では `watchAgentDisplay` がローカル専用で `pane.agent` が `undefined`（`pane.agentSession` が実セッションを保持）となるため、`PaneFrame.vue` と `agentFork.ts` で `pane.agentSession` に基づき `AgentForkDialog` を開けるようにし、`AgentForkDialog.vue` は `machines.selectedId === machine` と `summaryConnection()`（`epoch` + `realmGeneration` + `connection` + `binding` の全照合へ強化）で機器切替・再接続時の stale 失効を保証した。
