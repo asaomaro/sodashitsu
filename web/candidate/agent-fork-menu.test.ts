@@ -18,4 +18,6 @@ it('allows only a matching non-nil Copilot UUID on the local pane',()=>{
  expect(forkUnavailableReason({...pane,agentSession:{kind:'copilot',sessionId:'bad'}},true)).toBe('bad_session_id');
  expect(forkUnavailableReason({...pane,agentSession:{kind:'muse',sessionId:id}},true)).toBe('no_session_id');
  expect(forkUnavailableReason(pane,false)).toBe('remote');
+ expect(forkUnavailableReason({agentSession:{kind:'copilot',sessionId:id}} as unknown as Pane,true)).toBeNull();
+ expect(forkUnavailableReason({agentSession:{kind:'agy',sessionId:id}} as unknown as Pane,true)).toBe('not_claude');
 });

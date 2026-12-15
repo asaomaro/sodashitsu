@@ -121,18 +121,33 @@ pub(super) fn start(
         .map_err(|error| (id, agents::runtime(error)))?;
     if matches!(
         request.method,
-        Method::AgentUsageAccounts
-            | Method::AgentUsageInsights
-            | Method::AgentUsageAccountCost
-            | Method::AgentForkPreview
+        Method::AgentUsageAccounts | Method::AgentUsageInsights | Method::AgentUsageAccountCost
+    ) && (shared.actor.is_some() || !connection.is_normal_for(&shared.clients))
+    {
+        return Err((id, Failure::Unauthorized));
+    }
+    if matches!(
+        request.method,
+        Method::AgentForkPreview
             | Method::AgentForkWorktreePreview
             | Method::AgentForkWorktreeStart
             | Method::AgentForkStart
             | Method::AgentForkStatus
             | Method::AgentForkNoticeStatus
-    ) && (shared.actor.is_some() || !connection.is_normal_for(&shared.clients))
-    {
-        return Err((id, Failure::Unauthorized));
+    ) {
+        let authorized = match shared.actor.as_ref() {
+            Some(actor) => {
+                connection.belongs_to(&shared.clients)
+                    && actor.role() == Role::TerminalClient
+                    && actor
+                        .secret()
+                        .is_some_and(|secret| connection.check_session(&secret).is_ok())
+            }
+            None => connection.is_normal_for(&shared.clients),
+        };
+        if !authorized {
+            return Err((id, Failure::Unauthorized));
+        }
     }
     let (action, resume_admission) = match request.method {
         Method::AgentUsageAccountCost => {
@@ -493,7 +508,7 @@ pub(super) async fn deliver(
     };
     let result = match prepared.publication_scope {
         Some(PublicationScope::Report(scope, requires_foreground)) => {
-            scope.publish_report(&prepared.connection, None, || {
+            scope.publish_report(&prepared.connection, prepared.attachment.as_ref(), || {
                 if requires_foreground && !scope.matches_reported_foreground() {
                     return Err(Failure::Changed);
                 }
@@ -517,7 +532,9 @@ pub(super) async fn deliver(
             .and_then(|result| result),
         Some(PublicationScope::Run(run)) => prepared
             .connection
-            .publish(|| run.while_current(send).ok_or(Failure::Changed)?)
+            .publish_with_attachment(prepared.attachment.as_ref(), || {
+                run.while_current(send).ok_or(Failure::Changed)?
+            })
             .map_err(agents::runtime)
             .and_then(|result| result),
         None => prepared

@@ -100,10 +100,12 @@ pub(in crate::runtime) struct Registry {
 }
 
 impl Registry {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         self: &Arc<Self>,
         shared: Arc<Shared>,
         secret: Secret,
+        actor: Option<crate::runtime::bridge::realm::Actor>,
         operation_id: Uuid,
         child: &ForkChild,
         kind: Kind,
@@ -128,6 +130,7 @@ impl Registry {
                     .monitor(
                         shared,
                         secret,
+                        actor,
                         operation_id,
                         child,
                         started,
@@ -406,10 +409,12 @@ impl Registry {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn monitor(
         &self,
         shared: Arc<Shared>,
         secret: Secret,
+        actor: Option<crate::runtime::bridge::realm::Actor>,
         operation: Uuid,
         child: Child,
         started: Instant,
@@ -423,10 +428,17 @@ impl Registry {
         }
         let mut next_sample = started;
         let mut shutdown = shared.clients.subscribe();
+        let attachment = actor
+            .as_ref()
+            .map(crate::runtime::bridge::realm::Actor::downgrade);
         let reader = if notice_grant.is_some() {
-            shared.agents.fork_input_reader(&secret, child.request)
+            shared
+                .agents
+                .fork_input_reader(&secret, child.request, actor.as_ref())
         } else {
-            shared.agents.fork_reader(&secret, child.request)
+            shared
+                .agents
+                .fork_reader(&secret, child.request, actor.as_ref())
         };
         let mut reader = match reader {
             Ok(reader) => reader,
@@ -441,12 +453,14 @@ impl Registry {
                 return;
             }
         };
+        drop(actor);
         drop(secret);
         loop {
-            if notice_grant
-                .as_ref()
-                .is_some_and(|grant| grant.publish(|| ()).is_err())
-            {
+            if notice_grant.as_ref().is_some_and(|grant| {
+                grant
+                    .publish_with_attachment(attachment.as_ref(), || ())
+                    .is_err()
+            }) {
                 self.finish_notice(
                     operation,
                     notice::Plan::Skipped(notice::Reason::AuthorityLost),
@@ -534,6 +548,7 @@ impl Registry {
                                 .run
                                 .fork_notice_with_report(
                                     grant.clone(),
+                                    attachment.clone(),
                                     actor,
                                     proof,
                                     manual_input,
@@ -545,7 +560,10 @@ impl Registry {
                         } else {
                             InputWrite::Unwritten
                         };
-                        self.finish_notice(operation, notice_outcome(receipt, &grant, &child.run));
+                        self.finish_notice(
+                            operation,
+                            notice_outcome(receipt, &grant, attachment.as_ref(), &child.run),
+                        );
                     }
                     return;
                 }
@@ -569,20 +587,25 @@ fn notice_reason(reason: Reason) -> notice::Reason {
     }
 }
 
-fn notice_outcome(receipt: InputWrite, grant: &ConnectionGrant, run: &BindingRun) -> notice::Plan {
+fn notice_outcome(
+    receipt: InputWrite,
+    grant: &ConnectionGrant,
+    attachment: Option<&crate::runtime::bridge::realm::WeakActor>,
+    run: &BindingRun,
+) -> notice::Plan {
     match receipt {
         InputWrite::Written(bytes) if bytes > 0 => notice::Plan::Sent,
         InputWrite::Partial(_) => notice::Plan::Partial,
         InputWrite::Unknown => notice::Plan::OutcomeUnknown,
-        InputWrite::Written(_) | InputWrite::Unwritten => {
-            notice::Plan::Skipped(if grant.publish(|| ()).is_err() {
+        InputWrite::Written(_) | InputWrite::Unwritten => notice::Plan::Skipped(
+            if grant.publish_with_attachment(attachment, || ()).is_err() {
                 notice::Reason::AuthorityLost
             } else if !run.is_current() {
                 notice::Reason::ChildChanged
             } else {
                 notice::Reason::NotWritten
-            })
-        }
+            },
+        ),
     }
 }
 

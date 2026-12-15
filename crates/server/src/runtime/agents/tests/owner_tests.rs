@@ -144,7 +144,7 @@ async fn first_notice_owner() -> (Live, BindingRun, PromptActor, PinnedActor, Pa
     let reader = live
         .f
         .context
-        .fork_input_reader(&live.f.session, live.request())
+        .fork_input_reader(&live.f.session, live.request(), None)
         .unwrap();
     let (agent, proof) = tokio::time::timeout(Duration::from_secs(7), async {
         loop {
@@ -508,7 +508,10 @@ async fn fork_readiness_keeps_physical_identity_across_an_ordinary_stale_sample_
     let l = Live::new(true).await;
     let last_seen = l.f.auth.session_last_seen_for_test(&l.f.session).unwrap();
     tokio::time::sleep(Duration::from_millis(5)).await;
-    let reader = l.f.context.fork_reader(&l.f.session, l.request()).unwrap();
+    let reader =
+        l.f.context
+            .fork_reader(&l.f.session, l.request(), None)
+            .unwrap();
     let first = l.observe_fork(&reader).await.agent().unwrap();
     assert_eq!(
         l.f.auth.session_last_seen_for_test(&l.f.session),
@@ -559,7 +562,7 @@ async fn first_notice_keeps_the_same_process_after_a_stale_input_sample_without_
     let reader = live
         .f
         .context
-        .fork_input_reader(&live.f.session, live.request())
+        .fork_input_reader(&live.f.session, live.request(), None)
         .unwrap();
     let first_seen = live
         .f

@@ -374,13 +374,14 @@ impl BindingScope {
     pub(in crate::runtime) fn publish_report_to_run<T>(
         &self,
         connection: &ConnectionGrant,
+        attachment: Option<&crate::runtime::bridge::realm::WeakActor>,
         child_id: uuid::Uuid,
         child: &BindingRun,
         send: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         self.target.with_current(|| {
             connection
-                .publish(|| {
+                .publish_with_attachment(attachment, || {
                     let source_id = self.target.request().run_id();
                     if source_id == child_id {
                         return Err(Failure::Changed);

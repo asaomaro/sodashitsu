@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { LOCAL_MACHINE_ID } from "@sodashitsu/client-core";
 import { NativeCompositionKey } from "../injection.js";
 import { NativeFork, type ForkOwner, type ForkPreviewPair } from "../../../../../candidate/native-fork";
 import { forkUnavailable, forkWorktreeUnavailable } from "../../../../../src/fork-messages";
@@ -26,12 +25,13 @@ const owner = shallowRef<ForkOwner | null>(null);
 let seq = 0, debounce: ReturnType<typeof setTimeout> | undefined;
 function retire(clear = false): void { seq++; clearTimeout(debounce); controller?.invalidate(); if (clear) pair.value = null; checkedBranch.value = null; }
 function capture(id: string): ForkOwner | null {
-  if (!native || machines.selectedId !== LOCAL_MACHINE_ID) return null;
+  if (!native) return null;
+  const machine = machines.selectedId;
   const target = native.conversationTarget(id), tab = session.panes.get(id)?.tabId;
   const workspace = tab && session.tabs.get(tab)?.workspaceId;
-  const selection = [view.workspaceId, view.tabId, view.focusedPaneId], connection = native.client.localManagementConnection();
+  const selection = [view.workspaceId, view.tabId, view.focusedPaneId], connection = native.client.summaryConnection();
   if (!target || !tab || !workspace || target.pane.workspace_id !== workspace || !["claude", "codex", "muse", "copilot"].includes(target.source.kind)) return null;
-  return { source: target.pane, connection, current: () => connection() && target.current() && machines.selectedId === LOCAL_MACHINE_ID &&
+  return { source: target.pane, connection, current: () => connection() && target.current() && machines.selectedId === machine &&
     ctx.value?.paneId === id && view.workspaceId === selection[0] && view.tabId === selection[1] && view.focusedPaneId === selection[2] &&
     session.panes.get(id)?.tabId === tab && session.tabs.get(tab)?.workspaceId === workspace };
 }

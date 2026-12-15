@@ -301,6 +301,7 @@ pub(super) enum PromptAuthority {
     },
     ForkNotice {
         grant: ConnectionGrant,
+        attachment: Option<crate::runtime::bridge::realm::WeakActor>,
         run: BindingRun,
         text: Arc<str>,
         deadline: Instant,
@@ -527,6 +528,7 @@ impl PromptAuthority {
             Self::Supervision { scope, .. } => scope.with_current(write),
             Self::ForkNotice {
                 grant,
+                attachment,
                 run,
                 deadline,
                 manual_input,
@@ -536,7 +538,7 @@ impl PromptAuthority {
             } => {
                 if let Some(report) = report {
                     report
-                        .publish_report(grant, None, || {
+                        .publish_report(grant, attachment.as_ref(), || {
                             Ok((Instant::now() < *deadline
                                 && *manual_input == run.manual_input_generation()
                                 && report.matches_reported_actor(proof))
@@ -546,7 +548,7 @@ impl PromptAuthority {
                         .flatten()
                 } else {
                     grant
-                        .publish(|| {
+                        .publish_with_attachment(attachment.as_ref(), || {
                             run.while_current(|| {
                                 (Instant::now() < *deadline
                                     && *manual_input == run.manual_input_generation())
@@ -798,13 +800,24 @@ impl BindingRun {
         text: Arc<str>,
         deadline: Instant,
     ) -> InputWrite {
-        self.fork_notice_with_report(grant, actor, proof, manual_input, text, deadline, None)
-            .await
+        self.fork_notice_with_report(
+            grant,
+            None,
+            actor,
+            proof,
+            manual_input,
+            text,
+            deadline,
+            None,
+        )
+        .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::runtime) async fn fork_notice_with_report(
         &self,
         grant: ConnectionGrant,
+        attachment: Option<crate::runtime::bridge::realm::WeakActor>,
         actor: super::PromptActor,
         proof: PinnedActor,
         manual_input: u64,
@@ -817,7 +830,9 @@ impl BindingRun {
         };
         let deadline = deadline.min(Instant::now() + super::hub::prompt_input::WRITE_TIME);
         if Instant::now() >= deadline
-            || grant.publish(|| ()).is_err()
+            || grant
+                .publish_with_attachment(attachment.as_ref(), || ())
+                .is_err()
             || !self.is_current()
             || manual_input != self.manual_input_generation()
         {
@@ -830,6 +845,7 @@ impl BindingRun {
         let input = PromptInput {
             scope: PromptAuthority::ForkNotice {
                 grant,
+                attachment,
                 run: self.clone(),
                 text,
                 deadline,

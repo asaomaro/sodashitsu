@@ -3184,7 +3184,10 @@ async fn muse_resume_fork_readiness_observation_publishes_its_source() {
     // Use the exact fork readiness target and observation path. No display
     // watch or caller observation is started to provide another adoption path.
     let request = sodashitsu_agent_observation::Request::new(f.workspace, f.pane, f.run).unwrap();
-    let reader = shared.agents.fork_reader(&f.secret(), request).unwrap();
+    let reader = shared
+        .agents
+        .fork_reader(&f.secret(), request, None)
+        .unwrap();
     let target = shared.agents.bind_fork_read(&reader).unwrap();
     let sample = shared
         .panes
@@ -3300,7 +3303,10 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
     .await
     .unwrap();
     let request = sodashitsu_agent_observation::Request::new(f.workspace, f.pane, f.run).unwrap();
-    let reader = shared.agents.fork_reader(&f.secret(), request).unwrap();
+    let reader = shared
+        .agents
+        .fork_reader(&f.secret(), request, None)
+        .unwrap();
     let target = shared.agents.bind_fork_read(&reader).unwrap();
     shared
         .panes

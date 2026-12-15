@@ -57,14 +57,17 @@ pub(in crate::runtime) struct ForkSource {
     pub directory: Arc<ProcessDirectory>,
     pub deadline: Instant,
     checkout: Option<(CheckoutLocation, String)>,
+    pub(in crate::runtime) actor: Option<crate::runtime::bridge::realm::WeakActor>,
     reservation: Arc<ForkReservation>,
 }
 
 impl ForkSource {
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::runtime) fn new(
         scope: BindingScope,
         engine: impl Into<sodashitsu_protocol::agent_report::ReportedEngine>,
         connection: ConnectionGrant,
+        actor: Option<crate::runtime::bridge::realm::WeakActor>,
         cancellation: Arc<RunSendGate>,
         directory: Arc<ProcessDirectory>,
         deadline: Instant,
@@ -85,6 +88,7 @@ impl ForkSource {
             scope,
             engine,
             connection,
+            actor,
             cancellation,
             directory,
             deadline,
@@ -141,7 +145,7 @@ impl ForkSource {
     pub(in crate::runtime) fn with_current<T>(&self, action: impl FnOnce() -> T) -> Result<T> {
         self.connection.check()?;
         self.scope
-            .publish_report(&self.connection, None, || {
+            .publish_report(&self.connection, self.actor.as_ref(), || {
                 self.cancellation
                     .while_open(|| {
                         (Instant::now() < self.deadline && self.scope.matches_reported_foreground())
@@ -196,6 +200,7 @@ impl ForkWrite {
             .scope
             .publish_report_to_run(
                 &self.source.connection,
+                self.source.actor.as_ref(),
                 self.child_run_id,
                 &self.child,
                 || {
@@ -326,7 +331,12 @@ impl State {
         source: ForkSource,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
     ) -> Result<ForkChild> {
-        if !source.connection.is_normal_for(&self.clients) {
+        if !source.connection.belongs_to(&self.clients)
+            || source
+                .connection
+                .publish_with_attachment(source.actor.as_ref(), || ())
+                .is_err()
+        {
             return Err(Error::Unauthorized);
         }
         let request = source.scope.observation_request();
@@ -450,6 +460,7 @@ impl ForkMspWrite {
             .scope
             .publish_report_to_run(
                 &self.source.connection,
+                self.source.actor.as_ref(),
                 self.child_run_id,
                 &self.child,
                 || {
@@ -548,6 +559,7 @@ impl ForkChild {
                 || !source.scope.matches_reported_foreground()
                 || source.cancellation.while_open(|| ()).is_none()
                 || source.connection.check().is_err()
+                || source.actor.as_ref().is_some_and(|actor| !actor.current())
             {
                 return Err(Error::Conflict);
             }
@@ -576,7 +588,8 @@ impl ForkChild {
                                     || !self.probe.has_root_foreground()
                                     || !source.scope.matches_reported_foreground()
                                     || source.cancellation.while_open(|| ()).is_none()
-                                    || source.connection.check().is_err())
+                                    || source.connection.check().is_err()
+                                    || source.actor.as_ref().is_some_and(|actor| !actor.current()))
                             {
                                 return Err(Error::Conflict);
                             }
