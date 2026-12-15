@@ -142,6 +142,10 @@ const status = ref("接続中"),
   connected = ref(false),
   control = ref(false),
   allowed = ref(false),
+  directAudioAllowed = ref(false),
+  directAudioActive = ref(false),
+  directAudioStatus = ref<string>("stopped"),
+  directAudioChunks = ref(0),
   title = ref(""),
   synthetic = ref(false);
 const agentActive = ref(false),
@@ -484,7 +488,7 @@ function revokeAgentAccess(){endpointAgentBusy.value=false;send(endpointEncrypte
 function refreshAgentPeers(){if(!endpointAgentAvailable.value)return;windowElement.value?.focus({preventScroll:true});endpointAgentBusy.value=true;endpointAgentNotice.value="";send({type:"agent_endpoint_peers"});}
 function send(value: unknown): boolean {
   const message=value as {type?:unknown;enabled?:unknown}|null;
-  if(!message || !["start","control","input","ack","release","stop","clipboard_grant","clipboard"].includes(String(message.type)) || !desktopLease?.current())return false;
+  if(!message || !["start","control","input","ack","release","stop","clipboard_grant","clipboard","audio_control"].includes(String(message.type)) || !desktopLease?.current())return false;
   if(endpointEncrypted.value&&message.type==="control"&&message.enabled===true&&(endpointAgentBusy.value||agentExpires.value))revokeAgentAccess();
   const controlMessage=message.type==="control"&&typeof message.enabled==="boolean";
   if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 16384){
@@ -543,6 +547,10 @@ function stop(preserveCapabilities=false) {
   virtualActive.value=false;virtualMonitors.value=false;nativeVideo.value=false;nativeCodecs.value=false;nativeCodecCandidates.value=[];nativeActualCodec.value=nativeRequestedCodec.value=undefined;nativeCodecFallback.value="";nativeAdaptive.value=nativeCadence.value=false;nativeMaxFps.value=30;nativeDatagrams.value=nativeUdpActive.value=false;nativeAudio.value=false;nativeAudioState.value="";
   allowMedia.value = false;
   allowClipboard.value = false;
+  directAudioAllowed.value = false;
+  directAudioActive.value = false;
+  directAudioStatus.value = "stopped";
+  stopDirectAudioPlayer();
   relinquish();
   resetRichClipboard();resetFiles();monitorLayout.value=undefined;
   imageSocket?.close(1000,"desktop stopped");imageSocket=undefined;
@@ -627,6 +635,53 @@ function sourceChanged(message:string){
   const reconnectEpoch=epoch;
   sourceReconnectTimer=setTimeout(()=>{sourceReconnectTimer=undefined;if(!dead&&epoch===reconnectEpoch)connect(true);},750);
 }
+let directAudioCtx: AudioContext | undefined;
+let directAudioNextTime = 0;
+function stopDirectAudioPlayer() {
+  if (directAudioCtx) {
+    void directAudioCtx.close().catch(() => {});
+    directAudioCtx = undefined;
+  }
+  directAudioNextTime = 0;
+}
+function playDirectAudioChunk(bytes: Uint8Array) {
+  if (!directAudioActive.value || bytes.length < 28) return;
+  const pcm = bytes.subarray(24);
+  if (pcm.length === 0 || pcm.length % 4 !== 0) return;
+  directAudioChunks.value += 1;
+  try {
+    if (!directAudioCtx && typeof AudioContext !== "undefined") {
+      directAudioCtx = new AudioContext({ sampleRate: 48000 });
+      directAudioNextTime = directAudioCtx.currentTime;
+    }
+    if (!directAudioCtx) return;
+    if (directAudioCtx.state === "suspended") void directAudioCtx.resume().catch(() => {});
+    const frames = pcm.length / 4;
+    const buffer = directAudioCtx.createBuffer(2, frames, 48000);
+    const left = buffer.getChannelData(0);
+    const right = buffer.getChannelData(1);
+    const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+    for (let i = 0; i < frames; i++) {
+      left[i] = view.getInt16(i * 4, true) / 32768;
+      right[i] = view.getInt16(i * 4 + 2, true) / 32768;
+    }
+    const src = directAudioCtx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(directAudioCtx.destination);
+    const now = directAudioCtx.currentTime;
+    const startAt = Math.max(now + 0.01, directAudioNextTime);
+    src.start(startAt);
+    directAudioNextTime = startAt + buffer.duration;
+  } catch { /* AudioContext playback is best-effort in headless environments. */ }
+}
+function toggleDirectAudio() {
+  if (!ready.value || !directAudioAllowed.value) return;
+  const next = !directAudioActive.value;
+  directAudioActive.value = next;
+  if (!next) stopDirectAudioPlayer();
+  send({ type: "audio_control", enabled: next });
+}
+onBeforeUnmount(() => { stopDirectAudioPlayer(); });
 function connect(automatic = false) {
   if(dead)return;
   if (automatic !== true) startupRetries = 0;
@@ -676,7 +731,15 @@ function connect(automatic = false) {
     if (dead || version !== epoch || !lease.current()) return;
     try {
       if (event.data instanceof ArrayBuffer) {
-        if(isDesktopAudio(new Uint8Array(event.data))){receiver?.audioChunk(new Uint8Array(event.data));return;}
+        if(isDesktopAudio(new Uint8Array(event.data))){
+          const raw=new Uint8Array(event.data);
+          if(platformBackend.value==="linux-x11"){
+            playDirectAudioChunk(raw);
+          } else {
+            receiver?.audioChunk(raw);
+          }
+          return;
+        }
         if(isDesktopCursor(new Uint8Array(event.data))){if(separateCursor.value&&!secureDesktop.value)cursorRenderer?.accept(decodeDesktopCursor(new Uint8Array(event.data)));return;}
         if (isDesktopMediaChunk(new Uint8Array(event.data))) {
           receiver?.chunk(new Uint8Array(event.data));
@@ -713,9 +776,10 @@ function connect(automatic = false) {
         send({ type: "ack", seq: frame.info.seq });
       } else {
         const m = JSON.parse(String(event.data));
-        if(!m || !["ready","control","input_ack","error","clipboard_state","clipboard_result"].includes(m.type))throw Error("未対応のデスクトップ応答です");
+        if(!m || !["ready","control","input_ack","error","clipboard_state","clipboard_result","audio_status"].includes(m.type))throw Error("未対応のデスクトップ応答です");
         const keys=Object.keys(m);
-        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard"].includes(key)) || (m.backend!=="linux-portal" && m.backend!=="linux-x11") || typeof m.allowClipboard!=="boolean"))throw Error("未対応のデスクトップ機能です");
+        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard","allowAudio"].includes(key)) || (m.backend!=="linux-portal" && m.backend!=="linux-x11") || typeof m.allowClipboard!=="boolean" || ("allowAudio" in m && typeof m.allowAudio!=="boolean")))throw Error("未対応のデスクトップ機能です");
+        if(m.type==="audio_status" && (keys.length!==2 || !["starting","running","unavailable","stopped"].includes(m.state)))throw Error("音声状態が不正です");
         if(m.type==="clipboard_state" && (keys.length!==2 || typeof m.enabled!=="boolean"))throw Error("クリップボード状態が不正です");
         if(m.type==="clipboard_result" && (keys.some(key=>!["type","id","ok","text"].includes(key)) || !Number.isSafeInteger(m.id) || m.id<=0 || typeof m.ok!=="boolean" || ("text" in m && (typeof m.text!=="string" || !m.ok || m.text.length>DESKTOP_CLIPBOARD_LIMIT))))throw Error("クリップボード応答が不正です");
         if(m.type==="control" && (keys.length!==2 || typeof m.enabled!=="boolean"))throw Error("操作状態が不正です");
@@ -840,6 +904,10 @@ function connect(automatic = false) {
           virtualActive.value=r.virtualDisplay===true;virtualMonitors.value=r.virtualMonitors===true;monitorLayout.value=r.monitorLayout;if(r.secureDesktop)monitorDevice.value=undefined;else if(r.monitorLayout)monitorDevice.value=r.monitorLayout.selected;
           filesCap.value=r.files===true;fileCheckpoints.value=r.fileCheckpoints===true;durableFileCheckpoints.value=r.durableFileCheckpoints===true;durableFolderCheckpoints.value=r.durableFolderCheckpoints===true;foldersCap.value=r.folders===true;folderCheckpoints.value=r.folderCheckpoints===true;
           allowClipboard.value = r.allowClipboard === true;
+          directAudioAllowed.value = (r as { allowAudio?: boolean }).allowAudio === true;
+          directAudioActive.value = false;
+          directAudioStatus.value = "stopped";
+          directAudioChunks.value = 0;
           dynamicQuality.value = r.dynamicQuality === true;
           displayModes.value = r.display?.modes ?? [];
           if (!secureDesktop.value && maximumDisplay.value && !r.display) {
@@ -850,6 +918,12 @@ function connect(automatic = false) {
           status.value = signinSession.value ? "サインイン画面・閲覧中" : protectedMode.value ? "管理者画面・閲覧中" : secureDesktop.value ? "ロック画面・閲覧中" : "閲覧中";
         } else if ((m.type === "session_unlocked" && secureDesktop.value) || (m.type === "session_locked" && !secureDesktop.value) || (m.type === "lock_screen_changed" && (secureDesktop.value || !ready.value))) {
           sourceChanged(m.type === "session_locked" || m.type === "lock_screen_changed" ? "ロック画面に閲覧で再接続中" : "解除しました。通常画面に閲覧で再接続中");
+        } else if (m.type === "audio_status") {
+          const st = typeof (m as { state?: unknown }).state === "string" ? (m as { state: string }).state : "stopped";
+          directAudioStatus.value = st;
+          if (st !== "running" && st !== "starting") {
+            directAudioActive.value = false;
+          }
         } else if (m.type === "media_status") {
           const state = DesktopMediaStatus.parse(m);
           if(state.state==="images" && receiver && receiver.id!==state.id)return;
@@ -1244,6 +1318,18 @@ onBeforeUnmount(() => {
         <button data-assistant-action :disabled="!ready || !control || !imeKeys"
           :title="imeKeys ? '接続先のIMEをOFFにする' : '接続先をIMEキー対応版に更新してください'"
           @pointerdown.prevent @click="sendIme('ImeOff')">IME OFF</button>
+        <button data-assistant-action
+          v-if="platformBackend === 'linux-x11' && directAudioAllowed"
+          data-desktop-audio-toggle
+          :data-audio-status="directAudioStatus"
+          :data-audio-chunks="directAudioChunks"
+          :aria-pressed="directAudioActive"
+          :disabled="!ready"
+          @pointerdown.prevent
+          @click="toggleDirectAudio"
+        >
+          {{ directAudioActive ? "音声を停止" : "音声を聞く" }}
+        </button>
         <button data-assistant-feature :aria-expanded="infoOpen" @click="infoOpen = !infoOpen">情報・設定</button>
         <button data-assistant-action data-desktop-maximize :aria-pressed="maximized" @click="toggleMaximize">
           {{ maximized ? "元に戻す" : "最大化" }}

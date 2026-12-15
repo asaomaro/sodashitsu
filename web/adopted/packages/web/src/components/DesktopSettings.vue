@@ -10,7 +10,7 @@ const props=withDefaults(defineProps<{active?:boolean}>(),{active:true});
 const port=inject(NativeDesktopKey,undefined),machines=useMachinesStore();
 const capabilities={monitors:false,virtual:false,resize:false,protected:false,microphone:false,audio:false,files:false,endpoint:false} as const;
 const state=ref<DesktopSettingsResult>(),revision=ref<UUID|null>(null);
-const draft=ref<DesktopPermissions>({enabled:false,allowInput:false,allowClipboard:false,allowDisplayResize:false});
+const draft=ref<DesktopPermissions>({enabled:false,allowInput:false,allowClipboard:false,allowDisplayResize:false,allowAudio:false});
 const busy=ref(false),message=ref("");let generation=0;
 onBeforeUnmount(()=>{generation++;});
 watch([()=>props.active,()=>machines.selectedId],async ([active,machine])=>{
@@ -30,7 +30,7 @@ async function save(){
  if(busy.value||!state.value?.canConfigure||!port||machines.selectedId!=="local")return;
  busy.value=true;const current=generation;message.value="";
  try{
-  const result=await port.setSettings(revision.value,{enabled:draft.value.enabled,allowInput:draft.value.allowInput,allowClipboard:draft.value.allowClipboard});
+  const result=await port.setSettings(revision.value,{enabled:draft.value.enabled,allowInput:draft.value.allowInput,allowClipboard:draft.value.allowClipboard,allowAudio:draft.value.allowAudio===true});
   if(current!==generation)return;revision.value=result.revision;
   draft.value={...result.policy,allowDisplayResize:false};
   state.value={...state.value,permissions:draft.value,canConfigure:result.canConfigure,supported:result.supported,nativePlatform:result.nativePlatform};
@@ -68,6 +68,7 @@ async function save(){
         ><input v-model="draft.allowInput" type="checkbox" />マウス・キーボードの操作を許可</label
       >
       <label><input :title="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11') ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11')" v-model="draft.allowClipboard" type="checkbox" />クリップボードを許可</label>
+      <label><input :title="!state?.supported || state?.nativePlatform!=='linux-x11' ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || state?.nativePlatform!=='linux-x11'" v-model="draft.allowAudio" type="checkbox" />システム音声の共有を許可</label>
       <label><input title="この接続では利用できません" :disabled="!capabilities.monitors" v-model="draft.allowMonitors" type="checkbox" />{{state?.nativePlatform?"OSで許可したモニターの一覧・切替を許可":"全モニターの共有と切替を許可"}}</label>
       <label v-if="state?.nativePlatform==='linux-portal'"><input title="この接続では利用できません" :disabled="!capabilities.virtual" v-model="draft.allowVirtualDisplay" type="checkbox" />OS Portalによる一時仮想画面の作成を許可</label>
       <p v-if="state?.nativePlatform==='linux-portal'&&draft.allowVirtualDisplay">VIRTUAL sourceに対応するPortalが必要です。OSの選択・許可画面で承認した仮想画面だけを共有し、通常画面へ代替しません。</p>

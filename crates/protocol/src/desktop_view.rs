@@ -9,6 +9,8 @@ pub const CLIPBOARD_UTF16: usize = 8192;
 pub const HELPER_LINE_BYTES: usize = 3 * 1024 * 1024;
 pub const JPEG_BYTES: usize = 2 * 1024 * 1024;
 pub const HEADER_BYTES: usize = 2048;
+pub const AUDIO_MAGIC: [u8; 4] = *b"SDAU";
+pub const AUDIO_MAX_BYTES: usize = 8192;
 pub const MAX_SAFE: u64 = 9_007_199_254_740_991;
 const LIMITS: Limits = Limits {
     input_bytes: CONTROL_BYTES,
@@ -190,6 +192,10 @@ pub enum ViewerMessage {
     ClipboardGrant {
         enabled: bool,
     },
+    #[serde(rename = "audio_control")]
+    AudioControl {
+        enabled: bool,
+    },
     Clipboard {
         id: u64,
         operation: ClipboardOperation,
@@ -233,7 +239,11 @@ impl ViewerMessage {
                         .is_ok_and(|id| !id.is_nil() && id.to_string() == *machine_id))
                     && options.valid()
             }
-            Self::Control { .. } | Self::Release | Self::Stop | Self::ClipboardGrant { .. } => true,
+            Self::Control { .. }
+            | Self::Release
+            | Self::Stop
+            | Self::ClipboardGrant { .. }
+            | Self::AudioControl { .. } => true,
             Self::Clipboard {
                 id,
                 operation,
@@ -355,6 +365,36 @@ impl FrameInfo {
     }
 }
 
+/// Binary desktop system-audio packet (`"SDAU"`, 24-byte header + stereo S16LE PCM payload).
+/// Matches `web/adopted/packages/protocol/src/desktopAudio.ts`.
+pub struct AudioPacket;
+impl AudioPacket {
+    pub fn encode(
+        generation: u32,
+        seq: u32,
+        timestamp_ms: u64,
+        data: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        if generation == 0
+            || seq == 0
+            || timestamp_ms > MAX_SAFE
+            || data.is_empty()
+            || data.len() > AUDIO_MAX_BYTES
+            || data.len() % 4 != 0
+        {
+            return Err(Error::InvalidJson);
+        }
+        let mut out = Vec::with_capacity(24 + data.len());
+        out.extend_from_slice(&AUDIO_MAGIC);
+        out.extend_from_slice(&[1, 0, 0, 0]);
+        out.extend_from_slice(&generation.to_be_bytes());
+        out.extend_from_slice(&seq.to_be_bytes());
+        out.extend_from_slice(&(timestamp_ms as f64).to_be_bytes());
+        out.extend_from_slice(data);
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,6 +459,34 @@ mod tests {
             .is_err()
         );
     }
+    #[test]
+    fn strict_audio_control_and_packet_invariants() {
+        assert!(ViewerMessage::parse(br#"{"type":"audio_control","enabled":true}"#).is_ok());
+        assert!(ViewerMessage::parse(br#"{"type":"audio_control","enabled":false}"#).is_ok());
+        assert!(
+            ViewerMessage::parse(br#"{"type":"audio_control","enabled":true,"extra":1}"#).is_err()
+        );
+        let pcm = vec![0u8; 3840];
+        let pkt = AudioPacket::encode(1, 1, 1_700_000_000_000, &pcm).unwrap();
+        assert_eq!(&pkt[..8], b"SDAU\x01\x00\x00\x00");
+        assert_eq!(pkt.len(), 24 + 3840);
+        assert!(AudioPacket::encode(0, 1, 0, &pcm).is_err());
+        assert!(AudioPacket::encode(1, 0, 0, &pcm).is_err());
+        assert!(AudioPacket::encode(1, 1, MAX_SAFE + 1, &pcm).is_err());
+        assert!(AudioPacket::encode(1, 1, 0, &[]).is_err());
+        assert!(AudioPacket::encode(1, 1, 0, &[0u8; 3]).is_err());
+        assert!(AudioPacket::encode(1, 1, 0, &vec![0u8; AUDIO_MAX_BYTES + 4]).is_err());
+        let set_default: SetPolicy = serde_json::from_str(
+            r#"{"expected_revision":null,"policy":{"enabled":true,"allowInput":false,"allowClipboard":false}}"#,
+        )
+        .unwrap();
+        assert!(!set_default.policy.allow_audio);
+        let set_audio: SetPolicy = serde_json::from_str(
+            r#"{"expected_revision":null,"policy":{"enabled":true,"allowInput":false,"allowClipboard":false,"allowAudio":true}}"#,
+        )
+        .unwrap();
+        assert!(set_audio.policy.allow_audio);
+    }
 }
 
 /// Locally managed default-off source policy. A remote viewer cannot set it.
@@ -430,6 +498,8 @@ pub struct Policy {
     pub allow_input: bool,
     #[serde(rename = "allowClipboard", default)]
     pub allow_clipboard: bool,
+    #[serde(rename = "allowAudio", default)]
+    pub allow_audio: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -453,11 +523,14 @@ fn required_policy<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
         allow_input: bool,
         #[serde(rename = "allowClipboard")]
         allow_clipboard: bool,
+        #[serde(rename = "allowAudio", default)]
+        allow_audio: bool,
     }
     let value = UpdatedPolicy::deserialize(deserializer)?;
     Ok(Policy {
         enabled: value.enabled,
         allow_input: value.allow_input,
         allow_clipboard: value.allow_clipboard,
+        allow_audio: value.allow_audio,
     })
 }

@@ -162,6 +162,7 @@ pub(super) enum CommandKind {
     Ack(u64),
     ClipboardControl(u64),
     Clipboard(u64),
+    AudioControl(u32),
 }
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -172,6 +173,13 @@ pub(super) enum HelperCommand {
         allow_input: bool,
         #[serde(rename = "allowClipboard")]
         allow_clipboard: bool,
+        #[serde(rename = "allowAudio", skip_serializing_if = "std::ops::Not::not")]
+        allow_audio: bool,
+    },
+    #[serde(rename = "audio_control")]
+    AudioControl {
+        enabled: bool,
+        generation: u32,
     },
     #[serde(rename = "clipboard_control")]
     ClipboardControl {
@@ -214,6 +222,9 @@ impl HelperCommand {
                 if *generation > 0 && *generation <= MAX_SAFE =>
             {
                 Some(CommandKind::ClipboardControl(*generation))
+            }
+            Self::AudioControl { generation, .. } if *generation > 0 => {
+                Some(CommandKind::AudioControl(*generation))
             }
             Self::Clipboard {
                 id,
@@ -651,6 +662,14 @@ fn run(
     if gate.admitted.policy.allow_clipboard {
         launch.arg("--allow-clipboard");
     }
+    if script_name == "linux-x11-helper.py" && gate.admitted.policy.allow_audio {
+        launch.arg("--allow-audio");
+        for key in ["PULSE_SERVER", "SODA_DESKTOP_AUDIO_SOURCE"] {
+            if let Some(value) = std::env::var_os(key) {
+                launch.env(key, value);
+            }
+        }
+    }
     let child = launch.spawn()?;
     let mut group = ChildGroup::new(child);
     let result = (|| {
@@ -1027,6 +1046,7 @@ mod output_tests {
                         enabled: true,
                         allow_input: true,
                         allow_clipboard: true,
+                        allow_audio: false,
                     },
                 },
                 true,

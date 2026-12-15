@@ -14,6 +14,7 @@ async fn only_admitted_current_local_policy_change_retires_a_live_source() {
         enabled: true,
         allow_input: true,
         allow_clipboard: false,
+        allow_audio: false,
     };
     let initial = store.get(&grant).unwrap();
     let current = store
@@ -55,6 +56,7 @@ async fn only_admitted_current_local_policy_change_retires_a_live_source() {
         enabled: false,
         allow_input: false,
         allow_clipboard: false,
+        allow_audio: false,
     };
     assert!(
         store
@@ -159,6 +161,7 @@ async fn revoked_actual_client_during_partial_input_is_unknown_and_cannot_append
             enabled: true,
             allow_input: true,
             allow_clipboard: false,
+            allow_audio: false,
         },
     };
     let (_policy, watch) = tokio::sync::watch::channel(snapshot.clone());
@@ -206,6 +209,7 @@ async fn external_disabled_policy_is_reconciled_and_explicit_cas_recovers() {
         enabled: true,
         allow_input: true,
         allow_clipboard: false,
+        allow_audio: false,
     };
     let initial = shared.desktop_settings.get(&grant).unwrap();
     let current = shared
@@ -246,6 +250,7 @@ async fn external_disabled_policy_is_reconciled_and_explicit_cas_recovers() {
         enabled: false,
         allow_input: false,
         allow_clipboard: false,
+        allow_audio: false,
     };
     let external_revision = Uuid::new_v4();
     let path = f.f.config.state_dir.join("desktop-share.json");
@@ -323,6 +328,7 @@ async fn malformed_external_policy_fails_closed_without_repair() {
         enabled: true,
         allow_input: true,
         allow_clipboard: false,
+        allow_audio: false,
     };
     let initial = shared.desktop_settings.get(&grant).unwrap();
     let current = shared
