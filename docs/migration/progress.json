@@ -2085,12 +2085,13 @@
         {
           "id": "T9.04.remote",
           "title": "選択SSH先の残る補助・管理機能を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261215-native-tui-remote-operations/test-result.md",
+            ".aidev/works/20261215-native-tui-remote-operations/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。作業先、エージェント、予約、拡張、プレビュー等の提供範囲を確認。",
+          "progressNote": "2026-12-15: 選択 SSH 先での TUI/CLI 提供範囲とローカル専用境界（Ctrl+B b/a の優先通知追加＋docs/tui.md 整合）を実装し、実 OpenSSH サーバー A→B 上で sodactl 遠隔読取り・未認証/不明機器境界、実 soda TUI リモート切替・PTY 実行・遠隔スクロールバック＆Git、全 9 種のローカル専用ショートカット（S/F/H/a/b/w/i/O/N）の明示優先通知、ローカル復帰・予約画面・正常終了（exit 0・B run_id 維持）を scripts/smoke_tui_remote_operations.py で検証し独立最終レビュー通過。T9.04.macos は別範囲。",
           "weight": "1/12"
         },
         {
