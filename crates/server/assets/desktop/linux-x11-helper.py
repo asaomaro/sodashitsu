@@ -231,6 +231,11 @@ def _reap_proc(proc: subprocess.Popen) -> None:
         proc.wait(timeout=2.0)
     except Exception:
         pass
+    if proc.stdout is not None:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
 
 
 def clipboard_read() -> str | None:
@@ -520,7 +525,7 @@ def main() -> None:
             if not allow_audio:
                 return True
             if not want:
-                stop_audio(notify=True)
+                stop_audio(notify=False)
                 emit({"type": "audio_status", "state": "stopped"})
                 return True
             if gen < 1:
@@ -567,8 +572,9 @@ def main() -> None:
 
             watch_fds = [stdin_fd]
             audio_fd = None
-            if audio_proc is not None and audio_proc.stdout is not None:
-                audio_fd = audio_proc.stdout.fileno()
+            selected_audio_proc = audio_proc
+            if selected_audio_proc is not None and selected_audio_proc.stdout is not None:
+                audio_fd = selected_audio_proc.stdout.fileno()
                 watch_fds.append(audio_fd)
 
             readable, _, _ = select.select(watch_fds, [], [], wait_s)
@@ -587,7 +593,12 @@ def main() -> None:
                 if not keep_running:
                     break
 
-            if audio_fd is not None and audio_fd in readable and audio_proc is not None:
+            if (
+                audio_fd is not None
+                and audio_fd in readable
+                and selected_audio_proc is not None
+                and audio_proc is selected_audio_proc
+            ):
                 try:
                     achunk = os.read(audio_fd, 16384)
                 except BlockingIOError:

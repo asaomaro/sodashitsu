@@ -372,6 +372,13 @@ def main() -> None:
                 else None
             )
             assert unavail["state"] == "unavailable", unavail
+            ws2.send_json({"type": "audio_control", "enabled": False})
+            stopped_unavail = ws2.recv_until(
+                lambda op, d: json.loads(d)
+                if op == 1 and json.loads(d).get("type") == "audio_status"
+                else None
+            )
+            assert stopped_unavail["state"] == "stopped", stopped_unavail
             assert count_capture_ffmpeg() == 0, "ffmpeg spawned despite allowAudio=false"
             ws2.send_json({"type": "stop"})
             ws2.close()

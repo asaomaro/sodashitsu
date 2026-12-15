@@ -1,5 +1,10 @@
 # 設計: Linux X11 実機デスクトップ共有のシステム音声配信・停止（T8.16.audio）
 
+## AC 対応
+- AC1: §1 プロトコル、§2 サーバー、§4 Web UI
+- AC2: §3 Linux X11 ヘルパー、§4 Web UI、§5 検証方針
+- AC3: §5 検証方針（進捗台帳同期・`aidev smoke`・独立最終レビュー）
+
 ## 1. プロトコル（`crates/protocol/src/desktop_view.rs`）
 - `Policy` に `#[serde(rename = "allowAudio", default)] pub allow_audio: bool` を追加（既定 `false`）。`SetPolicy` 側の `UpdatedPolicy` も `#[serde(rename = "allowAudio", default)]` とし、既存クライアントが 3 フィールド送信しても `allow_audio = false` として安全に受理する。
 - `ViewerMessage` に `#[serde(rename = "audio_control")] AudioControl { enabled: bool }` を追加。

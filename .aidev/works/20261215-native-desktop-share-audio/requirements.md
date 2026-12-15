@@ -8,13 +8,6 @@
 - 対象環境: Linux X11 + PulseAudio（WSLg `/mnt/wslg/PulseServer` の `RDPSink.monitor` を含む）
 
 ## 受入基準
-- **AC1（ポリシー・プロトコル・権限境界）**:
-  - `Policy` に `allowAudio: bool`（既定 `false`）を追加し、既存の 3 フィールド設定ファイル・クライアント互換（`allowAudio` 省略時は `false`）を維持する。
-  - `ViewerMessage` に `audio_control { enabled: bool }` を追加し、`allowAudio: false` のセッションでは音声開始を拒否（`audio_status: unavailable/stopped` またはフレーム非配信）し、ヘルパーへ `--allow-audio` / `PULSE_SERVER` を渡さない。
-  - バイナリ音声パケットは既存プロトコル `desktopAudio.ts` と同じ `"SDAU"` ヘッダ（24 byte + PCM 48kHz stereo S16LE、最大 8192 byte）で厳格検証する。
-- **AC2（実機音声キャプチャ・配信・停止・プロセス回収）**:
-  - 実 PulseAudio（`RDPSink` へ 440Hz 実サイン波を再生し `RDPSink.monitor` から取得）経由で非無音の `"SDAU"` PCM チャンクが WebSocket 視聴者へ配信されること。
-  - `audio_control { enabled: false }`、`enabled: false` 設定変更、および WS 切断・`stop` で直ちに音声配信が止まり、残存 `ffmpeg` / `linux-x11-helper.py` プロセスが 0 件であること。
-  - 実 Chromium Vue（`DesktopSettings` の音声許可チェックボックスおよび `RemoteDesktopWindow` の音声トグル）が `pageErrors == 0` で動作すること。
-- **AC3（台帳・回帰・独立レビュー）**:
-  - `T8.16.audio` を `accepted` に同期して `T8.16` を `受入済`（5/5）へ更新し、`migration-progress.py --check --previous`、`aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`aidev verify --strict` を通す。
+- [x] AC1: ポリシー・プロトコル・権限境界 — `Policy` に `allowAudio: bool`（既定 `false`）を追加し既存 3 フィールド互換を維持。`ViewerMessage::AudioControl { enabled }` を追加し、`allowAudio: false` 時は音声開始を拒否しヘルパーへ `--allow-audio` / `PULSE_SERVER` を渡さない。バイナリ音声パケットは `"SDAU"` ヘッダ（24 byte + 48kHz stereo S16LE 最大 8192 byte）で厳格検証する。
+- [x] AC2: 実機音声キャプチャ・配信・停止・プロセス回収 — 実 PulseAudio（`RDPSink` 440Hz 実サイン波 → `RDPSink.monitor`）経由で非無音の `"SDAU"` PCM チャンクが視聴者へ配信され、`audio_control(false)`・配信中 `enabled: false`・WS 切断/`stop` で即時停止し残存 `ffmpeg` / `linux-x11-helper.py` が 0 件であること。実 Chromium Vue（`DesktopSettings` 音声許可チェックボックスおよび `RemoteDesktopWindow` 音声トグル）が `pageErrors == 0` で動作すること。
+- [x] AC3: 台帳・回帰・独立レビュー — `T8.16.audio` を `accepted` に同期して `T8.16` を `受入済`（5/5）へ更新し、`migration-progress.py --check --previous`、`aidev smoke`（17/17）、独立最終レビュー（`FINDINGS: 0`）、`aidev verify --strict` を通す。

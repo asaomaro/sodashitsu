@@ -923,6 +923,7 @@ function connect(automatic = false) {
           directAudioStatus.value = st;
           if (st !== "running" && st !== "starting") {
             directAudioActive.value = false;
+            stopDirectAudioPlayer();
           }
         } else if (m.type === "media_status") {
           const state = DesktopMediaStatus.parse(m);

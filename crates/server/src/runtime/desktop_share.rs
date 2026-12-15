@@ -324,15 +324,16 @@ async fn run(
                         }
                     },
                     ViewerMessage::AudioControl{enabled}=>{
-                        if enabled && !state.audio_capable() {
-                            send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"audio_status","state":"unavailable"}).to_string().into())).await.is_ok()
-                        } else {
-                            match state.audio_control(enabled) {
-                                Ok((generation, effective)) => {
+                        match state.audio_control(enabled) {
+                            Ok((generation, effective)) => {
+                                if !state.audio_capable() {
+                                    let status = if enabled { "unavailable" } else { "stopped" };
+                                    send(&mut socket,&gate,bridged,Message::Text(serde_json::json!({"type":"audio_status","state":status}).to_string().into())).await.is_ok()
+                                } else {
                                     worker.send(worker::HelperCommand::AudioControl { enabled: effective, generation })
                                 }
-                                Err(_) => false,
                             }
+                            Err(_) => false,
                         }
                     },
                     ViewerMessage::Clipboard{id,operation,text}=>{
