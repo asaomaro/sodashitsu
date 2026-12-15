@@ -1336,12 +1336,13 @@
         {
           "id": "T8.17.remote-completion",
           "title": "遠隔機器の完了を見返す",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261215-native-remote-completion/test-result.md",
+            ".aidev/works/20261215-native-remote-completion/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。表示・履歴・対象run、機器／接続交代。",
+          "progressNote": "2026-12-15: サーバー SSH ブリッジ経路（hub.rs notification_lookup/live_notice_lookup・ws/notifications.rs state/subscribe/changed）の waiting-only フィルタを撤去し、物理完了証明・actor/session/run 一致・ローカル専用 inbox 拒否（authentication_required）を維持したまま Completed 通知を公開。採用版 Vue（native-main.ts・NotificationController.ts）のリモートワークスペース購読・対象ペイン移動・機器切替リセットを結線し、実 OpenSSH A→B＋実 Chromium 採用版 Vue（scripts/smoke_remote_completion.py）で表示・移動・実 PTY 入力失効・deferred/resolved・旧 notice/run/チャネル拒否・B→ローカル隔離を確認し独立最終レビュー通過。",
           "weight": "1/9"
         },
         {
