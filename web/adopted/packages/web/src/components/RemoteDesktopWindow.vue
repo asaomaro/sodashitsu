@@ -91,7 +91,7 @@ function grantSignin(control:boolean){
   status.value="Windowsのサインイン画面に接続中";
   send({type:"signin_grant",id:offer.id,control});
 }
-const platformBackend=ref<"linux-portal"|"macos-sck">(),inputCapabilities=ref<DesktopInputCapabilities>();
+const platformBackend=ref<"linux-portal"|"linux-x11"|"macos-sck">(),inputCapabilities=ref<DesktopInputCapabilities>();
 const platformIdle=ref(false),platformIdleCounter=ref(0);let sourceIdle=new DesktopSourceIdle();
 let controlPending=false,controlCancelled=false;
 const protectedMode=ref<"elevated-default"|"elevated-uac">();
@@ -715,7 +715,7 @@ function connect(automatic = false) {
         const m = JSON.parse(String(event.data));
         if(!m || !["ready","control","input_ack","error","clipboard_state","clipboard_result"].includes(m.type))throw Error("未対応のデスクトップ応答です");
         const keys=Object.keys(m);
-        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard"].includes(key)) || m.backend!=="linux-portal" || typeof m.allowClipboard!=="boolean"))throw Error("未対応のデスクトップ機能です");
+        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard"].includes(key)) || (m.backend!=="linux-portal" && m.backend!=="linux-x11") || typeof m.allowClipboard!=="boolean"))throw Error("未対応のデスクトップ機能です");
         if(m.type==="clipboard_state" && (keys.length!==2 || typeof m.enabled!=="boolean"))throw Error("クリップボード状態が不正です");
         if(m.type==="clipboard_result" && (keys.some(key=>!["type","id","ok","text"].includes(key)) || !Number.isSafeInteger(m.id) || m.id<=0 || typeof m.ok!=="boolean" || ("text" in m && (typeof m.text!=="string" || !m.ok || m.text.length>DESKTOP_CLIPBOARD_LIMIT))))throw Error("クリップボード応答が不正です");
         if(m.type==="control" && (keys.length!==2 || typeof m.enabled!=="boolean"))throw Error("操作状態が不正です");
@@ -824,7 +824,7 @@ function connect(automatic = false) {
           ready.value = connected.value = true;
           if(r.imageLane)send({type:"image_ready"});
           synthetic.value = r.backend === "synthetic";
-          platformBackend.value=r.backend==="linux-portal"||r.backend==="macos-sck"?r.backend:undefined;inputCapabilities.value=r.inputCapabilities;
+          platformBackend.value=r.backend==="linux-portal"||r.backend==="linux-x11"||r.backend==="macos-sck"?r.backend:undefined;inputCapabilities.value=r.inputCapabilities;
           if(platformBackend.value&&activeSettings.value)activeSettings.value={...activeSettings.value,deltas:false,adaptive:false,image:{colorMode:"full",showCursor:activeSettings.value.image.showCursor}};
           protectedMicrophone.value=r.protectedMicrophone===true&&!!r.protectedDesktop;
           microphoneAvailable.value=r.microphone===true&&(!r.secureDesktop||protectedMicrophone.value);
@@ -1299,7 +1299,7 @@ onBeforeUnmount(() => {
           ]
         }}
       </p>
-      <p v-if="platformBackend" data-native-platform>{{platformBackend==='linux-portal'?'Linux / Portal':'macOS / ScreenCaptureKit'}}: {{virtualActive?"OSの許可した仮想画面":"OSの許可した通常画面"}}を共有しています。色はフルカラー、差分と自動画質調整は無効です。<template v-if="platformBackend==='linux-portal'">実験版です。静止中は最後の画像を表示し、人の操作を継続できます。エージェント操作には2秒以内に取得した実画像が必要です。</template></p>
+      <p v-if="platformBackend" data-native-platform>{{platformBackend==='linux-portal'?'Linux / Portal':platformBackend==='linux-x11'?'Linux / X11':'macOS / ScreenCaptureKit'}}: {{virtualActive?"OSの許可した仮想画面":"OSの許可した通常画面"}}を共有しています。色はフルカラー、差分と自動画質調整は無効です。<template v-if="platformBackend==='linux-portal'||platformBackend==='linux-x11'">実験版です。静止中は最後の画像を表示し、人の操作を継続できます。エージェント操作には2秒以内に取得した実画像が必要です。</template></p>
       <template v-if="!signinSession">
       <label data-shared-desktop-option><input v-model="sharedScreen" :disabled="!nativeCapabilities.shared || props.monitorWindow?.independent" title="この接続では複数窓の共有に対応していません" type="checkbox" @change="changeSharedScreen" />複数viewerで同じ画面を共有</label>
       <label v-if="sharedScreen&&!elevatedScreen&&!virtualScreen&&sharedMonitorsAvailable" data-shared-monitors><input v-model="sharedMonitorsScreen" :disabled="props.monitorWindow?.independent" type="checkbox" @change="changeSharedMonitors" />モニター選択を共有（全ての窓で同じ選択が必要）</label>

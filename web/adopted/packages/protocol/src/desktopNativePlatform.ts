@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { RemoteDesktopInput } from "./desktop.js";
 
 export const DESKTOP_NATIVE_PLATFORM_PROTOCOL = "soda-desktop-native-platform-v1";
-export const DesktopNativePlatform = z.enum(["linux-portal", "macos-sck"]);
+export const DesktopNativePlatform = z.enum(["linux-portal", "linux-x11", "macos-sck"]);
 export type DesktopNativePlatform = z.infer<typeof DesktopNativePlatform>;
 export const DesktopInputCapabilities = z.object({
   keys: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,31}$/)).max(256).refine(keys => new Set(keys).size === keys.length),
@@ -28,7 +28,7 @@ export const DesktopNativeFailureCode = z.enum([
 ]);
 export type DesktopNativeFailureCode = z.infer<typeof DesktopNativeFailureCode>;
 /** Session/pipeline liveness, never a new image or post-input capture proof. */
-export const DesktopNativePlatformIdle=z.object({type:z.literal("platform_idle"),backend:z.literal("linux-portal"),seq:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),counter:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).strict();
+export const DesktopNativePlatformIdle=z.object({type:z.literal("platform_idle"),backend:z.enum(["linux-portal","linux-x11"]),seq:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),counter:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).strict();
 export const DesktopNativePlatformFailure = z.object({
   type: z.literal("platform_failure"), backend: DesktopNativePlatform, code: DesktopNativeFailureCode,
 }).strict();

@@ -1292,6 +1292,7 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .merge(work::routes())
         .merge(agents::routes())
         .route("/", get(super::assets::serve))
+        .route("/desktop-view", get(super::assets::serve))
         .route("/display-artifacts", any(artifacts::serve))
         .route("/display-artifacts/{*rest}", any(artifacts::serve))
         .route("/assets/app.js", get(super::assets::serve))

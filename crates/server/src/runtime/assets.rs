@@ -27,7 +27,7 @@ const QUESTION_HTML_PAGE: &str = concat!(
 pub(super) const FRAME_PERMISSIONS: &str = "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=(), payment=(), usb=(), serial=(), hid=()";
 fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
-        "/" => (
+        "/" | "/desktop-view" => (
             "text/html; charset=utf-8",
             include_bytes!("../../../../web/dist/index.html"),
         ),

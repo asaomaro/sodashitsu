@@ -58,7 +58,7 @@ fn settings_reply(snapshot: SettingsSnapshot, can_configure: bool) -> Response {
         snapshot,
         can_configure,
         supported: true,
-        native_platform: "linux-portal",
+        native_platform: worker::native_platform(),
     }))
 }
 
@@ -364,9 +364,9 @@ async fn run(
                     worker::Event::Line(line)=>{
                         let Ok(message)=helper::parse(&line,options.width,expected,snapshot.policy.allow_input,snapshot.policy.allow_clipboard) else{break Err(())};
                         let outgoing=match message {
-                            helper::Message::Ready{title,width,height,allow_input,allow_clipboard,capabilities,extended_input}=>{
+                            helper::Message::Ready{title,width,height,backend,allow_input,allow_clipboard,capabilities,extended_input}=>{
                                 if state.ready(snapshot.policy.allow_input,allow_input).is_err() || state.clipboard_ready(snapshot.policy.allow_clipboard,allow_clipboard).is_err(){break Err(())}
-                                Some(Message::Text(serde_json::json!({"type":"ready","title":title,"width":width,"height":height,"backend":"linux-portal","allowInput":allow_input,"allowClipboard":allow_clipboard,"inputCapabilities":capabilities,"extendedInput":extended_input}).to_string().into()))
+                                Some(Message::Text(serde_json::json!({"type":"ready","title":title,"width":width,"height":height,"backend":backend,"allowInput":allow_input,"allowClipboard":allow_clipboard,"inputCapabilities":capabilities,"extendedInput":extended_input}).to_string().into()))
                             },
                             helper::Message::Frame{seq,packet}=>{
                                 if state.frame(seq).is_err(){break Err(())}expected=match expected.checked_add(1){Some(v)=>v,None=>break Err(())};Some(Message::Binary(packet.into()))

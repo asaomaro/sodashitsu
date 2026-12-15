@@ -177,7 +177,7 @@ export const DesktopReady = z
     allowInput: z.boolean(),
     width: z.number().int().positive().max(32768),
     height: z.number().int().positive().max(32768),
-    backend: z.enum(["windows-gdi", "windows-dxgi", "synthetic", "linux-portal", "macos-sck"]),
+    backend: z.enum(["windows-gdi", "windows-dxgi", "synthetic", "linux-portal", "linux-x11", "macos-sck"]),
     inputCapabilities: DesktopInputCapabilities.optional(),
     secureDesktop: z.boolean().optional(),
     protectedDesktop:DesktopProtectedMode.optional(),
