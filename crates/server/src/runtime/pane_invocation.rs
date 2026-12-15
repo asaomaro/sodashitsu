@@ -167,8 +167,13 @@ impl ReportOrigin {
         }))
     }
 
-    fn capture_completion(peer: u32, deadline: std::time::Instant) -> Option<Arc<Self>> {
-        let (observed, process) = sodashitsu_pty::completion_reporter(peer, deadline).ok()?;
+    fn capture_completion(
+        peer: u32,
+        probe: Option<&sodashitsu_pty::ObservationProbe>,
+        deadline: std::time::Instant,
+    ) -> Option<Arc<Self>> {
+        let (observed, process) =
+            sodashitsu_pty::completion_reporter(peer, probe, deadline).ok()?;
         Some(Arc::new(Self {
             group: observed.process_group(),
             agent: rustix::process::Pid::from_raw(i32::try_from(observed.pid()).ok()?)?,
@@ -511,6 +516,20 @@ async fn connection(
                     }
                     _ => None,
                 };
+                let codex_probe = if engine == Some(AgentKind::Codex) {
+                    match shared.panes.invocation_probe(authenticated).await {
+                        Ok((auth, probe)) => {
+                            authenticated = auth;
+                            probe
+                        }
+                        Err(error) => {
+                            let _ = outbound.write_all(&Reply::Rejected(error).encode()).await;
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
                 let _initial = if let Some(engine) = engine
                     && let Some(peer) = outbound
                         .as_ref()
@@ -527,7 +546,11 @@ async fn connection(
                                         ReportOrigin::capture(peer, engine, proof_deadline);
                                     let completion =
                                         if legacy.is_none() && engine == AgentKind::Codex {
-                                            ReportOrigin::capture_completion(peer, proof_deadline)
+                                            ReportOrigin::capture_completion(
+                                                peer,
+                                                codex_probe.as_ref(),
+                                                proof_deadline,
+                                            )
                                         } else {
                                             None
                                         };
@@ -555,7 +578,11 @@ async fn connection(
                             if let Ok(extra) = turn_proofs.clone().try_acquire_owned() {
                                 authenticated.completion_origin =
                                     bounded_turn_proof(deadline, extra, move |limit| {
-                                        ReportOrigin::capture_completion(peer, limit)
+                                        ReportOrigin::capture_completion(
+                                            peer,
+                                            codex_probe.as_ref(),
+                                            limit,
+                                        )
                                     })
                                     .await;
                             }

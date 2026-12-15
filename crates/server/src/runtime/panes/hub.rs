@@ -4272,6 +4272,18 @@ impl State {
                 }
             }
             #[cfg(target_os = "linux")]
+            Job::InvocationProbe(authenticated, reply, _permit) => {
+                if !reply.is_closed()
+                    && !authenticated.expired()
+                    && self.clients.status() == Status::Running
+                {
+                    let result = self
+                        .invocation_slot(authenticated.request())
+                        .map(|slot| slot.handle.as_ref().map(|h| h.directory_probe()));
+                    let _ = reply.send(result.map(|probe| (authenticated, probe)));
+                }
+            }
+            #[cfg(target_os = "linux")]
             Job::CurrentInvocation(mut authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
