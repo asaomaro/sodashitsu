@@ -30,7 +30,7 @@ export class NotificationController {
   readonly #demand=new Map<string,number>();
   readonly summaryVersion=ref(0);
   #state:NotificationView=emptyNotificationView;
-  #epoch=0; #connected=false; #baseline=false; #judged=new Set<string>();
+  #epoch=0; #connected=false; #remote=false; #baseline=false; #judged=new Set<string>();
   #summaryEnabled=false;
   #decisions:Promise<void>=Promise.resolve(); #move=0;
   constructor(opts:NotificationControllerOptions) {
@@ -39,14 +39,15 @@ export class NotificationController {
     this.#screen=new NotificationScreen(opts.client,state=>this.#adopt(state));
     watch(()=>this.#settings.keymap.hintFor("settings"),()=>this.#refreshHintMessage());
     watch(()=>this.#store.externalChangeSeq,()=>this.#reconcile());
+    watch(()=>this.#view.workspaceId,(workspaceId)=>{if(this.#connected&&this.#remote)this.#screen.select(workspaceId,this.#epoch,true);});
   }
   get #store(){return useNotificationsStore(this.#opts.pinia);}
   get #session(){return useSessionStore(this.#opts.pinia);}
   get #view(){return useViewStore(this.#opts.pinia);}
   get #settings(){return useSettingsStore(this.#opts.pinia);}
-  onOpened():void { this.#connected=true;this.#screen.selectInbox(++this.#epoch,true); }
-  onClosed():void { this.#connected=false;++this.#epoch;++this.#move;this.#screen.selectInbox(this.#epoch,false);this.#clearRoutes();this.#summaries.reset(); }
-  resetForMachineSwitch():void { this.onClosed();this.#baseline=false;this.#judged.clear(); }
+  onOpened(remote=false):void { this.#connected=true;this.#remote=remote;if(remote){this.#summaryEnabled=false;this.#screen.select(this.#view.workspaceId,++this.#epoch,true);}else{this.#screen.selectInbox(++this.#epoch,true);} }
+  onClosed():void { const wasRemote=this.#remote;this.#connected=false;this.#remote=false;++this.#epoch;++this.#move;if(wasRemote)this.#screen.select(null,this.#epoch,false);else this.#screen.selectInbox(this.#epoch,false);this.#clearRoutes();this.#summaries.reset(); }
+  resetForMachineSwitch():void { this.onClosed();this.#baseline=false;this.#judged.clear();this.#store.reconcileHistory(()=>false); }
   onPacket(packet:NotificationPacket):void {this.#screen.receive(packet);}
   summarySettings(revision:UUID|null|undefined,enabled:boolean):void {this.#summaryEnabled=enabled&&revision!==undefined;this.#summaries.setRevision(revision,enabled);this.#updateDemand();}
   sourceChanged(watchId:UUID):void {this.#summaries.sourceChanged(watchId);}
@@ -102,7 +103,7 @@ export class NotificationController {
   #cancelOs(id:string):void {const job=this.#os.get(id);if(!job)return;this.#os.delete(id);(this.#opts.clearTimeoutFn??clearTimeout)(job.timer);job.release();this.#opts.desktop.closeByTag(job.notice.pane_id);}
   retainSummary(id:string):()=>void {this.#demand.set(id,(this.#demand.get(id)??0)+1);this.#updateDemand();let done=false;return ()=>{if(done)return;done=true;const n=(this.#demand.get(id)??1)-1;if(n<=0)this.#demand.delete(id);else this.#demand.set(id,n);this.#updateDemand();};}
   summaryText(id:string):string|undefined {void this.summaryVersion.value;const n=this.#notice(id);return n?this.#summaries.get(n):undefined;}
-  #updateDemand():void {this.#summaries.update([...this.#demand.keys()].map(id=>this.#notice(id)).filter((n):n is Notice=>!!n&&this.#actionable(n)),true);}
+  #updateDemand():void {this.#summaries.update(this.#remote?[]:[...this.#demand.keys()].map(id=>this.#notice(id)).filter((n):n is Notice=>!!n&&this.#actionable(n)),true);}
   #history(n:Notice,reason:HistoryEntry['reason']):void {if(!this.#actionable(n))return;this.#store.addHistory({key:n.notice_id,kind:this.#kind(n),paneId:n.pane_id,label:this.#label(n),at:n.occurred_at??Date.now(),reason,notice:n});}
   #reconcile():void {if(this.#state.phase!=='ready')return;const live=[...this.#state.waiting,...this.#state.deferred];this.#store.reconcileHistory(n=>live.some(v=>sameNotice(v,n)));}
   #cleanup(q:QueuedNotification):void {if(q.toastId!==null)this.#view.dismissToast(q.toastId);this.#opts.desktop.closeByTag(q.paneId);this.#cancelOs(q.key);}

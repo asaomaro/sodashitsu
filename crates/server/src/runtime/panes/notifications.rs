@@ -466,7 +466,6 @@ impl WorkspaceChanges {
 pub(super) struct NoticeState {
     waiting: Option<WaitingNotice>,
     empty: Option<Arc<RunSendGate>>,
-    remote_empty: Option<Arc<RunSendGate>>,
     changes: WorkspaceChanges,
 }
 
@@ -475,7 +474,6 @@ impl NoticeState {
         Self {
             waiting: None,
             empty: None,
-            remote_empty: None,
             changes,
         }
     }
@@ -509,9 +507,6 @@ impl NoticeState {
             }
         }
         if let Some(empty) = self.empty.take() {
-            empty.close();
-        }
-        if let Some(empty) = self.remote_empty.take() {
             empty.close();
         }
         self.changes = changes.clone();
@@ -557,9 +552,6 @@ impl NoticeState {
         }
         self.retire_waiting();
         if let Some(waiting) = WaitingNotice::new(self.changes.clone()) {
-            if let Some(empty) = self.remote_empty.take() {
-                empty.close();
-            }
             if let Some(empty) = self.empty.take() {
                 empty.close();
             }
@@ -598,19 +590,6 @@ impl NoticeState {
 
     pub(super) fn waiting(&self) -> Option<WaitingNotice> {
         self.waiting.clone()
-    }
-
-    pub(super) fn observe_waiting_projection(&mut self) -> (Option<Notice>, Weak<RunSendGate>) {
-        if let Some(waiting) = &self.waiting
-            && waiting.0.proof.is_none()
-            && let Some(notice) = waiting.current()
-        {
-            return (Some(notice), Arc::downgrade(&waiting.0.live));
-        }
-        (
-            None,
-            Arc::downgrade(self.remote_empty.get_or_insert_with(Arc::default)),
-        )
     }
 
     pub(super) fn observe(&mut self) -> (Option<Notice>, Weak<RunSendGate>) {
@@ -1653,6 +1632,19 @@ mod waiting_occurrence_tests {
         assert!(attempt.while_open(|| ()).is_some());
         notice.retire();
         assert!(attempt.while_open(|| ()).is_none());
+    }
+
+    #[test]
+    fn observe_exposes_current_notice_and_clears_on_retire() {
+        let changes = NoticeChanges::default().workspace(Uuid::from_u128(1));
+        let mut state = NoticeState::new(changes);
+        assert!(state.observe().0.is_none());
+        state.begin_waiting();
+        let (observed, _gen) = state.observe();
+        let notice = observed.expect("active notice should be observable");
+        assert_eq!(notice.kind, Kind::Waiting);
+        state.retire_waiting();
+        assert!(state.observe().0.is_none());
     }
 }
 

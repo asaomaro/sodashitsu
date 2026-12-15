@@ -809,7 +809,8 @@ watch(() => view.modalOpen, () => {
 const notifications = new NotificationController({
   client: connection.client,
   openTarget: async (notice, routeCurrent, fromDesktop) => {
-    const move = ++noticeMove, connCurrent = connection.client.localManagementConnection();
+    const move = ++noticeMove, machine = machines.selectedId;
+    const connCurrent = machine === LOCAL_MACHINE_ID ? connection.client.localManagementConnection() : connection.client.summaryConnection();
     const selected = { workspace: view.workspaceId, tab: view.tabId, pane: view.focusedPaneId, screen: view.screen };
     const selection = movementSelectionRevision, modal = noticeModalGeneration, input = noticeUserInput;
     const previousZoom = connection.notificationZoom.value;
@@ -819,14 +820,14 @@ const notifications = new NotificationController({
       ask: view.askOpen ? { pane: view.preAskFocusPaneId } : null,
       extension: view.extensionApprovalOpen ? { pane: view.preExtensionApprovalFocusPaneId } : null,
     };
-    const visible = document.visibilityState, machine = machines.selectedId;
+    const visible = document.visibilityState;
     const targetPane = session.panes.get(notice.pane_id), targetTab = targetPane && session.tabs.get(targetPane.tabId);
-    if (!targetPane || !targetTab || targetTab.workspaceId !== notice.workspace_id || machine !== LOCAL_MACHINE_ID) return false;
+    if (!targetPane || !targetTab || targetTab.workspaceId !== notice.workspace_id) return false;
     const targetTabId = targetTab.id;
     let transition = false, committed: {selection:number; modal:number; workspace:string|null; tab:string|null; pane:string|null; screen:typeof view.screen} | null = null;
     const topology = () => session.panes.get(notice.pane_id)?.tabId === targetTabId && session.tabs.get(targetTabId)?.workspaceId === notice.workspace_id &&
       connection.client.state?.snapshot.workspaces.some(w => w.id === notice.workspace_id && w.tabs.some(t => t.id === targetTabId && t.panes.some(p => p.id === notice.pane_id && p.content.kind === 'terminal'))) === true;
-    const common = () => move === noticeMove && connCurrent() && routeCurrent() && machines.selectedId === machine && machine === LOCAL_MACHINE_ID &&
+    const common = () => move === noticeMove && connCurrent() && routeCurrent() && machines.selectedId === machine &&
       document.visibilityState === visible && noticeUserInput === input && topology();
     const before = () => movementSelectionRevision === selection && noticeModalGeneration === modal && view.workspaceId === selected.workspace &&
       view.tabId === selected.tab && view.focusedPaneId === selected.pane && view.screen === selected.screen;
@@ -883,7 +884,7 @@ const notifications = new NotificationController({
 connection.onNotificationPacket(packet => notifications.onPacket(packet));
 connection.onPaneStatus((pane, status) => notifications.paneStatus(pane, status));
 connection.onConversationSourceChanged(id => notifications.sourceChanged(id));
-connection.onOpened(() => {if(machines.selectedId===LOCAL_MACHINE_ID)notifications.onOpened();});
+connection.onOpened(() => { notifications.onOpened(machines.selectedId !== LOCAL_MACHINE_ID); });
 connection.onClosed(() => { connection.notificationZoom.value = null; notifications.onClosed(); });
 // 利用者がトーストを消したのを拾う唯一の観測点（`sticky` は自動消去に掛からない）。
 watch(
