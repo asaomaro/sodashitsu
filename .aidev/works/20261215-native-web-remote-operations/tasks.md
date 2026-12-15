@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_web_remote_operations.py`
       検証: `python3 -m py_compile scripts/smoke_web_remote_operations.py && env DISPLAY=:98 timeout -k 5 180 /usr/bin/python3 scripts/smoke_web_remote_operations.py` を通し、遠隔ワークスペース・タブ・ペイン作成・実 B PTY 入出力・遠隔リモートデスクトップ表示＆切断回収・グラフ・予約ローカル専用境界・`pageErrors == 0` を確認する。
-- [ ] T3: 進捗台帳同期（`T13.03` 12/12 完全受入）・標準スモーク・独立最終レビュー・マージ
+- [x] T3: 進捗台帳同期（`T13.03` 12/12 完全受入）・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261215-native-web-remote-operations/decisions.md`, `.aidev/works/20261215-native-web-remote-operations/test-result.md`, `.aidev/works/20261215-native-web-remote-operations/review.md`
       検証: `migration-progress.py --check --previous`, `env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）, 独立最終レビュー（`FINDINGS: 0`）, `./scripts/aidev verify --strict` を通して `main` へマージ・push する。

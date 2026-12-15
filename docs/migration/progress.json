@@ -2806,7 +2806,7 @@
     {
       "id": "T13.03",
       "title": "ワークスペース・エージェント操作の画面導線、会話・グラフ・利用状況・予約",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 230
@@ -2934,12 +2934,13 @@
         {
           "id": "T13.03.remote-operations",
           "title": "別機器の残るワークスペース・グラフ・予約を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261215-native-web-remote-operations/test-result.md",
+            ".aidev/works/20261215-native-web-remote-operations/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。遠隔Git読取りとプレビューは受入済み。別機器の残る管理導線とリモートデスクトップ表示を確認。",
+          "progressNote": "2026-12-15: ブリッジ経由 POST /api/v1/terminal-launch（dispatch.rs・http/terminal_launch.rs・client.ts・machine-scope.ts）および ScheduleView.vue の非ローカル専用境界を実装し、実 OpenSSH（A → ssh → soda bridge → B on Xvfb :98）＋実 Chromium 採用済み Vue（scripts/smoke_web_remote_operations.py）で遠隔ワークスペース・タブ・分割ペイン作成（3x 201、B 状態反映・A 非汚染）・実 B PTY 入出力・SSH 経由リモートデスクトップ表示（Linux / X11, 1280x800 canvas）＆ B 無効化時ヘルパー回収 0・グラフ表示・予約の非ローカル案内＆ローカル復帰・pageErrors=0 を検証して受入（20261215-native-web-remote-operations）。",
           "weight": "1/12"
         },
         {

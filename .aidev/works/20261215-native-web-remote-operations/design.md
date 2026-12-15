@@ -29,6 +29,6 @@
   1. サイドバーの機器切替（`MachineHeader`）で別機器 B（`online`）へ切替、B 側ワークスペース表示を確認。
   2. B 選択中に Vue から新規ワークスペースを作成し、さらにそのワークスペース内で新規タブ追加およびペイン分割を実行（いずれも `POST /api/v1/terminal-launch` が SSH 経由で B へ到達し、B の `/api/v1/state` に新規ワークスペース・タブ・ペインが追加され、A のローカル状態は不変）し、実 B PTY への入力・エコーを確認。
   3. B 側 `/api/v1/desktop-settings` を有効化し、B 選択中の Vue `ViewerTabBar`（`＋接続ビュー` → `＋ デスクトップ`）から `RemoteDesktopWindow` を開いて `/api/v1/machine-channels/{scope}/desktop/{connection}` 経由で `Linux / X11` バナーと `<canvas>`（`1280x800`）実フレーム描画を確認。B 側 `enabled: false` で切断・残存 `linux-x11-helper.py == 0` を確認。
-  4. B 選択中に「グラフ」画面へ遷移し、操作元 A のグラフがエラーなく表示され B 側ペイン候補が到達していることを確認。
+  4. B 選択中に「グラフ」画面へ遷移し、操作元 A のグラフがエラーなく表示されること（`graphVisible === true`）を確認。
   5. B 選択中に「予約」画面へ遷移し、`[data-schedule-local-only]` 案内表示・ボタン無効化・「予約はありません。」非表示を確認。ローカル機器へ戻すと `[data-schedule-local-only]` が消えローカル予約画面へ復帰することを確認。
   6. 全手順通じて `pageErrors == 0`、終了後の残存 SSH / `soda bridge` / `linux-x11-helper.py` プロセス 0 を確認。

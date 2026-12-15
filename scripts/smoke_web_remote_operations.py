@@ -49,9 +49,11 @@ def run_chromium_remote_ops(
     machine_id: str,
     b_initial_ws_count: int,
     a_initial_ws_count: int,
+    pty_marker_file: str,
 ) -> dict:
     script = f"""
 import {{ chromium }} from '@playwright/test';
+import fs from 'node:fs';
 const browser = await chromium.launch({{ headless: true }});
 const page = await browser.newPage({{ viewport: {{ width: 1280, height: 860 }} }});
 const pageErrors = [];
@@ -134,12 +136,24 @@ const step2Diag = await page.evaluate(() => ({{
   toasts: [...document.querySelectorAll('.toast, [role="alert"]')].map(e => e.textContent?.trim()),
 }}));
 
-// Real PTY input on remote B
-const termInput = page.locator('.xterm-helper-textarea').first();
-await termInput.focus();
-await page.keyboard.type('echo REMOTE_SSH_PTY_OK_99', {{ delay: 15 }});
+// Real PTY input on remote B -> click active pane xterm, wait for shell readiness, execute command writing marker file on B
+const activeScreen = page.locator('.xterm-screen').first();
+await activeScreen.click();
+await page.waitForTimeout(1000);
+await page.keyboard.type('echo REMOTE_SSH_PTY_OK_99 > ' + {json.dumps(pty_marker_file)}, {{ delay: 12 }});
 await page.keyboard.press('Enter');
-await page.waitForTimeout(800);
+const ptyDeadline = Date.now() + 10000;
+let remotePtyEchoObserved = false;
+while (Date.now() < ptyDeadline) {{
+  if (fs.existsSync({json.dumps(pty_marker_file)}) && fs.readFileSync({json.dumps(pty_marker_file)}, 'utf8').includes('REMOTE_SSH_PTY_OK_99')) {{
+    remotePtyEchoObserved = true;
+    break;
+  }}
+  await page.waitForTimeout(150);
+}}
+if (!remotePtyEchoObserved) {{
+  throw new Error('Remote B PTY did not execute command and write marker file');
+}}
 
 // 3. Remote Desktop viewing over SSH (ViewerTabBar -> RemoteDesktopWindow -> B's linux-x11 Xvfb :98)
 await page.locator('button[aria-label="接続ビューを追加・選択"]').click();
@@ -168,10 +182,13 @@ const canvasDims = await page.evaluate(() => {{
   return c ? [c.width, c.height] : [0, 0];
 }});
 
-// 4. Switch to Graph screen while viewing B
+// 4. Switch to Graph screen while viewing B and assert Graph view renders cleanly
 await page.locator('button:has-text("グラフ")').first().click();
 await page.waitForTimeout(800);
 const graphVisible = await page.locator('.graph-canvas, [aria-label*="グラフ"]').first().isVisible().catch(() => false);
+if (!graphVisible) {{
+  throw new Error('Graph screen did not become visible while viewing remote machine B');
+}}
 
 // 5. Switch to Schedule screen while viewing B -> local-only boundary
 const otherBtn = page.locator('button[data-screen-more]').first();
@@ -202,6 +219,7 @@ console.log(JSON.stringify({{
   ok: true,
   pageErrors: pageErrors.length,
   remotePaneCountAfterSplit,
+  remotePtyEchoObserved,
   remoteDesktopBanner: bannerText.slice(0, 40),
   canvasDims,
   graphVisible,
@@ -307,9 +325,18 @@ def main() -> None:
                     assert code == 200
                     a_initial_ws_count = len(workspaces_of(a_st0))
 
+                    pty_marker = root / "remote_pty_echo.txt"
                     browser_res = run_chromium_remote_ops(
-                        aurl, atoken, burl, bcookie, machine_id, b_initial_ws_count, a_initial_ws_count
+                        aurl, atoken, burl, bcookie, machine_id, b_initial_ws_count, a_initial_ws_count, str(pty_marker)
                     )
+                    assert browser_res["graphVisible"] is True, browser_res
+                    assert browser_res["remotePtyEchoObserved"] is True, browser_res
+                    assert pty_marker.is_file() and "REMOTE_SSH_PTY_OK_99" in pty_marker.read_text(), "remote B PTY did not write marker file"
+                    launch_201 = [
+                        r for r in browser_res["launchResponses"]
+                        if r["status"] == 201 and r["url"].endswith("/api/v1/terminal-launch")
+                    ]
+                    assert len(launch_201) == 3, f"expected 3x 201 terminal-launch, got {launch_201!r}"
 
                     # Verify B state gained new workspace, tab, and split pane while A local state is unchanged
                     code, _, b_st1 = ssh_smoke.http(burl, "GET", "/api/v1/state", cookie=bcookie)
