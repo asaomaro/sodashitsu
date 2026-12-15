@@ -42,7 +42,6 @@ pub(super) struct Screen {
     subscription: Option<Subscription>,
     live: Option<live::Live>,
     inbox: Option<inbox::Inbox>,
-    projection: Option<(Snapshot, u64)>,
 }
 
 struct Pending {
@@ -90,7 +89,6 @@ impl Screen {
         self.subscription = None;
         self.live = None;
         self.inbox = None;
-        self.projection = None;
     }
 
     pub(super) fn request(
@@ -221,11 +219,7 @@ impl Screen {
                     } else {
                         shared.notifications.snapshot()
                     };
-                    if shared.actor.is_some() {
-                        self.project(&snapshot, now).0.state(now)
-                    } else {
-                        snapshot.state(now)
-                    }
+                    snapshot.state(now)
                 });
                 Some(Event::Response(id, result))
             }
@@ -248,17 +242,6 @@ impl Screen {
                 }
             }
         }
-    }
-
-    fn project(&mut self, snapshot: &Snapshot, now: u64) -> (Snapshot, bool) {
-        let view = snapshot.waiting_view(now);
-        let (revision, changed) = match &self.projection {
-            Some((previous, revision)) if *previous == view => (*revision, false),
-            Some((_, revision)) => (revision.saturating_add(1), true),
-            None => (1, true),
-        };
-        self.projection = Some((view.clone(), revision));
-        (view.with_revision(revision), changed)
     }
 
     pub(super) async fn next(&mut self) -> Event {
@@ -295,15 +278,7 @@ impl Screen {
             }
             Event::Changed(snapshot) => {
                 let now = agents::now().map_err(|_| ())?;
-                if shared.actor.is_some() {
-                    let (view, changed) = self.project(&snapshot, now);
-                    if !changed {
-                        return Ok(());
-                    }
-                    view.event(now)
-                } else {
-                    snapshot.event(now)
-                }
+                snapshot.event(now)
             }
             Event::Live(current) => {
                 return live::Live::deliver(&mut self.live, current, socket, shared, lease).await;
@@ -486,12 +461,11 @@ async fn send(
 
 #[cfg(test)]
 mod projection_tests {
-    use super::*;
-    use sodashitsu_protocol::notifications::{Decision, Kind, Notice, Status, Target};
+    use sodashitsu_protocol::notifications::{Decision, Kind, Notice, Snapshot, Status, Target};
     use uuid::Uuid;
 
     #[test]
-    fn completion_only_decisions_do_not_change_attached_revision_or_emit() {
+    fn snapshot_state_and_event_preserve_completed_records_and_occurred_at() {
         let target = Target {
             workspace_id: Uuid::from_u128(1),
             pane_id: Uuid::from_u128(2),
@@ -518,11 +492,15 @@ mod projection_tests {
         let (complete_snapshot, _) = waiting_snapshot
             .updated(decision(completion), completion, 101)
             .unwrap();
-        let mut screen = Screen::default();
-        let (before, initial) = screen.project(&waiting_snapshot, 101);
-        let (after, changed) = screen.project(&complete_snapshot, 101);
-        assert!(initial);
-        assert!(!changed);
-        assert_eq!(before.state(101), after.state(101));
+        let state = complete_snapshot.state(101);
+        let event = complete_snapshot.event(101);
+        let notices = state["notices"].as_array().unwrap();
+        assert_eq!(notices.len(), 2);
+        assert!(notices.iter().any(|n| {
+            n["notice_id"] == completion.notice_id.to_string()
+                && n["kind"] == "completed"
+                && n["occurred_at"] == 101
+        }));
+        assert_eq!(event["notices"], state["notices"]);
     }
 }

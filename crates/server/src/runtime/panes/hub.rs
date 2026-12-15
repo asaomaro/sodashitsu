@@ -4949,12 +4949,8 @@ impl State {
                     .get_mut(&job.target.pane_id)
                     .filter(|slot| slot.active_run(job.target.run_id))
                     .ok_or(Failure::Changed)?;
-                let (notice, generation) = if job.actor.is_some() {
-                    slot.notices.observe_waiting_projection()
-                } else {
-                    slot.notices.observe()
-                };
-                let owner = if job.actor.is_none() && notice.is_some() {
+                let (notice, generation) = slot.notices.observe();
+                let owner = if notice.is_some() {
                     slot.notices
                         .waiting()
                         .filter(|owner| owner.current() == notice)
@@ -5047,9 +5043,6 @@ impl State {
                     continue;
                 };
                 if let Some(proof) = waiting.proof() {
-                    if !job.connection.is_normal_for(&self.clients) {
-                        continue;
-                    }
                     match proof.publish(|| ()) {
                         Ok(()) => {}
                         Err(Failure::Changed) => {

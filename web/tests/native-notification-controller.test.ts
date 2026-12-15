@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia } from 'pinia';
 import { NotificationController } from '../adopted/packages/web/src/notify/NotificationController';
 import { useNotificationsStore } from '../adopted/packages/web/src/store/notifications';
+import { useViewStore } from '../adopted/packages/web/src/store/view';
 import type { Client } from '../src/client';
 import type { Notice } from '../src/notifications';
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -40,5 +41,20 @@ describe('adopted native notifications',()=>{
   ctl.onPacket({type:'inbox',snapshot:{watch_id:watch,revision:2n,notices:[]}});await flush();
   finish({revision:2n,record:{...n,status:'resolved',at:2}});expect(await result).toBe(true);
   ctl.onClosed();vi.useRealTimers();
+ });
+ it('subscribes workspace live notices in remote mode without inbox and resets on machine switch',async()=>{
+  const pinia=createPinia(),ws=id(1),done:Notice={workspace_id:ws,pane_id:id(15),run_id:id(25),notice_id:id(35),kind:'completed',occurred_at:1234};
+  useViewStore(pinia).setView(ws,id(2));
+  let watch='';
+  const client={subscribeLive:vi.fn(async (workspace:string,w:string)=>{watch=w;return {workspace_id:workspace,watch_id:w,revision:1n,notices:[]};}),subscribeInbox:vi.fn(),unsubscribeInbox:vi.fn(),subscribeDecisions:vi.fn(async()=>({revision:0n,notices:[]})),updateDecision:vi.fn(),localManagementConnection:()=>()=>false,summaryConnection:()=>()=>true};
+  const desktop={permission:()=> 'default' as const,request:async()=> 'default' as const,show:()=>true,closeByTag:vi.fn()},sound={play:()=> 'played' as const,unlock:async()=>true};
+  const ctl=new NotificationController({pinia,client:client as unknown as Client,openTarget:async()=>true,desktop,sound,isPaneVisible:()=>false,hasFocus:()=>true});
+  ctl.onOpened(true);await flush();
+  expect(client.subscribeLive).toHaveBeenCalledTimes(1);expect(client.subscribeInbox).not.toHaveBeenCalled();
+  ctl.onPacket({type:'live',snapshot:{workspace_id:ws,watch_id:watch,revision:2n,notices:[done]}});await flush();
+  expect(useNotificationsStore(pinia).queue.map(q=>q.key)).toEqual([done.notice_id]);
+  ctl.resetForMachineSwitch();await flush();
+  expect(useNotificationsStore(pinia).queue).toHaveLength(0);expect(useNotificationsStore(pinia).history).toHaveLength(0);
+  vi.useRealTimers();
  });
 });
