@@ -1036,6 +1036,10 @@ impl TabConnection {
         })
     }
 
+    pub(crate) fn waiting_ready(&self) -> bool {
+        self.waiting.as_ref().is_some_and(Waiting::is_active)
+    }
+
     pub(crate) fn waiting_count(&self) -> usize {
         self.waiting.as_ref().map_or(0, Waiting::count)
     }
@@ -1750,7 +1754,10 @@ impl TabConnection {
                         && let Some(id) = waiting.pending()
                         && id == reply_id(&text)?
                     {
-                        if waiting.accept_reply(response(&text, id).ok()) {
+                        let was_active = waiting.is_active();
+                        if waiting.accept_reply(response(&text, id).ok())
+                            || (!was_active && waiting.is_active())
+                        {
                             return Ok(TabEvent::WaitingChanged);
                         }
                         continue;
