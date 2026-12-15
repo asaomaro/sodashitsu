@@ -14,9 +14,6 @@ pub(super) async fn create(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if shared.actor.is_some() {
-        return failure(StatusCode::UNAUTHORIZED);
-    }
     let Some(secret) = session(&headers, &shared) else {
         return failure(StatusCode::UNAUTHORIZED);
     };
