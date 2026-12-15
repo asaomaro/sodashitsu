@@ -266,16 +266,16 @@ def main() -> None:
                         tui.send(b"\r")
                         tui.pump(0.8)
 
-                        # Real PTY execution on remote B (A local marker must not exist)
-                        b_marker_1 = root / "b_marker_1.txt"
-                        tui.send(f"echo REMOTE_TUI_B_1 > {b_marker_1}\n".encode())
-                        wait_file(b_marker_1, "REMOTE_TUI_B_1")
+                        # Real PTY execution on remote B (relative to B's cwd b_repo; A local dir must stay unpolluted)
+                        tui.send(b"echo REMOTE_TUI_B_1 > b_marker_1.txt\n")
+                        wait_file(b_repo / "b_marker_1.txt", "REMOTE_TUI_B_1")
+                        assert not (a_dir / "b_marker_1.txt").exists(), "b_marker_1 leaked to local A"
 
                         # 3. Working remote auxiliary features: Ctrl+B [ (scrollback) and Ctrl+B G (remote Git)
                         pos = len(tui.buf)
                         tui.send(b"\x02[")
                         tui.wait_for("COPY ", timeout=8.0, from_pos=pos)
-                        tui.send(b"q")
+                        tui.send(b"\x1b")
                         tui.pump(0.3)
 
                         pos = len(tui.buf)
@@ -309,9 +309,9 @@ def main() -> None:
                             tui.pump(0.15)
 
                         # Verify live B PTY continues working after all boundary checks
-                        b_marker_2 = root / "b_marker_2.txt"
-                        tui.send(f"echo REMOTE_TUI_B_2 > {b_marker_2}\n".encode())
-                        wait_file(b_marker_2, "REMOTE_TUI_B_2")
+                        tui.send(b"echo REMOTE_TUI_B_2 > b_marker_2.txt\n")
+                        wait_file(b_repo / "b_marker_2.txt", "REMOTE_TUI_B_2")
+                        assert not (a_dir / "b_marker_2.txt").exists(), "b_marker_2 leaked to local A"
 
                         # 5. Return to Local A via Ctrl+B m -> local schedules & local A PTY work
                         pos = len(tui.buf)
@@ -332,9 +332,9 @@ def main() -> None:
                         tui.send(b"\x1b")
                         tui.pump(0.4)
 
-                        a_marker_1 = root / "a_marker_1.txt"
-                        tui.send(f"echo LOCAL_TUI_A_1 > {a_marker_1}\n".encode())
-                        wait_file(a_marker_1, "LOCAL_TUI_A_1")
+                        tui.send(b"echo LOCAL_TUI_A_1 > a_marker_1.txt\n")
+                        wait_file(a_dir / "a_marker_1.txt", "LOCAL_TUI_A_1")
+                        assert not (b_repo / "a_marker_1.txt").exists(), "a_marker_1 leaked to remote B"
 
                         # 6. Clean quit via Ctrl+B q -> exit 0 & B original pane run_id preserved
                         tui.send(b"\x02q")
@@ -349,6 +349,7 @@ def main() -> None:
                     assert code == 200 and b_status1["run_id"] == b_run0, (b_status0, b_status1)
             finally:
                 peer.close()
+            assert not peer.errors, f"unexpected SSH peer errors: {peer.errors}"
 
     print(
         json.dumps(

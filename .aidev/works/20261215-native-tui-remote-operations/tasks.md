@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_tui_remote_operations.py`
       検証: `python3 -m py_compile scripts/smoke_tui_remote_operations.py && timeout -k 5 180 /usr/bin/python3 scripts/smoke_tui_remote_operations.py` を実行し、`sodactl` 遠隔読取り・実 TUI リモート切替・遠隔スクロールバック＆Git・全ローカル専用ショートカット優先通知・ローカル復帰＆予約画面・正常終了＆残存 0 を確認する。
-- [ ] T3: 進捗台帳同期（`T9.04.remote` 受入）・標準スモーク・独立最終レビュー・マージ
+- [x] T3: 進捗台帳同期（`T9.04.remote` 受入）・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261215-native-tui-remote-operations/decisions.md`, `.aidev/works/20261215-native-tui-remote-operations/test-result.md`, `.aidev/works/20261215-native-tui-remote-operations/review.md`
       検証: `migration-progress.py --check --previous`, `env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）, 独立最終レビュー（`FINDINGS: 0`）, `./scripts/aidev verify --strict` を通して `main` へマージ・push する。
