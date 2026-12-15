@@ -27,13 +27,25 @@ def wait_until(pred, timeout: float = 15.0, desc: str = "condition"):
     raise AssertionError(f"timed out waiting for {desc}")
 
 
-def run_browser_graph_check(aurl: str, atoken: str, remote_label: str) -> dict:
+def run_browser_graph_check(
+    aurl: str,
+    atoken: str,
+    remote_label: str,
+    a_pane: str,
+    b_machine_id: str,
+    b_pane: str,
+    link_id: str,
+) -> dict:
     script = r"""
 import { chromium } from '@playwright/test';
 
 const url = process.env.SODA_URL;
 const token = process.env.SODA_TOKEN;
 const remoteLabel = process.env.REMOTE_LABEL;
+const aPane = process.env.A_PANE;
+const bMachineId = process.env.B_MACHINE_ID;
+const bPane = process.env.B_PANE;
+const linkId = process.env.LINK_ID;
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -48,20 +60,32 @@ await tokenInput.fill(token);
 await page.locator('button[type="submit"]').first().click();
 await page.locator('.xterm-screen').first().waitFor({ state: 'visible', timeout: 15000 });
 
-// Open the A-owned Agent Graph dialog/screen
+// Open the A-owned Agent Graph view
 const graphBtn = page.locator('button[aria-label*="グラフ"], button[title*="グラフ"], button:has-text("グラフ")').first();
 await graphBtn.waitFor({ state: 'visible', timeout: 10000 });
 await graphBtn.click();
-await page.waitForTimeout(1200);
 
-const bodyText = await page.locator('body').innerText();
-const hasRemoteLabel = bodyText.includes(remoteLabel);
-const edgePaths = await page.locator('svg path, svg line, [data-edge-id]').count();
-const nodeCount = await page.locator('[data-graph-node], .graph-node, [data-pane-id]').count();
+const graphView = page.locator('[data-graph-view]');
+await graphView.waitFor({ state: 'visible', timeout: 10000 });
+
+const localNode = graphView.locator(`.graph-node[data-node-key="local:${aPane}"]`);
+const remoteNode = graphView.locator(`.graph-node[data-node-key="${bMachineId}:${bPane}"]`);
+const crossEdge = graphView.locator(`.graph-edge[data-link-id="${linkId}"]`);
+
+await localNode.waitFor({ state: 'visible', timeout: 10000 });
+await remoteNode.waitFor({ state: 'visible', timeout: 10000 });
+await crossEdge.waitFor({ state: 'visible', timeout: 10000 });
+
+const localNodeVisible = await localNode.isVisible();
+const remoteNodeVisible = await remoteNode.isVisible();
+const remoteNodeText = await remoteNode.innerText();
+const hasRemoteLabel = remoteNodeText.includes(remoteLabel);
+const crossEdgeCount = await crossEdge.count();
+const nodeCount = await graphView.locator('.graph-node').count();
 
 await browser.close();
-console.log(JSON.stringify({ hasRemoteLabel, edgePaths, nodeCount, pageErrors }));
-if (!hasRemoteLabel || edgePaths < 1 || pageErrors.length !== 0) {
+console.log(JSON.stringify({ localNodeVisible, remoteNodeVisible, hasRemoteLabel, crossEdgeCount, nodeCount, pageErrors }));
+if (!localNodeVisible || !remoteNodeVisible || !hasRemoteLabel || crossEdgeCount !== 1 || pageErrors.length !== 0) {
   process.exit(1);
 }
 """
@@ -72,6 +96,10 @@ if (!hasRemoteLabel || edgePaths < 1 || pageErrors.length !== 0) {
         "SODA_URL": aurl,
         "SODA_TOKEN": atoken,
         "REMOTE_LABEL": remote_label,
+        "A_PANE": a_pane,
+        "B_MACHINE_ID": b_machine_id,
+        "B_PANE": b_pane,
+        "LINK_ID": link_id,
     }
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -211,6 +239,8 @@ def main() -> None:
                         assert "result" in g1, g1
                         g1_res = g1["result"]
                         assert len(g1_res.get("remote_nodes", [])) == 1, g1_res
+                        rn = g1_res["remote_nodes"][0]
+                        assert rn.get("x") == 420.0 and rn.get("y") == 180.0, rn
                         assert len(g1_res.get("links", [])) == 1, g1_res
                         link_id = g1_res["links"][0]["id"]
                         assert g1_res["links"][0]["from"] == a_pane and g1_res["links"][0]["to"] == remote_key, g1_res
@@ -259,20 +289,18 @@ def main() -> None:
                         assert f"{b_machine_id[:8]}:{b_pane[:8]}" in cli_text.stdout, cli_text.stdout
 
                         # 5. Real Chromium adopted Vue renders remote B node & SVG edge with 0 pageErrors
-                        vue_res = run_browser_graph_check(aurl, atoken, b_label)
+                        vue_res = run_browser_graph_check(aurl, atoken, b_label, a_pane, b_machine_id, b_pane, link_id)
 
                         # 6. Physical SSH transport drop -> A retains remote_nodes/links -> Reconnect SSH -> catalog re-fetched -> remove link & node
                         execs_before = peer.executions
                         peer.transports[-1].close()
-                        wait_until(
-                            lambda: all(
-                                not m.get("available")
-                                for m in ((ws.request(15, "graph_remote_catalog_get", None).get("result") or {}).get("machines") or [])
-                                if m.get("machine_id") == b_machine_id
-                            ),
-                            15.0,
-                            "B unavailable after SSH transport drop",
-                        )
+
+                        def b_unavailable():
+                            machines = (ws.request(15, "graph_remote_catalog_get", None).get("result") or {}).get("machines") or []
+                            matched = [m for m in machines if m.get("machine_id") == b_machine_id]
+                            return len(matched) == 1 and matched[0].get("available") is False
+
+                        wait_until(b_unavailable, 15.0, "B unavailable after SSH transport drop")
                         g_after_disc = ws.request(16, "graph_links_get", None)["result"]
                         assert g_after_disc["revision"] >= rev and len(g_after_disc["remote_nodes"]) == 1 and len(g_after_disc["links"]) == 1, g_after_disc
                         rev = g_after_disc["revision"]
