@@ -1309,13 +1309,13 @@
         {
           "id": "T8.17.default-codex",
           "title": "既定の共有デーモン構成でCodexの完了を受け取る",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261127-native-local-notification-followup/test-result.md",
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261215-native-default-codex-completion/test-result.md",
+            ".aidev/works/20261215-native-default-codex-completion/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。同じrunと報告元の一致を既定の起動で確認。",
+          "progressNote": "2026-12-15: crates/pty/src/linux/observation.rs の completion_reporter で --no-daemon 限定を解除し、直接 TTY 親および TTY なし共有デーモン親（invocation_slot ケイパビリティ認証済み ObservationProbe から対象ペインの一意前景 codex をピン留め）の双方を証明するよう拡張。実 codex-cli 0.177.3（--no-daemon なし既定起動）＋隔離 CODEX_HOME＋loopback モック Responses endpoint 上の scripts/smoke_default_codex_completion.py で非 codex なりすまし拒否・Turn 1 完了・stop_hook_active=true 取消・Turn 2 完了＋実 PTY 入力失効・run1/run2 隔離を確認し独立最終レビュー通過。",
           "weight": "1/9"
         },
         {

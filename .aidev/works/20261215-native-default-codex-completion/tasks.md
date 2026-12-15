@@ -9,7 +9,7 @@
       AC: AC1, AC2
       対象: `scripts/smoke_default_codex_completion.py`
       検証: `python3 -m py_compile scripts/smoke_default_codex_completion.py && timeout -k 5 180 /usr/bin/python3 scripts/smoke_default_codex_completion.py`
-- [ ] T3: 進捗台帳同期（`T8.17.default-codex` 受入）・標準スモーク・独立最終レビュー・マージ
+- [x] T3: 進捗台帳同期（`T8.17.default-codex` 受入）・標準スモーク・独立最終レビュー・マージ
       AC: AC3
       対象: `docs/migration/progress.json`, `docs/migration/progress.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261215-native-default-codex-completion/{decisions.md,test-result.md,review.md}`
       検証: `migration-progress.py --check --previous`, `env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`（17/17）, 独立最終レビュー（`FINDINGS: 0`）, `./scripts/aidev verify --strict`
