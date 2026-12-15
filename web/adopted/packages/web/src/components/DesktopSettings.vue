@@ -67,7 +67,7 @@ async function save(){
       <label
         ><input v-model="draft.allowInput" type="checkbox" />マウス・キーボードの操作を許可</label
       >
-      <label><input :title="!state?.supported || state?.nativePlatform!=='linux-portal' ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || state?.nativePlatform!=='linux-portal'" v-model="draft.allowClipboard" type="checkbox" />クリップボードを許可</label>
+      <label><input :title="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11') ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11')" v-model="draft.allowClipboard" type="checkbox" />クリップボードを許可</label>
       <label><input title="この接続では利用できません" :disabled="!capabilities.monitors" v-model="draft.allowMonitors" type="checkbox" />{{state?.nativePlatform?"OSで許可したモニターの一覧・切替を許可":"全モニターの共有と切替を許可"}}</label>
       <label v-if="state?.nativePlatform==='linux-portal'"><input title="この接続では利用できません" :disabled="!capabilities.virtual" v-model="draft.allowVirtualDisplay" type="checkbox" />OS Portalによる一時仮想画面の作成を許可</label>
       <p v-if="state?.nativePlatform==='linux-portal'&&draft.allowVirtualDisplay">VIRTUAL sourceに対応するPortalが必要です。OSの選択・許可画面で承認した仮想画面だけを共有し、通常画面へ代替しません。</p>

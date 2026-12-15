@@ -37,8 +37,17 @@ const QUEUE_BYTES: usize = 64 * 1024;
 const TICK: Duration = Duration::from_millis(10);
 const STOP_GRACE: Duration = Duration::from_secs(2);
 const PORTAL: &[u8] = include_bytes!("../../../assets/desktop/linux-portal-helper.py");
+const X11_HELPER: &[u8] = include_bytes!("../../../assets/desktop/linux-x11-helper.py");
 const VIDEO: &[u8] = include_bytes!("../../../assets/desktop/linux-native-video.py");
 const AUDIO: &[u8] = include_bytes!("../../../assets/desktop/linux-native-audio.py");
+
+pub(super) fn native_platform() -> &'static str {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
+        "linux-x11"
+    } else {
+        "linux-portal"
+    }
+}
 /// The live flag is the source owner's synchronous retirement boundary.  The
 /// actual write is held under the caller/physical attachment and the B policy
 /// watch too; neither a queued check nor a forwarded scope id is authority.
@@ -534,10 +543,10 @@ fn write_asset(dir: &Path, name: &str, data: &[u8]) -> io::Result<()> {
     file.write_all(data)?;
     Ok(())
 }
-fn command(dir: &Path) -> Command {
+fn command(dir: &Path, script_name: &str) -> Command {
     let mut command = Command::new("/usr/bin/python3");
     command
-        .arg(dir.join("linux-portal-helper.py"))
+        .arg(dir.join(script_name))
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("LANG", "C.UTF-8");
@@ -627,10 +636,16 @@ fn run(
     gate: SourceGate,
 ) -> io::Result<bool> {
     let dir = tempfile::Builder::new().prefix("soda-desktop-").tempdir()?;
-    write_asset(dir.path(), "linux-portal-helper.py", PORTAL)?;
-    write_asset(dir.path(), "linux-native-video.py", VIDEO)?;
-    write_asset(dir.path(), "linux-native-audio.py", AUDIO)?;
-    let mut launch = command(dir.path());
+    let script_name = if native_platform() == "linux-x11" {
+        write_asset(dir.path(), "linux-x11-helper.py", X11_HELPER)?;
+        "linux-x11-helper.py"
+    } else {
+        write_asset(dir.path(), "linux-portal-helper.py", PORTAL)?;
+        write_asset(dir.path(), "linux-native-video.py", VIDEO)?;
+        write_asset(dir.path(), "linux-native-audio.py", AUDIO)?;
+        "linux-portal-helper.py"
+    };
+    let mut launch = command(dir.path(), script_name);
     if gate.admitted.policy.allow_clipboard {
         launch.arg("--allow-clipboard");
     }

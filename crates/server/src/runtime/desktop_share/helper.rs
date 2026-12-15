@@ -73,6 +73,7 @@ pub(super) enum Message {
         title: String,
         width: u32,
         height: u32,
+        backend: String,
         allow_input: bool,
         allow_clipboard: bool,
         capabilities: Capabilities,
@@ -118,7 +119,7 @@ pub(super) fn parse(
             let c = &v.input_capabilities;
             let _ = v.agent_regions;
             if v.kind != "ready"
-                || v.backend != "linux-portal"
+                || !matches!(v.backend.as_str(), "linux-portal" | "linux-x11")
                 || v.title.chars().count() > 256
                 || v.width == 0
                 || v.width > 32768
@@ -139,6 +140,7 @@ pub(super) fn parse(
                 title: v.title,
                 width: v.width,
                 height: v.height,
+                backend: v.backend,
                 allow_input: v.allow_input,
                 allow_clipboard: v.allow_clipboard,
                 capabilities: v.input_capabilities,
@@ -174,7 +176,7 @@ pub(super) fn parse(
         "platform_idle" => {
             let v: Idle = serde_json::from_value(value).map_err(|_| ())?;
             if v.kind != "platform_idle"
-                || v.backend != "linux-portal"
+                || !matches!(v.backend.as_str(), "linux-portal" | "linux-x11")
                 || !seq(v.seq)
                 || !seq(v.counter)
             {
@@ -185,7 +187,7 @@ pub(super) fn parse(
         "platform_failure" => {
             let v: Failure = serde_json::from_value(value).map_err(|_| ())?;
             if v.kind != "platform_failure"
-                || v.backend != "linux-portal"
+                || !matches!(v.backend.as_str(), "linux-portal" | "linux-x11")
                 || !matches!(
                     v.code.as_str(),
                     "dependencies"
