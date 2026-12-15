@@ -168,6 +168,8 @@ struct Show {
     paused: bool,
     workspaces: Vec<Workspace>,
     links: Vec<Link>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    remote_nodes: Vec<wire::RemoteNode>,
 }
 
 impl Show {
@@ -180,14 +182,20 @@ impl Show {
             .filter(|pane| pane.kind == PaneKind::Terminal)
             .map(|pane| pane.pane_id)
             .collect();
+        let remote_keys: HashSet<_> = settings.remote_nodes.iter().map(|node| node.key).collect();
+        let valid_endpoint = |endpoint: &wire::Endpoint| match endpoint {
+            wire::Endpoint::Local(id) => terminals.contains(id),
+            wire::Endpoint::Remote { .. } => remote_keys.contains(endpoint),
+        };
         settings
             .links
-            .retain(|link| terminals.contains(&link.from) && terminals.contains(&link.to));
+            .retain(|link| valid_endpoint(&link.from) && valid_endpoint(&link.to));
         Self {
             revision: settings.revision,
             paused: settings.paused,
             links: settings.links,
             workspaces: projection.workspaces,
+            remote_nodes: settings.remote_nodes,
         }
     }
 
@@ -228,8 +236,8 @@ impl Show {
                 "line {} {} {} -> {} {} limit={}",
                 link.id.0,
                 link.kind(),
-                link.from.0,
-                link.to.0,
+                link.from.display_label(),
+                link.to.display_label(),
                 activity(link.paused),
                 link.limit
             );

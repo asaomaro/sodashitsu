@@ -1,0 +1,18 @@
+events:
+  - { ts: 2026-12-15T05:45:53Z, phase: requirements, event: start }
+  - { ts: 2026-12-15T05:46:52Z, phase: requirements, event: doccheck, metrics: { stage: start, phase: requirements, mode: delegated, size: 4385 } }
+  - { ts: 2026-12-15T05:46:52Z, phase: design, event: doccheck, metrics: { stage: start, phase: design, mode: delegated, size: 3766 } }
+  - { ts: 2026-12-15T05:46:52Z, phase: tasks, event: doccheck, metrics: { stage: start, phase: tasks, mode: delegated, size: 2274 } }
+  - { ts: 2026-12-15T05:48:45Z, phase: requirements, event: doccheck, metrics: { stage: report, phase: requirements, findings: 0 } }
+  - { ts: 2026-12-15T05:48:45Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 4 } }
+  - { ts: 2026-12-15T05:48:45Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 1 } }
+  - { ts: 2026-12-15T05:48:53Z, phase: design, event: doccheck, metrics: { stage: start, phase: design, mode: delegated, size: 5102 } }
+  - { ts: 2026-12-15T05:48:53Z, phase: tasks, event: doccheck, metrics: { stage: start, phase: tasks, mode: delegated, size: 2343 } }
+  - { ts: 2026-12-15T05:49:46Z, phase: design, event: doccheck, metrics: { stage: report, phase: design, findings: 0 } }
+  - { ts: 2026-12-15T05:49:46Z, phase: tasks, event: doccheck, metrics: { stage: report, phase: tasks, findings: 0 } }
+  - { ts: 2026-12-15T05:49:46Z, phase: requirements, event: approved, metrics: { doc_check_rounds: 1, doc_check_findings: 0, doc_check_mode: delegated, ac_total: 3, ac_covered: 3, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-12-15T05:49:46Z, phase: design, event: start }
+  - { ts: 2026-12-15T05:49:46Z, phase: design, event: approved, metrics: { doc_check_rounds: 2, doc_check_findings: 4, doc_check_mode: delegated } }
+  - { ts: 2026-12-15T05:49:46Z, phase: tasks, event: start }
+  - { ts: 2026-12-15T05:49:46Z, phase: tasks, event: approved, metrics: { doc_check_rounds: 2, doc_check_findings: 1, doc_check_mode: delegated, ac_total: 3, ac_covered: 3, tasks_no_ac: 0, tasks_ac_none: 0 } }
+  - { ts: 2026-12-15T05:49:46Z, phase: coding, event: start }
