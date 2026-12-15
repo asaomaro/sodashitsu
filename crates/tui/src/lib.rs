@@ -13,6 +13,8 @@ mod input;
 #[cfg(target_os = "linux")]
 mod interactive;
 mod navigation;
+#[cfg(target_os = "linux")]
+mod notify;
 pub mod projection;
 pub mod screen;
 pub(crate) mod scrollback;

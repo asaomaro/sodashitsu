@@ -184,6 +184,10 @@ Linux の通常起動の端末で `Ctrl+B`、`Shift+O` と押すと、この機�
 
 一覧の操作中は文字や貼り付けをペインへ送りません。移動先では現在の通知と実行を確認し、画面の復元が済んでから入力を再開します。 端末版の一覧では要約や返信案を表示しません。WebとGTKでの操作は[通知の作業要約と返信](agent-reports.md#通知の作業要約と返信)を参照してください。
 
+### 外側端末への通知配信（OSC 9 / OSC 99 / OSC 777 / BEL）
+
+通常起動の端末版では、現在表示中以外のペインで新しい入力待ち・完了通知が発生したとき、外側の端末へ通知エスケープ列を送ります（初回接続・再接続・ワークスペース／機器切替時の既存通知は再送しません）。既定では環境変数から自動判定します（`TERM_PROGRAM=ghostty|iTerm.app|WezTerm` / `GHOSTTY_RESOURCES_DIR` / `TERM=xterm-ghostty|*wezterm*` → `OSC 9`、`KITTY_WINDOW_ID` / `TERM=xterm-kitty` → `OSC 99`、`WT_SESSION` → `OSC 777`、不明端末 → 送らない）。`TMUX` 環境変数がある場合は tmux パススルー（`ESC P tmux; ... ESC \`）で包みます。環境変数 `SODA_TUI_NOTIFY_DELIVERY` に `auto` / `osc9` / `osc99` / `osc777` / `bell` / `off` を指定して上書きできます。
+
 ### 登録 SSH 先での端末版・CLI の提供範囲
 
 - **選択 SSH 先で利用可能**: `Ctrl+B m` による機器切替、実 PTY 表示・入力・貼り付け・インライン画像、同一タブ内ペイン移動（`Ctrl+B Tab` / `h`/`j`/`k`/`l`）、スクロールバック閲覧とコピー（`Ctrl+B [`）、ファイルアップロード（`Ctrl+B f`）、遠隔 Git 閲覧（`Ctrl+B G`）、および `sodactl state` / `pane info` / `pane status` / `work handoff` / `preview helper` の `--machine <UUID>` 指定。

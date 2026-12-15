@@ -207,6 +207,7 @@ fn new_viewer<'a>(
         pane_management_pending: None,
         layout_pending: None,
         arrangement_stopped_selection: None,
+        outer_notify: crate::notify::Tracker::from_env(),
     }
 }
 
@@ -309,6 +310,7 @@ struct Viewer<'a> {
     pane_management_pending: Option<pane_management::Pending>,
     layout_pending: Option<layout_restore::Pending>,
     arrangement_stopped_selection: Option<Uuid>,
+    outer_notify: crate::notify::Tracker,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1059,6 +1061,7 @@ impl Viewer<'_> {
         replacement.inherit_questions(&self.connection);
         replacement.inherit_graph_operation(&self.connection);
         self.connection = replacement;
+        self.outer_notify.reset();
         self.file_sealed_socket = false;
         for pane in self.panes.values_mut() {
             pane.projection =
@@ -1681,6 +1684,9 @@ impl Viewer<'_> {
                 }
                 Event::Socket(TabEvent::FileChanged) => None,
                 Event::Socket(TabEvent::WaitingChanged) => {
+                    if let Some(exit) = self.deliver_outer_notifications().await? {
+                        return Ok(exit);
+                    }
                     if self.signals.restore_by.is_some() && self.focus_waiting_notice.is_some() {
                         self.finish_switch().await?
                     } else {
@@ -3292,7 +3298,12 @@ impl Viewer<'_> {
             } => match event? {
                 TabEvent::QuestionChanged => Ok(OverlayEvent::Activity),
                 TabEvent::MetadataChanged => { self.observe_workspace_owner(); Ok(OverlayEvent::WaitingChanged) },
-                TabEvent::WaitingChanged => Ok(OverlayEvent::WaitingChanged),
+                TabEvent::WaitingChanged => {
+                    if let Some(exit) = self.deliver_outer_notifications().await? {
+                        return Ok(OverlayEvent::Exit(exit));
+                    }
+                    Ok(OverlayEvent::WaitingChanged)
+                }
                 TabEvent::FileChanged => Ok(OverlayEvent::Activity),
                 _ => Err(connection::Error::Protocol.into()),
             },
@@ -4096,6 +4107,9 @@ impl Viewer<'_> {
         connection.inherit_waiting(&self.connection);
         connection.inherit_questions(&self.connection);
         connection.inherit_graph_operation(&self.connection);
+        if self.connection.selection.scope.workspace != connection.selection.scope.workspace {
+            self.outer_notify.reset();
+        }
         self.connection = connection;
         self.connection_epoch = Uuid::new_v4();
         self.observe_workspace_owner();
@@ -4108,6 +4122,31 @@ impl Viewer<'_> {
             Some(exit) => Ok(Some(exit)),
             None => self.finish_switch().await,
         }
+    }
+
+    async fn deliver_outer_notifications(&mut self) -> Result<Option<Exit>, Error> {
+        if !self.connection.waiting_ready() {
+            return Ok(None);
+        }
+        let rows = self.connection.visible_waiting_rows();
+        let active = self.active;
+        let sequences = self.outer_notify.observe(
+            &rows,
+            |row| self.connection.waiting_status(*row).is_none(),
+            active,
+            |pane_id| {
+                self.connection
+                    .waiting_label(pane_id)
+                    .and_then(|label| label.pane.clone())
+                    .unwrap_or_else(|| pane_id.to_string()[..8].to_owned())
+            },
+        );
+        for seq in sequences {
+            if let Some(exit) = self.write(&seq, None).await? {
+                return Ok(Some(exit));
+            }
+        }
+        Ok(None)
     }
 
     fn resume_input(&mut self) -> Result<(), Error> {
