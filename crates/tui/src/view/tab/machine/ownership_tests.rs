@@ -1581,6 +1581,71 @@ async fn inspection_remote_rejection_keeps_the_live_run_ready() {
 }
 
 #[tokio::test]
+async fn remote_local_work_and_graph_set_priority_notice_and_preserve_local_open() {
+    let mut signals = signals();
+    signals.remote = true;
+    signals.input.as_mut().unwrap().enable_workspace_tabs();
+    signals
+        .input
+        .as_mut()
+        .unwrap()
+        .ready(&crate::input::test_modes(false, false, false), 0);
+    assert!(
+        signals
+            .handle_action(
+                Some(LocalAction::LocalWork(vec![LocalWorkspaceKey::Open])),
+                false
+            )
+            .is_none()
+    );
+    assert!(signals.local_work_keys.is_empty());
+    assert!(signals.input.as_ref().unwrap().is_ready());
+    assert_eq!(
+        signals.input.as_ref().unwrap().priority_notice(),
+        Some("Work binding unavailable on remote machine")
+    );
+    assert!(
+        signals
+            .handle_action(Some(LocalAction::Graph(vec![GraphKey::Open])), false)
+            .is_none()
+    );
+    assert!(signals.graph_keys.is_empty());
+    assert!(signals.input.as_ref().unwrap().is_ready());
+    assert_eq!(
+        signals.input.as_ref().unwrap().priority_notice(),
+        Some("Graph unavailable on remote machine")
+    );
+
+    signals.remote = false;
+    signals.input.as_mut().unwrap().set_priority_notice(None);
+    assert!(
+        signals
+            .handle_action(
+                Some(LocalAction::LocalWork(vec![LocalWorkspaceKey::Open])),
+                false
+            )
+            .is_none()
+    );
+    assert_eq!(signals.local_work_keys, [LocalWorkspaceKey::Open]);
+    assert!(!signals.input.as_ref().unwrap().is_ready());
+    assert_eq!(signals.input.as_ref().unwrap().priority_notice(), None);
+
+    signals
+        .input
+        .as_mut()
+        .unwrap()
+        .ready(&crate::input::test_modes(false, false, false), 0);
+    assert!(
+        signals
+            .handle_action(Some(LocalAction::Graph(vec![GraphKey::Open])), false)
+            .is_none()
+    );
+    assert_eq!(signals.graph_keys, [GraphKey::Open]);
+    assert!(!signals.input.as_ref().unwrap().is_ready());
+    assert_eq!(signals.input.as_ref().unwrap().priority_notice(), None);
+}
+
+#[tokio::test]
 async fn remote_unsupported_git_keeps_same_read_keys_for_the_current_pane() {
     use rustix::termios::{OptionalActions, Winsize, tcgetattr, tcsetattr, tcsetwinsize};
     let pair = rustix_openpty::openpty(None, None).unwrap();

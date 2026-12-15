@@ -622,6 +622,11 @@ impl Signals {
             Some(LocalAction::LocalWork(keys)) => {
                 if keys.contains(&LocalWorkspaceKey::Open) {
                     if self.remote {
+                        if let Some(input) = self.input.as_mut() {
+                            input.set_priority_notice(Some(Cow::Borrowed(
+                                "Work binding unavailable on remote machine",
+                            )));
+                        }
                         return None;
                     }
                     if let Some(input) = self.input.as_mut() {
@@ -668,6 +673,11 @@ impl Signals {
             Some(LocalAction::Graph(keys)) => {
                 if keys.contains(&GraphKey::Open) {
                     if self.remote {
+                        if let Some(input) = self.input.as_mut() {
+                            input.set_priority_notice(Some(Cow::Borrowed(
+                                "Graph unavailable on remote machine",
+                            )));
+                        }
                         return None;
                     }
                     if let Some(input) = self.input.as_mut() {
