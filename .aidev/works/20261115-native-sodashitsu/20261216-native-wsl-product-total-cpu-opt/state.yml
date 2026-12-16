@@ -1,0 +1,11 @@
+schema: 11
+slug: 20261216-native-wsl-product-total-cpu-opt
+parent: 20261115-native-sodashitsu
+current: review
+approved: [requirements, design, tasks, coding, test, review]
+mode: autonomous
+profile: full
+humanGates: []
+maxSendBacks: 3
+dependsOn: []
+harnessRev: 197e65302d9d

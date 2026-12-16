@@ -4,6 +4,9 @@ use serde_json::Value;
 use std::collections::HashSet;
 use uuid::Uuid;
 
+/// Bounded WebSocket request frame budget for `agent_display_watch` up to `graph::MAX_PANES` (64).
+pub const WATCH_REQUEST_BYTES: usize = 16 * 1024;
+
 fn canonical(value: &str) -> Option<Uuid> {
     let id = Uuid::parse_str(value).ok()?;
     (!id.is_nil() && value == id.hyphenated().to_string()).then_some(id)

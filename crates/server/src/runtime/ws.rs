@@ -2134,6 +2134,10 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     Method::NotificationReply => 48 * 1024,
                     #[cfg(target_os = "linux")]
+                    Method::AgentDisplayWatch => {
+                        sodashitsu_protocol::agent_display::WATCH_REQUEST_BYTES
+                    }
+                    #[cfg(target_os = "linux")]
                     Method::AgentSessionNoteSave => {
                         sodashitsu_protocol::session_tools::SAVE_REQUEST_BYTES
                     }

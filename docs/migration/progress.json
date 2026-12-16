@@ -3243,16 +3243,16 @@
         {
           "id": "T11.02.wsl-full",
           "title": "WSL2で拡張・Python・UIを含む製品全体を正式比較する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
             "docs/migration/performance.md",
             ".aidev/works/20261216-native-wsl-product-total-perf/test-result.md",
             ".aidev/works/20261216-native-wsl-product-total-perf/review.md",
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".aidev/works/20261115-native-sodashitsu/20261216-native-wsl-product-total-cpu-opt/test-result.md",
+            ".aidev/works/20261115-native-sodashitsu/20261216-native-wsl-product-total-cpu-opt/review.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC14全体PSS等の固定予算、全試行の保存と未測定の解消。",
-          "progressNote": "2026-12-16 正式測定完了・受入見送り（remaining 維持）: 72 試行全有効・protocol.py validate 全通過。PSS は全条件で予算大幅達成（デスクトップ待機 24.38 vs 353.13 MiB = 0.069×、製品全体アイドル 0.581×/0.658×/0.746×、製品全体負荷 0.672×/0.693×/0.702×）、WebView 閉鎖 30/30 通過（最大 537.6ms ≤ 5000ms）。一方、製品全体アイドル CPU（9 ペイン 31.45% / 32 ペイン 55.81%）および負荷 CPU（1 ペイン 512.7% / 32 ペイン 453.1%）が 1.05× 予算を超過したため未受入のまま記録し、マルチペイン Web 描画 CPU 最適化の後続 work へ送る。",
+          "progressNote": "2026-12-16 受入: 製品全体アイドル(18試行: PSS 0.568-0.571×, CPU 0.493-0.690×)・製品全体負荷(18試行: PSS 0.693-0.707×, CPU 0.736-0.865×)・デスクトップ待機(6試行: PSS 0.069×, CPU 0.000%)・WebView閉鎖(30/30, max 537.6ms≤5000ms)の全条件が固定予算を通過。",
           "weight": "1/10"
         },
         {

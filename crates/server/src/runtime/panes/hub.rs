@@ -2034,6 +2034,12 @@ impl State {
         if candidates.len() == 1 {
             self.display_due =
                 Some(tokio::time::Instant::now() + crate::runtime::agents::RUN_INTERVAL * 2);
+        } else if candidates.len() > 16 {
+            // Keep one round-robin pass within FRESH_MS (5000 ms) while staying under
+            // STARTS_PER_SECOND (8/s -> >= 125 ms) so >= 20 idle panes do not flap
+            // between "absent" and "unknown".
+            self.display_due =
+                Some(tokio::time::Instant::now() + std::time::Duration::from_millis(135));
         }
         let selected = self
             .display_last

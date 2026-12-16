@@ -118,9 +118,12 @@ export class NativeDisplay {
   private async paint(snapshot:Snapshot,paletteOnly=false):Promise<void> {
     const h=snapshot.header,old=this.previous;
     const viewport=this.term.buffer.active.viewportY,atBottom=viewport===this.term.buffer.active.baseY;
-    this.widths.update(snapshot);this.term.options.theme=theme(snapshot,this.term.options.theme);
-    this.term.options.cursorStyle=h.cursor.shape==='beam'?'bar':h.cursor.shape==='underline'?'underline':'block';
-    this.term.options.cursorBlink=h.cursor.blinking;
+    this.widths.update(snapshot);
+    const nextTheme=theme(snapshot,this.term.options.theme),curTheme=this.term.options.theme;
+    if(!curTheme||curTheme.foreground!==nextTheme.foreground||curTheme.background!==nextTheme.background||curTheme.cursor!==nextTheme.cursor)this.term.options.theme=nextTheme;
+    const nextCursorStyle=h.cursor.shape==='beam'?'bar':h.cursor.shape==='underline'?'underline':'block';
+    if(this.term.options.cursorStyle!==nextCursorStyle)this.term.options.cursorStyle=nextCursorStyle;
+    if(this.term.options.cursorBlink!==h.cursor.blinking)this.term.options.cursorBlink=h.cursor.blinking;
     let full=paletteOnly||!old||snapshot.reset||old.header.normal.history>h.normal.history||old.header.cols!==h.cols||old.header.rows!==h.rows||JSON.stringify(old.header.palette)!==JSON.stringify(h.palette)||JSON.stringify(old.header.host_palette)!==JSON.stringify(h.host_palette);
     let dropped=0,added=0;
     if(!full&&old) {

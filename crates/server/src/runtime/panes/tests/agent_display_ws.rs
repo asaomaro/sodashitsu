@@ -141,3 +141,52 @@ async fn fork_name_reservations_choose_available_names_and_release() {
     }
     f.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn display_watch_accepts_multi_pane_scope_up_to_limit_and_rejects_oversized() {
+    let f = AgentHttpFixture::new().await;
+    let mut socket = Socket::open(&f, &f.cookie).await;
+    // 9 panes (~1.5 KiB > 1024B default) and 64 panes (MAX_PANES, ~9.9 KiB <= WATCH_REQUEST_BYTES)
+    // must reach the handler without a 1008 frame-size disconnect.
+    for count in [9usize, sodashitsu_protocol::graph::MAX_PANES] {
+        let mut panes = vec![json!({"workspace_id":f.workspace,"pane_id":f.pane,"run_id":f.run})];
+        for _ in 1..count {
+            panes.push(json!({
+                "workspace_id": f.workspace,
+                "pane_id": Uuid::new_v4(),
+                "run_id": Uuid::new_v4()
+            }));
+        }
+        let reply = socket
+            .call(
+                "agent_display_watch",
+                Some(json!({"subscription_id": Uuid::new_v4(), "panes": panes})),
+            )
+            .await;
+        assert!(
+            reply["result"].is_object() || reply["error"].is_object(),
+            "expected JSON RPC reply for {count} panes, got {reply}"
+        );
+    }
+    // Connection remains alive after 9-pane and 64-pane requests.
+    let alive = socket
+        .call(
+            "agent_display_watch",
+            Some(json!({"subscription_id": Uuid::new_v4(), "panes": []})),
+        )
+        .await;
+    assert_eq!(alive["result"]["rows"], json!([]));
+
+    // Oversized payload (> 16 KiB) must still be closed with 1008 without a JSON reply.
+    let oversized: Vec<_> = (0..120)
+        .map(|_| json!({"workspace_id": f.workspace, "pane_id": Uuid::new_v4(), "run_id": Uuid::new_v4()}))
+        .collect();
+    let id = socket
+        .send_call(
+            "agent_display_watch",
+            Some(json!({"subscription_id": Uuid::new_v4(), "panes": oversized})),
+        )
+        .await;
+    socket.closed_without_reply(id).await;
+    f.finish().await;
+}
