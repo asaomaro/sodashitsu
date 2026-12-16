@@ -5,7 +5,7 @@
   - 検証: `CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-desktop-assistant --features native-ui screenshot`（新旧単体試験全件 PASS）および `CARGO_BUILD_JOBS=2 cargo build --release --locked -p sodashitsu-desktop-assistant --features native-ui --bin soda-desktop-assistant`
   - コミット & push
 
-- [ ] **T2: 実 Wayland Sway headless + `grim` ポータルによる GUI スモーク実装・実行** (AC3)
+- [x] **T2: 実 Wayland Sway headless + `grim` ポータルによる GUI スモーク実装・実行** (AC3)
   - 対象: `scripts/smoke_desktop_wayland_screenshot.py`
   - 検証: 隔離 `dbus-run-session` + 実 `sway 1.9` headless（`GDK_BACKEND=wayland`）+ 実 `grim` ポータルで権限拒否・取消・実画素取得・プレビュー・破棄・再取得・既存非上書き・`CreateOnly` 保存・正常終了（exit 0）を実バイナリ `target/release/soda-desktop-assistant screenshot` で確認
   - コミット & push

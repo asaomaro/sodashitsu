@@ -360,7 +360,7 @@ impl Window {
         options.insert("handle_token", &token);
         options.insert("interactive", &true);
         options.insert("modal", &true);
-        let args = ("", options.end()).to_variant();
+        let args = glib::Variant::tuple_from_iter(["".to_variant(), options.end()]);
 
         let weak = Rc::downgrade(self);
         glib::MainContext::default().spawn_local(async move {
