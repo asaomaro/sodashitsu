@@ -10,7 +10,7 @@
   - 検証: 隔離 `dbus-run-session` + 実 `sway 1.9` headless（`GDK_BACKEND=wayland`）+ 実 `grim` ポータルで権限拒否・取消・実画素取得・プレビュー・破棄・再取得・既存非上書き・`CreateOnly` 保存・正常終了（exit 0）を実バイナリ `target/release/soda-desktop-assistant screenshot` で確認
   - コミット & push
 
-- [ ] **T3: 記録・台帳同期・`aidev smoke`・独立最終レビュー・`main` マージ** (AC4)
+- [x] **T3: 記録・台帳同期・`aidev smoke`・独立最終レビュー・`main` マージ** (AC4)
   - 対象: `docs/desktop-assistant.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, 親 `tasks.md`, 本ワーク `test-result.md`, `review.md`, `decisions.md`
   - 検証: `migration-progress.py --check --previous`, `env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`, 独立最終レビュー `FINDINGS: 0`, `./scripts/aidev verify --strict`
   - コミット・push・`main` マージ・push
