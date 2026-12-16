@@ -612,7 +612,7 @@ def run(args) -> dict:
     budgets = conditions["budgets"]
     reps = 1 if args.quick else conditions["idle"]["repetitions"]
     warmup = 3 if args.quick else conditions["idle"]["warmupSeconds"]
-    count = 5 if args.quick else conditions["idle"]["sampleCount"]
+    count = 5 if args.quick else conditions["idle"]["sampleSeconds"]
     panes_list = [0] if args.scenario == "desktop-standby" else [int(x) for x in args.panes.split(",")]
 
     hw, os_name = win_hardware_and_os()
