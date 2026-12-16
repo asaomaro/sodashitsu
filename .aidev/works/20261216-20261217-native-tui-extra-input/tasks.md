@@ -10,7 +10,7 @@
   - 検証: 隔離 `Xvfb` + `ibus`/`ibus-mozc` + GTK VTE 上の `target/release/soda tui` で preedit 漏洩ゼロ・確定 1 回・`stty -g` 端末復元を確認、隔離 `sway` headless + `foot`（`CSI > 3 u` 有効化）+ `wtype` 上の `target/release/soda tui` で実 Wayland 端末入力・実 Kitty press/release 抑止・日本語入力・`stty -g` 端末復元を確認
   - コミット & push
 
-- [ ] **T3: 記録・台帳同期・`aidev smoke`・独立最終レビュー・`main` マージ** (AC4)
+- [x] **T3: 記録・台帳同期・`aidev smoke`・独立最終レビュー・`main` マージ** (AC4)
   - 対象: `docs/tui.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, 親 `tasks.md`, 本ワーク `test-result.md`, `review.md`, `decisions.md`
   - 検証: `migration-progress.py --check --previous`, `env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`, 独立最終レビュー `FINDINGS: 0`, `./scripts/aidev verify --strict`
   - コミット・push・`main` マージ・push
