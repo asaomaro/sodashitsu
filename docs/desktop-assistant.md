@@ -41,11 +41,11 @@ Alt+Tab などで立ち絵の窓を選ぶと、Tab・Shift+Tab で操作を選�
 
 「会話を開く」で専用会話を開きます。会話窓は一つずつ開き、開始や停止は会話窓で明示的に行います。「移動」ではドラッグまたは矢印キーで位置を変え、Enter で確定、Escape で取り消せます。「動きを抑える」はこの立ち絵を開いている間に適用され、システムのアニメーション抑制設定にも従います。閉じるか Escape で立ち絵を終了しても、会話窓と担当の実行は続きます。
 
-## X11のスクリーンショットを保存する
+## X11・Waylandのスクリーンショットを保存する
 
-`soda-desktop-assistant screenshot` を実行し、モニターを選んで「取得」を押します。プレビューを確認し、「PNGを保存…」で出力先を選びます。モニターを選べる時間は一覧を開いてから30秒です。期限切れやモニターの変更後は「一覧を更新」で再選択できます。
+`soda-desktop-assistant screenshot` を実行し、X11 ではモニターを選んで「取得」を押します。Wayland では「取得」を押すと XDG Desktop Portal（`org.freedesktop.portal.Screenshot`）を通じて権限と対象を選びます。プレビューを確認し、「破棄」で取り消すか「PNGを保存…」で出力先を選びます。X11 でモニターを選べる時間は一覧を開いてから30秒です。期限切れやモニターの変更後は「一覧を更新」で再選択できます。
 
-取得上限は一辺8192画素、合計16,777,216画素、PNG 8 MiBです。既存ファイルは保持します。保存先の確定前に取消または終了した場合はファイルを作りません。確定後に窓を閉じると、保存結果を待ってから終了します。X11セッションで利用でき、ログインは不要です。
+取得上限は一辺8192画素、合計16,777,216画素、PNG 8 MiBです（Wayland ポータルからの入力は `O_NOFOLLOW | O_NONBLOCK`・32 MiB 上限・チャンク検証で安全に読み込みます）。既存ファイルは保持します。保存先の確定前に取消・権限拒否・終了した場合はファイルを作りません。確定後に窓を閉じると、保存結果を待ってから終了します。X11・Waylandセッションで利用でき、ログインは不要です。
 
 Windows 11（`x86_64-pc-windows-msvc`）では、`cargo build --release --locked -p sodashitsu-desktop-assistant --features native-windows-capture --bin soda-desktop-screenshot` で生成される `soda-desktop-screenshot.exe` により、ログイン不要でネイティブ Win32 ウィンドウ「画面取得」を開き、実モニター一覧（`EnumDisplayMonitors`・物理画素寸法）の選択・更新（未取得時は 0 回取得）、明示の「取得」（30 秒選択期限・1 回限定・`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` および失敗時非表示フォールバックによる自窓非混入・一辺 8192 画素／合計 16,777,216 画素／PNG 8 MiB 上限・メモリ内プレビュー）、および「PNGを保存…」（`create_new(true)` による既存ファイル非上書き保存）と「閉じる」／`WM_CLOSE`（未保存データ破棄・終了コード 0）を利用できます（実機検証: `python3 scripts/smoke_windows_screenshot.py`）。Wayland 画面取得（`T10.03.wayland-capture`）・macOS 画面取得（`T10.03.macos-capture`）・録音・素材取り込み・OS 読み上げは別範囲です。
 

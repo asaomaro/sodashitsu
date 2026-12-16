@@ -2415,12 +2415,16 @@
         {
           "id": "T10.03.wayland-capture",
           "title": "Linux Waylandで画面取得する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "docs/desktop-assistant.md",
+            ".aidev/works/20261216-20261217-native-wayland-capture/test-result.md",
+            ".aidev/works/20261216-20261217-native-wayland-capture/review.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。権限・選択・確認・取消・保存。",
+          "progressNote": "2026-12-17受入: soda-desktop-assistant screenshot に XDG Desktop Portal (org.freedesktop.portal.Screenshot) 非同期 Wayland 取得経路（O_NOFOLLOW|O_NONBLOCK・32MiB/8192px/16Mpx/8MiB PNG 上限・PendingPortal 単一クリーンアップ・7/7単体試験）を実装し、実 Sway headless (GdkWaylandDisplay) + 実 grim ポータル（scripts/smoke_desktop_wayland_screenshot.py）で権限拒否・ユーザー取消・1280x720実画素取得・プレビュー・破棄・再取得・既存非上書き・CreateOnly保存・exit 0 を検証。",
           "weight": "1/7"
         },
         {

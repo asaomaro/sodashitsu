@@ -1,7 +1,8 @@
 use super::Worker;
-use gtk::{gdk, gdk_pixbuf, glib, prelude::*};
+use gtk::{gdk, gdk_pixbuf, gio, glib, prelude::*};
+use nix::fcntl::OFlag;
 use sodashitsu_desktop_assistant::screenshot::{
-    self, Area, Choice, Error, Monitor, Pixels, encode_png,
+    self, Area, Choice, DisplayBackend, Error, Monitor, Pixels, encode_png,
 };
 use sodashitsu_persist::{
     self as persist, Kind, Stage, TargetEffect,
@@ -11,6 +12,9 @@ use sodashitsu_persist::{
 };
 use std::{
     cell::{Cell, RefCell},
+    fs::OpenOptions,
+    io::Read,
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::ExitCode,
     rc::Rc,
@@ -20,6 +24,38 @@ use std::{
 use tokio::sync::oneshot;
 
 type Source = Monitor<gdk::Monitor>;
+
+const MAX_PORTAL_FILE_BYTES: u64 = 32 * 1024 * 1024;
+const PORTAL_TIMEOUT_SECONDS: u32 = 60;
+const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
+const PORTAL_OBJECT_PATH: &str = "/org/freedesktop/portal/desktop";
+const PORTAL_SCREENSHOT_IFACE: &str = "org.freedesktop.portal.Screenshot";
+const PORTAL_REQUEST_IFACE: &str = "org.freedesktop.portal.Request";
+
+enum CaptureBackend {
+    X11(gdk::Display),
+    Wayland,
+}
+
+struct PendingPortal {
+    seq: u64,
+    connection: gio::DBusConnection,
+    signal_id: Option<gio::SignalSubscriptionId>,
+    timeout_id: Option<glib::SourceId>,
+    cancellable: gio::Cancellable,
+}
+
+impl PendingPortal {
+    fn cleanup(&mut self) {
+        self.cancellable.cancel();
+        if let Some(signal_id) = self.signal_id.take() {
+            self.connection.signal_unsubscribe(signal_id);
+        }
+        if let Some(timeout_id) = self.timeout_id.take() {
+            timeout_id.remove();
+        }
+    }
+}
 
 struct Listing {
     generation: u64,
@@ -37,7 +73,7 @@ enum Activity {
 
 struct Window {
     display: gdk::Display,
-    capture_display: Result<gdk::Display, Error>,
+    capture_backend: Result<CaptureBackend, Error>,
     widget: gtk::Window,
     sources: gtk::ComboBoxText,
     refresh: gtk::Button,
@@ -49,6 +85,8 @@ struct Window {
     listing: RefCell<Listing>,
     png: RefCell<Option<Arc<Vec<u8>>>>,
     chooser: RefCell<Option<gtk::FileChooserNative>>,
+    portal_seq: Cell<u64>,
+    pending_portal: RefCell<Option<PendingPortal>>,
     activity: Cell<Activity>,
     closing: Cell<bool>,
     exit: Cell<ExitCode>,
@@ -113,10 +151,10 @@ impl Window {
         content.pack_start(&actions, false, false, 0);
         widget.add(&content);
 
-        let capture_display = capture_connection(&display);
+        let capture_backend = open_capture_backend(&display);
         let state = Rc::new(Self {
             display,
-            capture_display,
+            capture_backend,
             widget,
             sources,
             refresh,
@@ -132,6 +170,8 @@ impl Window {
             }),
             png: RefCell::new(None),
             chooser: RefCell::new(None),
+            portal_seq: Cell::new(0),
+            pending_portal: RefCell::new(None),
             activity: Cell::new(Activity::Idle),
             closing: Cell::new(false),
             exit: Cell::new(ExitCode::SUCCESS),
@@ -166,12 +206,13 @@ impl Window {
 
     fn controls(&self) {
         let enabled = self.idle();
-        let x11 = self.capture_display.is_ok();
-        let has_sources = !self.listing.borrow().sources.is_empty();
+        let is_x11 = matches!(self.capture_backend, Ok(CaptureBackend::X11(_)));
+        let is_wayland = matches!(self.capture_backend, Ok(CaptureBackend::Wayland));
+        let has_sources = is_wayland || !self.listing.borrow().sources.is_empty();
         let has_preview = self.png.borrow().is_some();
         self.sources.set_sensitive(enabled && has_sources);
         self.capture.set_sensitive(enabled && has_sources);
-        self.refresh.set_sensitive(enabled && x11);
+        self.refresh.set_sensitive(enabled && is_x11);
         self.discard.set_sensitive(enabled && has_preview);
         self.save.set_sensitive(enabled && has_preview);
     }
@@ -185,30 +226,42 @@ impl Window {
         listing.time = Instant::now();
         listing.sources.clear();
         self.sources.remove_all();
-        if let Ok(display) = &self.capture_display {
-            for index in 0..display.n_monitors() {
-                if let Some(monitor) = display.monitor(index) {
-                    let source = source(monitor);
-                    let model = source.identity.model();
-                    let model = model.as_deref().unwrap_or("モニター");
-                    let size = match source.area.pixels() {
-                        Ok((w, h)) => format!("{w} × {h}"),
-                        Err(_) => "取得範囲外".to_owned(),
-                    };
-                    self.sources
-                        .append_text(&format!("{} · {model} · {size}", index + 1));
-                    listing.sources.push(source);
+        match &self.capture_backend {
+            Ok(CaptureBackend::X11(display)) => {
+                for index in 0..display.n_monitors() {
+                    if let Some(monitor) = display.monitor(index) {
+                        let source = source(monitor);
+                        let model = source.identity.model();
+                        let model = model.as_deref().unwrap_or("モニター");
+                        let size = match source.area.pixels() {
+                            Ok((w, h)) => format!("{w} × {h}"),
+                            Err(_) => "取得範囲外".to_owned(),
+                        };
+                        self.sources
+                            .append_text(&format!("{} · {model} · {size}", index + 1));
+                        listing.sources.push(source);
+                    }
+                }
+                let message = if listing.sources.is_empty() {
+                    "取得できるモニターがありません。"
+                } else {
+                    "モニターを選んで取得してください。"
+                };
+                self.status.set_text(message);
+                if !listing.sources.is_empty() {
+                    self.sources.set_active(Some(0));
                 }
             }
-        }
-        let message = match self.capture_display {
-            Err(error) => capture_message(error),
-            Ok(_) if listing.sources.is_empty() => "取得できるモニターがありません。",
-            Ok(_) => "モニターを選んで取得してください。",
-        };
-        self.status.set_text(message);
-        if !listing.sources.is_empty() {
-            self.sources.set_active(Some(0));
+            Ok(CaptureBackend::Wayland) => {
+                self.sources
+                    .append_text("Wayland ポータル（権限・範囲を選択）");
+                self.sources.set_active(Some(0));
+                self.status
+                    .set_text("「取得」を押すと Wayland ポータルで権限と対象を選びます。");
+            }
+            Err(error) => {
+                self.status.set_text(capture_message(*error));
+            }
         }
         drop(listing);
         self.controls();
@@ -231,28 +284,164 @@ impl Window {
         if !self.idle() {
             return;
         }
-        let listing = self.listing.borrow();
-        let chosen = self
-            .sources
-            .active()
-            .and_then(|index| listing.sources.get(index as usize));
-        let Some(chosen) = chosen.cloned() else {
-            return;
-        };
-        let choice = Choice::new(listing.time, listing.generation, chosen.clone());
-        drop(listing);
+        match &self.capture_backend {
+            Ok(CaptureBackend::Wayland) => {
+                self.begin_wayland_capture();
+            }
+            Ok(CaptureBackend::X11(_)) => {
+                let listing = self.listing.borrow();
+                let chosen = self
+                    .sources
+                    .active()
+                    .and_then(|index| listing.sources.get(index as usize));
+                let Some(chosen) = chosen.cloned() else {
+                    return;
+                };
+                let choice = Choice::new(listing.time, listing.generation, chosen.clone());
+                drop(listing);
+                self.clear_preview();
+                self.activity.set(Activity::Capturing);
+                self.controls();
+                self.widget.hide();
+                // Wait for the native unmap, then let GTK dispatch pending display changes.
+                self.display.sync();
+                let weak = Rc::downgrade(self);
+                glib::idle_add_local_once(move || {
+                    if let Some(state) = weak.upgrade().filter(|state| !state.closing.get()) {
+                        state.finish_capture(choice, chosen);
+                    }
+                });
+            }
+            Err(_) => {}
+        }
+    }
+
+    fn begin_wayland_capture(self: &Rc<Self>) {
         self.clear_preview();
         self.activity.set(Activity::Capturing);
         self.controls();
         self.widget.hide();
-        // Wait for the native unmap, then let GTK dispatch pending display changes.
         self.display.sync();
-        let weak = Rc::downgrade(self);
-        glib::idle_add_local_once(move || {
-            if let Some(state) = weak.upgrade().filter(|state| !state.closing.get()) {
-                state.finish_capture(choice, chosen);
+
+        let seq = self.portal_seq.get().wrapping_add(1);
+        self.portal_seq.set(seq);
+
+        let Ok(connection) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
+        else {
+            self.finish_wayland_capture(Err(Error::Denied));
+            return;
+        };
+        let Some(unique_name) = connection.unique_name() else {
+            self.finish_wayland_capture(Err(Error::Denied));
+            return;
+        };
+        let sender = unique_name.trim_start_matches(':').replace('.', "_");
+        let token = format!("soda_shot_{}_{}", std::process::id(), seq);
+        let expected_path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
+        let cancellable = gio::Cancellable::new();
+
+        let signal_id = subscribe_portal_response(self, &connection, &expected_path, seq);
+        let weak_timeout = Rc::downgrade(self);
+        let timeout_id = glib::timeout_add_seconds_local_once(PORTAL_TIMEOUT_SECONDS, move || {
+            if let Some(state) = weak_timeout.upgrade() {
+                state.settle_portal(seq, Err(Error::Read));
             }
         });
+
+        self.pending_portal.replace(Some(PendingPortal {
+            seq,
+            connection: connection.clone(),
+            signal_id: Some(signal_id),
+            timeout_id: Some(timeout_id),
+            cancellable: cancellable.clone(),
+        }));
+
+        let options = glib::VariantDict::new(None);
+        options.insert("handle_token", &token);
+        options.insert("interactive", &true);
+        options.insert("modal", &true);
+        let args = glib::Variant::tuple_from_iter(["".to_variant(), options.end()]);
+
+        let weak = Rc::downgrade(self);
+        glib::MainContext::default().spawn_local(async move {
+            let reply = connection
+                .call_future(
+                    Some(PORTAL_BUS_NAME),
+                    PORTAL_OBJECT_PATH,
+                    PORTAL_SCREENSHOT_IFACE,
+                    "Screenshot",
+                    Some(&args),
+                    Some(glib::VariantTy::new("(o)").expect("valid dbus signature")),
+                    gio::DBusCallFlags::NONE,
+                    10_000,
+                )
+                .await;
+            let Some(state) = weak.upgrade() else {
+                return;
+            };
+            if cancellable.is_cancelled() || state.closing.get() {
+                return;
+            }
+            match reply {
+                Err(_) => state.settle_portal(seq, Err(Error::Denied)),
+                Ok(value) => {
+                    let Some((returned_path,)) = value.get::<(glib::variant::ObjectPath,)>() else {
+                        state.settle_portal(seq, Err(Error::Read));
+                        return;
+                    };
+                    if returned_path.as_str() != expected_path {
+                        let mut slot = state.pending_portal.borrow_mut();
+                        if let Some(pending) = slot.as_mut().filter(|p| p.seq == seq) {
+                            if let Some(old_id) = pending.signal_id.take() {
+                                pending.connection.signal_unsubscribe(old_id);
+                            }
+                            let new_id = subscribe_portal_response(
+                                &state,
+                                &pending.connection,
+                                returned_path.as_str(),
+                                seq,
+                            );
+                            pending.signal_id = Some(new_id);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn settle_portal(&self, seq: u64, result: Result<(gdk_pixbuf::Pixbuf, Vec<u8>), Error>) {
+        let mut slot = self.pending_portal.borrow_mut();
+        let Some(mut pending) = slot.take_if(|p| p.seq == seq) else {
+            return;
+        };
+        drop(slot);
+        pending.cleanup();
+        if self.closing.get() {
+            return;
+        }
+        self.finish_wayland_capture(result);
+    }
+
+    fn cancel_pending_portal(&self) {
+        if let Some(mut pending) = self.pending_portal.borrow_mut().take() {
+            pending.cleanup();
+        }
+    }
+
+    fn finish_wayland_capture(&self, image: Result<(gdk_pixbuf::Pixbuf, Vec<u8>), Error>) {
+        self.activity.set(Activity::Idle);
+        match image {
+            Ok((preview, png)) => {
+                self.image.set_from_pixbuf(Some(&preview));
+                self.image.show();
+                self.png.replace(Some(Arc::new(png)));
+                self.status.set_text("スクリーンショットを取得しました。");
+            }
+            Err(error) => self.status.set_text(capture_message(error)),
+        }
+        // Keep the Wayland portal entry intact so subsequent retries/captures stay enabled.
+        self.controls();
+        self.widget.show();
     }
 
     fn finish_capture(&self, mut choice: Choice<gdk::Monitor>, chosen: Source) {
@@ -269,7 +458,7 @@ impl Window {
             }
             Err(error) => self.status.set_text(capture_message(error)),
         }
-        // A new acquisition requires a freshly listed choice.
+        // A new acquisition requires a freshly listed choice on X11.
         self.listing.borrow_mut().sources.clear();
         self.sources.remove_all();
         self.controls();
@@ -281,7 +470,11 @@ impl Window {
         choice: &mut Choice<gdk::Monitor>,
         chosen: &Source,
     ) -> Result<gdk_pixbuf::Pixbuf, Error> {
-        let display = self.capture_display.as_ref().map_err(|error| *error)?;
+        let display = match &self.capture_backend {
+            Ok(CaptureBackend::X11(display)) => display,
+            Ok(CaptureBackend::Wayland) => return Err(Error::Unsupported),
+            Err(error) => return Err(*error),
+        };
         let x11 = display
             .downcast_ref::<gdkx11::X11Display>()
             .ok_or(Error::Read)?;
@@ -413,6 +606,7 @@ impl Window {
         if self.closing.replace(true) {
             return;
         }
+        self.cancel_pending_portal();
         self.widget.hide();
         self.clear_preview();
         let chooser = self.chooser.borrow_mut().take();
@@ -423,6 +617,107 @@ impl Window {
             gtk::main_quit();
         }
     }
+}
+
+fn subscribe_portal_response(
+    window: &Rc<Window>,
+    connection: &gio::DBusConnection,
+    request_path: &str,
+    seq: u64,
+) -> gio::SignalSubscriptionId {
+    let weak = Rc::downgrade(window);
+    connection.signal_subscribe(
+        Some(PORTAL_BUS_NAME),
+        Some(PORTAL_REQUEST_IFACE),
+        Some("Response"),
+        Some(request_path),
+        None,
+        gio::DBusSignalFlags::NONE,
+        move |_conn, _sender, _path, _iface, _signal, params| {
+            let Some(state) = weak.upgrade() else {
+                return;
+            };
+            let result = parse_portal_signal(params).and_then(|path| read_portal_file(&path));
+            state.settle_portal(seq, result);
+        },
+    )
+}
+
+fn parse_portal_signal(params: &glib::Variant) -> Result<PathBuf, Error> {
+    if params.n_children() < 2 {
+        return Err(Error::Read);
+    }
+    let response_code = params.child_value(0).get::<u32>().ok_or(Error::Read)?;
+    let results = params.child_value(1);
+    let dict = glib::VariantDict::new(Some(&results));
+    let uri = dict.lookup::<String>("uri").ok().flatten();
+    screenshot::validate_portal_response(response_code, uri.as_deref())
+}
+
+fn read_portal_file(path: &Path) -> Result<(gdk_pixbuf::Pixbuf, Vec<u8>), Error> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
+        .open(path)
+        .map_err(|_| Error::Read)?;
+    let meta = file.metadata().map_err(|_| Error::Read)?;
+    if !meta.is_file() {
+        return Err(Error::Read);
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_PORTAL_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::Read)?;
+    if bytes.len() as u64 > MAX_PORTAL_FILE_BYTES {
+        return Err(Error::PngLimit);
+    }
+
+    let loader = gdk_pixbuf::PixbufLoader::new();
+    let bad_bounds = Rc::new(Cell::new(false));
+    let bad_bounds_cb = Rc::clone(&bad_bounds);
+    loader.connect_size_prepared(move |loader, width, height| {
+        if width <= 0
+            || height <= 0
+            || screenshot::validate_dimensions(width as u32, height as u32).is_err()
+        {
+            bad_bounds_cb.set(true);
+            loader.set_size(1, 1);
+        }
+    });
+    for chunk in bytes.chunks(8192) {
+        if loader.write(chunk).is_err() {
+            let _ = loader.close();
+            return Err(if bad_bounds.get() {
+                Error::Bounds
+            } else {
+                Error::Pixels
+            });
+        }
+        if bad_bounds.get() {
+            let _ = loader.close();
+            return Err(Error::Bounds);
+        }
+    }
+    if loader.close().is_err() {
+        return Err(if bad_bounds.get() {
+            Error::Bounds
+        } else {
+            Error::Pixels
+        });
+    }
+    if bad_bounds.get() {
+        return Err(Error::Bounds);
+    }
+    let pixbuf = loader.pixbuf().ok_or(Error::Pixels)?;
+    if pixbuf.width() <= 0
+        || pixbuf.height() <= 0
+        || pixbuf.bits_per_sample() != 8
+        || pixbuf.colorspace() != gdk_pixbuf::Colorspace::Rgb
+    {
+        return Err(Error::Pixels);
+    }
+    screenshot::validate_dimensions(pixbuf.width() as u32, pixbuf.height() as u32)?;
+    prepare_image(pixbuf)
 }
 
 struct ServerGrab<'a> {
@@ -437,15 +732,19 @@ impl Drop for ServerGrab<'_> {
     }
 }
 
-fn capture_connection(display: &gdk::Display) -> Result<gdk::Display, Error> {
-    screenshot::x11_backend(display.type_().name())?;
-    let connection = gdk::Display::open(&display.name())
-        .and_then(|display| display.downcast::<gdkx11::X11Display>().ok())
-        .ok_or(Error::Read)?;
-    // A scaled GDK monitor truncates odd physical edges. Use a second
-    // connection for pixel coordinates while the GUI keeps its native scale.
-    connection.set_window_scale(1);
-    Ok(connection.upcast())
+fn open_capture_backend(display: &gdk::Display) -> Result<CaptureBackend, Error> {
+    match screenshot::linux_backend(display.type_().name())? {
+        DisplayBackend::X11 => {
+            let connection = gdk::Display::open(&display.name())
+                .and_then(|display| display.downcast::<gdkx11::X11Display>().ok())
+                .ok_or(Error::Read)?;
+            // A scaled GDK monitor truncates odd physical edges. Use a second
+            // connection for pixel coordinates while the GUI keeps its native scale.
+            connection.set_window_scale(1);
+            Ok(CaptureBackend::X11(connection.upcast()))
+        }
+        DisplayBackend::Wayland => Ok(CaptureBackend::Wayland),
+    }
 }
 
 fn source(identity: gdk::Monitor) -> Source {
@@ -544,13 +843,15 @@ fn physical_root_crop(
 
 fn capture_message(error: Error) -> &'static str {
     match error {
-        Error::Unsupported => "スクリーンショットの取得はX11で利用できます。",
+        Error::Unsupported => "スクリーンショットの取得はX11またはWaylandで利用できます。",
         Error::Expired | Error::Changed | Error::Used => {
             "モニターの選択が失効しました。一覧を更新してください。"
         }
         Error::Bounds => "選んだモニターの取得範囲が上限外です。",
         Error::Read | Error::Pixels | Error::Encode => "スクリーンショットを取得できませんでした。",
         Error::PngLimit => "取得した画像がPNGの8 MiB上限を超えました。",
+        Error::Cancelled => "Wayland ポータルでの取得を取り消しました。",
+        Error::Denied => "Wayland ポータルでの画面取得が許可されませんでした。",
     }
 }
 
