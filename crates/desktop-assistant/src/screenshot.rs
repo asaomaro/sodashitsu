@@ -2,7 +2,7 @@
 use std::{
     fs::OpenOptions,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -22,6 +22,14 @@ pub enum Error {
     Pixels,
     PngLimit,
     Encode,
+    Cancelled,
+    Denied,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayBackend {
+    X11,
+    Wayland,
 }
 
 pub fn x11_backend(display_type: &str) -> Result<(), Error> {
@@ -29,6 +37,73 @@ pub fn x11_backend(display_type: &str) -> Result<(), Error> {
         Ok(())
     } else {
         Err(Error::Unsupported)
+    }
+}
+
+pub fn linux_backend(display_type: &str) -> Result<DisplayBackend, Error> {
+    match display_type {
+        "GdkX11Display" => Ok(DisplayBackend::X11),
+        "GdkWaylandDisplay" => Ok(DisplayBackend::Wayland),
+        _ => Err(Error::Unsupported),
+    }
+}
+
+pub fn validate_dimensions(width: u32, height: u32) -> Result<(), Error> {
+    dimensions(width, height)
+}
+
+/// Validate an `org.freedesktop.portal.Request::Response` result for Screenshot.
+pub fn validate_portal_response(response_code: u32, uri: Option<&str>) -> Result<PathBuf, Error> {
+    match response_code {
+        0 => {}
+        1 => return Err(Error::Cancelled),
+        2 => return Err(Error::Denied),
+        _ => return Err(Error::Read),
+    }
+    let raw = uri.ok_or(Error::Read)?;
+    let encoded = if let Some(rest) = raw.strip_prefix("file://localhost/") {
+        rest
+    } else if let Some(rest) = raw.strip_prefix("file:///") {
+        rest
+    } else {
+        return Err(Error::Read);
+    };
+    let mut bytes = Vec::with_capacity(encoded.len() + 1);
+    bytes.push(b'/');
+    let raw_bytes = encoded.as_bytes();
+    let mut i = 0;
+    while i < raw_bytes.len() {
+        let byte = if raw_bytes[i] == b'%' {
+            if i + 2 >= raw_bytes.len() {
+                return Err(Error::Read);
+            }
+            let hi = hex_nibble(raw_bytes[i + 1]).ok_or(Error::Read)?;
+            let lo = hex_nibble(raw_bytes[i + 2]).ok_or(Error::Read)?;
+            i += 3;
+            (hi << 4) | lo
+        } else {
+            i += 1;
+            raw_bytes[i - 1]
+        };
+        if byte == 0 {
+            return Err(Error::Read);
+        }
+        bytes.push(byte);
+    }
+    let decoded = String::from_utf8(bytes).map_err(|_| Error::Read)?;
+    let path = PathBuf::from(decoded);
+    if !path.is_absolute() {
+        return Err(Error::Read);
+    }
+    Ok(path)
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
     }
 }
 
@@ -670,5 +745,54 @@ mod tests {
         assert_eq!(std::fs::read(&existing).unwrap(), sentinel);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn linux_backend_and_portal_response_validation() {
+        assert_eq!(linux_backend("GdkX11Display"), Ok(DisplayBackend::X11));
+        assert_eq!(
+            linux_backend("GdkWaylandDisplay"),
+            Ok(DisplayBackend::Wayland)
+        );
+        assert_eq!(linux_backend("GdkBroadwayDisplay"), Err(Error::Unsupported));
+
+        assert_eq!(validate_dimensions(1920, 1080), Ok(()));
+        assert_eq!(validate_dimensions(8193, 1), Err(Error::Bounds));
+        assert_eq!(validate_dimensions(4097, 4097), Err(Error::Bounds));
+
+        assert_eq!(validate_portal_response(1, None), Err(Error::Cancelled));
+        assert_eq!(validate_portal_response(2, None), Err(Error::Denied));
+        assert_eq!(validate_portal_response(3, None), Err(Error::Read));
+        assert_eq!(validate_portal_response(0, None), Err(Error::Read));
+
+        assert_eq!(
+            validate_portal_response(0, Some("file:///tmp/shot%20%E6%97%A5%E6%9C%AC.png")),
+            Ok(PathBuf::from("/tmp/shot 日本.png"))
+        );
+        assert_eq!(
+            validate_portal_response(0, Some("file://localhost/tmp/shot.png")),
+            Ok(PathBuf::from("/tmp/shot.png"))
+        );
+        // Reject non-localhost authority, non-file scheme, malformed %, and NUL byte
+        assert_eq!(
+            validate_portal_response(0, Some("file://evil.example/tmp/shot.png")),
+            Err(Error::Read)
+        );
+        assert_eq!(
+            validate_portal_response(0, Some("https://example.com/shot.png")),
+            Err(Error::Read)
+        );
+        assert_eq!(
+            validate_portal_response(0, Some("file:///tmp/bad%2")),
+            Err(Error::Read)
+        );
+        assert_eq!(
+            validate_portal_response(0, Some("file:///tmp/bad%ZZ.png")),
+            Err(Error::Read)
+        );
+        assert_eq!(
+            validate_portal_response(0, Some("file:///tmp/nul%00.png")),
+            Err(Error::Read)
+        );
     }
 }
