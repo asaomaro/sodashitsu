@@ -5,7 +5,7 @@
       AC: AC1, AC6, AC7
       対象: `/tmp/soda-node-reference-*`（隔離ビルド、リポジトリ外）, `.aidev/works/20261216-native-wsl-product-total-perf/{decisions.md,evidence/core-idle-sanity.json.gz}`
       検証: `sha256sum target/release/{soda,soda-desktop-assistant,soda-desktop-webview}`, `tools/perf/linux_tab_idle.py`（既定 5s/20 点・1/9/32 × 3 回）, `tools/perf/node_reference_artifact.py` 識別 JSON 生成, Electron 45・`soda-desktop-assistant`・合成拡張・`voice-python`・headless Chromium の WSLg `DISPLAY=:0` 起動確認
-- [ ] T2: 製品全体（待機・負荷）・デスクトップ待機・WebView 閉鎖の採取スクリプトと単体試験の実装、および `--quick` 事前確認
+- [x] T2: 製品全体（待機・負荷）・デスクトップ待機・WebView 閉鎖の採取スクリプトと単体試験の実装、および `--quick` 事前確認
       AC: AC1, AC2, AC3, AC4, AC5, AC7
       対象: `tools/perf/linux_paired_product_total.py`, `tools/perf/linux_webview_close.py`, `tools/perf/test_linux_paired_product_total.py`
       検証: `python3 -m py_compile tools/perf/linux_paired_product_total.py tools/perf/linux_webview_close.py`, `python3 tools/perf/test_linux_paired_product_total.py`（フル長合成マニフェストでの `tools/perf/protocol.py validate` 通過確認を含む）, `python3 tools/perf/test_protocol.py`, 各スクリプトの `--quick` 実行（実起動・role 分類・drain・閉鎖動作確認）
