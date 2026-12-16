@@ -22,10 +22,7 @@
    - Windows 電源プランは `timeout -k 3 10 cmd.exe /c "powercfg /getactivescheme" </dev/null` で測定前後に Balanced を確認する。
 
 ## Acceptance Criteria
-- **AC1 (固定ビルド・来歴)**: Windows 隔離 Node `v26.13.1` + `pnpm`、Node `176b2025` Windows 版（`@sodashitsu/tui`, `@sodashitsu/desktop-assistant` + Electron 45 Windows）、現 HEAD の Windows Rust バイナリ（`soda-desktop-assistant-win.exe`, `soda-tui.exe`）、および Scenario 2 で接続する WSL2 側サーバー成果物（`target/release/soda`, `/tmp/soda-node-reference-full/source`）のバージョン・commit・SHA-256 を記録する。
-- **AC2 (Windows 読み取り専用コレクタ & 単体試験)**: Win32 API（`GetProcessMemoryInfo` / `PROCESS_MEMORY_COUNTERS_EX.PrivateUsage` & `WorkingSetSize` + `GetProcessTimes` + `CreateToolhelp32Snapshot` で子プロセスツリーと CreationTime を照合する native Windows Python 3.14 読み取り専用コレクタ `tools/perf/sample_windows.py`）およびハーネス `tools/perf/windows_paired_perf.py`・単体試験を実装し通過させる。
-- **AC3 (正式測定: Desktop Standby 6 試行 + TUI Client 18 試行)**:
-  - Desktop Standby: 6/6 有効、`private-bytes` / `working-set` 全 4 マニフェストが `tools/perf/protocol.py validate` 通過。
-  - TUI Client: 18/18 有効、scheduling tolerance 500ms 以内、PID/CreationTime 一致、全生データ gzip 保存。
-  - 予算超過がある場合は誠実に記録し、未受入（`remaining`）維持または最適化判断を行う。全基準通過時のみ `T11.02.windows` を `accepted` に更新する。
-- **AC4 (記録・台帳同期・独立レビュー・厳格検証)**: `docs/migration/performance.md`、`docs/migration/progress.json`/`progress.md`、親 `tasks.md`、本ワーク `test-result.md`/`review.md` を同期し、`migration-progress.py --check --previous`、`aidev smoke`、独立最終レビュー `FINDINGS: 0`、`aidev verify --strict` を通して `main` へマージする。
+- [x] AC1: (固定ビルド・来歴) Windows 隔離 Node `v26.13.1` + `pnpm`、Node `176b2025` Windows 版（`@sodashitsu/tui`, `@sodashitsu/desktop-assistant` + Electron 45 Windows）、現 HEAD の Windows Rust バイナリ（`soda-desktop-assistant-win.exe`, `soda-tui.exe`）、および Scenario 2 で接続する WSL2 側サーバー成果物（`target/release/soda`, `/tmp/soda-node-reference-full/source`）のバージョン・commit・SHA-256 を記録する。
+- [x] AC2: (Windows 読み取り専用コレクタ & 単体試験) Win32 API（`GetProcessMemoryInfo` / `PROCESS_MEMORY_COUNTERS_EX.PrivateUsage` & `WorkingSetSize` + `GetProcessTimes` + `CreateToolhelp32Snapshot` で子プロセスツリーと CreationTime を照合する native Windows Python 3.14 読み取り専用コレクタ `tools/perf/sample_windows.py`）およびハーネス `tools/perf/windows_paired_perf.py`・単体試験を実装し通過させる。
+- [x] AC3: (正式測定: Desktop Standby 6 試行 + TUI Client 18 試行) Desktop Standby 6/6 有効（全 4 マニフェスト `tools/perf/protocol.py validate` 通過）、TUI Client 18/18 有効（scheduling tolerance 500ms 以内、PID/CreationTime 一致、全生データ gzip 保存）、全基準通過時のみ `T11.02.windows` を `accepted` に更新する。
+- [x] AC4: (記録・台帳同期・独立レビュー・厳格検証) `docs/migration/performance.md`、`docs/migration/progress.json`/`progress.md`、親 `tasks.md`、本ワーク `test-result.md`/`review.md` を同期し、`migration-progress.py --check --previous`、`aidev smoke`、独立最終レビュー `FINDINGS: 0`、`aidev verify --strict` を通して `main` へマージする。

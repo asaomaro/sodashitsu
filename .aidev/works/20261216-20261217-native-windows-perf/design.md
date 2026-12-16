@@ -1,6 +1,6 @@
 # Design: 20261216-20261217-native-windows-perf (`T11.02.windows`)
 
-## 1. Windows 隔離ビルド環境
+## 1. Windows 隔離ビルド環境 (AC1)
 - **Node `v26.13.1` + `pnpm`（Windows 隔離）**:
   - `https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip` を `%TEMP%\soda-win-node-26.13.1\` へ展開（システム `C:\Program Files\nodejs` は不変更）。
   - 同ディレクトリ内の `corepack` または隔離 `npm --prefix` で `pnpm` を導入する。
@@ -10,7 +10,7 @@
   - `%USERPROFILE%\.cargo\bin\cargo.exe build --release --locked --target-dir %TEMP%\soda-win-target -p sodashitsu-desktop-assistant --bin soda-desktop-assistant-win -p sodashitsu-tui --bin soda-tui`
   - 成果物 `soda-desktop-assistant-win.exe` および `soda-tui.exe` の SHA-256 を記録する。
 
-## 2. Windows 読み取り専用コレクタ (`tools/perf/sample_windows.py`)
+## 2. Windows 読み取り専用コレクタ (`tools/perf/sample_windows.py`) (AC2)
 - Windows ネイティブ Python (`C:\Python314\python.exe`) の `ctypes` で Win32 API を直接呼び出す読み取り専用コレクタ（対象プロセスの起動・終了・環境読取りを行わない）:
   - プロセスツリー列挙: `kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` で root PID 配下の全子孫 PID（Electron の GPU/Renderer/Utility 子プロセスを含む）を収集する。
   - プロセス同一性照合: `kernel32.GetProcessTimes` の `CreationTime`（64-bit FILETIME）を PID と組にして記録し、PID 再利用を拒否する。
@@ -22,7 +22,7 @@
   - プロセスハンドル権限は `PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ`（失敗時 `PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`）を用い、測定開始前後のプロセスツリー（PID + CreationTime）の安定性を記録・検証する。
   - 出力: 各サンプルに `elapsedMs`, `privateBytes`, `workingSetBytes`, `cpuPercent`, `pidCount` を記録する JSON fragment。
 
-## 3. ペア測定ハーネス (`tools/perf/windows_paired_perf.py`)
+## 3. ペア測定ハーネス (`tools/perf/windows_paired_perf.py`) (AC3, AC4)
 - **Scenario 1: `desktop-standby`（`native-desktop`, pane 0, WebView closed）**:
   - Rust: `soda-desktop-assistant-win.exe portrait` を隔離 `LOCALAPPDATA`/`USERPROFILE`/`APPDATA` 環境変数で起動し（`portrait` は `--config` を受け付けず環境変数で隔離する）、Win32 ウィンドウ表示確認後に `sample_windows.py` で 60s warmup + 180s @ 1s を採取し、終了時は `WM_CLOSE` で正常終了。
   - Node: `%TEMP%\soda-win-node-ref\source\packages\desktop-assistant` の Electron 45 Windows アプリを隔離 `APPDATA`/`LOCALAPPDATA`/`USERPROFILE` で通常起動し（WebView 閉・ペイン 0、不要なサンドボックス無効化フラグは付けず実使用フラグを `metadata.effectiveSettings` に記録）、ルート Electron PID 配下の全プロセスツリーを `sample_windows.py` で 60s warmup + 180s @ 1s 採取し終了。
