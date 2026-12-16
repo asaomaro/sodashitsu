@@ -1777,12 +1777,16 @@
         {
           "id": "T9.02.extra-input",
           "title": "Linuxの追加端末・IMEで入力する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "docs/tui.md",
+            ".aidev/works/20261216-20261217-native-tui-extra-input/test-result.md",
+            ".aidev/works/20261216-20261217-native-tui-extra-input/review.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。追加キー拡張、Wayland等を実環境で確認。",
+          "progressNote": "2026-12-17受入: Kitty keyboard protocol拡張（CSI uサブパラメータ・:1/:2受理・:3 release抑止・shiftedキー・空修飾子・ロック修飾ビット除去・機能キー:event_type正規化と無修飾P..S SS3・43/43単体試験）に加え、実IBus/Mozc+GTK VTE（scripts/smoke_terminal_ibus_ime.py）および実Wayland Sway+foot (CSI > 3 u)+wtype（scripts/smoke_terminal_wayland_input.py）でpreedit非漏洩・単一確定・拡張キー非重複・stty -g復元を確認。",
           "weight": "1/12"
         },
         {

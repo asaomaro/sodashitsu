@@ -1213,7 +1213,7 @@ fn known_csi_key(bytes: &[u8]) -> bool {
         return false;
     };
     body.iter()
-        .all(|byte| byte.is_ascii_digit() || *byte == b';')
+        .all(|byte| byte.is_ascii_digit() || matches!(*byte, b';' | b':'))
         && (matches!(final_byte, b'A'..=b'D' | b'F' | b'H' | b'P'..=b'S' | b'Z')
             || *final_byte == b'~' && !body.is_empty())
 }
@@ -1306,7 +1306,11 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
     }
     let extended = match final_byte {
         b'u' => !params.is_empty(),
-        b'~' => matches!(params.strip_prefix(b"27"), Some([] | [b';' | b':', ..])),
+        b'~' => {
+            matches!(params.strip_prefix(b"27"), Some([] | [b';' | b':', ..]))
+                || params.contains(&b':')
+        }
+        b'A'..=b'D' | b'F' | b'H' | b'P'..=b'S' => params.contains(&b':'),
         _ => false,
     };
     if csi && extended {
