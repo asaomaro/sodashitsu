@@ -3270,13 +3270,16 @@
         {
           "id": "T11.02.windows",
           "title": "Windowsで対象の性能を正式比較する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
             "docs/migration/performance.md",
+            ".aidev/works/20261216-20261217-native-windows-perf/test-result.md",
+            ".aidev/works/20261216-20261217-native-windows-perf/review.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。対応機能、対象群、メモリ単位、試行、失敗・未測定を記録。",
+          "progressNote": "2026-12-17受入: Windows 11 正式比較（全24試行 failure=0）。Desktop Standby (6試行, 4マニフェスト検証通過) Private Bytes 1.40 vs 144.75 MiB (0.0097x) / Working Set 9.92 vs 380.10 MiB (0.0261x) / CPU 0.000% vs 0.107%、TUI Client 1/9/32p (18試行) Private Bytes 0.0161x/0.0154x/0.0158x / CPU 0.000〜0.006% で全予算通過。Windows server-tui は Rust soda serve が Linux/WSL2 専用のため比較不成立として明示記録。",
           "weight": "1/10"
         },
         {

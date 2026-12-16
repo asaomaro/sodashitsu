@@ -143,3 +143,18 @@ Rustの全9試行が5%の増加予算を満たした。固定実行物はNode版
 - **製品全体アイドル（1・9・32 ペイン、18 試行）**: PSS は Node 1000.99 / 1232.57 / 1374.26 MiB → Rust **572.06 / 701.60 / 780.77 MiB**（**0.571× / 0.569× / 0.568×**, 全通過）。CPU は Node 3.101% / 3.901% / 6.656% → Rust **2.140% / 2.376% / 3.283%**（**0.690× / 0.609× / 0.493×**, 全通過。32 ペインは修正前 55.810% から 1/17 に削減）。
 - **製品全体負荷（1・9・32 ペイン、18 試行）**: PSS は Node 1198.89 / 1444.62 / 1597.58 MiB → Rust **836.96 / 1021.74 / 1107.63 MiB**（**0.698× / 0.707× / 0.693×**, 全通過）。CPU は Node 542.040% / 521.649% / 509.816% → Rust **469.054% / 415.158% / 374.998%**（**0.865× / 0.796× / 0.736×**, 全通過）。
 - **ネイティブデスクトップ待機（AC4）・WebView 閉鎖（AC5）**: `soda-desktop-assistant` / `soda-desktop-webview` は不変更（SHA-256 一致確認）のため上記正式結果（0.069× PSS / 0.000% CPU、30/30 最大 537.6 ms）を継承。
+
+## Windows 11 正式比較・受入（2026-12-17 `T11.02.windows` 受入）
+
+- **根拠**: `.aidev/works/20261216-20261217-native-windows-perf/test-result.md`、`evidence/formal-windows-desktop-standby.json.gz`（SHA-256 `34699d29...`）、`evidence/formal-windows-tui-client.json.gz`（SHA-256 `478c9330...`）
+- **条件**: Windows 11 (`Windows-11-10.0.26300-SP0`), AMD 24 論理コア, 電源プラン `Balanced`（測定前後で `powercfg /getactivescheme` 確認）。Node 参照版 `176b2025`（Windows 隔離 Node `v26.13.1` + Electron 45 Windows）vs Rust 最新版（`soda-desktop-assistant-win.exe` SHA `dce68e8d...` / `soda-tui.exe` SHA `b96c7a0c...`）。Win32 読み取り専用コレクタ `tools/perf/sample_windows.py` により 60s warmup + 180s @ 1s × 3 往復交互、全 24 試行 `failure=0`・`scheduleErrors=0`。
+- **Desktop Standby（`native-desktop`, ペイン 0, WebView 閉, 6 試行, 全 4 マニフェスト `protocol.py validate` 通過）**:
+  - Private Bytes: Rust **1.40 MiB** vs Node **144.75 MiB**（**0.0097×**, -99.0%, 予算 ≤ 0.50× **PASS**）
+  - Working Set: Rust **9.92 MiB** vs Node **380.10 MiB**（**0.0261×**, -97.4%, 予算 ≤ 0.60× **PASS**）
+  - 平均 CPU%: Rust **0.000%** vs Node **0.107%**（予算 ≤ 0.500% **PASS**）
+- **TUI Client（1・9・32 ペイン構成待機, 132×43, scrollback 5000, 18 試行, WSL2 サーバー接続）**:
+  - 1p（完全同条件）: Private Bytes **1.37 vs 84.93 MiB**（**0.0161×**, 予算 ≤ 0.70× **PASS**）、Working Set **7.22 vs 78.61 MiB**（0.0919×）、CPU **0.000% vs 0.017%**（**PASS**）
+  - 9p（Rust 単一ペイン attach vs Node タブ全体描画）: Private Bytes **1.35 vs 87.95 MiB**（**0.0154×**, **PASS**）、Working Set **7.23 vs 81.43 MiB**（0.0888×）、CPU **0.003% vs 0.020%**（**PASS**）
+  - 32p（Rust 単一ペイン attach vs Node タブ全体描画）: Private Bytes **1.50 vs 94.98 MiB**（**0.0158×**, **PASS**）、Working Set **7.34 vs 88.11 MiB**（0.0833×）、CPU **0.006% vs 0.014%**（**PASS**）
+- **Windows `server-tui`**: **比較不成立**（Rust `soda serve` は Linux/WSL2 専用のため Windows ネイティブサーバーが存在しない。2026-12-16 利用者判断に基づき明示記録）。
+
