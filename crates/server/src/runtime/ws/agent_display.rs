@@ -26,6 +26,7 @@ struct Scope {
     _owner: Arc<()>,
     panes: Vec<(Pane, watch::Receiver<DisplayValue>, bool, BindingRun)>,
     domain: watch::Receiver<Arc<sodashitsu_domain::SessionDocument>>,
+    last_rows: Vec<Value>,
 }
 impl Screen {
     pub(super) async fn next(&mut self) {
@@ -182,8 +183,16 @@ impl Screen {
                         panes.push((*pane, rx, false, run));
                     }
                     shared.panes.call(lease.secret(), Operation::DisplayInterest(input.panes, grant.clone(), caller, Arc::downgrade(&owner))).await?;
-                    let mut scope = Scope { id: input.subscription_id, grant: grant.clone(), _owner: owner, panes, domain: shared.panes.changed() };
+                    let mut scope = Scope {
+                        id: input.subscription_id,
+                        grant: grant.clone(),
+                        _owner: owner,
+                        panes,
+                        domain: shared.panes.changed(),
+                        last_rows: Vec::new(),
+                    };
                     let (rows, authority) = Self::rows(&mut scope, shared)?;
+                    scope.last_rows = rows.clone();
                     self.current = Some(scope);
                     Ok((grant, json!({"id":id,"result":{"subscription_id":input.subscription_id,"rows":rows}}), Some(authority)))
                 }
@@ -212,6 +221,10 @@ impl Screen {
     ) -> Result<(), ()> {
         let scope = self.current.as_mut().ok_or(())?;
         let (rows, authority) = Self::rows(scope, shared).map_err(|_| ())?;
+        if rows == scope.last_rows {
+            return Ok(());
+        }
+        scope.last_rows = rows.clone();
         send_scoped(
             socket,
             shared,

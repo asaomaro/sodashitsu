@@ -15,6 +15,13 @@
   - 修正前負対照: 9 ペインの `agent_display_watch`（> 1024 バイト）を送ると修正前は 1008 切断されることを確認する。
   - 修正後: 9 ペインおよび 64 ペイン（`MAX_PANES`）が正常応答し、`WATCH_REQUEST_BYTES` 超過の不正大型フレームは 1008 で拒否されることを確認する。
 
+- `crates/server/src/runtime/ws/agent_display.rs`:
+  - `Scope` に `last_rows: Vec<Value>` を保持し、`AgentDisplayWatch` 初回応答時に `scope.last_rows = rows.clone()` を記録する。
+  - `Screen::deliver()` で算出した `rows` が `scope.last_rows` と完全一致する場合（例: 全ペインが `Absent` のままプローブの `captured_at` だけ更新された場合）は `agent_display_changed` の送信をスキップする。`Observed`（`observed_at_ms`/`expires_at_ms`/`state`/`name` 等が変化）や `Absent`↔`Unknown`/`Observed` の状態遷移は `rows != scope.last_rows` となるため確実に配信される。
+  - これにより 32 ペイン定常アイドル時に毎秒約 8 回発生していた空振り `agent_display_changed` 送信と 32 ペイン Vue リアクティブ再計算を抑止する。
+- `crates/server/src/runtime/panes/hub.rs`:
+  - `display_sample()` は `candidates.len() > 16` のとき `display_due` を `135ms`（≤ `STARTS_PER_SECOND` = 8/s の範囲内で、32 ペイン 1 周 ≈ 4.32s < `FRESH_MS` = 5.0s）に調整し、20 ペイン以上のアイドル時に全ペインが `"absent"` ↔ `"unknown"` 間で期限切れフリップし続ける現象を防ぐ。
+
 ## 2. `NativeDisplay.paint()` の不要な xterm オプション再代入抑止
 - `web/src/terminal.ts`:
   - プライベートキャッシュは持たず、`paint()` 内で `this.term.options` の現在値と直接比較する（`TerminalRegistry.setTheme()` 等による外部からの `term.options.theme` 上書きと常に整合させるため）。
