@@ -1,8 +1,8 @@
 schema: 11
 slug: 20261216-native-wsl-product-total-cpu-opt
 parent: 20261115-native-sodashitsu
-current: tasks
-approved: [requirements, design, tasks]
+current: review
+approved: [requirements, design, tasks, coding, test, review]
 mode: autonomous
 profile: full
 humanGates: []

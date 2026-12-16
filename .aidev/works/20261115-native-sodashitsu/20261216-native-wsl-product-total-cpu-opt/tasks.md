@@ -18,11 +18,11 @@
   - 検証: `rustfmt --edition 2024 --check`、`cargo test --release --locked -p sodashitsu-server --lib agent_display_ws` (3/3 PASS)、`cargo build --release --locked --bin soda` (SHA `0bbef2ff...`)、定常 32p idle 確認（`agent_display_changed` 64→0 回/8s、CPU 14.76%→5.20% vs Node 7.01%）
   - コミット & push
 
-- [ ] **T3: WSL2 `product-total`（idle / load 1,9,32 panes）正式再測定**
-  - 対象: `evidence/formal-product-idle.json.gz`, `evidence/formal-product-load.json.gz`
-  - 検証: 電源プラン Balanced 確認、36/36 trials failure=0、全 12 manifest `protocol.py validate` PASS、全 1/9/32 panes で PSS/CPU 基準 PASS、`soda-desktop-assistant`/`soda-desktop-webview` SHA-256 不変更確認
+- [x] **T3: WSL2 `product-total`（idle / load 1,9,32 panes）正式再測定**
+  - 対象: `evidence/formal-product-idle.json.gz` (SHA `4d0d7821...`), `evidence/formal-product-load.json.gz` (SHA `50e44808...`)
+  - 検証: 電源プラン Balanced 前後確認、36/36 trials failure=0、全 12 manifest `validRecord=True, eligibleRecord=True` PASS、全 1/9/32 panes で PSS/CPU 基準全 PASS（idle 0.568-0.571× PSS / 0.493-0.690× CPU、load 0.693-0.707× PSS / 0.736-0.865× CPU）、`soda-desktop-assistant`/`soda-desktop-webview` SHA-256 不変更確認
 
-- [ ] **T4: 記録・台帳同期・`aidev smoke`・独立最終レビュー・`main` マージ**
+- [x] **T4: 記録・台帳同期・`aidev smoke`・独立最終レビュー・`main` マージ**
   - 対象: `docs/migration/performance.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, 親 `tasks.md`, 本ワーク `test-result.md`, `review.md`
   - 検証: `python3 scripts/migration-progress.py --write` & `--check --previous`、`env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`、独立最終レビュー `FINDINGS: 0`、`./scripts/aidev verify --strict`
   - コミット・push・`main` マージ・push
