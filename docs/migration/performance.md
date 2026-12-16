@@ -125,3 +125,13 @@ Rust版のp95は同条件のNode版から42.3〜85.7%短縮し、全条件で予
 | 32 | 6.77% | 0.27% |
 
 Rustの全9試行が5%の増加予算を満たした。固定実行物はNode版 `176b2025` とRust版 `eed0a514`。 [固定条件、試行ごとの値と全生データ](../../.aidev/works/20261123-native-paired-linux-stability/test-result.md)
+
+## WSL2の製品全体・デスクトップ待機・WebView閉鎖（2026-12-16 正式測定・受入見送り）
+
+固定Node版 `176b2025`（Electron 45.1.0・常駐 Python `worker.py`・合成 Node 拡張・headless Chromium Vue）と現HEAD Rust版（`686ee0a4`、`soda` / `soda-desktop-assistant` / `soda-desktop-webview`・同一合成 Node 拡張・VOICEVOX CORE 0.17.1 オンデマンド話者一覧・同一 headless Chromium Vue）を WSLg XWayland（`DISPLAY=:0`, `GDK_BACKEND=x11`、Balanced 電源プラン前後照合）で交互に計 72 試行採取し、全マニフェストが `tools/perf/protocol.py validate` を通過した。[全実測・生データSHA-256](../../.aidev/works/20261216-native-wsl-product-total-perf/test-result.md)
+
+- **ネイティブデスクトップ待機（ペイン 0・WebView 閉、6 試行）**: Node Electron 45 PSS 353.13 MiB / CPU 0.043% に対し、Rust GTK は PSS **24.38 MiB**（**0.069×**, -93.1% ≪ 予算 0.60×）/ CPU **0.000%**（≪ 予算 0.500%）。全通過。
+- **WebView 閉鎖（30 回、予算 ≤5.0 秒）**: 最大 **537.6 ms**・p95 **402.0 ms**。30/30 で `WM_DELETE_WINDOW` 実閉鎖・WebKit 子回収・同一 `run_id` の PTY 継続・再接続を確認。全通過。
+- **製品全体アイドル（1・9・32 ペイン、18 試行）**: PSS は Node 996.35 / 1245.89 / 1384.99 MiB → Rust **578.91 / 820.27 / 1032.81 MiB**（**0.581× / 0.658× / 0.746×**, 全通過）。CPU は 1 ペイン（2.577% → 1.933%, 通過）に対し、9・32 ペインは **31.453% / 55.810%** で予算（≤1.05B）を超過。
+- **製品全体負荷（1・9・32 ペイン、18 試行）**: PSS は Node 1201.71 / 1459.75 / 1616.97 MiB → Rust **807.41 / 1011.34 / 1135.86 MiB**（**0.672× / 0.693× / 0.702×**, 全通過）。CPU は 9 ペイン（406.8% → 341.7%, 通過）に対し、1・32 ペインは **512.7% / 453.1%** で予算（≤1.05B）を超過。
+- 製品全体 CPU 超過があるため `T11.02.wsl-full` は未受入（`remaining`）を維持し、マルチペイン Web 描画 CPU の最適化を後続 work で扱う。

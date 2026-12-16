@@ -9,11 +9,11 @@
       AC: AC1, AC2, AC3, AC4, AC5, AC7
       対象: `tools/perf/linux_paired_product_total.py`, `tools/perf/linux_webview_close.py`, `tools/perf/test_linux_paired_product_total.py`
       検証: `python3 -m py_compile tools/perf/linux_paired_product_total.py tools/perf/linux_webview_close.py`, `python3 tools/perf/test_linux_paired_product_total.py`（フル長合成マニフェストでの `tools/perf/protocol.py validate` 通過確認を含む）, `python3 tools/perf/test_protocol.py`, 各スクリプトの `--quick` 実行（実起動・role 分類・drain・閉鎖動作確認）
-- [ ] T3: コミット済み候補での正式測定実行（製品全体アイドル 18 試行・製品全体負荷 18 試行・デスクトップ待機 6 試行・WebView 閉鎖 30 回）と生データ保存・検証
+- [x] T3: コミット済み候補での正式測定実行（製品全体アイドル 18 試行・製品全体負荷 18 試行・デスクトップ待機 6 試行・WebView 閉鎖 30 回）と生データ保存・検証
       AC: AC1, AC2, AC3, AC4, AC5, AC7
       対象: `.aidev/works/20261216-native-wsl-product-total-perf/evidence/*.json.gz`, `.aidev/works/20261216-native-wsl-product-total-perf/test-result.md`
       検証: 電源プラン前後 Balanced 照合、`tools/perf/protocol.py validate` 全マニフェスト通過、予算判定（1.05 / 0.60 / 0.80・0.5% / 5.0s）、展開後 SHA-256 記録
-- [ ] T4: 進捗台帳（`T11.02.wsl-full` 受入および `T11.02.load` 根拠補完）・`docs/migration/performance.md`・親台帳同期、独立最終レビュー、マージ
+- [x] T4: 進捗台帳（`T11.02.wsl-full` 受入および `T11.02.load` 根拠補完）・`docs/migration/performance.md`・親台帳同期、独立最終レビュー、マージ
       AC: AC8
       対象: `docs/migration/progress.json`, `docs/migration/progress.md`, `docs/migration/performance.md`, `.aidev/works/20261115-native-sodashitsu/tasks.md`, `.aidev/works/20261216-native-wsl-product-total-perf/{decisions.md,test-result.md,review.md}`
       検証: `python3 scripts/migration-progress.py --check --previous <base>`, 独立最終レビュー（`FINDINGS: 0`）, `./scripts/aidev verify --strict`
