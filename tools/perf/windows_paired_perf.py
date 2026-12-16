@@ -396,29 +396,36 @@ def launch_wsl_server(side: str, panes: int, args, root: Path, settings: dict):
                 url, "POST", "/api/v1/workspaces", {"cwd": str(work_dir), "shell": str(pane_script)}, cookie
             )
             assert c == 201, (c, w)
-            pane0 = w["pane_id"]
+            pane_ids: list[str] = [w["pane_id"]]
+            extra_pane_dirs = root / "rust-panes"
+            extra_pane_dirs.mkdir(mode=0o700)
 
             def split_rust(pane: str, remaining: int, direction: str) -> None:
                 if remaining <= 1:
                     return
-                left = remaining // 2
-                right = remaining - left
-                before_ids = {
-                    p["id"]
-                    for p in rust_tab.http_json(url, "/api/v1/session", cookie)["workspaces"][0]["tabs"][0]["panes"]
-                }
-                rust_tab.edit(url, cookie, {"op": "split_pane", "pane_id": pane, "direction": direction})
-                after_ids = {
-                    p["id"]
-                    for p in rust_tab.http_json(url, "/api/v1/session", cookie)["workspaces"][0]["tabs"][0]["panes"]
-                }
-                created = next(iter(after_ids - before_ids))
-                nxt = "vertical" if direction == "horizontal" else "horizontal"
-                split_rust(pane, left, nxt)
-                split_rust(created, right, nxt)
+                first_count = remaining // 2
+                folder = extra_pane_dirs / f"p{panes:02d}{len(pane_ids):02d}"
+                folder.mkdir(mode=0o700)
+                res = rust_tab.edit(
+                    url,
+                    cookie,
+                    {
+                        "op": "split_pane",
+                        "pane_id": pane,
+                        "direction": direction,
+                        "ratio": first_count / remaining,
+                        "cwd": str(folder),
+                        "shell": str(pane_script),
+                    },
+                )
+                partner = res["pane_id"]
+                pane_ids.append(partner)
+                opposite = "down" if direction == "right" else "right"
+                split_rust(pane, first_count, opposite)
+                split_rust(partner, remaining - first_count, opposite)
 
-            split_rust(pane0, panes, "horizontal")
-            yield {"url": url, "session": session, "token": token, "pane0": pane0}
+            split_rust(pane_ids[0], panes, "right")
+            yield {"url": url, "session": session, "token": token, "pane0": pane_ids[0]}
         else:
             srv_port = free_port()
             node_entry = args.wsl_node_source / "packages/server/dist/main.js"
