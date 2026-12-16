@@ -41,6 +41,7 @@ from node_reference_artifact import identify  # noqa: E402
 from protocol import validate  # noqa: E402
 from sample_linux import collect  # noqa: E402
 import smoke_machine_ssh as ssh_smoke  # noqa: E402
+from smoke_terminal_tab import edit as edit_workspace  # noqa: E402
 
 EXT_MARKER = "soda-perf-ext.mjs"
 PANE_FIXTURE_MARKER = "soda-perf-pane-fixture.py"
@@ -391,33 +392,46 @@ def launch_product_total(side: str, panes: int, args, root: Path, settings: dict
             cookie = hdrs["set-cookie"].split(";")[0]
             session = cookie.split("=", 1)[1]
 
-            # Create panes (1 workspace, N tabs of 1 pane each with synthetic echo fixture)
-            pane_ids: list[str] = []
+            # Create panes in Tab 1 using the exact same binary-tree split as node_reference_layout.mjs
+            c, _, w = ssh_smoke.http(
+                url, "POST", "/api/v1/workspaces", {"cwd": str(work_dir), "shell": str(pane_script)}, cookie
+            )
+            assert c == 201, (c, w)
+            ws_id = w["workspace_id"]
+            first_tab_id = w["tab_id"]
+            pane_ids: list[str] = [w["pane_id"]]
+            extra_pane_dirs = root / "rust-panes"
+            extra_pane_dirs.mkdir(mode=0o700)
+
+            def split_rust(pane: str, remaining: int, direction: str) -> None:
+                if remaining == 1:
+                    return
+                first_count = remaining // 2
+                folder = extra_pane_dirs / f"p{panes:02d}{len(pane_ids):02d}"
+                folder.mkdir(mode=0o700)
+                res = edit_workspace(
+                    url,
+                    cookie,
+                    {
+                        "op": "split_pane",
+                        "pane_id": pane,
+                        "direction": direction,
+                        "ratio": first_count / remaining,
+                        "cwd": str(folder),
+                        "shell": str(pane_script),
+                    },
+                )
+                partner = res["pane_id"]
+                pane_ids.append(partner)
+                opposite = "down" if direction == "right" else "right"
+                split_rust(pane, first_count, opposite)
+                split_rust(partner, remaining - first_count, opposite)
+
+            split_rust(pane_ids[0], panes, "right")
             run_ids: list[str] = []
-            ws_id = None
-            first_tab_id = None
-            for i in range(panes):
-                if i == 0:
-                    c, _, w = ssh_smoke.http(
-                        url, "POST", "/api/v1/workspaces", {"cwd": str(work_dir), "shell": str(pane_script)}, cookie
-                    )
-                    assert c == 201, (c, w)
-                    ws_id = w["workspace_id"]
-                    first_tab_id = w["tab_id"]
-                    pid = w["pane_id"]
-                else:
-                    c, _, t = ssh_smoke.http(
-                        url,
-                        "POST",
-                        "/api/v1/terminal-launch",
-                        {"intent": {"kind": "add_tab", "workspace_id": ws_id}, "cwd": {"policy": "path", "path": str(work_dir)}},
-                        cookie,
-                    )
-                    assert c == 200, (c, t)
-                    pid = t["pane_id"]
+            for pid in pane_ids:
                 c2, _, pst = ssh_smoke.http(url, "GET", f"/api/v1/panes/{pid}/status", cookie=cookie)
                 assert c2 == 200 and pst["status"] == "running"
-                pane_ids.append(pid)
                 run_ids.append(pst["run_id"])
 
             # Launch Rust TUI in a real outer PTY (132x43, controlling tty)
