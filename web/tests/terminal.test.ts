@@ -148,3 +148,32 @@ it('replays the captured same-run image history trim with aligned widget rows',a
   }
   expect(count).toBe(2);
 });
+
+it('skips redundant term.options.theme writes on unchanged frames while respecting external theme overwrites',async()=>{
+  const {term,display}=fixture();
+  let themeWrites=0;
+  let storedTheme=term.options.theme;
+  Object.defineProperty(term.options,'theme',{
+    configurable:true,
+    get:()=>storedTheme,
+    set:(value)=>{themeWrites++;storedTheme=value;},
+  });
+  const first=snapshot([nativeRow('a','aa')]);
+  await display.apply(first);
+  expect(themeWrites).toBe(1);
+  // Same theme/palette on subsequent frames must not trigger redundant xterm theme writes.
+  const second=snapshot([nativeRow('b','bb')]);(second as {reset:boolean}).reset=false;
+  await display.apply(second);
+  expect(themeWrites).toBe(1);
+  // External overwrite (e.g., TerminalRegistry.setTheme) must be detected and re-synced on next apply.
+  storedTheme={...storedTheme,background:'#112233'};
+  const third=snapshot([nativeRow('c','cc')]);(third as {reset:boolean}).reset=false;
+  await display.apply(third);
+  expect(themeWrites).toBe(2);
+  // Explicit palette change must also write the updated theme.
+  const fourth=snapshot([nativeRow('d','dd')]);(fourth as {reset:boolean}).reset=false;
+  fourth.header.palette=[['background',[1,2,3]]];
+  await display.apply(fourth);
+  expect(themeWrites).toBe(3);
+  expect(storedTheme?.background).toBe('#010203');
+});
