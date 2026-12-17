@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 pub const TITLE_PORTRAIT: &str = "操舵室の立ち絵";
 pub const TITLE_NOTICES: &str = "操舵室の待機通知";
+pub const TITLE_TERMINAL: &str = "操舵室の端末";
 pub const TITLE_CONVERSATION: &str = "操舵室の会話";
 pub const TITLE_SETTINGS: &str = "操舵室の設定";
 
@@ -25,9 +26,10 @@ const MAX_CHARACTER_BYTES: usize = 64;
 pub const USAGE: &str = "Usage: soda-desktop-assistant-win --help\n\
        soda-desktop-assistant-win portrait [--character ID] [--always-on-top]\n\
        soda-desktop-assistant-win notices --url http://IP:PORT --workspace UUID\n\
+       soda-desktop-assistant-win terminal --url http://IP:PORT --workspace UUID --pane UUID --run UUID\n\
        soda-desktop-assistant-win conversation --url http://IP:PORT --workspace UUID --pane UUID --run UUID\n\
        soda-desktop-assistant-win settings [--config PATH] [--theme system|light|dark] [--window-layer normal|always_on_top] [--tray-enabled true|false] [--save]\n\
-Use SODA_SESSION for notices and conversation.";
+Use SODA_SESSION for notices, terminal and conversation.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AssistantError {
@@ -265,6 +267,12 @@ pub enum CliCommand {
         url: String,
         workspace: Uuid,
     },
+    Terminal {
+        url: String,
+        workspace: Uuid,
+        pane: Uuid,
+        run: Uuid,
+    },
     Conversation {
         url: String,
         workspace: Uuid,
@@ -356,6 +364,56 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
             Ok(CliCommand::Notices {
                 url: url.ok_or(AssistantError::Input("--url is required"))?,
                 workspace: workspace.ok_or(AssistantError::Input("--workspace is required"))?,
+            })
+        }
+        "terminal" => {
+            let mut url: Option<String> = None;
+            let mut workspace: Option<Uuid> = None;
+            let mut pane: Option<Uuid> = None;
+            let mut run: Option<Uuid> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                let flag = rest[i].as_str();
+                if flag == "--help" || flag == "-h" {
+                    return Ok(CliCommand::Help);
+                }
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(AssistantError::Input("missing value for flag"));
+                };
+                match flag {
+                    "--url" => {
+                        let _ = Loopback::parse(val).map_err(|_| {
+                            AssistantError::Input("expected a numeric HTTP loopback URL")
+                        })?;
+                        url = Some(val.clone());
+                    }
+                    "--workspace" => {
+                        workspace = Some(
+                            Uuid::parse_str(val)
+                                .map_err(|_| AssistantError::Input("invalid --workspace UUID"))?,
+                        );
+                    }
+                    "--pane" => {
+                        pane = Some(
+                            Uuid::parse_str(val)
+                                .map_err(|_| AssistantError::Input("invalid --pane UUID"))?,
+                        );
+                    }
+                    "--run" => {
+                        run = Some(
+                            Uuid::parse_str(val)
+                                .map_err(|_| AssistantError::Input("invalid --run UUID"))?,
+                        );
+                    }
+                    _ => return Err(AssistantError::Input("unknown flag for terminal")),
+                }
+                i += 2;
+            }
+            Ok(CliCommand::Terminal {
+                url: url.ok_or(AssistantError::Input("--url is required"))?,
+                workspace: workspace.ok_or(AssistantError::Input("--workspace is required"))?,
+                pane: pane.ok_or(AssistantError::Input("--pane is required"))?,
+                run: run.ok_or(AssistantError::Input("--run is required"))?,
             })
         }
         "conversation" => {
@@ -484,7 +542,7 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
             })
         }
         _ => Err(AssistantError::Input(
-            "unknown subcommand (expected portrait, notices, conversation, or settings)",
+            "unknown subcommand (expected portrait, notices, terminal, conversation, or settings)",
         )),
     }
 }
@@ -723,6 +781,64 @@ pub fn run_cli(args: &[String]) -> ExitCode {
                 Err(err) => emit_error(&err),
             }
         }
+        CliCommand::Terminal {
+            url,
+            workspace,
+            pane,
+            run,
+        } => {
+            let endpoint = match Loopback::parse(&url) {
+                Ok(e) => e,
+                Err(_) => {
+                    return emit_error(&AssistantError::Input(
+                        "expected a numeric HTTP loopback URL",
+                    ));
+                }
+            };
+            let session = match read_session_env() {
+                Ok(s) => s,
+                Err(err) => return emit_error(&err),
+            };
+            let rt = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    return emit_error(&AssistantError::Failed(format!("runtime error: {e}")));
+                }
+            };
+            let path = format!("/api/v1/panes/{pane}/status");
+            let resp = match rt.block_on(endpoint.api_get(&session, &path)) {
+                Ok(v) => v,
+                Err(err) => return emit_error(&map_api_error(err)),
+            };
+            let status: serde_json::Value = match serde_json::from_slice(&resp.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return emit_error(&AssistantError::Failed(format!(
+                        "invalid pane status JSON: {e}"
+                    )));
+                }
+            };
+            let live_run = status.get("run_id").and_then(|v| v.as_str()).unwrap_or("");
+            let state_str = status
+                .get("status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unknown");
+            if state_str != "running" || live_run != run.to_string() {
+                return emit_error(&AssistantError::Failed(format!(
+                    "target run unavailable (expected running {run}, server reported {state_str} {live_run})"
+                )));
+            }
+            let body = format!(
+                "ネイティブエージェント端末\nワークスペース: {workspace}\nペイン: {pane}\n実行 ID: {run}\n状態: {state_str}"
+            );
+            match win_gui::show_window(TITLE_TERMINAL, &body, false) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => emit_error(&err),
+            }
+        }
         CliCommand::Conversation {
             url,
             workspace,
@@ -861,6 +977,29 @@ mod tests {
             ]))
             .is_ok()
         );
+        assert_eq!(
+            parse_args(&s(&[
+                "terminal",
+                "--url",
+                "http://127.0.0.1:4100",
+                "--workspace",
+                "11111111-1111-4111-8111-111111111111",
+                "--pane",
+                "22222222-2222-4222-8222-222222222222",
+                "--run",
+                "33333333-3333-4333-8333-333333333333",
+            ])),
+            Ok(CliCommand::Terminal {
+                url: "http://127.0.0.1:4100".into(),
+                workspace: Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap(),
+                pane: Uuid::parse_str("22222222-2222-4222-8222-222222222222").unwrap(),
+                run: Uuid::parse_str("33333333-3333-4333-8333-333333333333").unwrap(),
+            })
+        );
+        assert_eq!(
+            parse_args(&s(&["terminal", "--help"])),
+            Ok(CliCommand::Help)
+        );
         assert!(
             parse_args(&s(&[
                 "conversation",
@@ -911,6 +1050,15 @@ mod tests {
             &["settings", "--window-layer", "floating"],
             &["settings", "--tray-enabled", "yes"],
             &["settings", "--config", ""],
+            &["terminal"],
+            &["terminal", "--url", "https://example.com"],
+            &[
+                "terminal",
+                "--url",
+                "http://127.0.0.1:4100",
+                "--workspace",
+                "bad",
+            ],
         ] {
             let err = parse_args(&s(bad)).unwrap_err();
             assert_eq!(err.exit_code(), 2, "case {bad:?} got {err:?}");

@@ -30,8 +30,9 @@ mod linux {
     mod reminders_window;
     mod screenshot_window;
     mod settings_window;
+    mod terminal_panel_window;
 
-    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] [--workspace UUID --pane UUID --run UUID]\n       soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-profile ABS]\n       soda-desktop-assistant settings\n       soda-desktop-assistant screenshot\n       soda-desktop-assistant record [--output PATH]\n       soda-desktop-assistant materials [import <PATH> [--label NAME] | list | use <ID> | clear | remove <ID>]\n       soda-desktop-assistant os-speech [voices | speak --text TEXT [--voice NAME] [--rate N] [--volume N] [--out-wav PATH] [--timeout-ms MS]]\n       soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID | --material ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices, conversation, reminders and live portrait.";
+    const USAGE: &str = "Usage: soda-desktop-assistant notices [--url http://IP:PORT] --workspace UUID\n       soda-desktop-assistant terminal [--url http://IP:PORT] --workspace UUID --pane UUID --run UUID\n       soda-desktop-assistant conversation [--url http://IP:PORT] [--workspace UUID --pane UUID --run UUID]\n       soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-profile ABS]\n       soda-desktop-assistant settings\n       soda-desktop-assistant screenshot\n       soda-desktop-assistant record [--output PATH]\n       soda-desktop-assistant materials [import <PATH> [--label NAME] | list | use <ID> | clear | remove <ID>]\n       soda-desktop-assistant os-speech [voices | speak --text TEXT [--voice NAME] [--rate N] [--volume N] [--out-wav PATH] [--timeout-ms MS]]\n       soda-desktop-assistant portrait [--live [--url http://IP:PORT]] [--character ID | --material ID] [--size N]\nUse SODA_SESSION from an authenticated local Sodashitsu session for notices, terminal, conversation, reminders and live portrait.";
 
     fn session() -> Result<String, &'static str> {
         let session = std::env::var("SODA_SESSION").map_err(|_| "SODA_SESSION is required")?;
@@ -166,6 +167,11 @@ mod linux {
             && verb == "portrait"
         {
             return portrait_window::run(flags);
+        }
+        if let [verb, flags @ ..] = args.as_slice()
+            && verb == "terminal"
+        {
+            return terminal_panel_window::run(flags);
         }
         if let [verb, flags @ ..] = args.as_slice()
             && verb == "conversation"
@@ -356,16 +362,13 @@ mod linux {
             let Ok(executable) = std::env::current_exe() else {
                 return LAUNCH_FAILED;
             };
-            let Some(directory) = executable.parent() else {
-                return LAUNCH_FAILED;
-            };
-            let companion = directory.join("soda-desktop-webview");
             let url = format!("http://{}", self.endpoint.address());
             let workspace = selection.workspace_id.to_string();
             let pane = row.pane_id.to_string();
             let run = row.run_id.to_string();
             let argv = [
-                companion.as_os_str(),
+                executable.as_os_str(),
+                OsStr::new("terminal"),
                 OsStr::new("--url"),
                 OsStr::new(&url),
                 OsStr::new("--workspace"),
@@ -378,7 +381,6 @@ mod linux {
             let launcher = gio::SubprocessLauncher::new(
                 gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE,
             );
-            launcher.unsetenv("SODA_SESSION");
             let child = launcher.spawn(&argv);
             match child {
                 Ok(child) => {

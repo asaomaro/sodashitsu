@@ -123,12 +123,58 @@ impl Loopback {
             .await
     }
 
+    /// Bounded loopback HTTP/1 resize request fenced to an exact `(pane_id, run_id, connection_id)`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn pane_resize(
+        self,
+        session: &str,
+        pane_id: Uuid,
+        run_id: Uuid,
+        connection_id: Uuid,
+        cols: u16,
+        rows: u16,
+        pixel_width: u16,
+        pixel_height: u16,
+    ) -> Result<HttpResponse, HttpError> {
+        if pane_id.is_nil() || run_id.is_nil() || connection_id.is_nil() || cols < 2 || rows == 0 {
+            return Err(HttpError::BeforeSend);
+        }
+        let path = format!("/api/v1/panes/{pane_id}/resize");
+        let body = format!(
+            "{{\"cols\":{cols},\"rows\":{rows},\"pixel_width\":{pixel_width},\"pixel_height\":{pixel_height}}}"
+        )
+        .into_bytes();
+        self.send_json_request_with_headers(
+            session,
+            hyper::Method::POST,
+            &path,
+            body,
+            &[
+                ("soda-run-id", run_id.to_string()),
+                ("soda-connection-id", connection_id.to_string()),
+            ],
+        )
+        .await
+    }
+
     async fn send_json_request(
         self,
         session: &str,
         method: hyper::Method,
         path: &str,
         body: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
+        self.send_json_request_with_headers(session, method, path, body, &[])
+            .await
+    }
+
+    async fn send_json_request_with_headers(
+        self,
+        session: &str,
+        method: hyper::Method,
+        path: &str,
+        body: Vec<u8>,
+        extra_headers: &[(&str, String)],
     ) -> Result<HttpResponse, HttpError> {
         if validate_session(session).is_err() {
             return Err(HttpError::Unauthorized);
@@ -146,6 +192,9 @@ impl Loopback {
             .header(header::CONNECTION, "close");
         if !body.is_empty() {
             builder = builder.header(header::CONTENT_TYPE, "application/json");
+        }
+        for (name, value) in extra_headers {
+            builder = builder.header(*name, value.as_str());
         }
         let request = builder
             .body(Full::new(Bytes::from(body)))
