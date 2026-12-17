@@ -171,8 +171,8 @@ jobs:
               --provenance /tmp/node-provenance.json \
               --power-mode "github-hosted-ubuntu-latest-vm" \
               --scenario "$SCENARIO" \
-              --out "$PWD/perf-results-fast/$SCENARIO"
-            python3 tools/perf/protocol.py validate "$PWD/perf-results-fast/$SCENARIO/manifest.json"
+              --out "$PWD/perf-results-fast/$SCENARIO.json"
+            python3 tools/perf/protocol.py validate "$PWD/perf-results-fast/$SCENARIO.json"
           done
           cp /tmp/node-provenance.json perf-results-fast/node-provenance.json
 
@@ -254,8 +254,8 @@ jobs:
             --provenance /tmp/node-provenance.json \
             --power-mode "github-hosted-ubuntu-latest-vm" \
             --scenario idle \
-            --out "$PWD/perf-results-idle/idle"
-          python3 tools/perf/protocol.py validate "$PWD/perf-results-idle/idle/manifest.json"
+            --out "$PWD/perf-results-idle/idle.json"
+          python3 tools/perf/protocol.py validate "$PWD/perf-results-idle/idle.json"
           cp /tmp/node-provenance.json perf-results-idle/node-provenance.json
 
       - name: Upload idle performance artifacts
