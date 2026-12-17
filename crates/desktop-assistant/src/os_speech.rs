@@ -740,8 +740,8 @@ mod backend {
             cmd.args(["-v", voice]);
         }
         // macOS `say -r` is words/min (default ~175). Map rate [-10..10] -> [90..300].
-        if let Some(rate) = req.rate {
-            let wpm = (175i32 + (rate as i32) * 10).clamp(90, 300);
+        if req.rate != 0 {
+            let wpm = (175i32 + req.rate * 10).clamp(90, 300);
             cmd.args(["-r", &wpm.to_string()]);
         }
         let temp_wav = if let Some(out_wav) = &req.out_wav {
