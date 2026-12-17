@@ -41,6 +41,12 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install @xterm/headless for observe-tui.mjs
+        run: |
+          mkdir -p /tmp/xterm-pkg web/node_modules
+          npm --prefix /tmp/xterm-pkg install --no-audit --no-fund @xterm/headless@6.0.0
+          ln -s /tmp/xterm-pkg/node_modules/@xterm web/node_modules/@xterm
+
       - name: Build release binaries
         run: |
           cargo build --release --locked --bin soda --bin sodactl
@@ -80,10 +86,10 @@ jobs:
             linux-native-binaries.sha256
             linux-native-release-report.json
 
-  linux-native-perf:
-    name: Non-WSL Native Linux Formal Paired Performance (T11.02.linux-native)
+  linux-native-perf-fast:
+    name: Non-WSL Native Linux Formal Perf (load, input-latency, layout-rpc, terminal-snapshot)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - name: Verify non-WSL native Linux host
         run: |
@@ -107,6 +113,7 @@ jobs:
 
       - name: Install python3-paramiko & web @xterm/headless for perf harness
         run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-paramiko
           npm install -g pnpm@9.15.9
@@ -134,14 +141,14 @@ jobs:
           cargo build --release --locked --bin soda
           sha256sum target/release/soda
 
-      - name: Run formal paired Node vs Rust comparisons (idle, load, input-latency, layout-rpc, terminal-snapshot)
+      - name: Run formal paired comparisons (load, input-latency, layout-rpc, terminal-snapshot)
         run: |
-          mkdir -p perf-results
+          mkdir -p perf-results-fast
           RUST_COMMIT=$(git rev-parse HEAD)
           RUST_SHA=$(sha256sum target/release/soda | awk '{print $1}')
           RUST_VER=$(rustc --version)
           NODE_BIN=$(which node)
-          for SCENARIO in idle load input-latency layout-rpc terminal-snapshot; do
+          for SCENARIO in load input-latency layout-rpc terminal-snapshot; do
             echo "=== Running formal scenario: $SCENARIO ==="
             python3 tools/perf/linux_paired_idle.py \
               --binary "$PWD/target/release/soda" \
@@ -154,14 +161,95 @@ jobs:
               --provenance /tmp/node-provenance.json \
               --power-mode "github-hosted-ubuntu-latest-vm" \
               --scenario "$SCENARIO" \
-              --out "$PWD/perf-results/$SCENARIO"
-            python3 tools/perf/protocol.py validate "$PWD/perf-results/$SCENARIO/manifest.json"
+              --out "$PWD/perf-results-fast/$SCENARIO"
+            python3 tools/perf/protocol.py validate "$PWD/perf-results-fast/$SCENARIO/manifest.json"
           done
-          cp /tmp/node-provenance.json perf-results/node-provenance.json
+          cp /tmp/node-provenance.json perf-results-fast/node-provenance.json
 
-      - name: Upload performance artifacts
+      - name: Upload fast performance artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: linux-native-perf-results
-          path: perf-results/
+          name: linux-native-perf-fast-results
+          path: perf-results-fast/
+
+  linux-native-perf-idle:
+    name: Non-WSL Native Linux Formal Perf (idle 18 trials)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Verify non-WSL native Linux host
+        run: |
+          uname -a
+          cat /proc/version
+          ! grep -qiE 'microsoft|wsl' /proc/version
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install python3-paramiko & web @xterm/headless for perf harness
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-paramiko
+          npm install -g pnpm@9.15.9
+          mkdir -p /tmp/xterm-pkg web/node_modules
+          npm --prefix /tmp/xterm-pkg install --no-audit --no-fund @xterm/headless@6.0.0
+          ln -s /tmp/xterm-pkg/node_modules/@xterm web/node_modules/@xterm
+
+      - name: Clone & build frozen Node reference (adb7e3f5470ec0f88c6f45e4823666ac8002e34e = 176b2025~1) & record provenance
+        run: |
+          NODE_REF=adb7e3f5470ec0f88c6f45e4823666ac8002e34e
+          git clone https://github.com/asaomaro/sodashitsu-ts.git /tmp/sodashitsu-ts
+          git -C /tmp/sodashitsu-ts checkout "$NODE_REF"
+          git -C /tmp/sodashitsu-ts archive --format=tar -o /tmp/node-ref.tar "$NODE_REF"
+          (cd /tmp/sodashitsu-ts && pnpm install --frozen-lockfile && pnpm build)
+          python3 tools/perf/node_reference_artifact.py \
+            --archive /tmp/node-ref.tar \
+            --source /tmp/sodashitsu-ts \
+            --node "$(which node)" \
+            --reference-commit "$NODE_REF" \
+            --out /tmp/node-provenance.json
+
+      - name: Build fixed Rust soda release binary
+        run: |
+          cargo build --release --locked --bin soda
+          sha256sum target/release/soda
+
+      - name: Run formal paired idle comparison (18 trials)
+        run: |
+          mkdir -p perf-results-idle
+          RUST_COMMIT=$(git rev-parse HEAD)
+          RUST_SHA=$(sha256sum target/release/soda | awk '{print $1}')
+          RUST_VER=$(rustc --version)
+          NODE_BIN=$(which node)
+          python3 tools/perf/linux_paired_idle.py \
+            --binary "$PWD/target/release/soda" \
+            --commit "$RUST_COMMIT" \
+            --rust-sha256 "$RUST_SHA" \
+            --rust-runtime "$RUST_VER" \
+            --node "$NODE_BIN" \
+            --archive /tmp/node-ref.tar \
+            --source /tmp/sodashitsu-ts \
+            --provenance /tmp/node-provenance.json \
+            --power-mode "github-hosted-ubuntu-latest-vm" \
+            --scenario idle \
+            --out "$PWD/perf-results-idle/idle"
+          python3 tools/perf/protocol.py validate "$PWD/perf-results-idle/idle/manifest.json"
+          cp /tmp/node-provenance.json perf-results-idle/node-provenance.json
+
+      - name: Upload idle performance artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-perf-idle-results
+          path: perf-results-idle/
