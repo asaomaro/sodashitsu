@@ -2581,8 +2581,12 @@ impl Viewer<'_> {
                 self.redraw().await
             }
             crate::tty::Osc52Outcome::Sent => {
-                self.leave_browse(Some("copy sent to terminal; clipboard storage unconfirmed"))
-                    .await
+                let notice = if crate::clipboard::write_text(&candidate.text).await {
+                    "copy sent to terminal and OS clipboard"
+                } else {
+                    "copy sent to terminal; clipboard storage unconfirmed"
+                };
+                self.leave_browse(Some(notice)).await
             }
             crate::tty::Osc52Outcome::Unknown => {
                 self.leave_browse(Some("copy partially sent; clipboard outcome unknown"))

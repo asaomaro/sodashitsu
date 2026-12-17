@@ -3,13 +3,15 @@
 use sodashitsu_protocol::clipboard_image::MAX_IMAGE_BYTES;
 use std::{env, ffi::OsString, process::Stdio, time::Duration};
 use tokio::{
-    io::AsyncReadExt,
+    io::{AsyncReadExt, AsyncWriteExt},
     process::{Child, Command},
     sync::oneshot::{Receiver, error::TryRecvError},
-    time::{Instant, sleep_until},
+    time::{Instant, sleep_until, timeout},
 };
 
 const READ_TIME: Duration = Duration::from_secs(2);
+const WRITE_TIME: Duration = Duration::from_secs(2);
+const MAX_TEXT_BYTES: usize = 64 * 1024;
 const TARGET_BYTES: usize = 4096;
 const REGISTRY_BYTES: usize = 256 * 1024;
 const FORMATS: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -43,6 +45,49 @@ pub async fn read_x11_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, 
 /// Read the one named seat of a window already known to use Wayland.
 pub async fn read_wayland_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
     read_local_image(Some(Source::Wayland), cancel).await
+}
+
+/// Write UTF-8 text (up to 64 KiB) to the local X11/Wayland clipboard via the OS helper.
+/// Returns `false` over SSH, when empty/oversized, or if the helper fails or times out.
+pub async fn write_text(text: &str) -> bool {
+    if text.is_empty() || text.len() > MAX_TEXT_BYTES {
+        return false;
+    }
+    let Some(source) = local_source(None, |key| env::var_os(key)) else {
+        return false;
+    };
+    write_via_command(source.write_command(), text.as_bytes(), WRITE_TIME).await
+}
+
+async fn write_via_command(mut command: Command, text: &[u8], limit: Duration) -> bool {
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    let Some(mut stdin) = child.stdin.take() else {
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        return false;
+    };
+    let outcome = timeout(limit, async {
+        stdin.write_all(text).await?;
+        stdin.shutdown().await?;
+        drop(stdin);
+        child.wait().await
+    })
+    .await;
+    match outcome {
+        Ok(Ok(status)) => status.success(),
+        _ => {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+            false
+        }
+    }
 }
 
 async fn read_local_image(
@@ -203,6 +248,21 @@ impl Source {
                 } else {
                     command.arg("--list-types");
                 }
+                command
+            }
+        }
+    }
+
+    fn write_command(self) -> Command {
+        match self {
+            Self::X11 => {
+                let mut command = tool("xclip", &["DISPLAY", "XAUTHORITY", "HOME", "PATH"]);
+                command.args(["-selection", "clipboard", "-in"]);
+                command
+            }
+            Self::Wayland => {
+                let mut command = wayland_tool("wl-copy");
+                command.args(["--type", "text/plain;charset=utf-8"]);
                 command
             }
         }
@@ -443,5 +503,47 @@ mod tests {
         assert_eq!(task.await.unwrap(), Ok(None));
         assert!(!std::path::Path::new(&process).exists());
         fs::remove_file(marker).unwrap();
+    }
+
+    #[tokio::test]
+    async fn write_text_rejects_empty_and_over_limit_bytes() {
+        assert!(!write_text("").await);
+        let oversized = "a".repeat(MAX_TEXT_BYTES + 1);
+        assert!(!write_text(&oversized).await);
+    }
+
+    #[tokio::test]
+    async fn write_via_command_delivers_utf8_and_reaps_timed_out_helper() {
+        use std::fs;
+
+        let out = env::temp_dir().join(format!(
+            "soda-clip-write-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let mut ok_cmd = Command::new("/bin/sh");
+        ok_cmd.args(["-c", "cat > \"$1\"", "helper"]).arg(&out);
+        assert!(write_via_command(ok_cmd, "日本語テスト".as_bytes(), Duration::from_secs(2)).await);
+        assert_eq!(fs::read_to_string(&out).unwrap(), "日本語テスト");
+        fs::remove_file(&out).unwrap();
+
+        let pid_file = env::temp_dir().join(format!(
+            "soda-clip-hang-{}",
+            sodashitsu_domain::new_id().unwrap()
+        ));
+        let mut hang_cmd = Command::new("/bin/sh");
+        hang_cmd
+            .args([
+                "-c",
+                "printf '%s\\n' \"$$\" > \"$1\"; exec /bin/sleep 20",
+                "helper",
+            ])
+            .arg(&pid_file);
+        assert!(!write_via_command(hang_cmd, b"x", Duration::from_millis(120)).await);
+        if let Ok(pid) = fs::read_to_string(&pid_file) {
+            if let Ok(pid) = pid.trim().parse::<u32>() {
+                assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+            }
+            let _ = fs::remove_file(&pid_file);
+        }
     }
 }

@@ -1923,12 +1923,16 @@
         {
           "id": "T9.03.extra-linux",
           "title": "追加のLinux端末・Wayland構成で機能を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "docs/tui.md",
+            ".aidev/works/20261216-20261217-native-tui-extra-linux/test-result.md",
+            ".aidev/works/20261216-20261217-native-tui-extra-linux/review.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。単一座席Sway・X11・指定Kitty/XTerm以外の提供範囲を確認。",
+          "progressNote": "2026-12-17受入: スクロールバックコピーにローカル限定・64KiB上限・2秒タイムアウト+子回収の OS クリップボードヘルパー（X11 xclip / Wayland wl-copy、SSH 時は抑止）を実装し、実 GTK VTE + X11 xclip（OSC 52 非保存環境）および実 Wayland Sway headless + foot（selection-target=none による OSC 52 無効化下での wl-copy 保存・Wayland PNG Ctrl+V 貼付・Sixel テキストフォールバック後の PTY 継続・stty -g 復元）を scripts/smoke_terminal_extra_linux.py で検証。",
           "weight": "1/11"
         },
         {
