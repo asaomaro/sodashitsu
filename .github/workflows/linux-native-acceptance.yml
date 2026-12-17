@@ -172,7 +172,7 @@ jobs:
               --power-mode "github-hosted-ubuntu-latest-vm" \
               --scenario "$SCENARIO" \
               --out "$PWD/perf-results-fast/$SCENARIO.json"
-            python3 tools/perf/protocol.py validate "$PWD/perf-results-fast/$SCENARIO.json"
+            python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); assert d["artifactError"] is None and all(v["validRecord"] and v["eligibleRecord"] and v["failures"]==0 for v in d["validation"]), (d["artifactError"], d["validation"])' "$PWD/perf-results-fast/$SCENARIO.json"
           done
           cp /tmp/node-provenance.json perf-results-fast/node-provenance.json
 
@@ -255,7 +255,7 @@ jobs:
             --power-mode "github-hosted-ubuntu-latest-vm" \
             --scenario idle \
             --out "$PWD/perf-results-idle/idle.json"
-          python3 tools/perf/protocol.py validate "$PWD/perf-results-idle/idle.json"
+          python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); assert d["artifactError"] is None and all(v["validRecord"] and v["eligibleRecord"] and v["failures"]==0 for v in d["validation"]), (d["artifactError"], d["validation"])' "$PWD/perf-results-idle/idle.json"
           cp /tmp/node-provenance.json perf-results-idle/node-provenance.json
 
       - name: Upload idle performance artifacts
