@@ -9,7 +9,7 @@ on:
 jobs:
   macos-build-and-test:
     name: macOS (macos-latest) Build, Unit Tests & CLI/TUI/OS Probe
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Host info
