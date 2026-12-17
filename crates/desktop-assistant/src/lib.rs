@@ -20,6 +20,7 @@ pub mod reminders;
 pub mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod settings_voice;
+pub mod terminal_panel;
 #[cfg(target_os = "linux")]
 pub mod voice_profile;
 pub mod windows_assistant;
