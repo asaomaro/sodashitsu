@@ -79,3 +79,9 @@ python3 scripts/package-linux.py /absolute/package-output --full --prebuilt-dir 
 
 1. **通常更新**: 新版フルアーカイブを別フォルダーへ展開し、旧版 `bin/soda` を `SIGTERM` で停止後、同一の `--state-dir` と `$XDG_CONFIG_HOME` で新版 `bin/soda` を起動します。既存セッション・ワークスペース UUID・承認済み拡張・デスクトップ設定（`desktop.json`）が引き継がれ、新版の `bin/sodactl`・`bin/soda-desktop-assistant`・`bin/soda-desktop-webview`・`share/sodashitsu/voice-core/` をそのまま利用できます。
 2. **障害復旧**: ポート競合や設定不備などで起動が非 0 終了した場合でも、保存済み状態ディレクトリ（`session`・`auth`・承認済み拡張台帳等）は書き換えられません。原因を解消したうえで同一 `--state-dir` を指定して再起動すると、ワークスペース・承認済み拡張・デスクトップ設定を含めて復旧します。
+
+### 非 WSL ネイティブ Linux（GitHub Actions `ubuntu-latest` / Ubuntu 24.04 x86_64 GNU）検証結果（2026-12-17）
+
+- **実行環境**: GitHub-hosted `ubuntu-latest`（非 WSL カーネル確認済み：`WSL_DISTRO_NAME`/`WSL_INTEROP` 未設定、`/proc/version` に `microsoft`/`wsl` 非含有）。
+- **コア配布（`T11.01.linux-core`、実行 `50070502887`）**: 実 2 版（v1 `c4a7598f` → v2 `8ace8e1d`、異なる `bin/soda` バイナリ SHA-256）を `scripts/package-linux.py` で生成し、`scripts/smoke_linux_release.py`（隔離 `unshare` namespace）で新規導入・組込み Vue・CLI 認証・実 PTY・通常再起動・失敗更新時の状態不変＆復旧・別版更新・2 実 TTY 共有・既定起動の 8/8 全項目 PASS。
+- **全配布・導入・更新・復旧（`T11.01.linux-full` / `T11.03.linux-native`、実行 `50070502887`）**: `scripts/package-linux.py --full` の v1/v2 アーカイブ（`bin/soda`, `bin/sodactl`, `bin/soda-desktop-assistant`, `bin/soda-desktop-webview`, `libexec/sodashitsu/cursor-summary/`, `share/sodashitsu/voice-core/`）を `scripts/smoke_linux_native_release.py`（`Xvfb` + `dbus-run-session` + AT-SPI）で検証。未認証 401・`sodactl`・実 PTY・Node.js JS 拡張承認＆稼働・GTK3 設定窓（`操舵室の設定`）＆WebKitGTK WebView（`操舵室 WebView` + WebKit 子プロセス回収）・v1→v2 通常更新（セッション／UUID／承認拡張／`desktop.json` 保持）・ポート競合起動失敗時の全状態ファイル SHA-256 不変＆復旧が全項目 PASS（VOICEVOX CORE ランタイム本体は CI 未導入のためアセット同梱・権限・SHA-256 照合までとし、実音声合成は WSL2 実機検証と区別）。

@@ -1,0 +1,266 @@
+name: Linux Native Acceptance (T11.01 / T11.02 / T11.03)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Jobs to run (all, release, perf-fast, perf-idle)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - release
+          - perf-fast
+          - perf-idle
+
+jobs:
+  linux-native-release:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'release' }}
+    name: Non-WSL Native Linux Core & Full Release / Upgrade / Recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Verify non-WSL native Linux host
+        run: |
+          uname -a
+          cat /proc/version
+          test -z "${WSL_DISTRO_NAME:-}"
+          test -z "${WSL_INTEROP:-}"
+          ! grep -qiE 'microsoft|wsl' /proc/version
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install native Linux GTK3 / WebKitGTK / Xvfb / AT-SPI / speech deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev libasound2-dev \
+            xvfb dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 \
+            python3-paramiko xclip xauth xdotool espeak-ng
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install @xterm/headless for observe-tui.mjs
+        run: |
+          mkdir -p /tmp/xterm-pkg web/node_modules
+          npm --prefix /tmp/xterm-pkg install --no-audit --no-fund @xterm/headless@6.0.0
+          ln -s /tmp/xterm-pkg/node_modules/@xterm web/node_modules/@xterm
+
+      - name: Build release binaries
+        run: |
+          cargo build --release --locked --bin soda --bin sodactl
+          cargo build --release --locked -p sodashitsu-desktop-assistant --features native-ui --bin soda-desktop-assistant
+          cargo build --release --locked -p sodashitsu-desktop-assistant --features native-webview --bin soda-desktop-webview
+          cargo build --release --locked -p sodashitsu-desktop-assistant --bin soda-desktop-speech --bin soda-desktop-recorder
+          sha256sum target/release/soda target/release/sodactl target/release/soda-desktop-assistant target/release/soda-desktop-webview target/release/soda-desktop-speech target/release/soda-desktop-recorder | tee linux-native-binaries.sha256
+
+      - name: Run T11.01.linux-core (core release v1 -> v2 install, upgrade, recovery)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          mkdir -p /tmp/core-archives /tmp/v1-prebuilt /tmp/v2-prebuilt
+          cp target/release/soda target/release/sodactl /tmp/v2-prebuilt/
+          V1_COMMIT=$(git rev-parse c4a7598f)
+          V2_COMMIT=$(git rev-parse HEAD)
+          git worktree add --detach /tmp/v1-src "$V1_COMMIT"
+          (cd /tmp/v1-src && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --release --locked --bin soda --bin sodactl)
+          cp target/release/soda target/release/sodactl /tmp/v1-prebuilt/
+          cp /tmp/v2-prebuilt/soda /tmp/v2-prebuilt/sodactl target/release/
+          git worktree remove --force /tmp/v1-src
+          V1_ARC=$(python3 scripts/package-linux.py --revision "$V1_COMMIT" --prebuilt-dir /tmp/v1-prebuilt /tmp/core-archives | tail -n 1)
+          V2_ARC=$(python3 scripts/package-linux.py --revision "$V2_COMMIT" --prebuilt-dir /tmp/v2-prebuilt /tmp/core-archives | tail -n 1)
+          python3 scripts/smoke_linux_release.py --original-commit "$V1_COMMIT" --replacement-commit "$V2_COMMIT" "$V1_ARC" "$V2_ARC"
+
+      - name: Run T11.01.linux-full & T11.03.linux-native (full release + Xvfb GTK/WebView + upgrade + recovery)
+        env:
+          SODA_NATIVE_RELEASE_REPORT: ${{ github.workspace }}/linux-native-release-report.json
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- python3 scripts/smoke_linux_native_release.py
+
+      - name: Upload release verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-release-results
+          path: |
+            linux-native-binaries.sha256
+            linux-native-release-report.json
+
+  linux-native-perf-fast:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'perf-fast' }}
+    name: Non-WSL Native Linux Formal Perf (load, input-latency, layout-rpc, terminal-snapshot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Verify non-WSL native Linux host
+        run: |
+          uname -a
+          cat /proc/version
+          lscpu | head -n 20
+          free -h
+          ! grep -qiE 'microsoft|wsl' /proc/version
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install python3-paramiko & web @xterm/headless for perf harness
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-paramiko
+          npm install -g pnpm@9.15.9
+          mkdir -p /tmp/xterm-pkg web/node_modules
+          npm --prefix /tmp/xterm-pkg install --no-audit --no-fund @xterm/headless@6.0.0
+          ln -s /tmp/xterm-pkg/node_modules/@xterm web/node_modules/@xterm
+
+      - name: Clone & build frozen Node reference (adb7e3f5470ec0f88c6f45e4823666ac8002e34e = 176b2025~1) & record provenance
+        run: |
+          NODE_REF=adb7e3f5470ec0f88c6f45e4823666ac8002e34e
+          git clone https://github.com/asaomaro/sodashitsu-ts.git /tmp/sodashitsu-ts
+          git -C /tmp/sodashitsu-ts checkout "$NODE_REF"
+          git -C /tmp/sodashitsu-ts archive --format=tar -o /tmp/node-ref.tar "$NODE_REF"
+          (cd /tmp/sodashitsu-ts && pnpm install --frozen-lockfile && pnpm build)
+          python3 tools/perf/node_reference_artifact.py \
+            --archive /tmp/node-ref.tar \
+            --source /tmp/sodashitsu-ts \
+            --node "$(which node)" \
+            --reference-commit "$NODE_REF" \
+            --out /tmp/node-provenance.json
+          cat /tmp/node-provenance.json
+
+      - name: Build fixed Rust soda release binary
+        run: |
+          cargo build --release --locked --bin soda
+          sha256sum target/release/soda
+
+      - name: Run formal paired comparisons (load, input-latency, layout-rpc, terminal-snapshot)
+        run: |
+          mkdir -p perf-results-fast
+          RUST_COMMIT=$(git rev-parse HEAD)
+          RUST_SHA=$(sha256sum target/release/soda | awk '{print $1}')
+          RUST_VER=$(rustc --version)
+          NODE_BIN=$(which node)
+          for SCENARIO in load input-latency layout-rpc terminal-snapshot; do
+            echo "=== Running formal scenario: $SCENARIO ==="
+            python3 tools/perf/linux_paired_idle.py \
+              --binary "$PWD/target/release/soda" \
+              --commit "$RUST_COMMIT" \
+              --rust-sha256 "$RUST_SHA" \
+              --rust-runtime "$RUST_VER" \
+              --node "$NODE_BIN" \
+              --archive /tmp/node-ref.tar \
+              --source /tmp/sodashitsu-ts \
+              --provenance /tmp/node-provenance.json \
+              --power-mode "github-hosted-ubuntu-latest-vm" \
+              --scenario "$SCENARIO" \
+              --out "$PWD/perf-results-fast/$SCENARIO.json"
+            python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); assert d["artifactError"] is None and all(v["validRecord"] and v["eligibleRecord"] and v["failures"]==0 for v in d["validation"]), (d["artifactError"], d["validation"])' "$PWD/perf-results-fast/$SCENARIO.json"
+          done
+          cp /tmp/node-provenance.json perf-results-fast/node-provenance.json
+
+      - name: Upload fast performance artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-perf-fast-results
+          path: perf-results-fast/
+
+  linux-native-perf-idle:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'perf-idle' }}
+    name: Non-WSL Native Linux Formal Perf (idle 18 trials)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Verify non-WSL native Linux host
+        run: |
+          uname -a
+          cat /proc/version
+          ! grep -qiE 'microsoft|wsl' /proc/version
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install python3-paramiko & web @xterm/headless for perf harness
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-paramiko
+          npm install -g pnpm@9.15.9
+          mkdir -p /tmp/xterm-pkg web/node_modules
+          npm --prefix /tmp/xterm-pkg install --no-audit --no-fund @xterm/headless@6.0.0
+          ln -s /tmp/xterm-pkg/node_modules/@xterm web/node_modules/@xterm
+
+      - name: Clone & build frozen Node reference (adb7e3f5470ec0f88c6f45e4823666ac8002e34e = 176b2025~1) & record provenance
+        run: |
+          NODE_REF=adb7e3f5470ec0f88c6f45e4823666ac8002e34e
+          git clone https://github.com/asaomaro/sodashitsu-ts.git /tmp/sodashitsu-ts
+          git -C /tmp/sodashitsu-ts checkout "$NODE_REF"
+          git -C /tmp/sodashitsu-ts archive --format=tar -o /tmp/node-ref.tar "$NODE_REF"
+          (cd /tmp/sodashitsu-ts && pnpm install --frozen-lockfile && pnpm build)
+          python3 tools/perf/node_reference_artifact.py \
+            --archive /tmp/node-ref.tar \
+            --source /tmp/sodashitsu-ts \
+            --node "$(which node)" \
+            --reference-commit "$NODE_REF" \
+            --out /tmp/node-provenance.json
+
+      - name: Build fixed Rust soda release binary
+        run: |
+          cargo build --release --locked --bin soda
+          sha256sum target/release/soda
+
+      - name: Run formal paired idle comparison (18 trials)
+        run: |
+          mkdir -p perf-results-idle
+          RUST_COMMIT=$(git rev-parse HEAD)
+          RUST_SHA=$(sha256sum target/release/soda | awk '{print $1}')
+          RUST_VER=$(rustc --version)
+          NODE_BIN=$(which node)
+          python3 tools/perf/linux_paired_idle.py \
+            --binary "$PWD/target/release/soda" \
+            --commit "$RUST_COMMIT" \
+            --rust-sha256 "$RUST_SHA" \
+            --rust-runtime "$RUST_VER" \
+            --node "$NODE_BIN" \
+            --archive /tmp/node-ref.tar \
+            --source /tmp/sodashitsu-ts \
+            --provenance /tmp/node-provenance.json \
+            --power-mode "github-hosted-ubuntu-latest-vm" \
+            --scenario idle \
+            --out "$PWD/perf-results-idle/idle.json"
+          python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); assert d["artifactError"] is None and all(v["validRecord"] and v["eligibleRecord"] and v["failures"]==0 for v in d["validation"]), (d["artifactError"], d["validation"])' "$PWD/perf-results-idle/idle.json"
+          cp /tmp/node-provenance.json perf-results-idle/node-provenance.json
+
+      - name: Upload idle performance artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-perf-idle-results
+          path: perf-results-idle/
