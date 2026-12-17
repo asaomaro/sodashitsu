@@ -1,46 +1,75 @@
-name: macOS Acceptance Probe & Build
+name: macOS Acceptance (Wave 1 - Build, Tests, Voice, Packaging, Env Probe)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/native-macos-ci
+
+permissions:
+  contents: read
 
 jobs:
-  macos-build-and-test:
-    name: macOS (macos-latest) Build, Unit Tests & CLI/TUI/OS Probe
+  macos-wave1:
+    name: macOS 15 x86_64 Wave 1
     runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
-      - name: Host info
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Environment & capability probe
         run: |
-          uname -a
           sw_vers
+          uname -a
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          python3 --version
+          node --version || true
+          which pbcopy pbpaste afplay say screencapture osascript || true
+          printf 'soda-macos-clip-日本語' | pbcopy && pbpaste && echo ""
+          say -v '?' | head -n 5 || true
+          ls -la /Applications/Google\ Chrome.app /Applications/Chromium.app 2>/dev/null || true
 
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
 
-      - name: Check workspace & build sodactl, soda-tui, soda, desktop-assistant
+      - name: Build macOS Mach-O release binaries
         run: |
-          set +e
-          echo "=== cargo build --release --locked --bin sodactl ==="
-          cargo build --release --locked --bin sodactl
-          RC_CLI=$?
-          echo "=== cargo build --release --locked --bin soda-tui ==="
-          cargo build --release --locked --bin soda-tui
-          RC_TUI=$?
-          echo "=== cargo build --release --locked --bin soda ==="
-          cargo build --release --locked --bin soda
-          RC_SODA=$?
-          echo "=== cargo test --release --locked -p sodashitsu-sodactl -p sodashitsu-tui ==="
-          cargo test --release --locked -p sodashitsu-sodactl -p sodashitsu-tui
-          RC_TEST=$?
-          echo "RESULTS: sodactl=$RC_CLI soda-tui=$RC_TUI soda=$RC_SODA tests=$RC_TEST"
-          test $RC_CLI -eq 0 && test $RC_TUI -eq 0 && test $RC_SODA -eq 0 && test $RC_TEST -eq 0
+          cargo build --release --locked -p sodactl --bin sodactl
+          cargo build --release --locked -p sodashitsu-tui --bin soda-tui
+          cargo build --release --locked -p sodashitsu-desktop-assistant --bin soda-desktop-voice --bin soda-desktop-speech
+          file target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech
+          shasum -a 256 target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech
+
+      - name: Run unit tests on macOS
+        run: |
+          cargo test --release --locked -p sodashitsu-domain
+          cargo test --release --locked -p sodashitsu-protocol --all-features
+          cargo test --release --locked -p sodashitsu-terminal
+          cargo test --release --locked -p sodashitsu-management-client
+          cargo test --release --locked -p sodactl
+          cargo test --release --locked -p sodashitsu-tui --bin soda-tui
+          cargo test --release --locked -p sodashitsu-desktop-assistant --bin soda-desktop-voice --bin soda-desktop-speech
+
+      - name: Run T10.04.macos voice & speech smoke
+        run: |
+          mkdir -p artifacts
+          python3 scripts/smoke_macos_voice.py \
+            --voice-bin target/release/soda-desktop-voice \
+            --speech-bin target/release/soda-desktop-speech \
+            | tee artifacts/smoke_macos_voice.json
+
+      - name: Package macOS release archive & verify manifest
+        run: |
+          python3 scripts/package-macos.py artifacts/dist --prebuilt-dir target/release --arch x86_64 | tee artifacts/package_macos.json
+          ls -lh artifacts/dist
+
+      - name: Upload Wave 1 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-wave1-evidence
+          path: artifacts/
+          retention-days: 7

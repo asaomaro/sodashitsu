@@ -668,7 +668,177 @@ mod backend {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod backend {
+    use super::*;
+    use std::path::Path;
+
+    pub const NAME: &str = "macos-say";
+
+    struct SayGuard(Option<Child>);
+    impl Drop for SayGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    fn say_bin() -> Result<&'static Path, SpeechError> {
+        let p = Path::new("/usr/bin/say");
+        if p.is_file() {
+            Ok(p)
+        } else {
+            Err(SpeechError::Unavailable(
+                "/usr/bin/say is not available on this macOS host".into(),
+            ))
+        }
+    }
+
+    pub fn list_voices() -> Result<Vec<VoiceInfo>, SpeechError> {
+        let bin = say_bin()?;
+        let out = Command::new(bin)
+            .args(["-v", "?"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| SpeechError::Failed(format!("failed to list macOS voices: {e}")))?;
+        if !out.status.success() {
+            return Err(SpeechError::Failed("say -v ? failed".into()));
+        }
+        let mut voices = Vec::new();
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let before_comment = trimmed.split('#').next().unwrap_or(trimmed).trim_end();
+            let mut parts = before_comment.rsplitn(2, char::is_whitespace);
+            let culture = parts.next().unwrap_or("").trim();
+            let name = parts.next().unwrap_or("").trim();
+            if !name.is_empty() && !culture.is_empty() {
+                voices.push(VoiceInfo {
+                    name: name.to_string(),
+                    culture: culture.to_string(),
+                    enabled: true,
+                });
+            }
+        }
+        Ok(voices)
+    }
+
+    pub fn speak(
+        req: &SpeechRequest,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<SpeechOutcome, SpeechError> {
+        let bin = say_bin()?;
+        let started = Instant::now();
+        let mut cmd = Command::new(bin);
+        if let Some(voice) = &req.voice {
+            cmd.args(["-v", voice]);
+        }
+        // macOS `say -r` is words/min (default ~175). Map rate [-10..10] -> [90..300].
+        if let Some(rate) = req.rate {
+            let wpm = (175i32 + (rate as i32) * 10).clamp(90, 300);
+            cmd.args(["-r", &wpm.to_string()]);
+        }
+        let temp_wav = if let Some(out_wav) = &req.out_wav {
+            if out_wav.exists() {
+                return Err(SpeechError::Failed("output WAV path already exists".into()));
+            }
+            let parent = out_wav
+                .parent()
+                .ok_or_else(|| SpeechError::Input("invalid output WAV parent"))?;
+            let tmp = parent.join(format!(
+                ".soda-say-tmp-{}-{}.wav",
+                std::process::id(),
+                uuid::Uuid::new_v4()
+            ));
+            cmd.args(["--file-format=WAVE", "--data-format=LEI16@22050", "-o"]);
+            cmd.arg(&tmp);
+            Some((tmp, out_wav.clone()))
+        } else {
+            None
+        };
+        cmd.arg("--").arg(&req.text);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+
+        let child = cmd
+            .spawn()
+            .map_err(|e| SpeechError::Failed(format!("failed to launch say: {e}")))?;
+        let mut guard = SayGuard(Some(child));
+
+        let status_label = loop {
+            if stop.load(Ordering::Acquire) {
+                drop(guard);
+                if let Some((ref tmp, _)) = temp_wav {
+                    let _ = std::fs::remove_file(tmp);
+                }
+                break "stopped";
+            }
+            if let Some(child) = guard.0.as_mut() {
+                match child.try_wait() {
+                    Ok(Some(st)) => {
+                        let _ = guard.0.take();
+                        if !st.success() {
+                            if let Some((ref tmp, _)) = temp_wav {
+                                let _ = std::fs::remove_file(tmp);
+                            }
+                            return Err(SpeechError::Failed(format!("say exited with {st}")));
+                        }
+                        break "completed";
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        drop(guard);
+                        if let Some((ref tmp, _)) = temp_wav {
+                            let _ = std::fs::remove_file(tmp);
+                        }
+                        return Err(SpeechError::Failed(format!("failed to poll say: {e}")));
+                    }
+                }
+            }
+            if started.elapsed() >= Duration::from_secs(120) {
+                drop(guard);
+                if let Some((ref tmp, _)) = temp_wav {
+                    let _ = std::fs::remove_file(tmp);
+                }
+                return Err(SpeechError::Failed("say timed out".into()));
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+
+        if status_label == "completed" {
+            if let Some((tmp, final_path)) = temp_wav {
+                if final_path.exists() {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(SpeechError::Failed("output WAV path already exists".into()));
+                }
+                std::fs::rename(&tmp, &final_path).map_err(|e| {
+                    let _ = std::fs::remove_file(&tmp);
+                    SpeechError::Failed(format!("failed to commit WAV: {e}"))
+                })?;
+            }
+        }
+
+        Ok(SpeechOutcome {
+            status: status_label,
+            backend: NAME,
+            voice: req.voice.clone(),
+            out_wav: req
+                .out_wav
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        })
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 mod backend {
     use super::*;
 
