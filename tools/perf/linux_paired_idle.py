@@ -146,8 +146,9 @@ def run(args):
     }
     source = args.source.resolve(strict=True)
     archive = args.archive.resolve(strict=True)
-    node_before = identify(archive, source, paths["reference"])
     expected = json.loads(args.provenance.read_text())
+    ref_commit = expected.get("sourceCommit", REFERENCE)
+    node_before = identify(archive, source, paths["reference"], ref_commit)
     if node_before != expected:
         raise SystemExit("reference artifact does not match the supplied build record")
     rust_before = artifact_digest(paths["candidate"])
@@ -207,7 +208,7 @@ def run(args):
                     "intervalMs": idle["sampleIntervalMs"]}
     common = host_metadata(args, settings, features)
     metadata = {
-        "reference": dict(common, sourceCommit=REFERENCE, artifactSha256=canonical_hash(node_before),
+        "reference": dict(common, sourceCommit=ref_commit, artifactSha256=canonical_hash(node_before),
                           runtime="Node.js " + node_before["node"]["version"]),
         "candidate": dict(common, sourceCommit=args.commit, artifactSha256=rust_before, runtime=args.rust_runtime),
     }
@@ -260,7 +261,7 @@ def run(args):
             print(f"round {index + 1}, {panes} pane(s), {side}: {entry['failure'] or 'sampled'}", flush=True)
     artifact_error = None
     try:
-        if identify(archive, source, paths["reference"]) != node_before:
+        if identify(archive, source, paths["reference"], ref_commit) != node_before:
             artifact_error = "reference artifact changed"
         if artifact_digest(paths["candidate"]) != rust_before:
             artifact_error = "candidate artifact changed"

@@ -38,11 +38,11 @@ def string_field(document, key):
     return value
 
 
-def identify(archive, source, node):
+def identify(archive, source, node, expected_commit=REFERENCE):
     with archive.open("rb") as stream:
         commit = subprocess.check_output(["git", "get-tar-commit-id"], stdin=stream, text=True, timeout=5).strip()
-    if commit != REFERENCE:
-        raise ValueError("unexpected Node reference commit")
+    if commit != expected_commit:
+        raise ValueError(f"unexpected Node reference commit: {commit} != {expected_commit}")
     with (source / "package.json").open() as package:
         manager = string_field(json.load(package), "packageManager")
     with (source / "node_modules/typescript/package.json").open() as package:
@@ -74,8 +74,9 @@ def main():
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--node", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--reference-commit", default=REFERENCE)
     args = parser.parse_args()
-    record = identify(args.archive, args.source, args.node.resolve(strict=True))
+    record = identify(args.archive, args.source, args.node.resolve(strict=True), args.reference_commit)
     with args.out.open("x") as destination:
         json.dump(record, destination, indent=2)
         destination.write("\n")

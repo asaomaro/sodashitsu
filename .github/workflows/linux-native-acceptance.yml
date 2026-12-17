@@ -31,7 +31,7 @@ jobs:
             pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev \
             libjavascriptcoregtk-4.1-dev libasound2-dev \
             xvfb dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 \
-            xclip xauth xdotool espeak-ng
+            python3-paramiko xclip xauth xdotool espeak-ng
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -94,17 +94,25 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Clone & build frozen Node reference (176b20258b2082fa92b70abebc07e08e3023caef) & record provenance
+      - name: Install python3-paramiko & web test deps for perf harness
         run: |
-          git clone https://github.com/asaomaro/sodashitsu-ts.git /tmp/sodashitsu-ts
-          git -C /tmp/sodashitsu-ts checkout 176b20258b2082fa92b70abebc07e08e3023caef
-          git -C /tmp/sodashitsu-ts archive --format=tar -o /tmp/node-ref.tar 176b20258b2082fa92b70abebc07e08e3023caef
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-paramiko
           npm install -g pnpm@9.15.9
+          (cd web && pnpm install --frozen-lockfile)
+
+      - name: Clone & build frozen Node reference (adb7e3f5470ec0f88c6f45e4823666ac8002e34e = 176b2025~1) & record provenance
+        run: |
+          NODE_REF=adb7e3f5470ec0f88c6f45e4823666ac8002e34e
+          git clone https://github.com/asaomaro/sodashitsu-ts.git /tmp/sodashitsu-ts
+          git -C /tmp/sodashitsu-ts checkout "$NODE_REF"
+          git -C /tmp/sodashitsu-ts archive --format=tar -o /tmp/node-ref.tar "$NODE_REF"
           (cd /tmp/sodashitsu-ts && pnpm install --frozen-lockfile && pnpm build)
           python3 tools/perf/node_reference_artifact.py \
             --archive /tmp/node-ref.tar \
             --source /tmp/sodashitsu-ts \
             --node "$(which node)" \
+            --reference-commit "$NODE_REF" \
             --out /tmp/node-provenance.json
           cat /tmp/node-provenance.json
 
