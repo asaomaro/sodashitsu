@@ -10,7 +10,7 @@
   - 検証: `scripts/smoke_terminal_extra_linux.py target/release/soda` で VTE スクロールバックコピー（`xclip`）、`foot` Wayland スクロールバックコピー（`wl-paste`）、`foot` Wayland PNG 貼り付け、Sixel 出力後の通常 PTY 継続、`stty -g` 復元を確認
   - コミット & push
 
-- [ ] **T3: 記録・台帳同期・`aidev smoke`・独立最終レビュー・`main` マージ** (AC4)
+- [x] **T3: 記録・台帳同期・`aidev smoke`・独立最終レビュー・`main` マージ** (AC4)
   - 対象: `docs/tui.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, 親 `tasks.md`, 本ワーク `test-result.md`, `review.md`, `decisions.md`
   - 検証: `migration-progress.py --check --previous`, `env -u DISPLAY -u WAYLAND_DISPLAY ./scripts/aidev smoke`, 独立最終レビュー `FINDINGS: 0`, `./scripts/aidev verify --strict`
   - コミット・push・`main` マージ・push
