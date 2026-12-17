@@ -1,4 +1,4 @@
-name: macOS Acceptance (Wave 1 - Build, Tests, Voice, Packaging, Env Probe)
+name: macOS Acceptance (Wave 1 - Build, Voice/Speech, Release/Upgrade, Unit Tests)
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ jobs:
   macos-wave1:
     name: macOS 15 x86_64 Wave 1
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -22,10 +22,6 @@ jobs:
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
           python3 --version
           node --version || true
-          which pbcopy pbpaste afplay say screencapture osascript || true
-          printf 'soda-macos-clip-日本語' | pbcopy && pbpaste && echo ""
-          say -v '?' | head -n 5 || true
-          ls -la /Applications/Google\ Chrome.app /Applications/Chromium.app 2>/dev/null || true
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -35,36 +31,36 @@ jobs:
         with:
           cache-on-failure: true
 
-      - name: Build macOS Mach-O release binaries
+      - name: Build macOS Mach-O release binaries (unified)
         run: |
-          cargo build --release --locked -p sodactl --bin sodactl
-          cargo build --release --locked -p sodashitsu-tui --bin soda-tui
-          cargo build --release --locked -p sodashitsu-desktop-assistant --bin soda-desktop-voice --bin soda-desktop-speech
+          cargo build --release --locked \
+            -p sodactl --bin sodactl \
+            -p sodashitsu-tui --bin soda-tui \
+            -p sodashitsu-desktop-assistant --bin soda-desktop-voice --bin soda-desktop-speech
           file target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech
-          shasum -a 256 target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech
-
-      - name: Run unit tests on macOS
-        run: |
-          cargo test --release --locked -p sodashitsu-domain
-          cargo test --release --locked -p sodashitsu-protocol --all-features
-          cargo test --release --locked -p sodashitsu-terminal
-          cargo test --release --locked -p sodashitsu-management-client
-          cargo test --release --locked -p sodactl
-          cargo test --release --locked -p sodashitsu-tui --bin soda-tui
-          cargo test --release --locked -p sodashitsu-desktop-assistant --bin soda-desktop-voice --bin soda-desktop-speech
+          mkdir -p artifacts
+          shasum -a 256 target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech | tee artifacts/binaries.sha256
 
       - name: Run T10.04.macos voice & speech smoke
         run: |
-          mkdir -p artifacts
           python3 scripts/smoke_macos_voice.py \
             --voice-bin target/release/soda-desktop-voice \
             --speech-bin target/release/soda-desktop-speech \
             | tee artifacts/smoke_macos_voice.json
 
-      - name: Package macOS release archive & verify manifest
+      - name: Run T11.01/T11.03 macOS release, upgrade & rollback smoke
         run: |
-          python3 scripts/package-macos.py artifacts/dist --prebuilt-dir target/release --arch x86_64 | tee artifacts/package_macos.json
-          ls -lh artifacts/dist
+          python3 scripts/smoke_macos_release.py \
+            --prebuilt-dir target/release --arch x86_64 \
+            | tee artifacts/smoke_macos_release.json
+
+      - name: Run unified macOS unit tests
+        run: |
+          cargo test --release --locked \
+            -p sodactl \
+            -p sodashitsu-tui --bin soda-tui \
+            -p sodashitsu-desktop-assistant --bin soda-desktop-voice --bin soda-desktop-speech \
+            | tee artifacts/unit_tests.log
 
       - name: Upload Wave 1 evidence
         if: always()
