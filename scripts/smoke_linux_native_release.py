@@ -196,7 +196,7 @@ def main():
         try:
             v2_cli_env = {**srv_env, "PATH": f"{v2_dir / 'bin'}:/usr/bin:/bin"}
             v2_state = core_release.state_from_cli(v2_dir / "bin", v2_cli_env, v2_url, v1_session)
-            ws_ids = [w["id"] for w in v2_state["snapshot"]["workspaces"]]
+            ws_ids = [w["id"] for w in v2_state["workspaces"]]
             assert ws_id in ws_ids, f"workspace UUID {ws_id} lost across upgrade: {ws_ids}"
 
             v2_cookie = f"soda_session={v1_session}"
@@ -253,7 +253,7 @@ def main():
         try:
             rec_cli_env = {**srv_env, "PATH": f"{v2_dir / 'bin'}:/usr/bin:/bin"}
             rec_state = core_release.state_from_cli(v2_dir / "bin", rec_cli_env, rec_url, v1_session)
-            assert ws_id in [w["id"] for w in rec_state["snapshot"]["workspaces"]]
+            assert ws_id in [w["id"] for w in rec_state["workspaces"]]
             rec_cookie = f"soda_session={v1_session}"
             sock = with_socket(rec_url, rec_cookie)
             try:
