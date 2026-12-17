@@ -1,0 +1,33 @@
+[workspace]
+
+[package]
+name = "soda-plugin-yukkuri-studio"
+version = "0.23.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[[bin]]
+name = "soda-plugin-yukkuri-studio"
+path = "src/main.rs"
+
+[lib]
+name = "yukkuri_studio"
+path = "src/lib.rs"
+
+[dependencies]
+base64 = "0.22"
+nix = { version = "=0.31.3", features = ["signal"] }
+regex = "1.13"
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+sodashitsu-extension-sdk = { path = "../../crates/extension-sdk" }
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { version = "=1.54.1", features = ["rt", "macros", "sync", "time", "io-util", "process", "signal", "fs"] }
+unicode-normalization = "0.1"
+uuid = { version = "=1.29.2", features = ["v4", "serde"] }
+
+[dev-dependencies]
+sodashitsu-extension-package = { path = "../../crates/extension-package" }

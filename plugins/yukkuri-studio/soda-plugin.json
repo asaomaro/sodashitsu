@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "yukkuri-studio",
+  "version": "0.23.0",
+  "name": "Yukkuri Studio",
+  "description": "解説・MVの制作一覧・工程・成果物・動画プレビュー",
+  "execution": {
+    "kind": "native",
+    "entry": "soda-plugin-yukkuri-studio",
+    "args": [],
+    "target": {
+      "os": "linux",
+      "arch": "x86_64"
+    }
+  },
+  "files": [
+    {
+      "path": "soda-plugin-yukkuri-studio",
+      "executable": true
+    },
+    {
+      "path": "youtube-api.py",
+      "executable": false
+    }
+  ],
+  "allow": [
+    "script-html",
+    "agent-start"
+  ],
+  "main_view": {
+    "title": "Yukkuri Studio",
+    "display": "yukkuri-studio"
+  },
+  "views": [
+    {
+      "id": "production-progress",
+      "title": "動画制作の進捗",
+      "placements": [
+        "band-bottom",
+        "band-top",
+        "right",
+        "left",
+        "float"
+      ]
+    }
+  ],
+  "on_unresponsive": "pass"
+}
