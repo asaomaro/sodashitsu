@@ -1,0 +1,10 @@
+# Requirements: 20261217-20261217-native-linux-ci-acceptance (`T11.01.linux-core`, `T11.01.linux-full`, `T11.02.linux-native`, `T11.03.linux-native`)
+
+## 目的
+GitHub Actions の非 WSL ネイティブ Linux 仮想マシン（`ubuntu-latest`、Ubuntu 24.04 x86_64 GNU、`WSL_DISTRO_NAME` / `WSL_INTEROP` 非存在・`/proc/version` 非 Microsoft カーネル）上で、残存する Linux ネイティブ 4 項目（`T11.01.linux-core`, `T11.01.linux-full`, `T11.02.linux-native`, `T11.03.linux-native`）を正式にビルド・実測・検証し受入する。
+
+## 受け入れ基準
+- **AC1（非 WSL ネイティブ Linux コア配布: `T11.01.linux-core`）**: `ubuntu-latest` 上で `scripts/package-linux.py` により v1 (`HEAD~1`) / v2 (`HEAD`) の GNU Linux コア配布アーカイブを作成し、`scripts/smoke_linux_release.py` で展開・`manifest.json` 照合・起動・認証・PTY・通常更新・障害復旧まで PASS すること。
+- **AC2（非 WSL ネイティブ Linux 全配布＆導入・更新・復旧: `T11.01.linux-full`, `T11.03.linux-native`）**: `ubuntu-latest` 上で `scripts/package-linux.py --full` により v1 / v2 の全配布アーカイブ（`soda`, `sodactl`, `soda-desktop-assistant`, `soda-desktop-webview`, `cursor-summary`, `share/sodashitsu/voice-core`）を作成し、`scripts/smoke_linux_native_release.py` で非 WSL カーネル検証・未認証 401・`sodactl`・実 PTY・Node.js JS 拡張承認＆稼働・`Xvfb`+`dbus-run-session`+AT-SPI 上の GTK3 `soda-desktop-assistant settings`＆`soda-desktop-webview` 起動/閉鎖/WebKit 回収・`desktop.json` 保全・v1→v2 通常更新・ポート競合起動失敗時の状態 SHA-256 不変＆復旧が PASS すること。
+- **AC3（非 WSL ネイティブ Linux 正式性能比較: `T11.02.linux-native`）**: `ubuntu-latest` 上で Node 基準版（`asaomaro/sodashitsu-ts` @ `176b20258b2082fa92b70abebc07e08e3023caef`）と Rust 固定版を `tools/perf/linux_paired_idle.py`（`idle`, `load`, `input-latency`, `layout-rpc`, `terminal-snapshot`）で同条件正式測定し、`tools/perf/protocol.py validate` 通過および全予算（PSS `<= 0.70B`、idle CPU `<= max(0.8B, 0.5%)`、load CPU `<= B`、latency `<= max(1.10B, B+5ms)`）達成を確認・記録すること。
+- **AC4（台帳・文書同期・独立レビュー・`main` マージ）**: GitHub Actions 実行 ID・アーティファクト実測値を `docs/linux-release.md`, `docs/migration/performance.md`, `docs/migration/progress.json`, `docs/migration/progress.md`, 親 `tasks.md`, 本ワーク `test-result.md` / `review.md` へ記録し、`migration-progress.py --check --previous`, `aidev smoke`, `aidev verify --strict` を通して `main` へ `--no-ff` マージ＆push すること。
