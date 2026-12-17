@@ -127,12 +127,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime-dir", required=True)
     parser.add_argument("--data-dir", required=True)
-    parser.add_argument("--core-version", required=True)
-    parser.parse_args()
+    parser.add_argument("--managed", action="store_true")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--expected-version", default="")
+    parser.parse_known_args()
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
-    ready = json.dumps({"status": "ready", "port": port, "pid": os.getpid()})
+    ready = json.dumps({"ready": True, "port": port, "pid": os.getpid()})
     sys.stdout.write(ready + "\n")
     sys.stdout.flush()
 

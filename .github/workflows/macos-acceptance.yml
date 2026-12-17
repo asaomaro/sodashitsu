@@ -43,6 +43,7 @@ jobs:
 
       - name: Run T10.04.macos voice & speech smoke
         run: |
+          set -euo pipefail
           python3 scripts/smoke_macos_voice.py \
             --voice-bin target/release/soda-desktop-voice \
             --speech-bin target/release/soda-desktop-speech \
@@ -50,12 +51,14 @@ jobs:
 
       - name: Run T11.01/T11.03 macOS release, upgrade & rollback smoke
         run: |
+          set -euo pipefail
           python3 scripts/smoke_macos_release.py \
             --prebuilt-dir target/release --arch x86_64 \
             | tee artifacts/smoke_macos_release.json
 
       - name: Run unified macOS unit tests
         run: |
+          set -euo pipefail
           cargo test --release --locked \
             -p sodactl \
             -p sodashitsu-tui --bin soda-tui \

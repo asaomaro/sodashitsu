@@ -152,7 +152,7 @@ def main() -> None:
                 assert f is not None
                 data = f.read()
                 if member.name.endswith("/bin/sodactl"):
-                    data = data[:-4] + b"\x00\x00\x00\x00"
+                    data = data[:-1] + bytes([data[-1] ^ 0xFF])
                 info = tarfile.TarInfo(name=member.name)
                 info.size = len(data)
                 info.mode = member.mode
