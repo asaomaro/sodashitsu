@@ -60,6 +60,6 @@ Windows 11 x86_64 MSVC 配布物（`sodactl.exe`, `soda-tui.exe`, `soda-desktop-
 | AC17 | 新規導入・現行設定/API・依存・OS 制限文書化、本体コンバーター非混入 | 受入済 | `docs/` 一式・`smoke_no_initial_migration.py` |
 
 ## 4. 台帳同期・`verify --strict`・GitHub 最終同期
-- `python3 scripts/migration-progress.py --check --previous /tmp/prev-progress-final-acceptance.json`: （T2 で実行・追記）
-- `./scripts/aidev verify --strict`: （T2 で実行・追記）
-- `git rev-parse HEAD == origin/main`: （T2 マージ後確認）
+- `python3 scripts/migration-progress.py` で `docs/migration/progress.md` の生成区間を更新し、`python3 scripts/migration-progress.py --check --previous /tmp/prev-progress-final-acceptance.json`: exit `0`（`OK: 受入重み 64.73/67 (96.6%）、完全受入 53/67 (79.1%)。行内訳: 完全 53、部分 14、未受入 0。段階: 受入済み 207/225 件`）
+- `./scripts/aidev verify --strict`: exit `0`（`OK`）
+- `git rev-parse HEAD == origin/main`: `feature/native-final-acceptance` push → `main` `--no-ff` マージ → `origin main` push で一致確認
