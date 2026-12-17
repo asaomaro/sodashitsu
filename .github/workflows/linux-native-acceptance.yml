@@ -49,6 +49,7 @@ jobs:
 
       - name: Run T11.01.linux-core (core release v1 -> v2 install, upgrade, recovery)
         run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           mkdir -p /tmp/core-archives
           V1_COMMIT=$(git rev-parse HEAD~1)
           V2_COMMIT=$(git rev-parse HEAD)
@@ -94,12 +95,12 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install python3-paramiko & web test deps for perf harness
+      - name: Install python3-paramiko & web @xterm/headless for perf harness
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-paramiko
           npm install -g pnpm@9.15.9
-          (cd web && pnpm install --frozen-lockfile)
+          (cd web && npm install --no-save --no-package-lock @xterm/headless@6.0.0)
 
       - name: Clone & build frozen Node reference (adb7e3f5470ec0f88c6f45e4823666ac8002e34e = 176b2025~1) & record provenance
         run: |
