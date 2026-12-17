@@ -2,12 +2,21 @@ name: Linux Native Acceptance (T11.01 / T11.02 / T11.03)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/native-linux-ci-acceptance
+    inputs:
+      target:
+        description: 'Jobs to run (all, release, perf-fast, perf-idle)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - release
+          - perf-fast
+          - perf-idle
 
 jobs:
   linux-native-release:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'release' }}
     name: Non-WSL Native Linux Core & Full Release / Upgrade / Recovery
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -87,6 +96,7 @@ jobs:
             linux-native-release-report.json
 
   linux-native-perf-fast:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'perf-fast' }}
     name: Non-WSL Native Linux Formal Perf (load, input-latency, layout-rpc, terminal-snapshot)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -174,6 +184,7 @@ jobs:
           path: perf-results-fast/
 
   linux-native-perf-idle:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'perf-idle' }}
     name: Non-WSL Native Linux Formal Perf (idle 18 trials)
     runs-on: ubuntu-latest
     timeout-minutes: 120

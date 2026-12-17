@@ -24,7 +24,8 @@ from smoke_agent_conversation import login
 from smoke_desktop_webview import WINDOW
 import smoke_linux_release as core_release
 import smoke_machine_ssh as fixture
-from smoke_plugin_applications import Operator, prepare_project, with_socket
+from smoke_agent_extra_detection import with_socket
+from smoke_desktop_extension_webview import Operator, prepare_project
 from smoke_wsl_full_release import (
     git_commit,
     proc_start_ticks,
