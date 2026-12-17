@@ -751,10 +751,15 @@ mod backend {
             let parent = out_wav
                 .parent()
                 .ok_or_else(|| SpeechError::Input("invalid output WAV parent"))?;
+            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let seq = SEQ.fetch_add(1, Ordering::Relaxed);
             let tmp = parent.join(format!(
-                ".soda-say-tmp-{}-{}.wav",
+                ".soda-say-tmp-{}-{nonce}-{seq}.wav",
                 std::process::id(),
-                uuid::Uuid::new_v4()
             ));
             cmd.args(["--file-format=WAVE", "--data-format=LEI16@22050", "-o"]);
             cmd.arg(&tmp);

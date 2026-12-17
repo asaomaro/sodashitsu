@@ -735,10 +735,15 @@ mod playback {
         }
 
         let wav_bytes = wav.to_wav_bytes()?;
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
         let tmp_path = std::env::temp_dir().join(format!(
-            "soda-voice-macos-{}-{}.wav",
+            "soda-voice-macos-{}-{nonce}-{seq}.wav",
             std::process::id(),
-            uuid::Uuid::new_v4()
         ));
         {
             let mut file = OpenOptions::new()
