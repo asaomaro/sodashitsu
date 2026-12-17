@@ -5,7 +5,7 @@
   - 検証: `CARGO_BUILD_JOBS=2 cargo test --release --locked -p sodashitsu-tui clipboard::` および `CARGO_BUILD_JOBS=2 cargo build --release --locked -p sodashitsu-server --bin soda`
   - コミット & push
 
-- [ ] **T2: 実 GTK VTE (`xclip`) および実 Wayland Sway headless + `foot` (`wl-copy`/`wl-paste`/Sixel) スモーク実装・実行** (AC2, AC3)
+- [x] **T2: 実 GTK VTE (`xclip`) および実 Wayland Sway headless + `foot` (`wl-copy`/`wl-paste`/Sixel) スモーク実装・実行** (AC2, AC3)
   - 対象: `scripts/smoke_terminal_extra_linux.py`
   - 検証: `scripts/smoke_terminal_extra_linux.py target/release/soda` で VTE スクロールバックコピー（`xclip`）、`foot` Wayland スクロールバックコピー（`wl-paste`）、`foot` Wayland PNG 貼り付け、Sixel 出力後の通常 PTY 継続、`stty -g` 復元を確認
   - コミット & push
