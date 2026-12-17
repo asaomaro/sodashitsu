@@ -47,9 +47,10 @@ jobs:
           cargo build --release --locked \
             -p sodactl --bin sodactl \
             -p sodashitsu-tui --bin soda-tui \
-            -p sodashitsu-desktop-assistant --bin soda-desktop-voice --bin soda-desktop-speech
-          file target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech
-          shasum -a 256 target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech | tee artifacts/binaries.sha256
+            -p sodashitsu-desktop-assistant --features native-windows-capture \
+              --bin soda-desktop-voice --bin soda-desktop-speech --bin soda-desktop-screenshot
+          file target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech target/release/soda-desktop-screenshot
+          shasum -a 256 target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech target/release/soda-desktop-screenshot | tee artifacts/binaries.sha256
 
       - name: Run T9.01-T9.04 macOS CLI & TUI E2E smoke
         run: |
@@ -59,6 +60,13 @@ jobs:
             --soda-tui target/release/soda-tui \
             --require-macho \
             | tee artifacts/smoke_macos_cli_tui.json
+
+      - name: Run T10.03.macos-capture screenshot smoke
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_macos_screenshot.py \
+            --bin target/release/soda-desktop-screenshot \
+            | tee artifacts/smoke_macos_screenshot.json
 
       - name: Run T10.04.macos voice & speech smoke
         run: |

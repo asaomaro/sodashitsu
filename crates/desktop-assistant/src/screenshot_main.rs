@@ -55,10 +55,117 @@ fn main() -> ExitCode {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn run_platform(_save_path: Option<PathBuf>) -> ExitCode {
-    eprintln!("soda-desktop-screenshot is supported only on Windows");
+    eprintln!("soda-desktop-screenshot is supported only on Windows and macOS");
     ExitCode::from(2)
+}
+
+#[cfg(target_os = "macos")]
+fn run_platform(save_path: Option<PathBuf>) -> ExitCode {
+    match macos::run(save_path) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("soda-desktop-screenshot: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::fs::{self, OpenOptions};
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    const MAX_PNG_BYTES: usize = 8 * 1024 * 1024;
+    const MAX_DIMENSION: u32 = 8192;
+
+    struct TempGuard(PathBuf);
+    impl Drop for TempGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    pub fn run(save_path: Option<PathBuf>) -> Result<(), String> {
+        let target =
+            save_path.ok_or_else(|| "macOS CLI capture requires --save-path <PATH>".to_owned())?;
+        if !target.is_absolute() {
+            return Err("save path must be absolute".to_owned());
+        }
+        if target.exists() {
+            return Err(format!(
+                "refusing to overwrite existing file: {}",
+                target.display()
+            ));
+        }
+        let bin = Path::new("/usr/sbin/screencapture");
+        if !bin.is_file() {
+            return Err("/usr/sbin/screencapture is not available".to_owned());
+        }
+
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = std::env::temp_dir().join(format!(
+            "soda-cap-macos-{}-{nonce}-{seq}.png",
+            std::process::id()
+        ));
+        let _guard = TempGuard(tmp.clone());
+
+        let out = Command::new(bin)
+            .args(["-x", "-t", "png"])
+            .arg(&tmp)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| format!("failed to launch screencapture: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!(
+                "screencapture failed ({}): {}",
+                out.status,
+                err.trim()
+            ));
+        }
+        let bytes = fs::read(&tmp).map_err(|e| {
+            format!("failed to read captured PNG (check Screen Recording permission): {e}")
+        })?;
+        if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+            return Err("captured file is not a valid PNG".to_owned());
+        }
+        if bytes.len() > MAX_PNG_BYTES {
+            return Err(format!(
+                "captured PNG exceeds {} bytes limit",
+                MAX_PNG_BYTES
+            ));
+        }
+        let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+            return Err(format!(
+                "captured PNG dimensions {width}x{height} out of bounds"
+            ));
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&target)
+            .map_err(|e| format!("refusing to overwrite or write target: {e}"))?;
+        file.write_all(&bytes)
+            .map_err(|e| format!("failed to write PNG: {e}"))?;
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "windows")]

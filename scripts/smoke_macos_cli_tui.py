@@ -663,7 +663,12 @@ class LoopbackV1Server:
                 elif method == "pane_ack":
                     pass
                 elif method == "pane_input":
-                    raw_b = base64.b64decode(params.get("data_base64") or params.get("bytes_base64") or "")
+                    b64 = params.get("data_base64") or params.get("bytes_base64") or ""
+                    if b64:
+                        pad = "=" * (-len(b64) % 4)
+                        raw_b = base64.urlsafe_b64decode(b64 + pad)
+                    else:
+                        raw_b = b""
                     if not raw_b and isinstance(params.get("text"), str):
                         raw_b = params["text"].encode("utf-8")
                     if not raw_b and isinstance(params.get("data"), str):

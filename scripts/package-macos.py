@@ -22,6 +22,7 @@ DEFAULT_BINS = [
     "soda-tui",
     "soda-desktop-voice",
     "soda-desktop-speech",
+    "soda-desktop-screenshot",
 ]
 
 
