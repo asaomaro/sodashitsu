@@ -158,3 +158,17 @@ Rustの全9試行が5%の増加予算を満たした。固定実行物はNode版
   - 32p（Rust 単一ペイン attach vs Node タブ全体描画）: Private Bytes **1.50 vs 94.98 MiB**（**0.0158×**, **PASS**）、Working Set **7.34 vs 88.11 MiB**（0.0833×）、CPU **0.006% vs 0.014%**（**PASS**）
 - **Windows `server-tui`**: **比較不成立**（Rust `soda serve` は Linux/WSL2 専用のため Windows ネイティブサーバーが存在しない。2026-12-16 利用者判断に基づき明示記録）。
 
+## 非 WSL ネイティブ Linux（GitHub Actions `ubuntu-latest`）正式比較・受入（2026-12-17 `T11.02.linux-native` 受入）
+
+- **根拠**: `.aidev/works/20261217-20261217-native-linux-ci-acceptance/test-result.md`、GitHub Actions 実行 `50071629178`（`load` / `input-latency` / `layout-rpc` / `terminal-snapshot`）・`50060126030`（`idle` 18 試行）
+- **条件**: 非 WSL Ubuntu 24.04 x86_64 GNU（`ubuntu-latest` VM、`WSL_DISTRO_NAME`/`WSL_INTEROP` 非存在、`/proc/version` 非 Microsoft カーネル）。Node 基準版 `asaomaro/sodashitsu-ts@adb7e3f5470ec0f88c6f45e4823666ac8002e34e`（`176b2025~1`、差分は拡張テスト 2 ファイルのみでランタイム同一）vs Rust 固定版 `soda`（SHA-256 `67807327...`）。`fixtures/perf/conditions.json` 準拠（1/9/32 ペイン・132×43・scrollback 5000）、全 5 シナリオ **30/30 マニフェストが `validRecord=True, eligibleRecord=True, failures=0`** を通過し全予算達成。
+  - **`idle`（18 試行、60s warmup + 180s @ 1s × 3 往復交互）**:
+    - PSS 比: 1p **0.2873×** / 9p **0.3988×** / 32p **0.5939×**（予算 ≤ 0.70× **全 PASS**）
+    - アイドル CPU: 1p **0.0259% vs 0.5481%** / 9p **0.0278% vs 1.2240%** / 32p **0.0315% vs 6.5369%**（32p で **207× 低 CPU**、予算 **全 PASS**）
+  - **`load`（18 試行、1 MiB `ansi-load.bin` @ 64 KiB/s × 3 往復交互）**:
+    - PSS 比: 1p **0.2835×** / 9p **0.3554×** / 32p **0.5570×**（予算 ≤ 0.70× **全 PASS**）
+    - 負荷 CPU: 1p **4.20% vs 7.06%** / 9p **4.78% vs 9.66%** / 32p **5.14% vs 16.30%**（32p で **3.17× 低 CPU**、予算 **全 PASS**）
+  - **`input-latency`（p95、30 回 × 1/9/32p）**: **0.829 vs 4.618 ms** / **0.789 vs 4.937 ms** / **0.826 vs 8.009 ms**（最大 9.7× 高速、**全 PASS**）
+  - **`layout-rpc`（p95、30 回 × 1/9/32p）**: **0.243 vs 0.326 ms** / **0.287 vs 0.309 ms** / **0.191 vs 0.483 ms**（**全 PASS**）
+  - **`terminal-snapshot`（p95、30 回 × 1/9/32p）**: **0.965 vs 2.559 ms** / **1.057 vs 1.825 ms** / **1.111 vs 1.965 ms**（**全 PASS**）
+

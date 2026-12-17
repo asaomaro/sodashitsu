@@ -3126,13 +3126,18 @@
         {
           "id": "T11.01.linux-core",
           "title": "Linuxネイティブの各対応環境でコアを導入する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            ".github/workflows/linux-native-acceptance.yml",
+            ".aidev/works/20261217-20261217-native-linux-ci-acceptance/test-result.md",
+            ".aidev/works/20261217-20261217-native-linux-ci-acceptance/review.md",
+            "docs/linux-release.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WSL2と別に実機、配布先・依存、対象機能と起動を照合。",
-          "weight": "1/6"
+          "weight": "1/6",
+          "progressNote": "2026-12-17受入: GitHub Actions 非 WSL ネイティブ Linux（ubuntu-latest / Ubuntu 24.04 x86_64 GNU、実行 50070502887）上で v1 (c4a7598f) → v2 (8ace8e1d) の異なる実リリースバイナリを scripts/package-linux.py で梱包し、scripts/smoke_linux_release.py（隔離 unshare namespace）で新規導入・組込み Vue・CLI 認証・実 PTY・再起動・失敗更新保全・別版更新・2 実 TTY 共有の 8/8 全項目 PASS を確認し受入。"
         },
         {
           "id": "T11.01.wsl-full",
@@ -3151,13 +3156,19 @@
         {
           "id": "T11.01.linux-full",
           "title": "Linuxネイティブで拡張・音声・デスクトップを含む配布を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            ".github/workflows/linux-native-acceptance.yml",
+            "scripts/smoke_linux_native_release.py",
+            ".aidev/works/20261217-20261217-native-linux-ci-acceptance/test-result.md",
+            ".aidev/works/20261217-20261217-native-linux-ci-acceptance/review.md",
+            "docs/linux-release.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。機能別の相互動作と環境別の実機台帳。",
-          "weight": "1/6"
+          "weight": "1/6",
+          "progressNote": "2026-12-17受入: GitHub Actions 非 WSL ネイティブ Linux（ubuntu-latest、実行 50070502887）上で scripts/package-linux.py --full の v1/v2 全配布アーカイブ（soda/sodactl/soda-desktop-assistant/soda-desktop-webview/cursor-summary/voice-core 資産）を生成し、scripts/smoke_linux_native_release.py（Xvfb + dbus-run-session + AT-SPI）で未認証 401・sodactl・実 PTY・Node.js JS 拡張承認＆稼働・GTK3 設定窓＆WebKitGTK WebView 起動/閉鎖/子プロセス回収を検証し受入（VOICEVOX 実合成は CI 未導入境界として docs/linux-release.md に明記）。"
         },
         {
           "id": "T11.01.windows",
@@ -3276,14 +3287,20 @@
         {
           "id": "T11.02.linux-native",
           "title": "Linuxネイティブで対象の性能を正式比較する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            ".github/workflows/linux-native-acceptance.yml",
+            "tools/perf/node_reference_artifact.py",
+            "tools/perf/linux_paired_idle.py",
+            ".aidev/works/20261217-20261217-native-linux-ci-acceptance/test-result.md",
+            ".aidev/works/20261217-20261217-native-linux-ci-acceptance/review.md",
             "docs/migration/performance.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WSL2の結果と区別し、対象群・試行・予算を記録。",
-          "weight": "1/10"
+          "weight": "1/10",
+          "progressNote": "2026-12-17受入: GitHub Actions 非 WSL ネイティブ Linux（ubuntu-latest、実行 50071629178・50060126030）で Node 基準版 adb7e3f5（176b2025~1・ランタイム同一）vs Rust 固定版 soda（SHA 67807327...）を正式比較（全 5 シナリオ・30/30 マニフェスト protocol.py 検証通過・failure=0）。idle PSS 比 0.2873x/0.3988x/0.5939x・CPU 0.0259%/0.0278%/0.0315%（32p で 207x 低 CPU）、load PSS 比 0.2835x/0.3554x/0.5570x・CPU 4.20%/4.78%/5.14%（32p で 3.17x 低 CPU）、input-latency p95 0.829/0.789/0.826ms、layout-rpc p95 0.243/0.287/0.191ms、terminal-snapshot p95 0.965/1.057/1.111ms で全予算達成。"
         },
         {
           "id": "T11.02.windows",
@@ -3371,13 +3388,19 @@
         {
           "id": "T11.03.linux-native",
           "title": "Linuxネイティブで導入・更新・復旧する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            ".github/workflows/linux-native-acceptance.yml",
+            "scripts/smoke_linux_native_release.py",
+            ".aidev/works/20261217-20261217-native-linux-ci-acceptance/test-result.md",
+            ".aidev/works/20261217-20261217-native-linux-ci-acceptance/review.md",
+            "docs/linux-release.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で最新の配布範囲、失敗・停止・プロセス所有を確認。",
-          "weight": "1/8"
+          "weight": "1/8",
+          "progressNote": "2026-12-17受入: GitHub Actions 非 WSL ネイティブ Linux（ubuntu-latest、実行 50070502887）上でコア 2 版（smoke_linux_release.py）および全配布 2 版（smoke_linux_native_release.py）の v1→v2 通常更新（セッション・ワークスペース UUID・承認済み拡張・desktop.json 保全・v1 PTY 回収）、ポート競合起動失敗時の全状態ファイル SHA-256 不変、および再起動復旧を確認し受入。"
         },
         {
           "id": "T11.03.windows",
