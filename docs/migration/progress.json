@@ -3430,13 +3430,17 @@
         {
           "id": "T12.01.product-acceptance",
           "title": "全製品でAC1〜AC17の統合受入を行う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/native-final-acceptance/test-result.md",
+            ".aidev/works/20261115-native-sodashitsu/native-final-acceptance/decisions.md",
+            "docs/migration/policy.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。各入口の連続した独立受入と残る穴、外部起動・E2E、OS、性能、更新、docsを最終成果物に照合。",
-          "weight": "1/3"
+          "weight": "1/3",
+          "progressNote": "2026-12-17受入: 利用者指示（「現時点の対応環境で完成させます。TypeScript版も実機確認は同様にできていません。」）に基づき、対応環境（Linux WSL2/X11/Wayland + Windows 11）の最終統合候補 d0fab590 について、7 本の Linux リリースバイナリ SHA-256 照合、別 worktree での aidev smoke 17/17 PASS（smoke_no_initial_migration.py 含む）、および親 AC1〜AC17 統合受入マトリクスを照合・受入。未実測の macOS 実機（14 段階）および非 WSL Linux ネイティブ実機（4 段階）は捏造せず remaining のまま明示維持。"
         },
         {
           "id": "T12.01.no-initial-migration",
@@ -3453,13 +3457,16 @@
         {
           "id": "T12.01.final-review",
           "title": "最終の独立レビューと記録の照合を終える",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            ".aidev/works/20261115-native-sodashitsu/native-final-acceptance/review.md",
+            ".aidev/works/20261115-native-sodashitsu/native-final-acceptance/test-result.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17、独立レビュー、修正再レビュー、必要な最終スモーク・strict検証。",
-          "weight": "1/3"
+          "weight": "1/3",
+          "progressNote": "2026-12-17受入: native-final-acceptance の独立最終レビュー（research subagent）で最終差分・AC1〜AC17 統合マトリクス・未実測境界の誠実性（macOS 14 / Linux ネイティブ 4 不変）・別 worktree smoke 17/17・migration-progress.py --check --previous・aidev verify --strict を照合し FINDINGS: 0 で受入。"
         }
       ],
       "weight": "1/1"
@@ -3488,15 +3495,18 @@
         {
           "id": "T12.02.final-sync",
           "title": "全体受入後の最終成果物と履歴をGitHubに同期して照合する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
             "AGENTS.md",
             "docs/migration/policy.md",
+            ".aidev/works/20261115-native-sodashitsu/native-final-acceptance/test-result.md",
+            ".aidev/works/20261115-native-sodashitsu/native-final-acceptance/review.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。AC1〜AC17を全体で受け入れた最終候補を対象に、履歴を維持して作業ブランチとmainの公開内容を確認。",
-          "weight": "1/2"
+          "weight": "1/2",
+          "progressNote": "2026-12-17受入: 現時点の対応環境（Linux WSL2/X11/Wayland + Windows 11）における最終統合受入完了後、squash/rebase/force push を行わずタスク別コミット履歴を維持して feature/native-final-acceptance を origin へ push し、main へ --no-ff マージして origin/main と一致同期。"
         }
       ],
       "weight": "1/1"

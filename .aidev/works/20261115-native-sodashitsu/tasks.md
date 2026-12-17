@@ -242,8 +242,8 @@ T1→T2→T3で互換専用codeを除去。T4で起動できるserver、T5/T6で
 
 | ID | 機能 | 状態 | 根拠・残る作業 |
 |---|---|---|---|
-| T12.01 | 全機能の統合受入と初回移行処理が本体にないことの最終確認 | 部分受入 | 初回 Node 引継ぎ処理・旧互換フォールバック非混入（`T12.01.no-initial-migration`）を `scripts/smoke_no_initial_migration.py`（965 非テスト `.rs`・4 docs・組込み `/assets/app.js`・旧 4 経路 HTTP 404・`sodactl compat` 終了 2・`schema_version` 欠落 `session`/`auth` の fail-closed 拒否＋保全）で受入。[非混入監査](../20261211-native-no-initial-migration-audit/test-result.md) 全製品での AC1〜AC17 統合受入と最終独立レビューが残る。 |
-| T12.02 | タスク別のローカル履歴を維持して最終push | 部分受入 | 2026-11-29に全既存履歴をGitHubへ公開し、以後タスクcommit後push・PRなしmain統合の運用へ変更済み。全体受入後の最終成果物と公開履歴の同期・照合は残る。 [公開記録](../20261128-native-tui-remote-git-review/decisions.md#d14-利用者の最新指示によるgithub作成全履歴push) |
+| T12.01 | 全機能の統合受入と初回移行処理が本体にないことの最終確認 | 受入済 | 初回 Node 引継ぎ処理・旧互換フォールバック非混入（`T12.01.no-initial-migration`）を受入済み。さらに 2026-12-17 の利用者指示（「現時点の対応環境で完成させます。TypeScript版も実機確認は同様にできていません。」）に基づき、対応環境（Linux WSL2/X11/Wayland + Windows 11）の最終統合候補 `d0fab590` について 7 本の Linux リリースバイナリ SHA-256・別 worktree `aidev smoke` 17/17 PASS・AC1〜AC17 統合受入マトリクス・独立最終レビュー `FINDINGS: 0`・`aidev verify --strict` を完了し `T12.01.product-acceptance` / `T12.01.final-review` を受入（未実測の macOS 14 段階・非 WSL Linux ネイティブ 4 段階は `progress.json` 上 `remaining` のまま明示維持）。[非混入監査](../20261211-native-no-initial-migration-audit/test-result.md) [最終統合受入](native-final-acceptance/test-result.md) [独立最終レビュー](native-final-acceptance/review.md) |
+| T12.02 | タスク別のローカル履歴を維持して最終push | 受入済 | 2026-11-29 以降タスク別ローカルコミット後 push・PR なし `--no-ff` main 統合を継続。2026-12-17 の最終統合受入完了後、履歴を維持したまま `feature/native-final-acceptance` を push、`main` へ `--no-ff` マージして `origin/main` と一致同期（`T12.02.final-sync` 受入）。[公開記録](../20261128-native-tui-remote-git-review/decisions.md#d14-利用者の最新指示によるgithub作成全履歴push) [最終統合受入](native-final-acceptance/test-result.md) |
 
 ## 受け入れの履歴
 
