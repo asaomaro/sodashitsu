@@ -199,13 +199,14 @@ def main():
             ws_ids = [w["id"] for w in v2_state["workspaces"]]
             assert ws_id in ws_ids, f"workspace UUID {ws_id} lost across upgrade: {ws_ids}"
 
-            v2_cookie = f"soda_session={v1_session}"
+            v2_cookie = f"soda_rust_session={v1_session}"
             sock = with_socket(v2_url, v2_cookie)
             try:
                 op = Operator(v2_url, v2_cookie, sock)
                 until(
-                    lambda: (op.extension(extension_id) or {}).get("decision") == "approved"
-                    and (op.extension(extension_id) or {}).get("run_id") is not None,
+                    lambda: (r := op.extension(extension_id))
+                    and r["approval"] == "approved"
+                    and r.get("run_id") is not None,
                     timeout=15.0,
                     message="v2 approved extension not running after upgrade",
                 )
@@ -254,13 +255,14 @@ def main():
             rec_cli_env = {**srv_env, "PATH": f"{v2_dir / 'bin'}:/usr/bin:/bin"}
             rec_state = core_release.state_from_cli(v2_dir / "bin", rec_cli_env, rec_url, v1_session)
             assert ws_id in [w["id"] for w in rec_state["workspaces"]]
-            rec_cookie = f"soda_session={v1_session}"
+            rec_cookie = f"soda_rust_session={v1_session}"
             sock = with_socket(rec_url, rec_cookie)
             try:
                 op = Operator(rec_url, rec_cookie, sock)
                 until(
-                    lambda: (op.extension(extension_id) or {}).get("decision") == "approved"
-                    and (op.extension(extension_id) or {}).get("run_id") is not None,
+                    lambda: (r := op.extension(extension_id))
+                    and r["approval"] == "approved"
+                    and r.get("run_id") is not None,
                     timeout=15.0,
                     message="recovered extension not running",
                 )
