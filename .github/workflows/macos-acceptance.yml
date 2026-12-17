@@ -1,0 +1,46 @@
+name: macOS Acceptance Probe & Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/native-macos-ci
+
+jobs:
+  macos-build-and-test:
+    name: macOS (macos-latest) Build, Unit Tests & CLI/TUI/OS Probe
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Host info
+        run: |
+          uname -a
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Check workspace & build sodactl, soda-tui, soda, desktop-assistant
+        run: |
+          set +e
+          echo "=== cargo build --release --locked --bin sodactl ==="
+          cargo build --release --locked --bin sodactl
+          RC_CLI=$?
+          echo "=== cargo build --release --locked --bin soda-tui ==="
+          cargo build --release --locked --bin soda-tui
+          RC_TUI=$?
+          echo "=== cargo build --release --locked --bin soda ==="
+          cargo build --release --locked --bin soda
+          RC_SODA=$?
+          echo "=== cargo test --release --locked -p sodashitsu-sodactl -p sodashitsu-tui ==="
+          cargo test --release --locked -p sodashitsu-sodactl -p sodashitsu-tui
+          RC_TEST=$?
+          echo "RESULTS: sodactl=$RC_CLI soda-tui=$RC_TUI soda=$RC_SODA tests=$RC_TEST"
+          test $RC_CLI -eq 0 && test $RC_TUI -eq 0 && test $RC_SODA -eq 0 && test $RC_TEST -eq 0
