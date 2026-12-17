@@ -210,7 +210,13 @@ fn single_wayland_seat(output: &[u8]) -> Option<(u32, &str)> {
         return None;
     }
     let mut lines = section.lines();
-    let global = lines.next()?.rsplit_once(", name: ")?.1.parse().ok()?;
+    let global = lines
+        .next()?
+        .rsplit_once(", name: ")?
+        .1
+        .trim()
+        .parse()
+        .ok()?;
     let seat = lines.find_map(|line| line.trim_start().strip_prefix("name: "))?;
     (!seat.is_empty() && seat.len() <= 256 && !seat.chars().any(char::is_control))
         .then_some((global, seat))
@@ -454,6 +460,13 @@ mod tests {
             None
         );
         assert_eq!(single_wayland_seat(b""), None);
+    }
+
+    #[test]
+    fn accepts_right_aligned_single_digit_wayland_seat_global() {
+        // Real `wayland-info` formats global ids with `%2u` (e.g. `name:  9` on labwc 0.7.1).
+        let labwc = b"interface: 'wl_shm',                                     version:  1, name:  1\ninterface: 'wl_seat',                                    version:  8, name:  9\n\tname: seat0\n\tcapabilities:\n";
+        assert_eq!(single_wayland_seat(labwc), Some((9, "seat0")));
     }
 
     #[tokio::test]

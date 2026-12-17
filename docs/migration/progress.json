@@ -2343,13 +2343,19 @@
         {
           "id": "T10.02.wayland-input",
           "title": "Linuxの追加Wayland環境でIMEと画像を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "crates/tui/src/clipboard.rs",
+            "scripts/smoke_desktop_webview_wayland_input.py",
+            ".aidev/works/20261217-20261217-native-wayland-webview-input/test-result.md",
+            ".aidev/works/20261217-20261217-native-wayland-webview-input/review.md",
+            "docs/desktop-assistant.md",
             ".aidev/works/20261115-native-sodashitsu/tasks.md",
             ".aidev/works/20261115-native-sodashitsu/requirements.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。単一座席Swayの画像を越えるWayland環境・IMEを確認。",
-          "weight": "1/8"
+          "weight": "1/8",
+          "progressNote": "2026-12-17受入: 実非Sway Waylandコンポジタ（labwc 0.7.1）での検証中に wayland-info の右寄せ %2u global ID（例: name:  9）を single_wayland_seat が拒否する不具合を検出し、crates/tui/src/clipboard.rs を修正（修正前負対照 FAIL→修正後 13/13 PASS）。scripts/smoke_desktop_webview_wayland_input.py で純 Wayland（DISPLAY 未設定・GDK_BACKEND=wayland）の Sway 1.9 + IBus/Mozc WebView（preedit 隔離・DOM compositionend '日本' 単回確定・wl-copy PNG 貼付・保存・PTY パス送信・終了後ペイン継続）と非 Sway labwc 0.7.1 headless（単一座席 seat0・キー入力・wl-copy PNG 貼付・終了後ペイン継続）を受入（T10.02.macos のみ別範囲で不変）。"
         },
         {
           "id": "T10.02.wsl",

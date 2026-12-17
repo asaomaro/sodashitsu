@@ -195,3 +195,7 @@ Linuxでは `soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-pr
 ## Windows 11 ネイティブ表示ウィンドウ（`soda-desktop-assistant-win.exe`、`T10.01.windows`）
 - **4 種ネイティブ Win32 窓**: `portrait`（`"操舵室の立ち絵"`、`--always-on-top` 時 `WS_EX_TOPMOST`）、`notices`（`"操舵室の待機通知"`、`SODA_SESSION` 認証済み `/api/v1/extension-notices` 取得）、`conversation`（`"操舵室の会話"`、`SODA_SESSION` 認証済み `/api/v1/panes/{pane}/status` の `run_id` 照合）、`settings`（`"操舵室の設定"`、schema 1 `desktop.json` の厳格 fail-closed 読込／原子的保存）。
 - **境界と非対象**: 不正引数・非ループバック URL・未設定 `SODA_SESSION` は exit `2`、認証拒否は exit `3`、未知 schema / 破損設定 / `run_id` 不一致は exit `1`（元ファイル不変更）、`WM_CLOSE` で exit `0`。macOS（`T10.01.macos`）および Windows タスクトレイ常駐アイコン本体は別範囲です。
+
+## Linux 追加 Wayland 環境・IME と画像貼付（`soda-desktop-webview`、`T10.02.wayland-input`）
+- **Sway + IBus/Mozc（純 Wayland、`GDK_BACKEND=wayland`, `GTK_IM_MODULE=ibus`, `DISPLAY` 未設定）**: 実 Sway 1.9 headless 上で `soda-desktop-webview` を起動し、IBus/Mozc のローマ字→漢字変換（`nihon ` → `日本` → `Return` 確定）において preedit 中は PTY へ漏洩せず、確定時に DOM `compositionend`（`日本`）が 1 回だけ発火して `a日本` が単一ペイン・単一 `run_id` へ送信されること、および実 Wayland クリップボード（`wl-copy`）からの PNG 貼付・保存・PTY パス送信・通常閉鎖後のペイン継続を検証済みです（`scripts/smoke_desktop_webview_wayland_input.py`）。
+- **非 Sway Wayland コンポジタ（`labwc 0.7.1` headless、`zwlr_data_control_manager_v1`・単一座席 `seat0`）**: `sodashitsu-tui::clipboard::single_wayland_seat` が実 `wayland-info` の右寄せ `%2u` global ID（`name:  9`）を空白トリムして受理するよう修正し、非 Sway 環境でも `soda-desktop-webview` の通常起動・ログイン・キー入力・Wayland PNG 画像貼付・通常閉鎖後のペイン継続を検証済みです。macOS（`T10.02.macos`）は別範囲です。
