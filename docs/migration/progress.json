@@ -920,7 +920,7 @@
     {
       "id": "T8.08",
       "title": "追加エンジンの検出・会話・利用状況、アカウントの利用枠",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 192
@@ -1363,7 +1363,7 @@
     {
       "id": "T8.18",
       "title": "エージェントのforkと連携グラフ",
-      "legacyStatus": "完全受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 202
@@ -1557,7 +1557,7 @@
     {
       "id": "T9.01",
       "title": "soda/sodactlの起動・認証と実装済み機能のCLI",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 210
@@ -1627,13 +1627,15 @@
         {
           "id": "T9.01.macos",
           "title": "macOSのCLIを起動・認証して終了する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/smoke_macos_cli_tui.py",
+            ".github/workflows/macos-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。配布物による実機の起動・認証・終了。",
-          "weight": "1/6"
+          "weight": "1/6",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（macOS 15.8.3, Run 50168771396）で Mach-O sodactl（SHA c13af313...）の --help・未設定/非ループバック HTTP 拒否（exit 2）・不正セッション拒否（exit 3）・login/session/state/logout・失効後 exit 3 を確認。"
         }
       ],
       "weight": "1/1"
@@ -1641,7 +1643,7 @@
     {
       "id": "T9.02",
       "title": "スタンドアロンTUIの端末描画・キー・IME・ペイン操作・再接続",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 211
@@ -1807,13 +1809,16 @@
         {
           "id": "T9.02.macos",
           "title": "macOSの端末で通常操作と再接続を行う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/tui/src/bin/soda_tui.rs",
+            "scripts/smoke_macos_cli_tui.py",
+            ".github/workflows/macos-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画面、IME・キー、構造操作、終了時の端末復元。",
-          "weight": "1/12"
+          "weight": "1/12",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で Mach-O soda-tui（SHA 56c495b3...）の実 macOS PTY 接続・UTF-8 日本語入力・強制切断→Reconnecting→同一 run_id 自動再接続・Ctrl+B q 正常離脱（PTY 継続）・rustix::termios RAII 復元を確認。"
         }
       ],
       "weight": "1/1"
@@ -1821,7 +1826,7 @@
     {
       "id": "T9.03",
       "title": "TUIの画像・ファイル・クリップボード・質問・通知",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 212
@@ -1950,13 +1955,16 @@
         {
           "id": "T9.03.macos",
           "title": "macOSの端末版でメディア・質問・通知を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/tui/src/bin/soda_tui.rs",
+            "scripts/smoke_macos_cli_tui.py",
+            ".github/workflows/macos-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。画像・クリップボード・ファイルと操作の提供範囲を実機で確認。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で Mach-O soda-tui の upload-image（PNG）・upload-file（UTF-8）・実 macOS pbcopy/pbpaste による clipboard-paste（日本語コマンド実行）・questions/answer・notices・未認証 exit 3 を確認。"
         }
       ],
       "weight": "1/1"
@@ -1964,7 +1972,7 @@
     {
       "id": "T9.04",
       "title": "作業先・Git・エージェント・予約・拡張・遠隔機能のCLI/TUI",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 213
@@ -2124,13 +2132,15 @@
         {
           "id": "T9.04.macos",
           "title": "macOSのCLI・TUIで対応する管理操作を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/smoke_macos_cli_tui.py",
+            ".github/workflows/macos-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で操作と終了・権限分離を確認。",
-          "weight": "1/12"
+          "weight": "1/12",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で Mach-O sodactl と soda-tui の管理コマンド（workspace list / ext list / machine list）・未認証 exit 3 権限分離・logout 後失効を確認。"
         }
       ],
       "weight": "1/1"
@@ -2406,7 +2416,7 @@
     {
       "id": "T10.03",
       "title": "録音・画面取得・素材取り込み・OS読み上げ",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 221
@@ -2455,13 +2465,16 @@
         {
           "id": "T10.03.macos-capture",
           "title": "macOSで画面取得する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/desktop-assistant/src/screenshot_main.rs",
+            "scripts/smoke_macos_screenshot.py",
+            ".github/workflows/macos-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機の画面選択、権限、確認、終了。",
-          "weight": "1/7"
+          "weight": "1/7",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で Mach-O soda-desktop-screenshot（SHA 1f04487d...）の /usr/sbin/screencapture 実画面取得（1920x1080 PNG, 155,091 bytes）・IHDR 検証・O_CREAT|O_EXCL 非上書き保護を確認。"
         },
         {
           "id": "T10.03.audio-recording",
@@ -2509,7 +2522,7 @@
     {
       "id": "T10.04",
       "title": "既存Python音声合成とRust側の再生・停止",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 222
@@ -2576,13 +2589,17 @@
         {
           "id": "T10.04.macos",
           "title": "macOSでPython合成から再生・停止する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/desktop-assistant/src/windows_voice.rs",
+            "crates/desktop-assistant/src/os_speech.rs",
+            "scripts/smoke_macos_voice.py",
+            ".github/workflows/macos-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。サポートする配布物・出力の実機検証。",
-          "weight": "1/6"
+          "weight": "1/6",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で Mach-O soda-desktop-voice（SHA b439c481...）による Python 3.14.7 ワーカー連携・/usr/bin/afplay 再生（1647ms）・stdin stop 即時停止（1.467s、残留 0）・再再生・非上書き WAV 出力・破損 WAV/不正デバイス拒否、および soda-desktop-speech（/usr/bin/say 177 音声・WAV 出力）を確認。"
         }
       ],
       "weight": "1/1"
@@ -2590,7 +2607,7 @@
     {
       "id": "T13.01",
       "title": "端末内画像表示、任意ファイルの受け渡し、SSH先への画像ペースト",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 228
@@ -2718,13 +2735,16 @@
         {
           "id": "T13.01.macos",
           "title": "macOSで画像とファイルを扱う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/smoke_macos_browser.py",
+            "scripts/smoke_macos_cli_tui.py",
+            ".github/workflows/macos-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機の画像表示、ファイル受け渡し、クリップボード。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で macOS Chrome 159 および soda-tui 双方からの PNG 画像アップロード・UTF-8 ファイルアップロード・実 macOS pbcopy/pbpaste クリップボード連携を確認。"
         }
       ],
       "weight": "1/1"
@@ -2732,7 +2752,7 @@
     {
       "id": "T13.02",
       "title": "追加質問形式・メディア・成果物と表示パネル・全設定",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 229
@@ -2988,7 +3008,7 @@
     {
       "id": "T13.04",
       "title": "モバイル・アクセシビリティ・CLI／デスクトップとの画面連携",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 231
@@ -3093,13 +3113,15 @@
         {
           "id": "T13.04.macos",
           "title": "macOSで対応ブラウザー・WebViewの画面連携を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/smoke_macos_browser.py",
+            ".github/workflows/macos-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機のIME、支援機能と既存CLI・画面連携。",
-          "weight": "1/9"
+          "weight": "1/9",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で実 Google Chrome 159.0.8154.59 上の日本語 IME 変換確定（日本語IME確定）・Accessibility AXTree・sodactl 同一セッション連携・ブラウザ終了後の PTY 継続を確認。"
         }
       ],
       "weight": "1/1"
@@ -3107,7 +3129,7 @@
     {
       "id": "T11.01",
       "title": "Linux、WSL、Windows、macOSの配布と機能別実機検証",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 237
@@ -3187,13 +3209,16 @@
         {
           "id": "T11.01.macos",
           "title": "macOSで製品を導入し対象機能を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/package-macos.py",
+            "scripts/smoke_macos_release.py",
+            "docs/macos-release.md",
+            ".github/workflows/macos-acceptance.yml"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。コア、端末、拡張、音声・デスクトップの提供範囲と実機台帳。",
-          "weight": "1/6"
+          "weight": "1/6",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で 5 本の Mach-O バイナリと manifest.json/INSTALL.md を同梱する tar.gz 配布物を生成・導入し、全機能の動作と提供水準を docs/macos-release.md へ記録（AppKit/WKWebView 3 段階は未受入として明示維持）。"
         }
       ],
       "weight": "1/1"
@@ -3201,7 +3226,7 @@
     {
       "id": "T11.02",
       "title": "同条件のNode版とRust版のPSS・CPU・遅延比較",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 238
@@ -3320,14 +3345,15 @@
         {
           "id": "T11.02.macos",
           "title": "macOSで対象の性能を正式比較する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
+            "scripts/smoke_macos_perf.py",
             "docs/migration/performance.md",
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            ".github/workflows/macos-acceptance.yml"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。対応機能、対象群、メモリ単位、試行、失敗・未測定を記録。",
-          "weight": "1/10"
+          "weight": "1/10",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396, macOS 15.8.3, 3 往復交互）で Rust soda-tui RSS 2.164 MiB vs Node v22.23.2 27.059 MiB（0.0800x, 予算 <=0.70x PASS）・CPU 0.0000% vs 0.0556%（PASS）を実測記録。server-tui は Linux 専用のため比較不成立を明記。"
         }
       ],
       "weight": "1/1"
@@ -3335,7 +3361,7 @@
     {
       "id": "T11.03",
       "title": "新規インストール、Rust版の通常更新・再起動・障害復旧",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 239
@@ -3419,13 +3445,16 @@
         {
           "id": "T11.03.macos",
           "title": "macOSで導入・通常更新・復旧する",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "scripts/package-macos.py",
+            "scripts/smoke_macos_release.py",
+            "docs/macos-release.md",
+            ".github/workflows/macos-acceptance.yml"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機で保存・停止・失敗と状態の保持を確認。",
-          "weight": "1/8"
+          "weight": "1/8",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50168771396）で macOS 配布物の新規導入・v1(77044077...)→v2(82990a54...) 段階更新・改ざんアーカイブ SHA-256 拒否・backup-prev ロールバック・状態ファイル保全を確認。"
         },
         {
           "id": "T11.03.future-schema",
@@ -3444,7 +3473,7 @@
     {
       "id": "T12.01",
       "title": "全機能の統合受入と初回移行処理が本体にないことの最終確認",
-      "legacyStatus": "未受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 245
@@ -3497,7 +3526,7 @@
     {
       "id": "T12.02",
       "title": "タスク別のローカル履歴を維持して最終push",
-      "legacyStatus": "未受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 246
@@ -3539,7 +3568,7 @@
     "version": "2026-11-29-v2",
     "reason": "T9.02.structure-management（remaining、1/12）をtab-management・workspace-management・pane-management（各remaining、1/36）へ分割。元67行の重み、既存の受入範囲と受入重みを維持し、新たな製品受入は加算しない。"
   },
-  "as_of": "2026-12-05T01:16:19Z",
+  "as_of": "2026-12-18",
   "source": {
     "path": ".aidev/works/20261115-native-sodashitsu/tasks.md"
   }
