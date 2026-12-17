@@ -651,7 +651,162 @@ mod playback {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+impl ParsedWav {
+    /// Encode validated PCM back into a canonical 44-byte RIFF/WAVE payload.
+    pub fn to_wav_bytes(&self) -> Result<Vec<u8>, VoiceError> {
+        let data_len = u32::try_from(self.pcm_bytes.len())
+            .map_err(|_| VoiceError::Failed("PCM payload exceeds u32 WAV limit".into()))?;
+        let riff_len = data_len
+            .checked_add(36)
+            .ok_or_else(|| VoiceError::Failed("WAV size overflow".into()))?;
+        let mut out = Vec::with_capacity(44 + self.pcm_bytes.len());
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&riff_len.to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        out.extend_from_slice(&self.channels.to_le_bytes());
+        out.extend_from_slice(&self.sample_rate.to_le_bytes());
+        out.extend_from_slice(&self.byte_rate.to_le_bytes());
+        out.extend_from_slice(&self.block_align.to_le_bytes());
+        out.extend_from_slice(&self.bits_per_sample.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(&self.pcm_bytes);
+        Ok(out)
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod playback {
+    use super::*;
+    use std::fs::OpenOptions;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    pub const NAME: &str = "macos-afplay";
+
+    struct TempWavGuard(PathBuf);
+    impl Drop for TempWavGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    struct AfplayGuard(Option<Child>);
+    impl Drop for AfplayGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    pub fn list_output_devices() -> Result<Vec<OutputDevice>, VoiceError> {
+        if !Path::new("/usr/bin/afplay").is_file() {
+            return Err(VoiceError::Unavailable(
+                "/usr/bin/afplay is not available on this macOS host".into(),
+            ));
+        }
+        Ok(vec![OutputDevice {
+            index: 0,
+            name: "macOS Default Output (afplay)".into(),
+        }])
+    }
+
+    pub fn play_wav(
+        wav: &ParsedWav,
+        device_index: Option<u32>,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<(&'static str, u32, u64), VoiceError> {
+        let chosen = match device_index {
+            None | Some(0) => 0,
+            Some(idx) => {
+                return Err(VoiceError::Failed(format!(
+                    "macOS audio device index {idx} is out of range (only device 0 is supported)"
+                )));
+            }
+        };
+        if !Path::new("/usr/bin/afplay").is_file() {
+            return Err(VoiceError::Unavailable(
+                "/usr/bin/afplay is not available on this macOS host".into(),
+            ));
+        }
+
+        let wav_bytes = wav.to_wav_bytes()?;
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = std::env::temp_dir().join(format!(
+            "soda-voice-macos-{}-{nonce}-{seq}.wav",
+            std::process::id(),
+        ));
+        {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp_path)
+                .map_err(|e| VoiceError::Failed(format!("failed to stage WAV: {e}")))?;
+            file.write_all(&wav_bytes)
+                .map_err(|e| VoiceError::Failed(format!("failed to write staged WAV: {e}")))?;
+        }
+        let _tmp_guard = TempWavGuard(tmp_path.clone());
+
+        let started = Instant::now();
+        let child = Command::new("/usr/bin/afplay")
+            .arg(&tmp_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| VoiceError::Failed(format!("failed to launch afplay: {e}")))?;
+        let mut guard = AfplayGuard(Some(child));
+
+        loop {
+            if stop.load(Ordering::Acquire) {
+                drop(guard);
+                return Ok(("stopped", chosen, started.elapsed().as_millis() as u64));
+            }
+            if let Some(child) = guard.0.as_mut() {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        let exited = guard.0.take();
+                        let mut stderr_msg = String::new();
+                        if let Some(mut c) = exited {
+                            if let Some(mut err) = c.stderr.take() {
+                                let _ = err.read_to_string(&mut stderr_msg);
+                            }
+                        }
+                        if status.success() {
+                            return Ok(("completed", chosen, started.elapsed().as_millis() as u64));
+                        }
+                        return Err(VoiceError::Failed(format!(
+                            "afplay exited with {status}: {}",
+                            stderr_msg.trim()
+                        )));
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        drop(guard);
+                        return Err(VoiceError::Failed(format!("failed to poll afplay: {e}")));
+                    }
+                }
+            }
+            if started.elapsed() >= PLAY_TIMEOUT {
+                drop(guard);
+                return Err(VoiceError::Failed("macOS afplay playback timed out".into()));
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod playback {
     use super::*;
 
@@ -659,7 +814,8 @@ mod playback {
 
     pub fn list_output_devices() -> Result<Vec<OutputDevice>, VoiceError> {
         Err(VoiceError::Unavailable(
-            "soda-desktop-voice playback requires Windows (use 'soda voice' on Linux)".into(),
+            "soda-desktop-voice playback requires Windows or macOS (use 'soda voice' on Linux)"
+                .into(),
         ))
     }
 
@@ -669,7 +825,8 @@ mod playback {
         _stop: &Arc<AtomicBool>,
     ) -> Result<(&'static str, u32, u64), VoiceError> {
         Err(VoiceError::Unavailable(
-            "soda-desktop-voice playback requires Windows (use 'soda voice' on Linux)".into(),
+            "soda-desktop-voice playback requires Windows or macOS (use 'soda voice' on Linux)"
+                .into(),
         ))
     }
 }

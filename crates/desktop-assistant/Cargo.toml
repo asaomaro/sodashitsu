@@ -52,7 +52,7 @@ path = "src/voice_main.rs"
 name = "soda-desktop-assistant-win"
 path = "src/windows_assistant_main.rs"
 
-[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 png = { version = "=0.18.1", optional = true }
 url = { version = "=2.5.8", optional = true }
 wry = { version = "=0.57.2", default-features = false, features = ["os-webview"], optional = true }

@@ -491,7 +491,58 @@ mod console {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(unix)]
+mod console {
+    use rustix::termios::{self, OptionalActions, Termios};
+    use sodashitsu_tui::screen::Size;
+    use std::io;
+
+    pub struct ConsoleGuard {
+        saved: Option<Termios>,
+    }
+
+    impl ConsoleGuard {
+        pub fn enter() -> Self {
+            let stdin = io::stdin();
+            let saved = match termios::tcgetattr(&stdin) {
+                Ok(original) => {
+                    let mut raw = original.clone();
+                    raw.make_raw();
+                    if termios::tcsetattr(&stdin, OptionalActions::Now, &raw).is_ok() {
+                        Some(original)
+                    } else {
+                        None
+                    }
+                }
+                Err(_) => None,
+            };
+            Self { saved }
+        }
+
+        pub fn size(&self, cols_override: Option<usize>, rows_override: Option<usize>) -> Size {
+            let (detected_cols, detected_rows) = termios::tcgetwinsize(io::stdout())
+                .or_else(|_| termios::tcgetwinsize(io::stdin()))
+                .ok()
+                .filter(|w| w.ws_col > 0 && w.ws_row > 0)
+                .map(|w| (w.ws_col as usize, w.ws_row as usize))
+                .unwrap_or((120, 36));
+            Size {
+                columns: cols_override.unwrap_or(detected_cols),
+                rows: rows_override.unwrap_or(detected_rows),
+            }
+        }
+    }
+
+    impl Drop for ConsoleGuard {
+        fn drop(&mut self) {
+            if let Some(original) = self.saved.take() {
+                let _ = termios::tcsetattr(io::stdin(), OptionalActions::Now, &original);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "windows", unix)))]
 mod console {
     use sodashitsu_tui::screen::Size;
     pub struct ConsoleGuard;
@@ -752,10 +803,46 @@ mod win_clipboard {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+mod win_clipboard {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    const MAX_CLIPBOARD_BYTES: usize = 64 * 1024;
+
+    pub fn read_text() -> Result<String, String> {
+        let mut child = Command::new("/usr/bin/pbpaste")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to launch pbpaste: {e}"))?;
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "pbpaste stdout unavailable".to_owned())?;
+        let mut buf = Vec::new();
+        let mut limited = stdout.by_ref().take((MAX_CLIPBOARD_BYTES + 1) as u64);
+        limited
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("failed to read pbpaste output: {e}"))?;
+        let status = child
+            .wait()
+            .map_err(|e| format!("failed to wait for pbpaste: {e}"))?;
+        if !status.success() {
+            return Err(format!("pbpaste exited with status {status}"));
+        }
+        if buf.len() > MAX_CLIPBOARD_BYTES {
+            return Err("macOS clipboard text exceeds 64 KiB limit".to_owned());
+        }
+        String::from_utf8(buf).map_err(|_| "invalid UTF-8 in macOS clipboard".to_owned())
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod win_clipboard {
     pub fn read_text() -> Result<String, String> {
-        Err("clipboard-paste is only supported on Windows".to_owned())
+        Err("clipboard-paste is only supported on Windows and macOS".to_owned())
     }
 }
 

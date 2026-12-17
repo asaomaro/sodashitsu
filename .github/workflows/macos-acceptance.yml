@@ -1,0 +1,117 @@
+name: macOS Acceptance (Wave 1 + Wave 2 - CLI, TUI, Voice, Release, Perf, Browser)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-acceptance:
+    name: macOS 15 x86_64 Full Acceptance
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Environment & GUI/TCC capability probe
+        run: |
+          sw_vers
+          uname -a
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          python3 --version
+          node --version
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version
+          mkdir -p artifacts
+          # Honest probe of headless CI Screen Recording TCC & WindowServer availability
+          set +e
+          /usr/sbin/screencapture -x -t png /tmp/probe-cap.png 2>artifacts/screencapture_probe.err
+          echo "screencapture_rc=$? size=$(stat -f%z /tmp/probe-cap.png 2>/dev/null || echo 0)" | tee artifacts/gui_tcc_probe.txt
+          cat artifacts/screencapture_probe.err >> artifacts/gui_tcc_probe.txt || true
+          rm -f /tmp/probe-cap.png
+          set -e
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          cache-all-crates: true
+
+      - name: Build macOS Mach-O release binaries (unified)
+        run: |
+          set -euo pipefail
+          cargo build --release --locked \
+            -p sodactl --bin sodactl \
+            -p sodashitsu-tui --bin soda-tui \
+            -p sodashitsu-desktop-assistant --features native-windows-capture \
+              --bin soda-desktop-voice --bin soda-desktop-speech --bin soda-desktop-screenshot
+          file target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech target/release/soda-desktop-screenshot
+          shasum -a 256 target/release/sodactl target/release/soda-tui target/release/soda-desktop-voice target/release/soda-desktop-speech target/release/soda-desktop-screenshot | tee artifacts/binaries.sha256
+
+      - name: Run T9.01-T9.04 macOS CLI & TUI E2E smoke
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_macos_cli_tui.py \
+            --sodactl target/release/sodactl \
+            --soda-tui target/release/soda-tui \
+            --require-macho \
+            | tee artifacts/smoke_macos_cli_tui.json
+
+      - name: Run T10.03.macos-capture screenshot smoke
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_macos_screenshot.py \
+            --bin target/release/soda-desktop-screenshot \
+            | tee artifacts/smoke_macos_screenshot.json
+
+      - name: Run T10.04.macos voice & speech smoke
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_macos_voice.py \
+            --voice-bin target/release/soda-desktop-voice \
+            --speech-bin target/release/soda-desktop-speech \
+            | tee artifacts/smoke_macos_voice.json
+
+      - name: Run T13.01/T13.04 macOS Chrome browser integration smoke
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_macos_browser.py \
+            --sodactl target/release/sodactl \
+            | tee artifacts/smoke_macos_browser.json
+
+      - name: Run T11.01/T11.03 macOS release, upgrade & rollback smoke
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_macos_release.py \
+            --prebuilt-dir target/release --arch x86_64 \
+            | tee artifacts/smoke_macos_release.json
+
+      - name: Run T11.02.macos paired performance comparison
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_macos_perf.py \
+            --sodactl target/release/sodactl \
+            --soda-tui target/release/soda-tui \
+            --trials 3 --warmup-s 5 --sample-s 15 \
+            | tee artifacts/smoke_macos_perf.json
+
+      - name: Run unified macOS unit tests
+        run: |
+          set -euo pipefail
+          cargo test --release --locked \
+            -p sodactl \
+            -p sodashitsu-tui --bin soda-tui \
+            -p sodashitsu-desktop-assistant --bin soda-desktop-voice --bin soda-desktop-speech \
+            | tee artifacts/unit_tests.log
+
+      - name: Upload macOS acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-acceptance-evidence
+          path: artifacts/
+          retention-days: 7

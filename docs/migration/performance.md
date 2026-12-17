@@ -172,3 +172,12 @@ Rustの全9試行が5%の増加予算を満たした。固定実行物はNode版
   - **`layout-rpc`（p95、30 回 × 1/9/32p）**: **0.243 vs 0.326 ms** / **0.287 vs 0.309 ms** / **0.191 vs 0.483 ms**（**全 PASS**）
   - **`terminal-snapshot`（p95、30 回 × 1/9/32p）**: **0.965 vs 2.559 ms** / **1.057 vs 1.825 ms** / **1.111 vs 1.965 ms**（**全 PASS**）
 
+## macOS 15.8.3（GitHub Actions `macos-15-intel`）正式比較・受入（2026-12-18 `T11.02.macos` 受入）
+
+- **根拠**: GitHub Actions 実行 `50168771396`（`macos-acceptance-evidence/smoke_macos_perf.json`）、`scripts/smoke_macos_perf.py`
+- **条件**: macOS 15.8.3 (`Darwin 24.6.0`, `x86_64`, Intel Core i7-8700B @ 3.20GHz, 4 コア, 14 GiB RAM)。Rust `soda-tui`（Mach-O SHA-256 `56c495b3...`）vs Node.js `v22.23.2` 基準プロセス。macOS `/bin/ps -axo pid=,ppid=,rss=,pcpu=` により 5s warmup + 15s @ 1s × 3 往復交互（AB/BA/AB、全 6 試行 failure=0）。メモリ単位は RSS MiB。
+- **TUI Client（132×43 接続待機、3 往復交互）**:
+  - RSS 中央値: Rust **2.164 MiB**（試行 2.137 / 2.164 / 2.207）vs Node **27.059 MiB**（試行 27.234 / 27.012 / 27.059）→ 比 **0.0800×**（-92.0%、予算 ≤ 0.70× **PASS**）
+  - 平均 CPU%: Rust **0.0000%** vs Node **0.0556%**（予算 ≤ 0.500% **PASS**）
+- **macOS `server-tui`**: **比較不成立**（Windows 11 と同様、Rust `soda serve` は Linux 専用のため macOS ネイティブサーバーが存在しない。明示記録）。
+
