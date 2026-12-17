@@ -35,6 +35,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -50,11 +52,17 @@ jobs:
       - name: Run T11.01.linux-core (core release v1 -> v2 install, upgrade, recovery)
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          mkdir -p /tmp/core-archives
-          V1_COMMIT=$(git rev-parse HEAD~1)
+          mkdir -p /tmp/core-archives /tmp/v1-prebuilt /tmp/v2-prebuilt
+          cp target/release/soda target/release/sodactl /tmp/v2-prebuilt/
+          V1_COMMIT=$(git rev-parse c4a7598f)
           V2_COMMIT=$(git rev-parse HEAD)
-          V1_ARC=$(python3 scripts/package-linux.py --revision HEAD~1 --prebuilt-dir target/release /tmp/core-archives | tail -n 1)
-          V2_ARC=$(python3 scripts/package-linux.py --revision HEAD --prebuilt-dir target/release /tmp/core-archives | tail -n 1)
+          git worktree add --detach /tmp/v1-src "$V1_COMMIT"
+          (cd /tmp/v1-src && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --release --locked --bin soda --bin sodactl)
+          cp target/release/soda target/release/sodactl /tmp/v1-prebuilt/
+          cp /tmp/v2-prebuilt/soda /tmp/v2-prebuilt/sodactl target/release/
+          git worktree remove --force /tmp/v1-src
+          V1_ARC=$(python3 scripts/package-linux.py --revision "$V1_COMMIT" --prebuilt-dir /tmp/v1-prebuilt /tmp/core-archives | tail -n 1)
+          V2_ARC=$(python3 scripts/package-linux.py --revision "$V2_COMMIT" --prebuilt-dir /tmp/v2-prebuilt /tmp/core-archives | tail -n 1)
           python3 scripts/smoke_linux_release.py --original-commit "$V1_COMMIT" --replacement-commit "$V2_COMMIT" "$V1_ARC" "$V2_ARC"
 
       - name: Run T11.01.linux-full & T11.03.linux-native (full release + Xvfb GTK/WebView + upgrade + recovery)
@@ -91,6 +99,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -100,7 +110,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-paramiko
           npm install -g pnpm@9.15.9
-          (cd web && npm install --no-save --no-package-lock @xterm/headless@6.0.0)
+          mkdir -p /tmp/xterm-pkg web/node_modules
+          npm --prefix /tmp/xterm-pkg install --no-audit --no-fund @xterm/headless@6.0.0
+          ln -s /tmp/xterm-pkg/node_modules/@xterm web/node_modules/@xterm
 
       - name: Clone & build frozen Node reference (adb7e3f5470ec0f88c6f45e4823666ac8002e34e = 176b2025~1) & record provenance
         run: |
