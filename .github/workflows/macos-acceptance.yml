@@ -30,6 +30,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          cache-all-crates: true
 
       - name: Build macOS Mach-O release binaries (unified)
         run: |

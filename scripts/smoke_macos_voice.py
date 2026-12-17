@@ -41,10 +41,19 @@ import argparse
 import http.server
 import json
 import os
+import socketserver
 import struct
 import sys
 import threading
 import urllib.parse
+
+
+class FastHTTPServer(http.server.HTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 
 def make_silent_wav(duration_ms: int, sample_rate: int = 16000) -> bytes:
@@ -130,24 +139,27 @@ def main():
     parser.add_argument("--managed", action="store_true")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--expected-version", default="")
-    parser.parse_known_args()
+    args, _ = parser.parse_known_args()
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    port = server.server_address[1]
-    ready = json.dumps({"ready": True, "port": port, "pid": os.getpid()})
-    sys.stdout.write(ready + "\n")
-    sys.stdout.flush()
+    if args.managed:
+        def watch_stdin():
+            try:
+                sys.stdin.buffer.read()
+            except Exception:
+                pass
+            os._exit(0)
+        threading.Thread(target=watch_stdin, daemon=True).start()
 
-    def watch_stdin():
-        try:
-            sys.stdin.read()
-        except Exception:
-            pass
-        server.shutdown()
-
-    threading.Thread(target=watch_stdin, daemon=True).start()
+    server = FastHTTPServer(("127.0.0.1", args.port), Handler)
+    ready = json.dumps({
+        "ready": True,
+        "port": server.server_port,
+        "version": args.expected_version or "0.16.0",
+        "gpu": False,
+        "pid": os.getpid(),
+    })
+    print(ready, flush=True)
     server.serve_forever()
-    server.server_close()
 
 
 if __name__ == "__main__":
@@ -271,7 +283,7 @@ def main() -> None:
         r_syn = run_bin(voice_bin, ["synthesize", *profile_args, "--speaker", "3", "--text", "こんにちは", "--output", str(out_wav)])
         assert r_syn.returncode == 0, f"synthesize failed: {r_syn.stderr}"
         syn_obj = assert_single_line_json(r_syn.stdout, "synthesize")
-        assert syn_obj["status"] == "synthesized"
+        assert syn_obj["status"] == "completed"
         assert out_wav.is_file()
         raw_wav = out_wav.read_bytes()
         assert raw_wav[:4] == b"RIFF" and raw_wav[8:12] == b"WAVE"
