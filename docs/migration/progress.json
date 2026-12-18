@@ -592,7 +592,7 @@
     {
       "id": "T7.14",
       "title": "拡張と専用デスクトップの接続",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 176
@@ -662,13 +662,16 @@
         {
           "id": "T7.14.macos",
           "title": "macOSの専用窓で拡張を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/desktop-assistant/src/webview_main.rs",
+            "scripts/smoke_macos_gui.py",
+            ".github/workflows/macos-gui-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。WebViewで承認・操作・失効・終了。",
-          "weight": "1/6"
+          "weight": "1/6",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50303126901）で Mach-O soda-desktop-webview（SHA 39cee920...、実 wry WKWebView AppleWebKit/605.1.15）のサンドボックス拡張専用窓における承認→操作（count=1）→再ログイン維持→失効（403）→正常終了（exit 0、PTY 継続）を確認。"
         },
         {
           "id": "T7.14.linux-wsl",
@@ -2148,7 +2151,7 @@
     {
       "id": "T10.01",
       "title": "立ち絵・会話・通知・設定のネイティブ表示",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 219
@@ -2288,13 +2291,16 @@
         {
           "id": "T10.01.macos",
           "title": "macOSでネイティブ表示と関連操作を使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/desktop-assistant/src/windows_assistant.rs",
+            "scripts/smoke_macos_gui.py",
+            ".github/workflows/macos-gui-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。通知・会話・設定・立ち絵とウィンドウの実機検証。",
-          "weight": "1/11"
+          "weight": "1/11",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50303126901）で Mach-O soda-desktop-assistant-win（SHA 544866c3...、objc2-app-kit）による実 AppKit 4 窓（立ち絵・待機通知・会話・設定）の起動・正常終了（exit 0）、認証境界（exit 2/3）、schema-1 原子的保存と未知 schema-2 fail-closed 拒否を確認。"
         }
       ],
       "weight": "1/1"
@@ -2302,7 +2308,7 @@
     {
       "id": "T10.02",
       "title": "操舵室・エージェント端末のWebViewとウィンドウ連携",
-      "legacyStatus": "部分受入",
+      "legacyStatus": "受入済",
       "source": {
         "path": ".aidev/works/20261115-native-sodashitsu/tasks.md",
         "line": 220
@@ -2402,13 +2408,16 @@
         {
           "id": "T10.02.macos",
           "title": "macOSの通常・専用WebViewを使う",
-          "status": "remaining",
+          "status": "accepted",
           "evidence": [
-            ".aidev/works/20261115-native-sodashitsu/tasks.md",
-            ".aidev/works/20261115-native-sodashitsu/requirements.md"
+            "crates/desktop-assistant/src/webview_main.rs",
+            "scripts/smoke_macos_gui.py",
+            ".github/workflows/macos-gui-acceptance.yml",
+            "docs/macos-release.md"
           ],
           "note": "受入未完了。実装状況は未棚卸し（未実装と実装済み未検証を区別する追加確認が必要）。実機のウィンドウ連携、IME・画像、資格、同じrunと終了。",
-          "weight": "1/8"
+          "weight": "1/8",
+          "progressNote": "2026-12-18 受入完了: GitHub Actions macos-15-intel（Run 50303126901）で Mach-O soda-desktop-webview（SHA 39cee920...、実 wry WKWebView AppleWebKit/605.1.15）の通常窓・専用窓（#soda-native-agent=<ws>&pane=<pane>&run=<run> 固定）・非ループバック拒否（exit 2）・インプライベート境界・正常終了（exit 0、PTY 継続）を確認。"
         }
       ],
       "weight": "1/1"

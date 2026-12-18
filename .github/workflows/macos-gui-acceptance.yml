@@ -1,0 +1,64 @@
+name: macOS GUI Acceptance (T10.01 AppKit / T10.02 & T7.14 WKWebView)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/native-macos-gui
+
+permissions:
+  contents: read
+
+jobs:
+  macos-gui:
+    name: macOS 15 x86_64 GUI Acceptance
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          cache-all-crates: true
+
+      - name: Build macOS GUI Mach-O binaries
+        run: |
+          set -euo pipefail
+          cargo build --release --locked \
+            -p sodactl --bin sodactl \
+            -p sodashitsu-desktop-assistant --features native-webview \
+              --bin soda-desktop-assistant-win --bin soda-desktop-webview
+          file target/release/soda-desktop-assistant-win target/release/soda-desktop-webview
+          mkdir -p artifacts
+          shasum -a 256 target/release/soda-desktop-assistant-win target/release/soda-desktop-webview | tee artifacts/gui_binaries.sha256
+
+      - name: Run T10.01 / T10.02 / T7.14 macOS GUI E2E smoke
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke_macos_gui.py \
+            --assistant-bin target/release/soda-desktop-assistant-win \
+            --webview-bin target/release/soda-desktop-webview \
+            --sodactl target/release/sodactl \
+            | tee artifacts/smoke_macos_gui.json
+
+      - name: Run unit tests for macOS webview & assistant
+        run: |
+          set -euo pipefail
+          cargo test --release --locked \
+            -p sodashitsu-desktop-assistant --features native-webview \
+              --bin soda-desktop-assistant-win --bin soda-desktop-webview \
+            | tee artifacts/gui_unit_tests.log
+
+      - name: Upload macOS GUI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-gui-evidence
+          path: artifacts/
+          retention-days: 7

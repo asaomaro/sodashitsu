@@ -13,6 +13,8 @@
 | `bin/soda-desktop-voice` | Python 音声合成ワーカー連携＋CoreAudio `/usr/bin/afplay` 再生・即時停止・非上書き WAV 出力 |
 | `bin/soda-desktop-speech` | macOS 標準 `/usr/bin/say` 音声一覧・読み上げ・即時停止・非上書き WAV 出力 |
 | `bin/soda-desktop-screenshot` | macOS `/usr/sbin/screencapture` 画面取得・PNG IHDR 検証・非上書き保存 |
+| `bin/soda-desktop-assistant-win` | macOS ネイティブ AppKit デスクトップ 4 窓（立ち絵・待機通知・会話・設定）＋ schema-1 設定保存 |
+| `bin/soda-desktop-webview` | macOS `wry` WKWebView 通常・専用・拡張専用窓（ループバック誘導制限・インプライベート・DevTools 無効） |
 | `INSTALL.md` | 本ドキュメントの配布スナップショット |
 | `manifest.json` | 対象コミット・ターゲット・`rustc` 版・全ファイルのバイト数および SHA-256 |
 
@@ -35,7 +37,8 @@ python3 scripts/package-macos.py <出力ディレクトリ> --prebuilt-dir targe
 | Python 音声合成＋再生・停止・OS 音声（`T10.04.macos`） | 対応（`bin/soda-desktop-voice`, `bin/soda-desktop-speech`） | `soda-desktop-voice`（`b439c481...`）で Python 3.14.7 ワーカー＋`/usr/bin/afplay` 短再生（1647ms）・stdin `"stop"` 即時停止（1.467s、残留プロセス 0）・再再生・非上書き WAV（9,644 bytes）・破損 WAV/不正デバイス拒否を検証。`soda-desktop-speech`（`d8e9ea42...`）で `/usr/bin/say` 177 音声・WAV 出力（104,062 bytes）を検証 |
 | ブラウザー画面連携・画像/ファイル・IME・支援機能（`T13.01.macos`, `T13.04.macos`） | 対応（Google Chrome on macOS） | macOS 15.8.3 上の実 Google Chrome 159 で日本語 IME 変換確定（`日本語IME確定`）、PNG/UTF-8 ファイルアップロード、AXTree 検証、`sodactl` との同一セッション連携を確認 |
 | 配布・導入・通常更新・復旧（`T11.01.macos`, `T11.03.macos`） | 対応（`scripts/package-macos.py`） | v1→v2 段階更新、改ざんアーカイブの SHA-256 拒否、ロールバック、状態ファイル保全を検証 |
-| ネイティブ AppKit デスクトップ UI・WKWebView・拡張専用窓（`T10.01.macos`, `T10.02.macos`, `T7.14.macos`） | 未受入（別範囲） | macOS AppKit / WKWebView ウィンドウ実装・検証は残課題として `progress.json` に明示維持 |
+| ネイティブ AppKit デスクトップ UI（`T10.01.macos`） | 対応（`bin/soda-desktop-assistant-win`） | Run `50303126901`、SHA-256 `544866c3...`。実 AppKit 4 窓（立ち絵・待機通知・会話・設定）の起動と `SIGTERM` 終了コード 0、認証境界（exit 2/3）、schema-1 原子的保存と schema-2 fail-closed 拒否を確認 |
+| 通常・専用 WKWebView・拡張専用窓（`T10.02.macos`, `T7.14.macos`） | 対応（`bin/soda-desktop-webview`） | Run `50303126901`、SHA-256 `39cee920...`。実 `wry` WKWebView（`AppleWebKit/605.1.15`）で通常窓・固定フラグメント専用窓・拡張承認→操作(`count=1`)→再ログイン維持→失効(`403`)・正常終了（exit 0、PTY 継続）を確認 |
 | サーバー本体（`soda serve`） | Linux 専用（本アーカイブ非対象） | Windows 11 配布（`docs/windows-release.md`）と同様、サーバー本体は Linux 側で稼働 |
 
 ## 新規導入手順

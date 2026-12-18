@@ -67,6 +67,13 @@ sodashitsu-persist = { workspace = true, features = ["io"], optional = true }
 sodashitsu-tui = { path = "../tui", optional = true }
 webkit2gtk = { version = "=2.0.2", optional = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "alloc", "NSApplication", "NSControl", "NSEvent", "NSGraphics", "NSResponder", "NSRunningApplication", "NSTextField", "NSView", "NSWindow"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "alloc", "CFCGTypes", "objc2"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "alloc", "NSDate", "NSGeometry", "NSObject", "NSRunLoop", "NSString", "NSThread"] }
+raw-window-handle = { version = "=0.6.2", optional = true }
+
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle = { version = "=0.6.2", optional = true }
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
