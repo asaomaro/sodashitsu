@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 mod webview_clipboard;
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod common {
     use sodashitsu_management_client::loopback::Loopback;
     use sodashitsu_protocol::pane_invocation::parse_id;
@@ -574,6 +574,156 @@ mod windows {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::common::{Launch, USAGE, permits_navigation};
+    use objc2::rc::Retained;
+    use objc2_app_kit::{
+        NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEventMask, NSView,
+        NSWindow, NSWindowStyleMask,
+    };
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_foundation::{MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSString};
+    use raw_window_handle::{
+        AppKitWindowHandle, HandleError, HasWindowHandle, RawWindowHandle, WindowHandle,
+    };
+    use std::{
+        ffi::c_void,
+        process::ExitCode,
+        ptr::NonNull,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+    use wry::{NewWindowResponse, PermissionResponse, WebViewBuilder};
+
+    static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "C" {
+        fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+
+    extern "C" fn handle_stop_signal(_: i32) {
+        STOP_REQUESTED.store(true, Ordering::Release);
+    }
+
+    fn install_signal_handlers() {
+        const SIGINT: i32 = 2;
+        const SIGTERM: i32 = 15;
+        // SAFETY: `handle_stop_signal` only performs an async-signal-safe atomic store.
+        unsafe {
+            signal(SIGINT, handle_stop_signal);
+            signal(SIGTERM, handle_stop_signal);
+        }
+    }
+
+    struct AppKitViewHost(NonNull<c_void>);
+
+    impl HasWindowHandle for AppKitViewHost {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            let handle = AppKitWindowHandle::new(self.0);
+            // SAFETY: `self.0` points to the live `NSView` owned by our `NSWindow` for the
+            // entire lifetime of `AppKitViewHost` and the `WebView` attached to it.
+            Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::AppKit(handle)) })
+        }
+    }
+
+    pub(super) fn run() -> ExitCode {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if args == ["--help"] {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        let launch = match Launch::parse(&args) {
+            Ok(launch) => launch,
+            Err(error) => {
+                eprintln!("{error}");
+                return ExitCode::from(2);
+            }
+        };
+        if let Err(error) = display(launch) {
+            eprintln!("{error}");
+            return ExitCode::from(1);
+        }
+        ExitCode::SUCCESS
+    }
+
+    fn display(launch: Launch) -> Result<(), String> {
+        STOP_REQUESTED.store(false, Ordering::Release);
+        install_signal_handlers();
+
+        let mtm = MainThreadMarker::new()
+            .ok_or_else(|| "macOS WebView must run on the main thread".to_owned())?;
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+
+        let rect = CGRect::new(CGPoint::new(120.0, 120.0), CGSize::new(960.0, 680.0));
+        let style = NSWindowStyleMask::Titled
+            | NSWindowStyleMask::Closable
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Resizable;
+        // SAFETY: Standard AppKit top-level window creation on the main thread;
+        // `setReleasedWhenClosed(false)` ensures `Retained<NSWindow>` owns its lifetime safely.
+        let window: Retained<NSWindow> = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                mtm.alloc::<NSWindow>(),
+                rect,
+                style,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        unsafe {
+            window.setReleasedWhenClosed(false);
+        }
+        window.setTitle(&NSString::from_str(launch.title()));
+        window.center();
+        window.makeKeyAndOrderFront(None);
+
+        let content_view: Retained<NSView> = window
+            .contentView()
+            .ok_or_else(|| "macOS NSWindow has no contentView".to_owned())?;
+        let view_ptr = NonNull::new(Retained::as_ptr(&content_view) as *mut c_void)
+            .ok_or_else(|| "macOS NSView pointer was null".to_owned())?;
+        let host = AppKitViewHost(view_ptr);
+
+        let location = launch.location();
+        let endpoint = launch.endpoint;
+        let locked_location = launch.target.as_ref().map(|_| location.clone());
+        let view = WebViewBuilder::new()
+            .with_url(location.as_str())
+            .with_incognito(true)
+            .with_navigation_handler(move |url| {
+                permits_navigation(endpoint, locked_location.as_ref(), &url)
+            })
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_permission_handler(|_| PermissionResponse::Deny)
+            .with_devtools(false)
+            .build(&host)
+            .map_err(|error| format!("could not start the macOS WKWebView: {error}"))?;
+
+        app.finishLaunching();
+
+        while window.isVisible() && !STOP_REQUESTED.load(Ordering::Acquire) {
+            let until = NSDate::dateWithTimeIntervalSinceNow(0.05);
+            // SAFETY: `NSDefaultRunLoopMode` is a static Cocoa run-loop mode constant.
+            let mode = unsafe { NSDefaultRunLoopMode };
+            if let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&until),
+                mode,
+                true,
+            ) {
+                app.sendEvent(&event);
+                app.updateWindows();
+            }
+        }
+        window.close();
+        drop(view);
+        drop(content_view);
+        drop(window);
+        Ok(())
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     linux::run()
@@ -584,8 +734,13 @@ fn main() -> std::process::ExitCode {
     windows::run()
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
-    eprintln!("the standalone WebView requires Linux or Windows");
+    macos::run()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+fn main() -> std::process::ExitCode {
+    eprintln!("the standalone WebView requires Linux, Windows or macOS");
     std::process::ExitCode::from(2)
 }

@@ -691,13 +691,111 @@ mod win_gui {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+mod win_gui {
+    use super::*;
+    use objc2::rc::Retained;
+    use objc2_app_kit::{
+        NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEventMask,
+        NSFloatingWindowLevel, NSTextField, NSWindow, NSWindowStyleMask,
+    };
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_foundation::{MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSString};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "C" {
+        fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    }
+
+    extern "C" fn handle_stop_signal(_: i32) {
+        STOP_REQUESTED.store(true, Ordering::Release);
+    }
+
+    fn install_signal_handlers() {
+        const SIGINT: i32 = 2;
+        const SIGTERM: i32 = 15;
+        // SAFETY: `handle_stop_signal` only performs an async-signal-safe atomic store.
+        unsafe {
+            signal(SIGINT, handle_stop_signal);
+            signal(SIGTERM, handle_stop_signal);
+        }
+    }
+
+    pub fn show_window(title: &str, body: &str, topmost: bool) -> Result<(), AssistantError> {
+        STOP_REQUESTED.store(false, Ordering::Release);
+        install_signal_handlers();
+
+        let mtm = MainThreadMarker::new().ok_or_else(|| {
+            AssistantError::Failed("macOS native window must run on the main thread".into())
+        })?;
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+
+        let rect = CGRect::new(CGPoint::new(140.0, 140.0), CGSize::new(520.0, 340.0));
+        let style = NSWindowStyleMask::Titled
+            | NSWindowStyleMask::Closable
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Resizable;
+        // SAFETY: Standard AppKit window creation on the main thread;
+        // `setReleasedWhenClosed(false)` keeps ownership safely under `Retained<NSWindow>`.
+        let window: Retained<NSWindow> = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                mtm.alloc::<NSWindow>(),
+                rect,
+                style,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        unsafe {
+            window.setReleasedWhenClosed(false);
+        }
+        window.setTitle(&NSString::from_str(title));
+        if topmost {
+            window.setLevel(NSFloatingWindowLevel);
+        }
+
+        if let Some(content_view) = window.contentView() {
+            let label = NSTextField::wrappingLabelWithString(&NSString::from_str(body), mtm);
+            label.setFrame(CGRect::new(
+                CGPoint::new(16.0, 16.0),
+                CGSize::new(488.0, 308.0),
+            ));
+            content_view.addSubview(&label);
+        }
+
+        window.center();
+        window.makeKeyAndOrderFront(None);
+        app.finishLaunching();
+
+        while window.isVisible() && !STOP_REQUESTED.load(Ordering::Acquire) {
+            let until = NSDate::dateWithTimeIntervalSinceNow(0.05);
+            // SAFETY: `NSDefaultRunLoopMode` is a static Cocoa run-loop mode constant.
+            let mode = unsafe { NSDefaultRunLoopMode };
+            if let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&until),
+                mode,
+                true,
+            ) {
+                app.sendEvent(&event);
+                app.updateWindows();
+            }
+        }
+        window.close();
+        Ok(())
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod win_gui {
     use super::*;
 
     pub fn show_window(_title: &str, _body: &str, _topmost: bool) -> Result<(), AssistantError> {
         Err(AssistantError::Failed(
-            "Windows native window requires Windows".into(),
+            "native assistant window requires Windows or macOS".into(),
         ))
     }
 }
