@@ -1292,7 +1292,8 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .merge(clipboard_image::routes())
         .merge(dropped_file::routes())
         .merge(schedules::routes())
-        .merge(reminders::routes());
+        .merge(reminders::routes())
+        .merge(super::web_extras::routes());
     router
         .merge(files::routes())
         .merge(work::routes())

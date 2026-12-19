@@ -215,6 +215,28 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const enabled = (params as ParamsOf<'assistant.settings.set'>).enabled;
       return (await client.setAssistantSettings(enabled)) as ResultOf<M>;
     }
+    if (method === 'vscode.settings.get') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      return (await client.getVscodeSettings()) as ResultOf<M>;
+    }
+    if (method === 'vscode.settings.set') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const p = params as { enabled: boolean; allowInput: boolean; allowFit: boolean };
+      return (await client.setVscodeSettings(p)) as ResultOf<M>;
+    }
+    if (method === 'agent_integration.set_auto_resume') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const enabled = Boolean((params as { enabled?: unknown }).enabled);
+      return (await client.setAutoResume(enabled)) as ResultOf<M>;
+    }
+    if (method === 'server.sessions') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      return (await client.getServerSessions()) as ResultOf<M>;
+    }
+    if (method === 'server.stop') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      return (await client.stopServer()) as ResultOf<M>;
+    }
     if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall' || method === 'agent_integration.install' || method === 'agent_integration.uninstall') {
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       const owner = client.localManagementConnection();
@@ -345,7 +367,10 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       if (!pane) throw new OperationError('committed_state_unavailable');
       return {type:'pane',pane} as ResultOf<M>;
     }
-    if (method === 'worktree.remove') throw new OperationError('worktree_remove_unavailable');
+    if (method === 'worktree.remove') {
+      const input = params as { path: string; force?: boolean };
+      return (await client.removeWorktree(input.path, Boolean(input.force))) as ResultOf<M>;
+    }
     if (method === 'worktree.list' || method === 'worktree.create') {
       const input = params as ParamsOf<'worktree.list'> | ParamsOf<'worktree.create'>;
       const connection = client.transferConnection(), document = client.state;

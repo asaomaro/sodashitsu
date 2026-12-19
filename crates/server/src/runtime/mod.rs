@@ -80,6 +80,8 @@ mod transport;
 #[cfg(target_os = "linux")]
 pub mod voice;
 #[cfg(target_os = "linux")]
+mod web_extras;
+#[cfg(target_os = "linux")]
 mod web_preferences;
 mod work;
 #[cfg(target_os = "linux")]
@@ -445,8 +447,9 @@ impl Server {
             desktop_share::settings::DesktopSettingsStore::load(files.clone(), clients.clone())
                 .await?;
         #[cfg(target_os = "linux")]
-        let assistant_settings =
-            Arc::new(assistant_settings::Service::load(files.directory().to_owned()));
+        let assistant_settings = Arc::new(assistant_settings::Service::load(
+            files.directory().to_owned(),
+        ));
         #[cfg(target_os = "linux")]
         let cdp = cdp_share::Service::load(files.clone()).await?;
         if let Some(document) = &existing {

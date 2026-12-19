@@ -515,6 +515,66 @@ export class Client {
     if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
     return raw;
   }
+  async getVscodeSettings(): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http('/api/v1/vscode/settings', {}, undefined, { maximum: 8192, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('stale_connection');
+    return raw;
+  }
+  async setVscodeSettings(permissions: { enabled: boolean; allowInput: boolean; allowFit: boolean }): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      '/api/v1/vscode/settings',
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(permissions) },
+      undefined,
+      { maximum: 8192, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async setAutoResume(enabled: boolean): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      '/api/v1/agents/integrations/auto-resume',
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) },
+      undefined,
+      { maximum: 4096, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async getServerSessions(): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http('/api/v1/server/sessions', {}, undefined, { maximum: 65536, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('stale_connection');
+    return raw;
+  }
+  async stopServer(): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    return await this.http(
+      '/api/v1/server/stop',
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+      undefined,
+      { maximum: 4096, expectedStatus: 200 },
+    );
+  }
+  async removeWorktree(path: string, force = false): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      '/api/v1/worktrees/remove',
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, force }) },
+      undefined,
+      { maximum: 8192, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
   async getWebPreferences(): Promise<WebPreferences> {
     const current = this.localManagementConnection();
     if (!current()) throw new OperationError('stale_connection');
