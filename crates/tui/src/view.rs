@@ -1343,6 +1343,7 @@ impl Controls<'_> {
                     },
                 })
             }
+            LocalAction::ToolsPanel(_) => None,
         }
     }
 

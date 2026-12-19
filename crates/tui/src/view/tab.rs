@@ -11,8 +11,8 @@ use crate::{
     graphics,
     input::{
         Action, BranchKey, ForkKey, GitKey, GraphKey, HistoryKey, LocalWorkspaceKey, MachineKey,
-        Overlay, QuestionFormInput, QuestionKey, ScheduleKey, TabManagementKey, WaitingKey,
-        WorkspaceKey,
+        Overlay, QuestionFormInput, QuestionKey, ScheduleKey, TabManagementKey, ToolsPanelKey,
+        WaitingKey, WorkspaceKey,
     },
     interactive::{Interactive, Job, LocalAction, Owner, PaneMouse},
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
@@ -66,6 +66,7 @@ mod local_work;
 mod local_workspace;
 mod schedule;
 mod session_tools;
+mod tools_panel;
 mod waiting;
 use waiting::WaitingView;
 mod agent_fork;
@@ -110,6 +111,7 @@ pub(super) async fn run(
         schedule_keys: Vec::new(),
         history_key: None,
         git_keys: Vec::new(),
+        tools_panel_keys: Vec::new(),
         workspace_persistent: local_workspace::WorkspacePersistent::default(),
         workspace_report: std::sync::Arc::default(),
         local_workspace_keys: Vec::new(),
@@ -353,6 +355,7 @@ struct Signals {
     schedule_keys: Vec<ScheduleKey>,
     history_key: Option<HistoryKey>,
     git_keys: Vec<GitKey>,
+    tools_panel_keys: Vec<ToolsPanelKey>,
     workspace_persistent: local_workspace::WorkspacePersistent,
     workspace_report: std::sync::Arc<std::sync::Mutex<Option<super::WorkspaceExitReport>>>,
     local_workspace_keys: Vec<LocalWorkspaceKey>,
@@ -672,6 +675,15 @@ impl Signals {
                 self.git_keys.extend(keys);
                 None
             }
+            Some(LocalAction::ToolsPanel(keys)) => {
+                if keys.iter().any(|k| matches!(k, ToolsPanelKey::Open(_)))
+                    && let Some(input) = self.input.as_mut()
+                {
+                    input.suspend_input();
+                }
+                self.tools_panel_keys.extend(keys);
+                None
+            }
             Some(LocalAction::Graph(keys)) => {
                 if keys.contains(&GraphKey::Open) {
                     if self.remote {
@@ -969,6 +981,7 @@ impl Viewer<'_> {
             && self.signals.waiting_key.is_none()
             && self.signals.history_key.is_none()
             && self.signals.git_keys.is_empty()
+            && self.signals.tools_panel_keys.is_empty()
             && self.signals.local_workspace_keys.is_empty()
             && self.signals.local_work_keys.is_empty()
             && self.signals.local_inspection_keys.is_empty()
@@ -1368,6 +1381,27 @@ impl Viewer<'_> {
             {
                 self.signals.git_keys.clear();
                 if let Some(exit) = self.show_git().await? {
+                    return Ok(exit);
+                }
+                continue;
+            }
+            if self.layout_pending.is_none()
+                && self.signals.reply_by().is_none()
+                && self.signals.restore_by.is_none()
+                && self.overlay_restore_by.is_none()
+                && self.queued.is_empty()
+                && self.connection.is_settled()
+                && let Some(kind) = self
+                    .signals
+                    .tools_panel_keys
+                    .iter()
+                    .find_map(|key| match key {
+                        ToolsPanelKey::Open(kind) => Some(*kind),
+                        _ => None,
+                    })
+            {
+                self.signals.tools_panel_keys.clear();
+                if let Some(exit) = self.show_tools_panel(kind).await? {
                     return Ok(exit);
                 }
                 continue;
@@ -4186,6 +4220,7 @@ impl Viewer<'_> {
             || self.signals.waiting_key.is_some()
             || self.signals.history_key.is_some()
             || !self.signals.git_keys.is_empty()
+            || !self.signals.tools_panel_keys.is_empty()
             || !self.signals.local_workspace_keys.is_empty()
             || !self.signals.local_work_keys.is_empty()
             || !self.signals.local_inspection_keys.is_empty()

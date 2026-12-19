@@ -518,6 +518,41 @@ impl Endpoint {
         let bytes = bounded_body(response).await?;
         parse_status(&bytes, pane)
     }
+
+    pub(crate) async fn api_json(
+        &self,
+        method: hyper::Method,
+        path: &str,
+        session: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<serde_json::Value, String> {
+        let mut builder = self.request(path, session).method(method);
+        let payload = match body {
+            Some(bytes) => {
+                builder = builder.header(header::CONTENT_TYPE, "application/json");
+                Bytes::from(bytes)
+            }
+            None => Bytes::new(),
+        };
+        let req = builder
+            .body(Full::new(payload))
+            .map_err(|e| format!("request build error: {e}"))?;
+        let resp = self
+            .send(req)
+            .await
+            .map_err(|e| format!("request failed: {e:?}"))?;
+        let status = resp.status();
+        let bytes = bounded_body(resp)
+            .await
+            .map_err(|e| format!("response read error: {e:?}"))?;
+        if !status.is_success() {
+            return Err(format!("HTTP {}", status.as_u16()));
+        }
+        if bytes.is_empty() {
+            return Ok(serde_json::Value::Null);
+        }
+        serde_json::from_slice(&bytes).map_err(|e| format!("invalid JSON: {e}"))
+    }
 }
 
 fn parse_status(bytes: &[u8], pane: Uuid) -> Result<Target, Error> {

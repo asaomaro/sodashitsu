@@ -55,6 +55,7 @@ pub(crate) enum Action {
     History(HistoryKey),
     Git(GitKey),
     Graph(GraphKey),
+    ToolsPanel(ToolsPanelKey),
     Window(WindowKey),
     EditTab(TabEdit),
     TabManagement(TabManagementKey),
@@ -82,6 +83,23 @@ pub(crate) enum TabManagementKey {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum GitKey {
     Open,
+    Key(Vec<u8>),
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToolsPanelKind {
+    Help,
+    Goto,
+    Monitor,
+    Usage,
+    Settings,
+    Conversation,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ToolsPanelKey {
+    Open(ToolsPanelKind),
     Key(Vec<u8>),
     Cancel,
 }
@@ -234,6 +252,7 @@ pub(crate) enum Overlay {
     Git,
     Graph,
     GraphWindow,
+    ToolsPanel,
     FileTransfer,
     TabManagementRename,
     TabManagementClose,
@@ -356,6 +375,10 @@ impl Decoder {
 
     pub(crate) fn git_open(&self) -> bool {
         self.overlay == Overlay::Git
+    }
+
+    pub(crate) fn tools_panel_open(&self) -> bool {
+        self.overlay == Overlay::ToolsPanel
     }
 
     pub(crate) fn graph_open(&self) -> bool {
@@ -721,6 +744,7 @@ fn route_key(
             Overlay::History => Action::History(HistoryKey::Cancel),
             Overlay::Git => Action::Git(GitKey::Cancel),
             Overlay::Graph => Action::Graph(GraphKey::Cancel),
+            Overlay::ToolsPanel => Action::ToolsPanel(ToolsPanelKey::Cancel),
             Overlay::GraphWindow => unreachable!("window escape is terminal input"),
             Overlay::FileTransfer
             | Overlay::TabManagementRename
@@ -801,6 +825,24 @@ fn route_key(
                 b"H" if tab_action_allowed => Some(Action::History(HistoryKey::Open)),
                 b"G" if tab_action_allowed => Some(Action::Git(GitKey::Open)),
                 b"a" if tab_action_allowed => Some(Action::Graph(GraphKey::Open)),
+                b"?" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Help,
+                ))),
+                b"g" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Goto,
+                ))),
+                b"r" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Monitor,
+                ))),
+                b"$" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Usage,
+                ))),
+                b"s" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Settings,
+                ))),
+                b"C" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Conversation,
+                ))),
                 b"U" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::WorkspaceOrganize))
                 }
@@ -927,6 +969,9 @@ fn route_key(
     }
     if overlay == Overlay::Git {
         return (local && eligible).then(|| Action::Git(GitKey::Key(key.to_vec())));
+    }
+    if overlay == Overlay::ToolsPanel {
+        return (local && eligible).then(|| Action::ToolsPanel(ToolsPanelKey::Key(key.to_vec())));
     }
     if overlay == Overlay::Graph {
         return (local && eligible).then(|| Action::Graph(GraphKey::Key(key.to_vec())));

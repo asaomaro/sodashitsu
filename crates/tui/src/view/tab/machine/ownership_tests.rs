@@ -86,6 +86,7 @@ fn signals() -> Signals {
         schedule_keys: vec![],
         history_key: None,
         git_keys: vec![],
+        tools_panel_keys: vec![],
         local_workspace_keys: vec![],
         workspace_file: local_workspace::FileBackground::default(),
         workspace_project: local_workspace::ProjectBackground::default(),

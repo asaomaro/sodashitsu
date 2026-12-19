@@ -4,7 +4,7 @@ use crate::{
     input::{
         Action, BranchKey, CLIPBOARD_KEY, Decoder, ForkKey, GitKey, GraphKey, HistoryKey,
         LocalWorkspaceKey, MachineKey, Overlay, PASTE_OVERHEAD, QuestionFormInput, QuestionFormKey,
-        QuestionKey, ScheduleKey, TabManagementKey, WaitingKey, WorkspaceKey,
+        QuestionKey, ScheduleKey, TabManagementKey, ToolsPanelKey, WaitingKey, WorkspaceKey,
     },
     navigation::{Cycle, PaneDirection, TabEdit, TabMove},
     view::Error,
@@ -81,6 +81,7 @@ pub(crate) enum LocalAction {
     Schedule(Vec<ScheduleKey>),
     History(HistoryKey),
     Git(Vec<GitKey>),
+    ToolsPanel(Vec<ToolsPanelKey>),
     Graph(Vec<GraphKey>),
     Window(Vec<Action>),
     EditTab(TabEdit),
@@ -447,6 +448,16 @@ impl Interactive {
                 .collect();
             return (!keys.is_empty()).then_some(LocalAction::Git(keys));
         }
+        if self.decoder.tools_panel_open() {
+            let keys: Vec<_> = actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    Action::ToolsPanel(key) => Some(key),
+                    _ => None,
+                })
+                .collect();
+            return (!keys.is_empty()).then_some(LocalAction::ToolsPanel(keys));
+        }
         if self.decoder.graph_open() {
             let keys: Vec<_> = actions
                 .into_iter()
@@ -560,6 +571,12 @@ impl Interactive {
                 }
                 continue;
             }
+            if let Action::ToolsPanel(key) = action {
+                if self.workspace_tabs {
+                    return Some(LocalAction::ToolsPanel(vec![key]));
+                }
+                continue;
+            }
             if let Action::Graph(key) = action {
                 if self.workspace_tabs {
                     return Some(LocalAction::Graph(vec![key]));
@@ -662,6 +679,7 @@ impl Interactive {
                 Action::Schedule(_) => unreachable!("schedule action already consumed"),
                 Action::History(_) => unreachable!("history action already consumed"),
                 Action::Git(_) => unreachable!("git action already consumed"),
+                Action::ToolsPanel(_) => unreachable!("tools panel action already consumed"),
                 Action::Graph(_) => unreachable!("graph action already consumed"),
                 Action::Window(_) => unreachable!("window action outside its overlay"),
                 Action::EditTab(edit) if self.workspace_tabs => {
@@ -1779,10 +1797,16 @@ mod tests {
     fn workspace_organization_chord_and_input_isolation() {
         let mut input = Interactive::new();
         input.ready(&crate::input::test_modes(false, false, false), 0);
-        assert!(matches!(input.read(b"\x02U"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::WorkspaceOrganize]));
+        assert!(
+            matches!(input.read(b"\x02U"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::WorkspaceOrganize])
+        );
         input.begin_overlay(Overlay::TabManagementRename, 0);
-        assert!(matches!(input.read(b"\x1b[200~y\x1b[201~"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Paste(vec![b'y'])]));
-        assert!(matches!(input.read(b"\x03"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Cancel]));
+        assert!(
+            matches!(input.read(b"\x1b[200~y\x1b[201~"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Paste(vec![b'y'])])
+        );
+        assert!(
+            matches!(input.read(b"\x03"), Some(LocalAction::TabManagement(keys)) if keys == vec![TabManagementKey::Cancel])
+        );
         assert!(input.take().is_none());
     }
     #[test]
