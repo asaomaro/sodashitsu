@@ -151,6 +151,12 @@ pub(super) async fn websocket(
     if remote != desktop_slot.is_some() {
         return fail(StatusCode::FORBIDDEN);
     }
+    let endpoint_fingerprint = headers
+        .get("x-soda-desktop-fingerprint")
+        .and_then(|v| v.to_str().ok());
+    if !super::web_extras::desktop_endpoint_allows(shared.files.directory(), endpoint_fingerprint) {
+        return fail(StatusCode::FORBIDDEN);
+    }
     let maximum = desktop_view::JPEG_BYTES + desktop_view::HEADER_BYTES + 2;
     let upgrade = upgrade
         .protocols(["soda.v1"])

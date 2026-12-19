@@ -248,6 +248,23 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const action = method.slice('desktop.endpoint.'.length) as 'status' | 'initialize' | 'required' | 'trust' | 'revoke';
       return (await client.desktopEndpoint(action, params)) as ResultOf<M>;
     }
+    if (method === 'desktop.native_helper.start' || method === 'desktop.native_helper.stop') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const action = method === 'desktop.native_helper.start' ? 'start' : 'stop';
+      const viewerId = String((params as { viewerId?: unknown }).viewerId ?? '');
+      return (await client.desktopNativeHelper(action, viewerId)) as ResultOf<M>;
+    }
+    if (method === 'machine.pairing_requests') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      return (await client.getMachinePairingRequests()) as ResultOf<M>;
+    }
+    if (method === 'pane.edit_scrollback') {
+      const paneId = String((params as { paneId?: unknown }).paneId ?? '');
+      await client.editPaneScrollback(paneId);
+      const pane = view?.snapshot?.()?.panes.find(p => p.id === paneId);
+      if (!pane) throw new OperationError('stale_connection');
+      return { pane } as ResultOf<M>;
+    }
     if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall' || method === 'agent_integration.install' || method === 'agent_integration.uninstall') {
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       const owner = client.localManagementConnection();

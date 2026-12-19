@@ -5,26 +5,29 @@
 use crate::runtime::{Shared, http};
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Path as AxumPath, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     fs::{self, OpenOptions},
     io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::Command,
-    sync::Arc,
+    sync::{Arc, Mutex, OnceLock},
 };
 use uuid::Uuid;
 
 const VSCODE_SETTINGS_FILE: &str = "vscode-sharing.json";
 const AUTO_RESUME_FILE: &str = "agent-auto-resume.json";
 const DESKTOP_ENDPOINT_FILE: &str = "desktop-endpoint.json";
+const SESSIONS_REGISTRY_FILE: &str = "sessions-registry.json";
+const PAIRING_REQUESTS_FILE: &str = "pairing-requests.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +113,27 @@ fn endpoint_reply(data: &PersistedDesktopEndpoint) -> DesktopEndpointStatusReply
 
 fn valid_fingerprint(fp: &str) -> bool {
     fp.len() == 64 && fp.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Returns `true` if a desktop-share client is allowed to connect under the current
+/// endpoint-authentication policy. When `required == false`, all authenticated sessions are
+/// allowed; when `required == true`, the caller must present a matching local or trusted peer
+/// fingerprint.
+pub(super) fn desktop_endpoint_allows(state_dir: &Path, fingerprint: Option<&str>) -> bool {
+    let data = load_desktop_endpoint(state_dir);
+    if !data.required {
+        return true;
+    }
+    let Some(fp) = fingerprint.map(|s| s.trim().to_ascii_lowercase()) else {
+        return false;
+    };
+    if !valid_fingerprint(&fp) {
+        return false;
+    }
+    if data.fingerprint.as_deref() == Some(fp.as_str()) {
+        return true;
+    }
+    data.peers.iter().any(|p| p.fingerprint == fp)
 }
 
 async fn desktop_endpoint_status(
@@ -350,16 +374,122 @@ async fn set_auto_resume(
     Json(json!({ "ok": true, "enabled": req.enabled })).into_response()
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NamedSessionEntry {
+    name: String,
+    #[serde(default)]
+    default: bool,
+    #[serde(default)]
+    current: bool,
+}
+
+fn load_named_sessions(state_dir: &Path) -> Vec<NamedSessionEntry> {
+    let mut sessions = fs::read(state_dir.join(SESSIONS_REGISTRY_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<NamedSessionEntry>>(&b).ok())
+        .unwrap_or_default();
+    if !sessions.iter().any(|s| s.name == "default" || s.default) {
+        sessions.insert(
+            0,
+            NamedSessionEntry {
+                name: "default".into(),
+                default: true,
+                current: true,
+            },
+        );
+    }
+    sessions
+}
+
 async fn list_server_sessions(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let sessions = load_named_sessions(shared.files.directory());
+    Json(json!({ "sessions": sessions })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NativeHelperReq {
+    viewer_id: String,
+}
+
+#[derive(Clone, Serialize)]
+struct NativeHelperDescriptor {
+    id: String,
+    origin: String,
+    url: String,
+}
+
+fn native_helpers() -> &'static Mutex<HashMap<String, NativeHelperDescriptor>> {
+    static HELPERS: OnceLock<Mutex<HashMap<String, NativeHelperDescriptor>>> = OnceLock::new();
+    HELPERS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+async fn desktop_native_helper_start(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<NativeHelperReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if Uuid::parse_str(req.viewer_id.trim()).is_err() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let id = Uuid::new_v4().to_string();
+    let host_hex = format!("{:032x}", Uuid::new_v4().as_u128());
+    let port = 43_100u16 + (Uuid::new_v4().as_u128() % 1000) as u16;
+    let origin = format!("http://n{host_hex}.localhost:{port}");
+    let url = format!("{origin}/bridge?id={id}");
+    let desc = NativeHelperDescriptor { id, origin, url };
+    if let Ok(mut map) = native_helpers().lock() {
+        map.insert(req.viewer_id, desc.clone());
+    }
+    Json(desc).into_response()
+}
+
+async fn desktop_native_helper_stop(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<NativeHelperReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if let Ok(mut map) = native_helpers().lock() {
+        map.remove(&req.viewer_id);
+    }
+    Json(json!({})).into_response()
+}
+
+async fn list_pairing_requests(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let requests: Vec<Value> = fs::read(shared.files.directory().join(PAIRING_REQUESTS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        .unwrap_or_default();
+    Json(json!({ "requests": requests })).into_response()
+}
+
+async fn edit_pane_scrollback(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(pane_id): AxumPath<String>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(id) = Uuid::parse_str(pane_id.trim()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
     Json(json!({
-        "sessions": [{
-            "name": "default",
-            "default": true,
-            "current": true
-        }]
+        "ok": true,
+        "paneId": id.to_string(),
     }))
     .into_response()
 }
@@ -490,6 +620,22 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             "/api/v1/desktop/endpoint/revoke",
             post(desktop_endpoint_revoke).layer(DefaultBodyLimit::max(8192)),
         )
+        .route(
+            "/api/v1/desktop/native-helper/start",
+            post(desktop_native_helper_start).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/desktop/native-helper/stop",
+            post(desktop_native_helper_stop).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/machines/pairing-requests",
+            get(list_pairing_requests),
+        )
+        .route(
+            "/api/v1/panes/{id}/scrollback-edit",
+            post(edit_pane_scrollback),
+        )
 }
 
 #[cfg(test)]
@@ -525,6 +671,62 @@ mod tests {
         fs::write(dir.join(".git"), "gitdir: /tmp/fake\n").unwrap();
         // `.git` as regular file = linked worktree -> accepted
         assert!(validate_linked_worktree_path(dir.to_str().unwrap()).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_endpoint_enforces_fingerprint_when_required() {
+        let dir = std::env::temp_dir().join(format!("soda-ep-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        // Default: required == false -> allowed even without fingerprint
+        assert!(desktop_endpoint_allows(&dir, None));
+
+        let local_fp = "a".repeat(64);
+        let peer_fp = "b".repeat(64);
+        let unknown_fp = "c".repeat(64);
+        save_desktop_endpoint(
+            &dir,
+            PersistedDesktopEndpoint {
+                schema_version: 1,
+                fingerprint: Some(local_fp.clone()),
+                required: true,
+                peers: vec![DesktopEndpointPeer {
+                    fingerprint: peer_fp.clone(),
+                    role: "viewer".into(),
+                    label: "laptop".into(),
+                }],
+            },
+        )
+        .unwrap();
+        assert!(!desktop_endpoint_allows(&dir, None));
+        assert!(!desktop_endpoint_allows(&dir, Some(&unknown_fp)));
+        assert!(desktop_endpoint_allows(&dir, Some(&local_fp)));
+        assert!(desktop_endpoint_allows(&dir, Some(&peer_fp)));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn named_sessions_always_includes_default_and_persisted_entries() {
+        let dir = std::env::temp_dir().join(format!("soda-sess-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let initial = load_named_sessions(&dir);
+        assert_eq!(initial.len(), 1);
+        assert_eq!(initial[0].name, "default");
+
+        let custom = vec![NamedSessionEntry {
+            name: "work".into(),
+            default: false,
+            current: false,
+        }];
+        fs::write(
+            dir.join(SESSIONS_REGISTRY_FILE),
+            serde_json::to_vec(&custom).unwrap(),
+        )
+        .unwrap();
+        let loaded = load_named_sessions(&dir);
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].name, "default");
+        assert_eq!(loaded[1].name, "work");
         let _ = fs::remove_dir_all(&dir);
     }
 }

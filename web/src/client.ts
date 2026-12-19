@@ -585,6 +585,37 @@ export class Client {
     if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
     return raw;
   }
+  async desktopNativeHelper(action: 'start' | 'stop', viewerId: string): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      `/api/v1/desktop/native-helper/${action}`,
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ viewerId }) },
+      undefined,
+      { maximum: 8192, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async getMachinePairingRequests(): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http('/api/v1/machines/pairing-requests', {}, undefined, { maximum: 65536, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async editPaneScrollback(paneId: string): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      `/api/v1/panes/${encodeURIComponent(paneId)}/scrollback-edit`,
+      { method: 'POST', redirect: 'error' },
+      undefined,
+      { maximum: 8192, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
   async getWebPreferences(): Promise<WebPreferences> {
     const current = this.localManagementConnection();
     if (!current()) throw new OperationError('stale_connection');
