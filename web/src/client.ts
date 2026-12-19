@@ -490,6 +490,31 @@ export class Client {
     if(this.machineOperatorGeneration!==generation)throw new OperationError('outcome_unknown');
     try{return desktopSettings(raw);}catch{throw new OperationError('outcome_unknown');}
   }
+  async getAssistantSettings(): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http('/api/v1/assistant/settings', {}, undefined, { maximum: 8192, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('stale_connection');
+    return raw;
+  }
+  async setAssistantSettings(enabled: boolean): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    let raw: unknown;
+    try {
+      raw = await this.http(
+        '/api/v1/assistant/settings',
+        { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) },
+        undefined,
+        { maximum: 8192, expectedStatus: 200 },
+      );
+    } catch (error) {
+      if (error instanceof ProtocolError) throw new OperationError('outcome_unknown');
+      throw error;
+    }
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
   async getWebPreferences(): Promise<WebPreferences> {
     const current = this.localManagementConnection();
     if (!current()) throw new OperationError('stale_connection');

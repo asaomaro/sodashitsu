@@ -1,0 +1,280 @@
+//! Native desktop assistant settings and lifecycle control (`/api/v1/assistant/settings`).
+#![cfg(target_os = "linux")]
+
+use crate::runtime::{Shared, http};
+use axum::{
+    Json,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+};
+use uuid::Uuid;
+
+const SETTINGS_FILE: &str = "assistant-settings.json";
+
+#[derive(Serialize, Deserialize)]
+struct PersistedSettings {
+    schema_version: u32,
+    enabled: bool,
+}
+
+#[derive(Serialize)]
+struct SettingsReply {
+    enabled: bool,
+    #[serde(rename = "canConfigure")]
+    can_configure: bool,
+    phase: &'static str,
+    message: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SetRequest {
+    enabled: bool,
+}
+
+struct Inner {
+    enabled: bool,
+    child: Option<Child>,
+    last_error: Option<String>,
+}
+
+pub(in crate::runtime) struct Service {
+    state_dir: PathBuf,
+    inner: Mutex<Inner>,
+}
+
+impl Service {
+    pub(in crate::runtime) fn load(state_dir: PathBuf) -> Self {
+        let enabled = fs::read(state_dir.join(SETTINGS_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<PersistedSettings>(&bytes).ok())
+            .filter(|s| s.schema_version == 1)
+            .is_some_and(|s| s.enabled);
+        Self {
+            state_dir,
+            inner: Mutex::new(Inner {
+                enabled,
+                child: None,
+                last_error: None,
+            }),
+        }
+    }
+
+    fn save_enabled(&self, enabled: bool) -> std::io::Result<()> {
+        let bytes = serde_json::to_vec(&PersistedSettings {
+            schema_version: 1,
+            enabled,
+        })
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let target = self.state_dir.join(SETTINGS_FILE);
+        let tmp = self
+            .state_dir
+            .join(format!(".{SETTINGS_FILE}.{}.tmp", Uuid::new_v4().simple()));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, &target)?;
+        Ok(())
+    }
+
+    fn stop_child(inner: &mut Inner) {
+        if let Some(mut child) = inner.child.take() {
+            if let Ok(pid) = i32::try_from(child.id())
+                && pid > 0
+            {
+                let _ = nix::sys::signal::kill(
+                    nix::unistd::Pid::from_raw(pid),
+                    nix::sys::signal::Signal::SIGTERM,
+                );
+            }
+            let _ = child.wait();
+        }
+    }
+
+    fn poll_child(inner: &mut Inner) {
+        let exited = if let Some(child) = inner.child.as_mut() {
+            match child.try_wait() {
+                Ok(Some(status)) => Some(status),
+                Ok(None) => None,
+                Err(_) => {
+                    inner.child = None;
+                    inner.last_error =
+                        Some("デスクトップアシスタントの状態を確認できませんでした".to_owned());
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(status) = exited {
+            inner.child = None;
+            if inner.enabled {
+                if status.success() {
+                    inner.enabled = false;
+                    inner.last_error = None;
+                } else {
+                    inner.last_error =
+                        Some(format!("デスクトップアシスタントが終了しました ({status})"));
+                }
+            }
+        }
+    }
+
+    fn snapshot_inner(inner: &mut Inner, can_configure: bool) -> SettingsReply {
+        Self::poll_child(inner);
+        let (phase, message) = if !inner.enabled {
+            ("disabled", String::new())
+        } else if inner.child.is_some() {
+            ("running", String::new())
+        } else if let Some(err) = &inner.last_error {
+            ("error", err.clone())
+        } else {
+            (
+                "error",
+                "デスクトップアシスタントは停止しています。「準備・起動を再試行」で起動できます。"
+                    .to_owned(),
+            )
+        };
+        SettingsReply {
+            enabled: inner.enabled,
+            can_configure,
+            phase,
+            message,
+        }
+    }
+
+    fn assistant_binary() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        let candidate = exe.with_file_name("soda-desktop-assistant");
+        candidate.is_file().then_some(candidate)
+    }
+
+    fn snapshot(&self, can_configure: bool) -> SettingsReply {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        Self::snapshot_inner(&mut inner, can_configure)
+    }
+
+    fn set_enabled(
+        &self,
+        enabled: bool,
+        can_configure: bool,
+        server_url: &str,
+        session_secret: &str,
+    ) -> std::io::Result<SettingsReply> {
+        self.save_enabled(enabled)?;
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.enabled = enabled;
+        if !enabled {
+            Self::stop_child(&mut inner);
+            inner.last_error = None;
+            return Ok(Self::snapshot_inner(&mut inner, can_configure));
+        }
+        Self::poll_child(&mut inner);
+        if inner.child.is_none() {
+            match Self::assistant_binary() {
+                Some(bin) => {
+                    let spawn = Command::new(&bin)
+                        .args(["portrait", "--live", "--url", server_url])
+                        .env("SODA_SESSION", session_secret)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn();
+                    match spawn {
+                        Ok(child) => {
+                            inner.child = Some(child);
+                            inner.last_error = None;
+                        }
+                        Err(e) => {
+                            inner.last_error = Some(format!(
+                                "デスクトップアシスタントを起動できませんでした: {e}"
+                            ));
+                        }
+                    }
+                }
+                None => {
+                    inner.last_error = Some(format!(
+                        "soda-desktop-assistant バイナリが見つかりません ({})",
+                        Path::new("soda-desktop-assistant").display()
+                    ));
+                }
+            }
+        }
+        Ok(Self::snapshot_inner(&mut inner, can_configure))
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        if let Ok(mut inner) = self.inner.lock() {
+            Self::stop_child(&mut inner);
+        }
+    }
+}
+
+pub(super) async fn get(
+    State(shared): State<std::sync::Arc<Shared>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<http::preview_origin::AcceptedPeer>>,
+) -> Response {
+    let Some(secret) = http::session(&headers, &shared) else {
+        return http::failure(StatusCode::UNAUTHORIZED);
+    };
+    let Ok(lease) = shared.clients.register(&shared.auth, secret) else {
+        return http::failure(StatusCode::UNAUTHORIZED);
+    };
+    let Ok(grant) = lease.grant(&shared.auth) else {
+        return http::failure(StatusCode::UNAUTHORIZED);
+    };
+    let local =
+        shared.actor.is_none() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let can_configure = local && grant.normal_session();
+    Json(shared.assistant_settings.snapshot(can_configure)).into_response()
+}
+
+pub(super) async fn set(
+    State(shared): State<std::sync::Arc<Shared>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<http::preview_origin::AcceptedPeer>>,
+    Json(body): Json<SetRequest>,
+) -> Response {
+    let Some(secret) = http::session(&headers, &shared) else {
+        return http::failure(StatusCode::UNAUTHORIZED);
+    };
+    let secret_str = secret.expose().to_owned();
+    let Ok(lease) = shared.clients.register(&shared.auth, secret) else {
+        return http::failure(StatusCode::UNAUTHORIZED);
+    };
+    let Ok(grant) = lease.grant(&shared.auth) else {
+        return http::failure(StatusCode::UNAUTHORIZED);
+    };
+    let local =
+        shared.actor.is_none() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    if !local || !grant.normal_session() {
+        return http::failure(StatusCode::FORBIDDEN);
+    }
+    match shared.assistant_settings.set_enabled(
+        body.enabled,
+        true,
+        &shared.access.origin,
+        &secret_str,
+    ) {
+        Ok(reply) => Json(reply).into_response(),
+        Err(_) => http::failure(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}

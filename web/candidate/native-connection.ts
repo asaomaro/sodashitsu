@@ -206,6 +206,15 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     return { reply, snapshot };
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
+    if (method === 'assistant.settings.get') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      return (await client.getAssistantSettings()) as ResultOf<M>;
+    }
+    if (method === 'assistant.settings.set') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const enabled = (params as ParamsOf<'assistant.settings.set'>).enabled;
+      return (await client.setAssistantSettings(enabled)) as ResultOf<M>;
+    }
     if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall' || method === 'agent_integration.install' || method === 'agent_integration.uninstall') {
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       const owner = client.localManagementConnection();

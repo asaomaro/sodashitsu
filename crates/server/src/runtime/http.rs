@@ -1281,6 +1281,12 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
                 .post(super::desktop_share::set_settings)
                 .layer(axum::extract::DefaultBodyLimit::max(8192)),
         )
+        .route(
+            "/api/v1/assistant/settings",
+            get(super::assistant_settings::get)
+                .post(super::assistant_settings::set)
+                .layer(axum::extract::DefaultBodyLimit::max(8192)),
+        )
         .merge(terminal_files::routes())
         .merge(machines::routes())
         .merge(clipboard_image::routes())

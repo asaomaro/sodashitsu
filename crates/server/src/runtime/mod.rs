@@ -10,6 +10,8 @@ mod apps;
 mod artifacts;
 mod assets;
 #[cfg(target_os = "linux")]
+mod assistant_settings;
+#[cfg(target_os = "linux")]
 pub(crate) mod bridge;
 mod caller;
 #[cfg(target_os = "linux")]
@@ -173,6 +175,8 @@ impl Config {
 struct Shared {
     #[cfg(target_os = "linux")]
     agent_integrations: agent_integrations::Service,
+    #[cfg(target_os = "linux")]
+    assistant_settings: Arc<assistant_settings::Service>,
     auth: AuthService,
     login_attempts: Arc<tokio::sync::Mutex<http::LoginAttempts>>,
     clients: Arc<Clients>,
@@ -441,6 +445,9 @@ impl Server {
             desktop_share::settings::DesktopSettingsStore::load(files.clone(), clients.clone())
                 .await?;
         #[cfg(target_os = "linux")]
+        let assistant_settings =
+            Arc::new(assistant_settings::Service::load(files.directory().to_owned()));
+        #[cfg(target_os = "linux")]
         let cdp = cdp_share::Service::load(files.clone()).await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
@@ -591,6 +598,8 @@ impl Server {
             login_attempts: Arc::default(),
             #[cfg(target_os = "linux")]
             agent_integrations: agent_integrations::Service::new(),
+            #[cfg(target_os = "linux")]
+            assistant_settings,
             agents,
             #[cfg(target_os = "linux")]
             agent_summaries: agent_summary::Service::new(files.directory())?,
