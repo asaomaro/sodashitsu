@@ -703,6 +703,7 @@ mod win_gui {
     const WM_TRAY: u32 = WM_APP + 1;
     const TRAY_UID: u32 = 1;
     const TIMER_ANIM_ID: usize = 1;
+    const TIMER_LIVE_SYNC_ID: usize = 2;
     const IDM_TOGGLE_VISIBILITY: usize = 1001;
     const IDM_TOGGLE_TOPMOST: usize = 1002;
     const IDM_RESET_POS: usize = 1003;
@@ -1392,18 +1393,25 @@ mod win_gui {
                 0
             }
             WM_LBUTTONUP => {
-                let was_click = PORTRAIT_STATE.with(|cell| {
+                let (was_click, was_moved) = PORTRAIT_STATE.with(|cell| {
                     let mut guard = cell.borrow_mut();
                     if let Some(st) = guard.as_mut() {
                         let click = st.dragging && !st.drag_moved;
+                        let moved = st.dragging && st.drag_moved;
                         st.dragging = false;
                         st.drag_moved = false;
-                        click
+                        (click, moved)
                     } else {
-                        false
+                        (false, false)
                     }
                 });
                 unsafe { ReleaseCapture() };
+                if was_moved {
+                    let mut wr: RECT = unsafe { zeroed() };
+                    if unsafe { GetWindowRect(hwnd, &mut wr) } != 0 {
+                        crate::windows_native_ui::save_portrait_position(wr.left, wr.top);
+                    }
+                }
                 if was_click {
                     PORTRAIT_STATE.with(|cell| {
                         if let Some(st) = cell.borrow_mut().as_mut() {
@@ -1418,7 +1426,13 @@ mod win_gui {
             WM_TIMER => {
                 if wparam == TIMER_ANIM_ID {
                     tick_portrait_animation(hwnd);
+                } else if wparam == TIMER_LIVE_SYNC_ID {
+                    crate::windows_native_ui::trigger_live_sync_async();
                 }
+                0
+            }
+            msg if msg == crate::windows_native_ui::WM_LIVE_SYNC => {
+                crate::windows_native_ui::handle_live_sync_message();
                 0
             }
             WM_CAPTURECHANGED => {
@@ -1586,7 +1600,10 @@ mod win_gui {
                 0
             },
             WM_DESTROY => {
-                unsafe { KillTimer(hwnd, TIMER_ANIM_ID) };
+                unsafe {
+                    KillTimer(hwnd, TIMER_ANIM_ID);
+                    KillTimer(hwnd, TIMER_LIVE_SYNC_ID);
+                }
                 crate::windows_native_ui::shutdown_all_windows();
                 unsafe { remove_tray_icon(hwnd) };
                 PORTRAIT_STATE.with(|cell| {
@@ -1651,6 +1668,32 @@ mod win_gui {
             let initial_topmost = always_on_top || saved.window_layer == "front";
             let (w, h, base_bgra) = render_layered_portrait(hwnd, &initial_char, true)
                 .unwrap_or_else(|| (240, 240, Vec::new()));
+            if let Some((sx, sy)) = saved.portrait_pos {
+                let mut work: RECT = zeroed();
+                let (cx, cy) = if SystemParametersInfoW(
+                    SPI_GETWORKAREA,
+                    0,
+                    &mut work as *mut RECT as *mut _,
+                    0,
+                ) != 0
+                {
+                    (
+                        sx.clamp(work.left, (work.right - w).max(work.left)),
+                        sy.clamp(work.top, (work.bottom - h).max(work.top)),
+                    )
+                } else {
+                    (sx, sy)
+                };
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    cx,
+                    cy,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
             let tray_icon = create_tray_icon(&initial_char);
             set_tray_icon(hwnd, tray_icon, false);
             PORTRAIT_STATE.with(|cell| {
@@ -1681,6 +1724,8 @@ mod win_gui {
             );
             ShowWindow(hwnd, SW_SHOW);
             SetTimer(hwnd, TIMER_ANIM_ID, 40, None);
+            SetTimer(hwnd, TIMER_LIVE_SYNC_ID, 5000, None);
+            crate::windows_native_ui::trigger_live_sync_async();
             let mut msg: MSG = zeroed();
             loop {
                 let res = GetMessageW(&mut msg, null_mut(), 0, 0);

@@ -65,6 +65,9 @@ const CLASS_BUBBLE: &str = "SodashitsuNative_Bubble";
 const CLASS_BUBBLE_EDIT_HOST: &str = "SodashitsuNative_BubbleEditHost";
 const CLASS_SETTINGS: &str = "SodashitsuNative_Settings";
 const CLASS_TOOLS: &str = "SodashitsuNative_Tools";
+const CLASS_NOTICE: &str = "SodashitsuNative_Notice";
+
+pub const WM_LIVE_SYNC: u32 = 0x8000 + 20;
 
 const PNG_FEMALE: &[u8] = include_bytes!("../assets/captain-female.png");
 const PNG_MALE: &[u8] = include_bytes!("../assets/captain-male.png");
@@ -167,6 +170,8 @@ pub struct NativePreferences {
     pub appearance: String,   // "dark" | "light"
     pub window_layer: String, // "front" | "normal"
     pub character_id: String, // builtin or "custom:<id>"
+    pub character_size: u32,  // 160 | 220 | 280
+    pub portrait_pos: Option<(i32, i32)>,
     pub server_url: Option<String>,
     pub voice_enabled: bool,
     pub voice_engine: String, // "os" | "voicevox"
@@ -180,6 +185,8 @@ impl Default for NativePreferences {
             appearance: "dark".to_owned(),
             window_layer: "front".to_owned(),
             character_id: "captain-female".to_owned(),
+            character_size: 220,
+            portrait_pos: None,
             server_url: None,
             voice_enabled: false,
             voice_engine: "os".to_owned(),
@@ -187,6 +194,183 @@ impl Default for NativePreferences {
             voicevox_style_id: 3,
         }
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct LiveAgentItem {
+    pub label: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct LiveNoticeItem {
+    pub id: String,
+    pub title: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Default)]
+struct LiveSnapshot {
+    connected: bool,
+    agents: Vec<LiveAgentItem>,
+    notices: Vec<LiveNoticeItem>,
+}
+
+static LIVE_SNAPSHOT: Mutex<Option<LiveSnapshot>> = Mutex::new(None);
+static LIVE_POLLING: AtomicBool = AtomicBool::new(false);
+static SEEN_NOTICE_IDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn http_get_loopback_json(server_url: &str, session: &str, path: &str) -> Option<Value> {
+    use std::io::{Read, Write};
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
+    use std::time::Duration;
+    let rest = server_url
+        .trim()
+        .trim_end_matches('/')
+        .strip_prefix("http://")?;
+    let (host, port_str) = rest.split_once(':')?;
+    if !matches!(host, "127.0.0.1" | "localhost") {
+        return None;
+    }
+    let port: u16 = port_str.parse().ok()?;
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let req = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_session={session}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).ok()?;
+    let mut raw = Vec::new();
+    stream.take(2 * 1024 * 1024).read_to_end(&mut raw).ok()?;
+    let header_end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let status_line = std::str::from_utf8(&raw[..header_end])
+        .ok()?
+        .lines()
+        .next()?;
+    let code: u16 = status_line.split_whitespace().nth(1)?.parse().ok()?;
+    if code != 200 {
+        return None;
+    }
+    serde_json::from_slice(&raw[header_end + 4..]).ok()
+}
+
+pub fn trigger_live_sync_async() {
+    if LIVE_POLLING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let (portrait_raw, server_url) = UI.with(|cell| {
+        let guard = cell.borrow();
+        match guard.as_ref() {
+            Some(ui) => (ui.portrait_hwnd as usize, ui.prefs.server_url.clone()),
+            None => (0, None),
+        }
+    });
+    let Some(url) = server_url else {
+        LIVE_POLLING.store(false, Ordering::Release);
+        return;
+    };
+    let Ok(session) = std::env::var("SODA_SESSION") else {
+        LIVE_POLLING.store(false, Ordering::Release);
+        return;
+    };
+    std::thread::spawn(move || {
+        let mut snap = LiveSnapshot::default();
+        if let Some(state) = http_get_loopback_json(&url, &session, "/api/v1/state") {
+            snap.connected = true;
+            if let Some(workspaces) = state.get("workspaces").and_then(Value::as_array) {
+                for ws in workspaces {
+                    let ws_name = ws.get("label").and_then(Value::as_str).unwrap_or("ws");
+                    if let Some(tabs) = ws.get("tabs").and_then(Value::as_array) {
+                        for tab in tabs {
+                            let tab_name =
+                                tab.get("label").and_then(Value::as_str).unwrap_or("tab");
+                            if let Some(panes) = tab.get("panes").and_then(Value::as_array) {
+                                for pane in panes {
+                                    let p_name = pane
+                                        .get("label")
+                                        .and_then(Value::as_str)
+                                        .filter(|s| !s.is_empty())
+                                        .unwrap_or("terminal");
+                                    snap.agents.push(LiveAgentItem {
+                                        label: format!("[{ws_name}] {tab_name} / {p_name}"),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(ext) = http_get_loopback_json(&url, &session, "/api/v1/extension-notices") {
+            snap.connected = true;
+            if let Some(arr) = ext.get("notices").and_then(Value::as_array) {
+                for n in arr {
+                    let id = n.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+                    let title = n
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("通知")
+                        .to_owned();
+                    let message = n
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    if !id.is_empty() {
+                        snap.notices.push(LiveNoticeItem { id, title, message });
+                    }
+                }
+            }
+        }
+        if let Ok(mut guard) = LIVE_SNAPSHOT.lock() {
+            *guard = Some(snap);
+        }
+        LIVE_POLLING.store(false, Ordering::Release);
+        if portrait_raw != 0 {
+            unsafe {
+                PostMessageW(portrait_raw as HWND, WM_LIVE_SYNC, 0, 0);
+            }
+        }
+    });
+}
+
+pub fn save_portrait_position(x: i32, y: i32) {
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow_mut().as_mut() {
+            ui.prefs.portrait_pos = Some((x, y));
+            let _ = save_native_preferences(&ui.prefs);
+        }
+    });
+}
+
+pub fn handle_live_sync_message() {
+    let snap = LIVE_SNAPSHOT.lock().ok().and_then(|g| g.clone());
+    let Some(snap) = snap else {
+        return;
+    };
+    let mut unseen: Option<LiveNoticeItem> = None;
+    if let Ok(mut seen) = SEEN_NOTICE_IDS.lock() {
+        for n in &snap.notices {
+            if !seen.contains(&n.id) {
+                seen.push(n.id.clone());
+                unseen = Some(n.clone());
+            }
+        }
+        if seen.len() > 256 {
+            let drain = seen.len() - 256;
+            seen.drain(..drain);
+        }
+    }
+    let prefs = UI.with(|cell| cell.borrow().as_ref().map(|ui| ui.prefs.clone()));
+    if let Some(notice) = unseen {
+        show_notice_popup(&notice.title, &notice.message);
+        if let Some(p) = prefs
+            && p.voice_enabled
+        {
+            speak_text_async(format!("{}。{}", notice.title, notice.message), p);
+        }
+    }
+    redraw_bubble();
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -514,6 +698,19 @@ pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
         {
             prefs.character_id = v.to_owned();
         }
+        if let Some(v) = map.get("characterSize").and_then(Value::as_u64)
+            && (120..=360).contains(&v)
+        {
+            prefs.character_size = v as u32;
+        }
+        if let Some(pos) = map.get("position").and_then(Value::as_object)
+            && let (Some(px), Some(py)) = (
+                pos.get("x").and_then(Value::as_i64),
+                pos.get("y").and_then(Value::as_i64),
+            )
+        {
+            prefs.portrait_pos = Some((px as i32, py as i32));
+        }
         if let Some(v) = map.get("serverOrigin").and_then(Value::as_str)
             && !v.is_empty()
         {
@@ -555,6 +752,10 @@ pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> 
     root.insert("appearance".into(), json!(prefs.appearance));
     root.insert("windowLayer".into(), json!(prefs.window_layer));
     root.insert("characterId".into(), json!(prefs.character_id));
+    root.insert("characterSize".into(), json!(prefs.character_size));
+    if let Some((px, py)) = prefs.portrait_pos {
+        root.insert("position".into(), json!({ "x": px, "y": py }));
+    }
     root.insert("voiceEnabled".into(), json!(prefs.voice_enabled));
     root.insert("voiceEngine".into(), json!(prefs.voice_engine));
     root.insert("voicevoxOrigin".into(), json!(prefs.voicevox_origin));
@@ -1540,6 +1741,7 @@ pub fn open_bubble_window() {
         }
     }
     reposition_bubble_above_portrait();
+    trigger_live_sync_async();
     redraw_bubble();
     UI.with(|cell| {
         if let Some(ui) = cell.borrow().as_ref()
@@ -1886,8 +2088,22 @@ fn redraw_bubble() {
         let mut cy = content_top - b.scroll_y;
         let start_y = cy;
 
-        // --- Section 1: エージェント一覧 ---
-        let sec1_h = if b.agents_open { 90 } else { 36 };
+        // --- Section 1: エージェント一覧 (live from server) ---
+        let live_snap = LIVE_SNAPSHOT
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default();
+        let agent_rows_count = live_snap.agents.len().min(6);
+        let sec1_h = if b.agents_open {
+            if agent_rows_count == 0 {
+                86
+            } else {
+                42 + agent_rows_count as i32 * 24 + 8
+            }
+        } else {
+            36
+        };
         let sec1_rc = HitRect {
             x: inner_x,
             y: cy,
@@ -1914,8 +2130,10 @@ fn redraw_bubble() {
             };
             texts.push(TextDraw {
                 text: format!(
-                    "{} エージェント一覧（0件・作業中 0件・確認待ち 0件）",
-                    if b.agents_open { "▼" } else { "▶" }
+                    "{} エージェント・ペイン一覧（{}件・通知 {}件）",
+                    if b.agents_open { "▼" } else { "▶" },
+                    live_snap.agents.len(),
+                    live_snap.notices.len()
                 ),
                 rect: sum_rc,
                 color: theme.gold,
@@ -1925,19 +2143,41 @@ fn redraw_bubble() {
             });
             b.hits.push((sum_rc, BubbleAction::ToggleAgents));
             if b.agents_open {
-                texts.push(TextDraw {
-                    text: "接続中のマシンに、表示できるエージェントはいません。".to_owned(),
-                    rect: HitRect {
-                        x: sec1_rc.x + 10,
-                        y: sec1_rc.y + 38,
-                        w: sec1_rc.w - 20,
-                        h: 42,
-                    },
-                    color: theme.fg,
-                    font_size: 13,
-                    bold: false,
-                    flags: DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
-                });
+                if live_snap.agents.is_empty() {
+                    texts.push(TextDraw {
+                        text: if live_snap.connected {
+                            "表示できるペイン・エージェントはありません。".to_owned()
+                        } else {
+                            "操舵室サーバーへ接続中...".to_owned()
+                        },
+                        rect: HitRect {
+                            x: sec1_rc.x + 10,
+                            y: sec1_rc.y + 38,
+                            w: sec1_rc.w - 20,
+                            h: 38,
+                        },
+                        color: theme.fg,
+                        font_size: 12,
+                        bold: false,
+                        flags: DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
+                    });
+                } else {
+                    for (idx, item) in live_snap.agents.iter().take(6).enumerate() {
+                        texts.push(TextDraw {
+                            text: format!("• {}", item.label),
+                            rect: HitRect {
+                                x: sec1_rc.x + 12,
+                                y: sec1_rc.y + 38 + idx as i32 * 24,
+                                w: sec1_rc.w - 24,
+                                h: 22,
+                            },
+                            color: theme.fg,
+                            font_size: 12,
+                            bold: false,
+                            flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                        });
+                    }
+                }
             }
         }
         cy += sec1_h + 10;
@@ -2239,19 +2479,24 @@ fn handle_bubble_send() {
     let Some(msg) = text else {
         return;
     };
-    UI.with(|cell| {
-        if let Some(ui) = cell.borrow_mut().as_mut()
-            && let Some(b) = ui.bubble.as_mut()
-        {
+    let speak_prefs = UI.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let ui = guard.as_mut()?;
+        if let Some(b) = ui.bubble.as_mut() {
             b.messages.push(ChatMessage {
                 is_user: true,
-                text: msg,
+                text: msg.clone(),
             });
-            b.status_text =
-                "メッセージを送信しました（専用セッション連携は Phase 2 で接続予定）。".to_owned();
+            b.status_text = "メッセージを受け付けました。".to_owned();
             b.scroll_y = b.max_scroll.saturating_add(120);
         }
+        Some(ui.prefs.clone())
     });
+    if let Some(prefs) = speak_prefs
+        && prefs.voice_enabled
+    {
+        speak_text_async(format!("承知しました。{msg}"), prefs);
+    }
     redraw_bubble();
 }
 
@@ -2686,12 +2931,12 @@ fn redraw_settings() {
         let start_y = cy;
 
         let draw_pill = |canvas: &mut Canvas,
-                             texts: &mut Vec<TextDraw>,
-                             hits: &mut Vec<(HitRect, SettingsAction)>,
-                             rc: HitRect,
-                             label: &str,
-                             act: SettingsAction,
-                             selected: bool| {
+                         texts: &mut Vec<TextDraw>,
+                         hits: &mut Vec<(HitRect, SettingsAction)>,
+                         rc: HitRect,
+                         label: &str,
+                         act: SettingsAction,
+                         selected: bool| {
             let bg = if selected {
                 theme.button_bg
             } else if s.hover == Some(act) {
@@ -2719,11 +2964,11 @@ fn redraw_settings() {
 
         // Helper for standard 1-row option card
         let draw_section = |canvas: &mut Canvas,
-                                texts: &mut Vec<TextDraw>,
-                                hits: &mut Vec<(HitRect, SettingsAction)>,
-                                title: &str,
-                                opts: &[(&str, SettingsAction, bool)],
-                                sec_y: i32|
+                            texts: &mut Vec<TextDraw>,
+                            hits: &mut Vec<(HitRect, SettingsAction)>,
+                            title: &str,
+                            opts: &[(&str, SettingsAction, bool)],
+                            sec_y: i32|
          -> i32 {
             let sec_h = 80;
             if sec_y + sec_h > content_top && sec_y < footer_y - 8 {
@@ -4449,6 +4694,217 @@ unsafe extern "system" fn tools_wnd_proc(
                 if let Some(ui) = cell.borrow_mut().as_mut() {
                     ui.tools = None;
                 }
+            });
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+// ============================================================================
+// Notice Popup Card (Frameless Transparent Gold-Bordered Notification)
+// ============================================================================
+
+struct NoticePopupState {
+    hwnd: HWND,
+    title: String,
+    message: String,
+    close_rc: HitRect,
+    open_rc: HitRect,
+}
+
+thread_local! {
+    static NOTICE_POPUP: RefCell<Option<NoticePopupState>> = const { RefCell::new(None) };
+}
+
+pub fn show_notice_popup(title: &str, message: &str) {
+    let (portrait_hwnd, theme, topmost) = UI.with(|cell| {
+        let guard = cell.borrow();
+        match guard.as_ref() {
+            Some(ui) => (
+                ui.portrait_hwnd,
+                Theme::for_mode(&ui.prefs.appearance),
+                ui.prefs.window_layer == "front",
+            ),
+            None => (null_mut(), Theme::dark(), true),
+        }
+    });
+    let area = work_area_rect();
+    let w = 340.min(area.right - area.left);
+    let h = 156.min(area.bottom - area.top);
+    let mut pr: RECT = unsafe { zeroed() };
+    let (x, y) =
+        if !portrait_hwnd.is_null() && unsafe { GetWindowRect(portrait_hwnd, &mut pr) != 0 } {
+            let nx = (pr.left - w - 8).clamp(area.left, area.right - w);
+            let ny = (pr.top + ((pr.bottom - pr.top) - h) / 2).clamp(area.top, area.bottom - h);
+            (nx, ny)
+        } else {
+            (area.right - w - 16, area.bottom - h - 16)
+        };
+
+    let existing = NOTICE_POPUP.with(|cell| cell.borrow().as_ref().map(|n| n.hwnd));
+    let hwnd = if let Some(h_ex) = existing
+        && unsafe { IsWindow(h_ex) != 0 }
+    {
+        unsafe {
+            SetWindowPos(h_ex, null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        h_ex
+    } else {
+        let hinstance = unsafe { GetModuleHandleW(null()) };
+        let class_w = wide(CLASS_NOTICE);
+        let mut wc: WNDCLASSW = unsafe { zeroed() };
+        wc.lpfnWndProc = Some(notice_wnd_proc);
+        wc.hInstance = hinstance;
+        wc.hCursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
+        wc.lpszClassName = class_w.as_ptr();
+        unsafe { RegisterClassW(&wc) };
+        let ex_style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | if topmost { WS_EX_TOPMOST } else { 0 };
+        let title_w = wide("操舵室 通知");
+        let h_new = unsafe {
+            CreateWindowExW(
+                ex_style,
+                class_w.as_ptr(),
+                title_w.as_ptr(),
+                WS_POPUP,
+                x,
+                y,
+                w,
+                h,
+                portrait_hwnd,
+                null_mut(),
+                hinstance,
+                null(),
+            )
+        };
+        if h_new.is_null() {
+            return;
+        }
+        h_new
+    };
+
+    let close_rc = HitRect {
+        x: w - 38,
+        y: 12,
+        w: 24,
+        h: 24,
+    };
+    let open_rc = HitRect {
+        x: w - 106,
+        y: h - 42,
+        w: 88,
+        h: 28,
+    };
+    NOTICE_POPUP.with(|cell| {
+        *cell.borrow_mut() = Some(NoticePopupState {
+            hwnd,
+            title: title.to_owned(),
+            message: message.to_owned(),
+            close_rc,
+            open_rc,
+        });
+    });
+
+    let mut canvas = Canvas::new(w, h);
+    let mut texts = Vec::new();
+    canvas.fill_rounded_rect(4, 4, w - 8, h - 8, 16.0, theme.bg);
+    canvas.stroke_rounded_rect(4, 4, w - 8, h - 8, 16.0, 2.0, theme.gold);
+    texts.push(TextDraw {
+        text: title.to_owned(),
+        rect: HitRect {
+            x: 16,
+            y: 14,
+            w: w - 62,
+            h: 22,
+        },
+        color: theme.gold,
+        font_size: 13,
+        bold: true,
+        flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+    });
+    texts.push(TextDraw {
+        text: "✕".to_owned(),
+        rect: close_rc,
+        color: theme.fg,
+        font_size: 13,
+        bold: false,
+        flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    });
+    texts.push(TextDraw {
+        text: message.to_owned(),
+        rect: HitRect {
+            x: 16,
+            y: 42,
+            w: w - 32,
+            h: h - 92,
+        },
+        color: theme.fg,
+        font_size: 12,
+        bold: false,
+        flags: DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX,
+    });
+    canvas.fill_rounded_rect(
+        open_rc.x,
+        open_rc.y,
+        open_rc.w,
+        open_rc.h,
+        8.0,
+        theme.button_bg,
+    );
+    texts.push(TextDraw {
+        text: "開く".to_owned(),
+        rect: open_rc,
+        color: theme.button_fg,
+        font_size: 12,
+        bold: true,
+        flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    });
+    unsafe {
+        present_layered(hwnd, &canvas, &texts, None);
+        ShowWindow(hwnd, SW_SHOW);
+    }
+}
+
+unsafe extern "system" fn notice_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_LBUTTONUP => {
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let hit = NOTICE_POPUP.with(|cell| {
+                let guard = cell.borrow();
+                let n = guard.as_ref()?;
+                if n.close_rc.contains(x, y) {
+                    Some(0)
+                } else if n.open_rc.contains(x, y) {
+                    Some(1)
+                } else {
+                    None
+                }
+            });
+            match hit {
+                Some(0) => unsafe {
+                    ShowWindow(hwnd, SW_HIDE);
+                },
+                Some(1) => {
+                    unsafe { ShowWindow(hwnd, SW_HIDE) };
+                    open_bubble_window();
+                }
+                _ => {}
+            }
+            0
+        }
+        WM_CLOSE => unsafe {
+            ShowWindow(hwnd, SW_HIDE);
+            0
+        },
+        WM_DESTROY => {
+            NOTICE_POPUP.with(|cell| {
+                *cell.borrow_mut() = None;
             });
             0
         }
