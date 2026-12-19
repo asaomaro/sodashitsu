@@ -45,6 +45,7 @@ pub(super) struct SetRequest {
 struct Inner {
     enabled: bool,
     child: Option<Child>,
+    voice_child: Option<Child>,
     last_error: Option<String>,
 }
 
@@ -65,6 +66,7 @@ impl Service {
             inner: Mutex::new(Inner {
                 enabled,
                 child: None,
+                voice_child: None,
                 last_error: None,
             }),
         }
@@ -92,9 +94,9 @@ impl Service {
         Ok(())
     }
 
-    fn stop_child(inner: &mut Inner) {
-        if let Some(mut child) = inner.child.take() {
-            if let Ok(pid) = i32::try_from(child.id())
+    fn kill_child(child: &mut Option<Child>) {
+        if let Some(mut c) = child.take() {
+            if let Ok(pid) = i32::try_from(c.id())
                 && pid > 0
             {
                 let _ = nix::sys::signal::kill(
@@ -102,7 +104,69 @@ impl Service {
                     nix::sys::signal::Signal::SIGTERM,
                 );
             }
-            let _ = child.wait();
+            let _ = c.wait();
+        }
+    }
+
+    fn stop_child(inner: &mut Inner) {
+        Self::kill_child(&mut inner.child);
+        Self::kill_child(&mut inner.voice_child);
+    }
+
+    fn ensure_voice_worker(inner: &mut Inner) {
+        if let Some(vc) = inner.voice_child.as_mut()
+            && matches!(vc.try_wait(), Ok(None))
+        {
+            return;
+        }
+        inner.voice_child = None;
+        // Skip spawning if a VOICEVOX server is already listening on 127.0.0.1:50021.
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 50021));
+        if std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(150))
+            .is_ok()
+        {
+            return;
+        }
+        let Ok(home) = std::env::var("HOME") else {
+            return;
+        };
+        let voice_root = PathBuf::from(home).join(".local/share/sodashitsu/voice-core");
+        let python = voice_root.join("venv/bin/python");
+        let python_path = voice_root.join("python-0.17.0");
+        let runtime_dir = voice_root.join("runtime");
+        let data_dir = voice_root.join("data");
+        if !python.is_file() || !runtime_dir.is_dir() {
+            return;
+        }
+        let worker_py = std::env::current_exe()
+            .ok()
+            .and_then(|e| {
+                e.parent()
+                    .and_then(|p| p.parent())
+                    .and_then(|p| p.parent())
+                    .map(|root| root.join("crates/server/assets/voice-core/worker.py"))
+            })
+            .filter(|p| p.is_file());
+        let Some(worker_py) = worker_py else {
+            return;
+        };
+        let _ = fs::create_dir_all(&data_dir);
+        let mut cmd = Command::new(&python);
+        cmd.arg(&worker_py)
+            .arg("--runtime-dir")
+            .arg(&runtime_dir)
+            .arg("--data-dir")
+            .arg(&data_dir)
+            .arg("--port")
+            .arg("50021")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if python_path.is_dir() {
+            cmd.env("PYTHONPATH", &python_path);
+        }
+        if let Ok(child) = cmd.spawn() {
+            inner.voice_child = Some(child);
         }
     }
 
@@ -200,6 +264,7 @@ impl Service {
             return Ok(Self::snapshot_inner(&mut inner, can_configure));
         }
         Self::poll_child(&mut inner);
+        Self::ensure_voice_worker(&mut inner);
         if inner.child.is_none() {
             match Self::assistant_binary() {
                 Some((bin, is_windows_exe)) => {

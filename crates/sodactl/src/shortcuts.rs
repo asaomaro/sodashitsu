@@ -18,13 +18,14 @@ Usage:
   sodactl pane list --url URL [--ca-file ABS]
   sodactl pane status PANE_UUID --url URL [--ca-file ABS]
   sodactl assistant status|enable|disable --url URL [--ca-file ABS]
+  sodactl desktop status|init --url URL [--ca-file ABS]
   sodactl attach [--tab UUID | --pane UUID] --url URL
   sodactl exec ...   (alias for `sodactl work exec ...`)";
 
 pub(super) fn matches(args: &[OsString]) -> bool {
     args.first()
         .and_then(|a| a.to_str())
-        .is_some_and(|s| matches!(s, "tab" | "pane" | "assistant" | "attach"))
+        .is_some_and(|s| matches!(s, "tab" | "pane" | "assistant" | "desktop" | "attach"))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -49,6 +50,14 @@ enum Parsed {
     },
     AssistantSet {
         enabled: bool,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    DesktopEndpointStatus {
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    DesktopEndpointInit {
         url: String,
         ca: Option<PathBuf>,
     },
@@ -137,6 +146,18 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     url,
                     ca,
                 }),
+                _ => Err(Failure::input(USAGE)),
+            }
+        }
+        "desktop" => {
+            let sub = rest
+                .first()
+                .and_then(|a| a.to_str())
+                .ok_or_else(|| Failure::input(USAGE))?;
+            let (url, ca) = parse_url_and_ca(&rest[1..])?;
+            match sub {
+                "status" => Ok(Parsed::DesktopEndpointStatus { url, ca }),
+                "init" => Ok(Parsed::DesktopEndpointInit { url, ca }),
                 _ => Err(Failure::input(USAGE)),
             }
         }
@@ -337,6 +358,26 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     reqwest::Method::POST,
                     "api/v1/assistant/settings",
                     Some(json!({ "enabled": enabled })),
+                )
+                .await
+            }
+            Parsed::DesktopEndpointStatus { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/desktop/endpoint/status",
+                    None,
+                )
+                .await
+            }
+            Parsed::DesktopEndpointInit { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/desktop/endpoint/initialize",
+                    Some(json!({})),
                 )
                 .await
             }

@@ -575,6 +575,16 @@ export class Client {
     if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
     return raw;
   }
+  async desktopEndpoint(action: 'status' | 'initialize' | 'required' | 'trust' | 'revoke', body?: unknown): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const init: RequestInit = action === 'status'
+      ? {}
+      : { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) };
+    const raw = await this.http(`/api/v1/desktop/endpoint/${action}`, init, undefined, { maximum: 65536, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
   async getWebPreferences(): Promise<WebPreferences> {
     const current = this.localManagementConnection();
     if (!current()) throw new OperationError('stale_connection');

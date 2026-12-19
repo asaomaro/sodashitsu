@@ -237,6 +237,17 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       return (await client.stopServer()) as ResultOf<M>;
     }
+    if (
+      method === 'desktop.endpoint.status' ||
+      method === 'desktop.endpoint.initialize' ||
+      method === 'desktop.endpoint.required' ||
+      method === 'desktop.endpoint.trust' ||
+      method === 'desktop.endpoint.revoke'
+    ) {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const action = method.slice('desktop.endpoint.'.length) as 'status' | 'initialize' | 'required' | 'trust' | 'revoke';
+      return (await client.desktopEndpoint(action, params)) as ResultOf<M>;
+    }
     if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall' || method === 'agent_integration.install' || method === 'agent_integration.uninstall') {
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       const owner = client.localManagementConnection();

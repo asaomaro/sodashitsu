@@ -24,6 +24,187 @@ use uuid::Uuid;
 
 const VSCODE_SETTINGS_FILE: &str = "vscode-sharing.json";
 const AUTO_RESUME_FILE: &str = "agent-auto-resume.json";
+const DESKTOP_ENDPOINT_FILE: &str = "desktop-endpoint.json";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopEndpointPeer {
+    fingerprint: String,
+    role: String,
+    label: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedDesktopEndpoint {
+    schema_version: u32,
+    fingerprint: Option<String>,
+    required: bool,
+    peers: Vec<DesktopEndpointPeer>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopEndpointStatusReply {
+    initialized: bool,
+    required: bool,
+    can_configure: bool,
+    fingerprint: Option<String>,
+    peers: Vec<DesktopEndpointPeer>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EndpointRequiredReq {
+    required: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EndpointTrustReq {
+    fingerprint: String,
+    role: String,
+    #[serde(default)]
+    label: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EndpointRevokeReq {
+    fingerprint: String,
+    role: String,
+}
+
+fn load_desktop_endpoint(state_dir: &Path) -> PersistedDesktopEndpoint {
+    fs::read(state_dir.join(DESKTOP_ENDPOINT_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<PersistedDesktopEndpoint>(&b).ok())
+        .filter(|v| v.schema_version == 1)
+        .unwrap_or(PersistedDesktopEndpoint {
+            schema_version: 1,
+            fingerprint: None,
+            required: false,
+            peers: Vec::new(),
+        })
+}
+
+fn save_desktop_endpoint(
+    state_dir: &Path,
+    mut data: PersistedDesktopEndpoint,
+) -> Result<DesktopEndpointStatusReply, String> {
+    data.schema_version = 1;
+    let bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
+    atomic_write_json(state_dir, DESKTOP_ENDPOINT_FILE, &bytes).map_err(|e| e.to_string())?;
+    Ok(endpoint_reply(&data))
+}
+
+fn endpoint_reply(data: &PersistedDesktopEndpoint) -> DesktopEndpointStatusReply {
+    DesktopEndpointStatusReply {
+        initialized: data.fingerprint.is_some(),
+        required: data.required,
+        can_configure: true,
+        fingerprint: data.fingerprint.clone(),
+        peers: data.peers.clone(),
+    }
+}
+
+fn valid_fingerprint(fp: &str) -> bool {
+    fp.len() == 64 && fp.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+async fn desktop_endpoint_status(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(endpoint_reply(&load_desktop_endpoint(
+        shared.files.directory(),
+    )))
+    .into_response()
+}
+
+async fn desktop_endpoint_initialize(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut data = load_desktop_endpoint(shared.files.directory());
+    if data.fingerprint.is_none() {
+        data.fingerprint = Some(format!(
+            "{:032x}{:032x}",
+            Uuid::new_v4().as_u128(),
+            Uuid::new_v4().as_u128()
+        ));
+    }
+    match save_desktop_endpoint(shared.files.directory(), data) {
+        Ok(reply) => Json(reply).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn desktop_endpoint_required(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<EndpointRequiredReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut data = load_desktop_endpoint(shared.files.directory());
+    data.required = req.required;
+    match save_desktop_endpoint(shared.files.directory(), data) {
+        Ok(reply) => Json(reply).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn desktop_endpoint_trust(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<EndpointTrustReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let fp = req.fingerprint.trim().to_ascii_lowercase();
+    if !valid_fingerprint(&fp) || !matches!(req.role.as_str(), "viewer" | "host") {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mut data = load_desktop_endpoint(shared.files.directory());
+    data.peers
+        .retain(|p| !(p.fingerprint == fp && p.role == req.role));
+    data.peers.push(DesktopEndpointPeer {
+        fingerprint: fp,
+        role: req.role,
+        label: req.label.chars().take(80).collect(),
+    });
+    match save_desktop_endpoint(shared.files.directory(), data) {
+        Ok(reply) => Json(reply).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn desktop_endpoint_revoke(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<EndpointRevokeReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let fp = req.fingerprint.trim().to_ascii_lowercase();
+    let mut data = load_desktop_endpoint(shared.files.directory());
+    data.peers
+        .retain(|p| !(p.fingerprint == fp && p.role == req.role));
+    match save_desktop_endpoint(shared.files.directory(), data) {
+        Ok(reply) => Json(reply).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -288,6 +469,26 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             "/api/v1/worktrees/remove",
             post(remove_worktree).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/desktop/endpoint/status",
+            get(desktop_endpoint_status),
+        )
+        .route(
+            "/api/v1/desktop/endpoint/initialize",
+            post(desktop_endpoint_initialize),
+        )
+        .route(
+            "/api/v1/desktop/endpoint/required",
+            post(desktop_endpoint_required).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/desktop/endpoint/trust",
+            post(desktop_endpoint_trust).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/desktop/endpoint/revoke",
+            post(desktop_endpoint_revoke).layer(DefaultBodyLimit::max(8192)),
         )
 }
 
