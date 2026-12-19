@@ -26,11 +26,12 @@ use windows_sys::Win32::{
     Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
     Graphics::Gdi::{
         AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
-        BLENDFUNCTION, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW,
-        CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS,
-        DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC, DeleteObject,
-        DrawTextW, FF_SWISS, FW_NORMAL, FW_SEMIBOLD, GetDC, HBRUSH, HDC, HFONT, OUT_DEFAULT_PRECIS,
-        ReleaseDC, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+        BLENDFUNCTION, BitBlt, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC,
+        CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS,
+        DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+        DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, FF_SWISS, FW_NORMAL, FW_SEMIBOLD, GetDC,
+        GetDIBits, HBRUSH, HDC, HFONT, OUT_DEFAULT_PRECIS, ReleaseDC, SRCCOPY, SelectObject,
+        SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
     },
     System::{Com::CoTaskMemFree, LibraryLoader::GetModuleHandleW},
     UI::{
@@ -43,16 +44,17 @@ use windows_sys::Win32::{
             SHGetPathFromIDListW, ShellExecuteW,
         },
         WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowRect,
-            GetWindowTextLengthW, GetWindowTextW, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
-            IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IsWindow,
-            IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassW, SPI_GETWORKAREA, SW_HIDE,
-            SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE,
-            SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos,
-            SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow,
-            WM_CAPTURECHANGED, WM_CLOSE, WM_CTLCOLOREDIT, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP,
-            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETFONT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
-            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE, WS_VSCROLL,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetSystemMetrics,
+            GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HWND_NOTOPMOST, HWND_TOPMOST,
+            IDC_ARROW, IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IsWindow,
+            IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
+            SPI_GETWORKAREA, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor,
+            SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
+            ULW_ALPHA, UpdateLayeredWindow, WM_CAPTURECHANGED, WM_CLOSE, WM_CTLCOLOREDIT,
+            WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETFONT,
+            WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WS_VISIBLE, WS_VSCROLL,
         },
     },
 };
@@ -171,6 +173,8 @@ pub struct NativePreferences {
     pub window_layer: String, // "front" | "normal"
     pub character_id: String, // builtin or "custom:<id>"
     pub character_size: u32,  // 160 | 220 | 280
+    pub idle_floating: bool,
+    pub hide_on_fullscreen: bool,
     pub portrait_pos: Option<(i32, i32)>,
     pub server_url: Option<String>,
     pub voice_enabled: bool,
@@ -186,6 +190,8 @@ impl Default for NativePreferences {
             window_layer: "front".to_owned(),
             character_id: "captain-female".to_owned(),
             character_size: 220,
+            idle_floating: false,
+            hide_on_fullscreen: true,
             portrait_pos: None,
             server_url: None,
             voice_enabled: false,
@@ -218,6 +224,172 @@ struct LiveSnapshot {
 static LIVE_SNAPSHOT: Mutex<Option<LiveSnapshot>> = Mutex::new(None);
 static LIVE_POLLING: AtomicBool = AtomicBool::new(false);
 static SEEN_NOTICE_IDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static RECORD_CTRL: Mutex<Option<crate::audio_recording::RecordControl>> = Mutex::new(None);
+static LAST_RECORD_STATUS: Mutex<Option<String>> = Mutex::new(None);
+static LOCAL_REMINDERS: Mutex<Vec<(std::time::Instant, String)>> = Mutex::new(Vec::new());
+
+pub fn check_due_local_reminders() {
+    let now = std::time::Instant::now();
+    let due: Vec<String> = if let Ok(mut list) = LOCAL_REMINDERS.lock() {
+        let mut fired = Vec::new();
+        list.retain(|(at, msg)| {
+            if *at <= now {
+                fired.push(msg.clone());
+                false
+            } else {
+                true
+            }
+        });
+        fired
+    } else {
+        Vec::new()
+    };
+    let prefs = UI.with(|cell| cell.borrow().as_ref().map(|ui| ui.prefs.clone()));
+    for msg in due {
+        show_notice_popup("リマインダー", &msg);
+        if let Some(p) = prefs.clone()
+            && p.voice_enabled
+        {
+            speak_text_async(format!("リマインダーです。{msg}"), p);
+        }
+    }
+}
+
+fn capture_primary_screen_png() -> Result<PathBuf, String> {
+    let w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    if w <= 0 || h <= 0 {
+        return Err("画面サイズを取得できませんでした。".into());
+    }
+    let screen_dc = unsafe { GetDC(null_mut()) };
+    let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+    let hbm = unsafe { CreateCompatibleBitmap(screen_dc, w, h) };
+    if screen_dc.is_null() || mem_dc.is_null() || hbm.is_null() {
+        unsafe {
+            if !hbm.is_null() {
+                DeleteObject(hbm);
+            }
+            if !mem_dc.is_null() {
+                DeleteDC(mem_dc);
+            }
+            if !screen_dc.is_null() {
+                ReleaseDC(null_mut(), screen_dc);
+            }
+        }
+        return Err("画面キャプチャの初期化に失敗しました。".into());
+    }
+    let old = unsafe { SelectObject(mem_dc, hbm) };
+    let ok = unsafe { BitBlt(mem_dc, 0, 0, w, h, screen_dc, 0, 0, SRCCOPY) };
+    let mut bmi: BITMAPINFO = unsafe { zeroed() };
+    bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
+    let lines = if ok != 0 {
+        unsafe {
+            GetDIBits(
+                mem_dc,
+                hbm,
+                0,
+                h as u32,
+                bgra.as_mut_ptr().cast(),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            )
+        }
+    } else {
+        0
+    };
+    unsafe {
+        SelectObject(mem_dc, old);
+        DeleteObject(hbm);
+        DeleteDC(mem_dc);
+        ReleaseDC(null_mut(), screen_dc);
+    }
+    if lines == 0 {
+        return Err("画面ビットマップの取得に失敗しました。".into());
+    }
+    let mut rgba = vec![0u8; bgra.len()];
+    for (src, dst) in bgra.chunks_exact(4).zip(rgba.chunks_exact_mut(4)) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        dst[3] = 255;
+    }
+    let dir = app_data_dir().join("captures");
+    fs::create_dir_all(&dir).map_err(|e| format!("保存先フォルダ作成失敗: {e}"))?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let out_path = dir.join(format!("capture-{ts}.png"));
+    let file = fs::File::create(&out_path).map_err(|e| format!("PNGファイル作成失敗: {e}"))?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc
+        .write_header()
+        .map_err(|e| format!("PNGヘッダ書込失敗: {e}"))?;
+    writer
+        .write_image_data(&rgba)
+        .map_err(|e| format!("PNGデータ書込失敗: {e}"))?;
+    Ok(out_path)
+}
+
+fn toggle_audio_recording() -> String {
+    if let Ok(mut guard) = RECORD_CTRL.lock()
+        && let Some(ctrl) = guard.take()
+    {
+        ctrl.request_stop();
+        return "録音を停止しました。WAVを保存しています...".to_owned();
+    }
+    let ctrl = crate::audio_recording::RecordControl::new();
+    let ctrl_bg = ctrl.clone();
+    if let Ok(mut guard) = RECORD_CTRL.lock() {
+        *guard = Some(ctrl);
+    }
+    std::thread::spawn(move || {
+        let msg = match crate::audio_recording::record_pcm(
+            None,
+            std::time::Duration::from_secs(60),
+            &ctrl_bg,
+        ) {
+            Ok(
+                crate::audio_recording::RecordOutcome::Completed(buf)
+                | crate::audio_recording::RecordOutcome::Stopped(buf),
+            ) => match crate::audio_recording::encode_wav_pcm16_mono(&buf.pcm_bytes) {
+                Ok(wav) => {
+                    let dir = app_data_dir().join("recordings");
+                    let _ = fs::create_dir_all(&dir);
+                    let ts = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    let path = dir.join(format!("rec-{ts}.wav"));
+                    match fs::write(&path, wav) {
+                        Ok(()) => format!("録音を保存しました: {}", path.display()),
+                        Err(e) => format!("録音保存失敗: {e}"),
+                    }
+                }
+                Err(e) => format!("WAV変換失敗: {}", e.message()),
+            },
+            Ok(crate::audio_recording::RecordOutcome::Cancelled) => {
+                "録音をキャンセルしました".to_owned()
+            }
+            Err(e) => format!("録音失敗: {}", e.message()),
+        };
+        if let Ok(mut guard) = RECORD_CTRL.lock() {
+            *guard = None;
+        }
+        if let Ok(mut st) = LAST_RECORD_STATUS.lock() {
+            *st = Some(msg);
+        }
+    });
+    "録音中です（最大60秒）。もう一度押すと停止・保存します。".to_owned()
+}
 
 fn http_get_loopback_json(server_url: &str, session: &str, path: &str) -> Option<Value> {
     use std::io::{Read, Write};
@@ -703,6 +875,12 @@ pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
         {
             prefs.character_size = v as u32;
         }
+        if let Some(v) = map.get("idleFloating").and_then(Value::as_bool) {
+            prefs.idle_floating = v;
+        }
+        if let Some(v) = map.get("hideOnFullscreen").and_then(Value::as_bool) {
+            prefs.hide_on_fullscreen = v;
+        }
         if let Some(pos) = map.get("position").and_then(Value::as_object)
             && let (Some(px), Some(py)) = (
                 pos.get("x").and_then(Value::as_i64),
@@ -753,6 +931,8 @@ pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> 
     root.insert("windowLayer".into(), json!(prefs.window_layer));
     root.insert("characterId".into(), json!(prefs.character_id));
     root.insert("characterSize".into(), json!(prefs.character_size));
+    root.insert("idleFloating".into(), json!(prefs.idle_floating));
+    root.insert("hideOnFullscreen".into(), json!(prefs.hide_on_fullscreen));
     if let Some((px, py)) = prefs.portrait_pos {
         root.insert("position".into(), json!({ "x": px, "y": py }));
     }
@@ -1469,6 +1649,11 @@ enum SettingsAction {
     ImportPng,
     ImportFolder,
     RemoveCustomChar,
+    SizeSmall,
+    SizeMedium,
+    SizeLarge,
+    ToggleFloating,
+    ToggleHideFullscreen,
     VoiceOff,
     VoiceOs,
     VoiceVoicevox,
@@ -1491,6 +1676,10 @@ enum ToolsAction {
     OpenBrowser,
     OpenSettings,
     OpenBubble,
+    ToggleRecord,
+    CaptureScreen,
+    AddReminder5m,
+    RefreshLive,
 }
 
 struct BubbleState {
@@ -3446,6 +3635,41 @@ fn redraw_settings() {
             &mut canvas,
             &mut texts,
             &mut s.hits,
+            "キャラクターサイズ・モーション",
+            &[
+                (
+                    "小 (160)",
+                    SettingsAction::SizeSmall,
+                    s.draft.character_size <= 170,
+                ),
+                (
+                    "標準 (220)",
+                    SettingsAction::SizeMedium,
+                    s.draft.character_size > 170 && s.draft.character_size <= 250,
+                ),
+                (
+                    "大 (280)",
+                    SettingsAction::SizeLarge,
+                    s.draft.character_size > 250,
+                ),
+                (
+                    "常時浮遊",
+                    SettingsAction::ToggleFloating,
+                    s.draft.idle_floating,
+                ),
+                (
+                    "全画面非表示",
+                    SettingsAction::ToggleHideFullscreen,
+                    s.draft.hide_on_fullscreen,
+                ),
+            ],
+            cy,
+        );
+
+        cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
             "ウィンドウ表示順",
             &[
                 (
@@ -4016,6 +4240,49 @@ unsafe extern "system" fn settings_wnd_proc(
                         });
                         redraw_settings();
                     }
+                    SettingsAction::SizeSmall
+                    | SettingsAction::SizeMedium
+                    | SettingsAction::SizeLarge => {
+                        let sz = match act {
+                            SettingsAction::SizeSmall => 160,
+                            SettingsAction::SizeLarge => 280,
+                            _ => 220,
+                        };
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.character_size = sz;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleFloating => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.idle_floating = !s.draft.idle_floating;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleHideFullscreen => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.hide_on_fullscreen = !s.draft.hide_on_fullscreen;
+                            }
+                        });
+                        redraw_settings();
+                    }
                     SettingsAction::VoiceOff => {
                         stop_voice_playback();
                         UI.with(|cell| {
@@ -4402,10 +4669,16 @@ fn redraw_tools() {
 
         let inner_x = 20;
         let inner_w = w - 40;
-        canvas.fill_rounded_rect(inner_x, 60, inner_w, 120, 10.0, theme.muted_surface);
-        canvas.stroke_rounded_rect(inner_x, 60, inner_w, 120, 10.0, 1.0, theme.line);
+        let is_recording = RECORD_CTRL.lock().ok().is_some_and(|g| g.is_some());
+        if let Ok(mut st) = LAST_RECORD_STATUS.lock()
+            && let Some(msg) = st.take()
+        {
+            t.status_text = msg;
+        }
+        canvas.fill_rounded_rect(inner_x, 60, inner_w, 168, 10.0, theme.muted_surface);
+        canvas.stroke_rounded_rect(inner_x, 60, inner_w, 168, 10.0, 1.0, theme.line);
         texts.push(TextDraw {
-            text: "クイック操作".to_owned(),
+            text: "アシスタントツール".to_owned(),
             rect: HitRect {
                 x: inner_x + 12,
                 y: 70,
@@ -4418,21 +4691,16 @@ fn redraw_tools() {
             flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
         });
 
-        let actions = [
-            ("会話を開く", ToolsAction::OpenBubble),
-            ("設定を開く", ToolsAction::OpenSettings),
-            ("操舵室をブラウザで開く", ToolsAction::OpenBrowser),
+        let row1 = [
+            ("会話を開く", ToolsAction::OpenBubble, 100),
+            ("設定を開く", ToolsAction::OpenSettings, 100),
+            ("操舵室をブラウザで開く", ToolsAction::OpenBrowser, 166),
         ];
         let mut bx = inner_x + 12;
-        for (label, act) in actions {
-            let bw = if act == ToolsAction::OpenBrowser {
-                170
-            } else {
-                100
-            };
+        for (label, act, bw) in row1 {
             let rc = HitRect {
                 x: bx,
-                y: 102,
+                y: 100,
                 w: bw,
                 h: 34,
             };
@@ -4446,21 +4714,68 @@ fn redraw_tools() {
                 text: label.to_owned(),
                 rect: rc,
                 color: theme.button_fg,
-                font_size: 13,
+                font_size: 12,
                 bold: true,
                 flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
             });
             t.hits.push((rc, act));
-            bx += bw + 10;
+            bx += bw + 8;
+        }
+
+        let row2 = [
+            (
+                if is_recording {
+                    "■ 録音停止"
+                } else {
+                    "● 音声録音"
+                },
+                ToolsAction::ToggleRecord,
+                104,
+            ),
+            ("スクショ撮影", ToolsAction::CaptureScreen, 104),
+            ("5分リマインド", ToolsAction::AddReminder5m, 104),
+            ("状態更新", ToolsAction::RefreshLive, 82),
+        ];
+        bx = inner_x + 12;
+        for (label, act, bw) in row2 {
+            let rc = HitRect {
+                x: bx,
+                y: 146,
+                w: bw,
+                h: 34,
+            };
+            let bg = if act == ToolsAction::ToggleRecord && is_recording {
+                theme.close_hover
+            } else if t.hover == Some(act) {
+                theme.gold
+            } else {
+                theme.button_bg
+            };
+            let fg = if act == ToolsAction::ToggleRecord && is_recording {
+                theme.fg
+            } else {
+                theme.button_fg
+            };
+            canvas.fill_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, bg);
+            texts.push(TextDraw {
+                text: label.to_owned(),
+                rect: rc,
+                color: fg,
+                font_size: 12,
+                bold: true,
+                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            t.hits.push((rc, act));
+            bx += bw + 8;
         }
 
         texts.push(TextDraw {
             text: t.status_text.clone(),
             rect: HitRect {
                 x: inner_x + 4,
-                y: 200,
+                y: 242,
                 w: inner_w - 8,
-                h: 60,
+                h: (h - 260).max(60),
             },
             color: theme.fg,
             font_size: 13,
@@ -4671,6 +4986,63 @@ unsafe extern "system" fn tools_wnd_proc(
                         if let Some(url) = url {
                             open_url_in_browser(&url);
                         }
+                    }
+                    ToolsAction::ToggleRecord => {
+                        let msg = toggle_audio_recording();
+                        UI.with(|cell| {
+                            if let Some(t) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
+                            {
+                                t.status_text = msg;
+                            }
+                        });
+                        redraw_tools();
+                    }
+                    ToolsAction::CaptureScreen => {
+                        let msg = match capture_primary_screen_png() {
+                            Ok(path) => {
+                                format!("スクリーンショットを保存しました: {}", path.display())
+                            }
+                            Err(e) => e,
+                        };
+                        UI.with(|cell| {
+                            if let Some(t) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
+                            {
+                                t.status_text = msg;
+                            }
+                        });
+                        redraw_tools();
+                    }
+                    ToolsAction::AddReminder5m => {
+                        if let Ok(mut list) = LOCAL_REMINDERS.lock() {
+                            list.push((
+                                std::time::Instant::now() + std::time::Duration::from_secs(300),
+                                "5分が経過しました。".to_owned(),
+                            ));
+                        }
+                        UI.with(|cell| {
+                            if let Some(t) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
+                            {
+                                t.status_text =
+                                    "5分後のリマインダーを登録しました（通知カード＋音声でお知らせします）。"
+                                        .to_owned();
+                            }
+                        });
+                        redraw_tools();
+                    }
+                    ToolsAction::RefreshLive => {
+                        trigger_live_sync_async();
+                        UI.with(|cell| {
+                            if let Some(t) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
+                            {
+                                t.status_text =
+                                    "サーバー状態と通知を再取得しています...".to_owned();
+                            }
+                        });
+                        redraw_tools();
                     }
                 }
             }

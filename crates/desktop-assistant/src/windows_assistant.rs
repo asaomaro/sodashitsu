@@ -688,16 +688,16 @@ mod win_gui {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CW_USEDEFAULT, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
         DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect,
-        GetCursorPos, GetMessageW, GetWindowRect, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO,
-        IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
-        PostMessageW, PostQuitMessage, RegisterClassW, SPI_GETWORKAREA, SW_HIDE, SW_SHOW,
-        SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
-        SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, SystemParametersInfoW,
-        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-        ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND,
-        WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-        WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+        GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowRect, HICON,
+        HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED,
+        MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+        SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer,
+        SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
+        WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+        WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
     };
 
     const WM_TRAY: u32 = WM_APP + 1;
@@ -737,6 +737,9 @@ mod win_gui {
     struct PortraitState {
         hwnd: HWND,
         character: String,
+        character_size: u32,
+        idle_floating: bool,
+        hide_on_fullscreen: bool,
         topmost: bool,
         visible: bool,
         width: i32,
@@ -1055,15 +1058,16 @@ mod win_gui {
         }
     }
 
-    unsafe fn render_layered_portrait(
+    unsafe fn render_layered_portrait_sized(
         hwnd: HWND,
         character: &str,
+        size_px: u32,
         reset_pos: bool,
     ) -> Option<(i32, i32, Vec<u8>)> {
         let target_h = if character == "sodashitsu-icon" {
-            192
+            size_px.clamp(120, 320)
         } else {
-            240
+            size_px.clamp(120, 360)
         };
         let (w, h, bgra) = decode_character_bgra(character, target_h, 0.0).ok()?;
         let w = w as i32;
@@ -1072,11 +1076,42 @@ mod win_gui {
         Some((w, h, bgra))
     }
 
+    unsafe fn render_layered_portrait(
+        hwnd: HWND,
+        character: &str,
+        reset_pos: bool,
+    ) -> Option<(i32, i32, Vec<u8>)> {
+        let size_px = PORTRAIT_STATE
+            .with(|cell| cell.borrow().as_ref().map(|st| st.character_size))
+            .unwrap_or(220);
+        unsafe { render_layered_portrait_sized(hwnd, character, size_px, reset_pos) }
+    }
+
+    fn is_other_app_fullscreen(self_hwnd: HWND) -> bool {
+        let fg = unsafe { GetForegroundWindow() };
+        if fg.is_null() || fg == self_hwnd {
+            return false;
+        }
+        let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        if sw <= 0 || sh <= 0 {
+            return false;
+        }
+        let mut r: RECT = unsafe { zeroed() };
+        if unsafe { GetWindowRect(fg, &mut r) } == 0 {
+            return false;
+        }
+        r.left <= 0 && r.top <= 0 && r.right >= sw && r.bottom >= sh
+    }
+
     fn tick_portrait_animation(hwnd: HWND) {
         let frame = PORTRAIT_STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
             let st = guard.as_mut()?;
             if !st.visible || st.dragging || st.width <= 0 || st.height <= 0 {
+                return None;
+            }
+            if st.hide_on_fullscreen && is_other_app_fullscreen(hwnd) {
                 return None;
             }
             let now = std::time::Instant::now();
@@ -1278,11 +1313,17 @@ mod win_gui {
             let guard = cell.borrow();
             guard
                 .as_ref()
-                .map(|st| (st.hwnd, st.character.clone(), st.topmost))
+                .map(|st| (st.hwnd, st.character.clone(), st.character_size, st.topmost))
         });
-        let Some((hwnd, cur_char, cur_topmost)) = info else {
+        let Some((hwnd, cur_char, cur_size, cur_topmost)) = info else {
             return;
         };
+        PORTRAIT_STATE.with(|cell| {
+            if let Some(st) = cell.borrow_mut().as_mut() {
+                st.idle_floating = prefs.idle_floating;
+                st.hide_on_fullscreen = prefs.hide_on_fullscreen;
+            }
+        });
         let next_top = prefs.window_layer == "front";
         if next_top != cur_topmost {
             PORTRAIT_STATE.with(|cell| {
@@ -1306,14 +1347,21 @@ mod win_gui {
                 );
             }
         }
-        if prefs.character_id != cur_char
-            && let Some((w, h, bgra)) =
-                unsafe { render_layered_portrait(hwnd, &prefs.character_id, false) }
+        if (prefs.character_id != cur_char || prefs.character_size != cur_size)
+            && let Some((w, h, bgra)) = unsafe {
+                render_layered_portrait_sized(
+                    hwnd,
+                    &prefs.character_id,
+                    prefs.character_size,
+                    false,
+                )
+            }
         {
             let new_icon = unsafe { create_tray_icon(&prefs.character_id) };
             PORTRAIT_STATE.with(|cell| {
                 if let Some(st) = cell.borrow_mut().as_mut() {
                     st.character = prefs.character_id.clone();
+                    st.character_size = prefs.character_size;
                     st.width = w;
                     st.height = h;
                     st.base_bgra = bgra;
@@ -1428,6 +1476,7 @@ mod win_gui {
                     tick_portrait_animation(hwnd);
                 } else if wparam == TIMER_LIVE_SYNC_ID {
                     crate::windows_native_ui::trigger_live_sync_async();
+                    crate::windows_native_ui::check_due_local_reminders();
                 }
                 0
             }
@@ -1666,8 +1715,9 @@ mod win_gui {
                 saved.character_id.clone()
             };
             let initial_topmost = always_on_top || saved.window_layer == "front";
-            let (w, h, base_bgra) = render_layered_portrait(hwnd, &initial_char, true)
-                .unwrap_or_else(|| (240, 240, Vec::new()));
+            let (w, h, base_bgra) =
+                render_layered_portrait_sized(hwnd, &initial_char, saved.character_size, true)
+                    .unwrap_or_else(|| (240, 240, Vec::new()));
             if let Some((sx, sy)) = saved.portrait_pos {
                 let mut work: RECT = zeroed();
                 let (cx, cy) = if SystemParametersInfoW(
@@ -1700,6 +1750,9 @@ mod win_gui {
                 *cell.borrow_mut() = Some(PortraitState {
                     hwnd,
                     character: initial_char.clone(),
+                    character_size: saved.character_size,
+                    idle_floating: saved.idle_floating,
+                    hide_on_fullscreen: saved.hide_on_fullscreen,
                     topmost: initial_topmost,
                     visible: true,
                     width: w,
