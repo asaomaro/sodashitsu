@@ -1,0 +1,2844 @@
+//! Pure Win32 native UI for Sodashitsu Desktop Assistant (zero WebView2 / Chromium).
+//!
+//! Renders the exact TypeScript assistant design (dark navy + gold rounded cards,
+//! speech-bubble tail above the portrait, collapsible sections, native Japanese IME
+//! input overlay, settings, and tools) inside a single lightweight Windows process
+//! using per-pixel alpha `UpdateLayeredWindow` + Win32 `DrawTextW` + native `EDIT`.
+#![cfg(target_os = "windows")]
+
+use crate::windows_assistant::AssistantError;
+use serde_json::{Value, json};
+use std::{
+    cell::RefCell,
+    ffi::OsStr,
+    fs,
+    mem::zeroed,
+    os::windows::ffi::OsStrExt,
+    path::PathBuf,
+    ptr::{null, null_mut},
+};
+use windows_sys::Win32::{
+    Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+    Graphics::Gdi::{
+        AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
+        BLENDFUNCTION, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW,
+        CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS,
+        DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC, DeleteObject,
+        DrawTextW, FF_SWISS, FW_NORMAL, FW_SEMIBOLD, GetDC, HBRUSH, HDC, HFONT, OUT_DEFAULT_PRECIS,
+        ReleaseDC, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+    },
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus},
+        Shell::ShellExecuteW,
+        WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowRect,
+            GetWindowTextLengthW, GetWindowTextW, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
+            IDC_HAND, IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassW,
+            SPI_GETWORKAREA, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor,
+            SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
+            ULW_ALPHA, UpdateLayeredWindow, WM_CAPTURECHANGED, WM_CLOSE, WM_CTLCOLOREDIT,
+            WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETFONT,
+            WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            WS_VISIBLE, WS_VSCROLL,
+        },
+    },
+};
+
+const ES_MULTILINE: u32 = 0x0004;
+const ES_AUTOVSCROLL: u32 = 0x0040;
+const ES_WANTRETURN: u32 = 0x1000;
+
+const CLASS_BUBBLE: &str = "SodashitsuNative_Bubble";
+const CLASS_BUBBLE_EDIT_HOST: &str = "SodashitsuNative_BubbleEditHost";
+const CLASS_SETTINGS: &str = "SodashitsuNative_Settings";
+const CLASS_TOOLS: &str = "SodashitsuNative_Tools";
+
+const PNG_FEMALE: &[u8] = include_bytes!("../assets/captain-female.png");
+const PNG_MALE: &[u8] = include_bytes!("../assets/captain-male.png");
+const PNG_ROBOT: &[u8] = include_bytes!("../assets/captain-robot.png");
+
+fn wide(s: &str) -> Vec<u16> {
+    OsStr::new(s).encode_wide().chain(Some(0)).collect()
+}
+
+/// Color palette matching `assets/ui/style.css` dark and light themes.
+#[derive(Clone, Copy)]
+struct Theme {
+    bg: [u8; 4],
+    fg: [u8; 4],
+    input: [u8; 4],
+    surface: [u8; 4],
+    muted_surface: [u8; 4],
+    user_bubble: [u8; 4],
+    border: [u8; 4],
+    gold: [u8; 4],
+    line: [u8; 4],
+    button_bg: [u8; 4],
+    button_fg: [u8; 4],
+    strong_surface: [u8; 4],
+    close_hover: [u8; 4],
+}
+
+impl Theme {
+    fn dark() -> Self {
+        Self {
+            bg: [0x17, 0x24, 0x38, 0xFF],
+            fg: [0xED, 0xF3, 0xFA, 0xFF],
+            input: [0x23, 0x36, 0x4D, 0xFF],
+            surface: [0x26, 0x3C, 0x56, 0xFF],
+            muted_surface: [0x1E, 0x30, 0x47, 0xFF],
+            user_bubble: [0x3D, 0x46, 0x57, 0xFF],
+            border: [0x86, 0x9B, 0xB4, 0xFF],
+            gold: [0xE5, 0xBE, 0x61, 0xFF],
+            line: [0x52, 0x69, 0x82, 0xFF],
+            button_bg: [0xC9, 0xA6, 0x4F, 0xFF],
+            button_fg: [0x14, 0x21, 0x36, 0xFF],
+            strong_surface: [0x35, 0x4B, 0x65, 0xFF],
+            close_hover: [0x6E, 0x26, 0x30, 0xFF],
+        }
+    }
+
+    fn light() -> Self {
+        Self {
+            bg: [0xF8, 0xF5, 0xEC, 0xFF],
+            fg: [0x17, 0x24, 0x38, 0xFF],
+            input: [0xFF, 0xFD, 0xF8, 0xFF],
+            surface: [0xEE, 0xE6, 0xD4, 0xFF],
+            muted_surface: [0xF4, 0xED, 0xDC, 0xFF],
+            user_bubble: [0xE5, 0xDC, 0xC6, 0xFF],
+            border: [0x9A, 0x8D, 0x6F, 0xFF],
+            gold: [0x86, 0x62, 0x0F, 0xFF],
+            line: [0xB9, 0xA9, 0x85, 0xFF],
+            button_bg: [0xC9, 0xA6, 0x4F, 0xFF],
+            button_fg: [0x14, 0x21, 0x36, 0xFF],
+            strong_surface: [0xE5, 0xDC, 0xC6, 0xFF],
+            close_hover: [0x6E, 0x26, 0x30, 0xFF],
+        }
+    }
+
+    fn for_mode(mode: &str) -> Self {
+        if mode == "light" {
+            Self::light()
+        } else {
+            Self::dark()
+        }
+    }
+}
+
+fn colorref(c: [u8; 4]) -> COLORREF {
+    (c[0] as u32) | ((c[1] as u32) << 8) | ((c[2] as u32) << 16)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct HitRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl HitRect {
+    fn contains(self, px: i32, py: i32) -> bool {
+        px >= self.x && px < self.x + self.w && py >= self.y && py < self.y + self.h
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ChatMessage {
+    is_user: bool,
+    text: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct NativePreferences {
+    pub appearance: String,   // "dark" | "light"
+    pub window_layer: String, // "front" | "normal"
+    pub character_id: String, // "captain-female" | "captain-male" | "captain-robot"
+    pub server_url: Option<String>,
+}
+
+impl Default for NativePreferences {
+    fn default() -> Self {
+        Self {
+            appearance: "dark".to_owned(),
+            window_layer: "front".to_owned(),
+            character_id: "captain-female".to_owned(),
+            server_url: None,
+        }
+    }
+}
+
+fn preferences_path() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("Sodashitsu").join("assistant-preferences.json")
+}
+
+pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
+    let mut prefs = NativePreferences::default();
+    if let Ok(bytes) = fs::read(preferences_path())
+        && let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(&bytes)
+    {
+        if let Some(v) = map.get("appearance").and_then(Value::as_str)
+            && matches!(v, "dark" | "light")
+        {
+            prefs.appearance = v.to_owned();
+        }
+        if let Some(v) = map.get("windowLayer").and_then(Value::as_str)
+            && matches!(v, "front" | "normal")
+        {
+            prefs.window_layer = v.to_owned();
+        }
+        if let Some(v) = map.get("characterId").and_then(Value::as_str)
+            && !v.is_empty()
+        {
+            prefs.character_id = v.to_owned();
+        }
+        if let Some(v) = map.get("serverOrigin").and_then(Value::as_str)
+            && !v.is_empty()
+        {
+            prefs.server_url = Some(v.to_owned());
+        }
+    }
+    if let Some(url) = server_url {
+        prefs.server_url = Some(url.to_owned());
+    }
+    prefs
+}
+
+pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> {
+    let path = preferences_path();
+    let mut root = fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    root.insert("enabled".into(), json!(true));
+    root.insert("appearance".into(), json!(prefs.appearance));
+    root.insert("windowLayer".into(), json!(prefs.window_layer));
+    root.insert("characterId".into(), json!(prefs.character_id));
+    if let Some(url) = &prefs.server_url {
+        root.insert("serverOrigin".into(), json!(url));
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("設定ディレクトリ作成失敗: {e}"))?;
+    }
+    let bytes = serde_json::to_vec_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
+    fs::write(&path, bytes).map_err(|e| format!("設定保存失敗: {e}"))
+}
+
+fn captain_name(character_id: &str) -> &'static str {
+    match character_id {
+        "captain-male" => "男性船長",
+        "captain-robot" => "ロボット船長",
+        _ => "女性船長",
+    }
+}
+
+fn png_bytes_for(character_id: &str) -> &'static [u8] {
+    match character_id {
+        "captain-male" => PNG_MALE,
+        "captain-robot" => PNG_ROBOT,
+        _ => PNG_FEMALE,
+    }
+}
+
+/// Decoded RGBA8 thumbnail scaled to fit `(max_w, max_h)` preserving aspect ratio.
+fn decode_portrait_thumb(
+    character_id: &str,
+    max_w: u32,
+    max_h: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes_for(character_id)));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let src_w = info.width;
+    let src_h = info.height;
+    let bpp = match info.color_type {
+        png::ColorType::Rgba => 4usize,
+        png::ColorType::Rgb => 3usize,
+        _ => return None,
+    };
+    let scale = (max_w as f32 / src_w as f32).min(max_h as f32 / src_h as f32);
+    let dst_w = ((src_w as f32 * scale).round() as u32).max(1);
+    let dst_h = ((src_h as f32 * scale).round() as u32).max(1);
+    let mut out = vec![0u8; (dst_w * dst_h * 4) as usize];
+    for dy in 0..dst_h {
+        let sy = (dy as f32 * src_h as f32 / dst_h as f32).min((src_h - 1) as f32) as u32;
+        for dx in 0..dst_w {
+            let sx = (dx as f32 * src_w as f32 / dst_w as f32).min((src_w - 1) as f32) as u32;
+            let si = ((sy * src_w + sx) as usize) * bpp;
+            let di = ((dy * dst_w + dx) as usize) * 4;
+            out[di] = buf[si];
+            out[di + 1] = buf[si + 1];
+            out[di + 2] = buf[si + 2];
+            out[di + 3] = if bpp == 4 { buf[si + 3] } else { 255 };
+        }
+    }
+    Some((dst_w, dst_h, out))
+}
+
+// ============================================================================
+// Anti-Aliased Premultiplied BGRA Canvas
+// ============================================================================
+
+struct Canvas {
+    w: i32,
+    h: i32,
+    /// Premultiplied BGRA (Win32 DIB format, top-down).
+    pixels: Vec<u8>,
+}
+
+impl Canvas {
+    fn new(w: i32, h: i32) -> Self {
+        Self {
+            w,
+            h,
+            pixels: vec![0u8; (w * h * 4) as usize],
+        }
+    }
+
+    #[inline]
+    fn blend_pixel(&mut self, x: i32, y: i32, rgba: [u8; 4], cov: f32) {
+        if x < 0 || y < 0 || x >= self.w || y >= self.h || cov <= 0.0 {
+            return;
+        }
+        let sa = (rgba[3] as f32 / 255.0) * cov.clamp(0.0, 1.0);
+        if sa <= 0.0 {
+            return;
+        }
+        let idx = ((y * self.w + x) * 4) as usize;
+        let inv = 1.0 - sa;
+        let db = self.pixels[idx] as f32;
+        let dg = self.pixels[idx + 1] as f32;
+        let dr = self.pixels[idx + 2] as f32;
+        let da = self.pixels[idx + 3] as f32;
+
+        let ob = rgba[2] as f32 * sa + db * inv;
+        let og = rgba[1] as f32 * sa + dg * inv;
+        let or = rgba[0] as f32 * sa + dr * inv;
+        let oa = sa * 255.0 + da * inv;
+
+        self.pixels[idx] = ob.round().clamp(0.0, 255.0) as u8;
+        self.pixels[idx + 1] = og.round().clamp(0.0, 255.0) as u8;
+        self.pixels[idx + 2] = or.round().clamp(0.0, 255.0) as u8;
+        self.pixels[idx + 3] = oa.round().clamp(0.0, 255.0) as u8;
+    }
+
+    /// Signed distance function for a rounded rectangle centered at `(cx, cy)` with half-extents `(hx, hy)` and corner radius `r`.
+    #[inline]
+    fn sd_rounded_rect(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, r: f32) -> f32 {
+        let qx = (px - cx).abs() - hx + r;
+        let qy = (py - cy).abs() - hy + r;
+        let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+        let inside = qx.max(qy).min(0.0);
+        outside + inside - r
+    }
+
+    fn fill_rounded_rect(&mut self, x: i32, y: i32, w: i32, h: i32, radius: f32, rgba: [u8; 4]) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let r = radius.min(w as f32 * 0.5).min(h as f32 * 0.5);
+        let cx = x as f32 + w as f32 * 0.5;
+        let cy = y as f32 + h as f32 * 0.5;
+        let hx = w as f32 * 0.5;
+        let hy = h as f32 * 0.5;
+        let x0 = (x - 1).max(0);
+        let y0 = (y - 1).max(0);
+        let x1 = (x + w + 1).min(self.w);
+        let y1 = (y + h + 1).min(self.h);
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let d = Self::sd_rounded_rect(px as f32 + 0.5, py as f32 + 0.5, cx, cy, hx, hy, r);
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    self.blend_pixel(px, py, rgba, cov);
+                }
+            }
+        }
+    }
+
+    fn stroke_rounded_rect(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: f32,
+        stroke_w: f32,
+        rgba: [u8; 4],
+    ) {
+        if w <= 0 || h <= 0 || stroke_w <= 0.0 {
+            return;
+        }
+        let r = radius.min(w as f32 * 0.5).min(h as f32 * 0.5);
+        let cx = x as f32 + w as f32 * 0.5;
+        let cy = y as f32 + h as f32 * 0.5;
+        let hx = w as f32 * 0.5;
+        let hy = h as f32 * 0.5;
+        let x0 = (x - 2).max(0);
+        let y0 = (y - 2).max(0);
+        let x1 = (x + w + 2).min(self.w);
+        let y1 = (y + h + 2).min(self.h);
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let d_outer =
+                    Self::sd_rounded_rect(px as f32 + 0.5, py as f32 + 0.5, cx, cy, hx, hy, r);
+                let d_inner = d_outer + stroke_w;
+                let cov_outer = (0.5 - d_outer).clamp(0.0, 1.0);
+                let cov_inner = (0.5 - d_inner).clamp(0.0, 1.0);
+                let cov = (cov_outer - cov_inner).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    self.blend_pixel(px, py, rgba, cov);
+                }
+            }
+        }
+    }
+
+    /// Draws the speech-bubble bottom-right diamond tail matching `.speech-tail` in `style.css`.
+    fn draw_speech_tail(
+        &mut self,
+        center_x: f32,
+        card_bottom_y: f32,
+        half_diag: f32,
+        border_w: f32,
+        bg: [u8; 4],
+        gold: [u8; 4],
+    ) {
+        let x0 = ((center_x - half_diag - 3.0).floor() as i32).max(0);
+        let x1 = ((center_x + half_diag + 3.0).ceil() as i32).min(self.w);
+        let y0 = ((card_bottom_y - border_w - 2.0).floor() as i32).max(0);
+        let y1 = ((card_bottom_y + half_diag + 3.0).ceil() as i32).min(self.h);
+
+        let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
+        for py in y0..y1 {
+            let fy = py as f32 + 0.5;
+            for px in x0..x1 {
+                let fx = px as f32 + 0.5;
+                // Rotated diamond centered at (center_x, card_bottom_y - 1.0)
+                let dx = (fx - center_x).abs();
+                let dy = fy - (card_bottom_y - 1.0);
+                if dy < -border_w {
+                    continue;
+                }
+                // Distance to the two lower angled edges: (dx + dy) <= half_diag
+                let d_edge = (dx + dy - half_diag) * inv_sqrt2;
+                let cov_outer = (0.5 - d_edge).clamp(0.0, 1.0);
+                if cov_outer <= 0.0 {
+                    continue;
+                }
+                let d_inner = d_edge + border_w;
+                let cov_inner = (0.5 - d_inner).clamp(0.0, 1.0);
+                if dy < 0.0 {
+                    // Seam over the card's bottom gold border: fill interior with bg to open the mouth
+                    if cov_inner > 0.0 {
+                        self.blend_pixel(px, py, bg, cov_inner);
+                    }
+                } else {
+                    // Below card bottom: draw gold edge and bg fill
+                    if cov_inner > 0.0 {
+                        self.blend_pixel(px, py, bg, cov_inner);
+                    }
+                    let stroke_cov = (cov_outer - cov_inner).clamp(0.0, 1.0);
+                    if stroke_cov > 0.0 {
+                        self.blend_pixel(px, py, gold, stroke_cov);
+                    }
+                }
+            }
+        }
+    }
+
+    fn blit_rgba(&mut self, dst_x: i32, dst_y: i32, src_w: u32, src_h: u32, src: &[u8]) {
+        for sy in 0..src_h {
+            let py = dst_y + sy as i32;
+            if py < 0 || py >= self.h {
+                continue;
+            }
+            for sx in 0..src_w {
+                let px = dst_x + sx as i32;
+                if px < 0 || px >= self.w {
+                    continue;
+                }
+                let si = ((sy * src_w + sx) * 4) as usize;
+                let rgba = [src[si], src[si + 1], src[si + 2], src[si + 3]];
+                if rgba[3] > 0 {
+                    self.blend_pixel(px, py, rgba, 1.0);
+                }
+            }
+        }
+    }
+}
+
+struct TextDraw {
+    text: String,
+    rect: HitRect,
+    color: [u8; 4],
+    font_size: i32,
+    bold: bool,
+    flags: u32,
+}
+
+fn create_ui_font(size: i32, bold: bool) -> HFONT {
+    let face = wide("Yu Gothic UI");
+    unsafe {
+        CreateFontW(
+            -size,
+            0,
+            0,
+            0,
+            if bold { FW_SEMIBOLD } else { FW_NORMAL } as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as u32,
+            OUT_DEFAULT_PRECIS as u32,
+            CLIP_DEFAULT_PRECIS as u32,
+            ANTIALIASED_QUALITY as u32,
+            FF_SWISS as u32,
+            face.as_ptr(),
+        )
+    }
+}
+
+fn measure_wrapped_height(text: &str, width: i32, font_size: i32, bold: bool) -> i32 {
+    if width <= 4 {
+        return font_size + 4;
+    }
+    unsafe {
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let font = create_ui_font(font_size, bold);
+        let old = SelectObject(dc, font);
+        let wtext = wide(text);
+        let mut rc = RECT {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: 0,
+        };
+        DrawTextW(
+            dc,
+            wtext.as_ptr(),
+            (wtext.len().saturating_sub(1)) as i32,
+            &mut rc,
+            DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT,
+        );
+        SelectObject(dc, old);
+        DeleteObject(font);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+        (rc.bottom - rc.top).max(font_size + 4)
+    }
+}
+
+/// Uploads `canvas` + `texts` to a `WS_EX_LAYERED` window via `UpdateLayeredWindow`.
+unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip: Option<HitRect>) {
+    let screen_dc = unsafe { GetDC(null_mut()) };
+    let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+    let mut bmi: BITMAPINFO = unsafe { zeroed() };
+    bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+    bmi.bmiHeader.biWidth = canvas.w;
+    bmi.bmiHeader.biHeight = -canvas.h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    let mut bits: *mut core::ffi::c_void = null_mut();
+    let hbmp =
+        unsafe { CreateDIBSection(screen_dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0) };
+    if hbmp.is_null() || bits.is_null() {
+        unsafe {
+            DeleteDC(mem_dc);
+            ReleaseDC(null_mut(), screen_dc);
+        }
+        return;
+    }
+
+    let len = canvas.pixels.len();
+    // Snapshot alpha before GDI DrawTextW (which zeros alpha on drawn glyphs).
+    let saved_alpha: Vec<u8> = canvas.pixels.chunks_exact(4).map(|p| p[3]).collect();
+
+    unsafe {
+        std::ptr::copy_nonoverlapping(canvas.pixels.as_ptr(), bits.cast::<u8>(), len);
+        let old_bmp = SelectObject(mem_dc, hbmp);
+        SetBkMode(mem_dc, TRANSPARENT as i32);
+
+        for item in texts {
+            if let Some(c) = clip {
+                if item.rect.y + item.rect.h <= c.y || item.rect.y >= c.y + c.h {
+                    continue;
+                }
+            }
+            let font = create_ui_font(item.font_size, item.bold);
+            let old_font = SelectObject(mem_dc, font);
+            SetTextColor(mem_dc, colorref(item.color));
+            let wtext = wide(&item.text);
+            let mut rc = RECT {
+                left: item.rect.x,
+                top: item.rect.y,
+                right: item.rect.x + item.rect.w,
+                bottom: item.rect.y + item.rect.h,
+            };
+            DrawTextW(
+                mem_dc,
+                wtext.as_ptr(),
+                (wtext.len().saturating_sub(1)) as i32,
+                &mut rc,
+                item.flags,
+            );
+            SelectObject(mem_dc, old_font);
+            DeleteObject(font);
+        }
+
+        // Restore exact alpha channel so all text inside opaque cards has alpha=255
+        // while outer rounded corners and speech tail retain smooth anti-aliased alpha.
+        let slice = std::slice::from_raw_parts_mut(bits.cast::<u8>(), len);
+        for (px, &a) in slice.chunks_exact_mut(4).zip(saved_alpha.iter()) {
+            px[3] = a;
+        }
+
+        let mut win_rect: RECT = zeroed();
+        GetWindowRect(hwnd, &mut win_rect);
+        let dst_pt = POINT {
+            x: win_rect.left,
+            y: win_rect.top,
+        };
+        let src_pt = POINT { x: 0, y: 0 };
+        let sz = SIZE {
+            cx: canvas.w,
+            cy: canvas.h,
+        };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        UpdateLayeredWindow(
+            hwnd, screen_dc, &dst_pt, &sz, mem_dc, &src_pt, 0, &blend, ULW_ALPHA,
+        );
+        SelectObject(mem_dc, old_bmp);
+        DeleteObject(hbmp);
+        DeleteDC(mem_dc);
+        ReleaseDC(null_mut(), screen_dc);
+    }
+}
+
+fn work_area_rect() -> RECT {
+    let mut area: RECT = unsafe { zeroed() };
+    let ok =
+        unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0) };
+    if ok != 0 && area.right > area.left && area.bottom > area.top {
+        area
+    } else {
+        RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        }
+    }
+}
+
+fn open_url_in_browser(url: &str) {
+    let open_w = wide("open");
+    let url_w = wide(url);
+    unsafe {
+        ShellExecuteW(
+            null_mut(),
+            open_w.as_ptr(),
+            url_w.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
+// ============================================================================
+// Single-Process Native UI Manager (Bubble + Settings + Tools)
+// ============================================================================
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BubbleAction {
+    Close,
+    ToggleMaximize,
+    ToggleAgents,
+    ToggleConversation,
+    Send,
+    OpenSettings,
+    OpenTools,
+    OpenBrowser,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SettingsAction {
+    Close,
+    Minimize,
+    ThemeDark,
+    ThemeLight,
+    CharFemale,
+    CharMale,
+    CharRobot,
+    LayerFront,
+    LayerNormal,
+    Save,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToolsAction {
+    Close,
+    Minimize,
+    OpenBrowser,
+    OpenSettings,
+    OpenBubble,
+}
+
+struct BubbleState {
+    hwnd: HWND,
+    edit_host: HWND,
+    edit_ctrl: HWND,
+    edit_font: HFONT,
+    edit_bg_brush: HBRUSH,
+    width: i32,
+    height: i32,
+    maximized: bool,
+    scroll_y: i32,
+    max_scroll: i32,
+    agents_open: bool,
+    conversation_open: bool,
+    messages: Vec<ChatMessage>,
+    status_text: String,
+    hits: Vec<(HitRect, BubbleAction)>,
+    hover: Option<BubbleAction>,
+    input_rect_in_win: Option<HitRect>,
+}
+
+struct SettingsState {
+    hwnd: HWND,
+    width: i32,
+    height: i32,
+    draft: NativePreferences,
+    status_text: String,
+    hits: Vec<(HitRect, SettingsAction)>,
+    hover: Option<SettingsAction>,
+    dragging: bool,
+    drag_start_cursor: POINT,
+    drag_start_win: POINT,
+}
+
+struct ToolsState {
+    hwnd: HWND,
+    width: i32,
+    height: i32,
+    status_text: String,
+    hits: Vec<(HitRect, ToolsAction)>,
+    hover: Option<ToolsAction>,
+    dragging: bool,
+    drag_start_cursor: POINT,
+    drag_start_win: POINT,
+}
+
+struct UiManager {
+    portrait_hwnd: HWND,
+    prefs: NativePreferences,
+    bubble: Option<BubbleState>,
+    settings: Option<SettingsState>,
+    tools: Option<ToolsState>,
+    on_prefs_applied: Option<fn(&NativePreferences)>,
+}
+
+thread_local! {
+    static UI: RefCell<Option<UiManager>> = const { RefCell::new(None) };
+}
+
+pub fn init_ui_manager(
+    portrait_hwnd: HWND,
+    character: &str,
+    topmost: bool,
+    server_url: Option<&str>,
+    on_prefs_applied: fn(&NativePreferences),
+) {
+    let mut prefs = load_native_preferences(server_url);
+    if character != "default" && !character.is_empty() {
+        prefs.character_id = character.to_owned();
+    }
+    prefs.window_layer = if topmost { "front" } else { "normal" }.to_owned();
+    UI.with(|cell| {
+        *cell.borrow_mut() = Some(UiManager {
+            portrait_hwnd,
+            prefs,
+            bubble: None,
+            settings: None,
+            tools: None,
+            on_prefs_applied: Some(on_prefs_applied),
+        });
+    });
+}
+
+pub fn sync_character_from_tray(character: &str) {
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow_mut().as_mut() {
+            ui.prefs.character_id = character.to_owned();
+            let _ = save_native_preferences(&ui.prefs);
+        }
+    });
+    redraw_bubble();
+    redraw_settings();
+}
+
+pub fn sync_topmost_from_tray(topmost: bool) {
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow_mut().as_mut() {
+            ui.prefs.window_layer = if topmost { "front" } else { "normal" }.to_owned();
+            let _ = save_native_preferences(&ui.prefs);
+            if let Some(b) = &ui.bubble {
+                let z = if topmost {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                };
+                unsafe {
+                    SetWindowPos(
+                        b.hwnd,
+                        z,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                    SetWindowPos(
+                        b.edit_host,
+                        z,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+            }
+        }
+    });
+    redraw_settings();
+}
+
+pub fn on_portrait_moved() {
+    reposition_bubble_above_portrait();
+}
+
+pub fn shutdown_all_windows() {
+    let hwnds: Vec<HWND> = UI.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(ui) = guard.as_mut() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if let Some(b) = ui.bubble.take() {
+            out.push(b.edit_host);
+            out.push(b.hwnd);
+            if !b.edit_font.is_null() {
+                unsafe { DeleteObject(b.edit_font) };
+            }
+            if !b.edit_bg_brush.is_null() {
+                unsafe { DeleteObject(b.edit_bg_brush) };
+            }
+        }
+        if let Some(s) = ui.settings.take() {
+            out.push(s.hwnd);
+        }
+        if let Some(t) = ui.tools.take() {
+            out.push(t.hwnd);
+        }
+        out
+    });
+    for h in hwnds {
+        if !h.is_null() && unsafe { IsWindow(h) != 0 } {
+            unsafe { DestroyWindow(h) };
+        }
+    }
+}
+
+// ============================================================================
+// Bubble Window (Frameless Transparent Speech Bubble Above Portrait)
+// ============================================================================
+
+fn compute_bubble_rect(
+    portrait_hwnd: HWND,
+    w: i32,
+    h: i32,
+    maximized: bool,
+) -> (i32, i32, i32, i32) {
+    let area = work_area_rect();
+    let area_w = (area.right - area.left).max(320);
+    let area_h = (area.bottom - area.top).max(320);
+    if maximized {
+        return (area.left, area.top, area_w, area_h);
+    }
+    let bw = w.min(area_w);
+    let bh = h.min(area_h);
+    let mut pr: RECT = unsafe { zeroed() };
+    let has_pr = !portrait_hwnd.is_null() && unsafe { GetWindowRect(portrait_hwnd, &mut pr) != 0 };
+    let (cx, cy, cw) = if has_pr && pr.right > pr.left && pr.bottom > pr.top {
+        (pr.left, pr.top, pr.right - pr.left)
+    } else {
+        (area.right - 240, area.bottom - 240, 240)
+    };
+    // Exact geometry.ts bubbleBounds: tail tip ends 8px above window bottom, 6px cap gap above portrait.
+    let panel_bottom = cy + 8 - 6;
+    let x = (cx + cw - bw).clamp(area.left, area.right - bw);
+    let y = (panel_bottom - bh).clamp(area.top, area.bottom - bh);
+    (x, y, bw, bh)
+}
+
+pub fn toggle_bubble_window() {
+    let visible = UI.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|ui| ui.bubble.as_ref())
+            .map(|b| unsafe { IsWindowVisible(b.hwnd) != 0 })
+            .unwrap_or(false)
+    });
+    if visible {
+        hide_bubble_window();
+    } else {
+        open_bubble_window();
+    }
+}
+
+pub fn hide_bubble_window() {
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow().as_ref()
+            && let Some(b) = ui.bubble.as_ref()
+        {
+            unsafe {
+                ShowWindow(b.edit_host, SW_HIDE);
+                ShowWindow(b.hwnd, SW_HIDE);
+            }
+        }
+    });
+}
+
+pub fn open_bubble_window() {
+    let already_created =
+        UI.with(|cell| cell.borrow().as_ref().is_some_and(|ui| ui.bubble.is_some()));
+    if !already_created {
+        if create_bubble_window().is_err() {
+            return;
+        }
+    }
+    reposition_bubble_above_portrait();
+    redraw_bubble();
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow().as_ref()
+            && let Some(b) = ui.bubble.as_ref()
+        {
+            unsafe {
+                ShowWindow(b.hwnd, SW_SHOW);
+                SetForegroundWindow(b.hwnd);
+                if b.input_rect_in_win.is_some() {
+                    ShowWindow(b.edit_host, SW_SHOW);
+                    SetFocus(b.edit_ctrl);
+                }
+            }
+        }
+    });
+}
+
+fn create_bubble_window() -> Result<(), AssistantError> {
+    let (portrait_hwnd, topmost, theme) = UI.with(|cell| {
+        let guard = cell.borrow();
+        let ui = guard.as_ref().expect("UI manager initialized");
+        (
+            ui.portrait_hwnd,
+            ui.prefs.window_layer == "front",
+            Theme::for_mode(&ui.prefs.appearance),
+        )
+    });
+    let (x, y, w, h) = compute_bubble_rect(portrait_hwnd, 400, 640, false);
+    let hinstance = unsafe { GetModuleHandleW(null()) };
+
+    let class_w = wide(CLASS_BUBBLE);
+    let mut wc: WNDCLASSW = unsafe { zeroed() };
+    wc.lpfnWndProc = Some(bubble_wnd_proc);
+    wc.hInstance = hinstance;
+    wc.hCursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
+    wc.lpszClassName = class_w.as_ptr();
+    unsafe { RegisterClassW(&wc) };
+
+    let ex_style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | if topmost { WS_EX_TOPMOST } else { 0 };
+    let title_w = wide("操舵室 会話");
+    let hwnd = unsafe {
+        CreateWindowExW(
+            ex_style,
+            class_w.as_ptr(),
+            title_w.as_ptr(),
+            WS_POPUP,
+            x,
+            y,
+            w,
+            h,
+            portrait_hwnd,
+            null_mut(),
+            hinstance,
+            null(),
+        )
+    };
+    if hwnd.is_null() {
+        return Err(AssistantError::Failed(
+            "bubble CreateWindowExW failed".into(),
+        ));
+    }
+
+    // Owned borderless host window for the native Win32 EDIT control (full Japanese IME support).
+    let host_class_w = wide(CLASS_BUBBLE_EDIT_HOST);
+    let mut hwc: WNDCLASSW = unsafe { zeroed() };
+    hwc.lpfnWndProc = Some(edit_host_wnd_proc);
+    hwc.hInstance = hinstance;
+    hwc.lpszClassName = host_class_w.as_ptr();
+    unsafe { RegisterClassW(&hwc) };
+
+    let host_ex = WS_EX_TOOLWINDOW | if topmost { WS_EX_TOPMOST } else { 0 };
+    let edit_host = unsafe {
+        CreateWindowExW(
+            host_ex,
+            host_class_w.as_ptr(),
+            null(),
+            WS_POPUP,
+            x + 24,
+            y + 300,
+            260,
+            52,
+            hwnd,
+            null_mut(),
+            hinstance,
+            null(),
+        )
+    };
+    let edit_class = wide("EDIT");
+    let edit_ctrl = unsafe {
+        CreateWindowExW(
+            0,
+            edit_class.as_ptr(),
+            null(),
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
+            4,
+            4,
+            252,
+            44,
+            edit_host,
+            null_mut(),
+            hinstance,
+            null(),
+        )
+    };
+    let edit_font = create_ui_font(14, false);
+    let edit_bg_brush = unsafe { CreateSolidBrush(colorref(theme.input)) };
+    unsafe {
+        SendMessageW(edit_ctrl, WM_SETFONT, edit_font as WPARAM, 1);
+    }
+
+    let state = BubbleState {
+        hwnd,
+        edit_host,
+        edit_ctrl,
+        edit_font,
+        edit_bg_brush,
+        width: w,
+        height: h,
+        maximized: false,
+        scroll_y: 0,
+        max_scroll: 0,
+        agents_open: true,
+        conversation_open: true,
+        messages: vec![ChatMessage {
+            is_user: false,
+            text: "操舵室アシスタントです。ご用件をどうぞ。".to_owned(),
+        }],
+        status_text: "メッセージを入力して送信できます。".to_owned(),
+        hits: Vec::new(),
+        hover: None,
+        input_rect_in_win: None,
+    };
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow_mut().as_mut() {
+            ui.bubble = Some(state);
+        }
+    });
+    Ok(())
+}
+
+fn reposition_bubble_above_portrait() {
+    UI.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(ui) = guard.as_mut() else {
+            return;
+        };
+        let portrait_hwnd = ui.portrait_hwnd;
+        let Some(b) = ui.bubble.as_mut() else {
+            return;
+        };
+        let (x, y, w, h) = compute_bubble_rect(portrait_hwnd, 400, 640, b.maximized);
+        b.width = w;
+        b.height = h;
+        unsafe {
+            SetWindowPos(
+                b.hwnd,
+                null_mut(),
+                x,
+                y,
+                w,
+                h,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        sync_edit_overlay_position(b);
+    });
+}
+
+fn sync_edit_overlay_position(b: &BubbleState) {
+    let visible = unsafe { IsWindowVisible(b.hwnd) != 0 };
+    let Some(r) = b.input_rect_in_win else {
+        unsafe { ShowWindow(b.edit_host, SW_HIDE) };
+        return;
+    };
+    let mut wr: RECT = unsafe { zeroed() };
+    unsafe { GetWindowRect(b.hwnd, &mut wr) };
+    let sx = wr.left + r.x;
+    let sy = wr.top + r.y;
+    unsafe {
+        SetWindowPos(
+            b.edit_host,
+            null_mut(),
+            sx,
+            sy,
+            r.w.max(10),
+            r.h.max(10),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        SetWindowPos(
+            b.edit_ctrl,
+            null_mut(),
+            4,
+            4,
+            (r.w - 8).max(4),
+            (r.h - 8).max(4),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        if visible {
+            ShowWindow(b.edit_host, SW_SHOW);
+        }
+    }
+}
+
+fn redraw_bubble() {
+    UI.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(ui) = guard.as_mut() else {
+            return;
+        };
+        let theme = Theme::for_mode(&ui.prefs.appearance);
+        let char_id = ui.prefs.character_id.clone();
+        let Some(b) = ui.bubble.as_mut() else {
+            return;
+        };
+
+        let w = b.width;
+        let h = b.height;
+        let mut canvas = Canvas::new(w, h);
+        let mut texts: Vec<TextDraw> = Vec::new();
+        b.hits.clear();
+        b.input_rect_in_win = None;
+
+        // Card geometry matching `.bubble` (`padding: 8px 8px 20px`) & `.speech` (`border-radius: 20px`, `border: 2px solid gold`)
+        let pad_x = 8;
+        let pad_top = 8;
+        let pad_bottom = if b.maximized { 8 } else { 20 };
+        let card_x = pad_x;
+        let card_y = pad_top;
+        let card_w = (w - pad_x * 2).max(100);
+        let card_h = (h - pad_top - pad_bottom).max(120);
+
+        canvas.fill_rounded_rect(card_x, card_y, card_w, card_h, 20.0, theme.bg);
+        canvas.stroke_rounded_rect(card_x, card_y, card_w, card_h, 20.0, 2.0, theme.gold);
+
+        if !b.maximized {
+            // Speech tail at right: 38px + 9px center offset
+            let tail_cx = (w - 47) as f32;
+            let card_bottom = (card_y + card_h) as f32;
+            canvas.draw_speech_tail(tail_cx, card_bottom, 12.5, 2.0, theme.bg, theme.gold);
+        }
+
+        // Header (inside card: padding 14px)
+        let inner_x = card_x + 14;
+        let inner_w = card_w - 28;
+        let header_y = card_y + 14;
+
+        if let Some((tw, th, rgba)) = decode_portrait_thumb(&char_id, 52, 60) {
+            let ox = inner_x + (52 - tw as i32) / 2;
+            let oy = header_y + (60 - th as i32) / 2;
+            canvas.blit_rgba(ox, oy, tw, th, &rgba);
+        }
+
+        texts.push(TextDraw {
+            text: captain_name(&char_id).to_owned(),
+            rect: HitRect {
+                x: inner_x + 62,
+                y: header_y + 8,
+                w: inner_w - 132,
+                h: 24,
+            },
+            color: theme.fg,
+            font_size: 17,
+            bold: true,
+            flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        });
+        texts.push(TextDraw {
+            text: "専用アシスタント".to_owned(),
+            rect: HitRect {
+                x: inner_x + 62,
+                y: header_y + 34,
+                w: inner_w - 132,
+                h: 20,
+            },
+            color: theme.border,
+            font_size: 13,
+            bold: false,
+            flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        });
+
+        // Window controls (□ and ×)
+        let close_rc = HitRect {
+            x: inner_x + inner_w - 28,
+            y: header_y + 14,
+            w: 28,
+            h: 26,
+        };
+        let max_rc = HitRect {
+            x: close_rc.x - 32,
+            y: header_y + 14,
+            w: 28,
+            h: 26,
+        };
+        if b.hover == Some(BubbleAction::ToggleMaximize) {
+            canvas.fill_rounded_rect(max_rc.x, max_rc.y, max_rc.w, max_rc.h, 6.0, theme.surface);
+        }
+        if b.hover == Some(BubbleAction::Close) {
+            canvas.fill_rounded_rect(
+                close_rc.x,
+                close_rc.y,
+                close_rc.w,
+                close_rc.h,
+                6.0,
+                theme.close_hover,
+            );
+        }
+        texts.push(TextDraw {
+            text: if b.maximized { "❐" } else { "□" }.to_owned(),
+            rect: max_rc,
+            color: theme.fg,
+            font_size: 14,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        texts.push(TextDraw {
+            text: "✕".to_owned(),
+            rect: close_rc,
+            color: theme.fg,
+            font_size: 14,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        b.hits.push((max_rc, BubbleAction::ToggleMaximize));
+        b.hits.push((close_rc, BubbleAction::Close));
+
+        // Footer toolbar (fixed at bottom of card)
+        let footer_h = 38;
+        let footer_y = card_y + card_h - 14 - footer_h;
+        let content_top = header_y + 68;
+        let content_h = (footer_y - 8 - content_top).max(60);
+        let content_w = inner_w - 12; // leave 12px for scrollbar
+
+        // Measure & draw scrollable sections
+        let mut cy = content_top - b.scroll_y;
+        let start_y = cy;
+
+        // --- Section 1: エージェント一覧 ---
+        let sec1_h = if b.agents_open { 90 } else { 36 };
+        let sec1_rc = HitRect {
+            x: inner_x,
+            y: cy,
+            w: content_w,
+            h: sec1_h,
+        };
+        if sec1_rc.y + sec1_rc.h > content_top && sec1_rc.y < content_top + content_h {
+            canvas.fill_rounded_rect(
+                sec1_rc.x,
+                sec1_rc.y,
+                sec1_rc.w,
+                sec1_rc.h,
+                10.0,
+                theme.muted_surface,
+            );
+            canvas.stroke_rounded_rect(
+                sec1_rc.x, sec1_rc.y, sec1_rc.w, sec1_rc.h, 10.0, 1.0, theme.line,
+            );
+            let sum_rc = HitRect {
+                x: sec1_rc.x + 10,
+                y: sec1_rc.y + 8,
+                w: sec1_rc.w - 20,
+                h: 22,
+            };
+            texts.push(TextDraw {
+                text: format!(
+                    "{} エージェント一覧（0件・作業中 0件・確認待ち 0件）",
+                    if b.agents_open { "▼" } else { "▶" }
+                ),
+                rect: sum_rc,
+                color: theme.gold,
+                font_size: 13,
+                bold: false,
+                flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+            b.hits.push((sum_rc, BubbleAction::ToggleAgents));
+            if b.agents_open {
+                texts.push(TextDraw {
+                    text: "接続中のマシンに、表示できるエージェントはいません。".to_owned(),
+                    rect: HitRect {
+                        x: sec1_rc.x + 10,
+                        y: sec1_rc.y + 38,
+                        w: sec1_rc.w - 20,
+                        h: 42,
+                    },
+                    color: theme.fg,
+                    font_size: 13,
+                    bold: false,
+                    flags: DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
+                });
+            }
+        }
+        cy += sec1_h + 10;
+
+        // --- Section 2: 会話 ---
+        let msg_w = content_w - 44;
+        let mut msg_heights: Vec<i32> = Vec::with_capacity(b.messages.len());
+        let mut total_msgs_h = 0;
+        for m in &b.messages {
+            let mh = measure_wrapped_height(&m.text, msg_w - 16, 13, false) + 18;
+            msg_heights.push(mh);
+            total_msgs_h += mh + 8;
+        }
+        let sec2_h = if b.conversation_open {
+            40 + total_msgs_h + 24 + 62 + 24
+        } else {
+            36
+        };
+        let sec2_rc = HitRect {
+            x: inner_x,
+            y: cy,
+            w: content_w,
+            h: sec2_h,
+        };
+        if sec2_rc.y + sec2_rc.h > content_top && sec2_rc.y < content_top + content_h {
+            canvas.fill_rounded_rect(
+                sec2_rc.x,
+                sec2_rc.y,
+                sec2_rc.w,
+                sec2_rc.h,
+                10.0,
+                theme.muted_surface,
+            );
+            canvas.stroke_rounded_rect(
+                sec2_rc.x, sec2_rc.y, sec2_rc.w, sec2_rc.h, 10.0, 1.0, theme.line,
+            );
+            let sum_rc = HitRect {
+                x: sec2_rc.x + 10,
+                y: sec2_rc.y + 8,
+                w: sec2_rc.w - 20,
+                h: 22,
+            };
+            texts.push(TextDraw {
+                text: format!("{} 会話", if b.conversation_open { "▼" } else { "▶" }),
+                rect: sum_rc,
+                color: theme.gold,
+                font_size: 13,
+                bold: false,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            b.hits.push((sum_rc, BubbleAction::ToggleConversation));
+
+            if b.conversation_open {
+                let mut my = sec2_rc.y + 38;
+                for (m, &mh) in b.messages.iter().zip(msg_heights.iter()) {
+                    let bx = if m.is_user {
+                        sec2_rc.x + 30
+                    } else {
+                        sec2_rc.x + 10
+                    };
+                    let bw = sec2_rc.w - if m.is_user { 40 } else { 20 };
+                    let bg = if m.is_user {
+                        theme.user_bubble
+                    } else {
+                        theme.surface
+                    };
+                    canvas.fill_rounded_rect(bx, my, bw, mh, 10.0, bg);
+                    texts.push(TextDraw {
+                        text: m.text.clone(),
+                        rect: HitRect {
+                            x: bx + 10,
+                            y: my + 8,
+                            w: bw - 20,
+                            h: mh - 14,
+                        },
+                        color: theme.fg,
+                        font_size: 13,
+                        bold: false,
+                        flags: DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
+                    });
+                    my += mh + 8;
+                }
+
+                // Label + Input box + Send button
+                texts.push(TextDraw {
+                    text: "船長へのメッセージ".to_owned(),
+                    rect: HitRect {
+                        x: sec2_rc.x + 10,
+                        y: my + 2,
+                        w: sec2_rc.w - 20,
+                        h: 18,
+                    },
+                    color: theme.fg,
+                    font_size: 12,
+                    bold: false,
+                    flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+                });
+                my += 24;
+
+                let send_w = 64;
+                let input_w = (sec2_rc.w - 20 - send_w - 8).max(80);
+                let input_h = 54;
+                let input_rc = HitRect {
+                    x: sec2_rc.x + 10,
+                    y: my,
+                    w: input_w,
+                    h: input_h,
+                };
+                canvas.fill_rounded_rect(
+                    input_rc.x,
+                    input_rc.y,
+                    input_rc.w,
+                    input_rc.h,
+                    8.0,
+                    theme.input,
+                );
+                canvas.stroke_rounded_rect(
+                    input_rc.x,
+                    input_rc.y,
+                    input_rc.w,
+                    input_rc.h,
+                    8.0,
+                    1.0,
+                    theme.border,
+                );
+                // Only place native EDIT overlay if it fits cleanly inside the scroll viewport
+                if input_rc.y >= content_top && input_rc.y + input_rc.h <= content_top + content_h {
+                    b.input_rect_in_win = Some(HitRect {
+                        x: input_rc.x + 2,
+                        y: input_rc.y + 2,
+                        w: input_rc.w - 4,
+                        h: input_rc.h - 4,
+                    });
+                }
+
+                let send_rc = HitRect {
+                    x: input_rc.x + input_rc.w + 8,
+                    y: my + input_h - 34,
+                    w: send_w,
+                    h: 34,
+                };
+                let send_bg = if b.hover == Some(BubbleAction::Send) {
+                    theme.gold
+                } else {
+                    theme.button_bg
+                };
+                canvas.fill_rounded_rect(send_rc.x, send_rc.y, send_rc.w, send_rc.h, 8.0, send_bg);
+                texts.push(TextDraw {
+                    text: "送信".to_owned(),
+                    rect: send_rc,
+                    color: theme.button_fg,
+                    font_size: 13,
+                    bold: true,
+                    flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                });
+                b.hits.push((send_rc, BubbleAction::Send));
+                my += input_h + 6;
+
+                texts.push(TextDraw {
+                    text: b.status_text.clone(),
+                    rect: HitRect {
+                        x: sec2_rc.x + 10,
+                        y: my,
+                        w: sec2_rc.w - 20,
+                        h: 18,
+                    },
+                    color: theme.border,
+                    font_size: 11,
+                    bold: false,
+                    flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                });
+            }
+        }
+        cy += sec2_h + 10;
+
+        let total_content_h = cy - start_y;
+        b.max_scroll = (total_content_h - content_h).max(0);
+        b.scroll_y = b.scroll_y.clamp(0, b.max_scroll);
+
+        // Mask any overflow above content_top or below footer_y back to card bg
+        canvas.fill_rounded_rect(
+            card_x + 3,
+            card_y + 3,
+            card_w - 6,
+            content_top - card_y - 3,
+            18.0,
+            theme.bg,
+        );
+        // Re-draw header cleanly on top of mask
+        if let Some((tw, th, rgba)) = decode_portrait_thumb(&char_id, 52, 60) {
+            let ox = inner_x + (52 - tw as i32) / 2;
+            let oy = header_y + (60 - th as i32) / 2;
+            canvas.blit_rgba(ox, oy, tw, th, &rgba);
+        }
+        if b.hover == Some(BubbleAction::ToggleMaximize) {
+            canvas.fill_rounded_rect(max_rc.x, max_rc.y, max_rc.w, max_rc.h, 6.0, theme.surface);
+        }
+        if b.hover == Some(BubbleAction::Close) {
+            canvas.fill_rounded_rect(
+                close_rc.x,
+                close_rc.y,
+                close_rc.w,
+                close_rc.h,
+                6.0,
+                theme.close_hover,
+            );
+        }
+
+        // Mask bottom footer area
+        canvas.fill_rounded_rect(
+            card_x + 3,
+            footer_y - 4,
+            card_w - 6,
+            (card_y + card_h) - (footer_y - 4) - 3,
+            16.0,
+            theme.bg,
+        );
+
+        // Gold scrollbar track & thumb
+        let sb_x = inner_x + inner_w - 7;
+        canvas.fill_rounded_rect(sb_x, content_top, 6, content_h, 3.0, theme.input);
+        if b.max_scroll > 0 {
+            let ratio = content_h as f32 / total_content_h.max(1) as f32;
+            let thumb_h = ((content_h as f32 * ratio).round() as i32).clamp(28, content_h);
+            let thumb_y = content_top
+                + ((content_h - thumb_h) as f32 * (b.scroll_y as f32 / b.max_scroll as f32)).round()
+                    as i32;
+            canvas.fill_rounded_rect(sb_x, thumb_y, 6, thumb_h, 3.0, theme.button_bg);
+        }
+
+        // Footer buttons: 操舵室を開く / ツール / 設定
+        let btns = [
+            ("操舵室を開く", BubbleAction::OpenBrowser, 110),
+            ("ツール", BubbleAction::OpenTools, 72),
+            ("設定", BubbleAction::OpenSettings, 64),
+        ];
+        let mut bx = inner_x;
+        for (label, act, bw) in btns {
+            let rc = HitRect {
+                x: bx,
+                y: footer_y + 4,
+                w: bw,
+                h: 32,
+            };
+            let bg = if b.hover == Some(act) {
+                theme.gold
+            } else {
+                theme.button_bg
+            };
+            canvas.fill_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, bg);
+            texts.push(TextDraw {
+                text: label.to_owned(),
+                rect: rc,
+                color: theme.button_fg,
+                font_size: 13,
+                bold: true,
+                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            b.hits.push((rc, act));
+            bx += bw + 8;
+        }
+
+        // Re-stroke outer gold border crisply
+        canvas.stroke_rounded_rect(card_x, card_y, card_w, card_h, 20.0, 2.0, theme.gold);
+        if !b.maximized {
+            let tail_cx = (w - 47) as f32;
+            let card_bottom = (card_y + card_h) as f32;
+            canvas.draw_speech_tail(tail_cx, card_bottom, 12.5, 2.0, theme.bg, theme.gold);
+        }
+
+        unsafe { present_layered(b.hwnd, &canvas, &texts, None) };
+        sync_edit_overlay_position(b);
+    });
+}
+
+fn handle_bubble_send() {
+    let text = UI.with(|cell| {
+        let guard = cell.borrow();
+        let b = guard.as_ref()?.bubble.as_ref()?;
+        let len = unsafe { GetWindowTextLengthW(b.edit_ctrl) };
+        if len <= 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; (len + 1) as usize];
+        let got = unsafe { GetWindowTextW(b.edit_ctrl, buf.as_mut_ptr(), buf.len() as i32) };
+        if got <= 0 {
+            return None;
+        }
+        let s = String::from_utf16_lossy(&buf[..got as usize])
+            .trim()
+            .to_owned();
+        if s.is_empty() {
+            return None;
+        }
+        let empty = wide("");
+        unsafe { SetWindowTextW(b.edit_ctrl, empty.as_ptr()) };
+        Some(s)
+    });
+    let Some(msg) = text else {
+        return;
+    };
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow_mut().as_mut()
+            && let Some(b) = ui.bubble.as_mut()
+        {
+            b.messages.push(ChatMessage {
+                is_user: true,
+                text: msg,
+            });
+            b.status_text =
+                "メッセージを送信しました（専用セッション連携は Phase 2 で接続予定）。".to_owned();
+            b.scroll_y = b.max_scroll.saturating_add(120);
+        }
+    });
+    redraw_bubble();
+}
+
+unsafe extern "system" fn edit_host_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_CTLCOLOREDIT {
+        let hdc = wparam as HDC;
+        let (fg, bg, brush) = UI.with(|cell| {
+            let guard = cell.borrow();
+            let theme = guard
+                .as_ref()
+                .map(|ui| Theme::for_mode(&ui.prefs.appearance))
+                .unwrap_or_else(Theme::dark);
+            let brush = guard
+                .as_ref()
+                .and_then(|ui| ui.bubble.as_ref())
+                .map(|b| b.edit_bg_brush)
+                .unwrap_or(null_mut());
+            (theme.fg, theme.input, brush)
+        });
+        unsafe {
+            SetTextColor(hdc, colorref(fg));
+            SetBkColor(hdc, colorref(bg));
+        }
+        if !brush.is_null() {
+            return brush as LRESULT;
+        }
+    }
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+unsafe extern "system" fn bubble_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_MOUSEMOVE => {
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let (changed, over_btn) = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(b) = guard.as_mut().and_then(|ui| ui.bubble.as_mut()) else {
+                    return (false, false);
+                };
+                let next = b
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|(rc, _)| rc.contains(x, y))
+                    .map(|(_, a)| *a);
+                let changed = next != b.hover;
+                b.hover = next;
+                (changed, next.is_some())
+            });
+            unsafe {
+                SetCursor(LoadCursorW(
+                    null_mut(),
+                    if over_btn { IDC_HAND } else { IDC_ARROW },
+                ));
+            }
+            if changed {
+                redraw_bubble();
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let action = UI.with(|cell| {
+                let guard = cell.borrow();
+                let b = guard.as_ref()?.bubble.as_ref()?;
+                b.hits
+                    .iter()
+                    .rev()
+                    .find(|(rc, _)| rc.contains(x, y))
+                    .map(|(_, a)| *a)
+            });
+            if let Some(act) = action {
+                match act {
+                    BubbleAction::Close => hide_bubble_window(),
+                    BubbleAction::ToggleMaximize => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.maximized = !b.maximized;
+                            }
+                        });
+                        reposition_bubble_above_portrait();
+                        redraw_bubble();
+                    }
+                    BubbleAction::ToggleAgents => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.agents_open = !b.agents_open;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::ToggleConversation => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.conversation_open = !b.conversation_open;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::Send => handle_bubble_send(),
+                    BubbleAction::OpenSettings => open_settings_window(),
+                    BubbleAction::OpenTools => open_tools_window(),
+                    BubbleAction::OpenBrowser => {
+                        let url = UI.with(|cell| {
+                            cell.borrow()
+                                .as_ref()
+                                .and_then(|ui| ui.prefs.server_url.clone())
+                        });
+                        if let Some(url) = url {
+                            open_url_in_browser(&url);
+                        }
+                    }
+                }
+            }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) & 0xFFFF) as i16 as i32;
+            UI.with(|cell| {
+                if let Some(b) = cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut()) {
+                    b.scroll_y = (b.scroll_y - delta / 3).clamp(0, b.max_scroll);
+                }
+            });
+            redraw_bubble();
+            0
+        }
+        WM_CLOSE => {
+            hide_bubble_window();
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+// ============================================================================
+// Settings Window (Frameless Transparent Gold-Bordered Card)
+// ============================================================================
+
+pub fn open_settings_window() {
+    let existing = UI.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|ui| ui.settings.as_ref())
+            .map(|s| s.hwnd)
+    });
+    if let Some(hwnd) = existing
+        && unsafe { IsWindow(hwnd) != 0 }
+    {
+        UI.with(|cell| {
+            if let Some(ui) = cell.borrow_mut().as_mut() {
+                let current = ui.prefs.clone();
+                if let Some(s) = ui.settings.as_mut() {
+                    s.draft = current;
+                }
+            }
+        });
+        redraw_settings();
+        unsafe {
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        }
+        return;
+    }
+
+    let area = work_area_rect();
+    let w = 480.min(area.right - area.left);
+    let h = 540.min(area.bottom - area.top);
+    let x = area.left + ((area.right - area.left) - w) / 2;
+    let y = area.top + ((area.bottom - area.top) - h) / 2;
+    let hinstance = unsafe { GetModuleHandleW(null()) };
+    let class_w = wide(CLASS_SETTINGS);
+    let mut wc: WNDCLASSW = unsafe { zeroed() };
+    wc.lpfnWndProc = Some(settings_wnd_proc);
+    wc.hInstance = hinstance;
+    wc.hCursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
+    wc.lpszClassName = class_w.as_ptr();
+    unsafe { RegisterClassW(&wc) };
+
+    let title_w = wide("操舵室アシスタント設定");
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_LAYERED,
+            class_w.as_ptr(),
+            title_w.as_ptr(),
+            WS_POPUP,
+            x,
+            y,
+            w,
+            h,
+            null_mut(),
+            null_mut(),
+            hinstance,
+            null(),
+        )
+    };
+    if hwnd.is_null() {
+        return;
+    }
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow_mut().as_mut() {
+            ui.settings = Some(SettingsState {
+                hwnd,
+                width: w,
+                height: h,
+                draft: ui.prefs.clone(),
+                status_text: String::new(),
+                hits: Vec::new(),
+                hover: None,
+                dragging: false,
+                drag_start_cursor: POINT { x: 0, y: 0 },
+                drag_start_win: POINT { x: 0, y: 0 },
+            });
+        }
+    });
+    redraw_settings();
+    unsafe {
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+fn redraw_settings() {
+    UI.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(ui) = guard.as_mut() else {
+            return;
+        };
+        let Some(s) = ui.settings.as_mut() else {
+            return;
+        };
+        let theme = Theme::for_mode(&s.draft.appearance);
+        let w = s.width;
+        let h = s.height;
+        let mut canvas = Canvas::new(w, h);
+        let mut texts: Vec<TextDraw> = Vec::new();
+        s.hits.clear();
+
+        canvas.fill_rounded_rect(4, 4, w - 8, h - 8, 20.0, theme.bg);
+        canvas.stroke_rounded_rect(4, 4, w - 8, h - 8, 20.0, 2.0, theme.gold);
+
+        // Header
+        texts.push(TextDraw {
+            text: "操舵室アシスタント設定".to_owned(),
+            rect: HitRect {
+                x: 20,
+                y: 16,
+                w: w - 110,
+                h: 26,
+            },
+            color: theme.fg,
+            font_size: 16,
+            bold: true,
+            flags: DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        let close_rc = HitRect {
+            x: w - 44,
+            y: 14,
+            w: 28,
+            h: 26,
+        };
+        let min_rc = HitRect {
+            x: close_rc.x - 32,
+            y: 14,
+            w: 28,
+            h: 26,
+        };
+        if s.hover == Some(SettingsAction::Minimize) {
+            canvas.fill_rounded_rect(min_rc.x, min_rc.y, min_rc.w, min_rc.h, 6.0, theme.surface);
+        }
+        if s.hover == Some(SettingsAction::Close) {
+            canvas.fill_rounded_rect(
+                close_rc.x,
+                close_rc.y,
+                close_rc.w,
+                close_rc.h,
+                6.0,
+                theme.close_hover,
+            );
+        }
+        texts.push(TextDraw {
+            text: "−".to_owned(),
+            rect: min_rc,
+            color: theme.fg,
+            font_size: 15,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        texts.push(TextDraw {
+            text: "✕".to_owned(),
+            rect: close_rc,
+            color: theme.fg,
+            font_size: 14,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        s.hits.push((min_rc, SettingsAction::Minimize));
+        s.hits.push((close_rc, SettingsAction::Close));
+
+        let inner_x = 20;
+        let inner_w = w - 40;
+        let mut cy = 58;
+
+        // Helper for option pills
+        let mut draw_section =
+            |title: &str, opts: &[(&str, SettingsAction, bool)], sec_y: i32| -> i32 {
+                let sec_h = 84;
+                canvas.fill_rounded_rect(inner_x, sec_y, inner_w, sec_h, 10.0, theme.muted_surface);
+                canvas.stroke_rounded_rect(inner_x, sec_y, inner_w, sec_h, 10.0, 1.0, theme.line);
+                texts.push(TextDraw {
+                    text: title.to_owned(),
+                    rect: HitRect {
+                        x: inner_x + 12,
+                        y: sec_y + 10,
+                        w: inner_w - 24,
+                        h: 20,
+                    },
+                    color: theme.gold,
+                    font_size: 13,
+                    bold: true,
+                    flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+                });
+                let gap = 8;
+                let bw = (inner_w - 24 - gap * (opts.len() as i32 - 1)) / opts.len() as i32;
+                for (idx, &(label, act, selected)) in opts.iter().enumerate() {
+                    let rc = HitRect {
+                        x: inner_x + 12 + idx as i32 * (bw + gap),
+                        y: sec_y + 38,
+                        w: bw,
+                        h: 34,
+                    };
+                    let bg = if selected {
+                        theme.button_bg
+                    } else if s.hover == Some(act) {
+                        theme.strong_surface
+                    } else {
+                        theme.input
+                    };
+                    let fg = if selected { theme.button_fg } else { theme.fg };
+                    canvas.fill_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, bg);
+                    if !selected {
+                        canvas.stroke_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, 1.0, theme.border);
+                    }
+                    texts.push(TextDraw {
+                        text: label.to_owned(),
+                        rect: rc,
+                        color: fg,
+                        font_size: 13,
+                        bold: selected,
+                        flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                    });
+                    s.hits.push((rc, act));
+                }
+                sec_y + sec_h + 14
+            };
+
+        cy = draw_section(
+            "外観テーマ",
+            &[
+                (
+                    "ダーク",
+                    SettingsAction::ThemeDark,
+                    s.draft.appearance != "light",
+                ),
+                (
+                    "ライト",
+                    SettingsAction::ThemeLight,
+                    s.draft.appearance == "light",
+                ),
+            ],
+            cy,
+        );
+        cy = draw_section(
+            "キャラクター",
+            &[
+                (
+                    "女性船長",
+                    SettingsAction::CharFemale,
+                    s.draft.character_id != "captain-male"
+                        && s.draft.character_id != "captain-robot",
+                ),
+                (
+                    "男性船長",
+                    SettingsAction::CharMale,
+                    s.draft.character_id == "captain-male",
+                ),
+                (
+                    "ロボット船長",
+                    SettingsAction::CharRobot,
+                    s.draft.character_id == "captain-robot",
+                ),
+            ],
+            cy,
+        );
+        cy = draw_section(
+            "ウィンドウ表示順",
+            &[
+                (
+                    "常に手前に表示",
+                    SettingsAction::LayerFront,
+                    s.draft.window_layer == "front",
+                ),
+                (
+                    "通常",
+                    SettingsAction::LayerNormal,
+                    s.draft.window_layer != "front",
+                ),
+            ],
+            cy,
+        );
+
+        // Server info card
+        let info_h = 66;
+        canvas.fill_rounded_rect(inner_x, cy, inner_w, info_h, 10.0, theme.muted_surface);
+        canvas.stroke_rounded_rect(inner_x, cy, inner_w, info_h, 10.0, 1.0, theme.line);
+        texts.push(TextDraw {
+            text: "接続先操舵室".to_owned(),
+            rect: HitRect {
+                x: inner_x + 12,
+                y: cy + 10,
+                w: inner_w - 24,
+                h: 20,
+            },
+            color: theme.gold,
+            font_size: 13,
+            bold: true,
+            flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        texts.push(TextDraw {
+            text: s.draft.server_url.as_deref().unwrap_or("未設定").to_owned(),
+            rect: HitRect {
+                x: inner_x + 12,
+                y: cy + 34,
+                w: inner_w - 24,
+                h: 22,
+            },
+            color: theme.fg,
+            font_size: 13,
+            bold: false,
+            flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        });
+
+        // Footer Save / Close + status
+        let fy = h - 58;
+        let save_rc = HitRect {
+            x: inner_x,
+            y: fy,
+            w: 100,
+            h: 34,
+        };
+        let save_bg = if s.hover == Some(SettingsAction::Save) {
+            theme.gold
+        } else {
+            theme.button_bg
+        };
+        canvas.fill_rounded_rect(save_rc.x, save_rc.y, save_rc.w, save_rc.h, 8.0, save_bg);
+        texts.push(TextDraw {
+            text: "保存して適用".to_owned(),
+            rect: save_rc,
+            color: theme.button_fg,
+            font_size: 13,
+            bold: true,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        s.hits.push((save_rc, SettingsAction::Save));
+
+        if !s.status_text.is_empty() {
+            texts.push(TextDraw {
+                text: s.status_text.clone(),
+                rect: HitRect {
+                    x: save_rc.x + save_rc.w + 12,
+                    y: fy + 6,
+                    w: inner_w - save_rc.w - 12,
+                    h: 24,
+                },
+                color: theme.gold,
+                font_size: 12,
+                bold: false,
+                flags: DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+        }
+
+        unsafe { present_layered(s.hwnd, &canvas, &texts, None) };
+    });
+}
+
+fn apply_settings_draft() {
+    let (applied, cb) = UI.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(ui) = guard.as_mut() else {
+            return (None, None);
+        };
+        let Some(s) = ui.settings.as_mut() else {
+            return (None, None);
+        };
+        match save_native_preferences(&s.draft) {
+            Ok(()) => {
+                ui.prefs = s.draft.clone();
+                s.status_text = "設定を保存しました。".to_owned();
+                if let Some(b) = ui.bubble.as_mut() {
+                    let theme = Theme::for_mode(&ui.prefs.appearance);
+                    if !b.edit_bg_brush.is_null() {
+                        unsafe { DeleteObject(b.edit_bg_brush) };
+                    }
+                    b.edit_bg_brush = unsafe { CreateSolidBrush(colorref(theme.input)) };
+                    let z = if ui.prefs.window_layer == "front" {
+                        HWND_TOPMOST
+                    } else {
+                        HWND_NOTOPMOST
+                    };
+                    unsafe {
+                        SetWindowPos(
+                            b.hwnd,
+                            z,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                        );
+                        SetWindowPos(
+                            b.edit_host,
+                            z,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                        );
+                    }
+                }
+                (Some(ui.prefs.clone()), ui.on_prefs_applied)
+            }
+            Err(e) => {
+                s.status_text = e;
+                (None, None)
+            }
+        }
+    });
+    if let (Some(prefs), Some(cb)) = (applied, cb) {
+        cb(&prefs);
+    }
+    redraw_settings();
+    redraw_bubble();
+    redraw_tools();
+}
+
+unsafe extern "system" fn settings_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_LBUTTONDOWN => {
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let is_hit = UI.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .and_then(|ui| ui.settings.as_ref())
+                    .is_some_and(|s| s.hits.iter().any(|(rc, _)| rc.contains(x, y)))
+            });
+            if !is_hit && y <= 50 {
+                let mut cursor: POINT = unsafe { zeroed() };
+                let mut wr: RECT = unsafe { zeroed() };
+                unsafe {
+                    GetCursorPos(&mut cursor);
+                    GetWindowRect(hwnd, &mut wr);
+                    SetCapture(hwnd);
+                }
+                UI.with(|cell| {
+                    if let Some(s) = cell
+                        .borrow_mut()
+                        .as_mut()
+                        .and_then(|ui| ui.settings.as_mut())
+                    {
+                        s.dragging = true;
+                        s.drag_start_cursor = cursor;
+                        s.drag_start_win = POINT {
+                            x: wr.left,
+                            y: wr.top,
+                        };
+                    }
+                });
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            let move_pos = UI.with(|cell| {
+                let guard = cell.borrow();
+                let s = guard.as_ref()?.settings.as_ref()?;
+                if !s.dragging {
+                    return None;
+                }
+                let mut cursor: POINT = unsafe { zeroed() };
+                unsafe { GetCursorPos(&mut cursor) };
+                Some((
+                    s.drag_start_win.x + (cursor.x - s.drag_start_cursor.x),
+                    s.drag_start_win.y + (cursor.y - s.drag_start_cursor.y),
+                ))
+            });
+            if let Some((nx, ny)) = move_pos {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        nx,
+                        ny,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                return 0;
+            }
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let (changed, over_btn) = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) else {
+                    return (false, false);
+                };
+                let next = s
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|(rc, _)| rc.contains(x, y))
+                    .map(|(_, a)| *a);
+                let changed = next != s.hover;
+                s.hover = next;
+                (changed, next.is_some())
+            });
+            unsafe {
+                SetCursor(LoadCursorW(
+                    null_mut(),
+                    if over_btn { IDC_HAND } else { IDC_ARROW },
+                ));
+            }
+            if changed {
+                redraw_settings();
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            let was_dragging = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                if let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) {
+                    let d = s.dragging;
+                    s.dragging = false;
+                    d
+                } else {
+                    false
+                }
+            });
+            if was_dragging {
+                unsafe { ReleaseCapture() };
+                return 0;
+            }
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let action = UI.with(|cell| {
+                let guard = cell.borrow();
+                let s = guard.as_ref()?.settings.as_ref()?;
+                s.hits
+                    .iter()
+                    .rev()
+                    .find(|(rc, _)| rc.contains(x, y))
+                    .map(|(_, a)| *a)
+            });
+            if let Some(act) = action {
+                match act {
+                    SettingsAction::Close => unsafe {
+                        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                    },
+                    SettingsAction::Minimize => unsafe {
+                        ShowWindow(hwnd, SW_MINIMIZE);
+                    },
+                    SettingsAction::ThemeDark => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.appearance = "dark".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ThemeLight => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.appearance = "light".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::CharFemale => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.character_id = "captain-female".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::CharMale => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.character_id = "captain-male".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::CharRobot => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.character_id = "captain-robot".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::LayerFront => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.window_layer = "front".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::LayerNormal => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.window_layer = "normal".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::Save => apply_settings_draft(),
+                }
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            UI.with(|cell| {
+                if let Some(s) = cell
+                    .borrow_mut()
+                    .as_mut()
+                    .and_then(|ui| ui.settings.as_mut())
+                {
+                    s.dragging = false;
+                }
+            });
+            0
+        }
+        WM_CLOSE => unsafe {
+            DestroyWindow(hwnd);
+            0
+        },
+        WM_DESTROY => {
+            UI.with(|cell| {
+                if let Some(ui) = cell.borrow_mut().as_mut() {
+                    ui.settings = None;
+                }
+            });
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+// ============================================================================
+// Tools Window (Frameless Transparent Gold-Bordered Card)
+// ============================================================================
+
+pub fn open_tools_window() {
+    let existing = UI.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|ui| ui.tools.as_ref())
+            .map(|t| t.hwnd)
+    });
+    if let Some(hwnd) = existing
+        && unsafe { IsWindow(hwnd) != 0 }
+    {
+        redraw_tools();
+        unsafe {
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        }
+        return;
+    }
+
+    let area = work_area_rect();
+    let w = 480.min(area.right - area.left);
+    let h = 420.min(area.bottom - area.top);
+    let x = area.left + ((area.right - area.left) - w) / 2;
+    let y = area.top + ((area.bottom - area.top) - h) / 2;
+    let hinstance = unsafe { GetModuleHandleW(null()) };
+    let class_w = wide(CLASS_TOOLS);
+    let mut wc: WNDCLASSW = unsafe { zeroed() };
+    wc.lpfnWndProc = Some(tools_wnd_proc);
+    wc.hInstance = hinstance;
+    wc.hCursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
+    wc.lpszClassName = class_w.as_ptr();
+    unsafe { RegisterClassW(&wc) };
+
+    let title_w = wide("操舵室 ツール");
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_LAYERED,
+            class_w.as_ptr(),
+            title_w.as_ptr(),
+            WS_POPUP,
+            x,
+            y,
+            w,
+            h,
+            null_mut(),
+            null_mut(),
+            hinstance,
+            null(),
+        )
+    };
+    if hwnd.is_null() {
+        return;
+    }
+    UI.with(|cell| {
+        if let Some(ui) = cell.borrow_mut().as_mut() {
+            ui.tools = Some(ToolsState {
+                hwnd,
+                width: w,
+                height: h,
+                status_text: "録音・スクショ・OCR・リマインダーは Phase 2 で順次接続します。"
+                    .to_owned(),
+                hits: Vec::new(),
+                hover: None,
+                dragging: false,
+                drag_start_cursor: POINT { x: 0, y: 0 },
+                drag_start_win: POINT { x: 0, y: 0 },
+            });
+        }
+    });
+    redraw_tools();
+    unsafe {
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+fn redraw_tools() {
+    UI.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(ui) = guard.as_mut() else {
+            return;
+        };
+        let theme = Theme::for_mode(&ui.prefs.appearance);
+        let Some(t) = ui.tools.as_mut() else {
+            return;
+        };
+        let w = t.width;
+        let h = t.height;
+        let mut canvas = Canvas::new(w, h);
+        let mut texts: Vec<TextDraw> = Vec::new();
+        t.hits.clear();
+
+        canvas.fill_rounded_rect(4, 4, w - 8, h - 8, 20.0, theme.bg);
+        canvas.stroke_rounded_rect(4, 4, w - 8, h - 8, 20.0, 2.0, theme.gold);
+
+        texts.push(TextDraw {
+            text: "操舵室 ツール".to_owned(),
+            rect: HitRect {
+                x: 20,
+                y: 16,
+                w: w - 110,
+                h: 26,
+            },
+            color: theme.fg,
+            font_size: 16,
+            bold: true,
+            flags: DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        let close_rc = HitRect {
+            x: w - 44,
+            y: 14,
+            w: 28,
+            h: 26,
+        };
+        let min_rc = HitRect {
+            x: close_rc.x - 32,
+            y: 14,
+            w: 28,
+            h: 26,
+        };
+        if t.hover == Some(ToolsAction::Minimize) {
+            canvas.fill_rounded_rect(min_rc.x, min_rc.y, min_rc.w, min_rc.h, 6.0, theme.surface);
+        }
+        if t.hover == Some(ToolsAction::Close) {
+            canvas.fill_rounded_rect(
+                close_rc.x,
+                close_rc.y,
+                close_rc.w,
+                close_rc.h,
+                6.0,
+                theme.close_hover,
+            );
+        }
+        texts.push(TextDraw {
+            text: "−".to_owned(),
+            rect: min_rc,
+            color: theme.fg,
+            font_size: 15,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        texts.push(TextDraw {
+            text: "✕".to_owned(),
+            rect: close_rc,
+            color: theme.fg,
+            font_size: 14,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        t.hits.push((min_rc, ToolsAction::Minimize));
+        t.hits.push((close_rc, ToolsAction::Close));
+
+        let inner_x = 20;
+        let inner_w = w - 40;
+        canvas.fill_rounded_rect(inner_x, 60, inner_w, 120, 10.0, theme.muted_surface);
+        canvas.stroke_rounded_rect(inner_x, 60, inner_w, 120, 10.0, 1.0, theme.line);
+        texts.push(TextDraw {
+            text: "クイック操作".to_owned(),
+            rect: HitRect {
+                x: inner_x + 12,
+                y: 70,
+                w: inner_w - 24,
+                h: 20,
+            },
+            color: theme.gold,
+            font_size: 13,
+            bold: true,
+            flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+        });
+
+        let actions = [
+            ("会話を開く", ToolsAction::OpenBubble),
+            ("設定を開く", ToolsAction::OpenSettings),
+            ("操舵室をブラウザで開く", ToolsAction::OpenBrowser),
+        ];
+        let mut bx = inner_x + 12;
+        for (label, act) in actions {
+            let bw = if act == ToolsAction::OpenBrowser {
+                170
+            } else {
+                100
+            };
+            let rc = HitRect {
+                x: bx,
+                y: 102,
+                w: bw,
+                h: 34,
+            };
+            let bg = if t.hover == Some(act) {
+                theme.gold
+            } else {
+                theme.button_bg
+            };
+            canvas.fill_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, bg);
+            texts.push(TextDraw {
+                text: label.to_owned(),
+                rect: rc,
+                color: theme.button_fg,
+                font_size: 13,
+                bold: true,
+                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            t.hits.push((rc, act));
+            bx += bw + 10;
+        }
+
+        texts.push(TextDraw {
+            text: t.status_text.clone(),
+            rect: HitRect {
+                x: inner_x + 4,
+                y: 200,
+                w: inner_w - 8,
+                h: 60,
+            },
+            color: theme.fg,
+            font_size: 13,
+            bold: false,
+            flags: DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
+        });
+
+        unsafe { present_layered(t.hwnd, &canvas, &texts, None) };
+    });
+}
+
+unsafe extern "system" fn tools_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_LBUTTONDOWN => {
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let is_hit = UI.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .and_then(|ui| ui.tools.as_ref())
+                    .is_some_and(|t| t.hits.iter().any(|(rc, _)| rc.contains(x, y)))
+            });
+            if !is_hit && y <= 50 {
+                let mut cursor: POINT = unsafe { zeroed() };
+                let mut wr: RECT = unsafe { zeroed() };
+                unsafe {
+                    GetCursorPos(&mut cursor);
+                    GetWindowRect(hwnd, &mut wr);
+                    SetCapture(hwnd);
+                }
+                UI.with(|cell| {
+                    if let Some(t) = cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut()) {
+                        t.dragging = true;
+                        t.drag_start_cursor = cursor;
+                        t.drag_start_win = POINT {
+                            x: wr.left,
+                            y: wr.top,
+                        };
+                    }
+                });
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            let move_pos = UI.with(|cell| {
+                let guard = cell.borrow();
+                let t = guard.as_ref()?.tools.as_ref()?;
+                if !t.dragging {
+                    return None;
+                }
+                let mut cursor: POINT = unsafe { zeroed() };
+                unsafe { GetCursorPos(&mut cursor) };
+                Some((
+                    t.drag_start_win.x + (cursor.x - t.drag_start_cursor.x),
+                    t.drag_start_win.y + (cursor.y - t.drag_start_cursor.y),
+                ))
+            });
+            if let Some((nx, ny)) = move_pos {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        nx,
+                        ny,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                return 0;
+            }
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let (changed, over_btn) = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) else {
+                    return (false, false);
+                };
+                let next = t
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|(rc, _)| rc.contains(x, y))
+                    .map(|(_, a)| *a);
+                let changed = next != t.hover;
+                t.hover = next;
+                (changed, next.is_some())
+            });
+            unsafe {
+                SetCursor(LoadCursorW(
+                    null_mut(),
+                    if over_btn { IDC_HAND } else { IDC_ARROW },
+                ));
+            }
+            if changed {
+                redraw_tools();
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            let was_dragging = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                if let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) {
+                    let d = t.dragging;
+                    t.dragging = false;
+                    d
+                } else {
+                    false
+                }
+            });
+            if was_dragging {
+                unsafe { ReleaseCapture() };
+                return 0;
+            }
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let action = UI.with(|cell| {
+                let guard = cell.borrow();
+                let t = guard.as_ref()?.tools.as_ref()?;
+                t.hits
+                    .iter()
+                    .rev()
+                    .find(|(rc, _)| rc.contains(x, y))
+                    .map(|(_, a)| *a)
+            });
+            if let Some(act) = action {
+                match act {
+                    ToolsAction::Close => unsafe {
+                        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                    },
+                    ToolsAction::Minimize => unsafe {
+                        ShowWindow(hwnd, SW_MINIMIZE);
+                    },
+                    ToolsAction::OpenBubble => open_bubble_window(),
+                    ToolsAction::OpenSettings => open_settings_window(),
+                    ToolsAction::OpenBrowser => {
+                        let url = UI.with(|cell| {
+                            cell.borrow()
+                                .as_ref()
+                                .and_then(|ui| ui.prefs.server_url.clone())
+                        });
+                        if let Some(url) = url {
+                            open_url_in_browser(&url);
+                        }
+                    }
+                }
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            UI.with(|cell| {
+                if let Some(t) = cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut()) {
+                    t.dragging = false;
+                }
+            });
+            0
+        }
+        WM_CLOSE => unsafe {
+            DestroyWindow(hwnd);
+            0
+        },
+        WM_DESTROY => {
+            UI.with(|cell| {
+                if let Some(ui) = cell.borrow_mut().as_mut() {
+                    ui.tools = None;
+                }
+            });
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}

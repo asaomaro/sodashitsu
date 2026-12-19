@@ -730,6 +730,7 @@ mod win_gui {
     const PNG_ROBOT: &[u8] = include_bytes!("../assets/captain-robot.png");
 
     struct PortraitState {
+        hwnd: HWND,
         character: String,
         topmost: bool,
         visible: bool,
@@ -741,7 +742,6 @@ mod win_gui {
         drag_moved: bool,
         drag_start_cursor: POINT,
         drag_start_win: POINT,
-        last_bubble_spawn: Option<std::time::Instant>,
     }
 
     struct SettingsUiState {
@@ -1105,59 +1105,59 @@ mod win_gui {
         }
     }
 
-    fn spawn_bubble_anchored(hwnd: HWND, toggle_if_open: bool) {
-        if toggle_if_open {
-            if crate::windows_webview_ui::close_existing_window(
-                crate::windows_webview_ui::CLASS_BUBBLE,
-            ) {
-                return;
-            }
-        } else if crate::windows_webview_ui::focus_existing_window(
-            crate::windows_webview_ui::CLASS_BUBBLE,
-        ) {
-            return;
-        }
-        let now = std::time::Instant::now();
-        let (allow, topmost, url) = PORTRAIT_STATE.with(|cell| {
-            let mut guard = cell.borrow_mut();
-            let Some(st) = guard.as_mut() else {
-                return (false, true, None);
-            };
-            if let Some(prev) = st.last_bubble_spawn
-                && now.duration_since(prev) < std::time::Duration::from_millis(600)
-            {
-                return (false, st.topmost, st.server_url.clone());
-            }
-            st.last_bubble_spawn = Some(now);
-            (true, st.topmost, st.server_url.clone())
+    fn apply_native_prefs_to_portrait(prefs: &crate::windows_native_ui::NativePreferences) {
+        let info = PORTRAIT_STATE.with(|cell| {
+            let guard = cell.borrow();
+            guard
+                .as_ref()
+                .map(|st| (st.hwnd, st.character.clone(), st.topmost))
         });
-        if !allow {
+        let Some((hwnd, cur_char, cur_topmost)) = info else {
             return;
+        };
+        let next_top = prefs.window_layer == "front";
+        if next_top != cur_topmost {
+            PORTRAIT_STATE.with(|cell| {
+                if let Some(st) = cell.borrow_mut().as_mut() {
+                    st.topmost = next_top;
+                }
+            });
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    if next_top {
+                        HWND_TOPMOST
+                    } else {
+                        HWND_NOTOPMOST
+                    },
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
         }
-        let mut rect: RECT = unsafe { zeroed() };
-        let has_rect = unsafe { GetWindowRect(hwnd, &mut rect) != 0 };
-        if let Ok(exe) = std::env::current_exe() {
-            let mut cmd = std::process::Command::new(exe);
-            cmd.arg("bubble");
-            if topmost {
-                cmd.arg("--always-on-top");
-            }
-            if let Some(url) = url {
-                cmd.args(["--url", &url]);
-            }
-            if has_rect && rect.right > rect.left && rect.bottom > rect.top {
-                cmd.args([
-                    "--anchor-x",
-                    &rect.left.to_string(),
-                    "--anchor-y",
-                    &rect.top.to_string(),
-                    "--anchor-w",
-                    &(rect.right - rect.left).to_string(),
-                    "--anchor-h",
-                    &(rect.bottom - rect.top).to_string(),
-                ]);
-            }
-            let _ = cmd.spawn();
+        if prefs.character_id != cur_char
+            && let Some((w, h)) =
+                unsafe { render_layered_portrait(hwnd, &prefs.character_id, false) }
+        {
+            let new_icon = unsafe { create_tray_icon(&prefs.character_id) };
+            PORTRAIT_STATE.with(|cell| {
+                if let Some(st) = cell.borrow_mut().as_mut() {
+                    st.character = prefs.character_id.clone();
+                    st.width = w;
+                    st.height = h;
+                    if !new_icon.is_null() {
+                        unsafe { set_tray_icon(hwnd, new_icon, true) };
+                        if !st.tray_icon.is_null() {
+                            unsafe { DestroyIcon(st.tray_icon) };
+                        }
+                        st.tray_icon = new_icon;
+                    }
+                }
+            });
+            crate::windows_native_ui::on_portrait_moved();
         }
     }
 
@@ -1218,6 +1218,7 @@ mod win_gui {
                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                         );
                     }
+                    crate::windows_native_ui::on_portrait_moved();
                 }
                 0
             }
@@ -1235,7 +1236,7 @@ mod win_gui {
                 });
                 unsafe { ReleaseCapture() };
                 if was_click {
-                    spawn_bubble_anchored(hwnd, true);
+                    crate::windows_native_ui::toggle_bubble_window();
                 }
                 0
             }
@@ -1302,6 +1303,7 @@ mod win_gui {
                                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                                 );
                             }
+                            crate::windows_native_ui::sync_topmost_from_tray(top);
                         }
                     }
                     IDM_RESET_POS => {
@@ -1315,6 +1317,7 @@ mod win_gui {
                         unsafe {
                             SetWindowPos(hwnd, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
                         }
+                        crate::windows_native_ui::on_portrait_moved();
                     }
                     IDM_CHAR_FEMALE | IDM_CHAR_MALE | IDM_CHAR_ROBOT => {
                         let next_char = match id {
@@ -1340,44 +1343,18 @@ mod win_gui {
                                     }
                                 }
                             });
+                            crate::windows_native_ui::sync_character_from_tray(next_char);
+                            crate::windows_native_ui::on_portrait_moved();
                         }
                     }
                     IDM_OPEN_BUBBLE => {
-                        spawn_bubble_anchored(hwnd, false);
+                        crate::windows_native_ui::open_bubble_window();
                     }
                     IDM_OPEN_TOOLS => {
-                        if !crate::windows_webview_ui::focus_existing_window(
-                            crate::windows_webview_ui::CLASS_TOOLS,
-                        ) {
-                            let url = PORTRAIT_STATE.with(|cell| {
-                                cell.borrow().as_ref().and_then(|st| st.server_url.clone())
-                            });
-                            if let Ok(exe) = std::env::current_exe() {
-                                let mut cmd = std::process::Command::new(exe);
-                                cmd.arg("tools");
-                                if let Some(url) = url {
-                                    cmd.args(["--url", &url]);
-                                }
-                                let _ = cmd.spawn();
-                            }
-                        }
+                        crate::windows_native_ui::open_tools_window();
                     }
                     IDM_OPEN_SETTINGS => {
-                        if !crate::windows_webview_ui::focus_existing_window(
-                            crate::windows_webview_ui::CLASS_SETTINGS,
-                        ) {
-                            let url = PORTRAIT_STATE.with(|cell| {
-                                cell.borrow().as_ref().and_then(|st| st.server_url.clone())
-                            });
-                            if let Ok(exe) = std::env::current_exe() {
-                                let mut cmd = std::process::Command::new(exe);
-                                cmd.arg("settings");
-                                if let Some(url) = url {
-                                    cmd.args(["--url", &url]);
-                                }
-                                let _ = cmd.spawn();
-                            }
-                        }
+                        crate::windows_native_ui::open_settings_window();
                     }
                     IDM_OPEN_BROWSER => {
                         let url = PORTRAIT_STATE.with(|cell| {
@@ -1399,15 +1376,7 @@ mod win_gui {
                         }
                     }
                     IDM_EXIT => {
-                        crate::windows_webview_ui::close_existing_window(
-                            crate::windows_webview_ui::CLASS_BUBBLE,
-                        );
-                        crate::windows_webview_ui::close_existing_window(
-                            crate::windows_webview_ui::CLASS_SETTINGS,
-                        );
-                        crate::windows_webview_ui::close_existing_window(
-                            crate::windows_webview_ui::CLASS_TOOLS,
-                        );
+                        crate::windows_native_ui::shutdown_all_windows();
                         unsafe {
                             PostMessageW(hwnd, WM_CLOSE, 0, 0);
                         }
@@ -1421,6 +1390,7 @@ mod win_gui {
                 0
             },
             WM_DESTROY => {
+                crate::windows_native_ui::shutdown_all_windows();
                 unsafe { remove_tray_icon(hwnd) };
                 PORTRAIT_STATE.with(|cell| {
                     if let Some(st) = cell.borrow_mut().take()
@@ -1475,13 +1445,21 @@ mod win_gui {
             if hwnd.is_null() {
                 return Err(AssistantError::Failed("CreateWindowExW failed".into()));
             }
-            let (w, h) = render_layered_portrait(hwnd, character, true).unwrap_or((240, 240));
-            let tray_icon = create_tray_icon(character);
+            let saved = crate::windows_native_ui::load_native_preferences(server_url);
+            let initial_char = if character != "default" && !character.is_empty() {
+                character.to_owned()
+            } else {
+                saved.character_id.clone()
+            };
+            let initial_topmost = always_on_top || saved.window_layer == "front";
+            let (w, h) = render_layered_portrait(hwnd, &initial_char, true).unwrap_or((240, 240));
+            let tray_icon = create_tray_icon(&initial_char);
             set_tray_icon(hwnd, tray_icon, false);
             PORTRAIT_STATE.with(|cell| {
                 *cell.borrow_mut() = Some(PortraitState {
-                    character: character.to_owned(),
-                    topmost: always_on_top,
+                    hwnd,
+                    character: initial_char.clone(),
+                    topmost: initial_topmost,
                     visible: true,
                     width: w,
                     height: h,
@@ -1491,9 +1469,15 @@ mod win_gui {
                     drag_moved: false,
                     drag_start_cursor: POINT { x: 0, y: 0 },
                     drag_start_win: POINT { x: 0, y: 0 },
-                    last_bubble_spawn: None,
                 });
             });
+            crate::windows_native_ui::init_ui_manager(
+                hwnd,
+                &initial_char,
+                initial_topmost,
+                server_url,
+                apply_native_prefs_to_portrait,
+            );
             ShowWindow(hwnd, SW_SHOW);
             let mut msg: MSG = zeroed();
             loop {
@@ -1559,6 +1543,27 @@ mod win_gui {
         }
     }
 
+    fn run_standalone_native_ui(
+        topmost: bool,
+        server_url: Option<&str>,
+        open_fn: fn(),
+    ) -> Result<(), AssistantError> {
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        fn noop(_: &crate::windows_native_ui::NativePreferences) {}
+        crate::windows_native_ui::init_ui_manager(null_mut(), "default", topmost, server_url, noop);
+        open_fn();
+        unsafe {
+            let mut msg: MSG = zeroed();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        Ok(())
+    }
+
     pub fn show_settings_window(
         _path: &Path,
         _is_default_path: bool,
@@ -1566,31 +1571,34 @@ mod win_gui {
         server_url: Option<&str>,
     ) -> Result<(), AssistantError> {
         let topmost = settings.window_layer == "always_on_top";
-        crate::windows_webview_ui::show_settings_webview(topmost, server_url)
+        run_standalone_native_ui(
+            topmost,
+            server_url,
+            crate::windows_native_ui::open_settings_window,
+        )
     }
 
     pub fn show_bubble_window(
         topmost: bool,
         server_url: Option<&str>,
-        anchor: Option<(i32, i32, i32, i32)>,
+        _anchor: Option<(i32, i32, i32, i32)>,
     ) -> Result<(), AssistantError> {
-        let anchor_rect =
-            anchor.map(
-                |(x, y, width, height)| crate::windows_webview_ui::AnchorRect {
-                    x,
-                    y,
-                    width,
-                    height,
-                },
-            );
-        crate::windows_webview_ui::show_bubble_webview(topmost, server_url, anchor_rect)
+        run_standalone_native_ui(
+            topmost,
+            server_url,
+            crate::windows_native_ui::open_bubble_window,
+        )
     }
 
     pub fn show_tools_window(
         topmost: bool,
         server_url: Option<&str>,
     ) -> Result<(), AssistantError> {
-        crate::windows_webview_ui::show_tools_webview(topmost, server_url)
+        run_standalone_native_ui(
+            topmost,
+            server_url,
+            crate::windows_native_ui::open_tools_window,
+        )
     }
 
     unsafe extern "system" fn wnd_proc(
