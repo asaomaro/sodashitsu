@@ -689,25 +689,27 @@ mod win_gui {
         AppendMenuW, CW_USEDEFAULT, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
         DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect,
         GetCursorPos, GetMessageW, GetWindowRect, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO,
-        IDC_ARROW, LoadCursorW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
+        IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
         PostMessageW, PostQuitMessage, RegisterClassW, SPI_GETWORKAREA, SW_HIDE, SW_SHOW,
         SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
-        SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN,
-        TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA,
-        UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
-        WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
-        WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-        WS_OVERLAPPEDWINDOW, WS_POPUP,
+        SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, SystemParametersInfoW,
+        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+        ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND,
+        WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+        WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
     };
 
     const WM_TRAY: u32 = WM_APP + 1;
     const TRAY_UID: u32 = 1;
+    const TIMER_ANIM_ID: usize = 1;
     const IDM_TOGGLE_VISIBILITY: usize = 1001;
     const IDM_TOGGLE_TOPMOST: usize = 1002;
     const IDM_RESET_POS: usize = 1003;
     const IDM_CHAR_FEMALE: usize = 1010;
     const IDM_CHAR_MALE: usize = 1011;
     const IDM_CHAR_ROBOT: usize = 1012;
+    const IDM_CHAR_SODA_ICON: usize = 1013;
     const IDM_OPEN_BUBBLE: usize = 1018;
     const IDM_OPEN_TOOLS: usize = 1019;
     const IDM_OPEN_SETTINGS: usize = 1020;
@@ -736,6 +738,9 @@ mod win_gui {
         visible: bool,
         width: i32,
         height: i32,
+        base_bgra: Vec<u8>,
+        anim_start: std::time::Instant,
+        bounce_start: Option<std::time::Instant>,
         server_url: Option<String>,
         tray_icon: HICON,
         dragging: bool,
@@ -886,8 +891,120 @@ mod win_gui {
         Some(hbm)
     }
 
+    fn rgba_to_premul_bgra(rgba: &[u8]) -> Vec<u8> {
+        let mut out = vec![0u8; rgba.len()];
+        for (src, dst) in rgba.chunks_exact(4).zip(out.chunks_exact_mut(4)) {
+            let a = src[3] as u32;
+            dst[0] = ((src[2] as u32 * a) / 255) as u8;
+            dst[1] = ((src[1] as u32 * a) / 255) as u8;
+            dst[2] = ((src[0] as u32 * a) / 255) as u8;
+            dst[3] = src[3];
+        }
+        out
+    }
+
+    fn decode_character_bgra(
+        character: &str,
+        target_h: u32,
+        angle_rad: f32,
+    ) -> Result<(u32, u32, Vec<u8>), String> {
+        if character == "sodashitsu-icon" {
+            let side = target_h.max(16);
+            let rgba = crate::windows_native_ui::render_sodashitsu_icon_rgba(side, angle_rad);
+            return Ok((side, side, rgba_to_premul_bgra(&rgba)));
+        }
+        decode_scaled_bgra(png_bytes_for(character), target_h)
+    }
+
+    /// Scales a premultiplied BGRA portrait with bottom-right feet anchored (matching `character.js`).
+    fn scale_anchored_bgra(
+        src: &[u8],
+        w: i32,
+        h: i32,
+        sx: f32,
+        sy: f32,
+        center_anchor: bool,
+    ) -> Vec<u8> {
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        let ax = if center_anchor {
+            w as f32 * 0.5
+        } else {
+            w as f32
+        };
+        let ay = if center_anchor {
+            h as f32 * 0.5
+        } else {
+            h as f32
+        };
+        let inv_sx = 1.0 / sx.max(0.1);
+        let inv_sy = 1.0 / sy.max(0.1);
+        for dy in 0..h {
+            let fy = ay + (dy as f32 - ay) * inv_sy;
+            let sy_i = fy.round() as i32;
+            if sy_i < 0 || sy_i >= h {
+                continue;
+            }
+            for dx in 0..w {
+                let fx = ax + (dx as f32 - ax) * inv_sx;
+                let sx_i = fx.round() as i32;
+                if sx_i < 0 || sx_i >= w {
+                    continue;
+                }
+                let si = ((sy_i * w + sx_i) * 4) as usize;
+                let di = ((dy * w + dx) * 4) as usize;
+                out[di..di + 4].copy_from_slice(&src[si..si + 4]);
+            }
+        }
+        out
+    }
+
+    unsafe fn upload_portrait_bgra(hwnd: HWND, w: i32, h: i32, bgra: &[u8], reset_pos: bool) {
+        let screen_dc = unsafe { GetDC(null_mut()) };
+        if screen_dc.is_null() {
+            return;
+        }
+        let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+        let hbm = unsafe { create_bgra_dib(screen_dc, w, h, bgra) };
+        let Some(hbm) = hbm else {
+            unsafe {
+                DeleteDC(mem_dc);
+                ReleaseDC(null_mut(), screen_dc);
+            }
+            return;
+        };
+        let old = unsafe { SelectObject(mem_dc, hbm) };
+        let (x, y) = if reset_pos {
+            bottom_right_pos(w, h)
+        } else {
+            let mut rect: RECT = unsafe { zeroed() };
+            if unsafe { GetWindowRect(hwnd, &mut rect) } != 0 {
+                (rect.left, rect.top)
+            } else {
+                bottom_right_pos(w, h)
+            }
+        };
+        let dst_pt = POINT { x, y };
+        let src_pt = POINT { x: 0, y: 0 };
+        let sz = SIZE { cx: w, cy: h };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        unsafe {
+            UpdateLayeredWindow(
+                hwnd, screen_dc, &dst_pt, &sz, mem_dc, &src_pt, 0, &blend, ULW_ALPHA,
+            );
+            SelectObject(mem_dc, old);
+            DeleteObject(hbm);
+            DeleteDC(mem_dc);
+            ReleaseDC(null_mut(), screen_dc);
+        }
+    }
+
     unsafe fn create_tray_icon(character: &str) -> HICON {
-        let Ok((w, h, bgra)) = decode_scaled_bgra(png_bytes_for(character), 32) else {
+        let Ok((w, h, bgra)) = decode_character_bgra(character, 32, 0.0) else {
             return null_mut();
         };
         let screen_dc = unsafe { GetDC(null_mut()) };
@@ -936,53 +1053,67 @@ mod win_gui {
         hwnd: HWND,
         character: &str,
         reset_pos: bool,
-    ) -> Option<(i32, i32)> {
-        let (w, h, bgra) = decode_scaled_bgra(png_bytes_for(character), 240).ok()?;
+    ) -> Option<(i32, i32, Vec<u8>)> {
+        let target_h = if character == "sodashitsu-icon" {
+            192
+        } else {
+            240
+        };
+        let (w, h, bgra) = decode_character_bgra(character, target_h, 0.0).ok()?;
         let w = w as i32;
         let h = h as i32;
-        let screen_dc = unsafe { GetDC(null_mut()) };
-        if screen_dc.is_null() {
-            return None;
-        }
-        let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
-        let hbm = unsafe { create_bgra_dib(screen_dc, w, h, &bgra) };
-        let Some(hbm) = hbm else {
-            unsafe {
-                DeleteDC(mem_dc);
-                ReleaseDC(null_mut(), screen_dc);
+        unsafe { upload_portrait_bgra(hwnd, w, h, &bgra, reset_pos) };
+        Some((w, h, bgra))
+    }
+
+    fn tick_portrait_animation(hwnd: HWND) {
+        let frame = PORTRAIT_STATE.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let st = guard.as_mut()?;
+            if !st.visible || st.dragging || st.width <= 0 || st.height <= 0 {
+                return None;
             }
-            return None;
-        };
-        let old = unsafe { SelectObject(mem_dc, hbm) };
-        let (x, y) = if reset_pos {
-            bottom_right_pos(w, h)
-        } else {
-            let mut rect: RECT = unsafe { zeroed() };
-            if unsafe { GetWindowRect(hwnd, &mut rect) } != 0 {
-                (rect.left, rect.top)
+            let now = std::time::Instant::now();
+            let t_ms = now.duration_since(st.anim_start).as_secs_f32() * 1000.0;
+            let bounce_beat = if let Some(bs) = st.bounce_start {
+                let elapsed = now.duration_since(bs).as_secs_f32() * 1000.0;
+                if elapsed < 900.0 {
+                    (elapsed / 180.0 * std::f32::consts::PI).sin().abs() * (-elapsed / 320.0).exp()
+                } else {
+                    st.bounce_start = None;
+                    0.0
+                }
             } else {
-                bottom_right_pos(w, h)
+                0.0
+            };
+            if st.character == "sodashitsu-icon" {
+                let angle = (t_ms / 16000.0) * std::f32::consts::TAU;
+                let rgba =
+                    crate::windows_native_ui::render_sodashitsu_icon_rgba(st.width as u32, angle);
+                let mut bgra = rgba_to_premul_bgra(&rgba);
+                if bounce_beat > 0.001 {
+                    let s = 1.0 - 0.065 * bounce_beat;
+                    bgra = scale_anchored_bgra(&bgra, st.width, st.height, s, s, true);
+                }
+                Some((st.width, st.height, bgra))
+            } else {
+                if st.base_bgra.is_empty() {
+                    return None;
+                }
+                let phase = (t_ms / 1150.0 + 0.6).sin();
+                let mut sx = 1.0 - 0.004 * (1.0 - phase) * 0.5;
+                let mut sy = 1.0 - 0.009 * (1.0 + phase) * 0.5;
+                if bounce_beat > 0.001 {
+                    sy -= 0.065 * bounce_beat;
+                    sx -= 0.012 * bounce_beat;
+                }
+                let bgra = scale_anchored_bgra(&st.base_bgra, st.width, st.height, sx, sy, false);
+                Some((st.width, st.height, bgra))
             }
-        };
-        let pt_dst = POINT { x, y };
-        let sz = SIZE { cx: w, cy: h };
-        let pt_src = POINT { x: 0, y: 0 };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
-        unsafe {
-            UpdateLayeredWindow(
-                hwnd, screen_dc, &pt_dst, &sz, mem_dc, &pt_src, 0, &blend, ULW_ALPHA,
-            );
-            SelectObject(mem_dc, old);
-            DeleteObject(hbm);
-            DeleteDC(mem_dc);
-            ReleaseDC(null_mut(), screen_dc);
+        });
+        if let Some((w, h, bgra)) = frame {
+            unsafe { upload_portrait_bgra(hwnd, w, h, &bgra, false) };
         }
-        Some((w, h))
     }
 
     unsafe fn set_tray_icon(hwnd: HWND, icon: HICON, modify: bool) {
@@ -1078,6 +1209,16 @@ mod win_gui {
             IDM_CHAR_ROBOT,
             "ロボット船長",
         );
+        add_item(
+            MF_STRING
+                | if character == "sodashitsu-icon" {
+                    MF_CHECKED
+                } else {
+                    MF_UNCHECKED
+                },
+            IDM_CHAR_SODA_ICON,
+            "操舵室アイコン",
+        );
         unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
         add_item(MF_STRING, IDM_OPEN_BUBBLE, "会話を開く...");
         add_item(MF_STRING, IDM_OPEN_TOOLS, "ツールを開く...");
@@ -1139,7 +1280,7 @@ mod win_gui {
             }
         }
         if prefs.character_id != cur_char
-            && let Some((w, h)) =
+            && let Some((w, h, bgra)) =
                 unsafe { render_layered_portrait(hwnd, &prefs.character_id, false) }
         {
             let new_icon = unsafe { create_tray_icon(&prefs.character_id) };
@@ -1148,6 +1289,8 @@ mod win_gui {
                     st.character = prefs.character_id.clone();
                     st.width = w;
                     st.height = h;
+                    st.base_bgra = bgra;
+                    st.bounce_start = Some(std::time::Instant::now());
                     if !new_icon.is_null() {
                         unsafe { set_tray_icon(hwnd, new_icon, true) };
                         if !st.tray_icon.is_null() {
@@ -1236,7 +1379,19 @@ mod win_gui {
                 });
                 unsafe { ReleaseCapture() };
                 if was_click {
+                    PORTRAIT_STATE.with(|cell| {
+                        if let Some(st) = cell.borrow_mut().as_mut() {
+                            st.bounce_start = Some(std::time::Instant::now());
+                        }
+                    });
+                    tick_portrait_animation(hwnd);
                     crate::windows_native_ui::toggle_bubble_window();
+                }
+                0
+            }
+            WM_TIMER => {
+                if wparam == TIMER_ANIM_ID {
+                    tick_portrait_animation(hwnd);
                 }
                 0
             }
@@ -1319,13 +1474,14 @@ mod win_gui {
                         }
                         crate::windows_native_ui::on_portrait_moved();
                     }
-                    IDM_CHAR_FEMALE | IDM_CHAR_MALE | IDM_CHAR_ROBOT => {
+                    IDM_CHAR_FEMALE | IDM_CHAR_MALE | IDM_CHAR_ROBOT | IDM_CHAR_SODA_ICON => {
                         let next_char = match id {
                             IDM_CHAR_MALE => "captain-male",
                             IDM_CHAR_ROBOT => "captain-robot",
+                            IDM_CHAR_SODA_ICON => "sodashitsu-icon",
                             _ => "captain-female",
                         };
-                        if let Some((w, h)) =
+                        if let Some((w, h, bgra)) =
                             unsafe { render_layered_portrait(hwnd, next_char, false) }
                         {
                             let new_icon = unsafe { create_tray_icon(next_char) };
@@ -1334,6 +1490,8 @@ mod win_gui {
                                     st.character = next_char.to_owned();
                                     st.width = w;
                                     st.height = h;
+                                    st.base_bgra = bgra;
+                                    st.bounce_start = Some(std::time::Instant::now());
                                     if !new_icon.is_null() {
                                         unsafe { set_tray_icon(hwnd, new_icon, true) };
                                         if !st.tray_icon.is_null() {
@@ -1390,6 +1548,7 @@ mod win_gui {
                 0
             },
             WM_DESTROY => {
+                unsafe { KillTimer(hwnd, TIMER_ANIM_ID) };
                 crate::windows_native_ui::shutdown_all_windows();
                 unsafe { remove_tray_icon(hwnd) };
                 PORTRAIT_STATE.with(|cell| {
@@ -1452,7 +1611,8 @@ mod win_gui {
                 saved.character_id.clone()
             };
             let initial_topmost = always_on_top || saved.window_layer == "front";
-            let (w, h) = render_layered_portrait(hwnd, &initial_char, true).unwrap_or((240, 240));
+            let (w, h, base_bgra) = render_layered_portrait(hwnd, &initial_char, true)
+                .unwrap_or_else(|| (240, 240, Vec::new()));
             let tray_icon = create_tray_icon(&initial_char);
             set_tray_icon(hwnd, tray_icon, false);
             PORTRAIT_STATE.with(|cell| {
@@ -1463,6 +1623,9 @@ mod win_gui {
                     visible: true,
                     width: w,
                     height: h,
+                    base_bgra,
+                    anim_start: std::time::Instant::now(),
+                    bounce_start: None,
                     server_url: server_url.map(ToOwned::to_owned),
                     tray_icon,
                     dragging: false,
@@ -1479,6 +1642,7 @@ mod win_gui {
                 apply_native_prefs_to_portrait,
             );
             ShowWindow(hwnd, SW_SHOW);
+            SetTimer(hwnd, TIMER_ANIM_ID, 40, None);
             let mut msg: MSG = zeroed();
             loop {
                 let res = GetMessageW(&mut msg, null_mut(), 0, 0);

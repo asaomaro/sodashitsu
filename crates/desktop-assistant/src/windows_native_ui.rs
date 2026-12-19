@@ -34,14 +34,14 @@ use windows_sys::Win32::{
         WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowRect,
             GetWindowTextLengthW, GetWindowTextW, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
-            IDC_HAND, IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassW,
-            SPI_GETWORKAREA, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor,
-            SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
-            ULW_ALPHA, UpdateLayeredWindow, WM_CAPTURECHANGED, WM_CLOSE, WM_CTLCOLOREDIT,
-            WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETFONT,
-            WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-            WS_VISIBLE, WS_VSCROLL,
+            IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IsWindow,
+            IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassW, SPI_GETWORKAREA, SW_HIDE,
+            SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos,
+            SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow,
+            WM_CAPTURECHANGED, WM_CLOSE, WM_CTLCOLOREDIT, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP,
+            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETFONT, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
+            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE, WS_VSCROLL,
         },
     },
 };
@@ -235,6 +235,7 @@ fn captain_name(character_id: &str) -> &'static str {
     match character_id {
         "captain-male" => "男性船長",
         "captain-robot" => "ロボット船長",
+        "sodashitsu-icon" => "操舵室アイコン",
         _ => "女性船長",
     }
 }
@@ -247,12 +248,132 @@ fn png_bytes_for(character_id: &str) -> &'static [u8] {
     }
 }
 
+fn dist_point_to_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let abx = bx - ax;
+    let aby = by - ay;
+    let len2 = abx * abx + aby * aby;
+    let t = if len2 > 0.0 {
+        (((px - ax) * abx + (py - ay) * aby) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let cx = ax + abx * t;
+    let cy = ay + aby * t;
+    ((px - cx).powi(2) + (py - cy).powi(2)).sqrt()
+}
+
+/// Renders `sodashitsu-icon.svg` mathematically at `size x size` (straight RGBA8),
+/// optionally rotated around center by `angle_rad`.
+pub fn render_sodashitsu_icon_rgba(size: u32, angle_rad: f32) -> Vec<u8> {
+    let n = size.max(1);
+    let mut out = vec![0u8; (n * n * 4) as usize];
+    let scale = 64.0 / n as f32;
+    let px_unit = scale;
+    let (sin_a, cos_a) = (-angle_rad).sin_cos();
+
+    let blend_over = |dst: &mut [f32; 4], c: [u8; 3], cov: f32| {
+        let sa = cov.clamp(0.0, 1.0);
+        if sa <= 0.0 {
+            return;
+        }
+        let inv = 1.0 - sa;
+        dst[0] = c[0] as f32 * sa + dst[0] * inv;
+        dst[1] = c[1] as f32 * sa + dst[1] * inv;
+        dst[2] = c[2] as f32 * sa + dst[2] * inv;
+        dst[3] = sa + dst[3] * inv;
+    };
+
+    let c_teal = [0x2B, 0xD1, 0xB8];
+    let c_sector = [0x1D, 0x5D, 0x6E];
+    let c_gold = [0xC8, 0x92, 0x3A];
+    let c_hub = [0x0F, 0x22, 0x30];
+
+    for py in 0..n {
+        for px in 0..n {
+            let ux = (px as f32 + 0.5) * scale - 32.0;
+            let uy = (py as f32 + 0.5) * scale - 32.0;
+            let rx = ux * cos_a - uy * sin_a;
+            let ry = ux * sin_a + uy * cos_a;
+            let vx = rx + 32.0;
+            let vy = ry + 32.0;
+            let r = (rx * rx + ry * ry).sqrt();
+
+            let mut acc = [0.0f32; 4]; // premultiplied RGBA (rgb in 0..255, a in 0..1)
+
+            // 1. Ring sectors between r=9 and r=23
+            let d_ring = (r - 23.0).max(9.0 - r);
+            let cov_ring = (0.5 - d_ring / px_unit).clamp(0.0, 1.0);
+            if cov_ring > 0.0 {
+                // Top-right 45deg sector (from 12 o'clock to 1:30): rx >= 0, ry <= 0, rx <= -ry
+                let in_accent = rx >= 0.0 && ry <= 0.0 && rx <= -ry;
+                blend_over(
+                    &mut acc,
+                    if in_accent { c_teal } else { c_sector },
+                    cov_ring,
+                );
+            }
+
+            // 2. 4 gold wheel spokes (stroke-width 3, round caps)
+            let d_spokes = dist_point_to_segment(vx, vy, 32.0, 3.0, 32.0, 61.0)
+                .min(dist_point_to_segment(vx, vy, 3.0, 32.0, 61.0, 32.0))
+                .min(dist_point_to_segment(vx, vy, 11.5, 11.5, 52.5, 52.5))
+                .min(dist_point_to_segment(vx, vy, 52.5, 11.5, 11.5, 52.5))
+                - 1.5;
+            let cov_spokes = (0.5 - d_spokes / px_unit).clamp(0.0, 1.0);
+            if cov_spokes > 0.0 {
+                blend_over(&mut acc, c_gold, cov_spokes);
+            }
+
+            // 3. Outer gold circle (r=23, stroke-width=4)
+            let d_outer_stroke = (r - 23.0).abs() - 2.0;
+            let cov_outer = (0.5 - d_outer_stroke / px_unit).clamp(0.0, 1.0);
+            if cov_outer > 0.0 {
+                blend_over(&mut acc, c_gold, cov_outer);
+            }
+
+            // 4. Center hub fill (r=9.5, #0f2230) + gold border (stroke-width=2.6)
+            let cov_hub = (0.5 - (r - 9.5) / px_unit).clamp(0.0, 1.0);
+            if cov_hub > 0.0 {
+                blend_over(&mut acc, c_hub, cov_hub);
+            }
+            let d_hub_stroke = (r - 9.5).abs() - 1.3;
+            let cov_hub_stroke = (0.5 - d_hub_stroke / px_unit).clamp(0.0, 1.0);
+            if cov_hub_stroke > 0.0 {
+                blend_over(&mut acc, c_gold, cov_hub_stroke);
+            }
+
+            // 5. Center `>_` prompt (#2bd1b8, stroke-width 2.2)
+            let d_prompt = dist_point_to_segment(vx, vy, 27.8, 28.3, 31.0, 31.3)
+                .min(dist_point_to_segment(vx, vy, 31.0, 31.3, 27.8, 34.3))
+                .min(dist_point_to_segment(vx, vy, 32.3, 35.0, 36.5, 35.0))
+                - 1.1;
+            let cov_prompt = (0.5 - d_prompt / px_unit).clamp(0.0, 1.0);
+            if cov_prompt > 0.0 {
+                blend_over(&mut acc, c_teal, cov_prompt);
+            }
+
+            let idx = ((py * n + px) * 4) as usize;
+            if acc[3] > 0.001 {
+                out[idx] = (acc[0] / acc[3]).round().clamp(0.0, 255.0) as u8;
+                out[idx + 1] = (acc[1] / acc[3]).round().clamp(0.0, 255.0) as u8;
+                out[idx + 2] = (acc[2] / acc[3]).round().clamp(0.0, 255.0) as u8;
+                out[idx + 3] = (acc[3] * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
 /// Decoded RGBA8 thumbnail scaled to fit `(max_w, max_h)` preserving aspect ratio.
 fn decode_portrait_thumb(
     character_id: &str,
     max_w: u32,
     max_h: u32,
 ) -> Option<(u32, u32, Vec<u8>)> {
+    if character_id == "sodashitsu-icon" {
+        let side = max_w.min(max_h).max(16);
+        return Some((side, side, render_sodashitsu_icon_rgba(side, 0.0)));
+    }
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes_for(character_id)));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
@@ -679,6 +800,114 @@ enum BubbleAction {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum ResizeEdge {
+    N,
+    NE,
+    E,
+    SE,
+    S,
+    SW,
+    W,
+    NW,
+}
+
+fn cursor_for_resize(edge: ResizeEdge) -> *const u16 {
+    match edge {
+        ResizeEdge::N | ResizeEdge::S => IDC_SIZENS,
+        ResizeEdge::E | ResizeEdge::W => IDC_SIZEWE,
+        ResizeEdge::NW | ResizeEdge::SE => IDC_SIZENWSE,
+        ResizeEdge::NE | ResizeEdge::SW => IDC_SIZENESW,
+    }
+}
+
+fn hit_bubble_resize(x: i32, y: i32, _w: i32, h: i32) -> Option<ResizeEdge> {
+    if x < 24 && y < 24 {
+        Some(ResizeEdge::NW)
+    } else if y < 12 {
+        Some(ResizeEdge::N)
+    } else if x < 12 && y < h - 16 {
+        Some(ResizeEdge::W)
+    } else {
+        None
+    }
+}
+
+fn hit_window_resize(x: i32, y: i32, w: i32, h: i32) -> Option<ResizeEdge> {
+    let corner = 14;
+    let edge = 8;
+    let left = x < corner;
+    let right = x >= w - corner;
+    let top = y < corner;
+    let bottom = y >= h - corner;
+    if top && left {
+        return Some(ResizeEdge::NW);
+    }
+    if top && right {
+        return Some(ResizeEdge::NE);
+    }
+    if bottom && left {
+        return Some(ResizeEdge::SW);
+    }
+    if bottom && right {
+        return Some(ResizeEdge::SE);
+    }
+    if y < edge {
+        return Some(ResizeEdge::N);
+    }
+    if y >= h - edge {
+        return Some(ResizeEdge::S);
+    }
+    if x < edge {
+        return Some(ResizeEdge::W);
+    }
+    if x >= w - edge {
+        return Some(ResizeEdge::E);
+    }
+    None
+}
+
+fn compute_resized_rect(
+    start: RECT,
+    edge: ResizeEdge,
+    dx: i32,
+    dy: i32,
+    min_w: i32,
+    min_h: i32,
+) -> RECT {
+    let area = work_area_rect();
+    let min_w = min_w.min((area.right - area.left).max(200));
+    let min_h = min_h.min((area.bottom - area.top).max(200));
+    let mut left = start.left;
+    let mut right = start.right;
+    let mut top = start.top;
+    let mut bottom = start.bottom;
+    match edge {
+        ResizeEdge::N | ResizeEdge::NW | ResizeEdge::NE => {
+            top = (start.top + dy).clamp(area.top, bottom - min_h);
+        }
+        ResizeEdge::S | ResizeEdge::SW | ResizeEdge::SE => {
+            bottom = (start.bottom + dy).clamp(top + min_h, area.bottom);
+        }
+        _ => {}
+    }
+    match edge {
+        ResizeEdge::W | ResizeEdge::NW | ResizeEdge::SW => {
+            left = (start.left + dx).clamp(area.left, right - min_w);
+        }
+        ResizeEdge::E | ResizeEdge::NE | ResizeEdge::SE => {
+            right = (start.right + dx).clamp(left + min_w, area.right);
+        }
+        _ => {}
+    }
+    RECT {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum SettingsAction {
     Close,
     Minimize,
@@ -687,6 +916,7 @@ enum SettingsAction {
     CharFemale,
     CharMale,
     CharRobot,
+    CharSodaIcon,
     LayerFront,
     LayerNormal,
     Save,
@@ -709,6 +939,8 @@ struct BubbleState {
     edit_bg_brush: HBRUSH,
     width: i32,
     height: i32,
+    normal_width: i32,
+    normal_height: i32,
     maximized: bool,
     scroll_y: i32,
     max_scroll: i32,
@@ -719,6 +951,9 @@ struct BubbleState {
     hits: Vec<(HitRect, BubbleAction)>,
     hover: Option<BubbleAction>,
     input_rect_in_win: Option<HitRect>,
+    resizing: Option<ResizeEdge>,
+    resize_start_cursor: POINT,
+    resize_start_rect: RECT,
 }
 
 struct SettingsState {
@@ -732,6 +967,8 @@ struct SettingsState {
     dragging: bool,
     drag_start_cursor: POINT,
     drag_start_win: POINT,
+    resizing: Option<ResizeEdge>,
+    resize_start_rect: RECT,
 }
 
 struct ToolsState {
@@ -744,6 +981,8 @@ struct ToolsState {
     dragging: bool,
     drag_start_cursor: POINT,
     drag_start_win: POINT,
+    resizing: Option<ResizeEdge>,
+    resize_start_rect: RECT,
 }
 
 struct UiManager {
@@ -1054,6 +1293,8 @@ fn create_bubble_window() -> Result<(), AssistantError> {
         edit_bg_brush,
         width: w,
         height: h,
+        normal_width: w,
+        normal_height: h,
         maximized: false,
         scroll_y: 0,
         max_scroll: 0,
@@ -1067,6 +1308,14 @@ fn create_bubble_window() -> Result<(), AssistantError> {
         hits: Vec::new(),
         hover: None,
         input_rect_in_win: None,
+        resizing: None,
+        resize_start_cursor: POINT { x: 0, y: 0 },
+        resize_start_rect: RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
     };
     UI.with(|cell| {
         if let Some(ui) = cell.borrow_mut().as_mut() {
@@ -1086,7 +1335,8 @@ fn reposition_bubble_above_portrait() {
         let Some(b) = ui.bubble.as_mut() else {
             return;
         };
-        let (x, y, w, h) = compute_bubble_rect(portrait_hwnd, 400, 640, b.maximized);
+        let (x, y, w, h) =
+            compute_bubble_rect(portrait_hwnd, b.normal_width, b.normal_height, b.maximized);
         b.width = w;
         b.height = h;
         unsafe {
@@ -1679,29 +1929,107 @@ unsafe extern "system" fn bubble_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
-        WM_MOUSEMOVE => {
+        WM_LBUTTONDOWN => {
             let x = (lparam & 0xFFFF) as i16 as i32;
             let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
-            let (changed, over_btn) = UI.with(|cell| {
+            let edge = UI.with(|cell| {
+                let guard = cell.borrow();
+                let b = guard.as_ref()?.bubble.as_ref()?;
+                if b.maximized {
+                    return None;
+                }
+                hit_bubble_resize(x, y, b.width, b.height)
+            });
+            if let Some(edge) = edge {
+                let mut cursor: POINT = unsafe { zeroed() };
+                let mut wr: RECT = unsafe { zeroed() };
+                unsafe {
+                    GetCursorPos(&mut cursor);
+                    GetWindowRect(hwnd, &mut wr);
+                    SetCapture(hwnd);
+                }
+                UI.with(|cell| {
+                    if let Some(b) = cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut()) {
+                        b.resizing = Some(edge);
+                        b.resize_start_cursor = cursor;
+                        b.resize_start_rect = wr;
+                    }
+                });
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            let resized = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let b = guard.as_mut()?.bubble.as_mut()?;
+                let edge = b.resizing?;
+                let mut cursor: POINT = unsafe { zeroed() };
+                unsafe { GetCursorPos(&mut cursor) };
+                let next = compute_resized_rect(
+                    b.resize_start_rect,
+                    edge,
+                    cursor.x - b.resize_start_cursor.x,
+                    cursor.y - b.resize_start_cursor.y,
+                    320,
+                    420,
+                );
+                let nw = next.right - next.left;
+                let nh = next.bottom - next.top;
+                b.width = nw;
+                b.height = nh;
+                b.normal_width = nw;
+                b.normal_height = nh;
+                Some((next.left, next.top, nw, nh))
+            });
+            if let Some((nx, ny, nw, nh)) = resized {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        nx,
+                        ny,
+                        nw,
+                        nh,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                redraw_bubble();
+                return 0;
+            }
+            let x = (lparam & 0xFFFF) as i16 as i32;
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let (changed, over_btn, edge) = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let Some(b) = guard.as_mut().and_then(|ui| ui.bubble.as_mut()) else {
-                    return (false, false);
+                    return (false, false, None);
                 };
-                let next = b
-                    .hits
-                    .iter()
-                    .rev()
-                    .find(|(rc, _)| rc.contains(x, y))
-                    .map(|(_, a)| *a);
+                let edge = if b.maximized {
+                    None
+                } else {
+                    hit_bubble_resize(x, y, b.width, b.height)
+                };
+                let next = if edge.is_some() {
+                    None
+                } else {
+                    b.hits
+                        .iter()
+                        .rev()
+                        .find(|(rc, _)| rc.contains(x, y))
+                        .map(|(_, a)| *a)
+                };
                 let changed = next != b.hover;
                 b.hover = next;
-                (changed, next.is_some())
+                (changed, next.is_some(), edge)
             });
             unsafe {
-                SetCursor(LoadCursorW(
-                    null_mut(),
-                    if over_btn { IDC_HAND } else { IDC_ARROW },
-                ));
+                let cur = if let Some(e) = edge {
+                    cursor_for_resize(e)
+                } else if over_btn {
+                    IDC_HAND
+                } else {
+                    IDC_ARROW
+                };
+                SetCursor(LoadCursorW(null_mut(), cur));
             }
             if changed {
                 redraw_bubble();
@@ -1709,6 +2037,18 @@ unsafe extern "system" fn bubble_wnd_proc(
             0
         }
         WM_LBUTTONUP => {
+            let was_resizing = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                if let Some(b) = guard.as_mut().and_then(|ui| ui.bubble.as_mut()) {
+                    b.resizing.take().is_some()
+                } else {
+                    false
+                }
+            });
+            if was_resizing {
+                unsafe { ReleaseCapture() };
+                return 0;
+            }
             let x = (lparam & 0xFFFF) as i16 as i32;
             let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
             let action = UI.with(|cell| {
@@ -1779,6 +2119,14 @@ unsafe extern "system" fn bubble_wnd_proc(
                 }
             });
             redraw_bubble();
+            0
+        }
+        WM_CAPTURECHANGED => {
+            UI.with(|cell| {
+                if let Some(b) = cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut()) {
+                    b.resizing = None;
+                }
+            });
             0
         }
         WM_CLOSE => {
@@ -1866,6 +2214,13 @@ pub fn open_settings_window() {
                 dragging: false,
                 drag_start_cursor: POINT { x: 0, y: 0 },
                 drag_start_win: POINT { x: 0, y: 0 },
+                resizing: None,
+                resize_start_rect: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
             });
         }
     });
@@ -2033,7 +2388,8 @@ fn redraw_settings() {
                     "女性船長",
                     SettingsAction::CharFemale,
                     s.draft.character_id != "captain-male"
-                        && s.draft.character_id != "captain-robot",
+                        && s.draft.character_id != "captain-robot"
+                        && s.draft.character_id != "sodashitsu-icon",
                 ),
                 (
                     "男性船長",
@@ -2044,6 +2400,11 @@ fn redraw_settings() {
                     "ロボット船長",
                     SettingsAction::CharRobot,
                     s.draft.character_id == "captain-robot",
+                ),
+                (
+                    "操舵室",
+                    SettingsAction::CharSodaIcon,
+                    s.draft.character_id == "sodashitsu-icon",
                 ),
             ],
             cy,
@@ -2211,13 +2572,35 @@ unsafe extern "system" fn settings_wnd_proc(
         WM_LBUTTONDOWN => {
             let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
             let x = (lparam & 0xFFFF) as i16 as i32;
-            let is_hit = UI.with(|cell| {
-                cell.borrow()
-                    .as_ref()
-                    .and_then(|ui| ui.settings.as_ref())
-                    .is_some_and(|s| s.hits.iter().any(|(rc, _)| rc.contains(x, y)))
+            let (resize_edge, is_hit) = UI.with(|cell| {
+                let guard = cell.borrow();
+                let Some(s) = guard.as_ref().and_then(|ui| ui.settings.as_ref()) else {
+                    return (None, false);
+                };
+                let edge = hit_window_resize(x, y, s.width, s.height);
+                let hit = s.hits.iter().any(|(rc, _)| rc.contains(x, y));
+                (edge, hit)
             });
-            if !is_hit && y <= 50 {
+            if let Some(edge) = resize_edge {
+                let mut cursor: POINT = unsafe { zeroed() };
+                let mut wr: RECT = unsafe { zeroed() };
+                unsafe {
+                    GetCursorPos(&mut cursor);
+                    GetWindowRect(hwnd, &mut wr);
+                    SetCapture(hwnd);
+                }
+                UI.with(|cell| {
+                    if let Some(s) = cell
+                        .borrow_mut()
+                        .as_mut()
+                        .and_then(|ui| ui.settings.as_mut())
+                    {
+                        s.resizing = Some(edge);
+                        s.drag_start_cursor = cursor;
+                        s.resize_start_rect = wr;
+                    }
+                });
+            } else if !is_hit && y <= 50 {
                 let mut cursor: POINT = unsafe { zeroed() };
                 let mut wr: RECT = unsafe { zeroed() };
                 unsafe {
@@ -2243,6 +2626,41 @@ unsafe extern "system" fn settings_wnd_proc(
             0
         }
         WM_MOUSEMOVE => {
+            let resized = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let s = guard.as_mut()?.settings.as_mut()?;
+                let edge = s.resizing?;
+                let mut cursor: POINT = unsafe { zeroed() };
+                unsafe { GetCursorPos(&mut cursor) };
+                let next = compute_resized_rect(
+                    s.resize_start_rect,
+                    edge,
+                    cursor.x - s.drag_start_cursor.x,
+                    cursor.y - s.drag_start_cursor.y,
+                    360,
+                    360,
+                );
+                let nw = next.right - next.left;
+                let nh = next.bottom - next.top;
+                s.width = nw;
+                s.height = nh;
+                Some((next.left, next.top, nw, nh))
+            });
+            if let Some((nx, ny, nw, nh)) = resized {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        nx,
+                        ny,
+                        nw,
+                        nh,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                redraw_settings();
+                return 0;
+            }
             let move_pos = UI.with(|cell| {
                 let guard = cell.borrow();
                 let s = guard.as_ref()?.settings.as_ref()?;
@@ -2272,26 +2690,34 @@ unsafe extern "system" fn settings_wnd_proc(
             }
             let x = (lparam & 0xFFFF) as i16 as i32;
             let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
-            let (changed, over_btn) = UI.with(|cell| {
+            let (changed, over_btn, edge) = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) else {
-                    return (false, false);
+                    return (false, false, None);
                 };
-                let next = s
-                    .hits
-                    .iter()
-                    .rev()
-                    .find(|(rc, _)| rc.contains(x, y))
-                    .map(|(_, a)| *a);
+                let edge = hit_window_resize(x, y, s.width, s.height);
+                let next = if edge.is_some() {
+                    None
+                } else {
+                    s.hits
+                        .iter()
+                        .rev()
+                        .find(|(rc, _)| rc.contains(x, y))
+                        .map(|(_, a)| *a)
+                };
                 let changed = next != s.hover;
                 s.hover = next;
-                (changed, next.is_some())
+                (changed, next.is_some(), edge)
             });
             unsafe {
-                SetCursor(LoadCursorW(
-                    null_mut(),
-                    if over_btn { IDC_HAND } else { IDC_ARROW },
-                ));
+                let cur = if let Some(e) = edge {
+                    cursor_for_resize(e)
+                } else if over_btn {
+                    IDC_HAND
+                } else {
+                    IDC_ARROW
+                };
+                SetCursor(LoadCursorW(null_mut(), cur));
             }
             if changed {
                 redraw_settings();
@@ -2302,7 +2728,7 @@ unsafe extern "system" fn settings_wnd_proc(
             let was_dragging = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 if let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) {
-                    let d = s.dragging;
+                    let d = s.dragging || s.resizing.take().is_some();
                     s.dragging = false;
                     d
                 } else {
@@ -2392,6 +2818,18 @@ unsafe extern "system" fn settings_wnd_proc(
                         });
                         redraw_settings();
                     }
+                    SettingsAction::CharSodaIcon => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.character_id = "sodashitsu-icon".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
                     SettingsAction::LayerFront => {
                         UI.with(|cell| {
                             if let Some(s) = cell
@@ -2429,6 +2867,7 @@ unsafe extern "system" fn settings_wnd_proc(
                     .and_then(|ui| ui.settings.as_mut())
                 {
                     s.dragging = false;
+                    s.resizing = None;
                 }
             });
             0
@@ -2518,6 +2957,13 @@ pub fn open_tools_window() {
                 dragging: false,
                 drag_start_cursor: POINT { x: 0, y: 0 },
                 drag_start_win: POINT { x: 0, y: 0 },
+                resizing: None,
+                resize_start_rect: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
             });
         }
     });
@@ -2686,13 +3132,31 @@ unsafe extern "system" fn tools_wnd_proc(
         WM_LBUTTONDOWN => {
             let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
             let x = (lparam & 0xFFFF) as i16 as i32;
-            let is_hit = UI.with(|cell| {
-                cell.borrow()
-                    .as_ref()
-                    .and_then(|ui| ui.tools.as_ref())
-                    .is_some_and(|t| t.hits.iter().any(|(rc, _)| rc.contains(x, y)))
+            let (resize_edge, is_hit) = UI.with(|cell| {
+                let guard = cell.borrow();
+                let Some(t) = guard.as_ref().and_then(|ui| ui.tools.as_ref()) else {
+                    return (None, false);
+                };
+                let edge = hit_window_resize(x, y, t.width, t.height);
+                let hit = t.hits.iter().any(|(rc, _)| rc.contains(x, y));
+                (edge, hit)
             });
-            if !is_hit && y <= 50 {
+            if let Some(edge) = resize_edge {
+                let mut cursor: POINT = unsafe { zeroed() };
+                let mut wr: RECT = unsafe { zeroed() };
+                unsafe {
+                    GetCursorPos(&mut cursor);
+                    GetWindowRect(hwnd, &mut wr);
+                    SetCapture(hwnd);
+                }
+                UI.with(|cell| {
+                    if let Some(t) = cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut()) {
+                        t.resizing = Some(edge);
+                        t.drag_start_cursor = cursor;
+                        t.resize_start_rect = wr;
+                    }
+                });
+            } else if !is_hit && y <= 50 {
                 let mut cursor: POINT = unsafe { zeroed() };
                 let mut wr: RECT = unsafe { zeroed() };
                 unsafe {
@@ -2714,6 +3178,41 @@ unsafe extern "system" fn tools_wnd_proc(
             0
         }
         WM_MOUSEMOVE => {
+            let resized = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let t = guard.as_mut()?.tools.as_mut()?;
+                let edge = t.resizing?;
+                let mut cursor: POINT = unsafe { zeroed() };
+                unsafe { GetCursorPos(&mut cursor) };
+                let next = compute_resized_rect(
+                    t.resize_start_rect,
+                    edge,
+                    cursor.x - t.drag_start_cursor.x,
+                    cursor.y - t.drag_start_cursor.y,
+                    360,
+                    300,
+                );
+                let nw = next.right - next.left;
+                let nh = next.bottom - next.top;
+                t.width = nw;
+                t.height = nh;
+                Some((next.left, next.top, nw, nh))
+            });
+            if let Some((nx, ny, nw, nh)) = resized {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        nx,
+                        ny,
+                        nw,
+                        nh,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                redraw_tools();
+                return 0;
+            }
             let move_pos = UI.with(|cell| {
                 let guard = cell.borrow();
                 let t = guard.as_ref()?.tools.as_ref()?;
@@ -2743,26 +3242,34 @@ unsafe extern "system" fn tools_wnd_proc(
             }
             let x = (lparam & 0xFFFF) as i16 as i32;
             let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
-            let (changed, over_btn) = UI.with(|cell| {
+            let (changed, over_btn, edge) = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) else {
-                    return (false, false);
+                    return (false, false, None);
                 };
-                let next = t
-                    .hits
-                    .iter()
-                    .rev()
-                    .find(|(rc, _)| rc.contains(x, y))
-                    .map(|(_, a)| *a);
+                let edge = hit_window_resize(x, y, t.width, t.height);
+                let next = if edge.is_some() {
+                    None
+                } else {
+                    t.hits
+                        .iter()
+                        .rev()
+                        .find(|(rc, _)| rc.contains(x, y))
+                        .map(|(_, a)| *a)
+                };
                 let changed = next != t.hover;
                 t.hover = next;
-                (changed, next.is_some())
+                (changed, next.is_some(), edge)
             });
             unsafe {
-                SetCursor(LoadCursorW(
-                    null_mut(),
-                    if over_btn { IDC_HAND } else { IDC_ARROW },
-                ));
+                let cur = if let Some(e) = edge {
+                    cursor_for_resize(e)
+                } else if over_btn {
+                    IDC_HAND
+                } else {
+                    IDC_ARROW
+                };
+                SetCursor(LoadCursorW(null_mut(), cur));
             }
             if changed {
                 redraw_tools();
@@ -2773,7 +3280,7 @@ unsafe extern "system" fn tools_wnd_proc(
             let was_dragging = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 if let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) {
-                    let d = t.dragging;
+                    let d = t.dragging || t.resizing.take().is_some();
                     t.dragging = false;
                     d
                 } else {
@@ -2823,6 +3330,7 @@ unsafe extern "system" fn tools_wnd_proc(
             UI.with(|cell| {
                 if let Some(t) = cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut()) {
                     t.dragging = false;
+                    t.resizing = None;
                 }
             });
             0
