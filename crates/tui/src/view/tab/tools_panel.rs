@@ -1,5 +1,6 @@
 //! Unified TUI tools panels: Help (`Ctrl-B ?`), Goto (`Ctrl-B g`), Resource Monitor (`Ctrl-B r`),
-//! Usage (`Ctrl-B $`), Settings (`Ctrl-B s`), and Conversation/Subagents (`Ctrl-B C`).
+//! Usage (`Ctrl-B $`), Settings (`Ctrl-B s`), Conversation/Subagents (`Ctrl-B C`), and
+//! Extensions (`Ctrl-B E`).
 
 use super::{OverlayEvent, Viewer, overlay_heartbeat};
 use crate::{
@@ -13,13 +14,14 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use uuid::Uuid;
 
-const ALL_KINDS: [ToolsPanelKind; 6] = [
+const ALL_KINDS: [ToolsPanelKind; 7] = [
     ToolsPanelKind::Help,
     ToolsPanelKind::Goto,
     ToolsPanelKind::Monitor,
     ToolsPanelKind::Usage,
     ToolsPanelKind::Settings,
     ToolsPanelKind::Conversation,
+    ToolsPanelKind::Extensions,
 ];
 
 #[derive(Clone, Debug)]
@@ -31,12 +33,39 @@ struct GotoEntry {
     pane_id: Uuid,
 }
 
+#[derive(Clone, Debug, Default)]
+struct InteractiveSettings {
+    assistant_enabled: bool,
+    assistant_supported: bool,
+    vscode_enabled: bool,
+    vscode_allow_input: bool,
+    vscode_allow_fit: bool,
+    auto_resume_enabled: bool,
+    endpoint_required: bool,
+}
+
+#[derive(Clone, Debug)]
+struct ExtensionEntry {
+    key: String,
+    name: String,
+    state: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PendingAction {
+    ToggleSetting(usize),
+    RestartExtension,
+    ReloadExtensions,
+    ShowExtensionLog,
+}
+
 #[derive(Clone, Debug)]
 struct PanelPayload {
     kind: ToolsPanelKind,
     lines: Vec<String>,
     goto_entries: Vec<GotoEntry>,
-    assistant_enabled: Option<bool>,
+    settings: Option<InteractiveSettings>,
+    extensions: Vec<ExtensionEntry>,
     notice: Option<String>,
 }
 
@@ -47,12 +76,16 @@ struct PanelState {
     filter: String,
     lines: Vec<String>,
     goto_entries: Vec<GotoEntry>,
-    assistant_enabled: Option<bool>,
+    settings: InteractiveSettings,
+    extensions: Vec<ExtensionEntry>,
+    extension_log_lines: Vec<String>,
     notice: String,
     dirty_fetch: bool,
-    toggle_assistant_pending: bool,
+    pending_action: Option<PendingAction>,
     jump_target: Option<(Uuid, Uuid)>,
 }
+
+const SETTINGS_ROW_COUNT: usize = 6;
 
 impl PanelState {
     fn new(kind: ToolsPanelKind) -> Self {
@@ -63,10 +96,12 @@ impl PanelState {
             filter: String::new(),
             lines: Vec::new(),
             goto_entries: Vec::new(),
-            assistant_enabled: None,
+            settings: InteractiveSettings::default(),
+            extensions: Vec::new(),
+            extension_log_lines: Vec::new(),
             notice: String::new(),
             dirty_fetch: kind != ToolsPanelKind::Help,
-            toggle_assistant_pending: false,
+            pending_action: None,
             jump_target: None,
         };
         if kind == ToolsPanelKind::Help {
@@ -80,6 +115,7 @@ impl PanelState {
         self.scroll = 0;
         self.selected = 0;
         self.filter.clear();
+        self.extension_log_lines.clear();
         self.notice.clear();
         if next == ToolsPanelKind::Help {
             self.lines = help_lines();
@@ -162,18 +198,46 @@ impl PanelState {
                     }
                 }
 
-                // General navigation across Help / Monitor / Usage / Settings / Conversation
+                // General navigation across Help / Monitor / Usage / Settings / Conversation / Extensions
                 match bytes.as_slice() {
                     b"q" | b"Q" => return true,
-                    b"r" | b"R" if self.kind != ToolsPanelKind::Help => {
+                    b"r" if self.kind != ToolsPanelKind::Help => {
+                        self.dirty_fetch = true;
+                        self.extension_log_lines.clear();
+                        self.notice = "更新中...".into();
+                    }
+                    b"R" if self.kind == ToolsPanelKind::Extensions => {
+                        self.pending_action = Some(PendingAction::ReloadExtensions);
+                        self.notice = "全拡張機能を再読込中...".into();
+                    }
+                    b"R" if self.kind != ToolsPanelKind::Help => {
                         self.dirty_fetch = true;
                         self.notice = "更新中...".into();
                     }
+                    b"l" | b"L" if self.kind == ToolsPanelKind::Extensions => {
+                        if !self.extensions.is_empty() {
+                            self.pending_action = Some(PendingAction::ShowExtensionLog);
+                            self.notice = "拡張機能ログを取得中...".into();
+                        }
+                    }
                     b"\x1b[A" | b"\x1bOA" | b"k" => {
-                        self.scroll = self.scroll.saturating_sub(1);
+                        if self.kind == ToolsPanelKind::Settings
+                            || self.kind == ToolsPanelKind::Extensions
+                        {
+                            self.selected = self.selected.saturating_sub(1);
+                        } else {
+                            self.scroll = self.scroll.saturating_sub(1);
+                        }
                     }
                     b"\x1b[B" | b"\x1bOB" | b"j" => {
-                        self.scroll = self.scroll.saturating_add(1);
+                        if self.kind == ToolsPanelKind::Settings {
+                            self.selected = (self.selected + 1).min(SETTINGS_ROW_COUNT - 1);
+                        } else if self.kind == ToolsPanelKind::Extensions {
+                            let max = self.extensions.len().saturating_sub(1);
+                            self.selected = (self.selected + 1).min(max);
+                        } else {
+                            self.scroll = self.scroll.saturating_add(1);
+                        }
                     }
                     b"\x1b[5~" => {
                         self.scroll = self.scroll.saturating_sub(10);
@@ -182,8 +246,14 @@ impl PanelState {
                         self.scroll = self.scroll.saturating_add(10);
                     }
                     b"\r" | b"\n" | b" " if self.kind == ToolsPanelKind::Settings => {
-                        self.toggle_assistant_pending = true;
-                        self.notice = "アシスタント設定を切替中...".into();
+                        self.pending_action = Some(PendingAction::ToggleSetting(self.selected));
+                        self.notice = "設定を更新中...".into();
+                    }
+                    b"\r" | b"\n" | b" " if self.kind == ToolsPanelKind::Extensions => {
+                        if !self.extensions.is_empty() {
+                            self.pending_action = Some(PendingAction::RestartExtension);
+                            self.notice = "拡張機能を再起動中...".into();
+                        }
                     }
                     b"1" => self.switch_kind(ToolsPanelKind::Help),
                     b"2" => self.switch_kind(ToolsPanelKind::Goto),
@@ -191,6 +261,7 @@ impl PanelState {
                     b"4" => self.switch_kind(ToolsPanelKind::Usage),
                     b"5" => self.switch_kind(ToolsPanelKind::Settings),
                     b"6" => self.switch_kind(ToolsPanelKind::Conversation),
+                    b"7" => self.switch_kind(ToolsPanelKind::Extensions),
                     _ => {}
                 }
             }
@@ -214,6 +285,7 @@ impl PanelState {
                 ToolsPanelKind::Usage => "4:利用状況($)",
                 ToolsPanelKind::Settings => "5:設定(s)",
                 ToolsPanelKind::Conversation => "6:会話(C)",
+                ToolsPanelKind::Extensions => "7:拡張(E)",
             };
             if *kind == self.kind {
                 let _ = write!(out, "\x1b[7m {label} \x1b[27m ");
@@ -241,6 +313,71 @@ impl PanelState {
                 }
             }
             v
+        } else if self.kind == ToolsPanelKind::Settings {
+            let on_off = |b: bool| if b { "ON " } else { "OFF" };
+            let rows_spec = [
+                format!(
+                    "デスクトップアシスタント: [{}] (対応: {})",
+                    on_off(self.settings.assistant_enabled),
+                    if self.settings.assistant_supported {
+                        "あり"
+                    } else {
+                        "なし"
+                    }
+                ),
+                format!(
+                    "VS Code 端末共有 有効:     [{}]",
+                    on_off(self.settings.vscode_enabled)
+                ),
+                format!(
+                    "VS Code 端末共有 入力許可: [{}]",
+                    on_off(self.settings.vscode_allow_input)
+                ),
+                format!(
+                    "VS Code 端末共有 自動fit:  [{}]",
+                    on_off(self.settings.vscode_allow_fit)
+                ),
+                format!(
+                    "エージェント自動再開:      [{}]",
+                    on_off(self.settings.auto_resume_enabled)
+                ),
+                format!(
+                    "リモートデスクトップ認証必須: [{}]",
+                    on_off(self.settings.endpoint_required)
+                ),
+            ];
+            let mut v = vec![
+                "=== 操舵室 TUI 設定 (↑↓選択 / Enter・Space切替) ===".into(),
+                String::new(),
+            ];
+            for (i, text) in rows_spec.iter().enumerate() {
+                let marker = if i == self.selected { ">" } else { " " };
+                v.push(format!("{marker} {text}"));
+            }
+            if !self.lines.is_empty() {
+                v.push(String::new());
+                v.extend(self.lines.iter().cloned());
+            }
+            v
+        } else if self.kind == ToolsPanelKind::Extensions {
+            let mut v = vec!["=== 拡張機能・プラグイン管理 ===".into(), String::new()];
+            if self.extensions.is_empty() {
+                v.push("インストール済み拡張機能はありません (r で再取得 / R で再読込)。".into());
+            } else {
+                for (i, ext) in self.extensions.iter().enumerate() {
+                    let marker = if i == self.selected { ">" } else { " " };
+                    v.push(format!(
+                        "{marker} [{}] {} ({})",
+                        ext.state, ext.name, ext.key
+                    ));
+                }
+            }
+            if !self.extension_log_lines.is_empty() {
+                v.push(String::new());
+                v.push("--- 選択中の拡張機能ログ ---".into());
+                v.extend(self.extension_log_lines.iter().cloned());
+            }
+            v
         } else {
             self.lines.clone()
         };
@@ -260,7 +397,10 @@ impl PanelState {
             ToolsPanelKind::Help => "Tab:切替  j/k/↑↓:スクロール  Esc/q:閉じる",
             ToolsPanelKind::Goto => "文字入力:絞込  ↑↓:選択  Enter:移動  Tab:切替  Esc:閉じる",
             ToolsPanelKind::Settings => {
-                "Enter/Space:アシスタントON/OFF  r:再読込  Tab:切替  Esc/q:閉じる"
+                "↑↓:項目選択  Enter/Space:ON/OFF切替  r:再読込  Tab:切替  Esc/q:閉じる"
+            }
+            ToolsPanelKind::Extensions => {
+                "↑↓:選択  Enter:再起動  l:ログ  R:全再読込  r:更新  Tab:切替  Esc/q:閉じる"
             }
             _ => "r:更新  j/k/↑↓:スクロール  Tab:切替  Esc/q:閉じる",
         };
@@ -306,8 +446,9 @@ fn help_lines() -> Vec<String> {
         "  Ctrl-B ?            このヘルプ画面".into(),
         "  Ctrl-B r            システムリソース監視 (CPU / メモリ / 負荷)".into(),
         "  Ctrl-B $            エージェント利用状況・コスト".into(),
-        "  Ctrl-B s            設定画面 (デスクトップアシスタント切替等)".into(),
+        "  Ctrl-B s            設定画面 (アシスタント・VS Code・自動再開・認証)".into(),
         "  Ctrl-B C            アクティブペインの会話・サブエージェント".into(),
+        "  Ctrl-B E            拡張機能・プラグイン管理 (一覧・再起動・ログ)".into(),
         "  Ctrl-B a            エージェント連携グラフ".into(),
         "  Ctrl-B G            Git 履歴・差分".into(),
         "  Ctrl-B w / b / i    ローカルファイル / 作業メモ / 作業先調査".into(),
@@ -388,7 +529,8 @@ async fn fetch_panel(
             kind,
             lines: help_lines(),
             goto_entries: Vec::new(),
-            assistant_enabled: None,
+            settings: None,
+            extensions: Vec::new(),
             notice: None,
         },
         ToolsPanelKind::Goto => {
@@ -458,7 +600,8 @@ async fn fetch_panel(
                 kind,
                 lines: Vec::new(),
                 goto_entries: entries,
-                assistant_enabled: None,
+                settings: None,
+                extensions: Vec::new(),
                 notice,
             }
         }
@@ -506,7 +649,8 @@ async fn fetch_panel(
                 kind,
                 lines,
                 goto_entries: Vec::new(),
-                assistant_enabled: None,
+                settings: None,
+                extensions: Vec::new(),
                 notice,
             }
         }
@@ -533,58 +677,72 @@ async fn fetch_panel(
                 kind,
                 lines,
                 goto_entries: Vec::new(),
-                assistant_enabled: None,
+                settings: None,
+                extensions: Vec::new(),
                 notice,
             }
         }
         ToolsPanelKind::Settings => {
-            let mut lines = vec!["=== 操舵室 TUI 設定 ===".to_owned(), String::new()];
-            let mut assistant_enabled = None;
-            match endpoint
+            let mut settings = InteractiveSettings::default();
+            let mut lines = Vec::new();
+            if let Ok(val) = endpoint
                 .api_json(Method::GET, "/api/v1/assistant/settings", &session, None)
                 .await
             {
-                Ok(val) => {
-                    let enabled = val.get("enabled").and_then(Value::as_bool).unwrap_or(false);
-                    let supported = val
-                        .get("supported")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true);
-                    assistant_enabled = Some(enabled);
-                    lines.push(format!(
-                        "[Enter/Space で切替] デスクトップアシスタント: {} (対応: {})",
-                        if enabled {
-                            "有効 (ON)"
-                        } else {
-                            "無効 (OFF)"
-                        },
-                        if supported { "あり" } else { "なし" }
-                    ));
-                }
-                Err(e) => lines.push(format!("デスクトップアシスタント設定: 取得失敗 ({e})")),
+                settings.assistant_enabled =
+                    val.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+                settings.assistant_supported = val
+                    .get("supported")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
             }
-            lines.push(String::new());
-            match endpoint
+            if let Ok(val) = endpoint
+                .api_json(Method::GET, "/api/v1/vscode/settings", &session, None)
+                .await
+            {
+                settings.vscode_enabled =
+                    val.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+                settings.vscode_allow_input = val
+                    .get("allowInput")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                settings.vscode_allow_fit = val
+                    .get("allowFit")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+            }
+            if let Ok(val) = endpoint
+                .api_json(
+                    Method::GET,
+                    "/api/v1/desktop/endpoint/status",
+                    &session,
+                    None,
+                )
+                .await
+            {
+                settings.endpoint_required = val
+                    .get("required")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+            }
+            if let Ok(val) = endpoint
                 .api_json(Method::GET, "/api/v1/desktop-settings", &session, None)
                 .await
             {
-                Ok(val) => {
-                    lines.push("リモートデスクトップ共有設定:".into());
-                    if let Ok(pretty) = serde_json::to_string_pretty(&val) {
-                        for l in pretty.lines().take(40) {
-                            lines.push(format!("  {l}"));
-                        }
+                lines.push("リモートデスクトップ共有設定:".into());
+                if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+                    for l in pretty.lines().take(24) {
+                        lines.push(format!("  {l}"));
                     }
                 }
-                Err(e) => lines.push(format!("リモートデスクトップ共有設定: 取得失敗 ({e})")),
             }
-            lines.push(String::new());
             lines.push(format!("接続先サーバー: {}", endpoint.address()));
             PanelPayload {
                 kind,
                 lines,
                 goto_entries: Vec::new(),
-                assistant_enabled,
+                settings: Some(settings),
+                extensions: Vec::new(),
                 notice: Some("設定を読み込みました".into()),
             }
         }
@@ -631,8 +789,60 @@ async fn fetch_panel(
                 kind,
                 lines,
                 goto_entries: Vec::new(),
-                assistant_enabled: None,
+                settings: None,
+                extensions: Vec::new(),
                 notice: Some("会話・サブエージェント情報を更新しました".into()),
+            }
+        }
+        ToolsPanelKind::Extensions => {
+            let mut extensions = Vec::new();
+            let notice = match endpoint
+                .api_json(Method::GET, "/api/v1/extensions", &session, None)
+                .await
+            {
+                Ok(val) => {
+                    let items = val
+                        .get("extensions")
+                        .or_else(|| val.get("items"))
+                        .and_then(Value::as_array)
+                        .or_else(|| val.as_array());
+                    if let Some(arr) = items {
+                        for item in arr {
+                            let key = item
+                                .get("key")
+                                .or_else(|| item.get("id"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned();
+                            if key.is_empty() {
+                                continue;
+                            }
+                            let name = item
+                                .get("name")
+                                .or_else(|| item.get("displayName"))
+                                .and_then(Value::as_str)
+                                .unwrap_or(&key)
+                                .to_owned();
+                            let state = item
+                                .get("state")
+                                .or_else(|| item.get("status"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("unknown")
+                                .to_owned();
+                            extensions.push(ExtensionEntry { key, name, state });
+                        }
+                    }
+                    Some(format!("{} 件の拡張機能", extensions.len()))
+                }
+                Err(e) => Some(format!("拡張機能一覧の取得失敗: {e}")),
+            };
+            PanelPayload {
+                kind,
+                lines: Vec::new(),
+                goto_entries: Vec::new(),
+                settings: None,
+                extensions,
+                notice,
             }
         }
     }
@@ -695,27 +905,146 @@ impl Viewer<'_> {
                 }
             }
 
-            if state.toggle_assistant_pending {
-                state.toggle_assistant_pending = false;
-                let next_enabled = !state.assistant_enabled.unwrap_or(false);
-                let body = serde_json::to_vec(&json!({ "enabled": next_enabled })).ok();
+            if let Some(action) = state.pending_action.take() {
                 let endpoint = self.endpoint;
                 let session = self.session.to_owned();
-                let res = endpoint
-                    .api_json(Method::POST, "/api/v1/assistant/settings", &session, body)
-                    .await;
-                match res {
-                    Ok(_) => {
-                        state.assistant_enabled = Some(next_enabled);
-                        state.dirty_fetch = true;
-                        state.notice = if next_enabled {
-                            "デスクトップアシスタントを有効にしました".into()
-                        } else {
-                            "デスクトップアシスタントを無効にしました".into()
+                match action {
+                    PendingAction::ToggleSetting(row) => {
+                        let res = match row {
+                            0 => {
+                                let next = !state.settings.assistant_enabled;
+                                let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
+                                endpoint
+                                    .api_json(
+                                        Method::POST,
+                                        "/api/v1/assistant/settings",
+                                        &session,
+                                        body,
+                                    )
+                                    .await
+                                    .map(|_| {
+                                        state.settings.assistant_enabled = next;
+                                        "デスクトップアシスタント設定を更新しました"
+                                    })
+                            }
+                            1 | 2 | 3 => {
+                                let mut next = state.settings.clone();
+                                match row {
+                                    1 => next.vscode_enabled = !next.vscode_enabled,
+                                    2 => next.vscode_allow_input = !next.vscode_allow_input,
+                                    _ => next.vscode_allow_fit = !next.vscode_allow_fit,
+                                }
+                                let body = serde_json::to_vec(&json!({
+                                    "enabled": next.vscode_enabled,
+                                    "allowInput": next.vscode_allow_input,
+                                    "allowFit": next.vscode_allow_fit,
+                                }))
+                                .ok();
+                                endpoint
+                                    .api_json(
+                                        Method::POST,
+                                        "/api/v1/vscode/settings",
+                                        &session,
+                                        body,
+                                    )
+                                    .await
+                                    .map(|_| {
+                                        state.settings = next;
+                                        "VS Code 共有設定を更新しました"
+                                    })
+                            }
+                            4 => {
+                                let next = !state.settings.auto_resume_enabled;
+                                let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
+                                endpoint
+                                    .api_json(
+                                        Method::POST,
+                                        "/api/v1/agents/integrations/auto-resume",
+                                        &session,
+                                        body,
+                                    )
+                                    .await
+                                    .map(|_| {
+                                        state.settings.auto_resume_enabled = next;
+                                        "エージェント自動再開設定を更新しました"
+                                    })
+                            }
+                            _ => {
+                                let next = !state.settings.endpoint_required;
+                                let body = serde_json::to_vec(&json!({ "required": next })).ok();
+                                endpoint
+                                    .api_json(
+                                        Method::POST,
+                                        "/api/v1/desktop/endpoint/required",
+                                        &session,
+                                        body,
+                                    )
+                                    .await
+                                    .map(|_| {
+                                        state.settings.endpoint_required = next;
+                                        "リモートデスクトップ認証必須設定を更新しました"
+                                    })
+                            }
                         };
+                        match res {
+                            Ok(msg) => {
+                                state.notice = msg.into();
+                                state.dirty_fetch = true;
+                            }
+                            Err(e) => {
+                                state.notice = format!("設定変更失敗: {e}");
+                            }
+                        }
                     }
-                    Err(e) => {
-                        state.notice = format!("設定変更失敗: {e}");
+                    PendingAction::RestartExtension => {
+                        if let Some(ext) = state.extensions.get(state.selected) {
+                            let body = serde_json::to_vec(&json!({ "key": ext.key })).ok();
+                            match endpoint
+                                .api_json(
+                                    Method::POST,
+                                    "/api/v1/extensions/restart",
+                                    &session,
+                                    body,
+                                )
+                                .await
+                            {
+                                Ok(_) => {
+                                    state.notice = format!("{} を再起動しました", ext.name);
+                                    state.dirty_fetch = true;
+                                }
+                                Err(e) => state.notice = format!("再起動失敗: {e}"),
+                            }
+                        }
+                    }
+                    PendingAction::ReloadExtensions => {
+                        match endpoint
+                            .api_json(Method::POST, "/api/v1/extensions/reload", &session, None)
+                            .await
+                        {
+                            Ok(_) => {
+                                state.notice = "拡張機能を再読込しました".into();
+                                state.dirty_fetch = true;
+                            }
+                            Err(e) => state.notice = format!("再読込失敗: {e}"),
+                        }
+                    }
+                    PendingAction::ShowExtensionLog => {
+                        if let Some(ext) = state.extensions.get(state.selected) {
+                            let body = serde_json::to_vec(&json!({ "key": ext.key })).ok();
+                            match endpoint
+                                .api_json(Method::POST, "/api/v1/extensions/log", &session, body)
+                                .await
+                            {
+                                Ok(val) => {
+                                    let pretty =
+                                        serde_json::to_string_pretty(&val).unwrap_or_default();
+                                    state.extension_log_lines =
+                                        pretty.lines().take(60).map(str::to_owned).collect();
+                                    state.notice = format!("{} のログを取得しました", ext.name);
+                                }
+                                Err(e) => state.notice = format!("ログ取得失敗: {e}"),
+                            }
+                        }
                     }
                 }
             }
@@ -773,8 +1102,15 @@ impl Viewer<'_> {
                     if let Some(Ok(payload)) = result && payload.kind == state.kind {
                         state.lines = payload.lines;
                         state.goto_entries = payload.goto_entries;
-                        if payload.assistant_enabled.is_some() {
-                            state.assistant_enabled = payload.assistant_enabled;
+                        if let Some(s) = payload.settings {
+                            state.settings = s;
+                        }
+                        if !payload.extensions.is_empty() || state.kind == ToolsPanelKind::Extensions
+                        {
+                            state.extensions = payload.extensions;
+                            if state.selected >= state.extensions.len() {
+                                state.selected = state.extensions.len().saturating_sub(1);
+                            }
                         }
                         if let Some(n) = payload.notice {
                             state.notice = n;
@@ -836,7 +1172,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_cycles_all_six_panel_kinds() {
+    fn tab_cycles_all_seven_panel_kinds() {
         let mut state = PanelState::new(ToolsPanelKind::Help);
         for expected in [
             ToolsPanelKind::Goto,
@@ -844,10 +1180,21 @@ mod tests {
             ToolsPanelKind::Usage,
             ToolsPanelKind::Settings,
             ToolsPanelKind::Conversation,
+            ToolsPanelKind::Extensions,
             ToolsPanelKind::Help,
         ] {
             assert!(!state.handle_key(ToolsPanelKey::Key(b"\t".to_vec())));
             assert_eq!(state.kind, expected);
         }
+    }
+
+    #[test]
+    fn settings_row_navigation_and_toggle_action() {
+        let mut state = PanelState::new(ToolsPanelKind::Settings);
+        assert_eq!(state.selected, 0);
+        assert!(!state.handle_key(ToolsPanelKey::Key(b"j".to_vec())));
+        assert_eq!(state.selected, 1);
+        assert!(!state.handle_key(ToolsPanelKey::Key(b"\r".to_vec())));
+        assert_eq!(state.pending_action, Some(PendingAction::ToggleSetting(1)));
     }
 }

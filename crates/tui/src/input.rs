@@ -95,6 +95,7 @@ pub(crate) enum ToolsPanelKind {
     Usage,
     Settings,
     Conversation,
+    Extensions,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -842,6 +843,9 @@ fn route_key(
                 ))),
                 b"C" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
                     ToolsPanelKind::Conversation,
+                ))),
+                b"E" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Extensions,
                 ))),
                 b"U" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::WorkspaceOrganize))
