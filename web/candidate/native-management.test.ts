@@ -197,16 +197,24 @@ describe('native close preparation', () => {
     expect(selected.paneId).toBe(P);
   });
 
-  it('does not close a stopped exact pane while another visible run is active', async () => {
+  it('closes a stopped visible pane while another visible run is active', async () => {
     const document=domain(), tab=document.snapshot.workspaces[0]!.tabs[0]!;
     const stopped='77777777-7777-4777-8777-777777777777';
     tab.panes.push({...tab.panes[0]!,id:stopped});
     tab.layout={kind:'split',id:'99999999-9999-4999-8999-999999999999',direction:'right',ratio:0.5,first:{kind:'pane',pane_id:P},second:{kind:'pane',pane_id:stopped}};
-    const screen={workspace_id:W,tab_id:T,selected_pane_id:stopped,layout_digest:Array(32).fill(1),visible_runs:[{pane_id:P,run_id:R}],input:null,saved_focus:document.snapshot.focus};
-    const managementHttp=vi.fn(), client={state:document,transferConnection:()=>({id:W,current:()=>true}),
-      transferHttp:vi.fn(async()=>({screen,layout:tab.layout,zoomed_pane_id:null,terminal_ids:[P,stopped]})),managementHttp} as unknown as Client;
-    await expect(new NativeManagement(client,()=>({workspaceId:W,tabId:T,paneId:P})).prepare('pane',stopped)).rejects.toMatchObject({code:'close_pane_unavailable'});
-    expect(managementHttp).not.toHaveBeenCalled();
+    const hash=Array(32).fill(1), connection={id:W,current:()=>true}, runs=[{pane_id:P,run_id:R}];
+    const target={workspace_id:W,tab_id:T,pane_id:stopped};
+    const screen={workspace_id:W,tab_id:T,selected_pane_id:stopped,layout_digest:hash,visible_runs:runs,input:null,saved_focus:document.snapshot.focus};
+    const before={source:target,destination:{workspace_id:W,tab_id:T,selected_pane_id:stopped,layout_digest:hash,runs},global_focus:document.snapshot.focus,workspace_count:1,observed_scope_ids:[W],observed_digest:hash};
+    const after={source:target,destination:null,global_focus:document.snapshot.focus,workspace_count:1,observed_scope_ids:[W],observed_digest:hash};
+    const managementHttp=vi.fn().mockResolvedValueOnce({op:'context',target,label:null,digest:hash,before,close:{impact:'pane',after}})
+      .mockResolvedValueOnce({op:'closed',target,close:{impact:'pane',after}});
+    const client={state:document,transferConnection:()=>connection,
+      transferHttp:vi.fn(async()=>({screen,layout:tab.layout,zoomed_pane_id:null,terminal_ids:[P,stopped]})),managementHttp,refreshState:vi.fn(async()=>{})} as unknown as Client;
+    const manager=new NativeManagement(client,()=>({workspaceId:W,tabId:T,paneId:P}));
+    const preparation=await manager.prepare('pane',stopped);
+    await manager.commit(preparation,false);
+    expect(managementHttp).toHaveBeenLastCalledWith('pane',expect.objectContaining({focus:expect.objectContaining({pane_id:stopped,runs})}),connection,expect.any(Function),true);
   });
 
 });

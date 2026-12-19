@@ -152,6 +152,7 @@ pub async fn read_thumbnail(root: &Path, project: &Value, expected: &str) -> Res
             .video_id
             .as_deref()
             .ok_or_else(|| StudioError::new("YouTubeサムネイルを取得できません"))?;
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(10))

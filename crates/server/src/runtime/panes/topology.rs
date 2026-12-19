@@ -349,9 +349,12 @@ impl State {
             self.reconcile_graph_delivery(None);
         }
         for (pane, workspace, run, handle) in launched {
+            let pane_id = pane.id;
+            let run_id = run.id;
             let mut slot = self.fresh_slot(pane, workspace);
             slot.install(run, handle);
-            self.slots.insert(slot.pane.id, slot);
+            self.slots.insert(pane_id, slot);
+            self.watch_pane_exit(pane_id, run_id);
         }
         for workspace in &change.document.snapshot().workspaces {
             for tab in &workspace.tabs {

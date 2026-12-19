@@ -19,7 +19,7 @@ function focusValue(value: unknown): { workspace_id: string; tab_id: string; pan
   const o = object(value, ['workspace_id', 'tab_id', 'pane_id']);
   return { workspace_id: uuid(o.workspace_id), tab_id: uuid(o.tab_id), pane_id: uuid(o.pane_id) };
 }
-function witness(value: unknown, focus: Focus): Record<string, unknown> {
+function witness(value: unknown, focus: Focus, allowStoppedSelected = false): Record<string, unknown> {
   const o = object(value, ['source', 'destination', 'global_focus', 'workspace_count', 'observed_scope_ids', 'observed_digest']);
   if (!equal(focusValue(o.source), { workspace_id: focus.workspace_id, tab_id: focus.tab_id, pane_id: focus.pane_id })) throw new ProtocolError();
   if (o.global_focus !== null) focusValue(o.global_focus);
@@ -33,7 +33,7 @@ function witness(value: unknown, focus: Focus): Record<string, unknown> {
     if (!scope.includes(d.workspace_id as string) || !Array.isArray(d.runs) || d.runs.length > 64) throw new ProtocolError();
     const seen = new Set<string>();
     for (const run of d.runs) { const r = object(run, ['pane_id', 'run_id']); const id = uuid(r.pane_id); uuid(r.run_id); if (seen.has(id)) throw new ProtocolError(); seen.add(id); }
-    if (d.runs.length && !seen.has(d.selected_pane_id as string)) throw new ProtocolError();
+    if (!allowStoppedSelected && d.runs.length && !seen.has(d.selected_pane_id as string)) throw new ProtocolError();
   }
   return o;
 }
@@ -107,13 +107,13 @@ export class NativeManagement {
         saved_focus: document.snapshot.focus });
     };
     let screen = await observe(target.selected);
-    if (kind === 'pane') {
-      if (screen.visible_runs.length ? !screen.input : target.selected !== target.preferred) throw new OperationError('close_pane_unavailable');
-    } else if (screen.visible_runs.length && !screen.input) {
-      screen = await observe(screen.visible_runs[0]!.pane_id);
-      if (!screen.input) throw new OperationError('target_changed');
-    } else if (!screen.visible_runs.length && target.selected !== target.preferred) {
-      throw new OperationError('target_changed');
+    if (kind === 'tab') {
+      if (screen.visible_runs.length && !screen.input) {
+        screen = await observe(screen.visible_runs[0]!.pane_id);
+        if (!screen.input) throw new OperationError('target_changed');
+      } else if (!screen.visible_runs.length && target.selected !== target.preferred) {
+        throw new OperationError('target_changed');
+      }
     }
     const focus: Focus = { workspace_id: screen.workspace_id, tab_id: screen.tab_id, pane_id: screen.selected_pane_id,
       layout_digest: screen.layout_digest, runs: screen.visible_runs };
@@ -129,7 +129,7 @@ export class NativeManagement {
         ['op', 'target', 'label', 'digest', 'before', 'close']);
       if (result.op !== 'context' || !equal(focusValue(result.target), { workspace_id: focus.workspace_id, tab_id: focus.tab_id, pane_id: focus.pane_id })) throw new ProtocolError();
       if (result.label !== null) text(result.label, 4096);
-      const before = witness(result.before, focus), d = before.destination as Record<string, unknown> | null;
+      const before = witness(result.before, focus, true), d = before.destination as Record<string, unknown> | null;
       if (!d || d.workspace_id !== focus.workspace_id || d.tab_id !== focus.tab_id || d.selected_pane_id !== focus.pane_id ||
           !equal(d.layout_digest, focus.layout_digest) || !equal(d.runs, focus.runs)) throw new ProtocolError();
       const c = object(result.close, ['impact', 'after']);

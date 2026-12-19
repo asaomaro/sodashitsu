@@ -55,6 +55,7 @@ fn proof(
     ws: Uuid,
     tab_id: Uuid,
     selected: Option<Uuid>,
+    allow_stopped_selected: bool,
 ) -> Option<TabProof> {
     let tab = find_tab(s, ws, tab_id)?;
     fn leaves(layout: &sodashitsu_domain::Layout, ids: &mut Vec<Uuid>) {
@@ -105,7 +106,10 @@ fn proof(
             visible[0]
         }
     });
-    if !visible.contains(&chosen) || (!runs.is_empty() && !runs.iter().any(|r| r.pane_id == chosen))
+    if !visible.contains(&chosen)
+        || (!allow_stopped_selected
+            && !runs.is_empty()
+            && !runs.iter().any(|r| r.pane_id == chosen))
     {
         return None;
     }
@@ -156,8 +160,15 @@ fn valid_proof(s: &Snapshot, slots: &Slots, p: &TabProof) -> bool {
     }) {
         return false;
     }
-    proof(s, slots, p.workspace_id, p.tab_id, Some(p.selected_pane_id))
-        .is_some_and(|actual| same(&actual, &expected))
+    proof(
+        s,
+        slots,
+        p.workspace_id,
+        p.tab_id,
+        Some(p.selected_pane_id),
+        false,
+    )
+    .is_some_and(|actual| same(&actual, &expected))
 }
 fn observed(
     s: &Snapshot,
@@ -346,7 +357,7 @@ impl State {
                     return Err(pre(Rejection::InvalidInput));
                 }
                 let doc = self
-                    .validate_management_focus(&focus, grant)
+                    .validate_management_focus_with(&focus, grant, matches!(intent, Intent::Close))
                     .await
                     .map_err(|e| pre(rejection(e)))?;
                 let s = doc.snapshot();
@@ -414,6 +425,7 @@ impl State {
                     focus.workspace_id,
                     focus.tab_id,
                     Some(focus.pane_id),
+                    matches!(intent, Intent::Close),
                 )
                 .ok_or(pre(Rejection::TargetChanged))?;
                 let mut requested_runs = focus.runs.clone();
@@ -428,7 +440,7 @@ impl State {
                 let close = if let (Some(a), Some(impact)) = (after, impact) {
                     let destination = match impact {
                         CloseImpact::Pane => {
-                            proof(a, &slots, focus.workspace_id, focus.tab_id, None)
+                            proof(a, &slots, focus.workspace_id, focus.tab_id, None, false)
                         }
                         CloseImpact::Tab | CloseImpact::Workspace => match chosen_hint {
                             Some(ReturnHint::Proof { origin }) => {
@@ -463,7 +475,7 @@ impl State {
                                 } else {
                                     a.focus.as_ref().map(|f| (f.workspace_id, f.tab_id))
                                 };
-                                candidate.and_then(|(w, t)| proof(a, &slots, w, t, None))
+                                candidate.and_then(|(w, t)| proof(a, &slots, w, t, None, false))
                             }
                         },
                         CloseImpact::LastWorkspace => None,
@@ -624,7 +636,7 @@ mod tests {
             (high, (Some(Uuid::from_u128(101)), true)),
             (low, (Some(Uuid::from_u128(102)), true)),
         ]);
-        let p = proof(&snapshot, &slots, ws, tab, None).unwrap();
+        let p = proof(&snapshot, &slots, ws, tab, None, false).unwrap();
         assert_eq!(p.selected_pane_id, high);
         assert_eq!(
             p.runs.iter().map(|r| r.pane_id).collect::<Vec<_>>(),
@@ -661,7 +673,7 @@ mod tests {
         let mut snapshot = Snapshot::empty(0);
         snapshot.workspaces.push(w);
         let slots = Slots::from([(terminal, (Some(Uuid::from_u128(101)), false))]);
-        let p = proof(&snapshot, &slots, ws, tab, None).unwrap();
+        let p = proof(&snapshot, &slots, ws, tab, None, false).unwrap();
         assert_eq!(p.selected_pane_id, terminal);
         assert!(p.runs.is_empty());
         assert!(valid_proof(&snapshot, &slots, &p));

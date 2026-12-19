@@ -101,6 +101,16 @@ impl State {
         focus: &sodashitsu_protocol::local_tui::TabFocus,
         grant: &ConnectionGrant,
     ) -> std::result::Result<std::sync::Arc<sodashitsu_domain::SessionDocument>, Rejection> {
+        self.validate_management_focus_with(focus, grant, false)
+            .await
+    }
+
+    pub(super) async fn validate_management_focus_with(
+        &mut self,
+        focus: &sodashitsu_protocol::local_tui::TabFocus,
+        grant: &ConnectionGrant,
+        allow_stopped_visible: bool,
+    ) -> std::result::Result<std::sync::Arc<sodashitsu_domain::SessionDocument>, Rejection> {
         grant.check().map_err(|_| Rejection::Unauthorized)?;
         if focus.workspace_id.is_nil()
             || focus.tab_id.is_nil()
@@ -121,7 +131,8 @@ impl State {
                 return Err(Rejection::InvalidInput);
             }
         }
-        if !expected.is_empty() && !expected.contains_key(&focus.pane_id) {
+        if !allow_stopped_visible && !expected.is_empty() && !expected.contains_key(&focus.pane_id)
+        {
             return Err(Rejection::InvalidInput);
         }
         let document = self.current().map_err(map_pre)?;
@@ -136,7 +147,14 @@ impl State {
             .iter()
             .find(|t| t.id == focus.tab_id)
             .ok_or(Rejection::TargetChanged)?;
-        if expected.is_empty() && focus.pane_id != tab.zoomed_pane_id.unwrap_or(tab.focused_pane_id)
+        if allow_stopped_visible {
+            if !terminal_ids(tab).any(|id| id == focus.pane_id)
+                || tab.zoomed_pane_id.is_some_and(|zoom| zoom != focus.pane_id)
+            {
+                return Err(Rejection::TargetChanged);
+            }
+        } else if expected.is_empty()
+            && focus.pane_id != tab.zoomed_pane_id.unwrap_or(tab.focused_pane_id)
         {
             return Err(Rejection::TargetChanged);
         }

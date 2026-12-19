@@ -455,3 +455,173 @@ async fn stopped_pane_and_revoked_grant_keep_accepted_save_owned() {
     drop(socket);
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn natural_shell_exit_closes_terminal_pane() {
+    let fixture = AgentHttpFixture::new().await;
+    let scope = scope(&fixture).await;
+    let session = attach(fixture.config.state_dir.clone()).await.unwrap();
+    let mut socket = websocket(scope, fixture.server.address(), &session.credential).await;
+    let welcome = timeout(DEADLINE, socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    let connection: Uuid = welcome["connection_id"].as_str().unwrap().parse().unwrap();
+    let shared = &fixture.server.shared;
+    let grant = shared
+        .clients
+        .connection(&shared.auth, session.credential.clone(), connection)
+        .unwrap();
+    let panes = &shared.panes;
+    let split = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Edit(sodashitsu_domain::Edit::SplitPane {
+                pane_id: fixture.pane,
+                direction: sodashitsu_domain::Direction::Right,
+                ratio: 0.5,
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            }),
+        )
+        .await
+        .unwrap();
+    let second_pane: Uuid = split["pane_id"].as_str().unwrap().parse().unwrap();
+    let status = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Status(second_pane),
+        )
+        .await
+        .unwrap();
+    let second_run: Uuid = status["run_id"].as_str().unwrap().parse().unwrap();
+    panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Input(second_pane, second_run, grant, b"exit\n".to_vec()),
+        )
+        .await
+        .unwrap();
+    timeout(DEADLINE, async {
+        loop {
+            let doc = panes.source().current().unwrap();
+            let ids: Vec<Uuid> = doc.snapshot().workspaces[0].tabs[0]
+                .panes
+                .iter()
+                .map(|p| p.id)
+                .collect();
+            if ids == vec![fixture.pane] {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(socket);
+    fixture.finish().await;
+}
+
+#[tokio::test]
+async fn stopped_visible_pane_can_be_closed_while_sibling_is_running() {
+    let fixture = AgentHttpFixture::new().await;
+    let scope = scope(&fixture).await;
+    let session = attach(fixture.config.state_dir.clone()).await.unwrap();
+    let mut socket = websocket(scope, fixture.server.address(), &session.credential).await;
+    let welcome = timeout(DEADLINE, socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: serde_json::Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    let connection: Uuid = welcome["connection_id"].as_str().unwrap().parse().unwrap();
+    let shared = &fixture.server.shared;
+    let grant = shared
+        .clients
+        .connection(&shared.auth, session.credential.clone(), connection)
+        .unwrap();
+    let panes = &shared.panes;
+    let split = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Edit(sodashitsu_domain::Edit::SplitPane {
+                pane_id: fixture.pane,
+                direction: sodashitsu_domain::Direction::Right,
+                ratio: 0.5,
+                cwd: "/tmp".into(),
+                shell: "/bin/sh".into(),
+            }),
+        )
+        .await
+        .unwrap();
+    let second_pane: Uuid = split["pane_id"].as_str().unwrap().parse().unwrap();
+    let status = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Status(second_pane),
+        )
+        .await
+        .unwrap();
+    let second_run: Uuid = status["run_id"].as_str().unwrap().parse().unwrap();
+    panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::Stop(second_pane, second_run, grant.clone()),
+        )
+        .await
+        .unwrap();
+    let doc = panes.source().current().unwrap();
+    let workspace = &doc.snapshot().workspaces[0];
+    let tab = &workspace.tabs[0];
+    let focus = serde_json::json!({
+        "workspace_id": workspace.id,
+        "tab_id": tab.id,
+        "pane_id": second_pane,
+        "layout_digest": sodashitsu_domain::terminal_layout_digest(
+            &tab.layout,
+            tab.zoomed_pane_id,
+            [fixture.pane, second_pane],
+        )
+        .unwrap(),
+        "runs": [{"pane_id": fixture.pane, "run_id": fixture.run}],
+    });
+    let origins = serde_json::json!({"tab":{"kind":"none"},"workspace":{"kind":"none"}});
+    let inspect_req = serde_json::from_value(serde_json::json!({
+        "focus": focus,
+        "action": {"op":"inspect","intent":"close","origins":origins},
+    }))
+    .unwrap();
+    let context = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::ManageTerminalPane(inspect_req, grant.clone()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(context["status"], "ok");
+    assert_eq!(context["result"]["close"]["impact"], "pane");
+    let close_req = serde_json::from_value(serde_json::json!({
+        "focus": focus,
+        "action": {"op":"close","digest":context["result"]["digest"],"origins":origins},
+    }))
+    .unwrap();
+    let closed = panes
+        .call(
+            session.credential.clone(),
+            panes::Operation::ManageTerminalPane(close_req, grant),
+        )
+        .await
+        .unwrap();
+    assert_eq!(closed["status"], "ok");
+    assert_eq!(closed["result"]["op"], "closed");
+    let ids: Vec<Uuid> = panes.source().current().unwrap().snapshot().workspaces[0].tabs[0]
+        .panes
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(ids, vec![fixture.pane]);
+    drop(socket);
+    fixture.finish().await;
+}

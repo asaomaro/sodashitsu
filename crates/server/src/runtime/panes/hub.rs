@@ -848,6 +848,7 @@ pub(super) struct State {
     clients: Arc<Clients>,
     pub(super) agents: Arc<crate::runtime::agents::Context>,
     slots: BTreeMap<Uuid, Slot>,
+    pane_exits: tokio::task::JoinSet<(Uuid, Uuid)>,
     #[cfg(target_os = "linux")]
     graph_links: Option<graph_links::Document>,
     #[cfg(target_os = "linux")]
@@ -2495,6 +2496,7 @@ impl State {
             clients: clients.clone(),
             agents,
             slots,
+            pane_exits: tokio::task::JoinSet::new(),
             #[cfg(target_os = "linux")]
             graph_links: None,
             #[cfg(target_os = "linux")]
@@ -2937,9 +2939,11 @@ impl State {
             }
         };
         let pane_id = pane.id;
+        let run_id = run.id;
         let mut slot = self.fresh_slot(pane, workspace_id);
         slot.install(run, handle);
         self.slots.insert(pane_id, slot);
+        self.watch_pane_exit(pane_id, run_id);
         publication.saved.result?;
         Ok(Focus {
             workspace_id,
@@ -2966,11 +2970,13 @@ impl State {
         if self.graph_owners.contains(&id) {
             handle.watch_graph(true);
         }
+        let run_id = run.id;
         let slot = self.slots.get_mut(&id).ok_or(Error::Internal)?;
         slot.install(run, handle);
         slot.terminal = None;
         slot.exit = None;
         slot.error = None;
+        self.watch_pane_exit(id, run_id);
         #[cfg(target_os = "linux")]
         if self.graph_owners.contains(&id) {
             self.forget_graph_run(id);
@@ -2979,6 +2985,53 @@ impl State {
             }
         }
         Ok(())
+    }
+    pub(super) fn watch_pane_exit(&mut self, pane: Uuid, run: Uuid) {
+        let Some(mut completion) = self
+            .slots
+            .get(&pane)
+            .filter(|slot| slot.run_id == Some(run))
+            .and_then(|slot| slot.handle.as_ref())
+            .map(Handle::completion)
+        else {
+            return;
+        };
+        self.pane_exits.spawn(async move {
+            let _ = completion.wait_for(Option::is_some).await;
+            (pane, run)
+        });
+    }
+    async fn pane_exited(&mut self, pane: Uuid, run: Uuid) {
+        #[cfg(target_os = "linux")]
+        if self.command_panes.contains_key(&pane) {
+            return;
+        }
+        let exited = self
+            .slots
+            .get(&pane)
+            .filter(|slot| slot.run_id == Some(run))
+            .and_then(|slot| slot.handle.as_ref())
+            .and_then(|handle| handle.completion().borrow().clone());
+        if !matches!(
+            exited,
+            Some(Ok(report)) if report.cause == sodashitsu_pty::Cause::Exited
+        ) {
+            return;
+        }
+        let Ok(document) = self.current() else {
+            return;
+        };
+        if let Ok(change) = Self::plan_edit(
+            &document,
+            sodashitsu_domain::Edit::ClosePane { pane_id: pane },
+        ) && self
+            .apply_change_report(document, change)
+            .await
+            .result
+            .is_err()
+        {
+            self.clients.fault();
+        }
     }
     #[cfg(target_os = "linux")]
     async fn initial_terminal_tab(&mut self, cwd: String, shell: String) -> Result<Value> {
@@ -5970,6 +6023,13 @@ pub(super) async fn run(
             result = state.stops.join_next(), if !state.stops.is_empty() => {
                 if matches!(result, Some(Err(_))) {
                     state.clients.fault();
+                }
+            }
+            result = state.pane_exits.join_next(), if !state.pane_exits.is_empty() => {
+                match result {
+                    Some(Ok((pane, run))) => state.pane_exited(pane, run).await,
+                    Some(Err(_)) => state.clients.fault(),
+                    None => {}
                 }
             }
             result = popup_connection, if has_popup_connections => {
