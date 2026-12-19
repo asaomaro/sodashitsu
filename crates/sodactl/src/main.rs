@@ -25,6 +25,7 @@ mod project_exec;
 mod project_read;
 #[cfg(target_os = "linux")]
 mod project_transport;
+mod shortcuts;
 mod statusline_run;
 mod web_preview;
 #[cfg(target_os = "linux")]
@@ -231,6 +232,12 @@ fn main() -> ExitCode {
     }
     if matches!(args.as_slice(), [work, exec, ..] if work == "work" && exec == "exec") {
         return handle_result(project_exec::run(&args[2..]));
+    }
+    if args.first().is_some_and(|arg| arg == "exec") {
+        return handle_result(project_exec::run(&args[1..]));
+    }
+    if shortcuts::matches(&args) {
+        return handle_result(shortcuts::run(&args).map(|()| ExitCode::SUCCESS));
     }
     #[cfg(target_os = "linux")]
     if matches!(args.as_slice(), [work, mcp, ..] if work == "work" && mcp == "mcp") {
