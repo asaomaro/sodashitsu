@@ -710,6 +710,8 @@ mod win_gui {
     const IDM_CHAR_MALE: usize = 1011;
     const IDM_CHAR_ROBOT: usize = 1012;
     const IDM_CHAR_SODA_ICON: usize = 1013;
+    const IDM_CHAR_CUSTOM_BASE: usize = 1200;
+    const IDM_CHAR_CUSTOM_MAX: usize = 1263;
     const IDM_OPEN_BUBBLE: usize = 1018;
     const IDM_OPEN_TOOLS: usize = 1019;
     const IDM_OPEN_SETTINGS: usize = 1020;
@@ -913,6 +915,9 @@ mod win_gui {
             let rgba = crate::windows_native_ui::render_sodashitsu_icon_rgba(side, angle_rad);
             return Ok((side, side, rgba_to_premul_bgra(&rgba)));
         }
+        if let Some(custom_png) = crate::windows_native_ui::custom_character_png_bytes(character) {
+            return decode_scaled_bgra(&custom_png, target_h);
+        }
         decode_scaled_bgra(png_bytes_for(character), target_h)
     }
 
@@ -1106,6 +1111,10 @@ mod win_gui {
                 if bounce_beat > 0.001 {
                     sy -= 0.065 * bounce_beat;
                     sx -= 0.012 * bounce_beat;
+                } else if crate::windows_native_ui::is_voice_speaking() {
+                    let speak_beat = (t_ms / 90.0).sin().abs();
+                    sy -= 0.032 * speak_beat;
+                    sx -= 0.008 * speak_beat;
                 }
                 let bgra = scale_anchored_bgra(&st.base_bgra, st.width, st.height, sx, sy, false);
                 Some((st.width, st.height, bgra))
@@ -1219,6 +1228,23 @@ mod win_gui {
             IDM_CHAR_SODA_ICON,
             "操舵室アイコン",
         );
+        for (idx, custom) in crate::windows_native_ui::list_custom_characters()
+            .into_iter()
+            .take(IDM_CHAR_CUSTOM_MAX - IDM_CHAR_CUSTOM_BASE + 1)
+            .enumerate()
+        {
+            let full_id = format!("custom:{}", custom.id);
+            add_item(
+                MF_STRING
+                    | if character == full_id {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    },
+                IDM_CHAR_CUSTOM_BASE + idx,
+                &custom.name,
+            );
+        }
         unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
         add_item(MF_STRING, IDM_OPEN_BUBBLE, "会話を開く...");
         add_item(MF_STRING, IDM_OPEN_TOOLS, "ツールを開く...");
@@ -1474,13 +1500,25 @@ mod win_gui {
                         }
                         crate::windows_native_ui::on_portrait_moved();
                     }
-                    IDM_CHAR_FEMALE | IDM_CHAR_MALE | IDM_CHAR_ROBOT | IDM_CHAR_SODA_ICON => {
-                        let next_char = match id {
-                            IDM_CHAR_MALE => "captain-male",
-                            IDM_CHAR_ROBOT => "captain-robot",
-                            IDM_CHAR_SODA_ICON => "sodashitsu-icon",
-                            _ => "captain-female",
+                    IDM_CHAR_FEMALE
+                    | IDM_CHAR_MALE
+                    | IDM_CHAR_ROBOT
+                    | IDM_CHAR_SODA_ICON
+                    | IDM_CHAR_CUSTOM_BASE..=IDM_CHAR_CUSTOM_MAX => {
+                        let next_char_owned: String = match id {
+                            IDM_CHAR_MALE => "captain-male".to_owned(),
+                            IDM_CHAR_ROBOT => "captain-robot".to_owned(),
+                            IDM_CHAR_SODA_ICON => "sodashitsu-icon".to_owned(),
+                            IDM_CHAR_FEMALE => "captain-female".to_owned(),
+                            custom_cmd => {
+                                let idx = custom_cmd - IDM_CHAR_CUSTOM_BASE;
+                                match crate::windows_native_ui::list_custom_characters().get(idx) {
+                                    Some(c) => format!("custom:{}", c.id),
+                                    None => "captain-female".to_owned(),
+                                }
+                            }
                         };
+                        let next_char = next_char_owned.as_str();
                         if let Some((w, h, bgra)) =
                             unsafe { render_layered_portrait(hwnd, next_char, false) }
                         {

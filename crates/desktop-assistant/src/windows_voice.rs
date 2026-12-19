@@ -447,6 +447,169 @@ impl WorkerGuard {
     }
 }
 
+fn http_request_loopback(
+    port: u16,
+    method: &str,
+    path_and_query: &str,
+    body: Option<&[u8]>,
+    content_type: Option<&str>,
+    max_reply_bytes: usize,
+) -> Result<Vec<u8>, VoiceError> {
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| {
+        VoiceError::Failed(format!("VOICEVOXに接続できません (127.0.0.1:{port}): {e}"))
+    })?;
+    let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
+    let payload = body.unwrap_or(&[]);
+    let mut req = format!(
+        "{method} {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        payload.len()
+    );
+    if let Some(ct) = content_type {
+        req.push_str(&format!("Content-Type: {ct}\r\n"));
+    }
+    req.push_str("\r\n");
+    stream
+        .write_all(req.as_bytes())
+        .and_then(|_| stream.write_all(payload))
+        .and_then(|_| stream.flush())
+        .map_err(|e| VoiceError::Failed(format!("VOICEVOX通信エラー: {e}")))?;
+    let mut raw = Vec::new();
+    let limit = max_reply_bytes + 16 * 1024;
+    stream
+        .take(limit as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| VoiceError::Failed(format!("VOICEVOX応答読込エラー: {e}")))?;
+    if raw.len() > limit {
+        return Err(VoiceError::Failed("VOICEVOX応答サイズ超過".into()));
+    }
+    let header_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| VoiceError::Failed("VOICEVOX HTTP応答形式不正".into()))?;
+    let header_text = std::str::from_utf8(&raw[..header_end])
+        .map_err(|_| VoiceError::Failed("VOICEVOX HTTPヘッダ不正".into()))?;
+    let status_code: u16 = header_text
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| VoiceError::Failed("VOICEVOX HTTPステータス不正".into()))?;
+    if status_code != 200 {
+        return Err(VoiceError::Failed(format!(
+            "VOICEVOX returned HTTP {status_code}"
+        )));
+    }
+    let is_chunked = header_text.lines().skip(1).any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.starts_with("transfer-encoding:") && lower.contains("chunked")
+    });
+    let body_slice = &raw[header_end + 4..];
+    if is_chunked {
+        decode_chunked(body_slice, max_reply_bytes)
+    } else if body_slice.len() > max_reply_bytes {
+        Err(VoiceError::Failed("VOICEVOX応答本文サイズ超過".into()))
+    } else {
+        Ok(body_slice.to_vec())
+    }
+}
+
+/// Parses a loopback VOICEVOX origin (`http://127.0.0.1:50021` or `http://localhost:50021`) into its TCP port.
+pub fn parse_loopback_voicevox_port(origin: &str) -> Result<u16, VoiceError> {
+    let trimmed = origin.trim().trim_end_matches('/');
+    let rest = trimmed.strip_prefix("http://").ok_or_else(|| {
+        VoiceError::Input("VOICEVOX接続先は http://127.0.0.1:PORT 形式で指定してください")
+    })?;
+    let (host, port_str) = rest
+        .split_once(':')
+        .ok_or_else(|| VoiceError::Input("VOICEVOX接続先にポート番号が必要です"))?;
+    if !matches!(host, "127.0.0.1" | "localhost") {
+        return Err(VoiceError::Input(
+            "VOICEVOX接続先はローカルPC (127.0.0.1 / localhost) のみ指定できます",
+        ));
+    }
+    let port: u16 = port_str
+        .parse()
+        .map_err(|_| VoiceError::Input("VOICEVOXのポート番号が不正です"))?;
+    if port == 0 {
+        return Err(VoiceError::Input("VOICEVOXのポート番号が不正です"));
+    }
+    Ok(port)
+}
+
+/// Fetches speaker `(style_id, label)` pairs from a local VOICEVOX HTTP engine.
+pub fn voicevox_speakers_http(origin: &str) -> Result<Vec<(u32, String)>, VoiceError> {
+    let port = parse_loopback_voicevox_port(origin)?;
+    let bytes = http_request_loopback(port, "GET", "/speakers", None, None, MAX_JSON_BYTES)?;
+    let val: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|e| VoiceError::Failed(format!("話者一覧JSON不正: {e}")))?;
+    let arr = val
+        .as_array()
+        .ok_or_else(|| VoiceError::Failed("話者一覧の形式が不正です".into()))?;
+    let mut out = Vec::new();
+    for speaker in arr.iter().take(512) {
+        let Some(name) = speaker.get("name").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(styles) = speaker.get("styles").and_then(serde_json::Value::as_array) else {
+            continue;
+        };
+        for style in styles {
+            let Some(id) = style.get("id").and_then(serde_json::Value::as_u64) else {
+                continue;
+            };
+            let Some(style_name) = style.get("name").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            if let Ok(id32) = u32::try_from(id)
+                && id32 <= i32::MAX as u32
+            {
+                let ty = style
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("talk");
+                if ty == "talk" || ty == "streaming_talk" {
+                    out.push((id32, format!("{name}（{style_name}）")));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Synthesizes PCM WAV bytes from a local VOICEVOX HTTP engine.
+pub fn voicevox_synthesize_http(
+    origin: &str,
+    speaker: u32,
+    text: &str,
+) -> Result<Vec<u8>, VoiceError> {
+    validate_text_and_speaker(speaker, text)?;
+    let port = parse_loopback_voicevox_port(origin)?;
+    let query_path = format!(
+        "/audio_query?text={}&speaker={speaker}",
+        percent_encode_query(text)
+    );
+    let query_json =
+        http_request_loopback(port, "POST", &query_path, Some(&[]), None, MAX_JSON_BYTES)?;
+    let synth_path = format!("/synthesis?speaker={speaker}");
+    http_request_loopback(
+        port,
+        "POST",
+        &synth_path,
+        Some(&query_json),
+        Some("application/json"),
+        MAX_WAV_BYTES,
+    )
+}
+
+#[cfg(target_os = "windows")]
+pub fn play_wav_bytes(wav_bytes: &[u8], stop: &Arc<AtomicBool>) -> Result<(), VoiceError> {
+    let parsed = ParsedWav::parse(wav_bytes)?;
+    playback::play_wav(&parsed, None, stop)?;
+    Ok(())
+}
+
 fn decode_chunked(mut input: &[u8], max_bytes: usize) -> Result<Vec<u8>, VoiceError> {
     let mut out = Vec::new();
     loop {

@@ -7,15 +7,20 @@
 #![cfg(target_os = "windows")]
 
 use crate::windows_assistant::AssistantError;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
     ffi::OsStr,
     fs,
     mem::zeroed,
-    os::windows::ffi::OsStrExt,
-    path::PathBuf,
+    os::windows::ffi::{OsStrExt, OsStringExt},
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use windows_sys::Win32::{
     Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
@@ -27,10 +32,16 @@ use windows_sys::Win32::{
         DrawTextW, FF_SWISS, FW_NORMAL, FW_SEMIBOLD, GetDC, HBRUSH, HDC, HFONT, OUT_DEFAULT_PRECIS,
         ReleaseDC, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
     },
-    System::LibraryLoader::GetModuleHandleW,
+    System::{Com::CoTaskMemFree, LibraryLoader::GetModuleHandleW},
     UI::{
+        Controls::Dialogs::{
+            GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+        },
         Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus},
-        Shell::ShellExecuteW,
+        Shell::{
+            BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW,
+            SHGetPathFromIDListW, ShellExecuteW,
+        },
         WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowRect,
             GetWindowTextLengthW, GetWindowTextW, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
@@ -155,8 +166,12 @@ struct ChatMessage {
 pub struct NativePreferences {
     pub appearance: String,   // "dark" | "light"
     pub window_layer: String, // "front" | "normal"
-    pub character_id: String, // "captain-female" | "captain-male" | "captain-robot"
+    pub character_id: String, // builtin or "custom:<id>"
     pub server_url: Option<String>,
+    pub voice_enabled: bool,
+    pub voice_engine: String, // "os" | "voicevox"
+    pub voicevox_origin: String,
+    pub voicevox_style_id: u32,
 }
 
 impl Default for NativePreferences {
@@ -166,16 +181,317 @@ impl Default for NativePreferences {
             window_layer: "front".to_owned(),
             character_id: "captain-female".to_owned(),
             server_url: None,
+            voice_enabled: false,
+            voice_engine: "os".to_owned(),
+            voicevox_origin: "http://127.0.0.1:50021".to_owned(),
+            voicevox_style_id: 3,
         }
     }
 }
 
-fn preferences_path() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CustomCharacter {
+    pub id: String,
+    pub name: String,
+    pub file_name: String,
+}
+
+static VOICE_SPEAKING: AtomicBool = AtomicBool::new(false);
+static VOICE_STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+
+pub fn is_voice_speaking() -> bool {
+    VOICE_SPEAKING.load(Ordering::Acquire)
+}
+
+pub fn stop_voice_playback() {
+    if let Ok(mut guard) = VOICE_STOP.lock()
+        && let Some(flag) = guard.take()
+    {
+        flag.store(true, Ordering::Release);
+    }
+}
+
+pub fn speak_text_async(text: String, prefs: NativePreferences) {
+    if !prefs.voice_enabled || text.trim().is_empty() {
+        return;
+    }
+    stop_voice_playback();
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Ok(mut guard) = VOICE_STOP.lock() {
+        *guard = Some(stop.clone());
+    }
+    std::thread::spawn(move || {
+        VOICE_SPEAKING.store(true, Ordering::Release);
+        if prefs.voice_engine == "voicevox" {
+            if let Ok(wav) = crate::windows_voice::voicevox_synthesize_http(
+                &prefs.voicevox_origin,
+                prefs.voicevox_style_id,
+                &text,
+            ) && !stop.load(Ordering::Acquire)
+            {
+                let _ = crate::windows_voice::play_wav_bytes(&wav, &stop);
+            }
+        } else {
+            let req = crate::os_speech::SpeechRequest {
+                text,
+                voice: None,
+                rate: crate::os_speech::DEFAULT_RATE,
+                volume: crate::os_speech::DEFAULT_VOLUME,
+                out_wav: None,
+                timeout_ms: crate::os_speech::DEFAULT_TIMEOUT_MS,
+            };
+            let _ = crate::os_speech::speak(&req, &stop);
+        }
+        VOICE_SPEAKING.store(false, Ordering::Release);
+    });
+}
+
+fn app_data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("Sodashitsu").join("assistant-preferences.json")
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Sodashitsu")
+}
+
+fn custom_characters_dir() -> PathBuf {
+    app_data_dir().join("custom-characters")
+}
+
+fn custom_characters_index_path() -> PathBuf {
+    app_data_dir().join("custom-characters.json")
+}
+
+pub fn list_custom_characters() -> Vec<CustomCharacter> {
+    fs::read(custom_characters_index_path())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<CustomCharacter>>(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_custom_characters(list: &[CustomCharacter]) -> Result<(), String> {
+    let dir = app_data_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("ディレクトリ作成失敗: {e}"))?;
+    let bytes = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
+    fs::write(custom_characters_index_path(), bytes).map_err(|e| format!("一覧保存失敗: {e}"))
+}
+
+pub fn custom_character_png_bytes(character_id: &str) -> Option<Vec<u8>> {
+    let raw_id = character_id.strip_prefix("custom:")?;
+    let list = list_custom_characters();
+    let entry = list.into_iter().find(|c| c.id == raw_id)?;
+    fs::read(custom_characters_dir().join(entry.file_name)).ok()
+}
+
+pub fn custom_character_name(character_id: &str) -> Option<String> {
+    let raw_id = character_id.strip_prefix("custom:")?;
+    list_custom_characters()
+        .into_iter()
+        .find(|c| c.id == raw_id)
+        .map(|c| c.name)
+}
+
+fn sanitize_slug(input: &str) -> String {
+    let mut s = String::new();
+    for ch in input.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            s.push(ch.to_ascii_lowercase());
+        } else if !s.ends_with('_') && !s.is_empty() {
+            s.push('_');
+        }
+    }
+    let trimmed = s.trim_matches('_').to_owned();
+    if trimmed.is_empty() {
+        format!("char_{}", std::process::id())
+    } else {
+        trimmed.chars().take(48).collect()
+    }
+}
+
+fn validate_png_bytes(bytes: &[u8]) -> Result<(), String> {
+    const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 24 || !bytes.starts_with(PNG_SIG) {
+        return Err("PNG形式の画像ファイルを選んでください。".into());
+    }
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("PNGファイルが大きすぎます（8MiB以内）。".into());
+    }
+    Ok(())
+}
+
+fn add_custom_character_from_png(
+    id_hint: &str,
+    name: &str,
+    png_bytes: &[u8],
+) -> Result<CustomCharacter, String> {
+    validate_png_bytes(png_bytes)?;
+    let dir = custom_characters_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("保存先フォルダ作成失敗: {e}"))?;
+    let mut list = list_custom_characters();
+    let slug = sanitize_slug(id_hint);
+    let file_name = format!("{slug}.png");
+    fs::write(dir.join(&file_name), png_bytes).map_err(|e| format!("PNG保存失敗: {e}"))?;
+    let entry = CustomCharacter {
+        id: slug.clone(),
+        name: name.chars().take(40).collect(),
+        file_name,
+    };
+    list.retain(|c| c.id != slug);
+    list.push(entry.clone());
+    save_custom_characters(&list)?;
+    Ok(entry)
+}
+
+fn remove_custom_character(character_id: &str) -> Result<bool, String> {
+    let Some(raw_id) = character_id.strip_prefix("custom:") else {
+        return Ok(false);
+    };
+    let mut list = list_custom_characters();
+    let before = list.len();
+    if let Some(found) = list.iter().find(|c| c.id == raw_id).cloned() {
+        let _ = fs::remove_file(custom_characters_dir().join(&found.file_name));
+    }
+    list.retain(|c| c.id != raw_id);
+    if list.len() != before {
+        save_custom_characters(&list)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+fn pick_png_file(owner: HWND) -> Option<PathBuf> {
+    let mut file_buf = vec![0u16; 1024];
+    let filter: Vec<u16> = "PNG 画像 (*.png)\0*.png\0すべてのファイル (*.*)\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let title = wide("立ち絵PNGファイルを選択");
+    let mut ofn: OPENFILENAMEW = unsafe { zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    if ok == 0 {
+        return None;
+    }
+    let end = file_buf
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(file_buf.len());
+    Some(PathBuf::from(std::ffi::OsString::from_wide(
+        &file_buf[..end],
+    )))
+}
+
+fn pick_folder(owner: HWND) -> Option<PathBuf> {
+    let title = wide("キャラクター素材フォルダを選択 (casts.json + chars/ または PNGフォルダ)");
+    let mut bi: BROWSEINFOW = unsafe { zeroed() };
+    bi.hwndOwner = owner;
+    bi.lpszTitle = title.as_ptr();
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    let pidl = unsafe { SHBrowseForFolderW(&mut bi) };
+    if pidl.is_null() {
+        return None;
+    }
+    let mut path_buf = vec![0u16; 1024];
+    let ok = unsafe { SHGetPathFromIDListW(pidl, path_buf.as_mut_ptr()) };
+    unsafe { CoTaskMemFree(pidl.cast()) };
+    if ok == 0 {
+        return None;
+    }
+    let end = path_buf
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(path_buf.len());
+    Some(PathBuf::from(std::ffi::OsString::from_wide(
+        &path_buf[..end],
+    )))
+}
+
+fn import_folder_characters(selected: &Path) -> Result<Vec<CustomCharacter>, String> {
+    let mut imported = Vec::new();
+    // 1. Try TypeScript yukkuri-work layout: casts.json + chars/<id>/normal.png
+    let candidates = [
+        selected.to_path_buf(),
+        selected
+            .join("skills")
+            .join("video")
+            .join("yukkuri-kaisetsu"),
+    ];
+    for root in candidates {
+        let chars_dir = root.join("chars");
+        let casts_path = root.join("casts.json");
+        if chars_dir.is_dir() && casts_path.is_file() {
+            let casts: Value = fs::read(&casts_path)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or(Value::Null);
+            let entries =
+                fs::read_dir(&chars_dir).map_err(|e| format!("charsフォルダ読込失敗: {e}"))?;
+            for entry in entries.flatten().take(64) {
+                let p = entry.path();
+                if !p.is_dir() {
+                    continue;
+                }
+                let normal = p.join("normal.png");
+                if !normal.is_file() {
+                    continue;
+                }
+                let id = entry.file_name().to_string_lossy().to_string();
+                let label = casts
+                    .get(&id)
+                    .or_else(|| id.split('_').next().and_then(|k| casts.get(k)))
+                    .and_then(|v| v.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(&id);
+                if let Ok(bytes) = fs::read(&normal)
+                    && let Ok(added) = add_custom_character_from_png(&id, label, &bytes)
+                {
+                    imported.push(added);
+                }
+            }
+            if !imported.is_empty() {
+                return Ok(imported);
+            }
+        }
+    }
+    // 2. Fallback: import any *.png directly inside selected folder
+    let entries = fs::read_dir(selected).map_err(|e| format!("フォルダ読込失敗: {e}"))?;
+    for entry in entries.flatten().take(64) {
+        let p = entry.path();
+        if p.is_file()
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+        {
+            let stem = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("custom")
+                .to_owned();
+            if let Ok(bytes) = fs::read(&p)
+                && let Ok(added) = add_custom_character_from_png(&stem, &stem, &bytes)
+            {
+                imported.push(added);
+            }
+        }
+    }
+    if imported.is_empty() {
+        Err(
+            "取り込めるPNG立ち絵（casts.json + chars/*/normal.png または *.png）が見つかりません。"
+                .into(),
+        )
+    } else {
+        Ok(imported)
+    }
+}
+
+fn preferences_path() -> PathBuf {
+    app_data_dir().join("assistant-preferences.json")
 }
 
 pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
@@ -203,6 +519,24 @@ pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
         {
             prefs.server_url = Some(v.to_owned());
         }
+        if let Some(v) = map.get("voiceEnabled").and_then(Value::as_bool) {
+            prefs.voice_enabled = v;
+        }
+        if let Some(v) = map.get("voiceEngine").and_then(Value::as_str)
+            && matches!(v, "os" | "voicevox")
+        {
+            prefs.voice_engine = v.to_owned();
+        }
+        if let Some(v) = map.get("voicevoxOrigin").and_then(Value::as_str)
+            && !v.is_empty()
+        {
+            prefs.voicevox_origin = v.to_owned();
+        }
+        if let Some(v) = map.get("voicevoxStyleId").and_then(Value::as_u64)
+            && let Ok(id32) = u32::try_from(v)
+        {
+            prefs.voicevox_style_id = id32;
+        }
     }
     if let Some(url) = server_url {
         prefs.server_url = Some(url.to_owned());
@@ -221,6 +555,10 @@ pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> 
     root.insert("appearance".into(), json!(prefs.appearance));
     root.insert("windowLayer".into(), json!(prefs.window_layer));
     root.insert("characterId".into(), json!(prefs.character_id));
+    root.insert("voiceEnabled".into(), json!(prefs.voice_enabled));
+    root.insert("voiceEngine".into(), json!(prefs.voice_engine));
+    root.insert("voicevoxOrigin".into(), json!(prefs.voicevox_origin));
+    root.insert("voicevoxStyleId".into(), json!(prefs.voicevox_style_id));
     if let Some(url) = &prefs.server_url {
         root.insert("serverOrigin".into(), json!(url));
     }
@@ -231,13 +569,17 @@ pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> 
     fs::write(&path, bytes).map_err(|e| format!("設定保存失敗: {e}"))
 }
 
-fn captain_name(character_id: &str) -> &'static str {
+fn captain_name(character_id: &str) -> String {
+    if let Some(custom) = custom_character_name(character_id) {
+        return custom;
+    }
     match character_id {
         "captain-male" => "男性船長",
         "captain-robot" => "ロボット船長",
         "sodashitsu-icon" => "操舵室アイコン",
         _ => "女性船長",
     }
+    .to_owned()
 }
 
 fn png_bytes_for(character_id: &str) -> &'static [u8] {
@@ -374,7 +716,11 @@ fn decode_portrait_thumb(
         let side = max_w.min(max_h).max(16);
         return Some((side, side, render_sodashitsu_icon_rgba(side, 0.0)));
     }
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes_for(character_id)));
+    let owned_bytes = custom_character_png_bytes(character_id);
+    let png_slice: &[u8] = owned_bytes
+        .as_deref()
+        .unwrap_or_else(|| png_bytes_for(character_id));
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_slice));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0u8; reader.output_buffer_size()?];
@@ -917,6 +1263,21 @@ enum SettingsAction {
     CharMale,
     CharRobot,
     CharSodaIcon,
+    CharCustomPrev,
+    CharCustomNext,
+    ImportPng,
+    ImportFolder,
+    RemoveCustomChar,
+    VoiceOff,
+    VoiceOs,
+    VoiceVoicevox,
+    VoicePort50021,
+    VoicePort50022,
+    VoicePort50121,
+    VoiceFetchSpeakers,
+    VoiceSpeakerPrev,
+    VoiceSpeakerNext,
+    VoiceTestSpeak,
     LayerFront,
     LayerNormal,
     Save,
@@ -960,7 +1321,11 @@ struct SettingsState {
     hwnd: HWND,
     width: i32,
     height: i32,
+    scroll_y: i32,
+    max_scroll: i32,
     draft: NativePreferences,
+    custom_chars: Vec<CustomCharacter>,
+    voicevox_speakers: Vec<(u32, String)>,
     status_text: String,
     hits: Vec<(HitRect, SettingsAction)>,
     hover: Option<SettingsAction>,
@@ -1439,7 +1804,7 @@ fn redraw_bubble() {
         }
 
         texts.push(TextDraw {
-            text: captain_name(&char_id).to_owned(),
+            text: captain_name(&char_id),
             rect: HitRect {
                 x: inner_x + 62,
                 y: header_y + 8,
@@ -2168,8 +2533,8 @@ pub fn open_settings_window() {
     }
 
     let area = work_area_rect();
-    let w = 480.min(area.right - area.left);
-    let h = 540.min(area.bottom - area.top);
+    let w = 520.min(area.right - area.left);
+    let h = 660.min(area.bottom - area.top);
     let x = area.left + ((area.right - area.left) - w) / 2;
     let y = area.top + ((area.bottom - area.top) - h) / 2;
     let hinstance = unsafe { GetModuleHandleW(null()) };
@@ -2207,7 +2572,11 @@ pub fn open_settings_window() {
                 hwnd,
                 width: w,
                 height: h,
+                scroll_y: 0,
+                max_scroll: 0,
                 draft: ui.prefs.clone(),
+                custom_chars: list_custom_characters(),
+                voicevox_speakers: Vec::new(),
                 status_text: String::new(),
                 hits: Vec::new(),
                 hover: None,
@@ -2309,13 +2678,55 @@ fn redraw_settings() {
         s.hits.push((close_rc, SettingsAction::Close));
 
         let inner_x = 20;
-        let inner_w = w - 40;
-        let mut cy = 58;
+        let inner_w = w - 48; // leave 8px for scrollbar
+        let content_top = 56;
+        let footer_y = h - 58;
+        let content_h = (footer_y - 10 - content_top).max(120);
+        let mut cy = content_top - s.scroll_y;
+        let start_y = cy;
 
-        // Helper for option pills
-        let mut draw_section =
-            |title: &str, opts: &[(&str, SettingsAction, bool)], sec_y: i32| -> i32 {
-                let sec_h = 84;
+        let draw_pill = |canvas: &mut Canvas,
+                             texts: &mut Vec<TextDraw>,
+                             hits: &mut Vec<(HitRect, SettingsAction)>,
+                             rc: HitRect,
+                             label: &str,
+                             act: SettingsAction,
+                             selected: bool| {
+            let bg = if selected {
+                theme.button_bg
+            } else if s.hover == Some(act) {
+                theme.strong_surface
+            } else {
+                theme.input
+            };
+            let fg = if selected { theme.button_fg } else { theme.fg };
+            canvas.fill_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, bg);
+            if !selected {
+                canvas.stroke_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, 1.0, theme.border);
+            }
+            texts.push(TextDraw {
+                text: label.to_owned(),
+                rect: rc,
+                color: fg,
+                font_size: 12,
+                bold: selected,
+                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+            if rc.y + rc.h > content_top && rc.y < footer_y - 8 {
+                hits.push((rc, act));
+            }
+        };
+
+        // Helper for standard 1-row option card
+        let draw_section = |canvas: &mut Canvas,
+                                texts: &mut Vec<TextDraw>,
+                                hits: &mut Vec<(HitRect, SettingsAction)>,
+                                title: &str,
+                                opts: &[(&str, SettingsAction, bool)],
+                                sec_y: i32|
+         -> i32 {
+            let sec_h = 80;
+            if sec_y + sec_h > content_top && sec_y < footer_y - 8 {
                 canvas.fill_rounded_rect(inner_x, sec_y, inner_w, sec_h, 10.0, theme.muted_surface);
                 canvas.stroke_rounded_rect(inner_x, sec_y, inner_w, sec_h, 10.0, 1.0, theme.line);
                 texts.push(TextDraw {
@@ -2336,36 +2747,20 @@ fn redraw_settings() {
                 for (idx, &(label, act, selected)) in opts.iter().enumerate() {
                     let rc = HitRect {
                         x: inner_x + 12 + idx as i32 * (bw + gap),
-                        y: sec_y + 38,
+                        y: sec_y + 36,
                         w: bw,
-                        h: 34,
+                        h: 32,
                     };
-                    let bg = if selected {
-                        theme.button_bg
-                    } else if s.hover == Some(act) {
-                        theme.strong_surface
-                    } else {
-                        theme.input
-                    };
-                    let fg = if selected { theme.button_fg } else { theme.fg };
-                    canvas.fill_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, bg);
-                    if !selected {
-                        canvas.stroke_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, 1.0, theme.border);
-                    }
-                    texts.push(TextDraw {
-                        text: label.to_owned(),
-                        rect: rc,
-                        color: fg,
-                        font_size: 13,
-                        bold: selected,
-                        flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-                    });
-                    s.hits.push((rc, act));
+                    draw_pill(canvas, texts, hits, rc, label, act, selected);
                 }
-                sec_y + sec_h + 14
-            };
+            }
+            sec_y + sec_h + 12
+        };
 
         cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
             "外観テーマ",
             &[
                 (
@@ -2381,15 +2776,33 @@ fn redraw_settings() {
             ],
             cy,
         );
-        cy = draw_section(
-            "キャラクター",
-            &[
+
+        // --- Character + External Portrait Import Section ---
+        let char_sec_h = 166;
+        if cy + char_sec_h > content_top && cy < footer_y - 8 {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, char_sec_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, char_sec_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: format!(
+                    "キャラクター・外部立ち絵（追加済み {}件）",
+                    s.custom_chars.len()
+                ),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 10,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+            let builtins = [
                 (
                     "女性船長",
                     SettingsAction::CharFemale,
-                    s.draft.character_id != "captain-male"
-                        && s.draft.character_id != "captain-robot"
-                        && s.draft.character_id != "sodashitsu-icon",
+                    s.draft.character_id == "captain-female" || s.draft.character_id == "default",
                 ),
                 (
                     "男性船長",
@@ -2406,10 +2819,388 @@ fn redraw_settings() {
                     SettingsAction::CharSodaIcon,
                     s.draft.character_id == "sodashitsu-icon",
                 ),
-            ],
-            cy,
-        );
+            ];
+            let gap = 6;
+            let bw = (inner_w - 24 - gap * 3) / 4;
+            for (i, (label, act, sel)) in builtins.into_iter().enumerate() {
+                let rc = HitRect {
+                    x: inner_x + 12 + i as i32 * (bw + gap),
+                    y: cy + 36,
+                    w: bw,
+                    h: 32,
+                };
+                draw_pill(&mut canvas, &mut texts, &mut s.hits, rc, label, act, sel);
+            }
+            // Row 2: Custom character selector (< [current custom name] >)
+            let row2_y = cy + 78;
+            let arrow_w = 34;
+            let prev_rc = HitRect {
+                x: inner_x + 12,
+                y: row2_y,
+                w: arrow_w,
+                h: 32,
+            };
+            let next_rc = HitRect {
+                x: inner_x + inner_w - 12 - arrow_w,
+                y: row2_y,
+                w: arrow_w,
+                h: 32,
+            };
+            let mid_rc = HitRect {
+                x: prev_rc.x + prev_rc.w + 6,
+                y: row2_y,
+                w: (next_rc.x - 6 - (prev_rc.x + prev_rc.w + 6)).max(60),
+                h: 32,
+            };
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                prev_rc,
+                "◀",
+                SettingsAction::CharCustomPrev,
+                false,
+            );
+            let is_custom_sel = s.draft.character_id.starts_with("custom:");
+            let custom_label = if is_custom_sel {
+                format!("外部: {}", captain_name(&s.draft.character_id))
+            } else if s.custom_chars.is_empty() {
+                "外部立ち絵なし（下のボタンから追加）".to_owned()
+            } else {
+                format!("◀ ▶ で外部立ち絵を選択（{}件）", s.custom_chars.len())
+            };
+            canvas.fill_rounded_rect(
+                mid_rc.x,
+                mid_rc.y,
+                mid_rc.w,
+                mid_rc.h,
+                8.0,
+                if is_custom_sel {
+                    theme.strong_surface
+                } else {
+                    theme.input
+                },
+            );
+            canvas.stroke_rounded_rect(
+                mid_rc.x,
+                mid_rc.y,
+                mid_rc.w,
+                mid_rc.h,
+                8.0,
+                1.0,
+                if is_custom_sel {
+                    theme.gold
+                } else {
+                    theme.border
+                },
+            );
+            texts.push(TextDraw {
+                text: custom_label,
+                rect: HitRect {
+                    x: mid_rc.x + 8,
+                    y: mid_rc.y,
+                    w: mid_rc.w - 16,
+                    h: mid_rc.h,
+                },
+                color: theme.fg,
+                font_size: 12,
+                bold: is_custom_sel,
+                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                next_rc,
+                "▶",
+                SettingsAction::CharCustomNext,
+                false,
+            );
+
+            // Row 3: Import PNG / Import Folder / Remove
+            let row3_y = cy + 120;
+            let b3w = (inner_w - 24 - 12) / 3;
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + 12,
+                    y: row3_y,
+                    w: b3w,
+                    h: 32,
+                },
+                "PNGを追加...",
+                SettingsAction::ImportPng,
+                false,
+            );
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + 12 + b3w + 6,
+                    y: row3_y,
+                    w: b3w,
+                    h: 32,
+                },
+                "フォルダ取込...",
+                SettingsAction::ImportFolder,
+                false,
+            );
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + 12 + (b3w + 6) * 2,
+                    y: row3_y,
+                    w: b3w,
+                    h: 32,
+                },
+                "選択中を削除",
+                SettingsAction::RemoveCustomChar,
+                false,
+            );
+        }
+        cy += char_sec_h + 12;
+
+        // --- Voice / External TTS Section ---
+        let voice_sec_h = if s.draft.voice_enabled && s.draft.voice_engine == "voicevox" {
+            210
+        } else {
+            124
+        };
+        if cy + voice_sec_h > content_top && cy < footer_y - 8 {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, voice_sec_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, voice_sec_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: "音声（外部ボイス・読み上げ）".to_owned(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 10,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            let vw = (inner_w - 24 - 12) / 3;
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + 12,
+                    y: cy + 36,
+                    w: vw,
+                    h: 32,
+                },
+                "オフ",
+                SettingsAction::VoiceOff,
+                !s.draft.voice_enabled,
+            );
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + 12 + vw + 6,
+                    y: cy + 36,
+                    w: vw,
+                    h: 32,
+                },
+                "OS音声 (SAPI)",
+                SettingsAction::VoiceOs,
+                s.draft.voice_enabled && s.draft.voice_engine != "voicevox",
+            );
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + 12 + (vw + 6) * 2,
+                    y: cy + 36,
+                    w: vw,
+                    h: 32,
+                },
+                "VOICEVOX (外部)",
+                SettingsAction::VoiceVoicevox,
+                s.draft.voice_enabled && s.draft.voice_engine == "voicevox",
+            );
+
+            if s.draft.voice_enabled && s.draft.voice_engine == "voicevox" {
+                let r2y = cy + 78;
+                let pw = (inner_w - 24 - 18) / 4;
+                draw_pill(
+                    &mut canvas,
+                    &mut texts,
+                    &mut s.hits,
+                    HitRect {
+                        x: inner_x + 12,
+                        y: r2y,
+                        w: pw,
+                        h: 30,
+                    },
+                    ":50021",
+                    SettingsAction::VoicePort50021,
+                    s.draft.voicevox_origin.ends_with(":50021"),
+                );
+                draw_pill(
+                    &mut canvas,
+                    &mut texts,
+                    &mut s.hits,
+                    HitRect {
+                        x: inner_x + 12 + pw + 6,
+                        y: r2y,
+                        w: pw,
+                        h: 30,
+                    },
+                    ":50022",
+                    SettingsAction::VoicePort50022,
+                    s.draft.voicevox_origin.ends_with(":50022"),
+                );
+                draw_pill(
+                    &mut canvas,
+                    &mut texts,
+                    &mut s.hits,
+                    HitRect {
+                        x: inner_x + 12 + (pw + 6) * 2,
+                        y: r2y,
+                        w: pw,
+                        h: 30,
+                    },
+                    ":50121",
+                    SettingsAction::VoicePort50121,
+                    s.draft.voicevox_origin.ends_with(":50121"),
+                );
+                draw_pill(
+                    &mut canvas,
+                    &mut texts,
+                    &mut s.hits,
+                    HitRect {
+                        x: inner_x + 12 + (pw + 6) * 3,
+                        y: r2y,
+                        w: pw,
+                        h: 30,
+                    },
+                    "話者取得",
+                    SettingsAction::VoiceFetchSpeakers,
+                    false,
+                );
+
+                let r3y = cy + 118;
+                let aw = 34;
+                let sp_prev = HitRect {
+                    x: inner_x + 12,
+                    y: r3y,
+                    w: aw,
+                    h: 32,
+                };
+                let sp_next = HitRect {
+                    x: inner_x + inner_w - 12 - aw,
+                    y: r3y,
+                    w: aw,
+                    h: 32,
+                };
+                let sp_mid = HitRect {
+                    x: sp_prev.x + sp_prev.w + 6,
+                    y: r3y,
+                    w: (sp_next.x - 6 - (sp_prev.x + sp_prev.w + 6)).max(60),
+                    h: 32,
+                };
+                draw_pill(
+                    &mut canvas,
+                    &mut texts,
+                    &mut s.hits,
+                    sp_prev,
+                    "◀",
+                    SettingsAction::VoiceSpeakerPrev,
+                    false,
+                );
+                let sp_label = s
+                    .voicevox_speakers
+                    .iter()
+                    .find(|(id, _)| *id == s.draft.voicevox_style_id)
+                    .map(|(id, name)| format!("#{id} {name}"))
+                    .unwrap_or_else(|| {
+                        format!(
+                            "話者 ID: {}（話者取得で一覧読込）",
+                            s.draft.voicevox_style_id
+                        )
+                    });
+                canvas.fill_rounded_rect(sp_mid.x, sp_mid.y, sp_mid.w, sp_mid.h, 8.0, theme.input);
+                canvas.stroke_rounded_rect(
+                    sp_mid.x,
+                    sp_mid.y,
+                    sp_mid.w,
+                    sp_mid.h,
+                    8.0,
+                    1.0,
+                    theme.border,
+                );
+                texts.push(TextDraw {
+                    text: sp_label,
+                    rect: HitRect {
+                        x: sp_mid.x + 8,
+                        y: sp_mid.y,
+                        w: sp_mid.w - 16,
+                        h: sp_mid.h,
+                    },
+                    color: theme.fg,
+                    font_size: 12,
+                    bold: false,
+                    flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                });
+                draw_pill(
+                    &mut canvas,
+                    &mut texts,
+                    &mut s.hits,
+                    sp_next,
+                    "▶",
+                    SettingsAction::VoiceSpeakerNext,
+                    false,
+                );
+
+                draw_pill(
+                    &mut canvas,
+                    &mut texts,
+                    &mut s.hits,
+                    HitRect {
+                        x: inner_x + 12,
+                        y: cy + 162,
+                        w: 130,
+                        h: 32,
+                    },
+                    "テスト再生",
+                    SettingsAction::VoiceTestSpeak,
+                    false,
+                );
+            } else {
+                draw_pill(
+                    &mut canvas,
+                    &mut texts,
+                    &mut s.hits,
+                    HitRect {
+                        x: inner_x + 12,
+                        y: cy + 78,
+                        w: 130,
+                        h: 32,
+                    },
+                    "テスト再生",
+                    SettingsAction::VoiceTestSpeak,
+                    false,
+                );
+            }
+        }
+        cy += voice_sec_h + 12;
+
         cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
             "ウィンドウ表示順",
             &[
                 (
@@ -2428,41 +3219,77 @@ fn redraw_settings() {
 
         // Server info card
         let info_h = 66;
-        canvas.fill_rounded_rect(inner_x, cy, inner_w, info_h, 10.0, theme.muted_surface);
-        canvas.stroke_rounded_rect(inner_x, cy, inner_w, info_h, 10.0, 1.0, theme.line);
-        texts.push(TextDraw {
-            text: "接続先操舵室".to_owned(),
-            rect: HitRect {
-                x: inner_x + 12,
-                y: cy + 10,
-                w: inner_w - 24,
-                h: 20,
-            },
-            color: theme.gold,
-            font_size: 13,
-            bold: true,
-            flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
-        });
-        texts.push(TextDraw {
-            text: s.draft.server_url.as_deref().unwrap_or("未設定").to_owned(),
-            rect: HitRect {
-                x: inner_x + 12,
-                y: cy + 34,
-                w: inner_w - 24,
-                h: 22,
-            },
-            color: theme.fg,
-            font_size: 13,
-            bold: false,
-            flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-        });
+        if cy + info_h > content_top && cy < footer_y - 8 {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, info_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, info_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: "接続先操舵室".to_owned(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 10,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            texts.push(TextDraw {
+                text: s.draft.server_url.as_deref().unwrap_or("未設定").to_owned(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 34,
+                    w: inner_w - 24,
+                    h: 22,
+                },
+                color: theme.fg,
+                font_size: 13,
+                bold: false,
+                flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+        }
+        cy += info_h + 12;
 
-        // Footer Save / Close + status
-        let fy = h - 58;
+        let total_h = cy - start_y;
+        s.max_scroll = (total_h - content_h).max(0);
+        s.scroll_y = s.scroll_y.clamp(0, s.max_scroll);
+
+        // Mask header & footer cleanly over scrolled content
+        canvas.fill_rounded_rect(6, 6, w - 12, content_top - 8, 18.0, theme.bg);
+        canvas.fill_rounded_rect(6, footer_y - 8, w - 12, h - footer_y + 2, 16.0, theme.bg);
+        if s.hover == Some(SettingsAction::Minimize) {
+            canvas.fill_rounded_rect(min_rc.x, min_rc.y, min_rc.w, min_rc.h, 6.0, theme.surface);
+        }
+        if s.hover == Some(SettingsAction::Close) {
+            canvas.fill_rounded_rect(
+                close_rc.x,
+                close_rc.y,
+                close_rc.w,
+                close_rc.h,
+                6.0,
+                theme.close_hover,
+            );
+        }
+
+        // Scrollbar
+        let sb_x = w - 18;
+        canvas.fill_rounded_rect(sb_x, content_top, 6, content_h, 3.0, theme.input);
+        if s.max_scroll > 0 {
+            let ratio = content_h as f32 / total_h.max(1) as f32;
+            let thumb_h = ((content_h as f32 * ratio).round() as i32).clamp(28, content_h);
+            let thumb_y = content_top
+                + ((content_h - thumb_h) as f32 * (s.scroll_y as f32 / s.max_scroll as f32)).round()
+                    as i32;
+            canvas.fill_rounded_rect(sb_x, thumb_y, 6, thumb_h, 3.0, theme.button_bg);
+        }
+
+        // Footer Save + status
+        let fy = footer_y;
         let save_rc = HitRect {
             x: inner_x,
             y: fy,
-            w: 100,
+            w: 108,
             h: 34,
         };
         let save_bg = if s.hover == Some(SettingsAction::Save) {
@@ -2487,7 +3314,7 @@ fn redraw_settings() {
                 rect: HitRect {
                     x: save_rc.x + save_rc.w + 12,
                     y: fy + 6,
-                    w: inner_w - save_rc.w - 12,
+                    w: (w - 32 - save_rc.x - save_rc.w).max(60),
                     h: 24,
                 },
                 color: theme.gold,
@@ -2497,6 +3324,7 @@ fn redraw_settings() {
             });
         }
 
+        canvas.stroke_rounded_rect(4, 4, w - 8, h - 8, 20.0, 2.0, theme.gold);
         unsafe { present_layered(s.hwnd, &canvas, &texts, None) };
     });
 }
@@ -2830,6 +3658,269 @@ unsafe extern "system" fn settings_wnd_proc(
                         });
                         redraw_settings();
                     }
+                    SettingsAction::CharCustomPrev | SettingsAction::CharCustomNext => {
+                        let step: isize = if act == SettingsAction::CharCustomNext {
+                            1
+                        } else {
+                            -1
+                        };
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                                && !s.custom_chars.is_empty()
+                            {
+                                let len = s.custom_chars.len() as isize;
+                                let cur_idx = s
+                                    .draft
+                                    .character_id
+                                    .strip_prefix("custom:")
+                                    .and_then(|id| s.custom_chars.iter().position(|c| c.id == id))
+                                    .map(|i| i as isize)
+                                    .unwrap_or(if step > 0 { -1 } else { 0 });
+                                let next_idx = ((cur_idx + step).rem_euclid(len)) as usize;
+                                s.draft.character_id =
+                                    format!("custom:{}", s.custom_chars[next_idx].id);
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ImportPng => {
+                        if let Some(path) = pick_png_file(hwnd) {
+                            let res = fs::read(&path)
+                                .map_err(|e| format!("ファイル読込失敗: {e}"))
+                                .and_then(|bytes| {
+                                    let stem = path
+                                        .file_stem()
+                                        .and_then(|s| s.to_str())
+                                        .unwrap_or("custom")
+                                        .to_owned();
+                                    add_custom_character_from_png(&stem, &stem, &bytes)
+                                });
+                            UI.with(|cell| {
+                                if let Some(s) = cell
+                                    .borrow_mut()
+                                    .as_mut()
+                                    .and_then(|ui| ui.settings.as_mut())
+                                {
+                                    match res {
+                                        Ok(added) => {
+                                            s.custom_chars = list_custom_characters();
+                                            s.draft.character_id = format!("custom:{}", added.id);
+                                            s.status_text = format!(
+                                                "立ち絵「{}」を追加しました。保存して適用してください。",
+                                                added.name
+                                            );
+                                        }
+                                        Err(e) => s.status_text = e,
+                                    }
+                                }
+                            });
+                            redraw_settings();
+                        }
+                    }
+                    SettingsAction::ImportFolder => {
+                        if let Some(dir) = pick_folder(hwnd) {
+                            let res = import_folder_characters(&dir);
+                            UI.with(|cell| {
+                                if let Some(s) = cell
+                                    .borrow_mut()
+                                    .as_mut()
+                                    .and_then(|ui| ui.settings.as_mut())
+                                {
+                                    match res {
+                                        Ok(added) => {
+                                            s.custom_chars = list_custom_characters();
+                                            if let Some(first) = added.first() {
+                                                s.draft.character_id =
+                                                    format!("custom:{}", first.id);
+                                            }
+                                            s.status_text = format!(
+                                                "{}件の立ち絵を取り込みました。保存して適用してください。",
+                                                added.len()
+                                            );
+                                        }
+                                        Err(e) => s.status_text = e,
+                                    }
+                                }
+                            });
+                            redraw_settings();
+                        }
+                    }
+                    SettingsAction::RemoveCustomChar => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                match remove_custom_character(&s.draft.character_id) {
+                                    Ok(true) => {
+                                        s.custom_chars = list_custom_characters();
+                                        s.draft.character_id = "captain-female".to_owned();
+                                        s.status_text = "外部立ち絵を削除しました。".to_owned();
+                                    }
+                                    Ok(false) => {
+                                        s.status_text =
+                                            "削除する外部立ち絵を選択してください。".to_owned();
+                                    }
+                                    Err(e) => s.status_text = e,
+                                }
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::VoiceOff => {
+                        stop_voice_playback();
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.voice_enabled = false;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::VoiceOs => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.voice_enabled = true;
+                                s.draft.voice_engine = "os".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::VoiceVoicevox => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.voice_enabled = true;
+                                s.draft.voice_engine = "voicevox".to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::VoicePort50021
+                    | SettingsAction::VoicePort50022
+                    | SettingsAction::VoicePort50121 => {
+                        let port = match act {
+                            SettingsAction::VoicePort50022 => 50022,
+                            SettingsAction::VoicePort50121 => 50121,
+                            _ => 50021,
+                        };
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.draft.voicevox_origin = format!("http://127.0.0.1:{port}");
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::VoiceFetchSpeakers => {
+                        let origin = UI.with(|cell| {
+                            cell.borrow()
+                                .as_ref()
+                                .and_then(|ui| ui.settings.as_ref())
+                                .map(|s| s.draft.voicevox_origin.clone())
+                        });
+                        if let Some(origin) = origin {
+                            let res = crate::windows_voice::voicevox_speakers_http(&origin);
+                            UI.with(|cell| {
+                                if let Some(s) = cell
+                                    .borrow_mut()
+                                    .as_mut()
+                                    .and_then(|ui| ui.settings.as_mut())
+                                {
+                                    match res {
+                                        Ok(list) if !list.is_empty() => {
+                                            if !list
+                                                .iter()
+                                                .any(|(id, _)| *id == s.draft.voicevox_style_id)
+                                            {
+                                                s.draft.voicevox_style_id = list[0].0;
+                                            }
+                                            s.status_text = format!(
+                                                "VOICEVOX話者を{}件取得しました。",
+                                                list.len()
+                                            );
+                                            s.voicevox_speakers = list;
+                                        }
+                                        Ok(_) => {
+                                            s.status_text =
+                                                "VOICEVOX話者が見つかりませんでした。".to_owned();
+                                        }
+                                        Err(e) => {
+                                            s.status_text = e.message().to_owned();
+                                        }
+                                    }
+                                }
+                            });
+                            redraw_settings();
+                        }
+                    }
+                    SettingsAction::VoiceSpeakerPrev | SettingsAction::VoiceSpeakerNext => {
+                        let step: isize = if act == SettingsAction::VoiceSpeakerNext {
+                            1
+                        } else {
+                            -1
+                        };
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                if s.voicevox_speakers.is_empty() {
+                                    let next = (s.draft.voicevox_style_id as isize + step).max(0);
+                                    s.draft.voicevox_style_id = next as u32;
+                                } else {
+                                    let len = s.voicevox_speakers.len() as isize;
+                                    let cur = s
+                                        .voicevox_speakers
+                                        .iter()
+                                        .position(|(id, _)| *id == s.draft.voicevox_style_id)
+                                        .map(|i| i as isize)
+                                        .unwrap_or(0);
+                                    let idx = (cur + step).rem_euclid(len) as usize;
+                                    s.draft.voicevox_style_id = s.voicevox_speakers[idx].0;
+                                }
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::VoiceTestSpeak => {
+                        let draft = UI.with(|cell| {
+                            let mut guard = cell.borrow_mut();
+                            let s = guard.as_mut()?.settings.as_mut()?;
+                            if !s.draft.voice_enabled {
+                                s.status_text =
+                                    "ボイスをオンにしてからテスト再生してください。".to_owned();
+                                return None;
+                            }
+                            s.status_text = "テスト音声を再生しています...".to_owned();
+                            Some(s.draft.clone())
+                        });
+                        redraw_settings();
+                        if let Some(prefs) = draft {
+                            speak_text_async(
+                                "操舵室アシスタントです。音声テストです。".to_owned(),
+                                prefs,
+                            );
+                        }
+                    }
                     SettingsAction::LayerFront => {
                         UI.with(|cell| {
                             if let Some(s) = cell
@@ -2857,6 +3948,20 @@ unsafe extern "system" fn settings_wnd_proc(
                     SettingsAction::Save => apply_settings_draft(),
                 }
             }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) & 0xFFFF) as i16 as i32;
+            UI.with(|cell| {
+                if let Some(s) = cell
+                    .borrow_mut()
+                    .as_mut()
+                    .and_then(|ui| ui.settings.as_mut())
+                {
+                    s.scroll_y = (s.scroll_y - delta / 3).clamp(0, s.max_scroll);
+                }
+            });
+            redraw_settings();
             0
         }
         WM_CAPTURECHANGED => {
