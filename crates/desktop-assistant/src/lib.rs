@@ -25,3 +25,5 @@ pub mod terminal_panel;
 pub mod voice_profile;
 pub mod windows_assistant;
 pub mod windows_voice;
+#[cfg(target_os = "windows")]
+pub mod windows_webview_ui;

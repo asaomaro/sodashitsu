@@ -25,10 +25,12 @@ const MAX_CHARACTER_BYTES: usize = 64;
 
 pub const USAGE: &str = "Usage: soda-desktop-assistant-win --help\n\
        soda-desktop-assistant-win portrait [--character ID] [--always-on-top] [--url http://IP:PORT]\n\
+       soda-desktop-assistant-win bubble [--url http://IP:PORT] [--always-on-top]\n\
+       soda-desktop-assistant-win tools [--url http://IP:PORT] [--always-on-top]\n\
        soda-desktop-assistant-win notices --url http://IP:PORT --workspace UUID\n\
        soda-desktop-assistant-win terminal --url http://IP:PORT --workspace UUID --pane UUID --run UUID\n\
        soda-desktop-assistant-win conversation --url http://IP:PORT --workspace UUID --pane UUID --run UUID\n\
-       soda-desktop-assistant-win settings [--config PATH] [--theme system|light|dark] [--window-layer normal|always_on_top] [--tray-enabled true|false] [--save]\n\
+       soda-desktop-assistant-win settings [--config PATH] [--url http://IP:PORT] [--theme system|light|dark] [--window-layer normal|always_on_top] [--tray-enabled true|false] [--save]\n\
 Use SODA_SESSION for notices, terminal and conversation.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -264,6 +266,14 @@ pub enum CliCommand {
         always_on_top: bool,
         url: Option<String>,
     },
+    Bubble {
+        url: Option<String>,
+        always_on_top: bool,
+    },
+    Tools {
+        url: Option<String>,
+        always_on_top: bool,
+    },
     Notices {
         url: String,
         workspace: Uuid,
@@ -282,6 +292,7 @@ pub enum CliCommand {
     },
     Settings {
         config: Option<PathBuf>,
+        url: Option<String>,
         theme: Option<String>,
         window_layer: Option<String>,
         tray_enabled: Option<bool>,
@@ -344,6 +355,36 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
                 always_on_top,
                 url,
             })
+        }
+        "bubble" | "tools" => {
+            let mut url: Option<String> = None;
+            let mut always_on_top = false;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--help" | "-h" => return Ok(CliCommand::Help),
+                    "--always-on-top" => {
+                        always_on_top = true;
+                        i += 1;
+                    }
+                    "--url" => {
+                        let Some(val) = rest.get(i + 1) else {
+                            return Err(AssistantError::Input("missing value for --url"));
+                        };
+                        let _ = Loopback::parse(val).map_err(|_| {
+                            AssistantError::Input("expected a numeric HTTP loopback URL")
+                        })?;
+                        url = Some(val.clone());
+                        i += 2;
+                    }
+                    _ => return Err(AssistantError::Input("unknown flag for bubble/tools")),
+                }
+            }
+            if cmd == "bubble" {
+                Ok(CliCommand::Bubble { url, always_on_top })
+            } else {
+                Ok(CliCommand::Tools { url, always_on_top })
+            }
         }
         "notices" => {
             let mut url: Option<String> = None;
@@ -481,6 +522,7 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
         }
         "settings" => {
             let mut config: Option<PathBuf> = None;
+            let mut url: Option<String> = None;
             let mut theme: Option<String> = None;
             let mut window_layer: Option<String> = None;
             let mut tray_enabled: Option<bool> = None;
@@ -501,6 +543,16 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
                             return Err(AssistantError::Input("invalid --config path"));
                         }
                         config = Some(PathBuf::from(val));
+                        i += 2;
+                    }
+                    "--url" => {
+                        let Some(val) = rest.get(i + 1) else {
+                            return Err(AssistantError::Input("missing value for --url"));
+                        };
+                        let _ = Loopback::parse(val).map_err(|_| {
+                            AssistantError::Input("expected a numeric HTTP loopback URL")
+                        })?;
+                        url = Some(val.clone());
                         i += 2;
                     }
                     "--theme" => {
@@ -548,6 +600,7 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
             }
             Ok(CliCommand::Settings {
                 config,
+                url,
                 theme,
                 window_layer,
                 tray_enabled,
@@ -610,8 +663,8 @@ mod win_gui {
         SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
         TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
         WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-        WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+        WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
     };
 
     const WM_TRAY: u32 = WM_APP + 1;
@@ -622,6 +675,8 @@ mod win_gui {
     const IDM_CHAR_FEMALE: usize = 1010;
     const IDM_CHAR_MALE: usize = 1011;
     const IDM_CHAR_ROBOT: usize = 1012;
+    const IDM_OPEN_BUBBLE: usize = 1018;
+    const IDM_OPEN_TOOLS: usize = 1019;
     const IDM_OPEN_SETTINGS: usize = 1020;
     const IDM_OPEN_BROWSER: usize = 1021;
     const IDM_EXIT: usize = 1099;
@@ -986,6 +1041,8 @@ mod win_gui {
             "ロボット船長",
         );
         unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
+        add_item(MF_STRING, IDM_OPEN_BUBBLE, "会話を開く...");
+        add_item(MF_STRING, IDM_OPEN_TOOLS, "ツールを開く...");
         add_item(MF_STRING, IDM_OPEN_SETTINGS, "設定を開く...");
         if has_url {
             add_item(MF_STRING, IDM_OPEN_BROWSER, "操舵室をブラウザで開く");
@@ -1017,6 +1074,19 @@ mod win_gui {
         lparam: LPARAM,
     ) -> LRESULT {
         match msg {
+            WM_LBUTTONDBLCLK => {
+                let url = PORTRAIT_STATE
+                    .with(|cell| cell.borrow().as_ref().and_then(|st| st.server_url.clone()));
+                if let Ok(exe) = std::env::current_exe() {
+                    let mut cmd = std::process::Command::new(exe);
+                    cmd.arg("bubble");
+                    if let Some(url) = url {
+                        cmd.args(["--url", &url]);
+                    }
+                    let _ = cmd.spawn();
+                }
+                0
+            }
             WM_LBUTTONDOWN => unsafe {
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
                 SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
@@ -1116,9 +1186,43 @@ mod win_gui {
                             });
                         }
                     }
-                    IDM_OPEN_SETTINGS => {
+                    IDM_OPEN_BUBBLE => {
+                        let url = PORTRAIT_STATE.with(|cell| {
+                            cell.borrow().as_ref().and_then(|st| st.server_url.clone())
+                        });
                         if let Ok(exe) = std::env::current_exe() {
-                            let _ = std::process::Command::new(exe).arg("settings").spawn();
+                            let mut cmd = std::process::Command::new(exe);
+                            cmd.arg("bubble");
+                            if let Some(url) = url {
+                                cmd.args(["--url", &url]);
+                            }
+                            let _ = cmd.spawn();
+                        }
+                    }
+                    IDM_OPEN_TOOLS => {
+                        let url = PORTRAIT_STATE.with(|cell| {
+                            cell.borrow().as_ref().and_then(|st| st.server_url.clone())
+                        });
+                        if let Ok(exe) = std::env::current_exe() {
+                            let mut cmd = std::process::Command::new(exe);
+                            cmd.arg("tools");
+                            if let Some(url) = url {
+                                cmd.args(["--url", &url]);
+                            }
+                            let _ = cmd.spawn();
+                        }
+                    }
+                    IDM_OPEN_SETTINGS => {
+                        let url = PORTRAIT_STATE.with(|cell| {
+                            cell.borrow().as_ref().and_then(|st| st.server_url.clone())
+                        });
+                        if let Ok(exe) = std::env::current_exe() {
+                            let mut cmd = std::process::Command::new(exe);
+                            cmd.arg("settings");
+                            if let Some(url) = url {
+                                cmd.args(["--url", &url]);
+                            }
+                            let _ = cmd.spawn();
                         }
                     }
                     IDM_OPEN_BROWSER => {
@@ -1180,6 +1284,7 @@ mod win_gui {
         unsafe {
             let hinstance = GetModuleHandleW(null());
             let mut wc: WNDCLASSW = zeroed();
+            wc.style = windows_sys::Win32::UI::WindowsAndMessaging::CS_DBLCLKS;
             wc.lpfnWndProc = Some(portrait_wnd_proc);
             wc.hInstance = hinstance;
             wc.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
@@ -1286,131 +1391,27 @@ mod win_gui {
     }
 
     pub fn show_settings_window(
-        path: &Path,
-        is_default_path: bool,
+        _path: &Path,
+        _is_default_path: bool,
         settings: &DesktopSettings,
+        server_url: Option<&str>,
     ) -> Result<(), AssistantError> {
-        let class_name = to_wide(&format!("SodaSettingsWin_{}", std::process::id()));
-        let title_wide = to_wide(TITLE_SETTINGS);
-        let btn_class = to_wide("BUTTON");
-        unsafe {
-            let hinstance = GetModuleHandleW(null());
-            let mut wc: WNDCLASSW = zeroed();
-            wc.lpfnWndProc = Some(settings_wnd_proc);
-            wc.hInstance = hinstance;
-            wc.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
-            wc.hbrBackground = (COLOR_WINDOW + 1) as usize as HBRUSH;
-            wc.lpszClassName = class_name.as_ptr();
-            if RegisterClassW(&wc) == 0 {
-                return Err(AssistantError::Failed("RegisterClassW failed".into()));
-            }
-            let topmost = settings.window_layer == "always_on_top";
-            let ex_style = if topmost { WS_EX_TOPMOST } else { 0 };
-            let hwnd = CreateWindowExW(
-                ex_style,
-                class_name.as_ptr(),
-                title_wide.as_ptr(),
-                WS_OVERLAPPEDWINDOW,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                420,
-                240,
-                null_mut(),
-                null_mut(),
-                hinstance,
-                null(),
-            );
-            if hwnd.is_null() {
-                return Err(AssistantError::Failed("CreateWindowExW failed".into()));
-            }
-            let lbl_top = to_wide("常に手前に表示");
-            let chk_topmost = CreateWindowExW(
-                0,
-                btn_class.as_ptr(),
-                lbl_top.as_ptr(),
-                WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-                24,
-                24,
-                340,
-                28,
-                hwnd,
-                IDC_CHK_TOPMOST as _,
-                hinstance,
-                null(),
-            );
-            if topmost {
-                SendMessageW(chk_topmost, BM_SETCHECK, BST_CHECKED, 0);
-            }
-            let lbl_tray = to_wide("通知領域（タスクトレイ）に表示");
-            let chk_tray = CreateWindowExW(
-                0,
-                btn_class.as_ptr(),
-                lbl_tray.as_ptr(),
-                WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-                24,
-                64,
-                340,
-                28,
-                hwnd,
-                IDC_CHK_TRAY as _,
-                hinstance,
-                null(),
-            );
-            if settings.tray_enabled {
-                SendMessageW(chk_tray, BM_SETCHECK, BST_CHECKED, 0);
-            }
-            let lbl_save = to_wide("保存");
-            CreateWindowExW(
-                0,
-                btn_class.as_ptr(),
-                lbl_save.as_ptr(),
-                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                200,
-                130,
-                90,
-                32,
-                hwnd,
-                IDC_BTN_SAVE as _,
-                hinstance,
-                null(),
-            );
-            let lbl_close = to_wide("閉じる");
-            CreateWindowExW(
-                0,
-                btn_class.as_ptr(),
-                lbl_close.as_ptr(),
-                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                300,
-                130,
-                90,
-                32,
-                hwnd,
-                IDC_BTN_CLOSE as _,
-                hinstance,
-                null(),
-            );
-            SETTINGS_STATE.with(|cell| {
-                *cell.borrow_mut() = Some(SettingsUiState {
-                    path: path.to_path_buf(),
-                    is_default_path,
-                    settings: settings.clone(),
-                    chk_topmost,
-                    chk_tray,
-                });
-            });
-            ShowWindow(hwnd, SW_SHOW);
-            UpdateWindow(hwnd);
-            let mut msg: MSG = zeroed();
-            loop {
-                let res = GetMessageW(&mut msg, null_mut(), 0, 0);
-                if res <= 0 {
-                    break;
-                }
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        }
-        Ok(())
+        let topmost = settings.window_layer == "always_on_top";
+        crate::windows_webview_ui::show_settings_webview(topmost, server_url)
+    }
+
+    pub fn show_bubble_window(
+        topmost: bool,
+        server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        crate::windows_webview_ui::show_bubble_webview(topmost, server_url)
+    }
+
+    pub fn show_tools_window(
+        topmost: bool,
+        server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        crate::windows_webview_ui::show_tools_webview(topmost, server_url)
     }
 
     unsafe extern "system" fn wnd_proc(
@@ -1624,6 +1625,7 @@ mod win_gui {
         _path: &Path,
         _is_default_path: bool,
         settings: &DesktopSettings,
+        _server_url: Option<&str>,
     ) -> Result<(), AssistantError> {
         let topmost = settings.window_layer == "always_on_top";
         let body = format!(
@@ -1637,6 +1639,24 @@ mod win_gui {
             }
         );
         show_window(TITLE_SETTINGS, &body, topmost)
+    }
+
+    pub fn show_bubble_window(
+        _topmost: bool,
+        _server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        Err(AssistantError::Failed(
+            "native assistant bubble requires Windows".into(),
+        ))
+    }
+
+    pub fn show_tools_window(
+        _topmost: bool,
+        _server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        Err(AssistantError::Failed(
+            "native assistant tools require Windows".into(),
+        ))
     }
 }
 
@@ -1664,9 +1684,28 @@ mod win_gui {
         _path: &Path,
         _is_default_path: bool,
         _settings: &DesktopSettings,
+        _server_url: Option<&str>,
     ) -> Result<(), AssistantError> {
         Err(AssistantError::Failed(
             "native assistant window requires Windows or macOS".into(),
+        ))
+    }
+
+    pub fn show_bubble_window(
+        _topmost: bool,
+        _server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        Err(AssistantError::Failed(
+            "native assistant bubble requires Windows".into(),
+        ))
+    }
+
+    pub fn show_tools_window(
+        _topmost: bool,
+        _server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        Err(AssistantError::Failed(
+            "native assistant tools require Windows".into(),
         ))
     }
 }
@@ -1700,6 +1739,18 @@ pub fn run_cli(args: &[String]) -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => emit_error(&err),
         },
+        CliCommand::Bubble { url, always_on_top } => {
+            match win_gui::show_bubble_window(always_on_top, url.as_deref()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => emit_error(&err),
+            }
+        }
+        CliCommand::Tools { url, always_on_top } => {
+            match win_gui::show_tools_window(always_on_top, url.as_deref()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => emit_error(&err),
+            }
+        }
         CliCommand::Notices { url, workspace } => {
             let endpoint = match Loopback::parse(&url) {
                 Ok(e) => e,
@@ -1863,6 +1914,7 @@ pub fn run_cli(args: &[String]) -> ExitCode {
         }
         CliCommand::Settings {
             config,
+            url,
             theme,
             window_layer,
             tray_enabled,
@@ -1900,7 +1952,7 @@ pub fn run_cli(args: &[String]) -> ExitCode {
                 let _ = writeln!(io::stdout().lock(), "{out}");
                 return ExitCode::SUCCESS;
             }
-            match win_gui::show_settings_window(&path, is_default_path, &current) {
+            match win_gui::show_settings_window(&path, is_default_path, &current, url.as_deref()) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(err) => emit_error(&err),
             }
