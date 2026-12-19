@@ -439,6 +439,14 @@ impl Drop for GraphRemoteGuard {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(in crate::runtime) struct AdoptedPane {
+    pub pane_id: Uuid,
+    pub fd: std::os::fd::OwnedFd,
+    pub pid: u32,
+    pub screen: String,
+}
+
 enum Job {
     #[cfg(target_os = "linux")]
     DesktopSelection(
@@ -650,6 +658,12 @@ enum Job {
         uuid::Uuid,
         oneshot::Sender<Option<sodashitsu_pty::ExitObserver>>,
     ),
+    #[cfg(target_os = "linux")]
+    PrepareHandoff(oneshot::Sender<Result<Vec<(Uuid, sodashitsu_pty::HandoffFd, String)>>>),
+    #[cfg(target_os = "linux")]
+    ResumeHandoff(oneshot::Sender<()>),
+    #[cfg(target_os = "linux")]
+    AdoptHandoff(Vec<AdoptedPane>, oneshot::Sender<Result<(usize, usize)>>),
     Authenticated(AuthenticatedJob),
     ExtensionTask(crate::runtime::tasks::TaskJob),
     #[cfg(target_os = "linux")]
@@ -1022,6 +1036,36 @@ impl Hub {
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) fn queued_capacity_for_test(&self) -> usize {
         self.send.capacity()
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn prepare_handoff(
+        &self,
+    ) -> Result<Vec<(Uuid, sodashitsu_pty::HandoffFd, String)>> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::PrepareHandoff(reply))
+            .await
+            .map_err(|_| Error::Closed)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn resume_handoff(&self) {
+        let (reply, receive) = oneshot::channel();
+        if self.send.send(Job::ResumeHandoff(reply)).await.is_ok() {
+            let _ = receive.await;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(in crate::runtime) async fn adopt_handoff(
+        &self,
+        panes: Vec<AdoptedPane>,
+    ) -> Result<(usize, usize)> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::AdoptHandoff(panes, reply))
+            .await
+            .map_err(|_| Error::Closed)?;
+        receive.await.map_err(|_| Error::Closed)?
     }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn internal_stop_for_test(&self, pane: uuid::Uuid) {

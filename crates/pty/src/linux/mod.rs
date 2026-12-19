@@ -36,6 +36,29 @@ pub struct Pty {
     native_launch_image: Option<ProcessImage>,
 }
 
+/// An execve-inheritable duplicate of a PTY master descriptor for live handoff.
+/// Dropping this value closes the duplicate descriptor without disturbing the PTY.
+pub struct HandoffFd {
+    fd: std::os::fd::OwnedFd,
+    pid: u32,
+    geometry: Geometry,
+}
+
+impl HandoffFd {
+    pub fn raw_fd(&self) -> std::os::fd::RawFd {
+        use std::os::fd::AsRawFd;
+        self.fd.as_raw_fd()
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    pub fn geometry(&self) -> Geometry {
+        self.geometry
+    }
+}
+
 /// A directly executable ELF candidate held open before the child is created.
 pub struct NativeExecutable(std::os::fd::OwnedFd);
 impl NativeExecutable {
@@ -159,6 +182,34 @@ impl Pty {
         let executable = NativeExecutable::open(&spec.program)?;
         let (owned, prepared) = owned::spawn_guarded(&spec, Some(project), verify)?;
         Ok(Self::from_owned(owned, prepared, limits, Some(executable)))
+    }
+
+    /// Adopt a PTY master FD and child PID inherited across `execve`.
+    pub fn adopt(fd: std::os::fd::OwnedFd, pid: u32, limits: Limits) -> Result<Self, StartError> {
+        limits.validate()?;
+        let (owned, prepared) = owned::adopt(fd, pid)?;
+        Ok(Self::from_owned(owned, prepared, limits, None))
+    }
+
+    /// Pause PTY output reads and create an execve-inheritable duplicate of the master FD.
+    /// Dropping the returned `HandoffFd` and calling `resume()` cleanly rolls back.
+    pub fn prepare_handoff(&self) -> std::io::Result<HandoffFd> {
+        self.pause();
+        let master = self
+            .master
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
+        let geometry = owned::geometry(&master)?;
+        let dup_fd = rustix::io::dup(master.get_ref()).map_err(std::io::Error::from)?;
+        rustix::io::fcntl_setfd(&dup_fd, rustix::io::FdFlags::empty())
+            .map_err(std::io::Error::from)?;
+        Ok(HandoffFd {
+            fd: dup_fd,
+            pid: self.pid,
+            geometry,
+        })
     }
     fn from_owned(
         owned: owned::OwnedChild,

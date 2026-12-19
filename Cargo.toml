@@ -36,3 +36,10 @@ sodashitsu-terminal = { path = "crates/terminal" }
 [profile.release]
 lto = "thin"
 strip = "debuginfo"
+
+[profile.release-fast]
+inherits = "release"
+lto = false
+incremental = true
+codegen-units = 256
+strip = false

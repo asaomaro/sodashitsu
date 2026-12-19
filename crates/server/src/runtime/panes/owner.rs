@@ -104,6 +104,10 @@ enum Control {
     #[cfg(target_os = "linux")]
     RemoteApprovalReply(RemoteApprovalInput),
     Info(oneshot::Sender<Result<TextSnapshot>>),
+    #[cfg(target_os = "linux")]
+    PrepareHandoff(oneshot::Sender<Result<(sodashitsu_pty::HandoffFd, String)>>),
+    #[cfg(target_os = "linux")]
+    ResumeHandoff,
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
     #[cfg(target_os = "linux")]
@@ -1263,6 +1267,18 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
+    #[cfg(target_os = "linux")]
+    pub(super) async fn prepare_handoff(&self) -> Result<(sodashitsu_pty::HandoffFd, String)> {
+        let (send, receive) = oneshot::channel();
+        self.send
+            .try_send(Control::PrepareHandoff(send))
+            .map_err(control_error)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn resume_handoff(&self) {
+        let _ = self.send.try_send(Control::ResumeHandoff);
+    }
     pub(super) fn bind_theme(&self, theme: ThemeBinding) -> Result<()> {
         self.send
             .try_send(Control::BindTheme(theme))
@@ -1634,6 +1650,90 @@ impl PreparedStart {
     ) -> Result<Handle> {
         self.activate_owned(spec, files, StartLocation::Fork(source), verify)
             .await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn activate_adopted(
+        self,
+        fd: std::os::fd::OwnedFd,
+        pid: u32,
+        screen: String,
+        files: Arc<StateFiles>,
+    ) -> Result<Handle> {
+        let Self {
+            mut terminal,
+            theme,
+            permit,
+            budget,
+            #[cfg(all(test, target_os = "linux"))]
+                before_spawn: _,
+        } = self;
+        let limits = Limits {
+            tracked_split_bytes: Some(
+                sodashitsu_schedules::MAX_ACTION_BYTES
+                    + PASTE_BEGIN.len()
+                    + PASTE_END.len()
+                    + PROMPT_ENTER.len(),
+            ),
+            ..Limits::default()
+        };
+        let pty = Pty::adopt(fd, pid, limits).map_err(|_| Error::SpawnFailed)?;
+        drop(permit);
+        if !screen.is_empty() {
+            let _ = terminal.feed(screen.as_bytes());
+        }
+        let observer = pty.exit_observer();
+        let mut independent = observer.clone();
+        let guard = files;
+        let lease = tokio::spawn(async move {
+            let report = independent.wait().await.ok();
+            retain_until_reaped(guard, report).await
+        });
+        let pid = pty.pid();
+        let directory_probe = pty.observation_probe();
+        let directory_hint = terminal.cwd_reader();
+        let (send, receive) = mpsc::channel(32);
+        let (stop, stopping) = watch::channel(false);
+        let owned_observer = observer.clone();
+        let activity = Arc::new(observation::Activity::default());
+        let (finished, completed) = watch::channel(None);
+        let send_gate = Arc::new(RunSendGate::default());
+        let mut controls = OwnerControls {
+            receiver: receive,
+            finished,
+            send_gate: send_gate.clone(),
+        };
+        let future = {
+            let activity = activity.clone();
+            async move {
+                let result = run(
+                    pty,
+                    terminal,
+                    owned_observer,
+                    &mut controls,
+                    stopping,
+                    budget,
+                    activity,
+                    theme,
+                )
+                .await;
+                controls.publish_exit(&result);
+                result
+            }
+        };
+        Ok(Handle {
+            send_gate,
+            directory_probe,
+            directory_hint,
+            activity,
+            completed,
+            pid,
+            send,
+            stop,
+            task: Some(tokio::spawn(future)),
+            lease: Some(lease),
+            observer,
+        })
     }
 
     async fn activate_owned(
@@ -3307,6 +3407,23 @@ async fn run(
                     None=>{closing=true;controls.close();pty.stop();},
                     Some(Control::Observe(reply))=>{let _=reply.send(publisher.observe(&terminal));},
                     Some(Control::Info(reply))=>{let _=reply.send(TextSnapshot::read(&terminal));},
+                    #[cfg(target_os = "linux")]
+                    Some(Control::PrepareHandoff(reply)) => {
+                        let result = pty
+                            .prepare_handoff()
+                            .map_err(|_| Error::Internal)
+                            .map(|fd| {
+                                let screen = TextSnapshot::read(&terminal)
+                                    .map(|snap| snap.handoff_text())
+                                    .unwrap_or_default();
+                                (fd, screen)
+                            });
+                        let _ = reply.send(result);
+                    }
+                    #[cfg(target_os = "linux")]
+                    Some(Control::ResumeHandoff) => {
+                        pty.resume();
+                    }
                     Some(Control::Input(grant,bytes,reply))=>{
                         let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
                             #[cfg(target_os = "linux")]
@@ -3490,6 +3607,12 @@ async fn run(
             Control::Resize(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }
+            #[cfg(target_os = "linux")]
+            Control::PrepareHandoff(reply) => {
+                let _ = reply.send(Err(Error::Closed));
+            }
+            #[cfg(target_os = "linux")]
+            Control::ResumeHandoff => {}
         }
     }
     observation.drain().await;

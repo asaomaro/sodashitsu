@@ -51,6 +51,15 @@ impl TextSnapshot {
             title,
         })
     }
+
+    #[cfg(target_os = "linux")]
+    pub fn handoff_text(&self) -> String {
+        let mut lines: Vec<&str> = self.screen.iter().map(|s| s.trim_end()).collect();
+        while lines.last().is_some_and(|line| line.is_empty()) {
+            lines.pop();
+        }
+        lines.join("\r\n")
+    }
 }
 #[derive(Clone, Serialize)]
 pub(crate) struct ExitInfo {

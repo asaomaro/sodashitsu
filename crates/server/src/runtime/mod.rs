@@ -33,6 +33,8 @@ mod extensions;
 mod files;
 #[cfg(target_os = "linux")]
 mod git_history;
+#[cfg(target_os = "linux")]
+pub mod handoff;
 mod http;
 mod lifecycle;
 #[cfg(target_os = "linux")]
@@ -281,6 +283,8 @@ pub struct ServerHandle {
     token: Option<Secret>,
     shared: Arc<Shared>,
     manager: Option<JoinHandle<Result<StopReport>>>,
+    #[cfg(target_os = "linux")]
+    handoff_result: Option<handoff::LastHandoff>,
 }
 impl std::fmt::Debug for ServerHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -343,6 +347,15 @@ impl Server {
         config: Config,
         operator_cli: Option<PathBuf>,
     ) -> Result<ServerHandle> {
+        Self::start_with_handoff(config, operator_cli, None).await
+    }
+
+    /// Entry point used by `soda serve` with optional live-handoff nonce captured before runtime start.
+    pub async fn start_with_handoff(
+        config: Config,
+        operator_cli: Option<PathBuf>,
+        handoff_nonce: Option<String>,
+    ) -> Result<ServerHandle> {
         let sources = sodashitsu_work_inspection::TrustedSources::new(
             std::env::var_os("HOME").map(PathBuf::from),
             std::env::var_os("CODEX_HOME").map(PathBuf::from),
@@ -353,6 +366,7 @@ impl Server {
             config,
             sources,
             operator_cli,
+            handoff_nonce,
             #[cfg(test)]
             None,
         )
@@ -363,7 +377,7 @@ impl Server {
         config: Config,
         sources: sodashitsu_work_inspection::TrustedSources,
     ) -> Result<ServerHandle> {
-        Self::start_owned(config, sources, None, None).await
+        Self::start_owned(config, sources, None, None, None).await
     }
     #[cfg(all(test, target_os = "linux"))]
     async fn start_failing_after_bridge(config: Config) -> (Result<ServerHandle>, String) {
@@ -371,6 +385,7 @@ impl Server {
         let result = Self::start_owned(
             config,
             sodashitsu_work_inspection::TrustedSources::new(None, None, None, None),
+            None,
             None,
             Some(send),
         )
@@ -381,11 +396,23 @@ impl Server {
         config: Config,
         sources: sodashitsu_work_inspection::TrustedSources,
         operator_cli: Option<PathBuf>,
+        handoff_nonce: Option<String>,
         #[cfg(test)] fail_after_bridge: Option<tokio::sync::oneshot::Sender<String>>,
     ) -> Result<ServerHandle> {
         #[cfg(not(target_os = "linux"))]
-        let _ = operator_cli;
+        let _ = (operator_cli, handoff_nonce);
         config.validate()?;
+        #[cfg(target_os = "linux")]
+        let state_dir_for_handoff = config.state_dir.clone();
+        #[cfg(target_os = "linux")]
+        let mut taken_handoff = handoff::take_handoff(&config.state_dir, handoff_nonce.as_deref());
+        #[cfg(target_os = "linux")]
+        let bind_addr = match &taken_handoff {
+            handoff::TakenHandoff::Taken { listen, .. } => *listen,
+            _ => config.listen,
+        };
+        #[cfg(not(target_os = "linux"))]
+        let bind_addr = config.listen;
         let tls = tls::prepare(config.tls).await?;
         let clients = Clients::new();
         let guard = ManagerGuard(clients.clone());
@@ -418,7 +445,7 @@ impl Server {
         if let Some(document) = &existing {
             panes::preflight(document)?;
         }
-        let listener = TcpListener::bind(config.listen)
+        let listener = TcpListener::bind(bind_addr)
             .await
             .map_err(|_| Error::Bind)?;
         let address = listener.local_addr().map_err(|_| Error::Bind)?;
@@ -445,6 +472,39 @@ impl Server {
             #[cfg(target_os = "linux")]
             address.port(),
         )?;
+        #[cfg(target_os = "linux")]
+        let initial_handoff: Option<handoff::LastHandoff> =
+            match std::mem::replace(&mut taken_handoff, handoff::TakenHandoff::None) {
+                handoff::TakenHandoff::Taken {
+                    id,
+                    panes: adopted_panes,
+                    dropped,
+                    ..
+                } => {
+                    let (adopted, extra_dropped) = panes.adopt_handoff(adopted_panes).await?;
+                    Some(handoff::LastHandoff {
+                        id,
+                        adopted,
+                        dropped: dropped + extra_dropped,
+                        at_ms: std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis() as u64,
+                        error: None,
+                    })
+                }
+                handoff::TakenHandoff::Broken(reason) => Some(handoff::LastHandoff {
+                    id: String::new(),
+                    adopted: 0,
+                    dropped: 0,
+                    at_ms: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as u64,
+                    error: Some(reason),
+                }),
+                handoff::TakenHandoff::None => None,
+            };
         let access = tls::Access::new(address, tls.as_ref());
         let extensions = extensions::Host::start(
             files.clone(),
@@ -663,6 +723,17 @@ impl Server {
             .await);
         }
         let owned = shared.clone();
+        #[cfg(target_os = "linux")]
+        let handoff_result = initial_handoff.clone();
+        #[cfg(target_os = "linux")]
+        let handoff_socket = handoff::start_control_socket(
+            state_dir_for_handoff,
+            address,
+            shared.clone(),
+            Arc::new(std::sync::Mutex::new(initial_handoff)),
+            handoff::ExecSpec::from_current_process(),
+        )
+        .ok();
         let manager = tokio::spawn(async move {
             let _guard = guard;
             #[cfg(target_os = "linux")]
@@ -670,7 +741,7 @@ impl Server {
                 let invocations = invocation_endpoint.start(owned.clone());
                 let schedules = tokio::spawn(scheduler.run());
                 let reminders = tokio::spawn(reminder_owner.run());
-                transport::run(
+                let report = transport::run(
                     listener,
                     owned,
                     tls.map(|tls| tls.acceptor),
@@ -681,7 +752,11 @@ impl Server {
                     schedules,
                     reminders,
                 )
-                .await
+                .await;
+                if let Some(sock) = handoff_socket {
+                    sock.stop();
+                }
+                report
             }
             #[cfg(not(target_os = "linux"))]
             {
@@ -693,6 +768,8 @@ impl Server {
             token,
             shared,
             manager: Some(manager),
+            #[cfg(target_os = "linux")]
+            handoff_result,
         })
     }
     /// Explicit offline credential rotation. Refuses ownership held by a running server.
@@ -726,6 +803,10 @@ impl ServerHandle {
     }
     pub fn take_initial_token(&mut self) -> Option<Secret> {
         self.token.take()
+    }
+    #[cfg(target_os = "linux")]
+    pub fn handoff_result(&self) -> Option<&handoff::LastHandoff> {
+        self.handoff_result.as_ref()
     }
     /// Cancelling this wait does not remove the manager or abandon its cleanup.
     pub async fn wait(&mut self) -> Result<StopReport> {

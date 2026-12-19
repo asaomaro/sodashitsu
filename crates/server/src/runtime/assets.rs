@@ -5,6 +5,8 @@ use axum::{
     http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
+use std::borrow::Cow;
+use std::path::PathBuf;
 use std::sync::Arc;
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; frame-src 'self'";
 const PREVIEW_FRAME_SOURCE: &str = " http://*.localhost:*";
@@ -126,14 +128,55 @@ pub(super) async fn serve(
     };
     serve_fixed(uri, origin.as_deref())
 }
+fn disk_override_rel(path: &str) -> Option<&'static str> {
+    Some(match path {
+        "/" | "/desktop-view" => "index.html",
+        "/assets/app.js" => "assets/app.js",
+        "/assets/app.css" => "assets/app.css",
+        "/assets/microphoneWorklet.js" => "assets/microphoneWorklet.js",
+        "/display/static.html" => "display/static.html",
+        "/display/script.html" => "display/script.html",
+        _ => return None,
+    })
+}
+fn web_dist_override_dir() -> Option<PathBuf> {
+    let dir = std::env::var_os("SODA_WEB_DIST_DIR")?;
+    let path = PathBuf::from(dir);
+    path.is_absolute().then_some(path)
+}
+fn lookup_bytes(path: &str) -> Option<(&'static str, Cow<'static, [u8]>, Option<String>)> {
+    let (content_type, embedded) = lookup(path)?;
+    if let Some(dir) = web_dist_override_dir()
+        && let Some(rel) = disk_override_rel(path)
+        && let Ok(bytes) = std::fs::read(dir.join(rel))
+    {
+        let static_csp = if path == "/display/static.html" {
+            std::fs::read_to_string(dir.join("display/static.sha256"))
+                .ok()
+                .map(|hash| {
+                    format!(
+                        "default-src 'none'; script-src 'sha256-{}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; frame-src 'none'; object-src 'none'; sandbox allow-scripts allow-forms",
+                        hash.trim()
+                    )
+                })
+        } else {
+            None
+        };
+        return Some((content_type, Cow::Owned(bytes), static_csp));
+    }
+    Some((content_type, Cow::Borrowed(embedded), None))
+}
 fn serve_fixed(uri: Uri, origin: Option<&str>) -> Response {
-    let Some((content_type, bytes)) = lookup(uri.path()) else {
+    let Some((content_type, bytes, disk_static_csp)) = lookup_bytes(uri.path()) else {
         return super::http::failure(StatusCode::NOT_FOUND);
     };
-    let mut response = Body::from(bytes).into_response();
+    let mut response = match bytes {
+        Cow::Borrowed(slice) => Body::from(slice).into_response(),
+        Cow::Owned(vec) => Body::from(vec).into_response(),
+    };
     let headers = response.headers_mut();
     let frame_csp = match uri.path() {
-        "/display/static.html" => Some(STATIC_CSP.to_owned()),
+        "/display/static.html" => Some(disk_static_csp.unwrap_or_else(|| STATIC_CSP.to_owned())),
         "/ask-view/markdown.html" => Some(QUESTION_MARKDOWN_CSP.to_owned()),
         "/ask-view/html.html" => Some(QUESTION_HTML_CSP.to_owned()),
         "/display/script.html" => Some(origin.map_or_else(

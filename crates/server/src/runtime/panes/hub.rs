@@ -4159,6 +4159,129 @@ impl State {
                         .map(Handle::exit_observer_for_test),
                 );
             }
+            #[cfg(target_os = "linux")]
+            Job::PrepareHandoff(reply) => {
+                let mut prepared = Vec::new();
+                let mut paused = Vec::new();
+                let mut err = None;
+                let pane_ids: Vec<Uuid> = self.slots.keys().copied().collect();
+                for pane_id in pane_ids {
+                    let Some(slot) = self.slots.get_mut(&pane_id) else {
+                        continue;
+                    };
+                    if slot.refresh().await.is_err() {
+                        continue;
+                    }
+                    let Some(handle) = slot.handle.as_ref() else {
+                        continue;
+                    };
+                    match handle.prepare_handoff().await {
+                        Ok((fd, screen)) => {
+                            paused.push(pane_id);
+                            prepared.push((pane_id, fd, screen));
+                        }
+                        Err(e) => {
+                            err = Some(e);
+                            break;
+                        }
+                    }
+                }
+                if let Some(e) = err {
+                    drop(prepared);
+                    for pane_id in paused {
+                        if let Some(handle) =
+                            self.slots.get(&pane_id).and_then(|s| s.handle.as_ref())
+                        {
+                            handle.resume_handoff();
+                        }
+                    }
+                    let _ = reply.send(Err(e));
+                } else {
+                    let _ = reply.send(Ok(prepared));
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Job::ResumeHandoff(reply) => {
+                for slot in self.slots.values() {
+                    if let Some(handle) = slot.handle.as_ref() {
+                        handle.resume_handoff();
+                    }
+                }
+                let _ = reply.send(());
+            }
+            #[cfg(target_os = "linux")]
+            Job::AdoptHandoff(panes, reply) => {
+                let mut adopted = 0usize;
+                let mut dropped = 0usize;
+                for item in panes {
+                    let can_adopt = self
+                        .slots
+                        .get(&item.pane_id)
+                        .is_some_and(|slot| slot.handle.is_none());
+                    if !can_adopt {
+                        drop(item.fd);
+                        if let Ok(raw) = i32::try_from(item.pid)
+                            && raw > 0
+                        {
+                            let _ = nix::sys::signal::kill(
+                                nix::unistd::Pid::from_raw(raw),
+                                nix::sys::signal::Signal::SIGHUP,
+                            );
+                        }
+                        dropped += 1;
+                        continue;
+                    }
+                    let run = match self.prepare_run() {
+                        Ok(run) => run,
+                        Err(_) => {
+                            drop(item.fd);
+                            dropped += 1;
+                            continue;
+                        }
+                    };
+                    let prepared =
+                        match owner::prepare_start(self.spawns.clone(), self.render_budget.clone())
+                            .await
+                        {
+                            Ok(p) => p,
+                            Err(_) => {
+                                drop(item.fd);
+                                dropped += 1;
+                                continue;
+                            }
+                        };
+                    match prepared
+                        .activate_adopted(item.fd, item.pid, item.screen, self.files.clone())
+                        .await
+                    {
+                        Ok(handle) => {
+                            let run_id = run.id;
+                            if let Some(slot) = self.slots.get_mut(&item.pane_id) {
+                                slot.install(run, handle);
+                                slot.terminal = None;
+                                slot.exit = None;
+                                slot.error = None;
+                                self.watch_pane_exit(item.pane_id, run_id);
+                                adopted += 1;
+                            } else {
+                                dropped += 1;
+                            }
+                        }
+                        Err(_) => {
+                            if let Ok(raw) = i32::try_from(item.pid)
+                                && raw > 0
+                            {
+                                let _ = nix::sys::signal::kill(
+                                    nix::unistd::Pid::from_raw(raw),
+                                    nix::sys::signal::Signal::SIGHUP,
+                                );
+                            }
+                            dropped += 1;
+                        }
+                    }
+                }
+                let _ = reply.send(Ok((adopted, dropped)));
+            }
             Job::Authenticated(job) => self.authenticated_job(job).await,
             Job::ExtensionTask(job) => self.extension_task(job).await,
             #[cfg(target_os = "linux")]

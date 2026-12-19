@@ -15,7 +15,7 @@ mod launch;
 #[path = "soda/voice.rs"]
 mod voice;
 
-const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve { config: Config, detached: bool },
     Reset(PathBuf),
@@ -128,7 +128,7 @@ impl Signals {
         130
     }
 }
-async fn run(action: Action) -> Result<(), Error> {
+async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error> {
     let mut signals = Signals::new()?;
     match action {
         Action::Bridge => tokio::select! {
@@ -140,7 +140,23 @@ async fn run(action: Action) -> Result<(), Error> {
                 .ok()
                 .filter(|path| path.is_absolute())
                 .map(|path| path.with_file_name("sodactl"));
-            let mut server = Server::start_with_operator_cli(config, operator_cli).await?;
+            let mut server =
+                Server::start_with_handoff(config, operator_cli, handoff_nonce).await?;
+            #[cfg(target_os = "linux")]
+            if !detached && let Some(handoff) = server.handoff_result() {
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "soda: handoff complete: {} pane(s) kept running",
+                    handoff.adopted
+                );
+                if handoff.dropped > 0 {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "soda: {} handed-off pane(s) could not be kept",
+                        handoff.dropped
+                    );
+                }
+            }
             tokio::select! { biased;
                 _=signals.wait()=>{server.shutdown().await?;},
                 result=async {
@@ -169,7 +185,50 @@ async fn run(action: Action) -> Result<(), Error> {
     }
 }
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    let handoff_nonce = {
+        let value = std::env::var(sodashitsu_server::runtime::handoff::HANDOFF_NONCE_ENV).ok();
+        if value.is_some() {
+            // SAFETY: executed on the main thread before any worker threads are spawned.
+            unsafe {
+                std::env::remove_var(sodashitsu_server::runtime::handoff::HANDOFF_NONCE_ENV);
+            }
+        }
+        value
+    };
+    #[cfg(not(target_os = "linux"))]
+    let handoff_nonce: Option<String> = None;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if args.len() == 1 && args[0] == "handoff-preflight" {
+        return ExitCode::SUCCESS;
+    }
+    #[cfg(target_os = "linux")]
+    if let Some((command, options)) = args.split_first()
+        && command == "handoff"
+    {
+        let state_dir = match options {
+            [flag, dir] if flag == "--state-dir" => {
+                let p = PathBuf::from(dir);
+                if p.is_absolute() { Some(p) } else { None }
+            }
+            _ => None,
+        };
+        let Some(state_dir) = state_dir else {
+            eprintln!("Usage: soda handoff --state-dir ABS");
+            return ExitCode::from(2);
+        };
+        return match sodashitsu_server::runtime::handoff::run_handoff_cli(&state_dir) {
+            Ok(msg) => {
+                println!("{msg}");
+                ExitCode::SUCCESS
+            }
+            Err((code, msg)) => {
+                eprintln!("{msg}");
+                ExitCode::from(code)
+            }
+        };
+    }
     #[cfg(target_os = "linux")]
     if args.len() == 1 && args[0] == sodashitsu_tui::file_source::INTERNAL_ARG {
         return if sodashitsu_tui::file_source::child_main().is_ok() {
@@ -207,7 +266,10 @@ fn main() -> ExitCode {
         }
     };
     #[cfg(target_os = "linux")]
-    if matches!(action, Action::Serve { detached: true, .. }) && nix::unistd::setsid().is_err() {
+    if matches!(action, Action::Serve { detached: true, .. })
+        && handoff_nonce.is_none()
+        && nix::unistd::setsid().is_err()
+    {
         eprintln!("could not detach the soda server");
         return ExitCode::from(1);
     }
@@ -226,7 +288,7 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let result = runtime.block_on(run(action));
+    let result = runtime.block_on(run(action, handoff_nonce));
     runtime.shutdown_timeout(Duration::from_secs(1));
     match result {
         Ok(()) => ExitCode::SUCCESS,

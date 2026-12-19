@@ -4,13 +4,16 @@ use nix::sys::signal::{self, SaFlags, SigAction, SigHandler, SigSet, SigmaskHow}
 use rustix::{
     fd::OwnedFd,
     fs::{OFlags, fcntl_getfl, fcntl_setfl},
-    process::{self, Pid, Signal, WaitId, WaitIdOptions},
+    process::{self, Pid, Signal, WaitId, WaitIdOptions, WaitOptions},
     termios::{self, Winsize},
 };
 use std::{
     ffi::CString,
     io,
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::{
+        ffi::OsStrExt,
+        process::{CommandExt, ExitStatusExt},
+    },
     path::Path,
     process::{Child, ExitStatus, Stdio},
     sync::Arc,
@@ -145,6 +148,7 @@ impl Drop for GroupGuard {
 pub(super) struct OwnedChild {
     pub group: GroupGuard,
     pub child: Option<Child>,
+    pub adopted: bool,
     pub notifications: Option<ChildSignals>,
 }
 impl OwnedChild {
@@ -154,23 +158,36 @@ impl OwnedChild {
             "reap requires final group signal and retained ownership"
         );
         loop {
-            match self
-                .child
-                .as_mut()
-                .expect("unreaped owned child")
-                .try_wait()
-            {
-                Ok(Some(status)) => {
-                    self.child.take();
-                    return Ok(status);
+            if let Some(child) = self.child.as_mut() {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        self.child.take();
+                        return Ok(status);
+                    }
+                    Ok(None) => (),
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => {
+                        self.group.state = LeaseState::Lost;
+                        self.child.take();
+                        return Err(error);
+                    }
                 }
-                Ok(None) => (),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => {
-                    self.group.state = LeaseState::Lost;
-                    self.child.take();
-                    return Err(error);
+            } else if self.adopted {
+                match process::waitpid(Some(self.group.pid), WaitOptions::NOHANG) {
+                    Ok(Some((_, status))) => {
+                        self.adopted = false;
+                        return Ok(ExitStatus::from_raw(status.as_raw()));
+                    }
+                    Ok(None) => (),
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Err(error) => {
+                        self.group.state = LeaseState::Lost;
+                        self.adopted = false;
+                        return Err(error.into());
+                    }
                 }
+            } else {
+                return Err(io::Error::from(io::ErrorKind::NotFound));
             }
             if self
                 .notifications
@@ -191,25 +208,42 @@ impl Drop for OwnedChild {
             let _ = self.group.final_kill();
         }
         if !self.group.ownership_lost()
-            && let (Some(mut child), Some(mut signals)) =
-                (self.child.take(), self.notifications.take())
+            && let Some(mut signals) = self.notifications.take()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            // An unreaped child still pins its ID. This task only waits; it never signals.
-            // Keep the runtime alive until completion; runtime teardown cannot guarantee reaping.
-            runtime.spawn(async move {
-                loop {
-                    match child.try_wait() {
-                        Ok(Some(_)) => return,
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(_) => return,
-                        Ok(None) => (),
+            if let Some(mut child) = self.child.take() {
+                // An unreaped child still pins its ID. This task only waits; it never signals.
+                // Keep the runtime alive until completion; runtime teardown cannot guarantee reaping.
+                runtime.spawn(async move {
+                    loop {
+                        match child.try_wait() {
+                            Ok(Some(_)) => return,
+                            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(_) => return,
+                            Ok(None) => (),
+                        }
+                        if signals.recv().await.is_none() {
+                            return;
+                        }
                     }
-                    if signals.recv().await.is_none() {
-                        return;
+                });
+            } else if self.adopted {
+                self.adopted = false;
+                let pid = self.group.pid;
+                runtime.spawn(async move {
+                    loop {
+                        match process::waitpid(Some(pid), WaitOptions::NOHANG) {
+                            Ok(Some(_)) | Err(rustix::io::Errno::CHILD) => return,
+                            Err(rustix::io::Errno::INTR) => continue,
+                            Err(_) => return,
+                            Ok(None) => (),
+                        }
+                        if signals.recv().await.is_none() {
+                            return;
+                        }
                     }
-                }
-            });
+                });
+            }
         }
     }
 }
@@ -393,6 +427,53 @@ pub(super) fn spawn_guarded(
                 state: LeaseState::Held,
             },
             child: Some(child),
+            adopted: false,
+            notifications: Some(notifications),
+        },
+        Prepared {
+            master,
+            reader,
+            writer,
+        },
+    ))
+}
+
+pub(super) fn adopt(fd: OwnedFd, pid: u32) -> Result<(OwnedChild, Prepared), StartError> {
+    let raw_pid = i32::try_from(pid).map_err(|_| StartError::InvalidSpec)?;
+    let pid = Pid::from_raw(raw_pid).ok_or(StartError::InvalidSpec)?;
+    rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)
+        .map_err(|e| StartError::Io(e.into()))?;
+    if !termios::isatty(&fd) {
+        return Err(StartError::PreflightRejected);
+    }
+    let flags = fcntl_getfl(&fd).map_err(|e| StartError::Io(e.into()))?;
+    fcntl_setfl(&fd, flags | OFlags::NONBLOCK).map_err(|e| StartError::Io(e.into()))?;
+    let notifications = subscribe(SignalKind::child()).map_err(StartError::Io)?;
+    loop {
+        match process::waitid(
+            WaitId::Pid(pid),
+            WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+        ) {
+            Ok(_) => break,
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(_) => return Err(StartError::PreflightRejected),
+        }
+    }
+    let reader_fd =
+        rustix::io::fcntl_dupfd_cloexec(&fd, 3).map_err(|e| StartError::Io(e.into()))?;
+    let writer_fd =
+        rustix::io::fcntl_dupfd_cloexec(&fd, 3).map_err(|e| StartError::Io(e.into()))?;
+    let master = Arc::new(register(fd).map_err(StartError::Io)?);
+    let reader = register(reader_fd).map_err(StartError::Io)?;
+    let writer = register(writer_fd).map_err(StartError::Io)?;
+    Ok((
+        OwnedChild {
+            group: GroupGuard {
+                pid,
+                state: LeaseState::Held,
+            },
+            child: None,
+            adopted: true,
             notifications: Some(notifications),
         },
         Prepared {
