@@ -21,21 +21,24 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, S_FALSE, S_OK, WPARAM},
-    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    Graphics::Dwm::DwmExtendFrameIntoClientArea,
     System::{
         Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
         LibraryLoader::GetModuleHandleW,
     },
     UI::{
+        Controls::MARGINS,
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        Input::KeyboardAndMouse::ReleaseCapture,
         Shell::ShellExecuteW,
         WindowsAndMessaging::{
-            CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-            DispatchMessageW, GetClientRect, GetMessageW, IsWindow, IsZoomed, MSG, PostMessageW,
-            PostQuitMessage, RegisterClassExW, SPI_GETWORKAREA, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
-            SW_SHOWMAXIMIZED, SW_SHOWNORMAL, ShowWindow, SystemParametersInfoW, TranslateMessage,
-            WM_APP, WM_CLOSE, WM_DESTROY, WM_SIZE, WNDCLASSEXW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
-            WS_VISIBLE,
+            CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
+            DispatchMessageW, FindWindowW, GetClientRect, GetMessageW, HTCAPTION, IsWindow,
+            IsZoomed, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SPI_GETWORKAREA,
+            SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SendMessageW,
+            SetForegroundWindow, ShowWindow, SystemParametersInfoW, TranslateMessage, WM_APP,
+            WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_NCLBUTTONDOWN, WM_SIZE, WNDCLASSEXW,
+            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
 };
@@ -49,6 +52,47 @@ const WM_IPC_EVENT: u32 = WM_APP + 10;
 
 pub const TITLE_BUBBLE: &str = "操舵室 会話";
 pub const TITLE_TOOLS: &str = "操舵室 ツール";
+
+pub const CLASS_BUBBLE: &str = "SodashitsuWebView_bubble";
+pub const CLASS_SETTINGS: &str = "SodashitsuWebView_settings";
+pub const CLASS_TOOLS: &str = "SodashitsuWebView_tools";
+
+#[derive(Debug, Clone, Copy)]
+pub struct AnchorRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+pub fn find_existing_window(class_name: &str) -> Option<HWND> {
+    let class_w = wide(class_name);
+    let hwnd = unsafe { FindWindowW(class_w.as_ptr(), null()) };
+    if hwnd.is_null() { None } else { Some(hwnd) }
+}
+
+pub fn focus_existing_window(class_name: &str) -> bool {
+    if let Some(hwnd) = find_existing_window(class_name) {
+        unsafe {
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        }
+        true
+    } else {
+        false
+    }
+}
+
+pub fn close_existing_window(class_name: &str) -> bool {
+    if let Some(hwnd) = find_existing_window(class_name) {
+        unsafe {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+        true
+    } else {
+        false
+    }
+}
 
 fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(Some(0)).collect()
@@ -287,6 +331,15 @@ const BRIDGE_INIT_SCRIPT: &str = r#"
     removeCharacterPack: (p) => invoke('assistant:character-pack-remove', p),
   };
   Object.defineProperty(window, 'assistant', { value: Object.freeze(api), configurable: false, writable: false });
+  document.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0) return;
+    if (document.body && document.body.classList.contains('bubble')) return;
+    const header = ev.target && ev.target.closest ? ev.target.closest('.assistant-window-header') : null;
+    if (!header) return;
+    if (ev.target.closest('button, a, input, select, textarea, [data-window-action]')) return;
+    ev.preventDefault();
+    invoke('assistant:window-drag').catch(() => {});
+  });
 })();
 "#;
 
@@ -531,6 +584,13 @@ fn handle_ipc(
             Ok(json!({ "maximized": maximized, "revision": *window_rev }))
         }
         "assistant:window-resize" => Ok(json!({ "token": "native" })),
+        "assistant:window-drag" => {
+            unsafe {
+                ReleaseCapture();
+                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
+            }
+            Ok(json!({ "ok": true }))
+        }
         "assistant:hide" => {
             unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
             Ok(json!({ "ok": true }))
@@ -735,6 +795,7 @@ unsafe extern "system" fn webview_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_ERASEBKGND => 1,
         WM_SIZE => {
             sync_webview_bounds(hwnd);
             0
@@ -761,6 +822,53 @@ unsafe extern "system" fn webview_wnd_proc(
     }
 }
 
+fn work_area_rect() -> RECT {
+    let mut area: RECT = unsafe { zeroed() };
+    let ok =
+        unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0) };
+    if ok != 0 && area.right > area.left && area.bottom > area.top {
+        area
+    } else {
+        RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        }
+    }
+}
+
+fn compute_window_rect(
+    page: &str,
+    req_w: i32,
+    req_h: i32,
+    anchor: Option<AnchorRect>,
+) -> (i32, i32, i32, i32) {
+    let area = work_area_rect();
+    let area_w = (area.right - area.left).max(320);
+    let area_h = (area.bottom - area.top).max(320);
+    let w = req_w.min(area_w);
+    let h = req_h.min(area_h);
+    if page == "bubble.html" {
+        let character = anchor.unwrap_or(AnchorRect {
+            x: area.right - 240,
+            y: area.bottom - 240,
+            width: 240,
+            height: 240,
+        });
+        // Match Electron geometry.ts bubbleBounds:
+        // tail tip ends 8px above window bottom, retaining a 6px cap gap above the character.
+        let panel_bottom = character.y + 8 - 6;
+        let x = (character.x + character.width - w).clamp(area.left, area.right - w);
+        let y = (panel_bottom - h).clamp(area.top, area.bottom - h);
+        (x, y, w, h)
+    } else {
+        let x = area.left + (area_w - w) / 2;
+        let y = area.top + (area_h - h) / 2;
+        (x, y, w, h)
+    }
+}
+
 fn webview_data_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
@@ -772,18 +880,25 @@ fn webview_data_dir() -> PathBuf {
 
 pub fn show_webview_page(
     page: &str,
+    class_id: &str,
     title: &str,
     width: i32,
     height: i32,
     topmost: bool,
     server_url: Option<&str>,
+    anchor: Option<AnchorRect>,
 ) -> Result<(), AssistantError> {
+    if focus_existing_window(class_id) {
+        return Ok(());
+    }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let _com = ComGuard::init_sta()?;
-    let class_name = wide(&format!("SodaWebViewUi_{}", std::process::id()));
+    let class_name = wide(class_id);
     let title_w = wide(title);
+    let is_bubble = page == "bubble.html";
+    let (win_x, win_y, win_w, win_h) = compute_window_rect(page, width, height, anchor);
     let hwnd = unsafe {
         let hinstance = GetModuleHandleW(null());
         let wc = WNDCLASSEXW {
@@ -795,24 +910,28 @@ pub fn show_webview_page(
             hInstance: hinstance,
             hIcon: null_mut(),
             hCursor: null_mut(),
-            hbrBackground: (COLOR_WINDOW + 1) as usize as HBRUSH,
+            hbrBackground: null_mut(),
             lpszMenuName: null(),
             lpszClassName: class_name.as_ptr(),
             hIconSm: null_mut(),
         };
-        if RegisterClassExW(&wc) == 0 {
-            return Err(AssistantError::Failed("RegisterClassExW failed".into()));
+        let _ = RegisterClassExW(&wc);
+        let mut ex_style = 0u32;
+        if topmost {
+            ex_style |= WS_EX_TOPMOST;
         }
-        let ex_style = if topmost { WS_EX_TOPMOST } else { 0 };
+        if is_bubble {
+            ex_style |= WS_EX_TOOLWINDOW;
+        }
         let hwnd = CreateWindowExW(
             ex_style,
             class_name.as_ptr(),
             title_w.as_ptr(),
-            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            width,
-            height,
+            WS_POPUP,
+            win_x,
+            win_y,
+            win_w,
+            win_h,
             null_mut(),
             null_mut(),
             hinstance,
@@ -821,7 +940,15 @@ pub fn show_webview_page(
         if hwnd.is_null() {
             return Err(AssistantError::Failed("CreateWindowExW failed".into()));
         }
+        let margins = MARGINS {
+            cxLeftWidth: -1,
+            cxRightWidth: -1,
+            cyTopHeight: -1,
+            cyBottomHeight: -1,
+        };
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
         ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
         hwnd
     };
 
@@ -856,6 +983,8 @@ pub fn show_webview_page(
                 PostMessageW(hwnd_raw as HWND, WM_IPC_EVENT, 0, 0);
             }
         })
+        .with_transparent(true)
+        .with_background_color((0, 0, 0, 0))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_url(&url)
@@ -889,18 +1018,42 @@ pub fn show_settings_webview(
 ) -> Result<(), AssistantError> {
     show_webview_page(
         "settings.html",
+        CLASS_SETTINGS,
         TITLE_SETTINGS,
-        560,
-        720,
+        520,
+        670,
         topmost,
         server_url,
+        None,
     )
 }
 
-pub fn show_bubble_webview(topmost: bool, server_url: Option<&str>) -> Result<(), AssistantError> {
-    show_webview_page("bubble.html", TITLE_BUBBLE, 460, 620, topmost, server_url)
+pub fn show_bubble_webview(
+    topmost: bool,
+    server_url: Option<&str>,
+    anchor: Option<AnchorRect>,
+) -> Result<(), AssistantError> {
+    show_webview_page(
+        "bubble.html",
+        CLASS_BUBBLE,
+        TITLE_BUBBLE,
+        400,
+        640,
+        topmost,
+        server_url,
+        anchor,
+    )
 }
 
 pub fn show_tools_webview(topmost: bool, server_url: Option<&str>) -> Result<(), AssistantError> {
-    show_webview_page("tools.html", TITLE_TOOLS, 560, 680, topmost, server_url)
+    show_webview_page(
+        "tools.html",
+        CLASS_TOOLS,
+        TITLE_TOOLS,
+        640,
+        760,
+        topmost,
+        server_url,
+        None,
+    )
 }

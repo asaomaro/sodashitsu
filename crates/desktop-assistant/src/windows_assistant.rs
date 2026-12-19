@@ -269,6 +269,7 @@ pub enum CliCommand {
     Bubble {
         url: Option<String>,
         always_on_top: bool,
+        anchor: Option<(i32, i32, i32, i32)>,
     },
     Tools {
         url: Option<String>,
@@ -359,6 +360,10 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
         "bubble" | "tools" => {
             let mut url: Option<String> = None;
             let mut always_on_top = false;
+            let mut anchor_x: Option<i32> = None;
+            let mut anchor_y: Option<i32> = None;
+            let mut anchor_w: Option<i32> = None;
+            let mut anchor_h: Option<i32> = None;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
@@ -377,11 +382,37 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
                         url = Some(val.clone());
                         i += 2;
                     }
+                    "--anchor-x" | "--anchor-y" | "--anchor-w" | "--anchor-h"
+                        if cmd == "bubble" =>
+                    {
+                        let Some(val) = rest.get(i + 1) else {
+                            return Err(AssistantError::Input("missing value for anchor flag"));
+                        };
+                        let parsed: i32 = val.parse().map_err(|_| {
+                            AssistantError::Input("invalid integer for anchor flag")
+                        })?;
+                        match rest[i].as_str() {
+                            "--anchor-x" => anchor_x = Some(parsed),
+                            "--anchor-y" => anchor_y = Some(parsed),
+                            "--anchor-w" => anchor_w = Some(parsed),
+                            "--anchor-h" => anchor_h = Some(parsed),
+                            _ => {}
+                        }
+                        i += 2;
+                    }
                     _ => return Err(AssistantError::Input("unknown flag for bubble/tools")),
                 }
             }
             if cmd == "bubble" {
-                Ok(CliCommand::Bubble { url, always_on_top })
+                let anchor = match (anchor_x, anchor_y, anchor_w, anchor_h) {
+                    (Some(x), Some(y), Some(w), Some(h)) if w > 0 && h > 0 => Some((x, y, w, h)),
+                    _ => None,
+                };
+                Ok(CliCommand::Bubble {
+                    url,
+                    always_on_top,
+                    anchor,
+                })
             } else {
                 Ok(CliCommand::Tools { url, always_on_top })
             }
@@ -649,6 +680,7 @@ mod win_gui {
     use windows_sys::Win32::UI::HiDpi::{
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
     };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
     use windows_sys::Win32::UI::Shell::{
         NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
         Shell_NotifyIconW, ShellExecuteW,
@@ -656,15 +688,16 @@ mod win_gui {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CW_USEDEFAULT, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
         DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect,
-        GetCursorPos, GetMessageW, GetWindowRect, HICON, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST,
-        ICONINFO, IDC_ARROW, LoadCursorW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
+        GetCursorPos, GetMessageW, GetWindowRect, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO,
+        IDC_ARROW, LoadCursorW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
         PostMessageW, PostQuitMessage, RegisterClassW, SPI_GETWORKAREA, SW_HIDE, SW_SHOW,
-        SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow,
-        SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-        TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
-        WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-        WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+        SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+        SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN,
+        TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA,
+        UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+        WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+        WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_OVERLAPPEDWINDOW, WS_POPUP,
     };
 
     const WM_TRAY: u32 = WM_APP + 1;
@@ -704,6 +737,11 @@ mod win_gui {
         height: i32,
         server_url: Option<String>,
         tray_icon: HICON,
+        dragging: bool,
+        drag_moved: bool,
+        drag_start_cursor: POINT,
+        drag_start_win: POINT,
+        last_bubble_spawn: Option<std::time::Instant>,
     }
 
     struct SettingsUiState {
@@ -1067,6 +1105,62 @@ mod win_gui {
         }
     }
 
+    fn spawn_bubble_anchored(hwnd: HWND, toggle_if_open: bool) {
+        if toggle_if_open {
+            if crate::windows_webview_ui::close_existing_window(
+                crate::windows_webview_ui::CLASS_BUBBLE,
+            ) {
+                return;
+            }
+        } else if crate::windows_webview_ui::focus_existing_window(
+            crate::windows_webview_ui::CLASS_BUBBLE,
+        ) {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let (allow, topmost, url) = PORTRAIT_STATE.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let Some(st) = guard.as_mut() else {
+                return (false, true, None);
+            };
+            if let Some(prev) = st.last_bubble_spawn
+                && now.duration_since(prev) < std::time::Duration::from_millis(600)
+            {
+                return (false, st.topmost, st.server_url.clone());
+            }
+            st.last_bubble_spawn = Some(now);
+            (true, st.topmost, st.server_url.clone())
+        });
+        if !allow {
+            return;
+        }
+        let mut rect: RECT = unsafe { zeroed() };
+        let has_rect = unsafe { GetWindowRect(hwnd, &mut rect) != 0 };
+        if let Ok(exe) = std::env::current_exe() {
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("bubble");
+            if topmost {
+                cmd.arg("--always-on-top");
+            }
+            if let Some(url) = url {
+                cmd.args(["--url", &url]);
+            }
+            if has_rect && rect.right > rect.left && rect.bottom > rect.top {
+                cmd.args([
+                    "--anchor-x",
+                    &rect.left.to_string(),
+                    "--anchor-y",
+                    &rect.top.to_string(),
+                    "--anchor-w",
+                    &(rect.right - rect.left).to_string(),
+                    "--anchor-h",
+                    &(rect.bottom - rect.top).to_string(),
+                ]);
+            }
+            let _ = cmd.spawn();
+        }
+    }
+
     unsafe extern "system" fn portrait_wnd_proc(
         hwnd: HWND,
         msg: u32,
@@ -1074,24 +1168,86 @@ mod win_gui {
         lparam: LPARAM,
     ) -> LRESULT {
         match msg {
-            WM_LBUTTONDBLCLK => {
-                let url = PORTRAIT_STATE
-                    .with(|cell| cell.borrow().as_ref().and_then(|st| st.server_url.clone()));
-                if let Ok(exe) = std::env::current_exe() {
-                    let mut cmd = std::process::Command::new(exe);
-                    cmd.arg("bubble");
-                    if let Some(url) = url {
-                        cmd.args(["--url", &url]);
+            WM_LBUTTONDOWN => {
+                let mut cursor: POINT = unsafe { zeroed() };
+                let mut rect: RECT = unsafe { zeroed() };
+                unsafe {
+                    GetCursorPos(&mut cursor);
+                    GetWindowRect(hwnd, &mut rect);
+                    SetCapture(hwnd);
+                }
+                PORTRAIT_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        st.dragging = true;
+                        st.drag_moved = false;
+                        st.drag_start_cursor = cursor;
+                        st.drag_start_win = POINT {
+                            x: rect.left,
+                            y: rect.top,
+                        };
                     }
-                    let _ = cmd.spawn();
+                });
+                0
+            }
+            WM_MOUSEMOVE => {
+                let move_target = PORTRAIT_STATE.with(|cell| {
+                    let mut guard = cell.borrow_mut();
+                    let st = guard.as_mut()?;
+                    if !st.dragging {
+                        return None;
+                    }
+                    let mut cursor: POINT = unsafe { zeroed() };
+                    unsafe { GetCursorPos(&mut cursor) };
+                    let dx = cursor.x - st.drag_start_cursor.x;
+                    let dy = cursor.y - st.drag_start_cursor.y;
+                    if !st.drag_moved && dx.abs() < 4 && dy.abs() < 4 {
+                        return None;
+                    }
+                    st.drag_moved = true;
+                    Some((st.drag_start_win.x + dx, st.drag_start_win.y + dy))
+                });
+                if let Some((nx, ny)) = move_target {
+                    unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            null_mut(),
+                            nx,
+                            ny,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
                 }
                 0
             }
-            WM_LBUTTONDOWN => unsafe {
-                windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
-                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
+            WM_LBUTTONUP => {
+                let was_click = PORTRAIT_STATE.with(|cell| {
+                    let mut guard = cell.borrow_mut();
+                    if let Some(st) = guard.as_mut() {
+                        let click = st.dragging && !st.drag_moved;
+                        st.dragging = false;
+                        st.drag_moved = false;
+                        click
+                    } else {
+                        false
+                    }
+                });
+                unsafe { ReleaseCapture() };
+                if was_click {
+                    spawn_bubble_anchored(hwnd, true);
+                }
                 0
-            },
+            }
+            WM_CAPTURECHANGED => {
+                PORTRAIT_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().as_mut() {
+                        st.dragging = false;
+                        st.drag_moved = false;
+                    }
+                });
+                0
+            }
             WM_RBUTTONUP | WM_CONTEXTMENU => unsafe {
                 show_context_menu(hwnd);
                 0
@@ -1187,42 +1343,40 @@ mod win_gui {
                         }
                     }
                     IDM_OPEN_BUBBLE => {
-                        let url = PORTRAIT_STATE.with(|cell| {
-                            cell.borrow().as_ref().and_then(|st| st.server_url.clone())
-                        });
-                        if let Ok(exe) = std::env::current_exe() {
-                            let mut cmd = std::process::Command::new(exe);
-                            cmd.arg("bubble");
-                            if let Some(url) = url {
-                                cmd.args(["--url", &url]);
-                            }
-                            let _ = cmd.spawn();
-                        }
+                        spawn_bubble_anchored(hwnd, false);
                     }
                     IDM_OPEN_TOOLS => {
-                        let url = PORTRAIT_STATE.with(|cell| {
-                            cell.borrow().as_ref().and_then(|st| st.server_url.clone())
-                        });
-                        if let Ok(exe) = std::env::current_exe() {
-                            let mut cmd = std::process::Command::new(exe);
-                            cmd.arg("tools");
-                            if let Some(url) = url {
-                                cmd.args(["--url", &url]);
+                        if !crate::windows_webview_ui::focus_existing_window(
+                            crate::windows_webview_ui::CLASS_TOOLS,
+                        ) {
+                            let url = PORTRAIT_STATE.with(|cell| {
+                                cell.borrow().as_ref().and_then(|st| st.server_url.clone())
+                            });
+                            if let Ok(exe) = std::env::current_exe() {
+                                let mut cmd = std::process::Command::new(exe);
+                                cmd.arg("tools");
+                                if let Some(url) = url {
+                                    cmd.args(["--url", &url]);
+                                }
+                                let _ = cmd.spawn();
                             }
-                            let _ = cmd.spawn();
                         }
                     }
                     IDM_OPEN_SETTINGS => {
-                        let url = PORTRAIT_STATE.with(|cell| {
-                            cell.borrow().as_ref().and_then(|st| st.server_url.clone())
-                        });
-                        if let Ok(exe) = std::env::current_exe() {
-                            let mut cmd = std::process::Command::new(exe);
-                            cmd.arg("settings");
-                            if let Some(url) = url {
-                                cmd.args(["--url", &url]);
+                        if !crate::windows_webview_ui::focus_existing_window(
+                            crate::windows_webview_ui::CLASS_SETTINGS,
+                        ) {
+                            let url = PORTRAIT_STATE.with(|cell| {
+                                cell.borrow().as_ref().and_then(|st| st.server_url.clone())
+                            });
+                            if let Ok(exe) = std::env::current_exe() {
+                                let mut cmd = std::process::Command::new(exe);
+                                cmd.arg("settings");
+                                if let Some(url) = url {
+                                    cmd.args(["--url", &url]);
+                                }
+                                let _ = cmd.spawn();
                             }
-                            let _ = cmd.spawn();
                         }
                     }
                     IDM_OPEN_BROWSER => {
@@ -1244,9 +1398,20 @@ mod win_gui {
                             }
                         }
                     }
-                    IDM_EXIT => unsafe {
-                        PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                    },
+                    IDM_EXIT => {
+                        crate::windows_webview_ui::close_existing_window(
+                            crate::windows_webview_ui::CLASS_BUBBLE,
+                        );
+                        crate::windows_webview_ui::close_existing_window(
+                            crate::windows_webview_ui::CLASS_SETTINGS,
+                        );
+                        crate::windows_webview_ui::close_existing_window(
+                            crate::windows_webview_ui::CLASS_TOOLS,
+                        );
+                        unsafe {
+                            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                        }
+                    }
                     _ => {}
                 }
                 0
@@ -1284,7 +1449,6 @@ mod win_gui {
         unsafe {
             let hinstance = GetModuleHandleW(null());
             let mut wc: WNDCLASSW = zeroed();
-            wc.style = windows_sys::Win32::UI::WindowsAndMessaging::CS_DBLCLKS;
             wc.lpfnWndProc = Some(portrait_wnd_proc);
             wc.hInstance = hinstance;
             wc.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
@@ -1323,6 +1487,11 @@ mod win_gui {
                     height: h,
                     server_url: server_url.map(ToOwned::to_owned),
                     tray_icon,
+                    dragging: false,
+                    drag_moved: false,
+                    drag_start_cursor: POINT { x: 0, y: 0 },
+                    drag_start_win: POINT { x: 0, y: 0 },
+                    last_bubble_spawn: None,
                 });
             });
             ShowWindow(hwnd, SW_SHOW);
@@ -1403,8 +1572,18 @@ mod win_gui {
     pub fn show_bubble_window(
         topmost: bool,
         server_url: Option<&str>,
+        anchor: Option<(i32, i32, i32, i32)>,
     ) -> Result<(), AssistantError> {
-        crate::windows_webview_ui::show_bubble_webview(topmost, server_url)
+        let anchor_rect =
+            anchor.map(
+                |(x, y, width, height)| crate::windows_webview_ui::AnchorRect {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+            );
+        crate::windows_webview_ui::show_bubble_webview(topmost, server_url, anchor_rect)
     }
 
     pub fn show_tools_window(
@@ -1644,6 +1823,7 @@ mod win_gui {
     pub fn show_bubble_window(
         _topmost: bool,
         _server_url: Option<&str>,
+        _anchor: Option<(i32, i32, i32, i32)>,
     ) -> Result<(), AssistantError> {
         Err(AssistantError::Failed(
             "native assistant bubble requires Windows".into(),
@@ -1694,6 +1874,7 @@ mod win_gui {
     pub fn show_bubble_window(
         _topmost: bool,
         _server_url: Option<&str>,
+        _anchor: Option<(i32, i32, i32, i32)>,
     ) -> Result<(), AssistantError> {
         Err(AssistantError::Failed(
             "native assistant bubble requires Windows".into(),
@@ -1739,12 +1920,14 @@ pub fn run_cli(args: &[String]) -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => emit_error(&err),
         },
-        CliCommand::Bubble { url, always_on_top } => {
-            match win_gui::show_bubble_window(always_on_top, url.as_deref()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => emit_error(&err),
-            }
-        }
+        CliCommand::Bubble {
+            url,
+            always_on_top,
+            anchor,
+        } => match win_gui::show_bubble_window(always_on_top, url.as_deref(), anchor) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => emit_error(&err),
+        },
         CliCommand::Tools { url, always_on_top } => {
             match win_gui::show_tools_window(always_on_top, url.as_deref()) {
                 Ok(()) => ExitCode::SUCCESS,
