@@ -158,10 +158,25 @@ impl Service {
         }
     }
 
-    fn assistant_binary() -> Option<PathBuf> {
+    fn is_wsl() -> bool {
+        if std::env::var_os("WSL_DISTRO_NAME").is_some() {
+            return true;
+        }
+        fs::read_to_string("/proc/version")
+            .ok()
+            .is_some_and(|v| v.to_ascii_lowercase().contains("microsoft"))
+    }
+
+    fn assistant_binary() -> Option<(PathBuf, bool)> {
         let exe = std::env::current_exe().ok()?;
+        if Self::is_wsl() {
+            let win_candidate = exe.with_file_name("soda-desktop-assistant-win.exe");
+            if win_candidate.is_file() {
+                return Some((win_candidate, true));
+            }
+        }
         let candidate = exe.with_file_name("soda-desktop-assistant");
-        candidate.is_file().then_some(candidate)
+        candidate.is_file().then_some((candidate, false))
     }
 
     fn snapshot(&self, can_configure: bool) -> SettingsReply {
@@ -187,10 +202,20 @@ impl Service {
         Self::poll_child(&mut inner);
         if inner.child.is_none() {
             match Self::assistant_binary() {
-                Some(bin) => {
-                    let spawn = Command::new(&bin)
-                        .args(["portrait", "--live", "--url", server_url])
-                        .env("SODA_SESSION", session_secret)
+                Some((bin, is_windows_exe)) => {
+                    let mut cmd = Command::new(&bin);
+                    if is_windows_exe {
+                        if Path::new("/mnt/c").is_dir() {
+                            cmd.current_dir("/mnt/c");
+                        }
+                        cmd.args(["portrait", "--always-on-top", "--url", server_url])
+                            .env("SODA_SESSION", session_secret)
+                            .env("WSLENV", "SODA_SESSION/u");
+                    } else {
+                        cmd.args(["portrait", "--live", "--url", server_url])
+                            .env("SODA_SESSION", session_secret);
+                    }
+                    let spawn = cmd
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())

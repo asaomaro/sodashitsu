@@ -24,7 +24,7 @@ const MAX_SETTINGS_BYTES: usize = 8 * 1024;
 const MAX_CHARACTER_BYTES: usize = 64;
 
 pub const USAGE: &str = "Usage: soda-desktop-assistant-win --help\n\
-       soda-desktop-assistant-win portrait [--character ID] [--always-on-top]\n\
+       soda-desktop-assistant-win portrait [--character ID] [--always-on-top] [--url http://IP:PORT]\n\
        soda-desktop-assistant-win notices --url http://IP:PORT --workspace UUID\n\
        soda-desktop-assistant-win terminal --url http://IP:PORT --workspace UUID --pane UUID --run UUID\n\
        soda-desktop-assistant-win conversation --url http://IP:PORT --workspace UUID --pane UUID --run UUID\n\
@@ -262,6 +262,7 @@ pub enum CliCommand {
     Portrait {
         character: String,
         always_on_top: bool,
+        url: Option<String>,
     },
     Notices {
         url: String,
@@ -303,6 +304,7 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
         "portrait" => {
             let mut character = "default".to_string();
             let mut always_on_top = false;
+            let mut url: Option<String> = None;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
@@ -324,12 +326,23 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, AssistantError> {
                         character = val.clone();
                         i += 2;
                     }
+                    "--url" => {
+                        let Some(val) = rest.get(i + 1) else {
+                            return Err(AssistantError::Input("missing value for --url"));
+                        };
+                        let _ = Loopback::parse(val).map_err(|_| {
+                            AssistantError::Input("expected a numeric HTTP loopback URL")
+                        })?;
+                        url = Some(val.clone());
+                        i += 2;
+                    }
                     _ => return Err(AssistantError::Input("unknown flag for portrait")),
                 }
             }
             Ok(CliCommand::Portrait {
                 character,
                 always_on_top,
+                url,
             })
         }
         "notices" => {
@@ -572,25 +585,832 @@ mod win_gui {
     use std::mem::{size_of, zeroed};
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::{null, null_mut};
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
-        BeginPaint, COLOR_WINDOW, DT_LEFT, DT_WORDBREAK, DrawTextW, EndPaint, HBRUSH, PAINTSTRUCT,
-        UpdateWindow,
+        AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BeginPaint,
+        COLOR_WINDOW, CreateBitmap, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DT_LEFT,
+        DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, EndPaint, GetDC, HBITMAP, HBRUSH,
+        PAINTSTRUCT, ReleaseDC, SelectObject, UpdateWindow,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-        GetClientRect, GetMessageW, IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassW,
-        SW_SHOW, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_PAINT, WNDCLASSW,
-        WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+    use windows_sys::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
     };
+    use windows_sys::Win32::UI::Shell::{
+        NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+        Shell_NotifyIconW, ShellExecuteW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CW_USEDEFAULT, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
+        DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect,
+        GetCursorPos, GetMessageW, GetWindowRect, HICON, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST,
+        ICONINFO, IDC_ARROW, LoadCursorW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
+        PostMessageW, PostQuitMessage, RegisterClassW, SPI_GETWORKAREA, SW_HIDE, SW_SHOW,
+        SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetForegroundWindow,
+        SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
+        WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+        WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    };
+
+    const WM_TRAY: u32 = WM_APP + 1;
+    const TRAY_UID: u32 = 1;
+    const IDM_TOGGLE_VISIBILITY: usize = 1001;
+    const IDM_TOGGLE_TOPMOST: usize = 1002;
+    const IDM_RESET_POS: usize = 1003;
+    const IDM_CHAR_FEMALE: usize = 1010;
+    const IDM_CHAR_MALE: usize = 1011;
+    const IDM_CHAR_ROBOT: usize = 1012;
+    const IDM_OPEN_SETTINGS: usize = 1020;
+    const IDM_OPEN_BROWSER: usize = 1021;
+    const IDM_EXIT: usize = 1099;
+
+    const IDC_CHK_TOPMOST: usize = 2001;
+    const IDC_CHK_TRAY: usize = 2002;
+    const IDC_BTN_SAVE: usize = 2003;
+    const IDC_BTN_CLOSE: usize = 2004;
+
+    const BS_AUTOCHECKBOX: u32 = 0x0003;
+    const BS_PUSHBUTTON: u32 = 0x0000;
+    const BM_GETCHECK: u32 = 0x00F0;
+    const BM_SETCHECK: u32 = 0x00F1;
+    const BST_CHECKED: usize = 1;
+
+    const PNG_FEMALE: &[u8] = include_bytes!("../assets/captain-female.png");
+    const PNG_MALE: &[u8] = include_bytes!("../assets/captain-male.png");
+    const PNG_ROBOT: &[u8] = include_bytes!("../assets/captain-robot.png");
+
+    struct PortraitState {
+        character: String,
+        topmost: bool,
+        visible: bool,
+        width: i32,
+        height: i32,
+        server_url: Option<String>,
+        tray_icon: HICON,
+    }
+
+    struct SettingsUiState {
+        path: PathBuf,
+        is_default_path: bool,
+        settings: DesktopSettings,
+        chk_topmost: HWND,
+        chk_tray: HWND,
+    }
 
     thread_local! {
         static BODY_WIDE: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
+        static PORTRAIT_STATE: RefCell<Option<PortraitState>> = const { RefCell::new(None) };
+        static SETTINGS_STATE: RefCell<Option<SettingsUiState>> = const { RefCell::new(None) };
     }
 
     fn to_wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(Some(0)).collect()
+    }
+
+    fn png_bytes_for(character: &str) -> &'static [u8] {
+        match character {
+            "captain-male" => PNG_MALE,
+            "captain-robot" => PNG_ROBOT,
+            _ => PNG_FEMALE,
+        }
+    }
+
+    /// Decode PNG to RGBA8 and resize cleanly to `(dst_w, dst_h)` as premultiplied BGRA.
+    fn decode_scaled_bgra(png_bytes: &[u8], target_h: u32) -> Result<(u32, u32, Vec<u8>), String> {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder
+            .read_info()
+            .map_err(|e| format!("png decode header: {e}"))?;
+        let mut buf = vec![0u8; reader.output_buffer_size().unwrap_or(0)];
+        let info = reader
+            .next_frame(&mut buf)
+            .map_err(|e| format!("png decode frame: {e}"))?;
+        let src_w = info.width;
+        let src_h = info.height;
+        let bytes = &buf[..info.buffer_size()];
+        let rgba: Vec<u8> = match info.color_type {
+            png::ColorType::Rgba => bytes.to_vec(),
+            png::ColorType::Rgb => {
+                let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+                for px in bytes.chunks_exact(3) {
+                    out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+                }
+                out
+            }
+            png::ColorType::GrayscaleAlpha => {
+                let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+                for px in bytes.chunks_exact(2) {
+                    out.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
+                }
+                out
+            }
+            png::ColorType::Grayscale => {
+                let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+                for &g in bytes {
+                    out.extend_from_slice(&[g, g, g, 255]);
+                }
+                out
+            }
+            _ => return Err("unsupported png color type".into()),
+        };
+
+        let dst_h = target_h.max(16);
+        let dst_w =
+            (((src_w as f64) * (dst_h as f64) / (src_h.max(1) as f64)).round() as u32).max(16);
+        let mut bgra = vec![0u8; (dst_w * dst_h * 4) as usize];
+        let sx_scale = src_w as f64 / dst_w as f64;
+        let sy_scale = src_h as f64 / dst_h as f64;
+        for y in 0..dst_h {
+            let sy0 = ((y as f64) * sy_scale).floor() as u32;
+            let sy1 = ((((y + 1) as f64) * sy_scale).ceil() as u32)
+                .min(src_h)
+                .max(sy0 + 1);
+            for x in 0..dst_w {
+                let sx0 = ((x as f64) * sx_scale).floor() as u32;
+                let sx1 = ((((x + 1) as f64) * sx_scale).ceil() as u32)
+                    .min(src_w)
+                    .max(sx0 + 1);
+                let mut r_sum = 0u64;
+                let mut g_sum = 0u64;
+                let mut b_sum = 0u64;
+                let mut a_sum = 0u64;
+                let mut count = 0u64;
+                for sy in sy0..sy1 {
+                    for sx in sx0..sx1 {
+                        let idx = ((sy * src_w + sx) * 4) as usize;
+                        let a = rgba[idx + 3] as u64;
+                        r_sum += (rgba[idx] as u64) * a;
+                        g_sum += (rgba[idx + 1] as u64) * a;
+                        b_sum += (rgba[idx + 2] as u64) * a;
+                        a_sum += a;
+                        count += 1;
+                    }
+                }
+                let a = (a_sum / count.max(1)).min(255) as u8;
+                let (r, g, b) = if a_sum > 0 {
+                    let premul = a as u64;
+                    let r = ((r_sum / a_sum) * premul / 255).min(255) as u8;
+                    let g = ((g_sum / a_sum) * premul / 255).min(255) as u8;
+                    let b = ((b_sum / a_sum) * premul / 255).min(255) as u8;
+                    (r, g, b)
+                } else {
+                    (0, 0, 0)
+                };
+                let dst = ((y * dst_w + x) * 4) as usize;
+                bgra[dst] = b;
+                bgra[dst + 1] = g;
+                bgra[dst + 2] = r;
+                bgra[dst + 3] = a;
+            }
+        }
+        Ok((dst_w, dst_h, bgra))
+    }
+
+    unsafe fn create_bgra_dib(
+        hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+        w: i32,
+        h: i32,
+        bgra: &[u8],
+    ) -> Option<HBITMAP> {
+        let mut bi: BITMAPINFO = unsafe { zeroed() };
+        bi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        let mut bits: *mut std::ffi::c_void = null_mut();
+        let hbm = unsafe { CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0) };
+        if hbm.is_null() || bits.is_null() {
+            return None;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
+        }
+        Some(hbm)
+    }
+
+    unsafe fn create_tray_icon(character: &str) -> HICON {
+        let Ok((w, h, bgra)) = decode_scaled_bgra(png_bytes_for(character), 32) else {
+            return null_mut();
+        };
+        let screen_dc = unsafe { GetDC(null_mut()) };
+        if screen_dc.is_null() {
+            return null_mut();
+        }
+        let color_bmp = unsafe { create_bgra_dib(screen_dc, w as i32, h as i32, &bgra) };
+        unsafe { ReleaseDC(null_mut(), screen_dc) };
+        let Some(color_bmp) = color_bmp else {
+            return null_mut();
+        };
+        let mask_bmp = unsafe { CreateBitmap(w as i32, h as i32, 1, 1, null()) };
+        let icon = if !mask_bmp.is_null() {
+            let info = ICONINFO {
+                fIcon: 1,
+                xHotspot: 0,
+                yHotspot: 0,
+                hbmMask: mask_bmp,
+                hbmColor: color_bmp,
+            };
+            let h = unsafe { CreateIconIndirect(&info) };
+            unsafe { DeleteObject(mask_bmp) };
+            h
+        } else {
+            null_mut()
+        };
+        unsafe { DeleteObject(color_bmp) };
+        icon
+    }
+
+    fn bottom_right_pos(w: i32, h: i32) -> (i32, i32) {
+        let mut work: RECT = unsafe { zeroed() };
+        let ok = unsafe {
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut RECT as *mut _, 0)
+        };
+        if ok != 0 {
+            let x = (work.right - w - 16).max(work.left);
+            let y = (work.bottom - h - 8).max(work.top);
+            (x, y)
+        } else {
+            (100, 100)
+        }
+    }
+
+    unsafe fn render_layered_portrait(
+        hwnd: HWND,
+        character: &str,
+        reset_pos: bool,
+    ) -> Option<(i32, i32)> {
+        let (w, h, bgra) = decode_scaled_bgra(png_bytes_for(character), 240).ok()?;
+        let w = w as i32;
+        let h = h as i32;
+        let screen_dc = unsafe { GetDC(null_mut()) };
+        if screen_dc.is_null() {
+            return None;
+        }
+        let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+        let hbm = unsafe { create_bgra_dib(screen_dc, w, h, &bgra) };
+        let Some(hbm) = hbm else {
+            unsafe {
+                DeleteDC(mem_dc);
+                ReleaseDC(null_mut(), screen_dc);
+            }
+            return None;
+        };
+        let old = unsafe { SelectObject(mem_dc, hbm) };
+        let (x, y) = if reset_pos {
+            bottom_right_pos(w, h)
+        } else {
+            let mut rect: RECT = unsafe { zeroed() };
+            if unsafe { GetWindowRect(hwnd, &mut rect) } != 0 {
+                (rect.left, rect.top)
+            } else {
+                bottom_right_pos(w, h)
+            }
+        };
+        let pt_dst = POINT { x, y };
+        let sz = SIZE { cx: w, cy: h };
+        let pt_src = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        unsafe {
+            UpdateLayeredWindow(
+                hwnd, screen_dc, &pt_dst, &sz, mem_dc, &pt_src, 0, &blend, ULW_ALPHA,
+            );
+            SelectObject(mem_dc, old);
+            DeleteObject(hbm);
+            DeleteDC(mem_dc);
+            ReleaseDC(null_mut(), screen_dc);
+        }
+        Some((w, h))
+    }
+
+    unsafe fn set_tray_icon(hwnd: HWND, icon: HICON, modify: bool) {
+        let mut nid: NOTIFYICONDATAW = unsafe { zeroed() };
+        nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = hwnd;
+        nid.uID = TRAY_UID;
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        nid.uCallbackMessage = WM_TRAY;
+        nid.hIcon = icon;
+        let tip = to_wide("操舵室 デスクトップアシスタント");
+        let n = tip.len().min(nid.szTip.len());
+        nid.szTip[..n].copy_from_slice(&tip[..n]);
+        unsafe {
+            Shell_NotifyIconW(if modify { NIM_MODIFY } else { NIM_ADD }, &nid);
+        }
+    }
+
+    unsafe fn remove_tray_icon(hwnd: HWND) {
+        let mut nid: NOTIFYICONDATAW = unsafe { zeroed() };
+        nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = hwnd;
+        nid.uID = TRAY_UID;
+        unsafe {
+            Shell_NotifyIconW(NIM_DELETE, &nid);
+        }
+    }
+
+    unsafe fn show_context_menu(hwnd: HWND) {
+        let menu = unsafe { CreatePopupMenu() };
+        if menu.is_null() {
+            return;
+        }
+        let (visible, topmost, character, has_url) = PORTRAIT_STATE.with(|cell| {
+            let guard = cell.borrow();
+            match guard.as_ref() {
+                Some(st) => (
+                    st.visible,
+                    st.topmost,
+                    st.character.clone(),
+                    st.server_url.is_some(),
+                ),
+                None => (true, true, "captain-female".to_owned(), false),
+            }
+        });
+        let add_item = |flags: u32, id: usize, label: &str| {
+            let w = to_wide(label);
+            unsafe { AppendMenuW(menu, flags, id, w.as_ptr()) };
+        };
+        add_item(
+            MF_STRING,
+            IDM_TOGGLE_VISIBILITY,
+            if visible {
+                "立ち絵を隠す"
+            } else {
+                "立ち絵を表示"
+            },
+        );
+        add_item(
+            MF_STRING | if topmost { MF_CHECKED } else { MF_UNCHECKED },
+            IDM_TOGGLE_TOPMOST,
+            "常に手前に表示",
+        );
+        add_item(MF_STRING, IDM_RESET_POS, "右下に戻す");
+        unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
+        add_item(
+            MF_STRING
+                | if character == "captain-female" || character == "default" {
+                    MF_CHECKED
+                } else {
+                    MF_UNCHECKED
+                },
+            IDM_CHAR_FEMALE,
+            "女性船長",
+        );
+        add_item(
+            MF_STRING
+                | if character == "captain-male" {
+                    MF_CHECKED
+                } else {
+                    MF_UNCHECKED
+                },
+            IDM_CHAR_MALE,
+            "男性船長",
+        );
+        add_item(
+            MF_STRING
+                | if character == "captain-robot" {
+                    MF_CHECKED
+                } else {
+                    MF_UNCHECKED
+                },
+            IDM_CHAR_ROBOT,
+            "ロボット船長",
+        );
+        unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
+        add_item(MF_STRING, IDM_OPEN_SETTINGS, "設定を開く...");
+        if has_url {
+            add_item(MF_STRING, IDM_OPEN_BROWSER, "操舵室をブラウザで開く");
+        }
+        unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
+        add_item(MF_STRING, IDM_EXIT, "終了");
+
+        let mut pt: POINT = unsafe { zeroed() };
+        unsafe {
+            GetCursorPos(&mut pt);
+            SetForegroundWindow(hwnd);
+            TrackPopupMenu(
+                menu,
+                TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON,
+                pt.x,
+                pt.y,
+                0,
+                hwnd,
+                null(),
+            );
+            DestroyMenu(menu);
+        }
+    }
+
+    unsafe extern "system" fn portrait_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_LBUTTONDOWN => unsafe {
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
+                0
+            },
+            WM_RBUTTONUP | WM_CONTEXTMENU => unsafe {
+                show_context_menu(hwnd);
+                0
+            },
+            WM_TRAY => {
+                let ev = (lparam as u32) & 0xFFFF;
+                if ev == WM_RBUTTONUP {
+                    unsafe { show_context_menu(hwnd) };
+                } else if ev == WM_LBUTTONDBLCLK || ev == WM_LBUTTONUP {
+                    PORTRAIT_STATE.with(|cell| {
+                        if let Some(st) = cell.borrow_mut().as_mut() {
+                            st.visible = true;
+                        }
+                    });
+                    unsafe {
+                        ShowWindow(hwnd, SW_SHOW);
+                        SetForegroundWindow(hwnd);
+                    }
+                }
+                0
+            }
+            WM_COMMAND => {
+                let id = wparam & 0xFFFF;
+                match id {
+                    IDM_TOGGLE_VISIBILITY => {
+                        let next = PORTRAIT_STATE.with(|cell| {
+                            cell.borrow_mut().as_mut().map(|st| {
+                                st.visible = !st.visible;
+                                st.visible
+                            })
+                        });
+                        if let Some(vis) = next {
+                            unsafe { ShowWindow(hwnd, if vis { SW_SHOW } else { SW_HIDE }) };
+                        }
+                    }
+                    IDM_TOGGLE_TOPMOST => {
+                        let next = PORTRAIT_STATE.with(|cell| {
+                            cell.borrow_mut().as_mut().map(|st| {
+                                st.topmost = !st.topmost;
+                                st.topmost
+                            })
+                        });
+                        if let Some(top) = next {
+                            unsafe {
+                                SetWindowPos(
+                                    hwnd,
+                                    if top { HWND_TOPMOST } else { HWND_NOTOPMOST },
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                                );
+                            }
+                        }
+                    }
+                    IDM_RESET_POS => {
+                        let (w, h) = PORTRAIT_STATE.with(|cell| {
+                            cell.borrow()
+                                .as_ref()
+                                .map(|st| (st.width, st.height))
+                                .unwrap_or((240, 240))
+                        });
+                        let (x, y) = bottom_right_pos(w, h);
+                        unsafe {
+                            SetWindowPos(hwnd, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+                        }
+                    }
+                    IDM_CHAR_FEMALE | IDM_CHAR_MALE | IDM_CHAR_ROBOT => {
+                        let next_char = match id {
+                            IDM_CHAR_MALE => "captain-male",
+                            IDM_CHAR_ROBOT => "captain-robot",
+                            _ => "captain-female",
+                        };
+                        if let Some((w, h)) =
+                            unsafe { render_layered_portrait(hwnd, next_char, false) }
+                        {
+                            let new_icon = unsafe { create_tray_icon(next_char) };
+                            PORTRAIT_STATE.with(|cell| {
+                                if let Some(st) = cell.borrow_mut().as_mut() {
+                                    st.character = next_char.to_owned();
+                                    st.width = w;
+                                    st.height = h;
+                                    if !new_icon.is_null() {
+                                        unsafe { set_tray_icon(hwnd, new_icon, true) };
+                                        if !st.tray_icon.is_null() {
+                                            unsafe { DestroyIcon(st.tray_icon) };
+                                        }
+                                        st.tray_icon = new_icon;
+                                    }
+                                }
+                            });
+                        }
+                    }
+                    IDM_OPEN_SETTINGS => {
+                        if let Ok(exe) = std::env::current_exe() {
+                            let _ = std::process::Command::new(exe).arg("settings").spawn();
+                        }
+                    }
+                    IDM_OPEN_BROWSER => {
+                        let url = PORTRAIT_STATE.with(|cell| {
+                            cell.borrow().as_ref().and_then(|st| st.server_url.clone())
+                        });
+                        if let Some(url) = url {
+                            let open_w = to_wide("open");
+                            let url_w = to_wide(&url);
+                            unsafe {
+                                ShellExecuteW(
+                                    null_mut(),
+                                    open_w.as_ptr(),
+                                    url_w.as_ptr(),
+                                    null(),
+                                    null(),
+                                    SW_SHOWNORMAL,
+                                );
+                            }
+                        }
+                    }
+                    IDM_EXIT => unsafe {
+                        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                    },
+                    _ => {}
+                }
+                0
+            }
+            WM_CLOSE => unsafe {
+                DestroyWindow(hwnd);
+                0
+            },
+            WM_DESTROY => {
+                unsafe { remove_tray_icon(hwnd) };
+                PORTRAIT_STATE.with(|cell| {
+                    if let Some(st) = cell.borrow_mut().take()
+                        && !st.tray_icon.is_null()
+                    {
+                        unsafe { DestroyIcon(st.tray_icon) };
+                    }
+                });
+                unsafe { PostQuitMessage(0) };
+                0
+            }
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    pub fn show_portrait_tray(
+        character: &str,
+        always_on_top: bool,
+        server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        let class_name = to_wide(&format!("SodaPortraitWin_{}", std::process::id()));
+        let title_wide = to_wide(TITLE_PORTRAIT);
+        unsafe {
+            let hinstance = GetModuleHandleW(null());
+            let mut wc: WNDCLASSW = zeroed();
+            wc.lpfnWndProc = Some(portrait_wnd_proc);
+            wc.hInstance = hinstance;
+            wc.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
+            wc.lpszClassName = class_name.as_ptr();
+            if RegisterClassW(&wc) == 0 {
+                return Err(AssistantError::Failed("RegisterClassW failed".into()));
+            }
+            let ex_style =
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | if always_on_top { WS_EX_TOPMOST } else { 0 };
+            let hwnd = CreateWindowExW(
+                ex_style,
+                class_name.as_ptr(),
+                title_wide.as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                240,
+                240,
+                null_mut(),
+                null_mut(),
+                hinstance,
+                null(),
+            );
+            if hwnd.is_null() {
+                return Err(AssistantError::Failed("CreateWindowExW failed".into()));
+            }
+            let (w, h) = render_layered_portrait(hwnd, character, true).unwrap_or((240, 240));
+            let tray_icon = create_tray_icon(character);
+            set_tray_icon(hwnd, tray_icon, false);
+            PORTRAIT_STATE.with(|cell| {
+                *cell.borrow_mut() = Some(PortraitState {
+                    character: character.to_owned(),
+                    topmost: always_on_top,
+                    visible: true,
+                    width: w,
+                    height: h,
+                    server_url: server_url.map(ToOwned::to_owned),
+                    tray_icon,
+                });
+            });
+            ShowWindow(hwnd, SW_SHOW);
+            let mut msg: MSG = zeroed();
+            loop {
+                let res = GetMessageW(&mut msg, null_mut(), 0, 0);
+                if res <= 0 {
+                    break;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        Ok(())
+    }
+
+    unsafe extern "system" fn settings_wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_COMMAND => {
+                let id = wparam & 0xFFFF;
+                if id == IDC_BTN_SAVE {
+                    SETTINGS_STATE.with(|cell| {
+                        if let Some(st) = cell.borrow_mut().as_mut() {
+                            let top = unsafe { SendMessageW(st.chk_topmost, BM_GETCHECK, 0, 0) }
+                                as usize
+                                == BST_CHECKED;
+                            let tray = unsafe { SendMessageW(st.chk_tray, BM_GETCHECK, 0, 0) }
+                                as usize
+                                == BST_CHECKED;
+                            st.settings.window_layer = if top {
+                                "always_on_top".into()
+                            } else {
+                                "normal".into()
+                            };
+                            st.settings.tray_enabled = tray;
+                            let _ = save_settings(&st.path, &st.settings, st.is_default_path);
+                        }
+                    });
+                    unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                    return 0;
+                }
+                if id == IDC_BTN_CLOSE {
+                    unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                    return 0;
+                }
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+            WM_CLOSE => unsafe {
+                DestroyWindow(hwnd);
+                0
+            },
+            WM_DESTROY => {
+                SETTINGS_STATE.with(|cell| {
+                    cell.borrow_mut().take();
+                });
+                unsafe { PostQuitMessage(0) };
+                0
+            }
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    pub fn show_settings_window(
+        path: &Path,
+        is_default_path: bool,
+        settings: &DesktopSettings,
+    ) -> Result<(), AssistantError> {
+        let class_name = to_wide(&format!("SodaSettingsWin_{}", std::process::id()));
+        let title_wide = to_wide(TITLE_SETTINGS);
+        let btn_class = to_wide("BUTTON");
+        unsafe {
+            let hinstance = GetModuleHandleW(null());
+            let mut wc: WNDCLASSW = zeroed();
+            wc.lpfnWndProc = Some(settings_wnd_proc);
+            wc.hInstance = hinstance;
+            wc.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
+            wc.hbrBackground = (COLOR_WINDOW + 1) as usize as HBRUSH;
+            wc.lpszClassName = class_name.as_ptr();
+            if RegisterClassW(&wc) == 0 {
+                return Err(AssistantError::Failed("RegisterClassW failed".into()));
+            }
+            let topmost = settings.window_layer == "always_on_top";
+            let ex_style = if topmost { WS_EX_TOPMOST } else { 0 };
+            let hwnd = CreateWindowExW(
+                ex_style,
+                class_name.as_ptr(),
+                title_wide.as_ptr(),
+                WS_OVERLAPPEDWINDOW,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                420,
+                240,
+                null_mut(),
+                null_mut(),
+                hinstance,
+                null(),
+            );
+            if hwnd.is_null() {
+                return Err(AssistantError::Failed("CreateWindowExW failed".into()));
+            }
+            let lbl_top = to_wide("常に手前に表示");
+            let chk_topmost = CreateWindowExW(
+                0,
+                btn_class.as_ptr(),
+                lbl_top.as_ptr(),
+                WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                24,
+                24,
+                340,
+                28,
+                hwnd,
+                IDC_CHK_TOPMOST as _,
+                hinstance,
+                null(),
+            );
+            if topmost {
+                SendMessageW(chk_topmost, BM_SETCHECK, BST_CHECKED, 0);
+            }
+            let lbl_tray = to_wide("通知領域（タスクトレイ）に表示");
+            let chk_tray = CreateWindowExW(
+                0,
+                btn_class.as_ptr(),
+                lbl_tray.as_ptr(),
+                WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                24,
+                64,
+                340,
+                28,
+                hwnd,
+                IDC_CHK_TRAY as _,
+                hinstance,
+                null(),
+            );
+            if settings.tray_enabled {
+                SendMessageW(chk_tray, BM_SETCHECK, BST_CHECKED, 0);
+            }
+            let lbl_save = to_wide("保存");
+            CreateWindowExW(
+                0,
+                btn_class.as_ptr(),
+                lbl_save.as_ptr(),
+                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                200,
+                130,
+                90,
+                32,
+                hwnd,
+                IDC_BTN_SAVE as _,
+                hinstance,
+                null(),
+            );
+            let lbl_close = to_wide("閉じる");
+            CreateWindowExW(
+                0,
+                btn_class.as_ptr(),
+                lbl_close.as_ptr(),
+                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                300,
+                130,
+                90,
+                32,
+                hwnd,
+                IDC_BTN_CLOSE as _,
+                hinstance,
+                null(),
+            );
+            SETTINGS_STATE.with(|cell| {
+                *cell.borrow_mut() = Some(SettingsUiState {
+                    path: path.to_path_buf(),
+                    is_default_path,
+                    settings: settings.clone(),
+                    chk_topmost,
+                    chk_tray,
+                });
+            });
+            ShowWindow(hwnd, SW_SHOW);
+            UpdateWindow(hwnd);
+            let mut msg: MSG = zeroed();
+            loop {
+                let res = GetMessageW(&mut msg, null_mut(), 0, 0);
+                if res <= 0 {
+                    break;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        Ok(())
     }
 
     unsafe extern "system" fn wnd_proc(
@@ -787,6 +1607,37 @@ mod win_gui {
         window.close();
         Ok(())
     }
+
+    pub fn show_portrait_tray(
+        character: &str,
+        always_on_top: bool,
+        _server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        let body = format!(
+            "立ち絵キャラクター: {character}\n最前面表示: {}",
+            if always_on_top { "有効" } else { "通常" }
+        );
+        show_window(TITLE_PORTRAIT, &body, always_on_top)
+    }
+
+    pub fn show_settings_window(
+        _path: &Path,
+        _is_default_path: bool,
+        settings: &DesktopSettings,
+    ) -> Result<(), AssistantError> {
+        let topmost = settings.window_layer == "always_on_top";
+        let body = format!(
+            "テーマ: {}\n窓レイヤー: {}\nトレイ常駐設定: {}",
+            settings.theme,
+            settings.window_layer,
+            if settings.tray_enabled {
+                "有効"
+            } else {
+                "無効"
+            }
+        );
+        show_window(TITLE_SETTINGS, &body, topmost)
+    }
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -794,6 +1645,26 @@ mod win_gui {
     use super::*;
 
     pub fn show_window(_title: &str, _body: &str, _topmost: bool) -> Result<(), AssistantError> {
+        Err(AssistantError::Failed(
+            "native assistant window requires Windows or macOS".into(),
+        ))
+    }
+
+    pub fn show_portrait_tray(
+        _character: &str,
+        _always_on_top: bool,
+        _server_url: Option<&str>,
+    ) -> Result<(), AssistantError> {
+        Err(AssistantError::Failed(
+            "native assistant window requires Windows or macOS".into(),
+        ))
+    }
+
+    pub fn show_settings_window(
+        _path: &Path,
+        _is_default_path: bool,
+        _settings: &DesktopSettings,
+    ) -> Result<(), AssistantError> {
         Err(AssistantError::Failed(
             "native assistant window requires Windows or macOS".into(),
         ))
@@ -824,16 +1695,11 @@ pub fn run_cli(args: &[String]) -> ExitCode {
         CliCommand::Portrait {
             character,
             always_on_top,
-        } => {
-            let body = format!(
-                "立ち絵キャラクター: {character}\n最前面表示: {}",
-                if always_on_top { "有効" } else { "通常" }
-            );
-            match win_gui::show_window(TITLE_PORTRAIT, &body, always_on_top) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => emit_error(&err),
-            }
-        }
+            url,
+        } => match win_gui::show_portrait_tray(&character, always_on_top, url.as_deref()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => emit_error(&err),
+        },
         CliCommand::Notices { url, workspace } => {
             let endpoint = match Loopback::parse(&url) {
                 Ok(e) => e,
@@ -1034,18 +1900,7 @@ pub fn run_cli(args: &[String]) -> ExitCode {
                 let _ = writeln!(io::stdout().lock(), "{out}");
                 return ExitCode::SUCCESS;
             }
-            let topmost = current.window_layer == "always_on_top";
-            let body = format!(
-                "テーマ: {}\n窓レイヤー: {}\nトレイ常駐設定: {}",
-                current.theme,
-                current.window_layer,
-                if current.tray_enabled {
-                    "有効"
-                } else {
-                    "無効"
-                }
-            );
-            match win_gui::show_window(TITLE_SETTINGS, &body, topmost) {
+            match win_gui::show_settings_window(&path, is_default_path, &current) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(err) => emit_error(&err),
             }
