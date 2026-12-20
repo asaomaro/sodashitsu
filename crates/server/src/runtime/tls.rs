@@ -94,10 +94,35 @@ impl Access {
         } else {
             authorities.push(address.to_string());
         }
-        let origins: Vec<_> = authorities
+        let mut origins: Vec<_> = authorities
             .iter()
             .map(|v| format!("{scheme}://{v}"))
             .collect();
+        if !secure
+            && address.ip().is_loopback()
+            && let Ok(extra) = std::env::var("SODA_ALLOWED_ORIGINS")
+        {
+            for raw in extra.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                let Some((proto, host_port)) = raw.split_once("://") else {
+                    continue;
+                };
+                if !matches!(proto, "http" | "https")
+                    || host_port.is_empty()
+                    || host_port.contains('/')
+                    || host_port.contains('?')
+                    || host_port.contains('#')
+                {
+                    continue;
+                }
+                let origin = format!("{proto}://{host_port}");
+                if !origins.iter().any(|v| v == &origin) {
+                    origins.push(origin);
+                }
+                if !authorities.iter().any(|v| v == host_port) {
+                    authorities.push(host_port.to_owned());
+                }
+            }
+        }
         // Browsers serialize default ports without :443.
         let primary = if secure && address.port() == 443 {
             1
