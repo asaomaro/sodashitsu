@@ -450,6 +450,7 @@ pub(in crate::runtime) struct AdoptedPane {
 enum Job {
     AutoStartTerminal(Uuid, oneshot::Sender<Result<()>>),
     EnsureNotEmpty(String, String, oneshot::Sender<Result<()>>),
+    SendPaneInput(Uuid, Vec<u8>, oneshot::Sender<Result<()>>),
     #[cfg(target_os = "linux")]
     DesktopSelection(
         Uuid,
@@ -1974,6 +1975,18 @@ impl Hub {
         let (reply, receive) = oneshot::channel();
         self.send
             .send(Job::EnsureNotEmpty(cwd, shell, reply))
+            .await
+            .map_err(|_| Error::Closed)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    pub(in crate::runtime) async fn send_pane_input_internal(
+        &self,
+        pane: Uuid,
+        bytes: Vec<u8>,
+    ) -> Result<()> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::SendPaneInput(pane, bytes, reply))
             .await
             .map_err(|_| Error::Closed)?;
         receive.await.map_err(|_| Error::Closed)?

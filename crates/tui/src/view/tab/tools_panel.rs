@@ -85,7 +85,7 @@ struct PanelState {
     jump_target: Option<(Uuid, Uuid)>,
 }
 
-const SETTINGS_ROW_COUNT: usize = 7;
+const SETTINGS_ROW_COUNT: usize = 8;
 
 impl PanelState {
     fn new(kind: ToolsPanelKind) -> Self {
@@ -376,6 +376,10 @@ impl PanelState {
                 format!(
                     "TUI テーマ配色 (Enterで切替): [{}]",
                     crate::screen::current_palette().name
+                ),
+                format!(
+                    "TUI 左サイドバー表示:         [{}]",
+                    on_off(crate::screen::sidebar_enabled())
                 ),
             ];
             let mut v = vec![
@@ -1031,10 +1035,18 @@ impl Viewer<'_> {
                                         "リモートデスクトップ認証必須設定を更新しました"
                                     })
                             }
-                            _ => {
+                            6 => {
                                 let name = crate::screen::cycle_theme();
                                 state.notice = format!("TUI テーマを {name} へ切り替えました");
                                 Ok("TUI テーマを切り替えました")
+                            }
+                            _ => {
+                                let on = crate::screen::toggle_sidebar();
+                                Ok(if on {
+                                    "TUI 左サイドバーを表示にしました"
+                                } else {
+                                    "TUI 左サイドバーを非表示にしました"
+                                })
                             }
                         };
                         match res {

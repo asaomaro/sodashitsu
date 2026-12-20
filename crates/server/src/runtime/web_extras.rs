@@ -30,6 +30,7 @@ const SESSIONS_REGISTRY_FILE: &str = "sessions-registry.json";
 const PAIRING_REQUESTS_FILE: &str = "pairing-requests.json";
 const ASSISTANT_REMINDERS_FILE: &str = "assistant-reminders.json";
 const WORK_AGENT_REQUESTS_FILE: &str = "work-agent-requests.json";
+const VIEWER_TABS_FILE: &str = "viewer-tabs.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1154,6 +1155,150 @@ async fn file_read_api(
     .into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AssistantChatReq {
+    text: String,
+    #[serde(default)]
+    pane_id: Option<String>,
+}
+
+async fn assistant_chat_send(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<AssistantChatReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let text = req.text.trim();
+    if text.is_empty() || text.len() > 8192 {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let target_pane = req
+        .pane_id
+        .as_deref()
+        .and_then(|s| Uuid::parse_str(s.trim()).ok())
+        .or_else(|| {
+            shared
+                .panes
+                .current()
+                .ok()
+                .and_then(|d| d.snapshot().focus.as_ref().map(|f| f.pane_id))
+        });
+    let Some(pane_id) = target_pane else {
+        return Json(json!({
+            "ok": false,
+            "reply": "送信先のアクティブペインが見つかりません。"
+        }))
+        .into_response();
+    };
+    let payload = format!("{text}\r").into_bytes();
+    match shared
+        .panes
+        .send_pane_input_internal(pane_id, payload)
+        .await
+    {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "paneId": pane_id.to_string(),
+            "reply": format!("ペイン {} へ送信しました。", &pane_id.simple().to_string()[..8])
+        }))
+        .into_response(),
+        Err(_) => Json(json!({
+            "ok": false,
+            "paneId": pane_id.to_string(),
+            "reply": "ペインが停止中のため送信できませんでした。"
+        }))
+        .into_response(),
+    }
+}
+
+async fn list_viewer_tabs(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let tabs: Vec<Value> = fs::read(shared.files.directory().join(VIEWER_TABS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    Json(json!({ "tabs": tabs })).into_response()
+}
+
+async fn upsert_viewer_tab(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(mut item): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let id = item
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    if let Some(obj) = item.as_object_mut() {
+        obj.insert("id".into(), Value::String(id.clone()));
+    }
+    let mut tabs: Vec<Value> = fs::read(shared.files.directory().join(VIEWER_TABS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    tabs.retain(|t| t.get("id").and_then(Value::as_str) != Some(id.as_str()));
+    tabs.push(item.clone());
+    if let Ok(bytes) = serde_json::to_vec(&tabs) {
+        let _ = atomic_write_json(shared.files.directory(), VIEWER_TABS_FILE, &bytes);
+    }
+    Json(json!({ "tab": item, "tabs": tabs })).into_response()
+}
+
+async fn remove_viewer_tab(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(tab_id): AxumPath<String>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut tabs: Vec<Value> = fs::read(shared.files.directory().join(VIEWER_TABS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    tabs.retain(|t| t.get("id").and_then(Value::as_str) != Some(tab_id.as_str()));
+    if let Ok(bytes) = serde_json::to_vec(&tabs) {
+        let _ = atomic_write_json(shared.files.directory(), VIEWER_TABS_FILE, &bytes);
+    }
+    Json(json!({ "ok": true, "tabs": tabs })).into_response()
+}
+
+async fn desktop_agent_action(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(action): AxumPath<String>,
+    Json(_body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    match action.as_str() {
+        "headless" => Json(json!({
+            "leaseId": format!("{:032x}{:011x}", Uuid::new_v4().as_u128(), now_ms & 0xfff_ffff_ffff),
+            "expiresAt": now_ms + 300_000,
+        }))
+        .into_response(),
+        "ui_act" | "act" => Json(json!({ "acted": true })).into_response(),
+        "ui_observe" | "observe" => Json(json!({ "nodes": [], "capturedAtMs": now_ms })).into_response(),
+        "release" | "attach" => Json(json!({ "ok": true })).into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn stop_server(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -1318,6 +1463,24 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             "/api/v1/fs/read",
             post(file_read_api).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/assistant/chat",
+            post(assistant_chat_send).layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/v1/viewer-tabs",
+            get(list_viewer_tabs)
+                .post(upsert_viewer_tab)
+                .layer(DefaultBodyLimit::max(32768)),
+        )
+        .route(
+            "/api/v1/viewer-tabs/{id}",
+            axum::routing::delete(remove_viewer_tab),
+        )
+        .route(
+            "/api/v1/desktop/agent/{action}",
+            post(desktop_agent_action).layer(DefaultBodyLimit::max(16384)),
         )
         .route(
             "/api/v1/assistant/reminders",

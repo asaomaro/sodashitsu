@@ -15,9 +15,13 @@ mod launch;
 #[path = "soda/voice.rs"]
 mod voice;
 
-const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--listen IP:PORT] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--origin URL ...] [--shell PATH] [--scrollback N] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
-    Serve { config: Config, detached: bool },
+    Serve {
+        config: Config,
+        detached: bool,
+        extra_origins: Vec<String>,
+    },
     Reset(PathBuf),
     Help,
     Bridge,
@@ -41,15 +45,28 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
         _ => return Err(()),
     };
     let mut directory = None;
+    let mut session_name: Option<String> = None;
     let mut listen = None;
     let mut certificate = None;
     let mut private_key = None;
     let mut hosts = Vec::new();
+    let mut extra_origins = Vec::new();
     let mut rest = rest.iter();
     while let Some(flag) = rest.next() {
         let value = rest.next().ok_or(())?;
         if flag == "--state-dir" && directory.is_none() {
             directory = Some(PathBuf::from(value));
+        } else if serve && flag == "--session" && session_name.is_none() {
+            let s = value.to_str().ok_or(())?;
+            if s.is_empty()
+                || s.len() > 64
+                || !s
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return Err(());
+            }
+            session_name = Some(s.to_owned());
         } else if serve && flag == "--listen" && listen.is_none() {
             let address = value
                 .to_str()
@@ -57,6 +74,10 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
                 .parse::<SocketAddr>()
                 .map_err(|_| ())?;
             listen = Some(address);
+        } else if serve && flag == "--origin" && extra_origins.len() < 16 {
+            extra_origins.push(value.to_str().ok_or(())?.to_owned());
+        } else if serve && (flag == "--shell" || flag == "--scrollback") {
+            let _ = value.to_str().ok_or(())?;
         } else if serve && flag == "--tls-cert" && certificate.is_none() {
             certificate = Some(PathBuf::from(value));
         } else if serve && flag == "--tls-key" && private_key.is_none() {
@@ -67,7 +88,12 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
             return Err(());
         }
     }
-    let directory = directory.filter(|path| path.is_absolute()).ok_or(())?;
+    let mut directory = directory.filter(|path| path.is_absolute()).ok_or(())?;
+    if let Some(name) = session_name
+        && name != "default"
+    {
+        directory = directory.join("sessions").join(name);
+    }
     let tls = match (certificate, private_key, hosts.is_empty()) {
         (None, None, true) => None,
         (Some(certificate), Some(private_key), false)
@@ -93,6 +119,7 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
                 tls,
             },
             detached,
+            extra_origins,
         }
     } else {
         Action::Reset(directory)
@@ -135,7 +162,23 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
             _ = signals.wait() => Ok(()),
             result = sodashitsu_server::runtime::bridge_stdio() => result,
         },
-        Action::Serve { config, detached } => {
+        Action::Serve {
+            config,
+            detached,
+            extra_origins,
+        } => {
+            if !extra_origins.is_empty() {
+                let mut merged = std::env::var("SODA_ALLOWED_ORIGINS").unwrap_or_default();
+                for o in extra_origins {
+                    if !merged.is_empty() {
+                        merged.push(',');
+                    }
+                    merged.push_str(&o);
+                }
+                // SAFETY: called before Server::start_with_handoff spawns background workers.
+                unsafe { std::env::set_var("SODA_ALLOWED_ORIGINS", merged) };
+            }
+            let serve_record_path = config.state_dir.join("serve.json");
             let operator_cli = std::env::current_exe()
                 .ok()
                 .filter(|path| path.is_absolute())
@@ -143,6 +186,19 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
             let mut server =
                 Server::start_with_handoff(config, operator_cli, handoff_nonce).await?;
             let _ = server.auto_start_restored_panes().await;
+            let started_at_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let _ = std::fs::write(
+                &serve_record_path,
+                serde_json::json!({
+                    "pid": std::process::id(),
+                    "url": server.url(),
+                    "startedAtMs": started_at_ms,
+                })
+                .to_string(),
+            );
             #[cfg(target_os = "linux")]
             if !detached && let Some(handoff) = server.handoff_result() {
                 let _ = writeln!(

@@ -57,11 +57,79 @@ pub(crate) fn refresh_heading(size: Size, heading: &str) -> String {
     output
 }
 
-// Canonical Sodashitsu palettes (Dracula, TokyoNight, Catppuccin, Transparent).
-use std::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
+// Canonical Sodashitsu palettes (Dracula, TokyoNight, Catppuccin, Transparent),
+// persisted in `~/.local/state/sodashitsu-rust/tui-state.json`.
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering as AtomicOrdering};
 
 #[cfg(target_os = "linux")]
 static ACTIVE_THEME: AtomicU8 = AtomicU8::new(0);
+#[cfg(target_os = "linux")]
+static SIDEBAR_ENABLED: AtomicBool = AtomicBool::new(true);
+#[cfg(target_os = "linux")]
+static TUI_STATE_LOADED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "linux")]
+fn tui_state_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state"))
+        })?;
+    Some(base.join("sodashitsu-rust").join("tui-state.json"))
+}
+
+#[cfg(target_os = "linux")]
+fn ensure_tui_state_loaded() {
+    if TUI_STATE_LOADED.swap(true, AtomicOrdering::AcqRel) {
+        return;
+    }
+    let Some(path) = tui_state_path() else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+        if let Some(t) = val.get("theme").and_then(serde_json::Value::as_u64) {
+            ACTIVE_THEME.store((t % 4) as u8, AtomicOrdering::Relaxed);
+        }
+        if let Some(sb) = val.get("sidebar").and_then(serde_json::Value::as_bool) {
+            SIDEBAR_ENABLED.store(sb, AtomicOrdering::Relaxed);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn save_tui_state() {
+    let Some(path) = tui_state_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let body = serde_json::json!({
+        "theme": ACTIVE_THEME.load(AtomicOrdering::Relaxed) % 4,
+        "sidebar": SIDEBAR_ENABLED.load(AtomicOrdering::Relaxed),
+    });
+    if let Ok(bytes) = serde_json::to_vec(&body) {
+        let _ = std::fs::write(path, bytes);
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn sidebar_enabled() -> bool {
+    ensure_tui_state_loaded();
+    SIDEBAR_ENABLED.load(AtomicOrdering::Relaxed)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn toggle_sidebar() -> bool {
+    ensure_tui_state_loaded();
+    let next = !SIDEBAR_ENABLED.load(AtomicOrdering::Relaxed);
+    SIDEBAR_ENABLED.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    next
+}
 
 #[cfg(target_os = "linux")]
 pub(crate) struct TuiPalette {
@@ -79,6 +147,7 @@ pub(crate) struct TuiPalette {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn current_palette() -> TuiPalette {
+    ensure_tui_state_loaded();
     match ACTIVE_THEME.load(AtomicOrdering::Relaxed) % 4 {
         1 => TuiPalette {
             name: "TokyoNight",
@@ -133,8 +202,10 @@ pub(crate) fn current_palette() -> TuiPalette {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn cycle_theme() -> &'static str {
+    ensure_tui_state_loaded();
     let next = (ACTIVE_THEME.load(AtomicOrdering::Relaxed) + 1) % 4;
     ACTIVE_THEME.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
     current_palette().name
 }
 

@@ -3770,6 +3770,16 @@ impl State {
                 };
                 let _ = reply.send(result);
             }
+            Job::SendPaneInput(id, bytes, reply) => {
+                let result =
+                    if let Some(handle) = self.slots.get(&id).and_then(|s| s.handle.as_ref()) {
+                        handle.send_auto_resume(bytes);
+                        Ok(())
+                    } else {
+                        Err(Error::NotFound)
+                    };
+                let _ = reply.send(result);
+            }
             Job::DesktopSelection(device, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.desktop_selection(device).await);

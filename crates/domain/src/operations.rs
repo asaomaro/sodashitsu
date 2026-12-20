@@ -36,12 +36,43 @@ pub fn default_workspace_label(cwd: &str) -> String {
     if trimmed.is_empty() {
         return "workspace".to_owned();
     }
-    std::path::Path::new(trimmed)
+    let path = std::path::Path::new(trimmed);
+    let base = path
         .file_name()
         .and_then(|n| n.to_str())
         .filter(|s| !s.is_empty())
-        .unwrap_or("workspace")
-        .to_owned()
+        .unwrap_or("workspace");
+    if let Some(branch) = git_branch_for(path)
+        && !matches!(branch.as_str(), "main" | "master")
+    {
+        return format!("{base} ({branch})");
+    }
+    base.to_owned()
+}
+
+fn git_branch_for(dir: &std::path::Path) -> Option<String> {
+    let dot_git = dir.join(".git");
+    let head_path = if dot_git.is_dir() {
+        dot_git.join("HEAD")
+    } else if dot_git.is_file() {
+        let raw = std::fs::read_to_string(&dot_git).ok()?;
+        let gitdir = raw.trim().strip_prefix("gitdir:")?.trim();
+        let resolved = if std::path::Path::new(gitdir).is_absolute() {
+            std::path::PathBuf::from(gitdir)
+        } else {
+            dir.join(gitdir)
+        };
+        resolved.join("HEAD")
+    } else {
+        return None;
+    };
+    let head = std::fs::read_to_string(head_path).ok()?;
+    let branch = head
+        .trim()
+        .strip_prefix("ref: refs/heads/")?
+        .trim()
+        .to_owned();
+    (!branch.is_empty() && branch.len() <= 64).then_some(branch)
 }
 
 fn nullable_text<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {

@@ -379,7 +379,15 @@ fn toggle_audio_recording() -> String {
                                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
                                 .filter(|s| !s.is_empty());
                             if let Some(txt) = transcript {
-                                format!("録音・文字起こし完了: {txt}")
+                                if let Ok(session) = std::env::var("SODA_SESSION") {
+                                    let _ = http_post_loopback_json(
+                                        "http://127.0.0.1:7780",
+                                        &session,
+                                        "/api/v1/assistant/chat",
+                                        &serde_json::json!({ "text": txt }),
+                                    );
+                                }
+                                format!("録音・文字起こし送信完了: {txt}")
                             } else {
                                 format!("録音を保存しました: {}", path.display())
                             }
@@ -2822,10 +2830,33 @@ fn handle_bubble_send() {
         }
         Some(ui.prefs.clone())
     });
-    if let Some(prefs) = speak_prefs
-        && prefs.voice_enabled
-    {
-        speak_text_async(format!("承知しました。{msg}"), prefs);
+    if let Some(prefs) = speak_prefs {
+        let server_url = prefs.server_url.clone();
+        let msg_for_srv = msg.clone();
+        if let (Some(url), Ok(session)) = (server_url, std::env::var("SODA_SESSION")) {
+            let voice_prefs = prefs.clone();
+            std::thread::spawn(move || {
+                let reply = http_post_loopback_json(
+                    &url,
+                    &session,
+                    "/api/v1/assistant/chat",
+                    &serde_json::json!({ "text": msg_for_srv }),
+                )
+                .and_then(|v| v.get("reply").and_then(Value::as_str).map(str::to_owned));
+                if let Some(text) = reply {
+                    if let Ok(mut st) = LAST_RECORD_STATUS.lock() {
+                        *st = Some(text.clone());
+                    }
+                    if voice_prefs.voice_enabled {
+                        speak_text_async(text, voice_prefs);
+                    }
+                } else if voice_prefs.voice_enabled {
+                    speak_text_async(format!("承知しました。{msg_for_srv}"), voice_prefs);
+                }
+            });
+        } else if prefs.voice_enabled {
+            speak_text_async(format!("承知しました。{msg}"), prefs);
+        }
     }
     redraw_bubble();
 }

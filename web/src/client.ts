@@ -673,6 +673,41 @@ export class Client {
     if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
     return raw;
   }
+  async viewerTabsApi(action: 'list' | 'create' | 'update' | 'remove', body?: unknown): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = action === 'list'
+      ? await this.http('/api/v1/viewer-tabs', {}, undefined, { maximum: 65536, expectedStatus: 200 })
+      : action === 'remove'
+        ? await this.http(`/api/v1/viewer-tabs/${encodeURIComponent(String((body as { id?: unknown })?.id ?? ''))}`, { method: 'DELETE', redirect: 'error' }, undefined, { maximum: 65536, expectedStatus: 200 })
+        : await this.http('/api/v1/viewer-tabs', { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }, undefined, { maximum: 65536, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async desktopAgentApi(action: string, body?: unknown): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      `/api/v1/desktop/agent/${encodeURIComponent(action)}`,
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) },
+      undefined,
+      { maximum: 65536, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async assistantChatSend(text: string, paneId?: string): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      '/api/v1/assistant/chat',
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(paneId ? { text, paneId } : { text }) },
+      undefined,
+      { maximum: 16384, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
   async getWebPreferences(): Promise<WebPreferences> {
     const current = this.localManagementConnection();
     if (!current()) throw new OperationError('stale_connection');

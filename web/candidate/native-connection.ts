@@ -291,6 +291,31 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     if (method === 'tab.set_perspective' || method === 'agent.usage_watch') {
       return {} as ResultOf<M>;
     }
+    if (
+      method === 'viewer_tabs.list' ||
+      method === 'viewer_tabs.create' ||
+      method === 'viewer_tabs.update' ||
+      method === 'viewer_tabs.remove'
+    ) {
+      const action = method.slice('viewer_tabs.'.length) as 'list' | 'create' | 'update' | 'remove';
+      return (await client.viewerTabsApi(action, params)) as ResultOf<M>;
+    }
+    if (
+      method === 'desktop.agent.observe' ||
+      method === 'desktop.agent.act' ||
+      method === 'desktop.agent.ui_observe' ||
+      method === 'desktop.agent.ui_act' ||
+      method === 'desktop.agent.headless' ||
+      method === 'desktop.agent.release' ||
+      method === 'desktop.agent.attach'
+    ) {
+      const action = method.slice('desktop.agent.'.length);
+      return (await client.desktopAgentApi(action, params)) as ResultOf<M>;
+    }
+    if (method === 'assistant.prompt') {
+      const input = params as { text?: string; prompt?: string; paneId?: string };
+      return (await client.assistantChatSend(input.text ?? input.prompt ?? '', input.paneId)) as ResultOf<M>;
+    }
     if (method === 'agent.command') {
       const input = params as { paneId?: string; command?: string; text?: string };
       const paneId = input.paneId ?? '';

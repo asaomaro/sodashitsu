@@ -17,7 +17,8 @@ Usage:
   sodactl tab list --url URL [--ca-file ABS]
   sodactl pane list --url URL [--ca-file ABS]
   sodactl pane status|start PANE_UUID --url URL [--ca-file ABS]
-  sodactl session dump --url URL [--ca-file ABS]
+  sodactl pane send PANE_UUID TEXT --url URL [--ca-file ABS]
+  sodactl session dump|watch --url URL [--ca-file ABS]
   sodactl assistant status|enable|disable --url URL [--ca-file ABS]
   sodactl desktop status|init --url URL [--ca-file ABS]
   sodactl attach [--tab UUID | --pane UUID] --url URL
@@ -53,7 +54,17 @@ enum Parsed {
         url: String,
         ca: Option<PathBuf>,
     },
+    PaneSend {
+        pane: Uuid,
+        text: String,
+        url: String,
+        ca: Option<PathBuf>,
+    },
     SessionDump {
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    SessionWatch {
         url: String,
         ca: Option<PathBuf>,
     },
@@ -142,6 +153,26 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                         Ok(Parsed::PaneStatus { pane, url, ca })
                     }
                 }
+                "send" => {
+                    let raw_id = rest
+                        .get(1)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("PANE_UUID is required"))?;
+                    let pane =
+                        Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
+                    let text = rest
+                        .get(2)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("TEXT is required"))?
+                        .to_owned();
+                    let (url, ca) = parse_url_and_ca(&rest[3..])?;
+                    Ok(Parsed::PaneSend {
+                        pane,
+                        text,
+                        url,
+                        ca,
+                    })
+                }
                 _ => Err(Failure::input(USAGE)),
             }
         }
@@ -150,11 +181,12 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                 .first()
                 .and_then(|a| a.to_str())
                 .ok_or_else(|| Failure::input(USAGE))?;
-            if sub != "dump" {
-                return Err(Failure::input(USAGE));
-            }
             let (url, ca) = parse_url_and_ca(&rest[1..])?;
-            Ok(Parsed::SessionDump { url, ca })
+            match sub {
+                "dump" => Ok(Parsed::SessionDump { url, ca }),
+                "watch" => Ok(Parsed::SessionWatch { url, ca }),
+                _ => Err(Failure::input(USAGE)),
+            }
         }
         "assistant" => {
             let sub = rest
@@ -379,6 +411,21 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 )
                 .await
             }
+            Parsed::PaneSend {
+                pane,
+                text,
+                url,
+                ca,
+            } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/assistant/chat",
+                    Some(json!({ "paneId": pane.to_string(), "text": text })),
+                )
+                .await
+            }
             Parsed::SessionDump { url, ca } => {
                 api_request(
                     &url,
@@ -388,6 +435,25 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     None,
                 )
                 .await
+            }
+            Parsed::SessionWatch { url, ca } => {
+                let mut last_raw = String::new();
+                loop {
+                    let state = api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        "api/v1/state",
+                        None,
+                    )
+                    .await?;
+                    let serialized = serde_json::to_string(&state).unwrap_or_default();
+                    if serialized != last_raw {
+                        println!("{serialized}");
+                        last_raw = serialized;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
             }
             Parsed::AssistantGet { url, ca } => {
                 api_request(

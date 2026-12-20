@@ -55,7 +55,7 @@ pub(crate) fn chrome_regions(size: Size) -> (Option<Area>, Area, Option<usize>) 
     let body_height = size
         .rows
         .saturating_sub(1 + usize::from(footer_row.is_some()));
-    if size.columns >= 100 {
+    if size.columns >= 100 && crate::screen::sidebar_enabled() {
         let sidebar = Area {
             column: 0,
             row: 1,
