@@ -628,6 +628,9 @@ pub(crate) fn paint_sidebar(
         let mark = if active { "▸" } else { " " };
         rows.push((false, active, format!(" {mark} {}:{}", idx + 1, label)));
     }
+    rows.push((false, false, String::new()));
+    rows.push((true, false, " ▾ Machine".to_owned()));
+    rows.push((false, false, "   ● local".to_owned()));
 
     let overflow = rows.len() > area.height;
     let thumb_len = if overflow {
@@ -677,6 +680,41 @@ pub(crate) fn paint_sidebar(
             output.push('│');
         }
         output.push_str("\x1b[0m");
+    }
+}
+
+/// Paint vertical/horizontal split border dividers between panes in a multi-pane tab.
+#[cfg(target_os = "linux")]
+pub(crate) fn paint_pane_dividers(
+    output: &mut String,
+    boxes: &[crate::tab_layout::PaneBox],
+    active: Option<uuid::Uuid>,
+) {
+    if boxes.len() <= 1 {
+        return;
+    }
+    let pal = current_palette();
+    let max_col = boxes
+        .iter()
+        .map(|b| b.area.column + b.area.width)
+        .max()
+        .unwrap_or(0);
+    for entry in boxes {
+        let right_edge = entry.area.column + entry.area.width;
+        if right_edge < max_col && entry.area.width >= 4 {
+            let fg = if active == Some(entry.pane) {
+                pal.accent_fg
+            } else {
+                pal.border_fg
+            };
+            output.push_str(pal.bg);
+            output.push_str(fg);
+            for r in 1..entry.area.height {
+                position(output, right_edge.saturating_sub(1), entry.area.row + r);
+                output.push('│');
+            }
+            output.push_str("\x1b[0m");
+        }
     }
 }
 

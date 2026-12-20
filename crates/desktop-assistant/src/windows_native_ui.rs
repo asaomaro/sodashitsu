@@ -5399,9 +5399,21 @@ unsafe extern "system" fn tools_wnd_proc(
                                             if txt.is_empty() {
                                                 "OCR: テキストが検出されませんでした".to_owned()
                                             } else {
+                                                append_clipboard_history(&txt);
+                                                if let Ok(mut child) =
+                                                    std::process::Command::new("clip.exe")
+                                                        .stdin(std::process::Stdio::piped())
+                                                        .spawn()
+                                                {
+                                                    if let Some(mut stdin) = child.stdin.take() {
+                                                        use std::io::Write;
+                                                        let _ = stdin.write_all(txt.as_bytes());
+                                                    }
+                                                    let _ = child.wait();
+                                                }
                                                 let preview: String =
                                                     txt.chars().take(120).collect();
-                                                format!("OCR 結果: {preview}")
+                                                format!("OCR 結果 (コピー済): {preview}")
                                             }
                                         }
                                         _ => format!(

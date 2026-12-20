@@ -2217,6 +2217,13 @@ impl Viewer<'_> {
         if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
             return Ok(None);
         }
+        // Right-click opens Settings/Context overlay directly.
+        if mouse.kind == MouseKind::Down && mouse.button == 2 {
+            self.signals
+                .tools_panel_keys
+                .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
+            return Ok(None);
+        }
         // Left-click handling for top tab bar, sidebar (collapse, workspace switch, tab switch),
         // pane header action buttons ([│][─][□]), and pane focus.
         if mouse.kind == MouseKind::Down && mouse.button == 0 {
@@ -3082,6 +3089,7 @@ impl Viewer<'_> {
         if let Some(fr) = footer_row {
             paint_system_footer(&mut output, size, fr, self.boxes.len());
         }
+        crate::screen::paint_pane_dividers(&mut output, &self.boxes, self.active);
         let zoomed = self.connection.selection.zoom.is_some();
         for entry in &self.boxes {
             let focused = self.active == Some(entry.pane);

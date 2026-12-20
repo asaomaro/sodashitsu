@@ -982,10 +982,42 @@ async fn edit_pane_scrollback(
     Json(json!({
         "ok": true,
         "paneId": id.to_string(),
+        "returnPaneId": id.to_string(),
         "filePath": file_path.to_string_lossy(),
         "editor": editor,
     }))
     .into_response()
+}
+
+/// Convert simple Mermaid flowchart (`A --> B`, `A[Label] --> B[Label]`) into Unicode box art.
+async fn render_mermaid_text(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let src = body.get("source").and_then(Value::as_str).unwrap_or("");
+    let mut lines_out = Vec::new();
+    for raw in src.lines() {
+        let line = raw.trim();
+        if line.is_empty()
+            || line.starts_with("%%")
+            || line.starts_with("graph ")
+            || line.starts_with("flowchart ")
+        {
+            continue;
+        }
+        if let Some((lhs, rhs)) = line.split_once("-->") {
+            let a = lhs.trim().trim_matches(|c| c == '[' || c == ']');
+            let b = rhs.trim().trim_matches(|c| c == '[' || c == ']');
+            lines_out.push(format!("┌─ {a} ─┐ ──▶ ┌─ {b} ─┐"));
+        } else {
+            lines_out.push(format!("│ {line}"));
+        }
+    }
+    Json(json!({ "text": lines_out.join("\n") })).into_response()
 }
 
 #[derive(Deserialize)]
@@ -2256,6 +2288,10 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             get(poll_desktop_audio_chunks)
                 .post(push_desktop_audio_chunk)
                 .layer(DefaultBodyLimit::max(131072)),
+        )
+        .route(
+            "/api/v1/mermaid/render-text",
+            post(render_mermaid_text).layer(DefaultBodyLimit::max(32768)),
         )
         .route(
             "/api/v1/machines/invite",
