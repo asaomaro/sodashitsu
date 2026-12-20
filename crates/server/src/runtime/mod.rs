@@ -820,6 +820,28 @@ impl ServerHandle {
     pub fn handoff_result(&self) -> Option<&handoff::LastHandoff> {
         self.handoff_result.as_ref()
     }
+    /// Auto-start restored terminal panes that are not already running (e.g. cold restart
+    /// without live handoff), matching TypeScript `SessionService.restore()`.
+    pub async fn auto_start_restored_panes(&self) -> usize {
+        let Ok(doc) = self.shared.panes.current() else {
+            return 0;
+        };
+        let mut started = 0usize;
+        for ws in &doc.snapshot().workspaces {
+            for tab in &ws.tabs {
+                for pane in &tab.panes {
+                    if matches!(
+                        pane.content,
+                        sodashitsu_domain::PaneContent::Terminal { .. }
+                    ) && self.shared.panes.auto_start_terminal(pane.id).await.is_ok()
+                    {
+                        started += 1;
+                    }
+                }
+            }
+        }
+        started
+    }
     /// Cancelling this wait does not remove the manager or abandon its cleanup.
     pub async fn wait(&mut self) -> Result<StopReport> {
         let result = self.manager.as_mut().ok_or(Error::Closed)?.await;

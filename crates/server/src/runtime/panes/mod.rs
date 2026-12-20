@@ -448,6 +448,7 @@ pub(in crate::runtime) struct AdoptedPane {
 }
 
 enum Job {
+    AutoStartTerminal(Uuid, oneshot::Sender<Result<()>>),
     #[cfg(target_os = "linux")]
     DesktopSelection(
         Uuid,
@@ -1955,6 +1956,14 @@ impl Hub {
     }
     pub fn current(&self) -> Result<Arc<SessionDocument>> {
         self.source.current()
+    }
+    pub(in crate::runtime) async fn auto_start_terminal(&self, pane: Uuid) -> Result<()> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::AutoStartTerminal(pane, reply))
+            .await
+            .map_err(|_| Error::Closed)?;
+        receive.await.map_err(|_| Error::Closed)?
     }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn completion_candidate_for_test(

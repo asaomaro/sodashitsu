@@ -142,6 +142,7 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
                 .map(|path| path.with_file_name("sodactl"));
             let mut server =
                 Server::start_with_handoff(config, operator_cli, handoff_nonce).await?;
+            let _ = server.auto_start_restored_panes().await;
             #[cfg(target_os = "linux")]
             if !detached && let Some(handoff) = server.handoff_result() {
                 let _ = writeln!(
