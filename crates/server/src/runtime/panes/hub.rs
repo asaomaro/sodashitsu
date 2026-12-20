@@ -3735,15 +3735,27 @@ impl State {
         match job {
             #[cfg(target_os = "linux")]
             Job::AutoStartTerminal(id, reply) => {
-                let result = if self
+                let already_running = self
                     .slots
                     .get(&id)
-                    .is_some_and(|slot| slot.handle.is_some())
-                {
+                    .is_some_and(|slot| slot.handle.is_some());
+                let result = if already_running {
                     Ok(())
                 } else {
                     self.start_terminal(id).await
                 };
+                #[cfg(target_os = "linux")]
+                if !already_running
+                    && result.is_ok()
+                    && crate::runtime::web_extras::auto_resume_enabled(self.files.directory())
+                    && let Some(cmd) = crate::runtime::web_extras::resume_command_for_pane(
+                        self.files.directory(),
+                        id,
+                    )
+                    && let Some(handle) = self.slots.get(&id).and_then(|s| s.handle.as_ref())
+                {
+                    handle.send_auto_resume(format!("{cmd}\r").into_bytes());
+                }
                 let _ = reply.send(result);
             }
             Job::EnsureNotEmpty(cwd, shell, reply) => {
@@ -4664,6 +4676,8 @@ impl State {
             }),
             _ => None,
         };
+        #[cfg(target_os = "linux")]
+        let state_dir_for_report = self.files.directory().to_path_buf();
         let slot = match self.invocation_slot(&request) {
             Ok(slot) => slot,
             Err(error) => return Reply::Rejected(error),
@@ -4966,6 +4980,26 @@ impl State {
                     None
                 };
                 if slot.report.apply_at(event, received_at_ms) {
+                    #[cfg(target_os = "linux")]
+                    match slot.report.parent() {
+                        agent_report::State::Reported {
+                            engine, session, ..
+                        } => {
+                            crate::runtime::web_extras::record_pane_agent_session(
+                                &state_dir_for_report,
+                                slot.pane.id,
+                                engine.as_str(),
+                                session.as_str(),
+                            );
+                        }
+                        agent_report::State::Ended => {
+                            crate::runtime::web_extras::clear_pane_agent_session(
+                                &state_dir_for_report,
+                                slot.pane.id,
+                            );
+                        }
+                        agent_report::State::Unreported => {}
+                    }
                     if clears_waiting {
                         slot.completion_candidate = None;
                         slot.claude_completion = None;

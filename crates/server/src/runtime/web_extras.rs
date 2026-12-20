@@ -356,13 +356,99 @@ async fn set_vscode_settings(
     }
 }
 
-pub(super) fn auto_resume_enabled(state_dir: &Path) -> bool {
+const PANE_AGENT_SESSIONS_FILE: &str = "pane-agent-sessions.json";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedPaneAgentSession {
+    engine: String,
+    session_id: String,
+}
+
+pub(in crate::runtime) fn auto_resume_enabled(state_dir: &Path) -> bool {
     fs::read(state_dir.join(AUTO_RESUME_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice::<PersistedAutoResume>(&b).ok())
         .filter(|v| v.schema_version == 1)
         .map(|v| v.enabled)
-        .unwrap_or(false)
+        .unwrap_or(true)
+}
+
+pub(in crate::runtime) fn record_pane_agent_session(
+    state_dir: &Path,
+    pane_id: Uuid,
+    engine: &str,
+    session_id: &str,
+) {
+    let sid = session_id.trim();
+    if sid.is_empty() || sid.contains('\0') || sid.contains('\'') || sid.len() > 256 {
+        return;
+    }
+    let mut map: HashMap<String, SavedPaneAgentSession> =
+        fs::read(state_dir.join(PANE_AGENT_SESSIONS_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+    let key = pane_id.to_string();
+    if map
+        .get(&key)
+        .is_some_and(|v| v.engine == engine && v.session_id == sid)
+    {
+        return;
+    }
+    map.insert(
+        key,
+        SavedPaneAgentSession {
+            engine: engine.to_owned(),
+            session_id: sid.to_owned(),
+        },
+    );
+    if let Ok(bytes) = serde_json::to_vec(&map) {
+        let _ = atomic_write_json(state_dir, PANE_AGENT_SESSIONS_FILE, &bytes);
+    }
+}
+
+pub(in crate::runtime) fn clear_pane_agent_session(state_dir: &Path, pane_id: Uuid) {
+    let path = state_dir.join(PANE_AGENT_SESSIONS_FILE);
+    let Ok(bytes) = fs::read(&path) else {
+        return;
+    };
+    let Ok(mut map) = serde_json::from_slice::<HashMap<String, SavedPaneAgentSession>>(&bytes)
+    else {
+        return;
+    };
+    if map.remove(&pane_id.to_string()).is_some()
+        && let Ok(out) = serde_json::to_vec(&map)
+    {
+        let _ = atomic_write_json(state_dir, PANE_AGENT_SESSIONS_FILE, &out);
+    }
+}
+
+pub(in crate::runtime) fn resume_command_for_pane(
+    state_dir: &Path,
+    pane_id: Uuid,
+) -> Option<String> {
+    let map: HashMap<String, SavedPaneAgentSession> =
+        fs::read(state_dir.join(PANE_AGENT_SESSIONS_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())?;
+    let entry = map.get(&pane_id.to_string())?;
+    let sid = entry.session_id.trim();
+    if sid.is_empty() || sid.contains('\'') || sid.contains('\0') {
+        return None;
+    }
+    let cmd = match entry.engine.as_str() {
+        "claude" => format!("claude --resume '{sid}'"),
+        "codex" => format!("codex resume '{sid}'"),
+        "agy" => format!("agy --resume '{sid}'"),
+        "cursor" => format!("cursor --resume '{sid}'"),
+        "copilot" => format!("copilot --resume '{sid}'"),
+        "muse" => format!("muse --resume '{sid}'"),
+        "grok" => format!("grok --resume '{sid}'"),
+        "gemini" => format!("gemini --resume '{sid}'"),
+        _ => return None,
+    };
+    Some(cmd)
 }
 
 async fn get_auto_resume(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {

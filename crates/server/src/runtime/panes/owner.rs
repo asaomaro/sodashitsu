@@ -40,6 +40,7 @@ pub(super) struct FinalPane {
 }
 enum Control {
     BindTheme(ThemeBinding),
+    AutoResumeInput(Vec<u8>),
     #[cfg(all(test, target_os = "linux"))]
     InternalStop(oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
@@ -1362,6 +1363,14 @@ impl Handle {
             .try_send(Control::Input(grant, bytes, send))
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
+    }
+
+    pub(super) fn send_auto_resume(&self, bytes: Vec<u8>) {
+        let send = self.send.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+            let _ = send.try_send(Control::AutoResumeInput(bytes));
+        });
     }
 
     #[cfg(target_os = "linux")]
@@ -3424,6 +3433,11 @@ async fn run(
                     Some(Control::ResumeHandoff) => {
                         pty.resume();
                     }
+                    Some(Control::AutoResumeInput(bytes)) => {
+                        if !bytes.is_empty() && bytes.len() <= 4096 {
+                            let _ = prompt.enqueue_manual(&pty, &bytes);
+                        }
+                    }
                     Some(Control::Input(grant,bytes,reply))=>{
                         let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
                             #[cfg(target_os = "linux")]
@@ -3595,6 +3609,7 @@ async fn run(
             Control::Info(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }
+            Control::AutoResumeInput(_) => {}
             Control::Input(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }
