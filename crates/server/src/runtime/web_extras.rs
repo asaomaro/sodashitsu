@@ -1222,15 +1222,15 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             post(reject_pairing_request).layer(DefaultBodyLimit::max(4096)),
         )
         .route(
-            "/api/v1/files/resolve",
+            "/api/v1/fs/resolve",
             post(file_resolve_api).layer(DefaultBodyLimit::max(8192)),
         )
         .route(
-            "/api/v1/files/info",
+            "/api/v1/fs/info",
             post(file_info_api).layer(DefaultBodyLimit::max(8192)),
         )
         .route(
-            "/api/v1/files/read",
+            "/api/v1/fs/read",
             post(file_read_api).layer(DefaultBodyLimit::max(8192)),
         )
         .route(

@@ -665,7 +665,7 @@ export class Client {
     const generation = this.machineOperatorGeneration;
     if (generation === null) throw new OperationError('stale_connection');
     const raw = await this.http(
-      `/api/v1/files/${action}`,
+      `/api/v1/fs/${action}`,
       { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(base ? { path, base } : { path }) },
       undefined,
       { maximum: 512 * 1024, expectedStatus: 200 },
