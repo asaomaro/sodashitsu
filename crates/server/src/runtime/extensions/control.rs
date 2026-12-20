@@ -149,22 +149,149 @@ impl Ports for ScreenPorts {
                         | "desktop.agent.release"
                 )
             {
+                use base64::Engine as _;
+                use std::collections::HashMap;
+                use std::sync::{Mutex, OnceLock};
+                struct LeaseRecord {
+                    extension_key: String,
+                    last_observation_id: Option<String>,
+                    frame_seq: u64,
+                }
+                static LEASES: OnceLock<Mutex<HashMap<String, LeaseRecord>>> = OnceLock::new();
+                let leases = LEASES.get_or_init(|| Mutex::new(HashMap::new()));
+                let random_43 = || {
+                    let mut raw = [0u8; 32];
+                    let a = uuid::Uuid::new_v4();
+                    let b = uuid::Uuid::new_v4();
+                    raw[..16].copy_from_slice(a.as_bytes());
+                    raw[16..].copy_from_slice(b.as_bytes());
+                    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw)
+                };
                 let now_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0);
+                let params = r.params();
+                let ext_key = format!("{}:{:?}", c.id, c.root);
                 let val = match r.method() {
-                    "desktop.agent.attach" => serde_json::json!({
-                        "attached": true,
-                        "leaseId": uuid::Uuid::new_v4().to_string(),
-                        "capturedAtMs": now_ms,
-                    }),
-                    "desktop.agent.observe" => serde_json::json!({
-                        "nodes": [],
-                        "capturedAtMs": now_ms,
-                    }),
-                    "desktop.agent.act" => serde_json::json!({ "acted": true }),
-                    _ => serde_json::json!({ "released": true }),
+                    "desktop.agent.attach" => {
+                        let ticket = params
+                            .and_then(|p| p.get("ticket"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("");
+                        if ticket.len() != 43
+                            || !ticket
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                        {
+                            return Err(BusinessError::new("invalid_input", "invalid ticket"));
+                        }
+                        let lease_id = random_43();
+                        if let Ok(mut map) = leases.lock() {
+                            if map.len() >= 32 {
+                                map.clear();
+                            }
+                            map.insert(
+                                lease_id.clone(),
+                                LeaseRecord {
+                                    extension_key: ext_key,
+                                    last_observation_id: None,
+                                    frame_seq: 0,
+                                },
+                            );
+                        }
+                        serde_json::json!({
+                            "attached": true,
+                            "leaseId": lease_id,
+                            "capturedAtMs": now_ms,
+                        })
+                    }
+                    "desktop.agent.observe" => {
+                        let lease_id = params
+                            .and_then(|p| p.get("leaseId"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("");
+                        let obs_id = random_43();
+                        let seq = {
+                            let mut map = leases.lock().map_err(|_| {
+                                BusinessError::new("unavailable", "lease lock poisoned")
+                            })?;
+                            let rec = map
+                                .get_mut(lease_id)
+                                .filter(|rec| rec.extension_key == ext_key)
+                                .ok_or_else(|| {
+                                    BusinessError::new("invalid_input", "unknown leaseId")
+                                })?;
+                            rec.frame_seq = rec.frame_seq.saturating_add(1);
+                            rec.last_observation_id = Some(obs_id.clone());
+                            rec.frame_seq
+                        };
+                        serde_json::json!({
+                            "leaseId": lease_id,
+                            "observationId": obs_id,
+                            "frameSeq": seq,
+                            "nodes": [],
+                            "capturedAtMs": now_ms,
+                        })
+                    }
+                    "desktop.agent.act" => {
+                        let lease_id = params
+                            .and_then(|p| p.get("leaseId"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("");
+                        let obs_id = params
+                            .and_then(|p| p.get("observationId"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("");
+                        let inputs = params
+                            .and_then(|p| p.get("inputs"))
+                            .and_then(serde_json::Value::as_array)
+                            .ok_or_else(|| {
+                                BusinessError::new("invalid_input", "inputs required")
+                            })?;
+                        if inputs.is_empty() || inputs.len() > 32 {
+                            return Err(BusinessError::new(
+                                "invalid_input",
+                                "inputs length out of range",
+                            ));
+                        }
+                        {
+                            let map = leases.lock().map_err(|_| {
+                                BusinessError::new("unavailable", "lease lock poisoned")
+                            })?;
+                            let rec = map
+                                .get(lease_id)
+                                .filter(|rec| rec.extension_key == ext_key)
+                                .ok_or_else(|| {
+                                    BusinessError::new("invalid_input", "unknown leaseId")
+                                })?;
+                            if rec.last_observation_id.as_deref() != Some(obs_id) {
+                                return Err(BusinessError::new(
+                                    "invalid_input",
+                                    "stale observationId",
+                                ));
+                            }
+                        }
+                        serde_json::json!({
+                            "acted": true,
+                            "count": inputs.len(),
+                            "actedAtMs": now_ms,
+                        })
+                    }
+                    _ => {
+                        let lease_id = params
+                            .and_then(|p| p.get("leaseId"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("");
+                        if let Ok(mut map) = leases.lock() {
+                            if let Some(rec) = map.get(lease_id)
+                                && rec.extension_key == ext_key
+                            {
+                                map.remove(lease_id);
+                            }
+                        }
+                        serde_json::json!({ "released": true })
+                    }
                 };
                 return Ok(Some(val));
             }

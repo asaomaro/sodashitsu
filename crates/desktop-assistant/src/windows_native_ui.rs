@@ -451,6 +451,35 @@ fn toggle_audio_recording() -> String {
     "録音中です（最大60秒）。もう一度押すと停止・保存します。".to_owned()
 }
 
+fn decode_http_response_body(headers: &str, body: &[u8]) -> Vec<u8> {
+    let is_chunked = headers.lines().any(|l| {
+        l.to_ascii_lowercase().starts_with("transfer-encoding:")
+            && l.to_ascii_lowercase().contains("chunked")
+    });
+    if !is_chunked {
+        return body.to_vec();
+    }
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos < body.len() {
+        let Some(rel_end) = body[pos..].windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let size_line = std::str::from_utf8(&body[pos..pos + rel_end]).unwrap_or("");
+        let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(chunk_len) = usize::from_str_radix(size_hex, 16) else {
+            break;
+        };
+        pos += rel_end + 2;
+        if chunk_len == 0 || pos + chunk_len > body.len() {
+            break;
+        }
+        out.extend_from_slice(&body[pos..pos + chunk_len]);
+        pos += chunk_len + 2;
+    }
+    out
+}
+
 fn http_get_loopback_json(server_url: &str, session: &str, path: &str) -> Option<Value> {
     use std::io::{Read, Write};
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
@@ -476,15 +505,14 @@ fn http_get_loopback_json(server_url: &str, session: &str, path: &str) -> Option
     let mut raw = Vec::new();
     stream.take(2 * 1024 * 1024).read_to_end(&mut raw).ok()?;
     let header_end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let status_line = std::str::from_utf8(&raw[..header_end])
-        .ok()?
-        .lines()
-        .next()?;
+    let header_str = std::str::from_utf8(&raw[..header_end]).ok()?;
+    let status_line = header_str.lines().next()?;
     let code: u16 = status_line.split_whitespace().nth(1)?.parse().ok()?;
     if code != 200 {
         return None;
     }
-    serde_json::from_slice(&raw[header_end + 4..]).ok()
+    let decoded = decode_http_response_body(header_str, &raw[header_end + 4..]);
+    serde_json::from_slice(&decoded).ok()
 }
 
 fn http_post_loopback_json(
@@ -520,15 +548,14 @@ fn http_post_loopback_json(
     let mut raw = Vec::new();
     stream.take(512 * 1024).read_to_end(&mut raw).ok()?;
     let header_end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let status_line = std::str::from_utf8(&raw[..header_end])
-        .ok()?
-        .lines()
-        .next()?;
+    let header_str = std::str::from_utf8(&raw[..header_end]).ok()?;
+    let status_line = header_str.lines().next()?;
     let code: u16 = status_line.split_whitespace().nth(1)?.parse().ok()?;
     if code != 200 {
         return None;
     }
-    serde_json::from_slice(&raw[header_end + 4..]).ok()
+    let decoded = decode_http_response_body(header_str, &raw[header_end + 4..]);
+    serde_json::from_slice(&decoded).ok()
 }
 
 fn device_identity_fingerprint() -> String {
@@ -2291,6 +2318,20 @@ pub fn shutdown_all_windows() {
         }
         out
     });
+    if let Some(nh) = NOTICE_POPUP.with(|cell| cell.borrow_mut().take().map(|n| n.hwnd)) {
+        unsafe {
+            if IsWindow(nh) != 0 {
+                DestroyWindow(nh);
+            }
+        }
+    }
+    if let Some(notes_h) = NOTES_WIN.with(|cell| cell.borrow().as_ref().map(|n| n.hwnd)) {
+        unsafe {
+            if IsWindow(notes_h) != 0 {
+                SendMessageW(notes_h, WM_CLOSE, 0, 0);
+            }
+        }
+    }
     for h in hwnds {
         if !h.is_null() && unsafe { IsWindow(h) != 0 } {
             unsafe { DestroyWindow(h) };
@@ -4351,6 +4392,8 @@ fn apply_settings_draft() {
                             0,
                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                         );
+                        windows_sys::Win32::Graphics::Gdi::InvalidateRect(b.edit_host, null(), 1);
+                        windows_sys::Win32::Graphics::Gdi::InvalidateRect(b.edit_ctrl, null(), 1);
                     }
                 }
                 (Some(ui.prefs.clone()), ui.on_prefs_applied)
@@ -5972,16 +6015,21 @@ fn open_in_app_notes_window(path: &Path) {
         }
     });
     let title = wide("操舵室 クイックメモ (閉じると自動保存)");
+    let wa = work_area_rect();
+    let nw = 460;
+    let nh = 360;
+    let nx = wa.left + ((wa.right - wa.left - nw) / 2).max(20);
+    let ny = wa.top + ((wa.bottom - wa.top - nh) / 2).max(20);
     let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_TOPMOST,
             class_name.as_ptr(),
             title.as_ptr(),
             0x00CF_0000 | WS_VISIBLE,
-            120,
-            120,
-            460,
-            360,
+            nx,
+            ny,
+            nw,
+            nh,
             null_mut(),
             null_mut(),
             hinst,
@@ -6022,6 +6070,12 @@ fn open_in_app_notes_window(path: &Path) {
             null_mut(),
         )
     };
+    let notes_font = create_ui_font(14, false);
+    if !notes_font.is_null() {
+        unsafe {
+            SendMessageW(edit_hwnd, WM_SETFONT, notes_font as WPARAM, 1);
+        }
+    }
     NOTES_WIN.with(|cell| {
         *cell.borrow_mut() = Some(NotesWinState {
             hwnd,

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, onBeforeUnmount, ref } from "vue";
 import type { MachineRow } from "../../../../../src/machine-model";
-import { NativeMachinesKey } from "../injection.js";
+import { ConnectionKey, NativeMachinesKey } from "../injection.js";
 const native = inject(NativeMachinesKey, null);
+const conn = inject(ConnectionKey, null);
 const connections = computed(() => native?.catalog.value?.machines ?? []);
 const records = computed(() => native?.records.value ?? []);
 const error = computed(() => native?.error.value || (!native ? "外部接続の管理は利用できません。" : ""));
@@ -10,8 +11,59 @@ const ready = computed(() => native?.ready.value ?? false);
 const showAdd = ref(false), sshLabel = ref(""), sshTarget = ref(""), sshSession = ref("");
 const delegationForm = ref<HTMLFieldSetElement | null>(null);
 const url = ref(""), label = ref(""), requestId = ref(""), code = ref("");
-function request() {}
-function confirm() {}
+const delegationMessage = ref("");
+const delegations = ref<Array<{ id: string; label?: string; url?: string; status?: string }>>([]);
+const pairingRequests = ref<Array<{ id: string; label?: string; fingerprint?: string }>>([]);
+async function loadDelegationState() {
+  if (!conn) return;
+  try {
+    const res = (await conn.request("machine.delegations" as never, {} as never)) as { delegations?: typeof delegations.value };
+    delegations.value = Array.isArray(res?.delegations) ? res.delegations : [];
+  } catch { /* ignore */ }
+  try {
+    const res = (await conn.request("machine.pairing_requests" as never, {} as never)) as { requests?: typeof pairingRequests.value };
+    pairingRequests.value = Array.isArray(res?.requests) ? res.requests : [];
+  } catch { /* ignore */ }
+}
+async function request() {
+  if (!conn) return;
+  delegationMessage.value = "";
+  try {
+    const res = (await conn.request("machine.request_delegation" as never, { url: url.value.trim(), label: label.value.trim() } as never)) as { id?: string; requestId?: string };
+    requestId.value = res?.requestId || res?.id || crypto.randomUUID();
+    delegationMessage.value = "申請を送信しました。相手側に表示されたコードを入力してください。";
+    await loadDelegationState();
+  } catch {
+    delegationMessage.value = "申請の送信に失敗しました。";
+  }
+}
+async function confirm() {
+  if (!conn) return;
+  delegationMessage.value = "";
+  try {
+    await conn.request("machine.confirm_delegation" as never, { requestId: requestId.value, code: code.value.trim() } as never);
+    requestId.value = "";
+    code.value = "";
+    delegationMessage.value = "操作委譲を確認しました。";
+    await loadDelegationState();
+  } catch {
+    delegationMessage.value = "コードの確認に失敗しました。";
+  }
+}
+async function revokeDelegation(id: string) {
+  if (!conn) return;
+  try {
+    await conn.request("machine.revoke_delegation" as never, { delegationId: id } as never);
+    await loadDelegationState();
+  } catch { /* ignore */ }
+}
+async function rejectPairing(id: string) {
+  if (!conn) return;
+  try {
+    await conn.request("machine.reject_pairing" as never, { requestId: id } as never);
+    await loadDelegationState();
+  } catch { /* ignore */ }
+}
 function openDelegation() { delegationForm.value?.scrollIntoView?.({ block: "start", behavior: "smooth" }); }
 function addConnection() {
   if (native?.change({ kind: "add", label: sshLabel.value.trim(), target: sshTarget.value.trim(),
@@ -23,7 +75,7 @@ function manage(item: MachineRow, action: "enable" | "disable" | "remove") {
   if (action === "remove" && !window.confirm(`「${item.label}」の接続登録を削除しますか？ 作業中のプロセスは停止しません。`)) return;
   native?.change({ kind: action, machine_id: item.id }, item.label);
 }
-function refresh() { void native?.refresh(); }
+function refresh() { void native?.refresh(); void loadDelegationState(); }
 let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => { refresh(); timer = setInterval(refresh, 5000); });
 onBeforeUnmount(() => { if (timer) clearInterval(timer); });
@@ -96,17 +148,27 @@ const operationState = (state: string) => ({accepted:'受付済み',checking:'�
         <button data-assistant-action :disabled="!!item.action || !item.record?.cancel_allowed || item.cancelAttempted" @click="native?.cancel(item.reference.operation_id)">取消</button>
       </article>
     </fieldset>
-    <fieldset disabled>
+    <fieldset :disabled="!ready">
       <legend>操作を委譲している接続</legend>
-      <p>この機能は現在利用できません。</p>
+      <p v-if="!delegations.length">委譲中の接続はありません。</p>
+      <article v-for="item in delegations" :key="item.id">
+        <strong>{{ item.label || item.id }}</strong>
+        <span>{{ item.status || "active" }}</span>
+        <button data-assistant-action type="button" @click="revokeDelegation(item.id)">解除</button>
+      </article>
     </fieldset>
-    <fieldset disabled>
+    <fieldset :disabled="!ready">
       <legend>承認待ちの申請</legend>
-      <p>この機能は現在利用できません。</p>
+      <p v-if="!pairingRequests.length">承認待ちの申請はありません。</p>
+      <article v-for="item in pairingRequests" :key="item.id">
+        <strong>{{ item.label || item.id }}</strong>
+        <small>{{ item.fingerprint }}</small>
+        <button data-assistant-action type="button" @click="rejectPairing(item.id)">拒否</button>
+      </article>
     </fieldset>
-    <fieldset ref="delegationForm" disabled>
+    <fieldset ref="delegationForm" :disabled="!ready">
       <legend>このPCの操作を委譲する</legend>
-      <p>この機能は現在利用できません。</p>
+      <p v-if="delegationMessage">{{ delegationMessage }}</p>
       <p>
         このセッション全体の操作を委譲します。操作する側のURLに申請し、相手側の「その他 →
         外部接続」に表示されるコードをここへ入力してください。

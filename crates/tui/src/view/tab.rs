@@ -4960,6 +4960,7 @@ impl Viewer<'_> {
                 if let Some(fr) = footer_row {
                     paint_system_footer(&mut out, size, fr, self.boxes.len());
                 }
+                crate::screen::paint_pane_dividers(&mut out, &self.boxes, self.active);
                 out
             };
             let zoomed = self.connection.selection.zoom.is_some();

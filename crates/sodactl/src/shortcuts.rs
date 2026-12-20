@@ -536,9 +536,22 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
             }
             let (url, ca) = parse_url_and_ca(&rest[1..])?;
             match sub {
-                "status" | "identity" | "region" | "native-helper" | "mcp" => {
-                    Ok(Parsed::DesktopEndpointStatus { url, ca })
-                }
+                "status" | "native-helper" => Ok(Parsed::DesktopEndpointStatus { url, ca }),
+                "identity" => Ok(Parsed::DesktopExtra {
+                    route: "api/v1/desktop/identity",
+                    url,
+                    ca,
+                }),
+                "region" => Ok(Parsed::DesktopExtra {
+                    route: "api/v1/desktop/region",
+                    url,
+                    ca,
+                }),
+                "mcp" => Ok(Parsed::DesktopExtra {
+                    route: "api/v1/desktop/mcp",
+                    url,
+                    ca,
+                }),
                 "init" => Ok(Parsed::DesktopEndpointInit { url, ca }),
                 "audio" => Ok(Parsed::DesktopExtra {
                     route: "api/v1/desktop/audio-config",
@@ -563,8 +576,8 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
             let url = opts
                 .get("--url")
                 .and_then(|v| v.to_str())
-                .ok_or_else(|| Failure::input("--url is required"))?
-                .to_owned();
+                .map(str::to_owned)
+                .unwrap_or_else(default_url_from_env);
             let tab = match opts.get("--tab") {
                 Some(v) => Some(
                     Uuid::parse_str(v.to_str().unwrap_or(""))

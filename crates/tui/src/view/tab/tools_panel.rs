@@ -289,9 +289,10 @@ impl PanelState {
 
         let _ = write!(out, "\x1b[?25l{bg}{fg}\x1b[2J\x1b[H");
 
-        // Top tab bar (TS tabBar.ts style)
+        // Top tab bar (TS tabBar.ts style, clipped to terminal width)
         let _ = write!(out, "{bg}{fg}{accent_bg}{fg}\x1b[1m 操舵室 \x1b[22m{bg} ");
-        for (idx, kind) in ALL_KINDS.iter().enumerate() {
+        let mut bar_used = 9usize;
+        for kind in ALL_KINDS {
             let label = match kind {
                 ToolsPanelKind::Help => "1:ヘルプ(?)",
                 ToolsPanelKind::Goto => "2:移動(g)",
@@ -300,18 +301,21 @@ impl PanelState {
                 ToolsPanelKind::Settings => "5:設定(s)",
                 ToolsPanelKind::Conversation => "6:会話(C)",
                 ToolsPanelKind::Extensions => "7:拡張(E)",
-                ToolsPanelKind::Notifications => "8:通知",
-                ToolsPanelKind::Connections => "9:接続",
+                ToolsPanelKind::Notifications => "8:通知(!)",
+                ToolsPanelKind::Connections => "9:接続(@)",
             };
-            if *kind == self.kind {
+            let need = display_width(label) + if kind == self.kind { 3 } else { 1 };
+            if bar_used + need > cols {
+                break;
+            }
+            bar_used += need;
+            if kind == self.kind {
                 let _ = write!(out, "{active_bg}{fg}\x1b[1m {label} \x1b[22m{bg} ");
             } else {
                 let _ = write!(out, "{idle_fg}{label} ");
             }
-            if idx == ALL_KINDS.len() - 1 {
-                out.push_str("\x1b[K\r\n");
-            }
         }
+        out.push_str("\x1b[K\r\n");
 
         // Top rounded border (TS page.ts `sectionRule`)
         let title = match self.kind {
@@ -326,8 +330,12 @@ impl PanelState {
             ToolsPanelKind::Connections => "接続・セッション・マシン一覧",
         };
         let inner_w = cols.saturating_sub(2);
-        let _ = write!(out, "{menu_bg}{accent_fg}╭─ \x1b[1m{title}\x1b[22m ");
-        let title_cols = title.chars().count() * 2 + 4;
+        let clipped_title = clip_display_width(title, inner_w.saturating_sub(4));
+        let _ = write!(
+            out,
+            "{menu_bg}{accent_fg}╭─ \x1b[1m{clipped_title}\x1b[22m "
+        );
+        let title_cols = display_width(&clipped_title) + 3;
         for _ in 0..inner_w.saturating_sub(title_cols) {
             out.push('─');
         }
@@ -436,7 +444,16 @@ impl PanelState {
         };
 
         let max_scroll = display_lines.len().saturating_sub(body_rows);
-        let scroll = self.scroll.min(max_scroll);
+        let mut scroll = self.scroll.min(max_scroll);
+        if body_rows > 0
+            && let Some(sel_idx) = display_lines.iter().position(|l| l.starts_with("> "))
+        {
+            if sel_idx < scroll {
+                scroll = sel_idx;
+            } else if sel_idx >= scroll + body_rows {
+                scroll = sel_idx + 1 - body_rows;
+            }
+        }
         for row_idx in 0..body_rows {
             let _ = write!(out, "{menu_bg}{accent_fg}│ ");
             if let Some(line) = display_lines.get(scroll + row_idx) {
@@ -446,7 +463,7 @@ impl PanelState {
                 } else {
                     let _ = write!(out, "{menu_bg}{fg}");
                 }
-                let clipped: String = line.chars().take(cols.saturating_sub(4)).collect();
+                let clipped = clip_display_width(line, cols.saturating_sub(4));
                 out.push_str(&clipped);
                 if is_selected {
                     out.push_str("\x1b[22m");
@@ -479,13 +496,53 @@ impl PanelState {
         } else {
             format!("{} | {hint}", self.notice)
         };
-        let clipped_footer: String = footer.chars().take(cols.saturating_sub(1)).collect();
+        let clipped_footer = clip_display_width(&footer, cols.saturating_sub(2));
         let _ = write!(out, "{bg}{idle_fg} {clipped_footer}\x1b[K\x1b[0m");
         if matches!(cursor_mode, CursorMode::Terminal) && self.kind == ToolsPanelKind::Goto {
             out.push_str("\x1b[?25h");
         }
         out
     }
+}
+
+fn char_display_width(c: char) -> usize {
+    if c.is_ascii() {
+        1
+    } else if matches!(
+        c as u32,
+        0x1100..=0x115F
+            | 0x2E80..=0x303E
+            | 0x3041..=0x33BF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE10..=0xFE6F
+            | 0xFF01..=0xFF60
+            | 0xFFE0..=0xFFE6
+    ) {
+        2
+    } else {
+        1
+    }
+}
+
+fn display_width(s: &str) -> usize {
+    s.chars().map(char_display_width).sum()
+}
+
+fn clip_display_width(s: &str, max_cols: usize) -> String {
+    let mut used = 0usize;
+    let mut out = String::new();
+    for c in s.chars() {
+        let w = char_display_width(c);
+        if used + w > max_cols {
+            break;
+        }
+        used += w;
+        out.push(c);
+    }
+    out
 }
 
 fn help_lines() -> Vec<String> {
@@ -516,6 +573,7 @@ fn help_lines() -> Vec<String> {
         "  Ctrl-B s            設定画面 (アシスタント・VS Code・自動再開・認証)".into(),
         "  Ctrl-B C            アクティブペインの会話・サブエージェント".into(),
         "  Ctrl-B E            拡張機能・プラグイン管理 (一覧・再起動・ログ)".into(),
+        "  Ctrl-B ! / @        通知・リマインダー履歴 / 接続・セッション一覧".into(),
         "  Ctrl-B a            エージェント連携グラフ".into(),
         "  Ctrl-B G            Git 履歴・差分".into(),
         "  Ctrl-B w / b / i    ローカルファイル / 作業メモ / 作業先調査".into(),

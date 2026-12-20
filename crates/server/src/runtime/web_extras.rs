@@ -1709,13 +1709,57 @@ async fn work_import_finish(
     let Some(raw) = map.lock().ok().and_then(|mut g| g.remove(id)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if serde_json::from_str::<Value>(&raw).is_err() {
+    let Ok(parsed) = serde_json::from_str::<Value>(&raw) else {
         return StatusCode::BAD_REQUEST.into_response();
-    }
+    };
     let dir = shared.files.directory().join("work-imports");
     let _ = fs::create_dir_all(&dir);
     let _ = fs::write(dir.join(format!("{id}.json")), raw.as_bytes());
-    Json(json!({ "ok": true, "importId": id, "bytes": raw.len() })).into_response()
+    let mut applied_workspaces = 0usize;
+    let workspaces = parsed
+        .get("snapshot")
+        .and_then(|s| s.get("workspaces"))
+        .or_else(|| parsed.get("workspaces"))
+        .and_then(Value::as_array);
+    if let Some(ws_list) = workspaces {
+        for ws in ws_list {
+            let cwd = ws
+                .get("tabs")
+                .and_then(Value::as_array)
+                .and_then(|tabs| tabs.first())
+                .and_then(|t| t.get("panes").and_then(Value::as_array))
+                .and_then(|panes| panes.first())
+                .and_then(|p| p.get("content"))
+                .and_then(|c| c.get("cwd").and_then(Value::as_str))
+                .unwrap_or("/")
+                .to_owned();
+            let shell = ws
+                .get("tabs")
+                .and_then(Value::as_array)
+                .and_then(|tabs| tabs.first())
+                .and_then(|t| t.get("panes").and_then(Value::as_array))
+                .and_then(|panes| panes.first())
+                .and_then(|p| p.get("content"))
+                .and_then(|c| c.get("shell").and_then(Value::as_str))
+                .unwrap_or("/bin/bash")
+                .to_owned();
+            if shared
+                .panes
+                .apply_edit_internal(sodashitsu_domain::Edit::AddWorkspace { cwd, shell })
+                .await
+                .is_ok()
+            {
+                applied_workspaces += 1;
+            }
+        }
+    }
+    Json(json!({
+        "ok": true,
+        "importId": id,
+        "bytes": raw.len(),
+        "appliedWorkspaces": applied_workspaces,
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -2236,10 +2280,15 @@ async fn put_public_access(
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let _ = atomic_write_json(shared.files.directory(), PUBLIC_ACCESS_FILE, &bytes);
     }
-    if let Some(origins) = body.get("allowedOrigins").and_then(Value::as_array)
-        && let Ok(bytes) = serde_json::to_vec(origins)
-    {
-        let _ = atomic_write_json(shared.files.directory(), "allowed-origins.json", &bytes);
+    if let Some(origins) = body.get("allowedOrigins").and_then(Value::as_array) {
+        let origin_strs: Vec<String> = origins
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        shared.access.set_dynamic_origins(&origin_strs);
+        if let Ok(bytes) = serde_json::to_vec(origins) {
+            let _ = atomic_write_json(shared.files.directory(), "allowed-origins.json", &bytes);
+        }
     }
     Json(body).into_response()
 }
@@ -3074,6 +3123,121 @@ async fn remove_worktree(
     }
 }
 
+async fn get_desktop_identity(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let ep = load_desktop_endpoint(shared.files.directory());
+    Json(json!({
+        "initialized": ep.fingerprint.is_some(),
+        "fingerprint": ep.fingerprint,
+        "required": ep.required,
+    }))
+    .into_response()
+}
+
+async fn get_desktop_region(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let store: Value = fs::read(shared.files.directory().join("desktop-regions.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({ "supported": true, "regions": [] }));
+    Json(store).into_response()
+}
+
+async fn get_desktop_mcp(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let ep = load_desktop_endpoint(shared.files.directory());
+    Json(json!({
+        "enabled": true,
+        "endpointRequired": ep.required,
+        "methods": ["desktop.agent.attach", "desktop.agent.observe", "desktop.agent.act", "desktop.agent.release"],
+    }))
+    .into_response()
+}
+
+async fn confirm_machine_delegation(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let req_id = body
+        .get("requestId")
+        .or_else(|| body.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let code = body
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let mut store: Value = fs::read(shared.files.directory().join(MACHINE_REVERSE_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({ "connections": [], "delegations": [] }));
+    if !store.get("delegations").is_some_and(Value::is_array) {
+        store["delegations"] = json!([]);
+    }
+    let id = if !req_id.is_empty() {
+        req_id
+    } else {
+        Uuid::new_v4().to_string()
+    };
+    let entry = json!({
+        "id": id,
+        "code": code,
+        "status": "active",
+        "confirmedAtMs": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+    });
+    if let Some(arr) = store.get_mut("delegations").and_then(Value::as_array_mut) {
+        arr.retain(|d| d.get("id").and_then(Value::as_str) != Some(id.as_str()));
+        arr.push(entry.clone());
+    }
+    if let Ok(bytes) = serde_json::to_vec(&store) {
+        let _ = atomic_write_json(shared.files.directory(), MACHINE_REVERSE_FILE, &bytes);
+    }
+    Json(json!({ "ok": true, "delegation": entry })).into_response()
+}
+
+async fn revoke_machine_delegation(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let target_id = body
+        .get("delegationId")
+        .or_else(|| body.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mut store: Value = fs::read(shared.files.directory().join(MACHINE_REVERSE_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({ "connections": [], "delegations": [] }));
+    if let Some(arr) = store.get_mut("delegations").and_then(Value::as_array_mut) {
+        arr.retain(|d| d.get("id").and_then(Value::as_str) != Some(target_id));
+    }
+    if let Ok(bytes) = serde_json::to_vec(&store) {
+        let _ = atomic_write_json(shared.files.directory(), MACHINE_REVERSE_FILE, &bytes);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
 pub(super) fn routes() -> Router<Arc<Shared>> {
     Router::new()
         .route(
@@ -3273,6 +3437,17 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
                 .post(post_machine_reverse_connections)
                 .layer(DefaultBodyLimit::max(16384)),
         )
+        .route(
+            "/api/v1/machines/delegations/confirm",
+            post(confirm_machine_delegation).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/machines/delegations/revoke",
+            post(revoke_machine_delegation).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route("/api/v1/desktop/identity", get(get_desktop_identity))
+        .route("/api/v1/desktop/region", get(get_desktop_region))
+        .route("/api/v1/desktop/mcp", get(get_desktop_mcp))
         .route(
             "/api/v1/viewer-tabs",
             get(list_viewer_tabs)

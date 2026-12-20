@@ -199,7 +199,12 @@ export class NativeComposition {
       } },
       status: pane => { const status=this.client.statuses.get(pane), row=this.displayRows.get(pane); for (const listener of this.paneStatusListeners) listener(pane, status ?? null); if(row && (!status || status.status!=='running' || status.run_id!==row.run_id)){this.displayRows.delete(pane);this.displayDeadlines.delete(pane);} this.publishPane(pane); this.syncReportedPanes(); this.refreshAgentDisplay(); },
       render: (snapshot, current) => this.paintTerminal(snapshot, current),
-      notice: code => { this.noticeListener?.(code); },
+      notice: code => {
+        this.noticeListener?.(code);
+        if (code === 'origin_or_host_rejected') {
+          this.store.onOriginRejectSuspected(true);
+        }
+      },
       questionsChanged: () => { for (const listener of this.questionListeners) listener(); },
       displays: packet => this.faceClient.receive(packet),
       displayReset: () => this.faceClient?.reset(),

@@ -108,14 +108,12 @@ fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     Some(value)
 }
 fn valid_origin(request: &Request, shared: &Shared) -> bool {
-    if !single(request.headers(), "host")
-        .is_some_and(|host| shared.access.authorities.iter().any(|v| v == host))
-    {
+    if !single(request.headers(), "host").is_some_and(|host| shared.access.allows_authority(host)) {
         return false;
     }
     if request.headers().contains_key("origin")
         && !single(request.headers(), "origin")
-            .is_some_and(|origin| shared.access.origins.iter().any(|v| v == origin))
+            .is_some_and(|origin| shared.access.allows_origin(origin))
     {
         return false;
     }
@@ -410,6 +408,10 @@ async fn receive_body(request: Request, next: Next) -> Response {
         256 * 1024
     } else if request.uri().path().starts_with("/api/v1/desktop/agent/")
         || request.uri().path().starts_with("/api/v1/assistant/app/")
+        || request
+            .uri()
+            .path()
+            .starts_with("/api/v1/machines/delegations/")
         || matches!(
             request.uri().path(),
             "/api/v1/desktop/audio/stream"
@@ -1331,6 +1333,7 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .merge(agents::routes())
         .route("/", get(super::assets::serve))
         .route("/desktop-view", get(super::assets::serve))
+        .route("/desktop-host", get(super::assets::serve))
         .route("/display-artifacts", any(artifacts::serve))
         .route("/display-artifacts/{*rest}", any(artifacts::serve))
         .route("/assets/app.js", get(super::assets::serve))

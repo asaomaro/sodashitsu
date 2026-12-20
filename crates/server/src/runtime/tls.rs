@@ -70,8 +70,57 @@ pub(super) struct Access {
     pub origins: Vec<String>,
     pub origin: String,
     pub secure: bool,
+    dynamic: std::sync::Arc<std::sync::RwLock<(Vec<String>, Vec<String>)>>,
 }
 impl Access {
+    pub fn allows_authority(&self, host: &str) -> bool {
+        if self.authorities.iter().any(|v| v == host) {
+            return true;
+        }
+        self.dynamic
+            .read()
+            .ok()
+            .is_some_and(|g| g.0.iter().any(|v| v == host))
+    }
+
+    pub fn allows_origin(&self, origin: &str) -> bool {
+        if self.origins.iter().any(|v| v == origin) {
+            return true;
+        }
+        self.dynamic
+            .read()
+            .ok()
+            .is_some_and(|g| g.1.iter().any(|v| v == origin))
+    }
+
+    pub fn set_dynamic_origins(&self, list: &[String]) {
+        let mut auths = Vec::new();
+        let mut origs = Vec::new();
+        for raw in list {
+            let trimmed = raw.trim();
+            let Some((proto, host_port)) = trimmed.split_once("://") else {
+                continue;
+            };
+            if !matches!(proto, "http" | "https")
+                || host_port.is_empty()
+                || host_port.contains('/')
+                || host_port.contains('?')
+                || host_port.contains('#')
+            {
+                continue;
+            }
+            let origin = format!("{proto}://{host_port}");
+            if !origs.iter().any(|v| v == &origin) {
+                origs.push(origin);
+            }
+            if !auths.iter().any(|v| v == host_port) {
+                auths.push(host_port.to_owned());
+            }
+        }
+        if let Ok(mut g) = self.dynamic.write() {
+            *g = (auths, origs);
+        }
+    }
     pub fn scheme(&self) -> &'static str {
         if self.secure { "https" } else { "http" }
     }
@@ -134,6 +183,7 @@ impl Access {
             origins,
             authorities,
             secure,
+            dynamic: std::sync::Arc::new(std::sync::RwLock::new((Vec::new(), Vec::new()))),
         }
     }
 

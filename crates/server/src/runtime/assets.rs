@@ -29,7 +29,7 @@ const QUESTION_HTML_PAGE: &str = concat!(
 pub(super) const FRAME_PERMISSIONS: &str = "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=(), payment=(), usb=(), serial=(), hid=()";
 fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path {
-        "/" | "/desktop-view" => (
+        "/" | "/desktop-view" | "/desktop-host" => (
             "text/html; charset=utf-8",
             include_bytes!("../../../../web/dist/index.html"),
         ),
@@ -108,7 +108,7 @@ fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
 fn script_origin(access: &super::tls::Access, headers: &HeaderMap) -> Option<String> {
     let mut values = headers.get_all(header::HOST).iter();
     let host = values.next()?.to_str().ok()?;
-    if values.next().is_some() || !access.authorities.iter().any(|allowed| allowed == host) {
+    if values.next().is_some() || !access.allows_authority(host) {
         return None;
     }
     Some(format!("{}://{host}", access.scheme()))

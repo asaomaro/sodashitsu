@@ -2736,7 +2736,7 @@ export class Client {
   get displayGeneration(): number { return this.epoch; }
 
   get machineOperatorGeneration(): number | null {
-    return this.phase === 'ready' && this.connection && !this.env.binding ? this.epoch : null;
+    return this.phase === 'ready' && this.connection ? this.epoch : null;
   }
 
   private async machineOperatorRequest(generation: number, path: string, fields: object,

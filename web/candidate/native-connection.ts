@@ -275,10 +275,6 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return (await client.workAgentRequests(action, params)) as ResultOf<M>;
     }
     if (method === 'tab.set_perspective') {
-      const p = (params ?? {}) as { tabId?: string; perspective?: unknown };
-      if (p.tabId) {
-        try { await client.viewerTabsApi('update', { id: p.tabId, perspective: p.perspective ?? null }); } catch { /* ignore */ }
-      }
       return { ok: true } as ResultOf<M>;
     }
     if (method === 'agent.usage_watch') {
@@ -324,6 +320,12 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     }
     if (method === 'machine.request_delegation') {
       return (await client.apiJson('POST', '/api/v1/machines/reverse-connections', params ?? {})) as ResultOf<M>;
+    }
+    if (method === ('machine.confirm_delegation' as string)) {
+      return (await client.apiJson('POST', '/api/v1/machines/delegations/confirm', params ?? {})) as ResultOf<M>;
+    }
+    if (method === ('machine.revoke_delegation' as string)) {
+      return (await client.apiJson('POST', '/api/v1/machines/delegations/revoke', params ?? {})) as ResultOf<M>;
     }
     if (method === 'desktop.capabilities') {
       return {

@@ -1182,9 +1182,15 @@ mod win_gui {
                 if st.base_bgra.is_empty() {
                     return None;
                 }
-                let phase = (t_ms / 1150.0 + 0.6).sin();
-                let mut sx = 1.0 - 0.004 * (1.0 - phase) * 0.5;
-                let mut sy = 1.0 - 0.009 * (1.0 + phase) * 0.5;
+                let (mut sx, mut sy) = if st.idle_floating {
+                    let phase = (t_ms / 1150.0 + 0.6).sin();
+                    (
+                        1.0 - 0.004 * (1.0 - phase) * 0.5,
+                        1.0 - 0.009 * (1.0 + phase) * 0.5,
+                    )
+                } else {
+                    (1.0, 1.0)
+                };
                 let mut use_talk = false;
                 if bounce_beat > 0.001 {
                     sy -= 0.065 * bounce_beat;
