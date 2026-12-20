@@ -226,6 +226,8 @@ static LIVE_POLLING: AtomicBool = AtomicBool::new(false);
 static SEEN_NOTICE_IDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static RECORD_CTRL: Mutex<Option<crate::audio_recording::RecordControl>> = Mutex::new(None);
 static LAST_RECORD_STATUS: Mutex<Option<String>> = Mutex::new(None);
+static PENDING_CHAT_REPLIES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static LAST_CHAT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LOCAL_REMINDERS: Mutex<Vec<(std::time::Instant, String)>> = Mutex::new(Vec::new());
 
 pub fn check_due_local_reminders() {
@@ -599,6 +601,23 @@ pub fn trigger_live_sync_async() {
                 }
             }
         }
+        if let Some(chat) = http_get_loopback_json(&url, &session, "/api/v1/assistant/chat") {
+            if let Some(msgs) = chat.get("messages").and_then(Value::as_array) {
+                let mut max_at = LAST_CHAT_AT.load(Ordering::Acquire);
+                for m in msgs {
+                    let role = m.get("role").and_then(Value::as_str).unwrap_or("");
+                    let at = m.get("at").and_then(Value::as_u64).unwrap_or(0);
+                    let text = m.get("text").and_then(Value::as_str).unwrap_or("");
+                    if role == "assistant" && at > max_at && !text.is_empty() {
+                        max_at = at;
+                        if let Ok(mut pending) = PENDING_CHAT_REPLIES.lock() {
+                            pending.push(text.to_owned());
+                        }
+                    }
+                }
+                LAST_CHAT_AT.store(max_at, Ordering::Release);
+            }
+        }
         if let Ok(mut guard) = LIVE_SNAPSHOT.lock() {
             *guard = Some(snap);
         }
@@ -646,6 +665,32 @@ pub fn handle_live_sync_message() {
         {
             speak_text_async(format!("{}。{}", notice.title, notice.message), p);
         }
+    }
+    let new_replies: Vec<String> = PENDING_CHAT_REPLIES
+        .lock()
+        .ok()
+        .map(|mut q| std::mem::take(&mut *q))
+        .unwrap_or_default();
+    if !new_replies.is_empty() {
+        UI.with(|cell| {
+            if let Some(ui) = cell.borrow_mut().as_mut()
+                && let Some(b) = ui.bubble.as_mut()
+            {
+                for text in new_replies {
+                    if b.messages
+                        .last()
+                        .is_none_or(|m| m.is_user || m.text != text)
+                    {
+                        b.messages.push(ChatMessage {
+                            is_user: false,
+                            text,
+                        });
+                    }
+                }
+                b.status_text = "応答を受信しました。".to_owned();
+                b.scroll_y = b.max_scroll.saturating_add(160);
+            }
+        });
     }
     redraw_bubble();
 }
@@ -2835,6 +2880,12 @@ fn handle_bubble_send() {
         let msg_for_srv = msg.clone();
         if let (Some(url), Ok(session)) = (server_url, std::env::var("SODA_SESSION")) {
             let voice_prefs = prefs.clone();
+            let portrait_raw = UI.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .map(|ui| ui.portrait_hwnd as usize)
+                    .unwrap_or(0)
+            });
             std::thread::spawn(move || {
                 let reply = http_post_loopback_json(
                     &url,
@@ -2844,8 +2895,13 @@ fn handle_bubble_send() {
                 )
                 .and_then(|v| v.get("reply").and_then(Value::as_str).map(str::to_owned));
                 if let Some(text) = reply {
-                    if let Ok(mut st) = LAST_RECORD_STATUS.lock() {
-                        *st = Some(text.clone());
+                    if let Ok(mut pending) = PENDING_CHAT_REPLIES.lock() {
+                        pending.push(text.clone());
+                    }
+                    if portrait_raw != 0 {
+                        unsafe {
+                            PostMessageW(portrait_raw as HWND, WM_LIVE_SYNC, 0, 0);
+                        }
                     }
                     if voice_prefs.voice_enabled {
                         speak_text_async(text, voice_prefs);

@@ -31,6 +31,13 @@ const PAIRING_REQUESTS_FILE: &str = "pairing-requests.json";
 const ASSISTANT_REMINDERS_FILE: &str = "assistant-reminders.json";
 const WORK_AGENT_REQUESTS_FILE: &str = "work-agent-requests.json";
 const VIEWER_TABS_FILE: &str = "viewer-tabs.json";
+const ASSISTANT_CHAT_FILE: &str = "assistant-chat-history.json";
+const PUBLIC_ACCESS_FILE: &str = "public-access.json";
+const DESKTOP_AUDIO_CONFIG_FILE: &str = "desktop-audio-config.json";
+const DESKTOP_FOLDER_CHECKPOINTS_FILE: &str = "desktop-folder-checkpoints.json";
+const DESKTOP_MONITOR_RESTORE_FILE: &str = "desktop-monitor-restore.json";
+const MACHINE_INVITES_FILE: &str = "machine-invites.json";
+const MACHINE_REVERSE_FILE: &str = "machine-reverse-connections.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -950,14 +957,24 @@ async fn edit_pane_scrollback(
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let file_path = dir.join(format!("pane-{id}-{ts}.txt"));
-    let existing = fs::read_to_string(
-        shared
-            .files
-            .directory()
-            .join("pane-history")
-            .join(format!("{id}.txt")),
-    )
-    .unwrap_or_else(|_| format!("# Sodashitsu scrollback edit buffer for pane {id}\n"));
+    let live_text = shared
+        .panes
+        .snapshot_pane_text_internal(id)
+        .await
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let existing = live_text
+        .or_else(|| {
+            fs::read_to_string(
+                shared
+                    .files
+                    .directory()
+                    .join("pane-history")
+                    .join(format!("{id}.txt")),
+            )
+            .ok()
+        })
+        .unwrap_or_else(|| format!("# Sodashitsu scrollback edit buffer for pane {id}\n"));
     let _ = fs::write(&file_path, existing);
     let editor = std::env::var("VISUAL")
         .or_else(|_| std::env::var("EDITOR"))
@@ -1163,6 +1180,48 @@ struct AssistantChatReq {
     pane_id: Option<String>,
 }
 
+fn tail_non_empty_lines(text: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].join("\n")
+}
+
+async fn assistant_chat_poll(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let messages: Vec<Value> = fs::read(shared.files.directory().join(ASSISTANT_CHAT_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let active_pane = shared
+        .panes
+        .current()
+        .ok()
+        .and_then(|d| d.snapshot().focus.as_ref().map(|f| f.pane_id));
+    let pane_tail = if let Some(pid) = active_pane {
+        shared
+            .panes
+            .snapshot_pane_text_internal(pid)
+            .await
+            .ok()
+            .map(|t| tail_non_empty_lines(&t, 16))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    Json(json!({
+        "paneId": active_pane.map(|p| p.to_string()),
+        "paneTail": pane_tail,
+        "messages": messages,
+    }))
+    .into_response()
+}
+
 async fn assistant_chat_send(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -1193,18 +1252,64 @@ async fn assistant_chat_send(
         }))
         .into_response();
     };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut history: Vec<Value> = fs::read(shared.files.directory().join(ASSISTANT_CHAT_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    history.push(json!({
+        "role": "user",
+        "text": text,
+        "paneId": pane_id.to_string(),
+        "at": now_ms,
+    }));
     let payload = format!("{text}\r").into_bytes();
     match shared
         .panes
         .send_pane_input_internal(pane_id, payload)
         .await
     {
-        Ok(()) => Json(json!({
-            "ok": true,
-            "paneId": pane_id.to_string(),
-            "reply": format!("ペイン {} へ送信しました。", &pane_id.simple().to_string()[..8])
-        }))
-        .into_response(),
+        Ok(()) => {
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+            let tail = shared
+                .panes
+                .snapshot_pane_text_internal(pane_id)
+                .await
+                .ok()
+                .map(|t| tail_non_empty_lines(&t, 12))
+                .unwrap_or_default();
+            let reply = if tail.is_empty() {
+                format!(
+                    "ペイン {} へ送信しました。",
+                    &pane_id.simple().to_string()[..8]
+                )
+            } else {
+                tail.clone()
+            };
+            history.push(json!({
+                "role": "assistant",
+                "text": reply,
+                "paneId": pane_id.to_string(),
+                "at": now_ms + 450,
+            }));
+            if history.len() > 64 {
+                let drop_n = history.len() - 64;
+                history.drain(0..drop_n);
+            }
+            if let Ok(bytes) = serde_json::to_vec(&history) {
+                let _ = atomic_write_json(shared.files.directory(), ASSISTANT_CHAT_FILE, &bytes);
+            }
+            Json(json!({
+                "ok": true,
+                "paneId": pane_id.to_string(),
+                "reply": reply,
+                "paneTail": tail,
+            }))
+            .into_response()
+        }
         Err(_) => Json(json!({
             "ok": false,
             "paneId": pane_id.to_string(),
@@ -1212,6 +1317,211 @@ async fn assistant_chat_send(
         }))
         .into_response(),
     }
+}
+
+async fn get_public_access(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let val: Value = fs::read(shared.files.directory().join(PUBLIC_ACCESS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({ "enabled": false, "allowedOrigins": [] }));
+    Json(val).into_response()
+}
+
+async fn put_public_access(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if let Ok(bytes) = serde_json::to_vec(&body) {
+        let _ = atomic_write_json(shared.files.directory(), PUBLIC_ACCESS_FILE, &bytes);
+    }
+    Json(body).into_response()
+}
+
+async fn get_wsl_host_resources(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let is_wsl = fs::read_to_string("/proc/version")
+        .map(|v| v.to_ascii_lowercase().contains("microsoft"))
+        .unwrap_or(false);
+    let meminfo = fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let mut mem_total_kb = 0u64;
+    let mut mem_avail_kb = 0u64;
+    for line in meminfo.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            mem_total_kb = rest
+                .split_whitespace()
+                .next()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            mem_avail_kb = rest
+                .split_whitespace()
+                .next()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+        }
+    }
+    let loadavg = fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|s| {
+            s.split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<f64>().ok())
+        })
+        .unwrap_or(0.0);
+    Json(json!({
+        "isWsl": is_wsl,
+        "memTotalKb": mem_total_kb,
+        "memAvailableKb": mem_avail_kb,
+        "load1m": loadavg,
+    }))
+    .into_response()
+}
+
+async fn get_json_store(shared: &Shared, file: &str, default: Value) -> Response {
+    let val: Value = fs::read(shared.files.directory().join(file))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(default);
+    Json(val).into_response()
+}
+
+async fn save_json_store(shared: &Shared, file: &str, body: Value) -> Response {
+    if let Ok(bytes) = serde_json::to_vec(&body) {
+        let _ = atomic_write_json(shared.files.directory(), file, &bytes);
+    }
+    Json(body).into_response()
+}
+
+async fn get_desktop_audio_config(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    get_json_store(
+        &shared,
+        DESKTOP_AUDIO_CONFIG_FILE,
+        json!({ "outputEnabled": true, "microphoneEnabled": false, "protectedMode": false }),
+    )
+    .await
+}
+
+async fn put_desktop_audio_config(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    save_json_store(&shared, DESKTOP_AUDIO_CONFIG_FILE, body).await
+}
+
+async fn get_desktop_folder_checkpoints(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    get_json_store(
+        &shared,
+        DESKTOP_FOLDER_CHECKPOINTS_FILE,
+        json!({ "checkpoints": [] }),
+    )
+    .await
+}
+
+async fn post_desktop_folder_checkpoints(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    save_json_store(&shared, DESKTOP_FOLDER_CHECKPOINTS_FILE, body).await
+}
+
+async fn get_desktop_monitor_restore(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    get_json_store(
+        &shared,
+        DESKTOP_MONITOR_RESTORE_FILE,
+        json!({ "monitors": [] }),
+    )
+    .await
+}
+
+async fn post_desktop_monitor_restore(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    save_json_store(&shared, DESKTOP_MONITOR_RESTORE_FILE, body).await
+}
+
+async fn post_machine_invite(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let code = Uuid::new_v4().simple().to_string();
+    let mut invites: Vec<Value> = fs::read(shared.files.directory().join(MACHINE_INVITES_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let entry = json!({
+        "code": code,
+        "label": body.get("label").and_then(Value::as_str).unwrap_or("remote"),
+    });
+    invites.push(entry.clone());
+    if let Ok(bytes) = serde_json::to_vec(&invites) {
+        let _ = atomic_write_json(shared.files.directory(), MACHINE_INVITES_FILE, &bytes);
+    }
+    Json(entry).into_response()
+}
+
+async fn get_machine_reverse_connections(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    get_json_store(&shared, MACHINE_REVERSE_FILE, json!({ "connections": [] })).await
+}
+
+async fn post_machine_reverse_connections(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    save_json_store(&shared, MACHINE_REVERSE_FILE, body).await
 }
 
 async fn list_viewer_tabs(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
@@ -1466,7 +1776,44 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         )
         .route(
             "/api/v1/assistant/chat",
-            post(assistant_chat_send).layer(DefaultBodyLimit::max(16384)),
+            get(assistant_chat_poll)
+                .post(assistant_chat_send)
+                .layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/v1/public-access",
+            get(get_public_access)
+                .put(put_public_access)
+                .layer(DefaultBodyLimit::max(8192)),
+        )
+        .route("/api/v1/host-resources/wsl", get(get_wsl_host_resources))
+        .route(
+            "/api/v1/desktop/audio-config",
+            get(get_desktop_audio_config)
+                .put(put_desktop_audio_config)
+                .layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/desktop/folder-checkpoints",
+            get(get_desktop_folder_checkpoints)
+                .post(post_desktop_folder_checkpoints)
+                .layer(DefaultBodyLimit::max(65536)),
+        )
+        .route(
+            "/api/v1/desktop/monitor-restore",
+            get(get_desktop_monitor_restore)
+                .post(post_desktop_monitor_restore)
+                .layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/v1/machines/invite",
+            post(post_machine_invite).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/machines/reverse-connections",
+            get(get_machine_reverse_connections)
+                .post(post_machine_reverse_connections)
+                .layer(DefaultBodyLimit::max(16384)),
         )
         .route(
             "/api/v1/viewer-tabs",

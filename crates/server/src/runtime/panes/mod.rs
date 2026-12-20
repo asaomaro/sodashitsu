@@ -451,6 +451,8 @@ enum Job {
     AutoStartTerminal(Uuid, oneshot::Sender<Result<()>>),
     EnsureNotEmpty(String, String, oneshot::Sender<Result<()>>),
     SendPaneInput(Uuid, Vec<u8>, oneshot::Sender<Result<()>>),
+    SnapshotPaneText(Uuid, oneshot::Sender<Result<String>>),
+    FlushPaneHistories(oneshot::Sender<usize>),
     #[cfg(target_os = "linux")]
     DesktopSelection(
         Uuid,
@@ -1990,6 +1992,25 @@ impl Hub {
             .await
             .map_err(|_| Error::Closed)?;
         receive.await.map_err(|_| Error::Closed)?
+    }
+    pub(in crate::runtime) async fn snapshot_pane_text_internal(
+        &self,
+        pane: Uuid,
+    ) -> Result<String> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::SnapshotPaneText(pane, reply))
+            .await
+            .map_err(|_| Error::Closed)?;
+        receive.await.map_err(|_| Error::Closed)?
+    }
+    pub(in crate::runtime) async fn flush_pane_histories_internal(&self) -> Result<usize> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::FlushPaneHistories(reply))
+            .await
+            .map_err(|_| Error::Closed)?;
+        receive.await.map_err(|_| Error::Closed)
     }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn completion_candidate_for_test(

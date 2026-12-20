@@ -14,13 +14,17 @@ use uuid::Uuid;
 
 const USAGE: &str = "\
 Usage:
-  sodactl tab list --url URL [--ca-file ABS]
-  sodactl pane list --url URL [--ca-file ABS]
-  sodactl pane status|start PANE_UUID --url URL [--ca-file ABS]
-  sodactl pane send PANE_UUID TEXT --url URL [--ca-file ABS]
+  sodactl tab list --url URL [--ca-file ABS] [--machine UUID]
+  sodactl tab create WORKSPACE_UUID [--label LABEL] --url URL [--ca-file ABS]
+  sodactl tab close TAB_UUID --url URL [--ca-file ABS]
+  sodactl tab rename TAB_UUID LABEL --url URL [--ca-file ABS]
+  sodactl pane list|current --url URL [--ca-file ABS]
+  sodactl pane status|start|close|read PANE_UUID --url URL [--ca-file ABS]
+  sodactl pane send|input|run PANE_UUID TEXT --url URL [--ca-file ABS]
   sodactl session dump|watch --url URL [--ca-file ABS]
+  sodactl notification list --url URL [--ca-file ABS]
   sodactl assistant status|enable|disable --url URL [--ca-file ABS]
-  sodactl desktop status|init --url URL [--ca-file ABS]
+  sodactl desktop status|init|audio|checkpoints|monitors --url URL [--ca-file ABS]
   sodactl attach [--tab UUID | --pane UUID] --url URL
   sodactl exec ...   (alias for `sodactl work exec ...`)";
 
@@ -28,7 +32,7 @@ pub(super) fn matches(args: &[OsString]) -> bool {
     args.first().and_then(|a| a.to_str()).is_some_and(|s| {
         matches!(
             s,
-            "tab" | "pane" | "session" | "assistant" | "desktop" | "attach"
+            "tab" | "pane" | "session" | "notification" | "assistant" | "desktop" | "attach"
         )
     })
 }
@@ -40,7 +44,28 @@ enum Parsed {
         url: String,
         ca: Option<PathBuf>,
     },
+    TabCreate {
+        workspace: Uuid,
+        label: Option<String>,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    TabClose {
+        tab: Uuid,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    TabRename {
+        tab: Uuid,
+        label: String,
+        url: String,
+        ca: Option<PathBuf>,
+    },
     PaneList {
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    PaneCurrent {
         url: String,
         ca: Option<PathBuf>,
     },
@@ -50,6 +75,16 @@ enum Parsed {
         ca: Option<PathBuf>,
     },
     PaneStart {
+        pane: Uuid,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    PaneClose {
+        pane: Uuid,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    PaneRead {
         pane: Uuid,
         url: String,
         ca: Option<PathBuf>,
@@ -65,6 +100,10 @@ enum Parsed {
         ca: Option<PathBuf>,
     },
     SessionWatch {
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    NotificationList {
         url: String,
         ca: Option<PathBuf>,
     },
@@ -85,6 +124,11 @@ enum Parsed {
         url: String,
         ca: Option<PathBuf>,
     },
+    DesktopExtra {
+        route: &'static str,
+        url: String,
+        ca: Option<PathBuf>,
+    },
     Attach {
         url: String,
         tab: Option<Uuid>,
@@ -101,7 +145,7 @@ fn parse_url_and_ca(rest: &[OsString]) -> Result<(String, Option<PathBuf>), Fail
         .to_owned();
     let ca = opts.get("--ca-file").map(|v| PathBuf::from(*v));
     for key in opts.keys() {
-        if !matches!(*key, "--url" | "--ca-file") {
+        if !matches!(*key, "--url" | "--ca-file" | "--machine") {
             return Err(Failure::input(USAGE));
         }
     }
@@ -123,11 +167,68 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                 .first()
                 .and_then(|a| a.to_str())
                 .ok_or_else(|| Failure::input(USAGE))?;
-            if sub != "list" {
-                return Err(Failure::input(USAGE));
+            match sub {
+                "list" => {
+                    let (url, ca) = parse_url_and_ca(&rest[1..])?;
+                    Ok(Parsed::TabList { url, ca })
+                }
+                "create" => {
+                    let raw_ws = rest
+                        .get(1)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("WORKSPACE_UUID is required"))?;
+                    let workspace = Uuid::parse_str(raw_ws)
+                        .map_err(|_| Failure::input("invalid WORKSPACE_UUID"))?;
+                    let opts = client::option_pairs(&rest[2..], || Failure::input(USAGE))?;
+                    let url = opts
+                        .get("--url")
+                        .and_then(|v| v.to_str())
+                        .ok_or_else(|| Failure::input("--url is required"))?
+                        .to_owned();
+                    let ca = opts.get("--ca-file").map(|v| PathBuf::from(*v));
+                    let label = opts
+                        .get("--label")
+                        .and_then(|v| v.to_str())
+                        .map(str::to_owned);
+                    Ok(Parsed::TabCreate {
+                        workspace,
+                        label,
+                        url,
+                        ca,
+                    })
+                }
+                "close" => {
+                    let raw_id = rest
+                        .get(1)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("TAB_UUID is required"))?;
+                    let tab =
+                        Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid TAB_UUID"))?;
+                    let (url, ca) = parse_url_and_ca(&rest[2..])?;
+                    Ok(Parsed::TabClose { tab, url, ca })
+                }
+                "rename" => {
+                    let raw_id = rest
+                        .get(1)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("TAB_UUID is required"))?;
+                    let tab =
+                        Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid TAB_UUID"))?;
+                    let label = rest
+                        .get(2)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("LABEL is required"))?
+                        .to_owned();
+                    let (url, ca) = parse_url_and_ca(&rest[3..])?;
+                    Ok(Parsed::TabRename {
+                        tab,
+                        label,
+                        url,
+                        ca,
+                    })
+                }
+                _ => Err(Failure::input(USAGE)),
             }
-            let (url, ca) = parse_url_and_ca(&rest[1..])?;
-            Ok(Parsed::TabList { url, ca })
         }
         "pane" => {
             let sub = rest
@@ -139,7 +240,11 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let (url, ca) = parse_url_and_ca(&rest[1..])?;
                     Ok(Parsed::PaneList { url, ca })
                 }
-                "status" | "start" => {
+                "current" => {
+                    let (url, ca) = parse_url_and_ca(&rest[1..])?;
+                    Ok(Parsed::PaneCurrent { url, ca })
+                }
+                "status" | "start" | "close" | "read" => {
                     let raw_id = rest
                         .get(1)
                         .and_then(|a| a.to_str())
@@ -147,13 +252,14 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let pane =
                         Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
                     let (url, ca) = parse_url_and_ca(&rest[2..])?;
-                    if sub == "start" {
-                        Ok(Parsed::PaneStart { pane, url, ca })
-                    } else {
-                        Ok(Parsed::PaneStatus { pane, url, ca })
+                    match sub {
+                        "start" => Ok(Parsed::PaneStart { pane, url, ca }),
+                        "close" => Ok(Parsed::PaneClose { pane, url, ca }),
+                        "read" => Ok(Parsed::PaneRead { pane, url, ca }),
+                        _ => Ok(Parsed::PaneStatus { pane, url, ca }),
                     }
                 }
-                "send" => {
+                "send" | "input" | "run" => {
                     let raw_id = rest
                         .get(1)
                         .and_then(|a| a.to_str())
@@ -175,6 +281,17 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                 }
                 _ => Err(Failure::input(USAGE)),
             }
+        }
+        "notification" => {
+            let sub = rest
+                .first()
+                .and_then(|a| a.to_str())
+                .ok_or_else(|| Failure::input(USAGE))?;
+            if sub != "list" {
+                return Err(Failure::input(USAGE));
+            }
+            let (url, ca) = parse_url_and_ca(&rest[1..])?;
+            Ok(Parsed::NotificationList { url, ca })
         }
         "session" => {
             let sub = rest
@@ -218,6 +335,21 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
             match sub {
                 "status" => Ok(Parsed::DesktopEndpointStatus { url, ca }),
                 "init" => Ok(Parsed::DesktopEndpointInit { url, ca }),
+                "audio" => Ok(Parsed::DesktopExtra {
+                    route: "api/v1/desktop/audio-config",
+                    url,
+                    ca,
+                }),
+                "checkpoints" => Ok(Parsed::DesktopExtra {
+                    route: "api/v1/desktop/folder-checkpoints",
+                    url,
+                    ca,
+                }),
+                "monitors" => Ok(Parsed::DesktopExtra {
+                    route: "api/v1/desktop/monitor-restore",
+                    url,
+                    ca,
+                }),
                 _ => Err(Failure::input(USAGE)),
             }
         }
@@ -367,78 +499,10 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
         .enable_all()
         .build()
         .map_err(Failure::io)?;
-    let output = rt.block_on(async {
-        match parsed {
-            Parsed::TabList { url, ca } => {
-                let state = api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::GET,
-                    "api/v1/state",
-                    None,
-                )
-                .await?;
-                Ok(summarize_tabs(&state))
-            }
-            Parsed::PaneList { url, ca } => {
-                let state = api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::GET,
-                    "api/v1/state",
-                    None,
-                )
-                .await?;
-                Ok(summarize_panes(&state))
-            }
-            Parsed::PaneStatus { pane, url, ca } => {
-                api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::GET,
-                    &format!("api/v1/panes/{pane}/status"),
-                    None,
-                )
-                .await
-            }
-            Parsed::PaneStart { pane, url, ca } => {
-                api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::POST,
-                    &format!("api/v1/panes/{pane}/start"),
-                    None,
-                )
-                .await
-            }
-            Parsed::PaneSend {
-                pane,
-                text,
-                url,
-                ca,
-            } => {
-                api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::POST,
-                    "api/v1/assistant/chat",
-                    Some(json!({ "paneId": pane.to_string(), "text": text })),
-                )
-                .await
-            }
-            Parsed::SessionDump { url, ca } => {
-                api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::GET,
-                    "api/v1/state",
-                    None,
-                )
-                .await
-            }
-            Parsed::SessionWatch { url, ca } => {
-                let mut last_raw = String::new();
-                loop {
+    let output =
+        rt.block_on(async {
+            match parsed {
+                Parsed::TabList { url, ca } => {
                     let state = api_request(
                         &url,
                         ca.as_deref(),
@@ -447,57 +511,221 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                         None,
                     )
                     .await?;
-                    let serialized = serde_json::to_string(&state).unwrap_or_default();
-                    if serialized != last_raw {
-                        println!("{serialized}");
-                        last_raw = serialized;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    Ok(summarize_tabs(&state))
                 }
-            }
-            Parsed::AssistantGet { url, ca } => {
-                api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::GET,
-                    "api/v1/assistant/settings",
-                    None,
-                )
-                .await
-            }
-            Parsed::AssistantSet { enabled, url, ca } => {
-                api_request(
+                Parsed::TabCreate {
+                    workspace,
+                    label,
+                    url,
+                    ca,
+                } => {
+                    let res = api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/state/edit",
+                        Some(json!({ "op": "add_tab", "workspace_id": workspace.to_string() })),
+                    )
+                    .await?;
+                    if let (Some(label), Some(tab_id)) =
+                        (label, res.get("tab_id").and_then(Value::as_str))
+                    {
+                        let _ = api_request(
+                            &url,
+                            ca.as_deref(),
+                            reqwest::Method::POST,
+                            "api/v1/state/edit",
+                            Some(json!({ "op": "rename_tab", "tab_id": tab_id, "label": label })),
+                        )
+                        .await;
+                    }
+                    Ok(res)
+                }
+                Parsed::TabClose { tab, url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/state/edit",
+                        Some(json!({ "op": "close_tab", "tab_id": tab.to_string() })),
+                    )
+                    .await
+                }
+                Parsed::TabRename {
+                    tab,
+                    label,
+                    url,
+                    ca,
+                } => api_request(
                     &url,
                     ca.as_deref(),
                     reqwest::Method::POST,
-                    "api/v1/assistant/settings",
-                    Some(json!({ "enabled": enabled })),
+                    "api/v1/state/edit",
+                    Some(json!({ "op": "rename_tab", "tab_id": tab.to_string(), "label": label })),
                 )
-                .await
+                .await,
+                Parsed::PaneList { url, ca } => {
+                    let state = api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        "api/v1/state",
+                        None,
+                    )
+                    .await?;
+                    Ok(summarize_panes(&state))
+                }
+                Parsed::PaneCurrent { url, ca } => {
+                    let state = api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        "api/v1/state",
+                        None,
+                    )
+                    .await?;
+                    Ok(json!({ "focus": state.get("focus") }))
+                }
+                Parsed::PaneStatus { pane, url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        &format!("api/v1/panes/{pane}/status"),
+                        None,
+                    )
+                    .await
+                }
+                Parsed::PaneStart { pane, url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        &format!("api/v1/panes/{pane}/start"),
+                        None,
+                    )
+                    .await
+                }
+                Parsed::PaneClose { pane, url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/state/edit",
+                        Some(json!({ "op": "close_pane", "pane_id": pane.to_string() })),
+                    )
+                    .await
+                }
+                Parsed::PaneRead { pane, url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        &format!("api/v1/panes/{pane}/history"),
+                        None,
+                    )
+                    .await
+                }
+                Parsed::PaneSend {
+                    pane,
+                    text,
+                    url,
+                    ca,
+                } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/assistant/chat",
+                        Some(json!({ "paneId": pane.to_string(), "text": text })),
+                    )
+                    .await
+                }
+                Parsed::SessionDump { url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        "api/v1/state",
+                        None,
+                    )
+                    .await
+                }
+                Parsed::SessionWatch { url, ca } => {
+                    let mut last_raw = String::new();
+                    loop {
+                        let state = api_request(
+                            &url,
+                            ca.as_deref(),
+                            reqwest::Method::GET,
+                            "api/v1/state",
+                            None,
+                        )
+                        .await?;
+                        let serialized = serde_json::to_string(&state).unwrap_or_default();
+                        if serialized != last_raw {
+                            println!("{serialized}");
+                            last_raw = serialized;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    }
+                }
+                Parsed::NotificationList { url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        "api/v1/extension-notices",
+                        None,
+                    )
+                    .await
+                }
+                Parsed::DesktopExtra { route, url, ca } => {
+                    api_request(&url, ca.as_deref(), reqwest::Method::GET, route, None).await
+                }
+                Parsed::AssistantGet { url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        "api/v1/assistant/settings",
+                        None,
+                    )
+                    .await
+                }
+                Parsed::AssistantSet { enabled, url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/assistant/settings",
+                        Some(json!({ "enabled": enabled })),
+                    )
+                    .await
+                }
+                Parsed::DesktopEndpointStatus { url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        "api/v1/desktop/endpoint/status",
+                        None,
+                    )
+                    .await
+                }
+                Parsed::DesktopEndpointInit { url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/desktop/endpoint/initialize",
+                        Some(json!({})),
+                    )
+                    .await
+                }
+                Parsed::Help | Parsed::Attach { .. } => unreachable!(),
             }
-            Parsed::DesktopEndpointStatus { url, ca } => {
-                api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::GET,
-                    "api/v1/desktop/endpoint/status",
-                    None,
-                )
-                .await
-            }
-            Parsed::DesktopEndpointInit { url, ca } => {
-                api_request(
-                    &url,
-                    ca.as_deref(),
-                    reqwest::Method::POST,
-                    "api/v1/desktop/endpoint/initialize",
-                    Some(json!({})),
-                )
-                .await
-            }
-            Parsed::Help | Parsed::Attach { .. } => unreachable!(),
-        }
-    })?;
+        })?;
     writeln!(stdout, "{output}").map_err(Failure::io)?;
     stdout.flush().map_err(Failure::io)
 }

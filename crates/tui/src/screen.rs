@@ -526,7 +526,7 @@ pub(crate) fn pane_frame_heading(
 
 const SODA_MENU_BG: &str = "\x1b[48;2;40;42;54m"; // --soda-menu-bg #282a36
 
-/// Paint TypeScript `sidebar.ts`-style left sidebar (`Workspaces` & `Tabs`) in Dracula palette.
+/// Paint TypeScript `sidebar.ts`-style left sidebar (`Workspaces` & `Tabs`) using the active palette.
 #[cfg(target_os = "linux")]
 pub(crate) fn paint_sidebar(
     output: &mut String,
@@ -540,21 +540,39 @@ pub(crate) fn paint_sidebar(
     if area.width < 6 || area.height == 0 {
         return;
     }
+    let pal = current_palette();
     let inner_w = area.width.saturating_sub(1);
     let mut rows: Vec<(bool, bool, String)> = Vec::new(); // (is_header, is_active, text)
-    rows.push((true, false, " ▾ Workspaces".to_owned()));
-    for (id, label) in workspaces {
+    rows.push((true, false, " « ▾ Workspaces".to_owned()));
+    for (idx, (id, label)) in workspaces.iter().enumerate() {
         let active = *id == active_workspace;
-        let mark = if active { "●" } else { "○" };
-        rows.push((false, active, format!("  {mark} {label}")));
+        let branch_prefix = if label.contains('(') {
+            if idx + 1 == workspaces.len() {
+                "└"
+            } else {
+                "├"
+            }
+        } else if active {
+            "●"
+        } else {
+            "○"
+        };
+        rows.push((false, active, format!("  {branch_prefix} {label}")));
     }
     rows.push((false, false, String::new()));
-    rows.push((true, false, " ▾ Tabs".to_owned()));
+    rows.push((true, false, format!(" ▾ Tabs ({})", tabs.len())));
     for (idx, (id, label)) in tabs.iter().enumerate() {
         let active = *id == active_tab;
         let mark = if active { "▸" } else { " " };
         rows.push((false, active, format!(" {mark} {}:{}", idx + 1, label)));
     }
+
+    let overflow = rows.len() > area.height;
+    let thumb_len = if overflow {
+        (area.height * area.height / rows.len()).max(1)
+    } else {
+        0
+    };
 
     for r in 0..area.height {
         position(output, area.column, area.row + r);
@@ -563,16 +581,16 @@ pub(crate) fn paint_sidebar(
             .map(|(h, a, t)| (*h, *a, t.as_str()))
             .unwrap_or((false, false, ""));
         if is_active {
-            output.push_str(SODA_ACTIVE_BG);
-            output.push_str(SODA_FG);
+            output.push_str(pal.active_bg);
+            output.push_str(pal.fg);
             output.push_str("\x1b[1m");
         } else if is_header {
-            output.push_str(SODA_MENU_BG);
-            output.push_str(SODA_ACCENT_FG);
+            output.push_str(pal.menu_bg);
+            output.push_str(pal.accent_fg);
             output.push_str("\x1b[1m");
         } else {
-            output.push_str(SODA_MENU_BG);
-            output.push_str(SODA_IDLE_FG);
+            output.push_str(pal.menu_bg);
+            output.push_str(pal.idle_fg);
         }
         let mut used = 0usize;
         for ch in text.chars().filter(|c| !c.is_control()) {
@@ -588,14 +606,19 @@ pub(crate) fn paint_sidebar(
             used += 1;
         }
         output.push_str("\x1b[22m");
-        output.push_str(SODA_MENU_BG);
-        output.push_str(SODA_BORDER_FG);
-        output.push('│');
+        output.push_str(pal.menu_bg);
+        if overflow && r < thumb_len {
+            output.push_str(pal.accent_fg);
+            output.push('┃');
+        } else {
+            output.push_str(pal.border_fg);
+            output.push('│');
+        }
         output.push_str("\x1b[0m");
     }
 }
 
-/// Paint TypeScript `systemFooter`-style bottom bar (CPU load, RAM, key hints).
+/// Paint TypeScript `systemFooter`-style bottom bar (CPU load, RAM, theme, key hints).
 #[cfg(target_os = "linux")]
 pub(crate) fn paint_system_footer(
     output: &mut String,
@@ -604,6 +627,7 @@ pub(crate) fn paint_system_footer(
     panes: usize,
 ) {
     use unicode_width::UnicodeWidthChar;
+    let pal = current_palette();
     position(output, 0, footer_row);
     let load = std::fs::read_to_string("/proc/loadavg")
         .ok()
@@ -626,12 +650,15 @@ pub(crate) fn paint_system_footer(
         .map(|p| format!("{p}%"))
         .unwrap_or_else(|| "-".to_owned());
 
-    let left = format!(" LOAD {load} │ MEM {mem_pct} │ PANES {panes}");
+    let left = format!(
+        " LOAD {load} │ MEM {mem_pct} │ PANES {panes} │ {}",
+        pal.name
+    );
     let right = "Ctrl-B g:移動  Ctrl-B s:設定  Ctrl-B E:拡張  Ctrl-B ?:ヘルプ ";
     let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
 
-    output.push_str(SODA_BG);
-    output.push_str(SODA_IDLE_FG);
+    output.push_str(pal.bg);
+    output.push_str(pal.idle_fg);
     let mut used = 0usize;
     for ch in left.chars() {
         let Some(w) = ch.width() else { continue };
@@ -646,7 +673,7 @@ pub(crate) fn paint_system_footer(
         for _ in 0..size.columns.saturating_sub(used + rw) {
             output.push(' ');
         }
-        output.push_str(SODA_IDLE_FG);
+        output.push_str(pal.idle_fg);
         output.push_str(right);
     } else {
         output.push_str("\x1b[K");

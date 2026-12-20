@@ -746,6 +746,7 @@ mod win_gui {
         height: i32,
         base_bgra: Vec<u8>,
         talk_bgra: Option<Vec<u8>>,
+        blink_bgra: Option<Vec<u8>>,
         anim_start: std::time::Instant,
         bounce_start: Option<std::time::Instant>,
         server_url: Option<String>,
@@ -1157,8 +1158,12 @@ mod win_gui {
                     sx -= 0.008 * speak_beat;
                     use_talk = speak_wave > 0.0 && st.talk_bgra.is_some();
                 }
+                let is_blinking =
+                    !use_talk && st.blink_bgra.is_some() && ((t_ms as u64) % 4200) < 160;
                 let src = if use_talk {
                     st.talk_bgra.as_deref().unwrap_or(&st.base_bgra)
+                } else if is_blinking {
+                    st.blink_bgra.as_deref().unwrap_or(&st.base_bgra)
                 } else {
                     &st.base_bgra
                 };
@@ -1169,6 +1174,26 @@ mod win_gui {
         if let Some((w, h, bgra)) = frame {
             unsafe { upload_portrait_bgra(hwnd, w, h, &bgra, false) };
         }
+    }
+
+    fn load_blink_variant_bgra(
+        character: &str,
+        target_h: u32,
+        expected_len: usize,
+    ) -> Option<Vec<u8>> {
+        let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
+        let parent = png_path.parent()?;
+        for name in ["blink.png", "close.png", "eye_close.png", "eyes_closed.png"] {
+            let cand = parent.join(name);
+            if cand.is_file()
+                && let Ok(bytes) = std::fs::read(&cand)
+                && let Ok((_, _, bgra)) = decode_scaled_bgra(&bytes, target_h)
+                && bgra.len() == expected_len
+            {
+                return Some(bgra);
+            }
+        }
+        None
     }
 
     fn load_talk_variant_bgra(
@@ -1406,6 +1431,11 @@ mod win_gui {
                         st.character_size,
                         st.base_bgra.len(),
                     );
+                    st.blink_bgra = load_blink_variant_bgra(
+                        &st.character,
+                        st.character_size,
+                        st.base_bgra.len(),
+                    );
                     st.bounce_start = Some(std::time::Instant::now());
                     if !new_icon.is_null() {
                         unsafe { set_tray_icon(hwnd, new_icon, true) };
@@ -1638,6 +1668,11 @@ mod win_gui {
                                         st.character_size,
                                         st.base_bgra.len(),
                                     );
+                                    st.blink_bgra = load_blink_variant_bgra(
+                                        &st.character,
+                                        st.character_size,
+                                        st.base_bgra.len(),
+                                    );
                                     st.bounce_start = Some(std::time::Instant::now());
                                     if !new_icon.is_null() {
                                         unsafe { set_tray_icon(hwnd, new_icon, true) };
@@ -1794,6 +1829,8 @@ mod win_gui {
             set_tray_icon(hwnd, tray_icon, false);
             let talk_bgra =
                 load_talk_variant_bgra(&initial_char, saved.character_size, base_bgra.len());
+            let blink_bgra =
+                load_blink_variant_bgra(&initial_char, saved.character_size, base_bgra.len());
             PORTRAIT_STATE.with(|cell| {
                 *cell.borrow_mut() = Some(PortraitState {
                     hwnd,
@@ -1807,6 +1844,7 @@ mod win_gui {
                     height: h,
                     base_bgra,
                     talk_bgra,
+                    blink_bgra,
                     anim_start: std::time::Instant::now(),
                     bounce_start: None,
                     server_url: server_url.map(ToOwned::to_owned),
@@ -1826,7 +1864,7 @@ mod win_gui {
             );
             ShowWindow(hwnd, SW_SHOW);
             SetTimer(hwnd, TIMER_ANIM_ID, 40, None);
-            SetTimer(hwnd, TIMER_LIVE_SYNC_ID, 5000, None);
+            SetTimer(hwnd, TIMER_LIVE_SYNC_ID, 2000, None);
             crate::windows_native_ui::trigger_live_sync_async();
             let mut msg: MSG = zeroed();
             loop {

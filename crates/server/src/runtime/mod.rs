@@ -849,6 +849,20 @@ impl ServerHandle {
                 }
             }
         }
+        let panes = self.shared.panes.clone();
+        let clients = self.shared.clients.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(30));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            interval.tick().await;
+            while clients.status() == lifecycle::Status::Running {
+                interval.tick().await;
+                if clients.status() != lifecycle::Status::Running {
+                    break;
+                }
+                let _ = panes.flush_pane_histories_internal().await;
+            }
+        });
         started
     }
     /// Cancelling this wait does not remove the manager or abandon its cleanup.

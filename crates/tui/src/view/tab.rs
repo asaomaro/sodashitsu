@@ -2217,6 +2217,39 @@ impl Viewer<'_> {
         if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
             return Ok(None);
         }
+        // Left-click on sidebar header toggles collapse; left-click on any non-active pane focuses it.
+        if mouse.kind == MouseKind::Down && mouse.button == 0 {
+            if let Ok(sz) = self.terminal.size()
+                && let (Some(sb), _, _) = chrome_regions(sz)
+                && mouse.x >= sb.column
+                && mouse.x < sb.column + sb.width
+                && mouse.y == sb.row
+            {
+                let _ = crate::screen::toggle_sidebar();
+                let exit = self.redraw().await?;
+                if exit.is_none() {
+                    self.resume_input()?;
+                }
+                return Ok(exit);
+            }
+            if let Some(hit_box) = self.boxes.iter().find(|entry| {
+                mouse.x >= entry.area.column
+                    && mouse.x < entry.area.column + entry.area.width
+                    && mouse.y >= entry.area.row
+                    && mouse.y < entry.area.row + entry.area.height
+            }) && Some(hit_box.pane) != self.active
+                && self.panes.contains_key(&hit_box.pane)
+            {
+                self.active = Some(hit_box.pane);
+                self.require_pane_choice = false;
+                self.arrangement_stopped_selection = None;
+                let exit = self.redraw().await?;
+                if exit.is_none() {
+                    self.resume_input()?;
+                }
+                return Ok(exit);
+            }
+        }
         if mouse.kind == MouseKind::Up
             && let BrowsePhase::Open(session) = &mut self.browse
         {

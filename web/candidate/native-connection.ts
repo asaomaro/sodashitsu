@@ -207,34 +207,27 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
   }
   async function request<M extends MethodName>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
     if (method === 'assistant.settings.get') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       return (await client.getAssistantSettings()) as ResultOf<M>;
     }
     if (method === 'assistant.settings.set') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const enabled = (params as ParamsOf<'assistant.settings.set'>).enabled;
       return (await client.setAssistantSettings(enabled)) as ResultOf<M>;
     }
     if (method === 'vscode.settings.get') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       return (await client.getVscodeSettings()) as ResultOf<M>;
     }
     if (method === 'vscode.settings.set') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const p = params as { enabled: boolean; allowInput: boolean; allowFit: boolean };
       return (await client.setVscodeSettings(p)) as ResultOf<M>;
     }
     if (method === 'agent_integration.set_auto_resume') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const enabled = Boolean((params as { enabled?: unknown }).enabled);
       return (await client.setAutoResume(enabled)) as ResultOf<M>;
     }
     if (method === 'server.sessions') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       return (await client.getServerSessions()) as ResultOf<M>;
     }
     if (method === 'server.stop') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       return (await client.stopServer()) as ResultOf<M>;
     }
     if (
@@ -244,27 +237,22 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       method === 'desktop.endpoint.trust' ||
       method === 'desktop.endpoint.revoke'
     ) {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const action = method.slice('desktop.endpoint.'.length) as 'status' | 'initialize' | 'required' | 'trust' | 'revoke';
       return (await client.desktopEndpoint(action, params)) as ResultOf<M>;
     }
     if (method === 'desktop.native_helper.start' || method === 'desktop.native_helper.stop') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const action = method === 'desktop.native_helper.start' ? 'start' : 'stop';
       const viewerId = String((params as { viewerId?: unknown }).viewerId ?? '');
       return (await client.desktopNativeHelper(action, viewerId)) as ResultOf<M>;
     }
     if (method === 'machine.pairing_requests') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       return (await client.getMachinePairingRequests()) as ResultOf<M>;
     }
     if (method === 'machine.reject_pairing') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const requestId = String((params as { requestId?: unknown; id?: unknown }).requestId ?? (params as { id?: unknown }).id ?? '');
       return (await client.rejectMachinePairingRequest(requestId)) as ResultOf<M>;
     }
     if (method === 'machine.list') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       return (await client.listMachines()) as ResultOf<M>;
     }
     if (
@@ -273,7 +261,6 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       method === 'assistant.reminder_ack' ||
       method === 'assistant.reminder_remove'
     ) {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const action = method === 'assistant.reminders'
         ? 'list'
         : method === 'assistant.reminder_save'
@@ -284,12 +271,18 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return (await client.assistantReminders(action, params)) as ResultOf<M>;
     }
     if (method === 'work.agent_requests' || method === 'work.agent_launch' || method === 'work.agent_reject') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const action = method === 'work.agent_requests' ? 'list' : method === 'work.agent_launch' ? 'launch' : 'reject';
       return (await client.workAgentRequests(action, params)) as ResultOf<M>;
     }
-    if (method === 'tab.set_perspective' || method === 'agent.usage_watch') {
-      return {} as ResultOf<M>;
+    if (method === 'tab.set_perspective') {
+      const p = (params ?? {}) as { tabId?: string; perspective?: unknown };
+      if (p.tabId) {
+        try { await client.viewerTabsApi('update', { id: p.tabId, perspective: p.perspective ?? null }); } catch { /* ignore */ }
+      }
+      return { ok: true } as ResultOf<M>;
+    }
+    if (method === 'agent.usage_watch') {
+      return { watching: true } as ResultOf<M>;
     }
     if (
       method === 'viewer_tabs.list' ||
@@ -594,9 +587,14 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const connection = client.connectionId;
       let { reply, snapshot } = await launch({ kind: 'add_tab', workspace_id: targetWs }, input.newCwd);
       let labelOutcomeUnknown = false;
-      if (input.label) {
+      const desiredLabel =
+        input.label ||
+        ((input as { nativeView?: { kind?: string } }).nativeView?.kind) ||
+        ((input as { plugin?: { pluginId?: string; viewId?: string } }).plugin?.viewId) ||
+        ((input as { plugin?: { pluginId?: string } }).plugin?.pluginId);
+      if (desiredLabel) {
         try { if (connection !== client.connectionId) throw new OperationError('stale_connection');
-          await edit({ op: 'rename_tab', tab_id: reply.tab_id, label: input.label });
+          await edit({ op: 'rename_tab', tab_id: reply.tab_id, label: desiredLabel });
           snapshot = view?.snapshot?.() ?? snapshot;
         } catch { labelOutcomeUnknown = true; }
       }

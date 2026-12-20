@@ -3780,6 +3780,43 @@ impl State {
                     };
                 let _ = reply.send(result);
             }
+            Job::SnapshotPaneText(id, reply) => {
+                let result = if let Some(slot) = self.slots.get(&id) {
+                    if let Some(handle) = &slot.handle {
+                        handle.info().await.map(|snap| snap.plain_text())
+                    } else if let Some(term) = &slot.terminal {
+                        TextSnapshot::read(term).map(|snap| snap.plain_text())
+                    } else {
+                        Ok(String::new())
+                    }
+                } else {
+                    Err(Error::NotFound)
+                };
+                let _ = reply.send(result);
+            }
+            Job::FlushPaneHistories(reply) => {
+                let history_dir = self.files.directory().join("pane-history");
+                let _ = std::fs::create_dir_all(&history_dir);
+                let mut saved = 0usize;
+                for (id, slot) in &self.slots {
+                    let text = if let Some(handle) = &slot.handle {
+                        handle.info().await.ok().map(|snap| snap.plain_text())
+                    } else if let Some(term) = &slot.terminal {
+                        TextSnapshot::read(term).ok().map(|snap| snap.plain_text())
+                    } else {
+                        None
+                    };
+                    if let Some(text) = text
+                        && !text.trim().is_empty()
+                    {
+                        let path = history_dir.join(format!("{id}.txt"));
+                        if std::fs::write(&path, text.as_bytes()).is_ok() {
+                            saved += 1;
+                        }
+                    }
+                }
+                let _ = reply.send(saved);
+            }
             Job::DesktopSelection(device, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.desktop_selection(device).await);

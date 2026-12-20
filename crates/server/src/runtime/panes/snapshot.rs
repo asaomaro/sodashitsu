@@ -60,6 +60,14 @@ impl TextSnapshot {
         }
         lines.join("\r\n")
     }
+
+    pub fn plain_text(&self) -> String {
+        let mut lines: Vec<&str> = self.screen.iter().map(|s| s.trim_end()).collect();
+        while lines.last().is_some_and(|line| line.is_empty()) {
+            lines.pop();
+        }
+        lines.join("\n")
+    }
 }
 #[derive(Clone, Serialize)]
 pub(crate) struct ExitInfo {

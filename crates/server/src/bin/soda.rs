@@ -15,7 +15,7 @@ mod launch;
 #[path = "soda/voice.rs"]
 mod voice;
 
-const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--origin URL ...] [--shell PATH] [--scrollback N] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 enum Action {
     Serve {
         config: Config,
@@ -53,6 +53,16 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
     let mut extra_origins = Vec::new();
     let mut rest = rest.iter();
     while let Some(flag) = rest.next() {
+        if serve
+            && (flag == "--desktop"
+                || flag == "--desktop-input"
+                || flag == "--desktop-clipboard"
+                || flag == "--desktop-resize"
+                || flag == "--desktop-unlock"
+                || flag == "--pane-history")
+        {
+            continue;
+        }
         let value = rest.next().ok_or(())?;
         if flag == "--state-dir" && directory.is_none() {
             directory = Some(PathBuf::from(value));
@@ -76,7 +86,8 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
             listen = Some(address);
         } else if serve && flag == "--origin" && extra_origins.len() < 16 {
             extra_origins.push(value.to_str().ok_or(())?.to_owned());
-        } else if serve && (flag == "--shell" || flag == "--scrollback") {
+        } else if serve && (flag == "--shell" || flag == "--scrollback" || flag == "--worktree-dir")
+        {
             let _ = value.to_str().ok_or(())?;
         } else if serve && flag == "--tls-cert" && certificate.is_none() {
             certificate = Some(PathBuf::from(value));
