@@ -832,20 +832,24 @@ pub fn speak_text_async(text: String, prefs: NativePreferences) {
     if let Ok(mut guard) = VOICE_STOP.lock() {
         *guard = Some(stop.clone());
     }
+    let clean_text = strip_markdown_for_tts(&text);
+    if clean_text.is_empty() {
+        return;
+    }
     std::thread::spawn(move || {
         VOICE_SPEAKING.store(true, Ordering::Release);
         if prefs.voice_engine == "voicevox" {
             if let Ok(wav) = crate::windows_voice::voicevox_synthesize_http(
                 &prefs.voicevox_origin,
                 prefs.voicevox_style_id,
-                &text,
+                &clean_text,
             ) && !stop.load(Ordering::Acquire)
             {
                 let _ = crate::windows_voice::play_wav_bytes(&wav, &stop);
             }
         } else {
             let req = crate::os_speech::SpeechRequest {
-                text,
+                text: clean_text,
                 voice: None,
                 rate: crate::os_speech::DEFAULT_RATE,
                 volume: crate::os_speech::DEFAULT_VOLUME,
@@ -856,6 +860,31 @@ pub fn speak_text_async(text: String, prefs: NativePreferences) {
         }
         VOICE_SPEAKING.store(false, Ordering::Release);
     });
+}
+
+fn strip_markdown_for_tts(raw: &str) -> String {
+    let mut out = String::new();
+    let mut in_code = false;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code || trimmed.is_empty() {
+            continue;
+        }
+        let cleaned = trimmed
+            .trim_start_matches(['#', '>', '-', '*', ' '])
+            .replace(['`', '*', '_'], "");
+        if !cleaned.is_empty() {
+            if !out.is_empty() {
+                out.push('。');
+            }
+            out.push_str(&cleaned);
+        }
+    }
+    out.chars().take(400).collect()
 }
 
 fn app_data_dir() -> PathBuf {
@@ -1229,7 +1258,9 @@ pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> 
         fs::create_dir_all(parent).map_err(|e| format!("設定ディレクトリ作成失敗: {e}"))?;
     }
     let bytes = serde_json::to_vec_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
-    fs::write(&path, bytes).map_err(|e| format!("設定保存失敗: {e}"))
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, bytes).map_err(|e| format!("設定一時保存失敗: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("設定保存失敗: {e}"))
 }
 
 fn captain_name(character_id: &str) -> String {

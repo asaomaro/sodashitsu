@@ -101,6 +101,8 @@ fn ensure_tui_state_loaded() {
 
 #[cfg(target_os = "linux")]
 fn save_tui_state() {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt;
     let Some(path) = tui_state_path() else {
         return;
     };
@@ -112,7 +114,17 @@ fn save_tui_state() {
         "sidebar": SIDEBAR_ENABLED.load(AtomicOrdering::Relaxed),
     });
     if let Ok(bytes) = serde_json::to_vec(&body) {
-        let _ = std::fs::write(path, bytes);
+        let tmp = path.with_extension("json.tmp");
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)
+            && f.write_all(&bytes).is_ok()
+        {
+            let _ = std::fs::rename(&tmp, &path);
+        }
     }
 }
 

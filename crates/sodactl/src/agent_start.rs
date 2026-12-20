@@ -61,11 +61,7 @@ struct Options {
 }
 impl Options {
     fn parse(args: &[OsString]) -> Result<Self, Failure> {
-        let selector = args
-            .first()
-            .and_then(|s| s.to_str())
-            .and_then(IdSelector::parse)
-            .ok_or_else(invalid)?;
+        let first_str = args.first().and_then(|s| s.to_str()).ok_or_else(invalid)?;
         let split = args.iter().position(|s| s == "--").unwrap_or(args.len());
         let argv: Vec<String> = args
             .get(split.saturating_add(1)..)
@@ -77,19 +73,37 @@ impl Options {
             return Err(invalid());
         }
         let mut opts = client::option_pairs(&args[1..split], invalid)?;
+        let (selector, name) = if let Some(pane_opt) = opts.remove("--pane") {
+            let sel = pane_opt
+                .to_str()
+                .and_then(IdSelector::parse)
+                .ok_or_else(invalid)?;
+            let parsed_name = AgentName::parse(first_str).ok_or_else(invalid)?;
+            (sel, Some(parsed_name))
+        } else {
+            let sel = IdSelector::parse(first_str).ok_or_else(invalid)?;
+            let parsed_name = opts
+                .remove("--name")
+                .map(|v| v.to_str().and_then(AgentName::parse).ok_or_else(invalid))
+                .transpose()?;
+            (sel, parsed_name)
+        };
         let engine = opts
             .remove("--engine")
+            .or_else(|| opts.remove("--kind"))
             .and_then(|s| s.to_str())
             .and_then(AgentKind::parse)
             .ok_or_else(invalid)?;
-        let name = opts
-            .remove("--name")
-            .map(|v| v.to_str().and_then(AgentName::parse).ok_or_else(invalid))
-            .transpose()?;
-        let url = opts
+        let url_owned = opts
             .remove("--url")
-            .and_then(|s| s.to_str())
-            .ok_or_else(invalid)?;
+            .and_then(|s| s.to_str().map(str::to_owned))
+            .unwrap_or_else(|| {
+                std::env::var("SODACTL_URL")
+                    .or_else(|_| std::env::var("SODA_SERVER_URL"))
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
+            });
         let ca = opts.remove("--ca-file").map(Path::new);
         let millis = match opts.remove("--timeout") {
             None => 30_000,
@@ -103,7 +117,7 @@ impl Options {
         if !opts.is_empty() {
             return Err(invalid());
         }
-        let (url, ca) = client::server(url, ca)?;
+        let (url, ca) = client::server(&url_owned, ca)?;
         Ok(Self {
             selector,
             engine,

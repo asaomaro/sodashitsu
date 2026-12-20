@@ -849,6 +849,12 @@ fn route_key(
                 b"E" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
                     ToolsPanelKind::Extensions,
                 ))),
+                b"!" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Notifications,
+                ))),
+                b"@" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                    ToolsPanelKind::Connections,
+                ))),
                 b"U" if tab_action_allowed => {
                     Some(Action::TabManagement(TabManagementKey::WorkspaceOrganize))
                 }

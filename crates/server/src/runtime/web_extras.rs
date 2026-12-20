@@ -1730,6 +1730,26 @@ async fn assistant_chat_poll(State(shared): State<Arc<Shared>>, headers: HeaderM
     .into_response()
 }
 
+fn is_device_disabled(state_dir: &Path, headers: &HeaderMap) -> bool {
+    let Some(dev_id) = headers
+        .get("x-soda-device-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return false;
+    };
+    fs::read(state_dir.join(ASSISTANT_DISABLED_DEVICES_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| {
+            v.get("devices")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().any(|item| item.as_str() == Some(dev_id)))
+        })
+        .unwrap_or(false)
+}
+
 async fn assistant_chat_send(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -1737,6 +1757,9 @@ async fn assistant_chat_send(
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if is_device_disabled(shared.files.directory(), &headers) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     let text = req.text.trim();
     if text.is_empty() || text.len() > 8192 {

@@ -172,7 +172,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
         return client::run(args);
     }
     let mut stdout = io::stdout().lock();
-    if args.len() == 1 && args[0] == "--help" {
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "help") {
         writeln!(stdout, "{}", usage()).map_err(Failure::io)?;
         writeln!(
             stdout,
@@ -294,7 +294,8 @@ fn handle_result(result: Result<ExitCode, Failure>) -> ExitCode {
     match result {
         Ok(code) => code,
         Err(error) => {
-            let value = json!({"error":{"name":error.name,"message":error.message}});
+            let value =
+                json!({"error":{"name":error.name,"code":error.name,"message":error.message}});
             let _ = writeln!(io::stderr().lock(), "{value}");
             ExitCode::from(error.code)
         }

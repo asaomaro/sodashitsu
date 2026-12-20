@@ -355,6 +355,65 @@ fn main() -> ExitCode {
     }
     #[cfg(target_os = "linux")]
     if let Some((command, options)) = args.split_first()
+        && command == "session"
+    {
+        let default_dir = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+            .map(|b| b.join("sodashitsu-rust"))
+            .unwrap_or_else(|| PathBuf::from("/tmp/sodashitsu-rust"));
+        let sub = options.first().and_then(|s| s.to_str()).unwrap_or("");
+        let state_dir = match options.get(1..) {
+            Some([flag, dir]) if flag == "--state-dir" => PathBuf::from(dir),
+            _ => default_dir,
+        };
+        if sub == "list" {
+            let mut items = Vec::new();
+            let serve_info: Option<serde_json::Value> = std::fs::read(state_dir.join("serve.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok());
+            items.push(serde_json::json!({
+                "name": "default",
+                "stateDir": state_dir.to_string_lossy(),
+                "serve": serve_info,
+            }));
+            if let Ok(rd) = std::fs::read_dir(state_dir.join("sessions")) {
+                for ent in rd.flatten() {
+                    if ent.path().is_dir() {
+                        let s_info: Option<serde_json::Value> =
+                            std::fs::read(ent.path().join("serve.json"))
+                                .ok()
+                                .and_then(|b| serde_json::from_slice(&b).ok());
+                        items.push(serde_json::json!({
+                            "name": ent.file_name().to_string_lossy(),
+                            "stateDir": ent.path().to_string_lossy(),
+                            "serve": s_info,
+                        }));
+                    }
+                }
+            }
+            println!("{}", serde_json::json!({ "sessions": items }));
+            return ExitCode::SUCCESS;
+        } else if sub == "stop" {
+            if let Ok(bytes) = std::fs::read(state_dir.join("serve.json"))
+                && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
+                && let Some(pid) = val.get("pid").and_then(serde_json::Value::as_i64)
+            {
+                let _ = nix::sys::signal::kill(
+                    nix::unistd::Pid::from_raw(pid as i32),
+                    nix::sys::signal::Signal::SIGTERM,
+                );
+                println!("{}", serde_json::json!({ "stopped": true, "pid": pid }));
+                return ExitCode::SUCCESS;
+            }
+            eprintln!("soda: no running session recorded in serve.json");
+            return ExitCode::from(1);
+        }
+        eprintln!("Usage: soda session list|stop [--state-dir ABS]");
+        return ExitCode::from(2);
+    }
+    #[cfg(target_os = "linux")]
+    if let Some((command, options)) = args.split_first()
         && command == "handoff"
     {
         let state_dir = match options {

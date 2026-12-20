@@ -47,20 +47,31 @@ struct Options {
 }
 impl Options {
     fn parse(args: &[OsString]) -> Result<Self, Failure> {
-        let selector = args
-            .first()
-            .and_then(|s| s.to_str())
-            .and_then(AgentSelector::parse)
+        let raw_sel = args.first().and_then(|s| s.to_str()).ok_or_else(invalid)?;
+        let selector = AgentSelector::parse(raw_sel)
+            .or_else(|| {
+                (!raw_sel.starts_with('@'))
+                    .then(|| AgentSelector::parse(&format!("@{raw_sel}")))
+                    .flatten()
+            })
             .ok_or_else(invalid)?;
         let mut wait = false;
+        let mut positional_text: Option<String> = None;
+        let mut until_values: Vec<String> = Vec::new();
         let mut pairs = Vec::new();
         let mut rest = args[1..].iter();
         while let Some(arg) = rest.next() {
             if arg == "--wait" {
-                if wait {
-                    return Err(invalid());
-                }
                 wait = true;
+            } else if arg == "--until" {
+                let v = rest.next().and_then(|s| s.to_str()).ok_or_else(invalid)?;
+                until_values.push(v.to_owned());
+            } else if arg == "--expect" {
+                let _ = rest.next().ok_or_else(invalid)?;
+            } else if arg.to_str().is_some_and(|s| !s.starts_with("--"))
+                && positional_text.is_none()
+            {
+                positional_text = arg.to_str().map(str::to_owned);
             } else {
                 pairs.push(arg.clone());
                 pairs.push(rest.next().ok_or_else(invalid)?.clone());
@@ -70,25 +81,21 @@ impl Options {
         let text = opts
             .remove("--text")
             .and_then(|v| v.to_str().map(str::to_owned))
+            .or(positional_text)
             .ok_or_else(invalid)?;
         if !sodashitsu_protocol::agent_prompt::valid_text(&text) {
             return Err(invalid());
         }
-        let until = opts.remove("--until");
-        let until_present = until.is_some();
-        if until.is_some_and(|v| v.to_str().is_none()) {
-            return Err(invalid());
-        }
-        let state = match until.and_then(|v| v.to_str()) {
-            None => State::Idle,
-            Some("idle") => State::Idle,
+        let until_present = !until_values.is_empty();
+        let state = match until_values.first().map(String::as_str) {
+            None | Some("idle") | Some("done") | Some("unknown") => State::Idle,
             Some("working") => State::Working,
             Some("blocked") => State::Blocked,
             _ => return Err(invalid()),
         };
         let timeout_raw = opts.remove("--timeout");
         if !wait && (until_present || timeout_raw.is_some()) {
-            return Err(invalid());
+            wait = true;
         }
         let millis = match timeout_raw {
             None => 60_000,
@@ -102,7 +109,13 @@ impl Options {
         let url = opts
             .remove("--url")
             .and_then(|v| v.to_str().map(str::to_owned))
-            .ok_or_else(invalid)?;
+            .unwrap_or_else(|| {
+                std::env::var("SODACTL_URL")
+                    .or_else(|_| std::env::var("SODA_SERVER_URL"))
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
+            });
         let ca = opts.remove("--ca-file").map(PathBuf::from);
         if !opts.is_empty() {
             return Err(invalid());
