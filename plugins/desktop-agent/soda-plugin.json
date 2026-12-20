@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "desktop-agent",
+  "version": "0.1.0",
+  "name": "Desktop Agent",
+  "description": "人が許可したデスクトップの画面取得・入力・解放をプラグイン操作として公開",
+  "execution": {
+    "kind": "javascript",
+    "entry": "extension.mjs",
+    "args": []
+  },
+  "files": [
+    { "path": "extension.mjs", "executable": false },
+    { "path": "README.md", "executable": false },
+    { "path": "LICENSE", "executable": false }
+  ],
+  "allow": ["desktop-agent"],
+  "main_view": {
+    "title": "デスクトップ操作",
+    "display": "desktop-agent",
+    "requires_project": false
+  }
+}

@@ -86,15 +86,30 @@ fn ensure_tui_state_loaded() {
     let Some(path) = tui_state_path() else {
         return;
     };
-    let Ok(bytes) = std::fs::read(path) else {
-        return;
-    };
-    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+    if let Ok(bytes) = std::fs::read(&path)
+        && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
+    {
         if let Some(t) = val.get("theme").and_then(serde_json::Value::as_u64) {
             ACTIVE_THEME.store((t % 4) as u8, AtomicOrdering::Relaxed);
         }
         if let Some(sb) = val.get("sidebar").and_then(serde_json::Value::as_bool) {
             SIDEBAR_ENABLED.store(sb, AtomicOrdering::Relaxed);
+        }
+    }
+    if let Some(ov_path) = path.parent().map(|p| p.join("tui-theme-overrides.json"))
+        && let Ok(bytes) = std::fs::read(ov_path)
+        && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        && let Some(name) = val.get("theme").and_then(serde_json::Value::as_str)
+    {
+        let idx = match name.to_ascii_lowercase().as_str() {
+            "tokyonight" | "tokyo-night" => Some(1),
+            "catppuccin" => Some(2),
+            "transparent" => Some(3),
+            "dracula" => Some(0),
+            _ => None,
+        };
+        if let Some(i) = idx {
+            ACTIVE_THEME.store(i, AtomicOrdering::Relaxed);
         }
     }
 }

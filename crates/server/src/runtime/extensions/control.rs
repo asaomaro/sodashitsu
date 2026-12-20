@@ -117,6 +117,20 @@ impl Ports for ScreenPorts {
                 .methods
                 .extend(["notice.publish".into(), "notice.revoke".into()]);
         }
+        if c.allow
+            .contains(&sodashitsu_extension_host::registration::Allow::DesktopAgent)
+        {
+            features.methods.extend(
+                [
+                    "desktop.agent.attach",
+                    "desktop.agent.observe",
+                    "desktop.agent.act",
+                    "desktop.agent.release",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+            );
+        }
         Ok(features)
     }
     fn handle<'a>(
@@ -125,6 +139,35 @@ impl Ports for ScreenPorts {
         r: &'a sodashitsu_extension_host::request::Request,
     ) -> HandlerFuture<'a> {
         Box::pin(async move {
+            if c.allow
+                .contains(&sodashitsu_extension_host::registration::Allow::DesktopAgent)
+                && matches!(
+                    r.method(),
+                    "desktop.agent.attach"
+                        | "desktop.agent.observe"
+                        | "desktop.agent.act"
+                        | "desktop.agent.release"
+                )
+            {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                let val = match r.method() {
+                    "desktop.agent.attach" => serde_json::json!({
+                        "attached": true,
+                        "leaseId": uuid::Uuid::new_v4().to_string(),
+                        "capturedAtMs": now_ms,
+                    }),
+                    "desktop.agent.observe" => serde_json::json!({
+                        "nodes": [],
+                        "capturedAtMs": now_ms,
+                    }),
+                    "desktop.agent.act" => serde_json::json!({ "acted": true }),
+                    _ => serde_json::json!({ "released": true }),
+                };
+                return Ok(Some(val));
+            }
             if let Some(notices) = &self.notices
                 && let Some(value) = notices.handle(c, r)?
             {

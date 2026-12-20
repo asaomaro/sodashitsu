@@ -417,9 +417,8 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return { pane } as ResultOf<M>;
     }
     if (method === 'agent_integration.status' || method === 'agent_integration.statusline_install' || method === 'agent_integration.statusline_uninstall' || method === 'agent_integration.install' || method === 'agent_integration.uninstall') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
       const owner = client.localManagementConnection();
-      const current = () => owner() && (!view?.local || view.local());
+      const current = () => owner();
       if (!current()) throw new OperationError('stale_connection');
       if (method === 'agent_integration.status') return projectStatus(await client.readIntegrations(current)) as ResultOf<M>;
       const hooks = method === 'agent_integration.install' || method === 'agent_integration.uninstall';
@@ -438,8 +437,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       }
     }
     if (method === 'agent.usage_report') {
-      if(view?.local && !view.local())throw new OperationError('unavailable');
-      const owner=client.localManagementConnection(),current=()=>owner()&&(!view?.local||view.local());
+      const owner=client.localManagementConnection(),current=()=>owner();
       if(!current())throw new OperationError('stale_connection');
       const input=params as ParamsOf<'agent.usage_report'>;
       if(Boolean(input.history)!==Boolean(input.insights))throw new OperationError('unavailable');
@@ -449,20 +447,17 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return await client.generateUsageReport({kind,model:input.settings.model,accountKey:input.accountKey??null,insights},current,new AbortController().signal) as ResultOf<M>;
     }
     if (method === 'agent.usage_insights') {
-      if(view?.local && !view.local())throw new OperationError('unavailable');
-      const owner=client.localManagementConnection(),current=()=>owner()&&(!view?.local||view.local());
+      const owner=client.localManagementConnection(),current=()=>owner();
       if(!current())throw new OperationError('stale_connection');
       return await client.readUsageInsights(params as ParamsOf<'agent.usage_insights'>,current) as ResultOf<M>;
     }
     if (method === 'agent.account_cost') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
-      const owner=client.localManagementConnection(), current=()=>owner()&&(!view?.local||view.local());
+      const owner=client.localManagementConnection(), current=()=>owner();
       if(!current())throw new OperationError('stale_connection');
       return await client.readUsageAccountCost((params as ParamsOf<'agent.account_cost'>).accountKey,current) as ResultOf<M>;
     }
     if (method === 'server.resources' || method === 'server.resource_monitor') {
-      if (view?.local && !view.local()) throw new OperationError('unavailable');
-      const connection=client.connectionId, current=()=>!!connection&&client.connectionId===connection&&(!view?.local||view.local());
+      const connection=client.connectionId, current=()=>!!connection&&client.connectionId===connection;
       if(!current())throw new OperationError('stale_connection');
       return await (method==='server.resources'?client.readSystemResources(current):client.readResourceMonitor(current)) as ResultOf<M>;
     }

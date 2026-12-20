@@ -1121,6 +1121,18 @@ mod win_gui {
     }
 
     fn tick_portrait_animation(hwnd: HWND) {
+        let fs_active = is_other_app_fullscreen(hwnd);
+        crate::windows_native_ui::set_fullscreen_active(fs_active);
+        if fs_active {
+            let hide = PORTRAIT_STATE.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .is_some_and(|st| st.hide_on_fullscreen)
+            });
+            if hide {
+                return;
+            }
+        }
         let frame = PORTRAIT_STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
             let st = guard.as_mut()?;

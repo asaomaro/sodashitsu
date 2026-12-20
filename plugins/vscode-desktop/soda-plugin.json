@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "id": "vscode-desktop",
+  "version": "0.1.0",
+  "name": "VSCode Desktop (CDP · 実験版)",
+  "description": "起動済みデスクトップVSCodeの描画面をCDPで共有する実験版",
+  "execution": {
+    "kind": "javascript",
+    "entry": "extension.mjs",
+    "args": []
+  },
+  "files": [
+    { "path": "extension.mjs", "executable": false },
+    { "path": "cdp-client.mjs", "executable": false },
+    { "path": "cdp-bridge.mjs", "executable": false },
+    { "path": "resident-bridge.mjs", "executable": false },
+    { "path": "cdp-launcher.mjs", "executable": false },
+    { "path": "README.md", "executable": false },
+    { "path": "LICENSE", "executable": false }
+  ],
+  "allow": ["script-html"],
+  "main_view": {
+    "title": "VSCode Desktop",
+    "display": "vscode-desktop",
+    "requires_project": false
+  },
+  "views": [
+    {
+      "id": "desktop",
+      "title": "VSCode Desktop",
+      "targets": ["tab"],
+      "placements": ["right", "left", "top", "bottom", "float"],
+      "requires_project": false
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "commit-graph",
+  "version": "0.1.2",
+  "name": "Commit Graph",
+  "description": "PJのコミット履歴を読み取り専用で表示する汎用ビュー",
+  "execution": {
+    "kind": "javascript",
+    "entry": "extension.mjs",
+    "args": []
+  },
+  "files": [
+    { "path": "extension.mjs", "executable": false },
+    { "path": "README.md", "executable": false },
+    { "path": "LICENSE", "executable": false }
+  ],
+  "allow": [],
+  "main_view": {
+    "title": "コミットグラフ",
+    "display": "commit-graph",
+    "requires_project": true
+  },
+  "views": [
+    {
+      "id": "history",
+      "title": "コミットグラフ",
+      "targets": ["tab"],
+      "placements": ["right", "left", "top", "bottom", "float"],
+      "requires_project": true
+    }
+  ]
+}

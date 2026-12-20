@@ -229,7 +229,13 @@ static LAST_RECORD_STATUS: Mutex<Option<String>> = Mutex::new(None);
 static PENDING_CHAT_REPLIES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LAST_CHAT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static EMOTION_STATE: Mutex<Option<(std::time::Instant, u8)>> = Mutex::new(None);
+static FULLSCREEN_SUPPRESS: AtomicBool = AtomicBool::new(false);
+static PENDING_SPEAKERS: Mutex<Option<Result<Vec<(u32, String)>, String>>> = Mutex::new(None);
 static LOCAL_REMINDERS: Mutex<Vec<(std::time::Instant, String)>> = Mutex::new(Vec::new());
+
+pub fn set_fullscreen_active(active: bool) {
+    FULLSCREEN_SUPPRESS.store(active, Ordering::Release);
+}
 
 /// Returns current transient emotion: 0 = neutral, 1 = happy, 2 = alert.
 pub fn current_emotion() -> u8 {
@@ -760,12 +766,44 @@ pub fn handle_live_sync_message() {
     let prefs = UI.with(|cell| cell.borrow().as_ref().map(|ui| ui.prefs.clone()));
     if let Some(notice) = unseen {
         trigger_emotion(2, 4);
-        show_notice_popup(&notice.title, &notice.message);
-        if let Some(p) = prefs
-            && p.voice_enabled
-        {
-            speak_text_async(format!("{}。{}", notice.title, notice.message), p);
+        let suppress = prefs.as_ref().is_some_and(|p| p.hide_on_fullscreen)
+            && FULLSCREEN_SUPPRESS.load(Ordering::Acquire);
+        if !suppress {
+            show_notice_popup(&notice.title, &notice.message);
+            if let Some(p) = prefs
+                && p.voice_enabled
+            {
+                speak_text_async(format!("{}。{}", notice.title, notice.message), p);
+            }
         }
+    }
+    if let Ok(mut sp) = PENDING_SPEAKERS.lock()
+        && let Some(res) = sp.take()
+    {
+        UI.with(|cell| {
+            if let Some(s) = cell
+                .borrow_mut()
+                .as_mut()
+                .and_then(|ui| ui.settings.as_mut())
+            {
+                match res {
+                    Ok(list) if !list.is_empty() => {
+                        if !list.iter().any(|(id, _)| *id == s.draft.voicevox_style_id) {
+                            s.draft.voicevox_style_id = list[0].0;
+                        }
+                        s.status_text = format!("VOICEVOX話者を{}件取得しました。", list.len());
+                        s.voicevox_speakers = list;
+                    }
+                    Ok(_) => {
+                        s.status_text = "VOICEVOX話者が見つかりませんでした。".to_owned();
+                    }
+                    Err(msg) => {
+                        s.status_text = msg;
+                    }
+                }
+            }
+        });
+        redraw_settings();
     }
     let new_replies: Vec<String> = PENDING_CHAT_REPLIES
         .lock()
@@ -4730,45 +4768,41 @@ unsafe extern "system" fn settings_wnd_proc(
                         redraw_settings();
                     }
                     SettingsAction::VoiceFetchSpeakers => {
-                        let origin = UI.with(|cell| {
-                            cell.borrow()
+                        let (origin, portrait_raw) = UI.with(|cell| {
+                            let guard = cell.borrow();
+                            let o = guard
                                 .as_ref()
                                 .and_then(|ui| ui.settings.as_ref())
-                                .map(|s| s.draft.voicevox_origin.clone())
+                                .map(|s| s.draft.voicevox_origin.clone());
+                            let h = guard
+                                .as_ref()
+                                .map(|ui| ui.portrait_hwnd as usize)
+                                .unwrap_or(0);
+                            (o, h)
                         });
                         if let Some(origin) = origin {
-                            let res = crate::windows_voice::voicevox_speakers_http(&origin);
                             UI.with(|cell| {
                                 if let Some(s) = cell
                                     .borrow_mut()
                                     .as_mut()
                                     .and_then(|ui| ui.settings.as_mut())
                                 {
-                                    match res {
-                                        Ok(list) if !list.is_empty() => {
-                                            if !list
-                                                .iter()
-                                                .any(|(id, _)| *id == s.draft.voicevox_style_id)
-                                            {
-                                                s.draft.voicevox_style_id = list[0].0;
-                                            }
-                                            s.status_text = format!(
-                                                "VOICEVOX話者を{}件取得しました。",
-                                                list.len()
-                                            );
-                                            s.voicevox_speakers = list;
-                                        }
-                                        Ok(_) => {
-                                            s.status_text =
-                                                "VOICEVOX話者が見つかりませんでした。".to_owned();
-                                        }
-                                        Err(e) => {
-                                            s.status_text = e.message().to_owned();
-                                        }
-                                    }
+                                    s.status_text = "VOICEVOX話者を取得しています...".to_owned();
                                 }
                             });
                             redraw_settings();
+                            std::thread::spawn(move || {
+                                let res = crate::windows_voice::voicevox_speakers_http(&origin)
+                                    .map_err(|e| e.message().to_owned());
+                                if let Ok(mut sp) = PENDING_SPEAKERS.lock() {
+                                    *sp = Some(res);
+                                }
+                                if portrait_raw != 0 {
+                                    unsafe {
+                                        PostMessageW(portrait_raw as HWND, WM_LIVE_SYNC, 0, 0);
+                                    }
+                                }
+                            });
                         }
                     }
                     SettingsAction::VoiceSpeakerPrev | SettingsAction::VoiceSpeakerNext => {
