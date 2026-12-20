@@ -390,6 +390,15 @@ impl PanelState {
                 let marker = if i == self.selected { ">" } else { " " };
                 v.push(format!("{marker} {text}"));
             }
+            v.push(String::new());
+            v.push("--- キーバインド & マウス操作 ---".into());
+            v.push("  Ctrl-B ? : ヘルプ       Ctrl-B g : 移動 (Goto)".into());
+            v.push("  Ctrl-B r : リソース監視 Ctrl-B $ : 利用状況".into());
+            v.push("  Ctrl-B s : 設定         Ctrl-B C : 会話ログ".into());
+            v.push("  Ctrl-B E : 拡張機能     Ctrl-B z : ズーム切替".into());
+            v.push(
+                "  左クリック: サイドバー開閉(«)・WS/タブ切替・ペイン切替・[│][─][□]操作".into(),
+            );
             if !self.lines.is_empty() {
                 v.push(String::new());
                 v.extend(self.lines.iter().cloned());

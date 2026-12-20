@@ -592,7 +592,11 @@ pub(crate) fn paint_sidebar(
     let pal = current_palette();
     let inner_w = area.width.saturating_sub(1);
     let mut rows: Vec<(bool, bool, String)> = Vec::new(); // (is_header, is_active, text)
-    rows.push((true, false, " « ▾ Workspaces".to_owned()));
+    rows.push((
+        true,
+        false,
+        format!(" « ▾ Workspaces ({})", workspaces.len()),
+    ));
     for (idx, (id, label)) in workspaces.iter().enumerate() {
         let active = *id == active_workspace;
         let branch_prefix = if label.contains('(') {

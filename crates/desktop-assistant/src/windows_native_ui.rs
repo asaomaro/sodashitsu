@@ -228,7 +228,48 @@ static RECORD_CTRL: Mutex<Option<crate::audio_recording::RecordControl>> = Mutex
 static LAST_RECORD_STATUS: Mutex<Option<String>> = Mutex::new(None);
 static PENDING_CHAT_REPLIES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LAST_CHAT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static EMOTION_STATE: Mutex<Option<(std::time::Instant, u8)>> = Mutex::new(None);
 static LOCAL_REMINDERS: Mutex<Vec<(std::time::Instant, String)>> = Mutex::new(Vec::new());
+
+/// Returns current transient emotion: 0 = neutral, 1 = happy, 2 = alert.
+pub fn current_emotion() -> u8 {
+    if let Ok(mut guard) = EMOTION_STATE.lock() {
+        if let Some((until, code)) = *guard {
+            if std::time::Instant::now() < until {
+                return code;
+            }
+            *guard = None;
+        }
+    }
+    0
+}
+
+fn trigger_emotion(code: u8, secs: u64) {
+    if let Ok(mut guard) = EMOTION_STATE.lock() {
+        *guard = Some((
+            std::time::Instant::now() + std::time::Duration::from_secs(secs),
+            code,
+        ));
+    }
+}
+
+fn append_clipboard_history(entry: &str) {
+    let trimmed = entry.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let path = app_data_dir().join("clipboard-history.json");
+    let mut items: Vec<String> = fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    items.retain(|x| x != trimmed);
+    items.insert(0, trimmed.chars().take(1024).collect());
+    items.truncate(20);
+    if let Ok(bytes) = serde_json::to_vec(&items) {
+        let _ = fs::write(&path, bytes);
+    }
+}
 
 pub fn check_due_local_reminders() {
     let now = std::time::Instant::now();
@@ -733,6 +774,7 @@ pub fn handle_live_sync_message() {
     }
     let prefs = UI.with(|cell| cell.borrow().as_ref().map(|ui| ui.prefs.clone()));
     if let Some(notice) = unseen {
+        trigger_emotion(2, 4);
         show_notice_popup(&notice.title, &notice.message);
         if let Some(p) = prefs
             && p.voice_enabled
@@ -746,6 +788,10 @@ pub fn handle_live_sync_message() {
         .map(|mut q| std::mem::take(&mut *q))
         .unwrap_or_default();
     if !new_replies.is_empty() {
+        trigger_emotion(1, 3);
+        if let Some(last) = new_replies.last() {
+            append_clipboard_history(last);
+        }
         UI.with(|cell| {
             if let Some(ui) = cell.borrow_mut().as_mut()
                 && let Some(b) = ui.bubble.as_mut()
@@ -5385,15 +5431,13 @@ unsafe extern "system" fn tools_wnd_proc(
                         if !notes_path.exists() {
                             let _ = fs::write(&notes_path, "# 操舵室 クイックメモ\r\n");
                         }
-                        let _ = std::process::Command::new("notepad.exe")
-                            .arg(&notes_path)
-                            .spawn();
+                        open_in_app_notes_window(&notes_path);
                         UI.with(|cell| {
                             if let Some(t) =
                                 cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
                             {
                                 t.status_text =
-                                    format!("メモを開きました: {}", notes_path.display());
+                                    format!("アプリ内メモを開きました: {}", notes_path.display());
                             }
                         });
                         redraw_tools();
@@ -5685,6 +5729,141 @@ unsafe extern "system" fn notice_wnd_proc(
         },
         WM_DESTROY => {
             NOTICE_POPUP.with(|cell| {
+                *cell.borrow_mut() = None;
+            });
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+struct NotesWinState {
+    hwnd: HWND,
+    edit_hwnd: HWND,
+    path: PathBuf,
+}
+
+thread_local! {
+    static NOTES_WIN: RefCell<Option<NotesWinState>> = const { RefCell::new(None) };
+    static NOTES_CLASS_REGISTERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn open_in_app_notes_window(path: &Path) {
+    let existing = NOTES_WIN.with(|cell| cell.borrow().as_ref().map(|n| n.hwnd));
+    if let Some(hwnd) = existing {
+        unsafe {
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+        }
+        return;
+    }
+    let class_name = wide("SodaNotesWindow");
+    let hinst = unsafe { GetModuleHandleW(null()) };
+    NOTES_CLASS_REGISTERED.with(|reg| {
+        if !reg.get() {
+            let wc = WNDCLASSW {
+                style: 0x0003,
+                lpfnWndProc: Some(notes_wnd_proc),
+                hInstance: hinst,
+                hCursor: unsafe { LoadCursorW(null_mut(), IDC_ARROW) },
+                lpszClassName: class_name.as_ptr(),
+                ..unsafe { zeroed() }
+            };
+            unsafe { RegisterClassW(&wc) };
+            reg.set(true);
+        }
+    });
+    let title = wide("操舵室 クイックメモ (閉じると自動保存)");
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_TOPMOST,
+            class_name.as_ptr(),
+            title.as_ptr(),
+            0x00CF_0000 | WS_VISIBLE,
+            120,
+            120,
+            460,
+            360,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null_mut(),
+        )
+    };
+    if hwnd.is_null() {
+        return;
+    }
+    let edit_class = wide("EDIT");
+    let content = fs::read_to_string(path).unwrap_or_default();
+    let content_w = wide(&content);
+    let edit_hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            edit_class.as_ptr(),
+            content_w.as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
+            0,
+            0,
+            440,
+            320,
+            hwnd,
+            null_mut(),
+            hinst,
+            null_mut(),
+        )
+    };
+    NOTES_WIN.with(|cell| {
+        *cell.borrow_mut() = Some(NotesWinState {
+            hwnd,
+            edit_hwnd,
+            path: path.to_path_buf(),
+        });
+    });
+}
+
+unsafe extern "system" fn notes_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    const WM_SIZE_MSG: u32 = 0x0005;
+    match msg {
+        WM_SIZE_MSG => {
+            let w = (lparam & 0xFFFF) as i32;
+            let h = ((lparam >> 16) & 0xFFFF) as i32;
+            NOTES_WIN.with(|cell| {
+                if let Some(n) = cell.borrow().as_ref()
+                    && !n.edit_hwnd.is_null()
+                {
+                    unsafe {
+                        SetWindowPos(n.edit_hwnd, null_mut(), 0, 0, w, h, SWP_NOZORDER);
+                    }
+                }
+            });
+            0
+        }
+        WM_CLOSE => {
+            NOTES_WIN.with(|cell| {
+                if let Some(n) = cell.borrow().as_ref()
+                    && !n.edit_hwnd.is_null()
+                {
+                    let len = unsafe { GetWindowTextLengthW(n.edit_hwnd) };
+                    if len >= 0 {
+                        let mut buf = vec![0u16; (len as usize) + 1];
+                        let copied = unsafe {
+                            GetWindowTextW(n.edit_hwnd, buf.as_mut_ptr(), buf.len() as i32)
+                        };
+                        let text = String::from_utf16_lossy(&buf[..copied.max(0) as usize]);
+                        let _ = fs::write(&n.path, text.as_bytes());
+                    }
+                }
+            });
+            unsafe { DestroyWindow(hwnd) };
+            0
+        }
+        WM_DESTROY => {
+            NOTES_WIN.with(|cell| {
                 *cell.borrow_mut() = None;
             });
             0

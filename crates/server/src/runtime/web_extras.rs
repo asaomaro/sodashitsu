@@ -1681,7 +1681,7 @@ async fn desktop_agent_action(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
     AxumPath(action): AxumPath<String>,
-    Json(_body): Json<Value>,
+    Json(body): Json<Value>,
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -1691,16 +1691,204 @@ async fn desktop_agent_action(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
     match action.as_str() {
-        "headless" => Json(json!({
-            "leaseId": format!("{:032x}{:011x}", Uuid::new_v4().as_u128(), now_ms & 0xfff_ffff_ffff),
-            "expiresAt": now_ms + 300_000,
-        }))
-        .into_response(),
-        "ui_act" | "act" => Json(json!({ "acted": true })).into_response(),
-        "ui_observe" | "observe" => Json(json!({ "nodes": [], "capturedAtMs": now_ms })).into_response(),
+        "headless" => {
+            let pane_count = shared
+                .panes
+                .current()
+                .ok()
+                .map(|d| {
+                    d.snapshot()
+                        .workspaces
+                        .iter()
+                        .flat_map(|w| w.tabs.iter())
+                        .map(|t| t.panes.len())
+                        .sum::<usize>()
+                })
+                .unwrap_or(0);
+            Json(json!({
+                "leaseId": format!("{:032x}{:011x}", Uuid::new_v4().as_u128(), now_ms & 0xfff_ffff_ffff),
+                "expiresAt": now_ms + 300_000,
+                "paneCount": pane_count,
+            }))
+            .into_response()
+        }
+        "ui_act" | "act" => {
+            let text = body
+                .get("text")
+                .or_else(|| body.get("input"))
+                .and_then(Value::as_str);
+            let target = body
+                .get("paneId")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .or_else(|| {
+                    shared
+                        .panes
+                        .current()
+                        .ok()
+                        .and_then(|d| d.snapshot().focus.as_ref().map(|f| f.pane_id))
+                });
+            let mut acted = false;
+            if let (Some(pane_id), Some(t)) = (target, text) {
+                let bytes = format!("{t}\r").into_bytes();
+                acted = shared
+                    .panes
+                    .send_pane_input_internal(pane_id, bytes)
+                    .await
+                    .is_ok();
+            }
+            Json(json!({ "acted": acted, "paneId": target.map(|u| u.to_string()) })).into_response()
+        }
+        "ui_observe" | "observe" => {
+            let mut nodes = Vec::new();
+            let focus_pane = shared
+                .panes
+                .current()
+                .ok()
+                .and_then(|d| d.snapshot().focus.as_ref().map(|f| f.pane_id));
+            if let Ok(doc) = shared.panes.current() {
+                for ws in &doc.snapshot().workspaces {
+                    for tab in &ws.tabs {
+                        for pane in &tab.panes {
+                            nodes.push(json!({
+                                "role": "pane",
+                                "id": pane.id.to_string(),
+                                "workspaceId": ws.id.to_string(),
+                                "workspaceLabel": ws.label,
+                                "tabId": tab.id.to_string(),
+                                "tabLabel": tab.label,
+                                "label": pane.label,
+                                "focused": focus_pane == Some(pane.id),
+                            }));
+                        }
+                    }
+                }
+            }
+            let active_screen = if let Some(pid) = focus_pane {
+                shared
+                    .panes
+                    .snapshot_pane_text_internal(pid)
+                    .await
+                    .ok()
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            Json(json!({
+                "nodes": nodes,
+                "activeScreen": active_screen,
+                "capturedAtMs": now_ms
+            }))
+            .into_response()
+        }
         "release" | "attach" => Json(json!({ "ok": true })).into_response(),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+async fn sync_desktop_folder_checkpoints(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(dir_str) = body.get("path").and_then(Value::as_str) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let root = PathBuf::from(dir_str);
+    if !root.is_absolute() || !root.is_dir() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mut entries = Vec::new();
+    if let Ok(rd) = fs::read_dir(&root) {
+        for ent in rd.flatten().take(500) {
+            if let Ok(meta) = ent.metadata() {
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                entries.push(json!({
+                    "name": ent.file_name().to_string_lossy(),
+                    "isDir": meta.is_dir(),
+                    "size": meta.len(),
+                    "mtimeSec": mtime,
+                }));
+            }
+        }
+    }
+    let checkpoint_id = Uuid::new_v4().to_string();
+    let payload = json!({
+        "checkpointId": checkpoint_id,
+        "path": root.to_string_lossy(),
+        "entries": entries,
+    });
+    if let Ok(bytes) = serde_json::to_vec(&payload) {
+        let _ = atomic_write_json(
+            shared.files.directory(),
+            DESKTOP_FOLDER_CHECKPOINTS_FILE,
+            &bytes,
+        );
+    }
+    Json(payload).into_response()
+}
+
+async fn close_workspace_with_worktrees(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(ws_id): AxumPath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(id) = Uuid::parse_str(ws_id.trim()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let remove_wt = body
+        .get("closeLinkedWorktrees")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let ws_cwd = shared.panes.current().ok().and_then(|d| {
+        d.snapshot()
+            .workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| {
+                w.tabs
+                    .iter()
+                    .flat_map(|t| t.panes.iter())
+                    .find_map(|p| match &p.content {
+                        sodashitsu_domain::PaneContent::Terminal { cwd, .. } => Some(cwd.clone()),
+                        _ => None,
+                    })
+            })
+    });
+    let mut worktree_removed = false;
+    if remove_wt
+        && let Some(cwd) = ws_cwd
+        && let Ok(wt_path) = validate_linked_worktree_path(&cwd)
+    {
+        let out = tokio::task::spawn_blocking(move || {
+            Command::new("git")
+                .arg("-C")
+                .arg(&wt_path)
+                .args(["worktree", "remove", "--force"])
+                .arg(&wt_path)
+                .output()
+        })
+        .await;
+        worktree_removed = matches!(out, Ok(Ok(o)) if o.status.success());
+    }
+    Json(json!({
+        "ok": true,
+        "workspaceId": id.to_string(),
+        "worktreeRemoved": worktree_removed,
+    }))
+    .into_response()
 }
 
 async fn stop_server(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
@@ -1893,6 +2081,14 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             get(get_desktop_folder_checkpoints)
                 .post(post_desktop_folder_checkpoints)
                 .layer(DefaultBodyLimit::max(65536)),
+        )
+        .route(
+            "/api/v1/desktop/folder-checkpoints/sync",
+            post(sync_desktop_folder_checkpoints).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/close-with-worktrees",
+            post(close_workspace_with_worktrees).layer(DefaultBodyLimit::max(4096)),
         )
         .route(
             "/api/v1/desktop/monitor-restore",

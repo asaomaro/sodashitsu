@@ -1158,6 +1158,12 @@ mod win_gui {
                     sx -= 0.008 * speak_beat;
                     use_talk = speak_wave > 0.0 && st.talk_bgra.is_some();
                 }
+                let emotion = crate::windows_native_ui::current_emotion();
+                if emotion != 0 && !use_talk {
+                    let emo_wave = (t_ms / 180.0).sin().abs();
+                    sy -= 0.025 * emo_wave;
+                    use_talk = st.talk_bgra.is_some();
+                }
                 let is_blinking =
                     !use_talk && st.blink_bgra.is_some() && ((t_ms as u64) % 4200) < 160;
                 let src = if use_talk {

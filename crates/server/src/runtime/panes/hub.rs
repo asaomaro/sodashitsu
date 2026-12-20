@@ -3824,6 +3824,43 @@ impl State {
                         }
                     }
                 }
+                // Live cwd tracking -> auto-update workspace label when still using auto-generated name
+                #[cfg(target_os = "linux")]
+                if let Ok(doc) = self.current() {
+                    let mut renames: Vec<(Uuid, String)> = Vec::new();
+                    for ws in &doc.snapshot().workspaces {
+                        let first_pane = ws.tabs.iter().flat_map(|t| t.panes.iter()).next();
+                        let Some(pane) = first_pane else { continue };
+                        let Some(handle) = self.slots.get(&pane.id).and_then(|s| s.handle.as_ref())
+                        else {
+                            continue;
+                        };
+                        let deadline = Instant::now() + std::time::Duration::from_millis(50);
+                        let Ok(live_cwd) = handle.directory_probe().working_directory(deadline)
+                        else {
+                            continue;
+                        };
+                        let live_cwd_str = live_cwd.to_string_lossy();
+                        let base_name = live_cwd.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                        let new_label = sodashitsu_domain::default_workspace_label(&live_cwd_str);
+                        let cur = ws.label.trim();
+                        let looks_auto = cur.is_empty()
+                            || (!base_name.is_empty()
+                                && (cur == base_name
+                                    || cur.starts_with(&format!("{base_name} ("))));
+                        if looks_auto && cur != new_label {
+                            renames.push((ws.id, new_label));
+                        }
+                    }
+                    for (workspace_id, label) in renames {
+                        let _ = self
+                            .edit(sodashitsu_domain::Edit::RenameWorkspace {
+                                workspace_id,
+                                label,
+                            })
+                            .await;
+                    }
+                }
                 let _ = reply.send(saved);
             }
             Job::DesktopSelection(device, reply) => {
