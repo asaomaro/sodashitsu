@@ -1598,14 +1598,29 @@ pub(super) async fn start(
     slots: Arc<Semaphore>,
     budget: RenderBudget,
     theme: Option<ThemeBinding>,
+    history_replay: Option<String>,
 ) -> Result<Handle> {
     let mut prepared = prepare_start(slots, budget).await?;
     if let Some(theme) = theme {
         prepared = prepared.with_theme(theme)?;
     }
+    if let Some(replay) = history_replay {
+        prepared = prepared.with_history_replay(&replay);
+    }
     prepared.activate(spec, files, None).await
 }
 impl PreparedStart {
+    pub(super) fn with_history_replay(mut self, text: &str) -> Self {
+        let lines: Vec<&str> = text.lines().collect();
+        let start = lines.len().saturating_sub(60);
+        let body = lines[start..].join("\r\n");
+        if !body.trim().is_empty() {
+            let banner = format!("\x1b[2m{body}\r\n--- restored history ---\x1b[0m\r\n");
+            let _ = self.terminal.feed(banner.as_bytes());
+        }
+        self
+    }
+
     pub(super) fn with_theme(mut self, mut theme: ThemeBinding) -> Result<Self> {
         theme.register();
         self.terminal

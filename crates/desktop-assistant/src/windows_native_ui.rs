@@ -492,6 +492,80 @@ fn http_post_loopback_json(
     serde_json::from_slice(&raw[header_end + 4..]).ok()
 }
 
+fn device_identity_fingerprint() -> String {
+    let path = app_data_dir().join("device-id.txt");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let trimmed = existing.trim();
+        if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return trimmed.to_owned();
+        }
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let pid = std::process::id() as u128;
+    let id = format!("{:032x}{:032x}", ts, pid.wrapping_mul(0x9e3779b97f4a7c15));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, &id);
+    id
+}
+
+pub fn start_sse_listener() {
+    static SSE_STARTED: AtomicBool = AtomicBool::new(false);
+    if SSE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let server_url = UI.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|ui| ui.prefs.server_url.clone())
+    });
+    let Some(url) = server_url else {
+        return;
+    };
+    let Ok(session) = std::env::var("SODA_SESSION") else {
+        return;
+    };
+    let device_id = device_identity_fingerprint();
+    std::thread::spawn(move || {
+        use std::io::{BufRead, Write};
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
+        use std::time::Duration;
+        let port = url
+            .strip_prefix("http://127.0.0.1:")
+            .or_else(|| url.strip_prefix("http://localhost:"))
+            .and_then(|s| s.split('/').next())
+            .and_then(|p| p.parse::<u16>().ok());
+        loop {
+            if let Some(port) = port {
+                let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+                if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+                    let req = format!(
+                        "GET /api/v1/assistant/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_session={session}\r\nX-Soda-Device-Id: {device_id}\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n"
+                    );
+                    if stream.write_all(req.as_bytes()).is_ok() {
+                        let reader = std::io::BufReader::new(stream);
+                        for line in reader.lines() {
+                            match line {
+                                Ok(l) if l.starts_with("data:") => {
+                                    trigger_live_sync_async();
+                                }
+                                Ok(_) => {}
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    });
+}
+
 pub fn trigger_live_sync_async() {
     if LIVE_POLLING.swap(true, Ordering::AcqRel) {
         return;

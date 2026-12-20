@@ -1377,13 +1377,107 @@ async fn get_wsl_host_resources(State(shared): State<Arc<Shared>>, headers: Head
                 .and_then(|v| v.parse::<f64>().ok())
         })
         .unwrap_or(0.0);
+    let win_host = if is_wsl {
+        static CACHE: OnceLock<Mutex<Option<(std::time::Instant, Value)>>> = OnceLock::new();
+        let lock = CACHE.get_or_init(|| Mutex::new(None));
+        let cached = lock.lock().ok().and_then(|g| {
+            g.as_ref()
+                .filter(|(t, _)| t.elapsed().as_secs() < 10)
+                .map(|(_, v)| v.clone())
+        });
+        if let Some(v) = cached {
+            Some(v)
+        } else {
+            let measured = tokio::task::spawn_blocking(|| {
+                let out = Command::new("/mnt/c/Windows/System32/wbem/WMIC.exe")
+                    .args([
+                        "OS",
+                        "get",
+                        "FreePhysicalMemory,TotalVisibleMemorySize",
+                        "/Value",
+                    ])
+                    .output()
+                    .ok()?;
+                let s = String::from_utf8_lossy(&out.stdout);
+                let mut free_kb = 0u64;
+                let mut total_kb = 0u64;
+                for line in s.lines() {
+                    let line = line.trim();
+                    if let Some(v) = line.strip_prefix("FreePhysicalMemory=") {
+                        free_kb = v.trim().parse().unwrap_or(0);
+                    } else if let Some(v) = line.strip_prefix("TotalVisibleMemorySize=") {
+                        total_kb = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                (total_kb > 0).then(|| {
+                    json!({
+                        "totalMemoryKb": total_kb,
+                        "freeMemoryKb": free_kb,
+                    })
+                })
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(ref v) = measured
+                && let Ok(mut g) = lock.lock()
+            {
+                *g = Some((std::time::Instant::now(), v.clone()));
+            }
+            measured
+        }
+    } else {
+        None
+    };
     Json(json!({
         "isWsl": is_wsl,
         "memTotalKb": mem_total_kb,
         "memAvailableKb": mem_avail_kb,
         "load1m": loadavg,
+        "windowsHost": win_host,
     }))
     .into_response()
+}
+
+async fn assistant_events_sse(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let dir = shared.files.directory().to_path_buf();
+    let clients = shared.clients.clone();
+    let stream = futures_util::stream::unfold(
+        (dir, clients, String::new()),
+        |(dir, clients, mut last_digest)| async move {
+            loop {
+                if clients.status() != crate::runtime::lifecycle::Status::Running {
+                    return None;
+                }
+                let chat_bytes = fs::read(dir.join(ASSISTANT_CHAT_FILE)).unwrap_or_default();
+                let rem_bytes = fs::read(dir.join(ASSISTANT_REMINDERS_FILE)).unwrap_or_default();
+                let digest = format!("{}:{}", chat_bytes.len(), rem_bytes.len());
+                if digest != last_digest {
+                    last_digest = digest;
+                    let payload = json!({
+                        "chatBytes": chat_bytes.len(),
+                        "reminderBytes": rem_bytes.len(),
+                    });
+                    let ev = axum::response::sse::Event::default()
+                        .event("sync")
+                        .data(payload.to_string());
+                    return Some((
+                        Ok::<_, std::convert::Infallible>(ev),
+                        (dir, clients, last_digest),
+                    ));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            }
+        },
+    );
+    axum::response::sse::Sse::new(stream)
+        .keep_alive(
+            axum::response::sse::KeepAlive::new().interval(std::time::Duration::from_secs(15)),
+        )
+        .into_response()
 }
 
 async fn get_json_store(shared: &Shared, file: &str, default: Value) -> Response {
@@ -1780,6 +1874,7 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
                 .post(assistant_chat_send)
                 .layer(DefaultBodyLimit::max(16384)),
         )
+        .route("/api/v1/assistant/events", get(assistant_events_sse))
         .route(
             "/api/v1/public-access",
             get(get_public_access)

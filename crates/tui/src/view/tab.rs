@@ -2217,37 +2217,102 @@ impl Viewer<'_> {
         if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
             return Ok(None);
         }
-        // Left-click on sidebar header toggles collapse; left-click on any non-active pane focuses it.
+        // Left-click handling for sidebar (collapse, workspace switch, tab switch),
+        // pane header action buttons ([│][─][□]), and pane focus.
         if mouse.kind == MouseKind::Down && mouse.button == 0 {
             if let Ok(sz) = self.terminal.size()
                 && let (Some(sb), _, _) = chrome_regions(sz)
                 && mouse.x >= sb.column
                 && mouse.x < sb.column + sb.width
-                && mouse.y == sb.row
+                && mouse.y >= sb.row
+                && mouse.y < sb.row + sb.height
             {
-                let _ = crate::screen::toggle_sidebar();
-                let exit = self.redraw().await?;
-                if exit.is_none() {
-                    self.resume_input()?;
+                let rel = mouse.y - sb.row;
+                let ws_count = self.connection.selection.workspaces.len();
+                if rel == 0 {
+                    let _ = crate::screen::toggle_sidebar();
+                    let exit = self.redraw().await?;
+                    if exit.is_none() {
+                        self.resume_input()?;
+                    }
+                    return Ok(exit);
                 }
-                return Ok(exit);
+                if rel >= 1 && rel <= ws_count {
+                    if let Some((ws_id, _)) = self.connection.selection.workspaces.get(rel - 1)
+                        && *ws_id != self.connection.selection.scope.workspace
+                    {
+                        let target_ws = *ws_id;
+                        return self.switch_to(Destination::Workspace(target_ws)).await;
+                    }
+                    return Ok(None);
+                }
+                let tabs_start = ws_count + 3;
+                if rel >= tabs_start {
+                    let tab_idx = rel - tabs_start;
+                    if let Some((tab_id, _)) = self.connection.selection.tabs.get(tab_idx)
+                        && *tab_id != self.connection.selection.scope.tab
+                    {
+                        let target_tab = *tab_id;
+                        self.tab_return = None;
+                        self.suspend_for_switch().await?;
+                        let endpoint = self.endpoint;
+                        let session = self.session;
+                        let mut replacement = None;
+                        let exit = self
+                            .signals
+                            .guard(self.terminal, async {
+                                replacement = Some(endpoint.connect_tab(target_tab, session).await);
+                                Ok(())
+                            })
+                            .await?;
+                        if exit.is_some() {
+                            return Ok(exit);
+                        }
+                        if let Some(Ok(conn)) = replacement {
+                            return self.display_tab(conn, true, false).await;
+                        }
+                        self.resume_input()?;
+                        return Ok(None);
+                    }
+                    return Ok(None);
+                }
             }
-            if let Some(hit_box) = self.boxes.iter().find(|entry| {
+            if let Some(hit_box) = self.boxes.iter().copied().find(|entry| {
                 mouse.x >= entry.area.column
                     && mouse.x < entry.area.column + entry.area.width
                     && mouse.y >= entry.area.row
                     && mouse.y < entry.area.row + entry.area.height
-            }) && Some(hit_box.pane) != self.active
-                && self.panes.contains_key(&hit_box.pane)
+            }) && self.panes.contains_key(&hit_box.pane)
             {
-                self.active = Some(hit_box.pane);
-                self.require_pane_choice = false;
-                self.arrangement_stopped_selection = None;
-                let exit = self.redraw().await?;
-                if exit.is_none() {
-                    self.resume_input()?;
+                let focus_changed = Some(hit_box.pane) != self.active;
+                if focus_changed {
+                    self.active = Some(hit_box.pane);
+                    self.require_pane_choice = false;
+                    self.arrangement_stopped_selection = None;
                 }
-                return Ok(exit);
+                // Check pane top header button clicks: [│][─][□][×] near right edge
+                if mouse.y == hit_box.area.row && hit_box.area.width >= 18 {
+                    let right_end = hit_box.area.column + hit_box.area.width;
+                    let from_right = right_end.saturating_sub(mouse.x);
+                    if (5..=7).contains(&from_right) {
+                        return self.edit_displayed_tab(TabEdit::Zoom).await;
+                    } else if hit_box.area.width >= 30 && (8..=10).contains(&from_right) {
+                        return self
+                            .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Down))
+                            .await;
+                    } else if hit_box.area.width >= 30 && (11..=13).contains(&from_right) {
+                        return self
+                            .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Right))
+                            .await;
+                    }
+                }
+                if focus_changed {
+                    let exit = self.redraw().await?;
+                    if exit.is_none() {
+                        self.resume_input()?;
+                    }
+                    return Ok(exit);
+                }
             }
         }
         if mouse.kind == MouseKind::Up

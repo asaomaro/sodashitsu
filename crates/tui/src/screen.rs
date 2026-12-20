@@ -444,10 +444,11 @@ pub(crate) fn pane_frame_heading(
         return;
     }
     position(output, area.column, area.row);
+    let pal = current_palette();
     let border_fg = if focused {
-        SODA_ACCENT_FG
+        pal.accent_fg
     } else {
-        SODA_BORDER_FG
+        pal.border_fg
     };
     let buttons = if area.width >= 30 {
         if zoomed {
@@ -461,7 +462,7 @@ pub(crate) fn pane_frame_heading(
         ""
     };
     let btn_w: usize = buttons.chars().filter_map(UnicodeWidthChar::width).sum();
-    output.push_str(SODA_BG);
+    output.push_str(pal.bg);
     output.push_str(border_fg);
     if focused {
         output.push_str("\x1b[1m");

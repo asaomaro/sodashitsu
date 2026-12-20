@@ -2878,12 +2878,21 @@ impl State {
                 })
                 .await;
         }
+        let history_replay = std::fs::read_to_string(
+            self.files
+                .directory()
+                .join("pane-history")
+                .join(format!("{}.txt", pane.id)),
+        )
+        .ok()
+        .filter(|s| !s.trim().is_empty());
         owner::start(
             spec,
             self.files.clone(),
             self.spawns.clone(),
             self.render_budget.clone(),
             theme,
+            history_replay,
         )
         .await
     }

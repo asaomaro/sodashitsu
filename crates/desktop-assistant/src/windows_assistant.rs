@@ -1176,31 +1176,56 @@ mod win_gui {
         }
     }
 
+    fn alpha_composite_bgra(base: &[u8], overlay: &[u8]) -> Vec<u8> {
+        let mut out = base.to_vec();
+        for (dst, src) in out.chunks_exact_mut(4).zip(overlay.chunks_exact(4)) {
+            let sa = src[3] as u32;
+            if sa == 0 {
+                continue;
+            }
+            if sa == 255 {
+                dst.copy_from_slice(src);
+                continue;
+            }
+            let inv = 255 - sa;
+            dst[0] = (src[0] as u32 + (dst[0] as u32 * inv) / 255).min(255) as u8;
+            dst[1] = (src[1] as u32 + (dst[1] as u32 * inv) / 255).min(255) as u8;
+            dst[2] = (src[2] as u32 + (dst[2] as u32 * inv) / 255).min(255) as u8;
+            dst[3] = (sa + (dst[3] as u32 * inv) / 255).min(255) as u8;
+        }
+        out
+    }
+
     fn load_blink_variant_bgra(
         character: &str,
         target_h: u32,
-        expected_len: usize,
+        base_bgra: &[u8],
     ) -> Option<Vec<u8>> {
         let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
         let parent = png_path.parent()?;
-        for name in ["blink.png", "close.png", "eye_close.png", "eyes_closed.png"] {
+        for name in [
+            "blink.png",
+            "close.png",
+            "eye_close.png",
+            "eye_blink.png",
+            "eyes_closed.png",
+        ] {
             let cand = parent.join(name);
             if cand.is_file()
                 && let Ok(bytes) = std::fs::read(&cand)
                 && let Ok((_, _, bgra)) = decode_scaled_bgra(&bytes, target_h)
-                && bgra.len() == expected_len
+                && bgra.len() == base_bgra.len()
             {
+                if name.starts_with("eye") {
+                    return Some(alpha_composite_bgra(base_bgra, &bgra));
+                }
                 return Some(bgra);
             }
         }
         None
     }
 
-    fn load_talk_variant_bgra(
-        character: &str,
-        target_h: u32,
-        expected_len: usize,
-    ) -> Option<Vec<u8>> {
+    fn load_talk_variant_bgra(character: &str, target_h: u32, base_bgra: &[u8]) -> Option<Vec<u8>> {
         let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
         let parent = png_path.parent()?;
         for name in [
@@ -1214,8 +1239,11 @@ mod win_gui {
             if cand.is_file()
                 && let Ok(bytes) = std::fs::read(&cand)
                 && let Ok((_, _, bgra)) = decode_scaled_bgra(&bytes, target_h)
-                && bgra.len() == expected_len
+                && bgra.len() == base_bgra.len()
             {
+                if name.starts_with("mouth") {
+                    return Some(alpha_composite_bgra(base_bgra, &bgra));
+                }
                 return Some(bgra);
             }
         }
@@ -1426,16 +1454,10 @@ mod win_gui {
                     st.width = w;
                     st.height = h;
                     st.base_bgra = bgra;
-                    st.talk_bgra = load_talk_variant_bgra(
-                        &st.character,
-                        st.character_size,
-                        st.base_bgra.len(),
-                    );
-                    st.blink_bgra = load_blink_variant_bgra(
-                        &st.character,
-                        st.character_size,
-                        st.base_bgra.len(),
-                    );
+                    st.talk_bgra =
+                        load_talk_variant_bgra(&st.character, st.character_size, &st.base_bgra);
+                    st.blink_bgra =
+                        load_blink_variant_bgra(&st.character, st.character_size, &st.base_bgra);
                     st.bounce_start = Some(std::time::Instant::now());
                     if !new_icon.is_null() {
                         unsafe { set_tray_icon(hwnd, new_icon, true) };
@@ -1666,12 +1688,12 @@ mod win_gui {
                                     st.talk_bgra = load_talk_variant_bgra(
                                         &st.character,
                                         st.character_size,
-                                        st.base_bgra.len(),
+                                        &st.base_bgra,
                                     );
                                     st.blink_bgra = load_blink_variant_bgra(
                                         &st.character,
                                         st.character_size,
-                                        st.base_bgra.len(),
+                                        &st.base_bgra,
                                     );
                                     st.bounce_start = Some(std::time::Instant::now());
                                     if !new_icon.is_null() {
@@ -1827,10 +1849,9 @@ mod win_gui {
             }
             let tray_icon = create_tray_icon(&initial_char);
             set_tray_icon(hwnd, tray_icon, false);
-            let talk_bgra =
-                load_talk_variant_bgra(&initial_char, saved.character_size, base_bgra.len());
+            let talk_bgra = load_talk_variant_bgra(&initial_char, saved.character_size, &base_bgra);
             let blink_bgra =
-                load_blink_variant_bgra(&initial_char, saved.character_size, base_bgra.len());
+                load_blink_variant_bgra(&initial_char, saved.character_size, &base_bgra);
             PORTRAIT_STATE.with(|cell| {
                 *cell.borrow_mut() = Some(PortraitState {
                     hwnd,
@@ -1864,8 +1885,9 @@ mod win_gui {
             );
             ShowWindow(hwnd, SW_SHOW);
             SetTimer(hwnd, TIMER_ANIM_ID, 40, None);
-            SetTimer(hwnd, TIMER_LIVE_SYNC_ID, 2000, None);
+            SetTimer(hwnd, TIMER_LIVE_SYNC_ID, 5000, None);
             crate::windows_native_ui::trigger_live_sync_async();
+            crate::windows_native_ui::start_sse_listener();
             let mut msg: MSG = zeroed();
             loop {
                 let res = GetMessageW(&mut msg, null_mut(), 0, 0);
