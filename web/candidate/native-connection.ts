@@ -790,8 +790,43 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return { ok: true } as ResultOf<M>;
     }
     if (method === 'pane.resize') {
-      const input = params as { paneId?: string; cols?: number; rows?: number };
+      const input = params as {
+        paneId?: string;
+        cols?: number;
+        rows?: number;
+        direction?: 'left' | 'right' | 'up' | 'down';
+        amount?: number;
+      };
       const paneId = input.paneId ?? '';
+      if (paneId && input.direction && view?.snapshot) {
+        const snapshot = view.snapshot();
+        const pane = snapshot?.panes.find(p => p.id === paneId);
+        const tab = snapshot?.tabs.find(t => t.id === pane?.tabId);
+        if (tab) {
+          const wantAxis = input.direction === 'left' || input.direction === 'right' ? 'right' : 'down';
+          const delta = (input.amount ?? 0.05) * (input.direction === 'left' || input.direction === 'up' ? -1 : 1);
+          const contains = (node: typeof tab.layout, id: string): boolean =>
+            node.type === 'pane' ? node.paneId === id : contains(node.a, id) || contains(node.b, id);
+          const findSplit = (
+            node: typeof tab.layout,
+          ): { id: string; ratio: number; inFirst: boolean } | null => {
+            if (node.type !== 'split') return null;
+            const deeper = contains(node.a, paneId) ? findSplit(node.a) : findSplit(node.b);
+            if (deeper) return deeper;
+            if (node.dir === wantAxis) {
+              return { id: node.id, ratio: node.ratio, inFirst: contains(node.a, paneId) };
+            }
+            return null;
+          };
+          const found = findSplit(tab.layout);
+          if (found) {
+            const signed = found.inFirst ? delta : -delta;
+            const nextRatio = Math.max(0.1, Math.min(0.9, found.ratio + signed));
+            await edit({ op: 'resize_split', split_id: found.id, ratio: nextRatio });
+          }
+        }
+        return {} as ResultOf<M>;
+      }
       const run = client.statuses.get(paneId)?.run_id;
       if (paneId && run && input.cols && input.rows && client.canResize(paneId, run)) {
         await client.resize(paneId, run, input.cols, input.rows, 0, 0);

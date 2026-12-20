@@ -1044,7 +1044,10 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let operator_supported = (hello.supports("task.status") && hello.supports("task.prompt"))
         || (hello.supports("task.operator.request")
             && hello.supports("task.operator.status")
-            && hello.supports("task.operator.prompt"));
+            && hello.supports("task.operator.prompt"))
+        || (hello.supports("task.operator_request")
+            && hello.supports("task.operator_status")
+            && hello.supports("task.operator_prompt"));
 
     let (ext_key, reg_version) = if hello.supports("app.register") {
         let registered = client

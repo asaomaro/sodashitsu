@@ -1849,6 +1849,11 @@ async fn put_public_access(
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let _ = atomic_write_json(shared.files.directory(), PUBLIC_ACCESS_FILE, &bytes);
     }
+    if let Some(origins) = body.get("allowedOrigins").and_then(Value::as_array)
+        && let Ok(bytes) = serde_json::to_vec(origins)
+    {
+        let _ = atomic_write_json(shared.files.directory(), "allowed-origins.json", &bytes);
+    }
     Json(body).into_response()
 }
 
@@ -2542,12 +2547,31 @@ async fn close_workspace_with_worktrees(
         .await;
         worktree_removed = matches!(out, Ok(Ok(o)) if o.status.success());
     }
+    let ws_closed = shared
+        .panes
+        .apply_edit_internal(sodashitsu_domain::Edit::CloseWorkspace { workspace_id: id })
+        .await
+        .is_ok();
     Json(json!({
-        "ok": true,
+        "ok": ws_closed,
         "workspaceId": id.to_string(),
         "worktreeRemoved": worktree_removed,
     }))
     .into_response()
+}
+
+async fn apply_state_edit(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(edit): Json<sodashitsu_domain::Edit>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match shared.panes.apply_edit_internal(edit).await {
+        Ok(val) => Json(val).into_response(),
+        Err(_) => StatusCode::BAD_REQUEST.into_response(),
+    }
 }
 
 async fn stop_server(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
@@ -2802,6 +2826,10 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             "/api/v1/workspaces/{id}/close-with-worktrees",
             post(close_workspace_with_worktrees).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/state/edit",
+            post(apply_state_edit).layer(DefaultBodyLimit::max(128 * 1024)),
         )
         .route(
             "/api/v1/desktop/monitor-restore",

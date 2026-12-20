@@ -3863,6 +3863,25 @@ impl State {
                 }
                 let _ = reply.send(saved);
             }
+            Job::ApplyEdit(edit, reply) => {
+                let res = {
+                    #[cfg(target_os = "linux")]
+                    if let sodashitsu_domain::Edit::ClosePane { pane_id } = &edit {
+                        match self
+                            .current()
+                            .and_then(|doc| self.plan_close_pane(&doc, *pane_id).map(|c| (doc, c)))
+                        {
+                            Ok((doc, change)) => self.apply_change(doc, change).await,
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        self.edit(edit).await
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    self.edit(edit).await
+                };
+                let _ = reply.send(res);
+            }
             Job::DesktopSelection(device, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.desktop_selection(device).await);

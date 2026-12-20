@@ -793,6 +793,18 @@ async fn fetch_panel(
                     .unwrap_or(false);
             }
             if let Ok(val) = endpoint
+                .api_json(
+                    Method::GET,
+                    "/api/v1/agents/integrations/auto-resume",
+                    &session,
+                    None,
+                )
+                .await
+            {
+                settings.auto_resume_enabled =
+                    val.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+            }
+            if let Ok(val) = endpoint
                 .api_json(Method::GET, "/api/v1/desktop-settings", &session, None)
                 .await
             {

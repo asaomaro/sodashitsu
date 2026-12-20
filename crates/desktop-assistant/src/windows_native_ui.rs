@@ -413,28 +413,7 @@ fn toggle_audio_recording() -> String {
                         .unwrap_or(0);
                     let path = dir.join(format!("rec-{ts}.wav"));
                     match fs::write(&path, wav) {
-                        Ok(()) => {
-                            let transcript = std::process::Command::new("soda-desktop-speech")
-                                .arg(&path)
-                                .output()
-                                .ok()
-                                .filter(|o| o.status.success())
-                                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-                                .filter(|s| !s.is_empty());
-                            if let Some(txt) = transcript {
-                                if let Ok(session) = std::env::var("SODA_SESSION") {
-                                    let _ = http_post_loopback_json(
-                                        "http://127.0.0.1:7780",
-                                        &session,
-                                        "/api/v1/assistant/chat",
-                                        &serde_json::json!({ "text": txt }),
-                                    );
-                                }
-                                format!("録音・文字起こし送信完了: {txt}")
-                            } else {
-                                format!("録音を保存しました: {}", path.display())
-                            }
-                        }
+                        Ok(()) => format!("録音を保存しました: {}", path.display()),
                         Err(e) => format!("録音保存失敗: {e}"),
                     }
                 }
@@ -473,7 +452,7 @@ fn http_get_loopback_json(server_url: &str, session: &str, path: &str) -> Option
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let req = format!(
-        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_session={session}\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_rust_session={session}\r\nConnection: close\r\n\r\n"
     );
     stream.write_all(req.as_bytes()).ok()?;
     let mut raw = Vec::new();
@@ -514,7 +493,7 @@ fn http_post_loopback_json(
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_session={session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_rust_session={session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         payload.len()
     );
     stream.write_all(req.as_bytes()).ok()?;
@@ -592,7 +571,7 @@ pub fn start_sse_listener() {
                 if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
                     let req = format!(
-                        "GET /api/v1/assistant/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_session={session}\r\nX-Soda-Device-Id: {device_id}\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n"
+                        "GET /api/v1/assistant/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_rust_session={session}\r\nX-Soda-Device-Id: {device_id}\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n"
                     );
                     if stream.write_all(req.as_bytes()).is_ok() {
                         let reader = std::io::BufReader::new(stream);
@@ -819,6 +798,7 @@ pub fn handle_live_sync_message() {
         });
     }
     redraw_bubble();
+    redraw_tools();
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1087,6 +1067,28 @@ fn import_folder_characters(selected: &Path) -> Result<Vec<CustomCharacter>, Str
                 if let Ok(bytes) = fs::read(&normal)
                     && let Ok(added) = add_custom_character_from_png(&id, label, &bytes)
                 {
+                    let sub_dir = custom_characters_dir().join(&added.id);
+                    let _ = fs::create_dir_all(&sub_dir);
+                    for variant in [
+                        "talk.png",
+                        "open.png",
+                        "mouth_open.png",
+                        "happy.png",
+                        "smile.png",
+                        "blink.png",
+                        "close.png",
+                        "eye_close.png",
+                        "eye_blink.png",
+                        "eyes_closed.png",
+                        "brow.png",
+                        "eye.png",
+                        "mouth.png",
+                    ] {
+                        let src = p.join(variant);
+                        if src.is_file() {
+                            let _ = fs::copy(&src, sub_dir.join(variant));
+                        }
+                    }
                     imported.push(added);
                 }
             }
@@ -3041,6 +3043,7 @@ fn handle_bubble_send() {
         }
     }
     redraw_bubble();
+    redraw_tools();
 }
 
 unsafe extern "system" fn edit_host_wnd_proc(
@@ -4882,7 +4885,7 @@ pub fn open_tools_window() {
     }
 
     let area = work_area_rect();
-    let w = 480.min(area.right - area.left);
+    let w = 580.min(area.right - area.left);
     let h = 420.min(area.bottom - area.top);
     let x = area.left + ((area.right - area.left) - w) / 2;
     let y = area.top + ((area.bottom - area.top) - h) / 2;
@@ -4921,8 +4924,7 @@ pub fn open_tools_window() {
                 hwnd,
                 width: w,
                 height: h,
-                status_text: "録音・スクショ・OCR・リマインダーは Phase 2 で順次接続します。"
-                    .to_owned(),
+                status_text: "録音・スクショ・OCR・メモ・リマインダーを利用できます。".to_owned(),
                 hits: Vec::new(),
                 hover: None,
                 dragging: false,

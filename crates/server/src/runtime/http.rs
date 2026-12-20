@@ -397,6 +397,32 @@ async fn receive_body(request: Request, next: Next) -> Response {
         displays::ACTION_BYTES
     } else if registrations::large_edit(&request) {
         registrations::EDIT_BYTES
+    } else if matches!(
+        request.uri().path(),
+        "/api/v1/assistant/audio/chunk" | "/api/v1/work/import/chunk"
+    ) {
+        2 * 1024 * 1024
+    } else if request.uri().path().starts_with("/api/v1/panes/")
+        && request.uri().path().ends_with("/history")
+    {
+        256 * 1024
+    } else if matches!(
+        request.uri().path(),
+        "/api/v1/desktop/audio/stream"
+            | "/api/v1/desktop/folder-checkpoints"
+            | "/api/v1/viewer-tabs"
+            | "/api/v1/mermaid/render-text"
+            | "/api/v1/assistant/chat"
+            | "/api/v1/assistant/ensure"
+            | "/api/v1/assistant/app/open"
+            | "/api/v1/assistant/app/call"
+            | "/api/v1/desktop/monitor-restore"
+            | "/api/v1/desktop/monitor-restore/apply"
+            | "/api/v1/machines/reverse-connections"
+            | "/api/v1/metadata/report"
+            | "/api/v1/state/edit"
+    ) {
+        128 * 1024
     } else {
         8192
     };

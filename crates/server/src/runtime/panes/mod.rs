@@ -453,6 +453,10 @@ enum Job {
     SendPaneInput(Uuid, Vec<u8>, oneshot::Sender<Result<()>>),
     SnapshotPaneText(Uuid, oneshot::Sender<Result<String>>),
     FlushPaneHistories(oneshot::Sender<usize>),
+    ApplyEdit(
+        sodashitsu_domain::Edit,
+        oneshot::Sender<Result<serde_json::Value>>,
+    ),
     #[cfg(target_os = "linux")]
     DesktopSelection(
         Uuid,
@@ -2011,6 +2015,17 @@ impl Hub {
             .await
             .map_err(|_| Error::Closed)?;
         receive.await.map_err(|_| Error::Closed)
+    }
+    pub(in crate::runtime) async fn apply_edit_internal(
+        &self,
+        edit: sodashitsu_domain::Edit,
+    ) -> Result<serde_json::Value> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::ApplyEdit(edit, reply))
+            .await
+            .map_err(|_| Error::Closed)?;
+        receive.await.map_err(|_| Error::Closed)?
     }
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn completion_candidate_for_test(

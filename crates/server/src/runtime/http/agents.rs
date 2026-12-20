@@ -37,6 +37,14 @@ fn report_read_path(path: &str) -> bool {
     matches!(path, REPORTED | SUBAGENTS | USAGE)
 }
 fn namespace(path: &str) -> bool {
+    if matches!(
+        path,
+        "/api/v1/agents/integrations/auto-resume"
+            | "/api/v1/agents/usage/live"
+            | "/api/v1/agents/sessions"
+    ) {
+        return false;
+    }
     path == "/api/v1/agents" || path.starts_with("/api/v1/agents/")
 }
 fn caller(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> {

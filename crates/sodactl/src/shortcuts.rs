@@ -30,12 +30,39 @@ Usage:
   sodactl exec ...   (alias for `sodactl work exec ...`)";
 
 pub(super) fn matches(args: &[OsString]) -> bool {
-    args.first().and_then(|a| a.to_str()).is_some_and(|s| {
-        matches!(
-            s,
-            "tab" | "pane" | "session" | "notification" | "assistant" | "desktop" | "attach"
-        )
-    })
+    let Some(first) = args.first().and_then(|a| a.to_str()) else {
+        return false;
+    };
+    match first {
+        "snapshot" | "tab" | "notification" | "assistant" | "desktop" | "attach" => true,
+        "session" => args
+            .get(1)
+            .and_then(|a| a.to_str())
+            .is_some_and(|sub| matches!(sub, "dump" | "watch")),
+        "pane" => {
+            let sub = args.get(1).and_then(|a| a.to_str()).unwrap_or("");
+            if sub == "info" || args.iter().any(|a| a == "--current" || a == "--machine") {
+                return false;
+            }
+            matches!(
+                sub,
+                "list"
+                    | "current"
+                    | "status"
+                    | "start"
+                    | "close"
+                    | "read"
+                    | "observe"
+                    | "report-metadata"
+                    | "send"
+                    | "input"
+                    | "run"
+                    | "control"
+                    | "split"
+            )
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -101,6 +128,12 @@ enum Parsed {
         url: String,
         ca: Option<PathBuf>,
     },
+    PaneSplit {
+        pane: Uuid,
+        direction: String,
+        url: String,
+        ca: Option<PathBuf>,
+    },
     PaneSend {
         pane: Uuid,
         text: String,
@@ -160,13 +193,21 @@ enum Parsed {
     },
 }
 
+fn default_url_from_env() -> String {
+    std::env::var("SODACTL_URL")
+        .or_else(|_| std::env::var("SODA_SERVER_URL"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
+}
+
 fn parse_url_and_ca(rest: &[OsString]) -> Result<(String, Option<PathBuf>), Failure> {
     let opts = client::option_pairs(rest, || Failure::input(USAGE))?;
     let url = opts
         .get("--url")
         .and_then(|v| v.to_str())
-        .ok_or_else(|| Failure::input("--url is required"))?
-        .to_owned();
+        .map(str::to_owned)
+        .unwrap_or_else(default_url_from_env);
     let ca = opts.get("--ca-file").map(|v| PathBuf::from(*v));
     for key in opts.keys() {
         if !matches!(*key, "--url" | "--ca-file" | "--machine") {
@@ -186,6 +227,10 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
         return Ok(Parsed::Help);
     }
     match cmd {
+        "snapshot" => {
+            let (url, ca) = parse_url_and_ca(rest)?;
+            Ok(Parsed::SessionDump { url, ca })
+        }
         "tab" => {
             let sub = rest
                 .first()
@@ -197,18 +242,35 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     Ok(Parsed::TabList { url, ca })
                 }
                 "create" => {
-                    let raw_ws = rest
+                    let (workspace, opt_slice) = if rest
                         .get(1)
                         .and_then(|a| a.to_str())
-                        .ok_or_else(|| Failure::input("WORKSPACE_UUID is required"))?;
-                    let workspace = Uuid::parse_str(raw_ws)
-                        .map_err(|_| Failure::input("invalid WORKSPACE_UUID"))?;
-                    let opts = client::option_pairs(&rest[2..], || Failure::input(USAGE))?;
+                        .is_some_and(|s| !s.starts_with("--"))
+                    {
+                        let raw_ws = rest[1].to_str().unwrap_or("");
+                        let ws = Uuid::parse_str(raw_ws)
+                            .map_err(|_| Failure::input("invalid WORKSPACE_UUID"))?;
+                        (Some(ws), &rest[2..])
+                    } else {
+                        (None, &rest[1..])
+                    };
+                    let opts = client::option_pairs(opt_slice, || Failure::input(USAGE))?;
+                    let workspace = match workspace {
+                        Some(w) => w,
+                        None => {
+                            let raw_ws = opts
+                                .get("--workspace")
+                                .and_then(|v| v.to_str())
+                                .ok_or_else(|| Failure::input("WORKSPACE_UUID is required"))?;
+                            Uuid::parse_str(raw_ws)
+                                .map_err(|_| Failure::input("invalid WORKSPACE_UUID"))?
+                        }
+                    };
                     let url = opts
                         .get("--url")
                         .and_then(|v| v.to_str())
-                        .ok_or_else(|| Failure::input("--url is required"))?
-                        .to_owned();
+                        .map(str::to_owned)
+                        .unwrap_or_else(default_url_from_env);
                     let ca = opts.get("--ca-file").map(|v| PathBuf::from(*v));
                     let label = opts
                         .get("--label")
@@ -300,6 +362,32 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     Ok(Parsed::PaneReportMetadata {
                         pane,
                         payload,
+                        url,
+                        ca,
+                    })
+                }
+                "split" => {
+                    let raw_id = rest
+                        .get(1)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("PANE_UUID is required"))?;
+                    let pane =
+                        Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
+                    let opts = client::option_pairs(&rest[2..], || Failure::input(USAGE))?;
+                    let direction = opts
+                        .get("--direction")
+                        .and_then(|v| v.to_str())
+                        .unwrap_or("right")
+                        .to_owned();
+                    let url = opts
+                        .get("--url")
+                        .and_then(|v| v.to_str())
+                        .map(str::to_owned)
+                        .unwrap_or_else(default_url_from_env);
+                    let ca = opts.get("--ca-file").map(|v| PathBuf::from(*v));
+                    Ok(Parsed::PaneSplit {
+                        pane,
+                        direction,
                         url,
                         ca,
                     })
@@ -501,7 +589,7 @@ async fn api_request(
     let target = base.join(route).map_err(|_| client::network())?;
     let mut req = http
         .request(method, target)
-        .header(header::COOKIE, format!("soda_session={session}"));
+        .header(header::COOKIE, format!("soda_rust_session={session}"));
     if let Some(payload) = body {
         req = req.json(&payload);
     }
@@ -700,6 +788,26 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                         reqwest::Method::POST,
                         "api/v1/metadata/report",
                         Some(json!({ "paneId": pane.to_string(), "metadata": data })),
+                    )
+                    .await
+                }
+                Parsed::PaneSplit {
+                    pane,
+                    direction,
+                    url,
+                    ca,
+                } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/state/edit",
+                        Some(json!({
+                            "op": "split_pane",
+                            "pane_id": pane.to_string(),
+                            "direction": direction,
+                            "ratio": 0.5,
+                        })),
                     )
                     .await
                 }

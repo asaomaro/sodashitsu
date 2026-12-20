@@ -72,6 +72,19 @@ fn known(path: &str) -> bool {
     matches!(path, "/api/v1/work/inspect" | "/api/v1/work/read")
 }
 fn namespace(path: &str) -> bool {
+    if matches!(
+        path,
+        "/api/v1/work/export/start"
+            | "/api/v1/work/import/start"
+            | "/api/v1/work/import/chunk"
+            | "/api/v1/work/import/finish"
+            | "/api/v1/work/agent-requests"
+            | "/api/v1/work/agent-launch"
+            | "/api/v1/work/agent-reject"
+    ) || path.starts_with("/api/v1/work/export/read/")
+    {
+        return false;
+    }
     path == "/api/v1/work" || path.starts_with("/api/v1/work/")
 }
 fn caller(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> {

@@ -2267,6 +2267,14 @@ impl Viewer<'_> {
                         self.signals.tab_management_keys.push(TabManagementKey::Add);
                         return Ok(None);
                     }
+                    Some(crate::screen::TabBarHit::ExpandSidebar) => {
+                        let _ = crate::screen::toggle_sidebar();
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
+                    }
                     _ => {}
                 }
             }
@@ -2340,22 +2348,23 @@ impl Viewer<'_> {
                     self.require_pane_choice = false;
                     self.arrangement_stopped_selection = None;
                 }
-                // Check pane top header button clicks: [│][─][□][×] near right edge
+                // Check pane top header button clicks: `[│][─][□][×]─┐` near right edge.
+                // Trailing `─┐` occupies 2 columns, so `[×]` is from_right 3..=5, `[□]` 6..=8, `[─]` 9..=11, `[│]` 12..=14.
                 if mouse.y == hit_box.area.row && hit_box.area.width >= 18 {
                     let right_end = hit_box.area.column + hit_box.area.width;
                     let from_right = right_end.saturating_sub(mouse.x);
-                    if from_right <= 4 {
+                    if (3..=5).contains(&from_right) {
                         self.signals
                             .tab_management_keys
                             .push(TabManagementKey::PaneClose);
                         return Ok(None);
-                    } else if (5..=7).contains(&from_right) {
+                    } else if (6..=8).contains(&from_right) {
                         return self.edit_displayed_tab(TabEdit::Zoom).await;
-                    } else if hit_box.area.width >= 30 && (8..=10).contains(&from_right) {
+                    } else if hit_box.area.width >= 30 && (9..=11).contains(&from_right) {
                         return self
                             .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Down))
                             .await;
-                    } else if hit_box.area.width >= 30 && (11..=13).contains(&from_right) {
+                    } else if hit_box.area.width >= 30 && (12..=14).contains(&from_right) {
                         return self
                             .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Right))
                             .await;

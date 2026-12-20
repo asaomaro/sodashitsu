@@ -1094,6 +1094,20 @@ mod win_gui {
         if fg.is_null() || fg == self_hwnd {
             return false;
         }
+        let mut class_buf = [0u16; 64];
+        let class_len = unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW(
+                fg,
+                class_buf.as_mut_ptr(),
+                class_buf.len() as i32,
+            )
+        };
+        if class_len > 0 {
+            let cname = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(cname.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+                return false;
+            }
+        }
         let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
         let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
         if sw <= 0 || sh <= 0 {
@@ -1229,7 +1243,13 @@ mod win_gui {
         base_bgra: &[u8],
     ) -> Option<Vec<u8>> {
         let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
-        let parent = png_path.parent()?;
+        let parent_root = png_path.parent()?;
+        let char_sub = parent_root.join(character);
+        let parent = if char_sub.is_dir() {
+            char_sub.as_path()
+        } else {
+            parent_root
+        };
         let mut canvas = base_bgra.to_vec();
         let mut matched = false;
         let _ = composite_optional_layer(parent, &["brow.png", "brows.png"], target_h, &mut canvas);
@@ -1259,7 +1279,13 @@ mod win_gui {
 
     fn load_talk_variant_bgra(character: &str, target_h: u32, base_bgra: &[u8]) -> Option<Vec<u8>> {
         let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
-        let parent = png_path.parent()?;
+        let parent_root = png_path.parent()?;
+        let char_sub = parent_root.join(character);
+        let parent = if char_sub.is_dir() {
+            char_sub.as_path()
+        } else {
+            parent_root
+        };
         let mut canvas = base_bgra.to_vec();
         let mut matched = false;
         let _ = composite_optional_layer(parent, &["brow.png", "brows.png"], target_h, &mut canvas);

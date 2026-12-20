@@ -225,6 +225,14 @@ fn write_styled_tab_bar(output: &mut String, columns: usize, heading: &str) {
     output.push_str(pal.bg);
     output.push_str(pal.fg);
     let mut used = 0usize;
+    if columns >= 100 && !sidebar_enabled() {
+        output.push_str(pal.menu_bg);
+        output.push_str(pal.accent_fg);
+        output.push_str(" » ");
+        output.push_str(pal.bg);
+        output.push_str(pal.fg);
+        used += 3;
+    }
     let badge = " 操舵室 ";
     let badge_w: usize = badge.chars().filter_map(UnicodeWidthChar::width).sum();
     if columns >= badge_w + 6 {
@@ -292,6 +300,7 @@ pub(crate) struct TabBarChrome<'a> {
 pub(crate) enum TabBarHit {
     Tab(uuid::Uuid),
     AddTab,
+    ExpandSidebar,
 }
 
 #[cfg(target_os = "linux")]
@@ -303,6 +312,12 @@ pub(crate) fn tab_bar_hit(
     use unicode_width::UnicodeWidthChar;
     let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
     let mut used = 0usize;
+    if columns >= 100 && !sidebar_enabled() {
+        if x < 3 {
+            return Some(TabBarHit::ExpandSidebar);
+        }
+        used += 3;
+    }
     let badge = if chrome.zoomed {
         " ZOOM "
     } else {
@@ -352,6 +367,14 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
     output.push_str(pal.bg);
     output.push_str(pal.fg);
     let mut used = 0usize;
+    if columns >= 100 && !sidebar_enabled() {
+        output.push_str(pal.menu_bg);
+        output.push_str(pal.accent_fg);
+        output.push_str(" » ");
+        output.push_str(pal.bg);
+        output.push_str(pal.fg);
+        used += 3;
+    }
 
     let badge = if chrome.zoomed {
         " ZOOM "
@@ -532,15 +555,15 @@ pub(crate) fn pane_frame_heading(
     output.push_str("┌─ ");
     let mut used = 3usize;
     if focused {
-        output.push_str(SODA_DONE_FG);
+        output.push_str(pal.done_fg);
         output.push('●');
-        output.push_str(SODA_FG);
+        output.push_str(pal.fg);
         output.push(' ');
         used += 2;
     } else {
-        output.push_str(SODA_IDLE_FG);
+        output.push_str(pal.idle_fg);
         output.push('○');
-        output.push_str(SODA_FG);
+        output.push_str(pal.fg);
         output.push(' ');
         used += 2;
     }
@@ -567,7 +590,7 @@ pub(crate) fn pane_frame_heading(
         used += 1;
     }
     if btn_w > 0 && used + btn_w + 1 <= area.width {
-        output.push_str(SODA_IDLE_FG);
+        output.push_str(pal.idle_fg);
         output.push_str(buttons);
         used += btn_w;
         output.push_str(border_fg);
