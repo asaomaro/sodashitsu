@@ -221,18 +221,19 @@ const SODA_DONE_FG: &str = "\x1b[38;2;80;250;123m"; // --soda-state-done #50fa7b
 #[cfg(target_os = "linux")]
 fn write_styled_tab_bar(output: &mut String, columns: usize, heading: &str) {
     use unicode_width::UnicodeWidthChar;
-    output.push_str(SODA_BG);
-    output.push_str(SODA_FG);
+    let pal = current_palette();
+    output.push_str(pal.bg);
+    output.push_str(pal.fg);
     let mut used = 0usize;
     let badge = " 操舵室 ";
     let badge_w: usize = badge.chars().filter_map(UnicodeWidthChar::width).sum();
     if columns >= badge_w + 6 {
-        output.push_str(SODA_ACCENT_BG);
-        output.push_str(SODA_FG);
+        output.push_str(pal.accent_bg);
+        output.push_str(pal.fg);
         output.push_str("\x1b[1m");
         output.push_str(badge);
         output.push_str("\x1b[22m");
-        output.push_str(SODA_BG);
+        output.push_str(pal.bg);
         output.push(' ');
         used += badge_w + 1;
     }
@@ -244,8 +245,8 @@ fn write_styled_tab_bar(output: &mut String, columns: usize, heading: &str) {
     } else {
         columns.saturating_sub(used)
     };
-    output.push_str(SODA_ACTIVE_BG);
-    output.push_str(SODA_FG);
+    output.push_str(pal.active_bg);
+    output.push_str(pal.fg);
     let mut heading_used = 0usize;
     if max_heading > 0 {
         output.push(' ');
@@ -264,13 +265,13 @@ fn write_styled_tab_bar(output: &mut String, columns: usize, heading: &str) {
         heading_used += 1;
     }
     used += heading_used;
-    output.push_str(SODA_BG);
+    output.push_str(pal.bg);
     if reserve_hint {
         let gap = columns.saturating_sub(used + hint_w);
         for _ in 0..gap {
             output.push(' ');
         }
-        output.push_str(SODA_IDLE_FG);
+        output.push_str(pal.idle_fg);
         output.push_str(hint);
     } else {
         output.push_str("\x1b[K");
@@ -288,12 +289,59 @@ pub(crate) struct TabBarChrome<'a> {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn tab_bar_hit(
+    columns: usize,
+    chrome: &TabBarChrome<'_>,
+    x: usize,
+) -> Option<uuid::Uuid> {
+    use unicode_width::UnicodeWidthChar;
+    let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
+    let mut used = 0usize;
+    let badge = if chrome.zoomed {
+        " ZOOM "
+    } else {
+        " 操舵室 "
+    };
+    let badge_w = width_of(badge);
+    if columns >= badge_w + 6 {
+        used += badge_w + 1;
+    }
+    if !chrome.workspace_label.is_empty() && used + 6 < columns {
+        let ws_text = format!("[{}] ", chrome.workspace_label);
+        let ws_w = width_of(&ws_text);
+        if used + ws_w + 8 < columns {
+            used += ws_w;
+        }
+    }
+    let right_text = if chrome.status.is_empty() {
+        " Ctrl-B ? ヘルプ ".to_owned()
+    } else {
+        format!(" {} ", chrome.status)
+    };
+    let right_budget = (columns / 3).min(width_of(&right_text));
+    let tab_limit = columns.saturating_sub(right_budget + 1);
+    for (idx, (tab_id, label)) in chrome.tabs.iter().enumerate() {
+        let item = format!(" {}:{} ", idx + 1, label);
+        let w = width_of(&item);
+        if used + w > tab_limit {
+            break;
+        }
+        if x >= used && x < used + w {
+            return Some(*tab_id);
+        }
+        used += w;
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
 fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &TabBarChrome<'_>) {
     use unicode_width::UnicodeWidthChar;
     let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
+    let pal = current_palette();
 
-    output.push_str(SODA_BG);
-    output.push_str(SODA_FG);
+    output.push_str(pal.bg);
+    output.push_str(pal.fg);
     let mut used = 0usize;
 
     let badge = if chrome.zoomed {
@@ -303,12 +351,12 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
     };
     let badge_w = width_of(badge);
     if columns >= badge_w + 6 {
-        output.push_str(SODA_ACCENT_BG);
-        output.push_str(SODA_FG);
+        output.push_str(pal.accent_bg);
+        output.push_str(pal.fg);
         output.push_str("\x1b[1m");
         output.push_str(badge);
         output.push_str("\x1b[22m");
-        output.push_str(SODA_BG);
+        output.push_str(pal.bg);
         output.push(' ');
         used += badge_w + 1;
     }
@@ -318,7 +366,7 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
         let ws_text = format!("[{}] ", chrome.workspace_label);
         let ws_w = width_of(&ws_text);
         if used + ws_w + 8 < columns {
-            output.push_str(SODA_IDLE_FG);
+            output.push_str(pal.idle_fg);
             output.push_str(&ws_text);
             used += ws_w;
         }
@@ -341,20 +389,20 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
             break;
         }
         if *tab_id == chrome.active_tab {
-            output.push_str(SODA_ACTIVE_BG);
-            output.push_str(SODA_FG);
+            output.push_str(pal.active_bg);
+            output.push_str(pal.fg);
             output.push_str("\x1b[1m");
             output.push_str(&item);
             output.push_str("\x1b[22m");
-            output.push_str(SODA_BG);
+            output.push_str(pal.bg);
         } else {
-            output.push_str(SODA_IDLE_FG);
+            output.push_str(pal.idle_fg);
             output.push_str(&item);
         }
         used += w;
     }
     if used + 3 <= tab_limit {
-        output.push_str(SODA_IDLE_FG);
+        output.push_str(pal.idle_fg);
         output.push_str(" ＋");
         used += 3;
     }
@@ -373,14 +421,14 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
             cw += w;
         }
         let gap = columns.saturating_sub(used + cw);
-        output.push_str(SODA_BG);
+        output.push_str(pal.bg);
         for _ in 0..gap {
             output.push(' ');
         }
-        output.push_str(SODA_IDLE_FG);
+        output.push_str(pal.idle_fg);
         output.push_str(&clipped);
     } else {
-        output.push_str(SODA_BG);
+        output.push_str(pal.bg);
         output.push_str("\x1b[K");
     }
     output.push_str("\x1b[0m");

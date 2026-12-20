@@ -2217,9 +2217,45 @@ impl Viewer<'_> {
         if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
             return Ok(None);
         }
-        // Left-click handling for sidebar (collapse, workspace switch, tab switch),
+        // Left-click handling for top tab bar, sidebar (collapse, workspace switch, tab switch),
         // pane header action buttons ([│][─][□]), and pane focus.
         if mouse.kind == MouseKind::Down && mouse.button == 0 {
+            if mouse.y == 0
+                && let Ok(sz) = self.terminal.size()
+            {
+                let heading = self.heading();
+                let chrome = TabBarChrome {
+                    workspace_label: &self.connection.selection.workspace_label,
+                    tabs: &self.connection.selection.tabs,
+                    active_tab: self.connection.selection.scope.tab,
+                    zoomed: self.connection.selection.zoom.is_some(),
+                    status: &heading,
+                };
+                if let Some(target_tab) = crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x)
+                    && target_tab != self.connection.selection.scope.tab
+                {
+                    self.tab_return = None;
+                    self.suspend_for_switch().await?;
+                    let endpoint = self.endpoint;
+                    let session = self.session;
+                    let mut replacement = None;
+                    let exit = self
+                        .signals
+                        .guard(self.terminal, async {
+                            replacement = Some(endpoint.connect_tab(target_tab, session).await);
+                            Ok(())
+                        })
+                        .await?;
+                    if exit.is_some() {
+                        return Ok(exit);
+                    }
+                    if let Some(Ok(conn)) = replacement {
+                        return self.display_tab(conn, true, false).await;
+                    }
+                    self.resume_input()?;
+                    return Ok(None);
+                }
+            }
             if let Ok(sz) = self.terminal.size()
                 && let (Some(sb), _, _) = chrome_regions(sz)
                 && mouse.x >= sb.column

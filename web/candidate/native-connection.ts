@@ -284,6 +284,9 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     if (method === 'agent.usage_watch') {
       return { watching: true } as ResultOf<M>;
     }
+    if (method === 'agent.usage') {
+      return { panes: {}, updatedAt: Date.now() } as ResultOf<M>;
+    }
     if (
       method === 'viewer_tabs.list' ||
       method === 'viewer_tabs.create' ||
