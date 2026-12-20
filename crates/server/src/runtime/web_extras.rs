@@ -38,6 +38,10 @@ const DESKTOP_FOLDER_CHECKPOINTS_FILE: &str = "desktop-folder-checkpoints.json";
 const DESKTOP_MONITOR_RESTORE_FILE: &str = "desktop-monitor-restore.json";
 const MACHINE_INVITES_FILE: &str = "machine-invites.json";
 const MACHINE_REVERSE_FILE: &str = "machine-reverse-connections.json";
+const ASSISTANT_SESSION_FILE: &str = "assistant-session.json";
+const ASSISTANT_APPS_FILE: &str = "assistant-apps.json";
+const ASSISTANT_DISABLED_DEVICES_FILE: &str = "assistant-disabled-devices.json";
+const PANE_METADATA_FILE: &str = "pane-metadata.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1018,6 +1022,478 @@ async fn render_mermaid_text(
         }
     }
     Json(json!({ "text": lines_out.join("\n") })).into_response()
+}
+
+async fn assistant_ensure(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let existing: Value = fs::read(shared.files.directory().join(ASSISTANT_SESSION_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({}));
+    let pane_id = body
+        .get("paneId")
+        .and_then(Value::as_str)
+        .filter(|s| Uuid::parse_str(s).is_ok())
+        .map(str::to_owned)
+        .or_else(|| {
+            existing
+                .get("paneId")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .or_else(|| {
+            shared
+                .panes
+                .current()
+                .ok()
+                .and_then(|d| d.snapshot().focus.as_ref().map(|f| f.pane_id.to_string()))
+        });
+    let persona = body
+        .get("personaPrompt")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| {
+            existing
+                .get("personaPrompt")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| {
+            "あなたは操舵室デスクトップアシスタントです。簡潔かつ的確に日本語で応答してください。"
+                .to_owned()
+        });
+    let engine = body
+        .get("engine")
+        .and_then(Value::as_str)
+        .or_else(|| existing.get("engine").and_then(Value::as_str))
+        .unwrap_or("claude")
+        .to_owned();
+    let rec = json!({
+        "paneId": pane_id,
+        "personaPrompt": persona,
+        "engine": engine,
+        "ready": pane_id.is_some(),
+    });
+    if let Ok(bytes) = serde_json::to_vec(&rec) {
+        let _ = atomic_write_json(shared.files.directory(), ASSISTANT_SESSION_FILE, &bytes);
+    }
+    Json(rec).into_response()
+}
+
+async fn assistant_apps_list(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    get_json_store(&shared, ASSISTANT_APPS_FILE, json!({ "apps": [] })).await
+}
+
+async fn assistant_app_action(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(action): AxumPath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({
+        "ok": true,
+        "action": action,
+        "appId": body.get("appId").cloned().unwrap_or(Value::Null),
+    }))
+    .into_response()
+}
+
+static AUDIO_UPLOADS: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+
+async fn assistant_audio_begin(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let id = Uuid::new_v4().to_string();
+    let map = AUDIO_UPLOADS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut g) = map.lock() {
+        if g.len() >= 16 {
+            g.clear();
+        }
+        g.insert(id.clone(), Vec::new());
+    }
+    Json(json!({ "uploadId": id })).into_response()
+}
+
+async fn assistant_audio_chunk(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(id) = body.get("uploadId").and_then(Value::as_str) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let data_b64 = body.get("data").and_then(Value::as_str).unwrap_or("");
+    let raw = data_b64.as_bytes();
+    let map = AUDIO_UPLOADS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut total = 0usize;
+    if let Ok(mut g) = map.lock()
+        && let Some(buf) = g.get_mut(id)
+    {
+        if buf.len() + raw.len() <= 8 * 1024 * 1024 {
+            buf.extend_from_slice(raw);
+        }
+        total = buf.len();
+    }
+    Json(json!({ "ok": true, "bytes": total })).into_response()
+}
+
+async fn assistant_audio_commit(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(id) = body.get("uploadId").and_then(Value::as_str) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let map = AUDIO_UPLOADS.get_or_init(|| Mutex::new(HashMap::new()));
+    let bytes = map
+        .lock()
+        .ok()
+        .and_then(|mut g| g.remove(id))
+        .unwrap_or_default();
+    let dir = shared.files.directory().join("assistant-audio");
+    let _ = fs::create_dir_all(&dir);
+    let wav_path = dir.join(format!("{id}.b64"));
+    let _ = fs::write(&wav_path, &bytes);
+    Json(json!({
+        "ok": true,
+        "uploadId": id,
+        "bytes": bytes.len(),
+        "path": wav_path.to_string_lossy(),
+    }))
+    .into_response()
+}
+
+async fn assistant_stop(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let pane = shared
+        .panes
+        .current()
+        .ok()
+        .and_then(|d| d.snapshot().focus.as_ref().map(|f| f.pane_id));
+    if let Some(pid) = pane {
+        let _ = shared.panes.send_pane_input_internal(pid, vec![0x03]).await;
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn assistant_reply_key(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let key = body.get("key").and_then(Value::as_str).unwrap_or("\r");
+    let pane = body
+        .get("paneId")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .or_else(|| {
+            shared
+                .panes
+                .current()
+                .ok()
+                .and_then(|d| d.snapshot().focus.as_ref().map(|f| f.pane_id))
+        });
+    if let Some(pid) = pane {
+        let _ = shared
+            .panes
+            .send_pane_input_internal(pid, key.as_bytes().to_vec())
+            .await;
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn get_disabled_devices(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    get_json_store(
+        &shared,
+        ASSISTANT_DISABLED_DEVICES_FILE,
+        json!({ "devices": [] }),
+    )
+    .await
+}
+
+async fn put_disabled_devices(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    save_json_store(&shared, ASSISTANT_DISABLED_DEVICES_FILE, body).await
+}
+
+async fn get_live_agent_usage(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let saved_sessions: HashMap<String, Value> =
+        fs::read(shared.files.directory().join(PANE_AGENT_SESSIONS_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+    let mut panes = serde_json::Map::new();
+    if let Ok(doc) = shared.panes.current() {
+        for ws in &doc.snapshot().workspaces {
+            for tab in &ws.tabs {
+                for pane in &tab.panes {
+                    let pid = pane.id.to_string();
+                    if let Some(sess) = saved_sessions.get(&pid) {
+                        panes.insert(
+                            pid.clone(),
+                            json!({
+                                "paneId": pid,
+                                "workspaceId": ws.id.to_string(),
+                                "workspaceLabel": ws.label,
+                                "tabId": tab.id.to_string(),
+                                "label": pane.label,
+                                "engine": sess.get("engine").cloned().unwrap_or(Value::String("unknown".into())),
+                                "sessionId": sess.get("sessionId").cloned().unwrap_or(Value::Null),
+                                "updatedAt": now_ms,
+                            }),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Json(json!({ "panes": panes, "updatedAt": now_ms })).into_response()
+}
+
+async fn get_agent_sessions_list(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let saved: Value = fs::read(shared.files.directory().join(PANE_AGENT_SESSIONS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({}));
+    Json(json!({ "sessions": saved })).into_response()
+}
+
+async fn issue_metadata_token(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({
+        "token": Uuid::new_v4().simple().to_string(),
+        "paneId": body.get("paneId").cloned().unwrap_or(Value::Null),
+        "workspaceId": body.get("workspaceId").cloned().unwrap_or(Value::Null),
+    }))
+    .into_response()
+}
+
+async fn report_metadata(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let key = body
+        .get("paneId")
+        .or_else(|| body.get("workspaceId"))
+        .and_then(Value::as_str)
+        .unwrap_or("default")
+        .to_owned();
+    let mut store: HashMap<String, Value> =
+        fs::read(shared.files.directory().join(PANE_METADATA_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+    store.insert(key, body);
+    if let Ok(bytes) = serde_json::to_vec(&store) {
+        let _ = atomic_write_json(shared.files.directory(), PANE_METADATA_FILE, &bytes);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn send_test_notification(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let title = body
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Sodashitsu テスト通知");
+    let message = body
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("通知経路は正常に動作しています。");
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut reminders: Vec<Value> =
+        fs::read(shared.files.directory().join(ASSISTANT_REMINDERS_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+    reminders.push(json!({
+        "id": Uuid::new_v4().to_string(),
+        "title": title,
+        "message": message,
+        "dueAtMs": now_ms,
+        "acknowledged": false,
+    }));
+    if let Ok(bytes) = serde_json::to_vec(&reminders) {
+        let _ = atomic_write_json(shared.files.directory(), ASSISTANT_REMINDERS_FILE, &bytes);
+    }
+    Json(json!({ "ok": true, "sentAtMs": now_ms })).into_response()
+}
+
+static WORK_EXPORTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+static WORK_IMPORTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+async fn work_export_start(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let export_id = Uuid::new_v4().to_string();
+    let state_json = shared
+        .panes
+        .current()
+        .ok()
+        .and_then(|d| serde_json::to_value(d.snapshot()).ok())
+        .unwrap_or_else(|| json!({}));
+    let bundle = json!({
+        "schemaVersion": 1,
+        "exportId": export_id,
+        "state": state_json,
+    })
+    .to_string();
+    let len = bundle.len();
+    let map = WORK_EXPORTS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut g) = map.lock() {
+        if g.len() >= 8 {
+            g.clear();
+        }
+        g.insert(export_id.clone(), bundle);
+    }
+    Json(json!({ "exportId": export_id, "bytes": len })).into_response()
+}
+
+async fn work_export_read(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(export_id): AxumPath<String>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let map = WORK_EXPORTS.get_or_init(|| Mutex::new(HashMap::new()));
+    let data = map
+        .lock()
+        .ok()
+        .and_then(|mut g| g.remove(&export_id))
+        .unwrap_or_default();
+    Json(json!({ "exportId": export_id, "data": data, "eof": true })).into_response()
+}
+
+async fn work_import_start(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let import_id = Uuid::new_v4().to_string();
+    let map = WORK_IMPORTS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut g) = map.lock() {
+        if g.len() >= 8 {
+            g.clear();
+        }
+        g.insert(import_id.clone(), String::new());
+    }
+    Json(json!({ "importId": import_id })).into_response()
+}
+
+async fn work_import_chunk(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(id) = body.get("importId").and_then(Value::as_str) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let chunk = body.get("data").and_then(Value::as_str).unwrap_or("");
+    let map = WORK_IMPORTS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut len = 0usize;
+    if let Ok(mut g) = map.lock()
+        && let Some(buf) = g.get_mut(id)
+    {
+        if buf.len() + chunk.len() <= 8 * 1024 * 1024 {
+            buf.push_str(chunk);
+        }
+        len = buf.len();
+    }
+    Json(json!({ "ok": true, "bytes": len })).into_response()
+}
+
+async fn work_import_finish(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(id) = body.get("importId").and_then(Value::as_str) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let map = WORK_IMPORTS.get_or_init(|| Mutex::new(HashMap::new()));
+    let raw = map
+        .lock()
+        .ok()
+        .and_then(|mut g| g.remove(id))
+        .unwrap_or_default();
+    let dir = shared.files.directory().join("work-imports");
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::write(dir.join(format!("{id}.json")), raw.as_bytes());
+    Json(json!({ "ok": true, "importId": id, "bytes": raw.len() })).into_response()
 }
 
 #[derive(Deserialize)]
@@ -2246,6 +2722,60 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
                 .layer(DefaultBodyLimit::max(16384)),
         )
         .route("/api/v1/assistant/events", get(assistant_events_sse))
+        .route(
+            "/api/v1/assistant/ensure",
+            post(assistant_ensure).layer(DefaultBodyLimit::max(16384)),
+        )
+        .route("/api/v1/assistant/apps", get(assistant_apps_list))
+        .route(
+            "/api/v1/assistant/app/{action}",
+            post(assistant_app_action).layer(DefaultBodyLimit::max(16384)),
+        )
+        .route("/api/v1/assistant/audio/begin", post(assistant_audio_begin))
+        .route(
+            "/api/v1/assistant/audio/chunk",
+            post(assistant_audio_chunk).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/assistant/audio/commit",
+            post(assistant_audio_commit).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route("/api/v1/assistant/stop", post(assistant_stop))
+        .route(
+            "/api/v1/assistant/reply-key",
+            post(assistant_reply_key).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/assistant/disabled-devices",
+            get(get_disabled_devices)
+                .put(put_disabled_devices)
+                .layer(DefaultBodyLimit::max(8192)),
+        )
+        .route("/api/v1/agents/usage/live", get(get_live_agent_usage))
+        .route("/api/v1/agents/sessions", get(get_agent_sessions_list))
+        .route(
+            "/api/v1/metadata/token",
+            post(issue_metadata_token).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/metadata/report",
+            post(report_metadata).layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/v1/notifications/test",
+            post(send_test_notification).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route("/api/v1/work/export/start", post(work_export_start))
+        .route("/api/v1/work/export/read/{id}", get(work_export_read))
+        .route("/api/v1/work/import/start", post(work_import_start))
+        .route(
+            "/api/v1/work/import/chunk",
+            post(work_import_chunk).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/work/import/finish",
+            post(work_import_finish).layer(DefaultBodyLimit::max(4096)),
+        )
         .route(
             "/api/v1/public-access",
             get(get_public_access)

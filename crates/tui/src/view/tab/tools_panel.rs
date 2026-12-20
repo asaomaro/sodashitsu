@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use uuid::Uuid;
 
-const ALL_KINDS: [ToolsPanelKind; 7] = [
+const ALL_KINDS: [ToolsPanelKind; 9] = [
     ToolsPanelKind::Help,
     ToolsPanelKind::Goto,
     ToolsPanelKind::Monitor,
@@ -22,6 +22,8 @@ const ALL_KINDS: [ToolsPanelKind; 7] = [
     ToolsPanelKind::Settings,
     ToolsPanelKind::Conversation,
     ToolsPanelKind::Extensions,
+    ToolsPanelKind::Notifications,
+    ToolsPanelKind::Connections,
 ];
 
 #[derive(Clone, Debug)]
@@ -262,6 +264,8 @@ impl PanelState {
                     b"5" => self.switch_kind(ToolsPanelKind::Settings),
                     b"6" => self.switch_kind(ToolsPanelKind::Conversation),
                     b"7" => self.switch_kind(ToolsPanelKind::Extensions),
+                    b"8" => self.switch_kind(ToolsPanelKind::Notifications),
+                    b"9" => self.switch_kind(ToolsPanelKind::Connections),
                     _ => {}
                 }
             }
@@ -296,6 +300,8 @@ impl PanelState {
                 ToolsPanelKind::Settings => "5:設定(s)",
                 ToolsPanelKind::Conversation => "6:会話(C)",
                 ToolsPanelKind::Extensions => "7:拡張(E)",
+                ToolsPanelKind::Notifications => "8:通知",
+                ToolsPanelKind::Connections => "9:接続",
             };
             if *kind == self.kind {
                 let _ = write!(out, "{active_bg}{fg}\x1b[1m {label} \x1b[22m{bg} ");
@@ -316,6 +322,8 @@ impl PanelState {
             ToolsPanelKind::Settings => "設定",
             ToolsPanelKind::Conversation => "会話・サブエージェント",
             ToolsPanelKind::Extensions => "拡張機能・プラグイン",
+            ToolsPanelKind::Notifications => "通知・リマインダー履歴",
+            ToolsPanelKind::Connections => "接続・セッション・マシン一覧",
         };
         let inner_w = cols.saturating_sub(2);
         let _ = write!(out, "{menu_bg}{accent_fg}╭─ \x1b[1m{title}\x1b[22m ");
@@ -902,6 +910,96 @@ async fn fetch_panel(
                 settings: None,
                 extensions,
                 notice,
+            }
+        }
+        ToolsPanelKind::Notifications => {
+            let mut lines = vec!["=== 通知・リマインダー履歴 ===".into(), String::new()];
+            if let Ok(val) = endpoint
+                .api_json(Method::GET, "/api/v1/extension-notices", &session, None)
+                .await
+                && let Some(arr) = val.get("notices").and_then(Value::as_array)
+            {
+                for n in arr {
+                    let t = n.get("title").and_then(Value::as_str).unwrap_or("通知");
+                    let m = n.get("message").and_then(Value::as_str).unwrap_or("");
+                    lines.push(format!("• [{t}] {m}"));
+                }
+            }
+            if let Ok(val) = endpoint
+                .api_json(Method::GET, "/api/v1/assistant/reminders", &session, None)
+                .await
+                && let Some(arr) = val.get("reminders").and_then(Value::as_array)
+            {
+                lines.push(String::new());
+                lines.push("--- リマインダー ---".into());
+                for r in arr {
+                    let t = r
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("リマインダー");
+                    let m = r.get("message").and_then(Value::as_str).unwrap_or("");
+                    let ack = r
+                        .get("acknowledged")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    lines.push(format!("  [{}] {t}: {m}", if ack { "済" } else { "待" }));
+                }
+            }
+            if lines.len() <= 2 {
+                lines.push("通知はありません。".into());
+            }
+            PanelPayload {
+                kind,
+                lines,
+                goto_entries: Vec::new(),
+                settings: None,
+                extensions: Vec::new(),
+                notice: None,
+            }
+        }
+        ToolsPanelKind::Connections => {
+            let mut lines = vec!["=== サーバーセッション・接続一覧 ===".into(), String::new()];
+            if let Ok(val) = endpoint
+                .api_json(Method::GET, "/api/v1/server/sessions", &session, None)
+                .await
+                && let Some(arr) = val.get("sessions").and_then(Value::as_array)
+            {
+                lines.push("--- 名前付きセッション ---".into());
+                for s in arr {
+                    let name = s.get("name").and_then(Value::as_str).unwrap_or("default");
+                    let cur = s.get("current").and_then(Value::as_bool).unwrap_or(false);
+                    lines.push(format!("  {} {name}", if cur { "●" } else { "○" }));
+                }
+            }
+            if let Ok(val) = endpoint
+                .api_json(
+                    Method::GET,
+                    "/api/v1/machines/reverse-connections",
+                    &session,
+                    None,
+                )
+                .await
+                && let Some(arr) = val.get("connections").and_then(Value::as_array)
+            {
+                lines.push(String::new());
+                lines.push("--- リモート逆接続 ---".into());
+                for c in arr {
+                    let target = c
+                        .get("target")
+                        .or_else(|| c.get("host"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("-");
+                    let st = c.get("status").and_then(Value::as_str).unwrap_or("unknown");
+                    lines.push(format!("  [{st}] {target}"));
+                }
+            }
+            PanelPayload {
+                kind,
+                lines,
+                goto_entries: Vec::new(),
+                settings: None,
+                extensions: Vec::new(),
+                notice: None,
             }
         }
     }

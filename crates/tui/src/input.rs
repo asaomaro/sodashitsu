@@ -96,6 +96,8 @@ pub(crate) enum ToolsPanelKind {
     Settings,
     Conversation,
     Extensions,
+    Notifications,
+    Connections,
 }
 
 #[derive(Debug, PartialEq, Eq)]

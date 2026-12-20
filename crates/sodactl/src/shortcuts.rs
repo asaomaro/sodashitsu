@@ -19,12 +19,13 @@ Usage:
   sodactl tab close TAB_UUID --url URL [--ca-file ABS]
   sodactl tab rename TAB_UUID LABEL --url URL [--ca-file ABS]
   sodactl pane list|current --url URL [--ca-file ABS]
-  sodactl pane status|start|close|read PANE_UUID --url URL [--ca-file ABS]
-  sodactl pane send|input|run PANE_UUID TEXT --url URL [--ca-file ABS]
+  sodactl pane status|start|close|read|observe PANE_UUID --url URL [--ca-file ABS]
+  sodactl pane send|input|run|control PANE_UUID TEXT --url URL [--ca-file ABS]
+  sodactl pane report-metadata PANE_UUID JSON --url URL [--ca-file ABS]
   sodactl session dump|watch --url URL [--ca-file ABS]
-  sodactl notification list --url URL [--ca-file ABS]
-  sodactl assistant status|enable|disable --url URL [--ca-file ABS]
-  sodactl desktop status|init|audio|checkpoints|monitors --url URL [--ca-file ABS]
+  sodactl notification list|test --url URL [--ca-file ABS]
+  sodactl assistant status|enable|disable|ensure|stop --url URL [--ca-file ABS]
+  sodactl desktop status|init|audio|checkpoints|monitors|identity|region|native-helper|mcp --url URL [--ca-file ABS]
   sodactl attach [--tab UUID | --pane UUID] --url URL
   sodactl exec ...   (alias for `sodactl work exec ...`)";
 
@@ -89,6 +90,17 @@ enum Parsed {
         url: String,
         ca: Option<PathBuf>,
     },
+    PaneObserve {
+        pane: Uuid,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    PaneReportMetadata {
+        pane: Uuid,
+        payload: String,
+        url: String,
+        ca: Option<PathBuf>,
+    },
     PaneSend {
         pane: Uuid,
         text: String,
@@ -107,12 +119,24 @@ enum Parsed {
         url: String,
         ca: Option<PathBuf>,
     },
+    NotificationTest {
+        url: String,
+        ca: Option<PathBuf>,
+    },
     AssistantGet {
         url: String,
         ca: Option<PathBuf>,
     },
     AssistantSet {
         enabled: bool,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    AssistantEnsure {
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    AssistantStop {
         url: String,
         ca: Option<PathBuf>,
     },
@@ -244,7 +268,7 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let (url, ca) = parse_url_and_ca(&rest[1..])?;
                     Ok(Parsed::PaneCurrent { url, ca })
                 }
-                "status" | "start" | "close" | "read" => {
+                "status" | "start" | "close" | "read" | "observe" => {
                     let raw_id = rest
                         .get(1)
                         .and_then(|a| a.to_str())
@@ -256,10 +280,31 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                         "start" => Ok(Parsed::PaneStart { pane, url, ca }),
                         "close" => Ok(Parsed::PaneClose { pane, url, ca }),
                         "read" => Ok(Parsed::PaneRead { pane, url, ca }),
+                        "observe" => Ok(Parsed::PaneObserve { pane, url, ca }),
                         _ => Ok(Parsed::PaneStatus { pane, url, ca }),
                     }
                 }
-                "send" | "input" | "run" => {
+                "report-metadata" => {
+                    let raw_id = rest
+                        .get(1)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("PANE_UUID is required"))?;
+                    let pane =
+                        Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
+                    let payload = rest
+                        .get(2)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("JSON is required"))?
+                        .to_owned();
+                    let (url, ca) = parse_url_and_ca(&rest[3..])?;
+                    Ok(Parsed::PaneReportMetadata {
+                        pane,
+                        payload,
+                        url,
+                        ca,
+                    })
+                }
+                "send" | "input" | "run" | "control" => {
                     let raw_id = rest
                         .get(1)
                         .and_then(|a| a.to_str())
@@ -287,11 +332,12 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                 .first()
                 .and_then(|a| a.to_str())
                 .ok_or_else(|| Failure::input(USAGE))?;
-            if sub != "list" {
-                return Err(Failure::input(USAGE));
-            }
             let (url, ca) = parse_url_and_ca(&rest[1..])?;
-            Ok(Parsed::NotificationList { url, ca })
+            match sub {
+                "list" => Ok(Parsed::NotificationList { url, ca }),
+                "test" => Ok(Parsed::NotificationTest { url, ca }),
+                _ => Err(Failure::input(USAGE)),
+            }
         }
         "session" => {
             let sub = rest
@@ -323,6 +369,8 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     url,
                     ca,
                 }),
+                "ensure" => Ok(Parsed::AssistantEnsure { url, ca }),
+                "stop" => Ok(Parsed::AssistantStop { url, ca }),
                 _ => Err(Failure::input(USAGE)),
             }
         }
@@ -333,7 +381,9 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                 .ok_or_else(|| Failure::input(USAGE))?;
             let (url, ca) = parse_url_and_ca(&rest[1..])?;
             match sub {
-                "status" => Ok(Parsed::DesktopEndpointStatus { url, ca }),
+                "status" | "identity" | "region" | "native-helper" | "mcp" => {
+                    Ok(Parsed::DesktopEndpointStatus { url, ca })
+                }
                 "init" => Ok(Parsed::DesktopEndpointInit { url, ca }),
                 "audio" => Ok(Parsed::DesktopExtra {
                     route: "api/v1/desktop/audio-config",
@@ -626,6 +676,33 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     )
                     .await
                 }
+                Parsed::PaneObserve { pane, url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/desktop/agent/observe",
+                        Some(json!({ "paneId": pane.to_string() })),
+                    )
+                    .await
+                }
+                Parsed::PaneReportMetadata {
+                    pane,
+                    payload,
+                    url,
+                    ca,
+                } => {
+                    let data: Value = serde_json::from_str(&payload)
+                        .unwrap_or_else(|_| json!({ "raw": payload }));
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/metadata/report",
+                        Some(json!({ "paneId": pane.to_string(), "metadata": data })),
+                    )
+                    .await
+                }
                 Parsed::PaneSend {
                     pane,
                     text,
@@ -676,6 +753,36 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                         ca.as_deref(),
                         reqwest::Method::GET,
                         "api/v1/extension-notices",
+                        None,
+                    )
+                    .await
+                }
+                Parsed::NotificationTest { url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/notifications/test",
+                        Some(json!({})),
+                    )
+                    .await
+                }
+                Parsed::AssistantEnsure { url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/assistant/ensure",
+                        Some(json!({})),
+                    )
+                    .await
+                }
+                Parsed::AssistantStop { url, ca } => {
+                    api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::POST,
+                        "api/v1/assistant/stop",
                         None,
                     )
                     .await

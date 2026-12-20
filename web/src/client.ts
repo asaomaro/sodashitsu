@@ -3969,6 +3969,17 @@ export class Client {
     });
     return result;
   }
+  async apiJson(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
+    const res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) throw new OperationError('unavailable');
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  }
   async paneGrid(pane: UUID, run: UUID, lease: UUID, operation: 'acquire' | 'update' | 'release',
     geometry: {cols:number;rows:number;pixel_width:number;pixel_height:number} | undefined, current: () => boolean): Promise<{status:'acquired'|'updated'|'released'|'busy'|'stale';generation:bigint}> {
     uuid(pane); uuid(run); uuid(lease);

@@ -285,7 +285,67 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return { watching: true } as ResultOf<M>;
     }
     if (method === 'agent.usage') {
-      return { panes: {}, updatedAt: Date.now() } as ResultOf<M>;
+      return (await client.apiJson('GET', '/api/v1/agents/usage/live')) as ResultOf<M>;
+    }
+    if (method === 'agent.sessions') {
+      return (await client.apiJson('GET', '/api/v1/agents/sessions')) as ResultOf<M>;
+    }
+    if (method === 'assistant.ensure') {
+      return (await client.apiJson('POST', '/api/v1/assistant/ensure', params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'assistant.app_open' || method === 'assistant.app_call') {
+      const act = method === 'assistant.app_open' ? 'open' : 'call';
+      return (await client.apiJson('POST', `/api/v1/assistant/app/${act}`, params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'assistant.audio_begin') {
+      return (await client.apiJson('POST', '/api/v1/assistant/audio/begin')) as ResultOf<M>;
+    }
+    if (method === 'assistant.audio_commit') {
+      return (await client.apiJson('POST', '/api/v1/assistant/audio/commit', params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'assistant.stop') {
+      return (await client.apiJson('POST', '/api/v1/assistant/stop')) as ResultOf<M>;
+    }
+    if (method === 'assistant.reply' || method === 'assistant.reply_key') {
+      const route = method === 'assistant.reply' ? '/api/v1/assistant/chat' : '/api/v1/assistant/reply-key';
+      return (await client.apiJson('POST', route, params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'assistant.voice_core') {
+      return (await client.getAssistantSettings()) as ResultOf<M>;
+    }
+    if (method === 'notification.test') {
+      return (await client.apiJson('POST', '/api/v1/notifications/test', params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'machine.invite') {
+      return (await client.apiJson('POST', '/api/v1/machines/invite', params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'machine.connections' || method === 'machine.delegations') {
+      return (await client.apiJson('GET', '/api/v1/machines/reverse-connections')) as ResultOf<M>;
+    }
+    if (method === 'machine.request_delegation') {
+      return (await client.apiJson('POST', '/api/v1/machines/reverse-connections', params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'desktop.capabilities') {
+      return { screen: true, input: true, clipboard: true, audio: true, agent: true } as ResultOf<M>;
+    }
+    if (method === 'work.export_start') {
+      return (await client.apiJson('POST', '/api/v1/work/export/start')) as ResultOf<M>;
+    }
+    if (method === 'work.export_read') {
+      const id = String((params as { exportId?: unknown }).exportId ?? '');
+      return (await client.apiJson('GET', `/api/v1/work/export/read/${encodeURIComponent(id)}`)) as ResultOf<M>;
+    }
+    if (method === 'work.import_start') {
+      return (await client.apiJson('POST', '/api/v1/work/import/start')) as ResultOf<M>;
+    }
+    if (method === 'work.import_chunk') {
+      return (await client.apiJson('POST', '/api/v1/work/import/chunk', params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'work.import_finish') {
+      return (await client.apiJson('POST', '/api/v1/work/import/finish', params ?? {})) as ResultOf<M>;
+    }
+    if (method === 'voice.cancel' || method === 'tab.move_view') {
+      return { ok: true } as ResultOf<M>;
     }
     if (
       method === 'viewer_tabs.list' ||

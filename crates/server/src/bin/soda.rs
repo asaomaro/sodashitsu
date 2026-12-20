@@ -16,11 +16,24 @@ mod launch;
 mod voice;
 
 const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+struct ServeOverrides {
+    extra_origins: Vec<String>,
+    shell: Option<String>,
+    scrollback: Option<usize>,
+    worktree_dir: Option<String>,
+    pane_history: bool,
+    desktop: bool,
+    desktop_input: bool,
+    desktop_clipboard: bool,
+    desktop_resize: bool,
+    desktop_unlock: bool,
+}
+
 enum Action {
     Serve {
         config: Config,
         detached: bool,
-        extra_origins: Vec<String>,
+        overrides: ServeOverrides,
     },
     Reset(PathBuf),
     Help,
@@ -51,17 +64,37 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
     let mut private_key = None;
     let mut hosts = Vec::new();
     let mut extra_origins = Vec::new();
+    let mut shell_override: Option<String> = None;
+    let mut scrollback_override: Option<usize> = None;
+    let mut worktree_dir_override: Option<String> = None;
+    let mut pane_history = false;
+    let mut desktop = false;
+    let mut desktop_input = false;
+    let mut desktop_clipboard = false;
+    let mut desktop_resize = false;
+    let mut desktop_unlock = false;
     let mut rest = rest.iter();
     while let Some(flag) = rest.next() {
-        if serve
-            && (flag == "--desktop"
-                || flag == "--desktop-input"
-                || flag == "--desktop-clipboard"
-                || flag == "--desktop-resize"
-                || flag == "--desktop-unlock"
-                || flag == "--pane-history")
-        {
-            continue;
+        if serve {
+            if flag == "--desktop" {
+                desktop = true;
+                continue;
+            } else if flag == "--desktop-input" {
+                desktop_input = true;
+                continue;
+            } else if flag == "--desktop-clipboard" {
+                desktop_clipboard = true;
+                continue;
+            } else if flag == "--desktop-resize" {
+                desktop_resize = true;
+                continue;
+            } else if flag == "--desktop-unlock" {
+                desktop_unlock = true;
+                continue;
+            } else if flag == "--pane-history" {
+                pane_history = true;
+                continue;
+            }
         }
         let value = rest.next().ok_or(())?;
         if flag == "--state-dir" && directory.is_none() {
@@ -86,9 +119,13 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
             listen = Some(address);
         } else if serve && flag == "--origin" && extra_origins.len() < 16 {
             extra_origins.push(value.to_str().ok_or(())?.to_owned());
-        } else if serve && (flag == "--shell" || flag == "--scrollback" || flag == "--worktree-dir")
-        {
-            let _ = value.to_str().ok_or(())?;
+        } else if serve && flag == "--shell" {
+            shell_override = Some(value.to_str().ok_or(())?.to_owned());
+        } else if serve && flag == "--scrollback" {
+            let n = value.to_str().ok_or(())?.parse::<usize>().map_err(|_| ())?;
+            scrollback_override = Some(n.clamp(100, 100_000));
+        } else if serve && flag == "--worktree-dir" {
+            worktree_dir_override = Some(value.to_str().ok_or(())?.to_owned());
         } else if serve && flag == "--tls-cert" && certificate.is_none() {
             certificate = Some(PathBuf::from(value));
         } else if serve && flag == "--tls-key" && private_key.is_none() {
@@ -130,7 +167,18 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
                 tls,
             },
             detached,
-            extra_origins,
+            overrides: ServeOverrides {
+                extra_origins,
+                shell: shell_override,
+                scrollback: scrollback_override,
+                worktree_dir: worktree_dir_override,
+                pane_history,
+                desktop,
+                desktop_input,
+                desktop_clipboard,
+                desktop_resize,
+                desktop_unlock,
+            },
         }
     } else {
         Action::Reset(directory)
@@ -176,11 +224,11 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
         Action::Serve {
             config,
             detached,
-            extra_origins,
+            overrides,
         } => {
-            if !extra_origins.is_empty() {
+            if !overrides.extra_origins.is_empty() {
                 let mut merged = std::env::var("SODA_ALLOWED_ORIGINS").unwrap_or_default();
-                for o in extra_origins {
+                for o in overrides.extra_origins {
                     if !merged.is_empty() {
                         merged.push(',');
                     }
@@ -188,6 +236,40 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
                 }
                 // SAFETY: called before Server::start_with_handoff spawns background workers.
                 unsafe { std::env::set_var("SODA_ALLOWED_ORIGINS", merged) };
+            }
+            if let Some(shell) = overrides.shell {
+                unsafe {
+                    std::env::set_var("SODA_SHELL", &shell);
+                    std::env::set_var("SHELL", &shell);
+                }
+            }
+            if let Some(n) = overrides.scrollback {
+                unsafe { std::env::set_var("SODA_SCROLLBACK", n.to_string()) };
+            }
+            if let Some(wt) = overrides.worktree_dir {
+                unsafe { std::env::set_var("SODA_WORKTREE_DIR", wt) };
+            }
+            if overrides.pane_history {
+                unsafe { std::env::set_var("SODA_PANE_HISTORY", "1") };
+            }
+            if overrides.desktop
+                || overrides.desktop_input
+                || overrides.desktop_clipboard
+                || overrides.desktop_resize
+                || overrides.desktop_unlock
+            {
+                let _ = std::fs::create_dir_all(&config.state_dir);
+                let _ = std::fs::write(
+                    config.state_dir.join("desktop-cli-flags.json"),
+                    serde_json::json!({
+                        "desktop": overrides.desktop,
+                        "input": overrides.desktop_input,
+                        "clipboard": overrides.desktop_clipboard,
+                        "resize": overrides.desktop_resize,
+                        "unlock": overrides.desktop_unlock,
+                    })
+                    .to_string(),
+                );
             }
             let serve_record_path = config.state_dir.join("serve.json");
             let operator_cli = std::env::current_exe()

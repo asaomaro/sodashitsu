@@ -201,7 +201,13 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<_> = env::args_os().skip(1).collect();
+    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() >= 3 && args[0] == "--machine" {
+        let machine_val = args[1].clone();
+        args.drain(0..2);
+        args.push(OsString::from("--machine"));
+        args.push(machine_val);
+    }
     if args.first().is_some_and(|arg| arg == "statusline-run") {
         return statusline_run::run(&args[1..]);
     }

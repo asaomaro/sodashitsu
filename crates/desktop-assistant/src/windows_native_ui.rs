@@ -580,6 +580,12 @@ pub fn start_sse_listener() {
             .or_else(|| url.strip_prefix("http://localhost:"))
             .and_then(|s| s.split('/').next())
             .and_then(|p| p.parse::<u16>().ok());
+        let _ = http_post_loopback_json(
+            &url,
+            &session,
+            "/api/v1/assistant/ensure",
+            &serde_json::json!({}),
+        );
         loop {
             if let Some(port) = port {
                 let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
