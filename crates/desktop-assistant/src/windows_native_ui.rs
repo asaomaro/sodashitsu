@@ -426,6 +426,49 @@ fn http_get_loopback_json(server_url: &str, session: &str, path: &str) -> Option
     serde_json::from_slice(&raw[header_end + 4..]).ok()
 }
 
+fn http_post_loopback_json(
+    server_url: &str,
+    session: &str,
+    path: &str,
+    body: &Value,
+) -> Option<Value> {
+    use std::io::{Read, Write};
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
+    use std::time::Duration;
+    let rest = server_url
+        .trim()
+        .trim_end_matches('/')
+        .strip_prefix("http://")?;
+    let (host, port_str) = rest.split_once(':')?;
+    if !matches!(host, "127.0.0.1" | "localhost") {
+        return None;
+    }
+    let port: u16 = port_str.parse().ok()?;
+    let payload = serde_json::to_vec(body).ok()?;
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let req = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_session={session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
+    );
+    stream.write_all(req.as_bytes()).ok()?;
+    stream.write_all(&payload).ok()?;
+    let mut raw = Vec::new();
+    stream.take(512 * 1024).read_to_end(&mut raw).ok()?;
+    let header_end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let status_line = std::str::from_utf8(&raw[..header_end])
+        .ok()?
+        .lines()
+        .next()?;
+    let code: u16 = status_line.split_whitespace().nth(1)?.parse().ok()?;
+    if code != 200 {
+        return None;
+    }
+    serde_json::from_slice(&raw[header_end + 4..]).ok()
+}
+
 pub fn trigger_live_sync_async() {
     if LIVE_POLLING.swap(true, Ordering::AcqRel) {
         return;
@@ -490,6 +533,47 @@ pub fn trigger_live_sync_async() {
                         .to_owned();
                     if !id.is_empty() {
                         snap.notices.push(LiveNoticeItem { id, title, message });
+                    }
+                }
+            }
+        }
+        if let Some(rem) = http_get_loopback_json(&url, &session, "/api/v1/assistant/reminders") {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            if let Some(arr) = rem.get("reminders").and_then(Value::as_array) {
+                for r in arr {
+                    let acked = r
+                        .get("acknowledged")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    let due = r.get("dueAtMs").and_then(Value::as_u64).unwrap_or(u64::MAX);
+                    if !acked && due <= now_ms {
+                        let id = r.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+                        let title = r
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or("リマインダー")
+                            .to_owned();
+                        let message = r
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        if !id.is_empty() {
+                            snap.notices.push(LiveNoticeItem {
+                                id: format!("rem:{id}"),
+                                title,
+                                message,
+                            });
+                            let _ = http_post_loopback_json(
+                                &url,
+                                &session,
+                                "/api/v1/assistant/reminders/ack",
+                                &serde_json::json!({ "id": id }),
+                            );
+                        }
                     }
                 }
             }
@@ -5021,12 +5105,37 @@ unsafe extern "system" fn tools_wnd_proc(
                                 "5分が経過しました。".to_owned(),
                             ));
                         }
+                        let server_url = UI.with(|cell| {
+                            cell.borrow()
+                                .as_ref()
+                                .and_then(|ui| ui.prefs.server_url.clone())
+                        });
+                        if let (Some(url), Ok(session)) =
+                            (server_url, std::env::var("SODA_SESSION"))
+                        {
+                            let due_at_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis() as u64 + 300_000)
+                                .unwrap_or(300_000);
+                            std::thread::spawn(move || {
+                                let _ = http_post_loopback_json(
+                                    &url,
+                                    &session,
+                                    "/api/v1/assistant/reminders",
+                                    &serde_json::json!({
+                                        "title": "5分リマインダー",
+                                        "message": "5分が経過しました。",
+                                        "dueAtMs": due_at_ms
+                                    }),
+                                );
+                            });
+                        }
                         UI.with(|cell| {
                             if let Some(t) =
                                 cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
                             {
                                 t.status_text =
-                                    "5分後のリマインダーを登録しました（通知カード＋音声でお知らせします）。"
+                                    "5分後のリマインダーを登録しました（サーバー同期＋通知＋音声）。"
                                         .to_owned();
                             }
                         });

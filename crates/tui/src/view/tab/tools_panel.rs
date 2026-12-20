@@ -270,13 +270,22 @@ impl PanelState {
     }
 
     fn render(&self, size: Size, cursor_mode: CursorMode) -> String {
-        let cols = size.columns.max(20);
-        let rows = size.rows.max(8);
-        let mut out = String::with_capacity(cols * rows);
-        let _ = write!(out, "\x1b[?25l\x1b[2J\x1b[H");
+        let cols = size.columns.max(24);
+        let rows = size.rows.max(10);
+        let mut out = String::with_capacity(cols * rows * 2);
+        // Canonical Sodashitsu Dracula palette matching TS `uiTokens.ts` & `page.ts`
+        let bg = "\x1b[48;2;30;31;41m"; // --soda-bg #1e1f29
+        let menu_bg = "\x1b[48;2;40;42;54m"; // --soda-menu-bg #282a36
+        let active_bg = "\x1b[48;2;68;71;90m"; // --soda-menu-active-bg #44475a
+        let accent_bg = "\x1b[48;2;96;112;161m"; // --soda-accent #6070a1
+        let accent_fg = "\x1b[38;2;96;112;161m";
+        let fg = "\x1b[38;2;248;248;242m"; // --soda-fg #f8f8f2
+        let idle_fg = "\x1b[38;2;138;154;208m"; // --soda-state-idle #8a9ad0
 
-        // Header tab bar
-        out.push_str("\x1b[48;5;17m\x1b[38;5;221m ");
+        let _ = write!(out, "\x1b[?25l{bg}{fg}\x1b[2J\x1b[H");
+
+        // Top tab bar (TS tabBar.ts style)
+        let _ = write!(out, "{bg}{fg}{accent_bg}{fg}\x1b[1m 操舵室 \x1b[22m{bg} ");
         for (idx, kind) in ALL_KINDS.iter().enumerate() {
             let label = match kind {
                 ToolsPanelKind::Help => "1:ヘルプ(?)",
@@ -288,16 +297,34 @@ impl PanelState {
                 ToolsPanelKind::Extensions => "7:拡張(E)",
             };
             if *kind == self.kind {
-                let _ = write!(out, "\x1b[7m {label} \x1b[27m ");
+                let _ = write!(out, "{active_bg}{fg}\x1b[1m {label} \x1b[22m{bg} ");
             } else {
-                let _ = write!(out, "{label} ");
+                let _ = write!(out, "{idle_fg}{label} ");
             }
             if idx == ALL_KINDS.len() - 1 {
-                out.push_str("\x1b[K\x1b[0m\r\n");
+                out.push_str("\x1b[K\r\n");
             }
         }
 
-        let body_rows = rows.saturating_sub(3);
+        // Top rounded border (TS page.ts `sectionRule`)
+        let title = match self.kind {
+            ToolsPanelKind::Help => "キーバインド一覧",
+            ToolsPanelKind::Goto => "クイック移動 (Goto)",
+            ToolsPanelKind::Monitor => "リソース監視",
+            ToolsPanelKind::Usage => "利用状況",
+            ToolsPanelKind::Settings => "設定",
+            ToolsPanelKind::Conversation => "会話・サブエージェント",
+            ToolsPanelKind::Extensions => "拡張機能・プラグイン",
+        };
+        let inner_w = cols.saturating_sub(2);
+        let _ = write!(out, "{menu_bg}{accent_fg}╭─ \x1b[1m{title}\x1b[22m ");
+        let title_cols = title.chars().count() * 2 + 4;
+        for _ in 0..inner_w.saturating_sub(title_cols) {
+            out.push('─');
+        }
+        out.push_str("╮\x1b[K\r\n");
+
+        let body_rows = rows.saturating_sub(4);
         let display_lines: Vec<String> = if self.kind == ToolsPanelKind::Goto {
             let mut v = vec![format!("絞り込み: {}_", self.filter), String::new()];
             let filtered = self.filtered_goto();
@@ -385,12 +412,29 @@ impl PanelState {
         let max_scroll = display_lines.len().saturating_sub(body_rows);
         let scroll = self.scroll.min(max_scroll);
         for row_idx in 0..body_rows {
+            let _ = write!(out, "{menu_bg}{accent_fg}│ ");
             if let Some(line) = display_lines.get(scroll + row_idx) {
-                let clipped: String = line.chars().take(cols.saturating_sub(1)).collect();
+                let is_selected = line.starts_with("> ");
+                if is_selected {
+                    let _ = write!(out, "{active_bg}{fg}\x1b[1m");
+                } else {
+                    let _ = write!(out, "{menu_bg}{fg}");
+                }
+                let clipped: String = line.chars().take(cols.saturating_sub(4)).collect();
                 out.push_str(&clipped);
+                if is_selected {
+                    out.push_str("\x1b[22m");
+                }
             }
-            out.push_str("\x1b[K\r\n");
+            let _ = write!(out, "{menu_bg}\x1b[K\r\n");
         }
+
+        // Bottom rounded border
+        let _ = write!(out, "{menu_bg}{accent_fg}╰");
+        for _ in 0..inner_w {
+            out.push('─');
+        }
+        out.push_str("╯\x1b[K\r\n");
 
         // Footer status / hint bar
         let hint = match self.kind {
@@ -410,10 +454,7 @@ impl PanelState {
             format!("{} | {hint}", self.notice)
         };
         let clipped_footer: String = footer.chars().take(cols.saturating_sub(1)).collect();
-        let _ = write!(
-            out,
-            "\x1b[48;5;236m\x1b[38;5;252m {clipped_footer}\x1b[K\x1b[0m"
-        );
+        let _ = write!(out, "{bg}{idle_fg} {clipped_footer}\x1b[K\x1b[0m");
         if matches!(cursor_mode, CursorMode::Terminal) && self.kind == ToolsPanelKind::Goto {
             out.push_str("\x1b[?25h");
         }

@@ -18,8 +18,9 @@ use crate::{
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
     screen::{
-        CursorMode, Viewport, clear_and_heading, pane_body_visible, pane_cursor_visible,
-        pane_heading, refresh_heading, visible_body_with_viewport, workspace_picker,
+        CursorMode, Viewport, clear_and_heading, clear_and_tab_bar, pane_body_visible,
+        pane_cursor_visible, pane_frame_heading, refresh_tab_bar, visible_body_with_viewport,
+        workspace_picker,
     },
     tab_layout::{PaneBox, arrange},
     tty::{ImageScope, Terminal},
@@ -1725,7 +1726,7 @@ impl Viewer<'_> {
                         self.finish_switch().await?
                     } else {
                         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
-                        let heading = refresh_heading(size, &self.heading());
+                        let heading = refresh_tab_bar(size, &self.heading());
                         self.write(&heading, None).await?
                     }
                 }
@@ -1800,7 +1801,7 @@ impl Viewer<'_> {
             return Ok(None);
         }
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
-        self.write(&refresh_heading(size, &current), None).await
+        self.write(&refresh_tab_bar(size, &current), None).await
     }
 
     async fn handle_input_reply(
@@ -2897,9 +2898,17 @@ impl Viewer<'_> {
             }
             return Ok(exit);
         }
-        let mut output = clear_and_heading(size, &heading, self.cursor_mode);
+        let mut output = clear_and_tab_bar(size, &heading, self.cursor_mode);
+        let zoomed = self.connection.selection.zoom.is_some();
         for entry in &self.boxes {
-            pane_heading(&mut output, entry.area, &self.pane_heading_text(entry.pane));
+            let focused = self.active == Some(entry.pane);
+            pane_frame_heading(
+                &mut output,
+                entry.area,
+                &self.pane_heading_text(entry.pane),
+                focused,
+                zoomed,
+            );
         }
         if let Some(exit) = self.write(&output, None).await? {
             return Ok(Some(exit));
@@ -4720,8 +4729,9 @@ impl Viewer<'_> {
                     String::new()
                 }
             } else {
-                clear_and_heading(size, &self.heading(), self.cursor_mode)
+                clear_and_tab_bar(size, &self.heading(), self.cursor_mode)
             };
+            let zoomed = self.connection.selection.zoom.is_some();
             for entry in &self.boxes {
                 if pane_update.is_some_and(|stamp| stamp.target.pane_id != entry.pane) {
                     continue;
@@ -4735,10 +4745,12 @@ impl Viewer<'_> {
                         entry.area.width
                     );
                 }
-                pane_heading(
+                pane_frame_heading(
                     &mut heading,
                     entry.area,
                     &self.pane_heading_text(entry.pane),
+                    self.active == Some(entry.pane),
+                    zoomed,
                 );
             }
             heading.insert_str(0, &prefix);

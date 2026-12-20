@@ -99,7 +99,7 @@ describe('native candidate connection', () => {
     expect(await port.login('code', 'totp')).toEqual({ ok: false, reason: 'bad_token' });
     authenticate.mockRejectedValueOnce(new LoginHttpError(503, null));
     expect(await port.login('code', 'totp')).toEqual({ ok: false, reason: 'http_error', status: 503 });
-    await expect(port.request('machine.list', {})).rejects.toThrow('Not connected');
+    await expect(port.request('unknown.operation' as never, {} as never)).rejects.toThrow('Not connected');
   });
 
   it('updates active ownership on an unchanged view and resizes a later-painted pane', async () => {

@@ -604,6 +604,51 @@ export class Client {
     if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
     return raw;
   }
+  async rejectMachinePairingRequest(requestId: string): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      '/api/v1/machines/pairing-requests/reject',
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId }) },
+      undefined,
+      { maximum: 4096, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async listMachines(): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http('/api/v1/machines', {}, undefined, { maximum: 65536, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async assistantReminders(action: 'list' | 'save' | 'ack' | 'remove', body?: unknown): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const path = action === 'list' || action === 'save'
+      ? '/api/v1/assistant/reminders'
+      : `/api/v1/assistant/reminders/${action}`;
+    const init: RequestInit = action === 'list'
+      ? {}
+      : { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) };
+    const raw = await this.http(path, init, undefined, { maximum: 65536, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
+  async workAgentRequests(action: 'list' | 'launch' | 'reject', body?: unknown): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const path = action === 'list'
+      ? '/api/v1/work/agent-requests'
+      : `/api/v1/work/agent-${action}`;
+    const init: RequestInit = action === 'list'
+      ? {}
+      : { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) };
+    const raw = await this.http(path, init, undefined, { maximum: 65536, expectedStatus: 200 });
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw;
+  }
   async editPaneScrollback(paneId: string): Promise<unknown> {
     const generation = this.machineOperatorGeneration;
     if (generation === null) throw new OperationError('stale_connection');

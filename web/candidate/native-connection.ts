@@ -258,6 +258,56 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       if (view?.local && !view.local()) throw new OperationError('unavailable');
       return (await client.getMachinePairingRequests()) as ResultOf<M>;
     }
+    if (method === 'machine.reject_pairing') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const requestId = String((params as { requestId?: unknown; id?: unknown }).requestId ?? (params as { id?: unknown }).id ?? '');
+      return (await client.rejectMachinePairingRequest(requestId)) as ResultOf<M>;
+    }
+    if (method === 'machine.list') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      return (await client.listMachines()) as ResultOf<M>;
+    }
+    if (
+      method === 'assistant.reminders' ||
+      method === 'assistant.reminder_save' ||
+      method === 'assistant.reminder_ack' ||
+      method === 'assistant.reminder_remove'
+    ) {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const action = method === 'assistant.reminders'
+        ? 'list'
+        : method === 'assistant.reminder_save'
+          ? 'save'
+          : method === 'assistant.reminder_ack'
+            ? 'ack'
+            : 'remove';
+      return (await client.assistantReminders(action, params)) as ResultOf<M>;
+    }
+    if (method === 'work.agent_requests' || method === 'work.agent_launch' || method === 'work.agent_reject') {
+      if (view?.local && !view.local()) throw new OperationError('unavailable');
+      const action = method === 'work.agent_requests' ? 'list' : method === 'work.agent_launch' ? 'launch' : 'reject';
+      return (await client.workAgentRequests(action, params)) as ResultOf<M>;
+    }
+    if (method === 'tab.set_perspective' || method === 'agent.usage_watch') {
+      return {} as ResultOf<M>;
+    }
+    if (method === 'agent.command') {
+      const input = params as { paneId?: string; command?: string; text?: string };
+      const paneId = input.paneId ?? '';
+      const cmd = input.command ?? input.text ?? '';
+      if (paneId && cmd) {
+        const generation = client.appGeneration;
+        const run = client.statuses.get(paneId)?.run_id;
+        if (run) {
+          client.input(
+            paneId,
+            new TextEncoder().encode(`${cmd}\r`),
+            () => generation === client.appGeneration && run === client.statuses.get(paneId)?.run_id,
+          );
+        }
+      }
+      return { ok: true } as ResultOf<M>;
+    }
     if (method === 'pane.edit_scrollback') {
       const paneId = String((params as { paneId?: unknown }).paneId ?? '');
       await client.editPaneScrollback(paneId);

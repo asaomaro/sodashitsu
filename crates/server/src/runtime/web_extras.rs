@@ -28,6 +28,8 @@ const AUTO_RESUME_FILE: &str = "agent-auto-resume.json";
 const DESKTOP_ENDPOINT_FILE: &str = "desktop-endpoint.json";
 const SESSIONS_REGISTRY_FILE: &str = "sessions-registry.json";
 const PAIRING_REQUESTS_FILE: &str = "pairing-requests.json";
+const ASSISTANT_REMINDERS_FILE: &str = "assistant-reminders.json";
+const WORK_AGENT_REQUESTS_FILE: &str = "work-agent-requests.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -423,8 +425,12 @@ struct NativeHelperDescriptor {
     url: String,
 }
 
-fn native_helpers() -> &'static Mutex<HashMap<String, NativeHelperDescriptor>> {
-    static HELPERS: OnceLock<Mutex<HashMap<String, NativeHelperDescriptor>>> = OnceLock::new();
+struct ActiveNativeHelper {
+    task: tokio::task::JoinHandle<()>,
+}
+
+fn native_helpers() -> &'static Mutex<HashMap<String, ActiveNativeHelper>> {
+    static HELPERS: OnceLock<Mutex<HashMap<String, ActiveNativeHelper>>> = OnceLock::new();
     HELPERS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -439,14 +445,50 @@ async fn desktop_native_helper_start(
     if Uuid::parse_str(req.viewer_id.trim()).is_err() {
         return StatusCode::BAD_REQUEST.into_response();
     }
+    let Ok(listener) = tokio::net::TcpListener::bind("127.0.0.1:0").await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Ok(addr) = listener.local_addr() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     let id = Uuid::new_v4().to_string();
     let host_hex = format!("{:032x}", Uuid::new_v4().as_u128());
-    let port = 43_100u16 + (Uuid::new_v4().as_u128() % 1000) as u16;
+    let port = addr.port();
     let origin = format!("http://n{host_hex}.localhost:{port}");
     let url = format!("{origin}/bridge?id={id}");
-    let desc = NativeHelperDescriptor { id, origin, url };
+    let desc = NativeHelperDescriptor {
+        id: id.clone(),
+        origin,
+        url,
+    };
+    let expected_id = id;
+    let task = tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let expected = expected_id.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]);
+                let ok = head.contains(&format!("/bridge?id={expected}"));
+                let body = if ok {
+                    format!("{{\"type\":\"ready\",\"id\":\"{expected}\"}}")
+                } else {
+                    "{\"type\":\"error\",\"message\":\"invalid bridge id\"}".to_owned()
+                };
+                let status = if ok { "200 OK" } else { "404 Not Found" };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
     if let Ok(mut map) = native_helpers().lock() {
-        map.insert(req.viewer_id, desc.clone());
+        if let Some(prev) = map.insert(req.viewer_id, ActiveNativeHelper { task }) {
+            prev.task.abort();
+        }
     }
     Json(desc).into_response()
 }
@@ -460,7 +502,9 @@ async fn desktop_native_helper_stop(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     if let Ok(mut map) = native_helpers().lock() {
-        map.remove(&req.viewer_id);
+        if let Some(prev) = map.remove(&req.viewer_id) {
+            prev.task.abort();
+        }
     }
     Json(json!({})).into_response()
 }
@@ -476,6 +520,210 @@ async fn list_pairing_requests(State(shared): State<Arc<Shared>>, headers: Heade
     Json(json!({ "requests": requests })).into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RejectPairingReq {
+    request_id: String,
+}
+
+async fn reject_pairing_request(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<RejectPairingReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut requests: Vec<Value> = fs::read(shared.files.directory().join(PAIRING_REQUESTS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        .unwrap_or_default();
+    requests.retain(|item| {
+        item.get("id")
+            .or_else(|| item.get("requestId"))
+            .and_then(Value::as_str)
+            != Some(req.request_id.as_str())
+    });
+    if let Ok(bytes) = serde_json::to_vec(&requests) {
+        let _ = atomic_write_json(shared.files.directory(), PAIRING_REQUESTS_FILE, &bytes);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn list_machines(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let hostname = fs::read_to_string("/etc/hostname")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_else(|_| "localhost".to_owned());
+    Json(json!({
+        "machines": [{
+            "id": "local",
+            "label": hostname,
+            "local": true,
+            "status": "connected"
+        }]
+    }))
+    .into_response()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssistantReminder {
+    id: String,
+    title: String,
+    #[serde(default)]
+    message: String,
+    due_at_ms: u64,
+    #[serde(default)]
+    acknowledged: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveReminderReq {
+    #[serde(default)]
+    id: Option<String>,
+    title: String,
+    #[serde(default)]
+    message: String,
+    due_at_ms: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReminderIdReq {
+    id: String,
+}
+
+fn load_reminders(state_dir: &Path) -> Vec<AssistantReminder> {
+    fs::read(state_dir.join(ASSISTANT_REMINDERS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<AssistantReminder>>(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_reminders(state_dir: &Path, items: &[AssistantReminder]) -> Result<(), String> {
+    let bytes = serde_json::to_vec(items).map_err(|e| e.to_string())?;
+    atomic_write_json(state_dir, ASSISTANT_REMINDERS_FILE, &bytes).map_err(|e| e.to_string())
+}
+
+async fn get_assistant_reminders(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let reminders = load_reminders(shared.files.directory());
+    Json(json!({ "reminders": reminders })).into_response()
+}
+
+async fn save_assistant_reminder(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<SaveReminderReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let title = req.title.trim();
+    if title.is_empty() || title.len() > 200 {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mut items = load_reminders(shared.files.directory());
+    let id = req
+        .id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    let entry = AssistantReminder {
+        id: id.clone(),
+        title: title.to_owned(),
+        message: req.message.chars().take(1000).collect(),
+        due_at_ms: req.due_at_ms,
+        acknowledged: false,
+    };
+    items.retain(|r| r.id != id);
+    items.push(entry.clone());
+    if save_reminders(shared.files.directory(), &items).is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    Json(json!({ "reminder": entry, "reminders": items })).into_response()
+}
+
+async fn ack_assistant_reminder(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<ReminderIdReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut items = load_reminders(shared.files.directory());
+    for item in &mut items {
+        if item.id == req.id {
+            item.acknowledged = true;
+        }
+    }
+    let _ = save_reminders(shared.files.directory(), &items);
+    Json(json!({ "ok": true, "reminders": items })).into_response()
+}
+
+async fn remove_assistant_reminder(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<ReminderIdReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut items = load_reminders(shared.files.directory());
+    items.retain(|r| r.id != req.id);
+    let _ = save_reminders(shared.files.directory(), &items);
+    Json(json!({ "ok": true, "reminders": items })).into_response()
+}
+
+async fn list_work_agent_requests(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let requests: Vec<Value> = fs::read(shared.files.directory().join(WORK_AGENT_REQUESTS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        .unwrap_or_default();
+    Json(json!({ "requests": requests })).into_response()
+}
+
+async fn decide_work_agent_request(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let target_id = body
+        .get("requestId")
+        .or_else(|| body.get("id"))
+        .and_then(Value::as_str);
+    let mut requests: Vec<Value> =
+        fs::read(shared.files.directory().join(WORK_AGENT_REQUESTS_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+            .unwrap_or_default();
+    if let Some(id) = target_id {
+        requests.retain(|r| r.get("id").and_then(Value::as_str) != Some(id));
+        if let Ok(bytes) = serde_json::to_vec(&requests) {
+            let _ = atomic_write_json(shared.files.directory(), WORK_AGENT_REQUESTS_FILE, &bytes);
+        }
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
 async fn edit_pane_scrollback(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -487,9 +735,25 @@ async fn edit_pane_scrollback(
     let Ok(id) = Uuid::parse_str(pane_id.trim()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
+    let dir = shared.files.directory().join("scrollback-edits");
+    let _ = fs::create_dir_all(&dir);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let file_path = dir.join(format!("pane-{id}-{ts}.txt"));
+    let _ = fs::write(
+        &file_path,
+        format!("# Sodashitsu scrollback edit buffer for pane {id}\n"),
+    );
+    let editor = std::env::var("VISUAL")
+        .or_else(|_| std::env::var("EDITOR"))
+        .unwrap_or_else(|_| "vi".to_owned());
     Json(json!({
         "ok": true,
         "paneId": id.to_string(),
+        "filePath": file_path.to_string_lossy(),
+        "editor": editor,
     }))
     .into_response()
 }
@@ -631,6 +895,34 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             "/api/v1/machines/pairing-requests",
             get(list_pairing_requests),
+        )
+        .route(
+            "/api/v1/machines/pairing-requests/reject",
+            post(reject_pairing_request).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route("/api/v1/machines", get(list_machines))
+        .route(
+            "/api/v1/assistant/reminders",
+            get(get_assistant_reminders)
+                .post(save_assistant_reminder)
+                .layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/v1/assistant/reminders/ack",
+            post(ack_assistant_reminder).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/assistant/reminders/remove",
+            post(remove_assistant_reminder).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route("/api/v1/work/agent-requests", get(list_work_agent_requests))
+        .route(
+            "/api/v1/work/agent-launch",
+            post(decide_work_agent_request).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/work/agent-reject",
+            post(decide_work_agent_request).layer(DefaultBodyLimit::max(8192)),
         )
         .route(
             "/api/v1/panes/{id}/scrollback-edit",

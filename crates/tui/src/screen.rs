@@ -57,6 +57,190 @@ pub(crate) fn refresh_heading(size: Size, heading: &str) -> String {
     output
 }
 
+// Canonical Sodashitsu Dracula palette matching TypeScript `packages/client-core/src/theme/uiTokens.ts`.
+const SODA_BG: &str = "\x1b[48;2;30;31;41m"; // --soda-bg #1e1f29
+const SODA_FG: &str = "\x1b[38;2;248;248;242m"; // --soda-fg #f8f8f2
+const SODA_ACCENT_BG: &str = "\x1b[48;2;96;112;161m"; // --soda-accent #6070a1
+const SODA_ACCENT_FG: &str = "\x1b[38;2;96;112;161m"; // --soda-accent #6070a1
+const SODA_BORDER_FG: &str = "\x1b[38;2;68;71;90m"; // --soda-menu-border #44475a
+const SODA_ACTIVE_BG: &str = "\x1b[48;2;68;71;90m"; // --soda-menu-active-bg #44475a
+const SODA_IDLE_FG: &str = "\x1b[38;2;138;154;208m"; // --soda-state-idle #8a9ad0
+const SODA_DONE_FG: &str = "\x1b[38;2;80;250;123m"; // --soda-state-done #50fa7b
+
+#[cfg(target_os = "linux")]
+fn write_styled_tab_bar(output: &mut String, columns: usize, heading: &str) {
+    use unicode_width::UnicodeWidthChar;
+    output.push_str(SODA_BG);
+    output.push_str(SODA_FG);
+    let mut used = 0usize;
+    let badge = " 操舵室 ";
+    let badge_w: usize = badge.chars().filter_map(UnicodeWidthChar::width).sum();
+    if columns >= badge_w + 6 {
+        output.push_str(SODA_ACCENT_BG);
+        output.push_str(SODA_FG);
+        output.push_str("\x1b[1m");
+        output.push_str(badge);
+        output.push_str("\x1b[22m");
+        output.push_str(SODA_BG);
+        output.push(' ');
+        used += badge_w + 1;
+    }
+    let hint = " Ctrl-B ? ヘルプ ";
+    let hint_w: usize = hint.chars().filter_map(UnicodeWidthChar::width).sum();
+    let reserve_hint = columns > used + hint_w + 16;
+    let max_heading = if reserve_hint {
+        columns.saturating_sub(used + hint_w)
+    } else {
+        columns.saturating_sub(used)
+    };
+    output.push_str(SODA_ACTIVE_BG);
+    output.push_str(SODA_FG);
+    let mut heading_used = 0usize;
+    if max_heading > 0 {
+        output.push(' ');
+        heading_used += 1;
+    }
+    for ch in heading.chars().filter(|c| !c.is_control()) {
+        let Some(w) = ch.width() else { continue };
+        if heading_used + w + 1 > max_heading {
+            break;
+        }
+        output.push(ch);
+        heading_used += w;
+    }
+    if heading_used < max_heading {
+        output.push(' ');
+        heading_used += 1;
+    }
+    used += heading_used;
+    output.push_str(SODA_BG);
+    if reserve_hint {
+        let gap = columns.saturating_sub(used + hint_w);
+        for _ in 0..gap {
+            output.push(' ');
+        }
+        output.push_str(SODA_IDLE_FG);
+        output.push_str(hint);
+    } else {
+        output.push_str("\x1b[K");
+    }
+    output.push_str("\x1b[0m");
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn clear_and_tab_bar(size: Size, heading: &str, cursor_mode: CursorMode) -> String {
+    let mut output = String::new();
+    if matches!(cursor_mode, CursorMode::Terminal) {
+        output.push_str("\x1b[?25l");
+    }
+    output.push_str("\x1b[0m\x1b[2J");
+    position(&mut output, 0, 0);
+    write_styled_tab_bar(&mut output, size.columns, heading);
+    output
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn refresh_tab_bar(size: Size, heading: &str) -> String {
+    let mut output = String::from("\x1b7\x1b[0m\x1b[1;1H\x1b[2K");
+    write_styled_tab_bar(&mut output, size.columns, heading);
+    output.push_str("\x1b8");
+    output
+}
+
+/// Paint a TypeScript `frame.ts`-style top header bar for a pane (`┌─ ● title ─── [□][×] ─┐`).
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_frame_heading(
+    output: &mut String,
+    area: Area,
+    heading: &str,
+    focused: bool,
+    zoomed: bool,
+) {
+    use unicode_width::UnicodeWidthChar;
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    position(output, area.column, area.row);
+    let border_fg = if focused {
+        SODA_ACCENT_FG
+    } else {
+        SODA_BORDER_FG
+    };
+    let buttons = if area.width >= 30 {
+        if zoomed {
+            "[│][─][↙][×]"
+        } else {
+            "[│][─][□][×]"
+        }
+    } else if area.width >= 18 {
+        if zoomed { "[↙][×]" } else { "[□][×]" }
+    } else {
+        ""
+    };
+    let btn_w: usize = buttons.chars().filter_map(UnicodeWidthChar::width).sum();
+    output.push_str(SODA_BG);
+    output.push_str(border_fg);
+    if focused {
+        output.push_str("\x1b[1m");
+    }
+    if area.width < 6 {
+        safe_heading(output, heading, area.width);
+        output.push_str("\x1b[0m");
+        return;
+    }
+    output.push_str("┌─ ");
+    let mut used = 3usize;
+    if focused {
+        output.push_str(SODA_DONE_FG);
+        output.push('●');
+        output.push_str(SODA_FG);
+        output.push(' ');
+        used += 2;
+    } else {
+        output.push_str(SODA_IDLE_FG);
+        output.push('○');
+        output.push_str(SODA_FG);
+        output.push(' ');
+        used += 2;
+    }
+    let tail_reserve = if btn_w > 0 { btn_w + 3 } else { 2 };
+    let title_budget = area.width.saturating_sub(used + tail_reserve);
+    for ch in heading.chars().filter(|c| !c.is_control()) {
+        let Some(w) = ch.width() else { continue };
+        if used + w + tail_reserve > area.width || title_budget == 0 {
+            break;
+        }
+        output.push(ch);
+        used += w;
+    }
+    output.push_str(border_fg);
+    if used < area.width {
+        output.push(' ');
+        used += 1;
+    }
+    let fill_end = area
+        .width
+        .saturating_sub(if btn_w > 0 { btn_w + 2 } else { 1 });
+    while used < fill_end {
+        output.push('─');
+        used += 1;
+    }
+    if btn_w > 0 && used + btn_w + 1 <= area.width {
+        output.push_str(SODA_IDLE_FG);
+        output.push_str(buttons);
+        used += btn_w;
+        output.push_str(border_fg);
+    }
+    while used + 1 < area.width {
+        output.push('─');
+        used += 1;
+    }
+    if used < area.width {
+        output.push('┐');
+    }
+    output.push_str("\x1b[0m");
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
     if area.width == 0 || area.height == 0 {
