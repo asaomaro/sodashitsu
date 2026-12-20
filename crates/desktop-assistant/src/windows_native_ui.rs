@@ -5794,7 +5794,19 @@ fn open_in_app_notes_window(path: &Path) {
         return;
     }
     let edit_class = wide("EDIT");
-    let content = fs::read_to_string(path).unwrap_or_default();
+    let mut content = fs::read_to_string(path).unwrap_or_default();
+    let clip_path = app_data_dir().join("clipboard-history.json");
+    if let Ok(bytes) = fs::read(&clip_path)
+        && let Ok(items) = serde_json::from_slice::<Vec<String>>(&bytes)
+        && !items.is_empty()
+        && !content.contains("--- クリップボード履歴 ---")
+    {
+        content.push_str("\r\n\r\n--- クリップボード履歴 ---\r\n");
+        for (i, item) in items.iter().take(10).enumerate() {
+            let one_line = item.replace(['\r', '\n'], " ");
+            content.push_str(&format!("{}. {}\r\n", i + 1, one_line));
+        }
+    }
     let content_w = wide(&content);
     let edit_hwnd = unsafe {
         CreateWindowExW(

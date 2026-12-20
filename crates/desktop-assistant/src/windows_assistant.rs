@@ -1202,6 +1202,27 @@ mod win_gui {
         out
     }
 
+    fn composite_optional_layer(
+        parent: &std::path::Path,
+        candidates: &[&str],
+        target_h: u32,
+        canvas: &mut [u8],
+    ) -> bool {
+        for name in candidates {
+            let cand = parent.join(name);
+            if cand.is_file()
+                && let Ok(bytes) = std::fs::read(&cand)
+                && let Ok((_, _, bgra)) = decode_scaled_bgra(&bytes, target_h)
+                && bgra.len() == canvas.len()
+            {
+                let merged = alpha_composite_bgra(canvas, &bgra);
+                canvas.copy_from_slice(&merged);
+                return true;
+            }
+        }
+        false
+    }
+
     fn load_blink_variant_bgra(
         character: &str,
         target_h: u32,
@@ -1209,51 +1230,56 @@ mod win_gui {
     ) -> Option<Vec<u8>> {
         let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
         let parent = png_path.parent()?;
-        for name in [
-            "blink.png",
-            "close.png",
-            "eye_close.png",
-            "eye_blink.png",
-            "eyes_closed.png",
-        ] {
-            let cand = parent.join(name);
-            if cand.is_file()
-                && let Ok(bytes) = std::fs::read(&cand)
-                && let Ok((_, _, bgra)) = decode_scaled_bgra(&bytes, target_h)
-                && bgra.len() == base_bgra.len()
-            {
-                if name.starts_with("eye") {
-                    return Some(alpha_composite_bgra(base_bgra, &bgra));
-                }
-                return Some(bgra);
-            }
+        let mut canvas = base_bgra.to_vec();
+        let mut matched = false;
+        let _ = composite_optional_layer(parent, &["brow.png", "brows.png"], target_h, &mut canvas);
+        if composite_optional_layer(
+            parent,
+            &["eye_close.png", "eye_blink.png", "eyes_closed.png"],
+            target_h,
+            &mut canvas,
+        ) {
+            matched = true;
+            let _ = composite_optional_layer(
+                parent,
+                &["mouth.png", "mouth_close.png"],
+                target_h,
+                &mut canvas,
+            );
+        } else if composite_optional_layer(
+            parent,
+            &["blink.png", "close.png"],
+            target_h,
+            &mut canvas,
+        ) {
+            matched = true;
         }
-        None
+        matched.then_some(canvas)
     }
 
     fn load_talk_variant_bgra(character: &str, target_h: u32, base_bgra: &[u8]) -> Option<Vec<u8>> {
         let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
         let parent = png_path.parent()?;
-        for name in [
-            "talk.png",
-            "open.png",
-            "mouth_open.png",
-            "happy.png",
-            "smile.png",
-        ] {
-            let cand = parent.join(name);
-            if cand.is_file()
-                && let Ok(bytes) = std::fs::read(&cand)
-                && let Ok((_, _, bgra)) = decode_scaled_bgra(&bytes, target_h)
-                && bgra.len() == base_bgra.len()
-            {
-                if name.starts_with("mouth") {
-                    return Some(alpha_composite_bgra(base_bgra, &bgra));
-                }
-                return Some(bgra);
-            }
+        let mut canvas = base_bgra.to_vec();
+        let mut matched = false;
+        let _ = composite_optional_layer(parent, &["brow.png", "brows.png"], target_h, &mut canvas);
+        let _ =
+            composite_optional_layer(parent, &["eye.png", "eye_open.png"], target_h, &mut canvas);
+        if composite_optional_layer(
+            parent,
+            &[
+                "mouth_open.png",
+                "talk.png",
+                "open.png",
+                "happy.png",
+                "smile.png",
+            ],
+            target_h,
+            &mut canvas,
+        ) {
+            matched = true;
         }
-        None
+        matched.then_some(canvas)
     }
 
     unsafe fn set_tray_icon(hwnd: HWND, icon: HICON, modify: bool) {

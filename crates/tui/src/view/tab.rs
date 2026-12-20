@@ -2231,29 +2231,36 @@ impl Viewer<'_> {
                     zoomed: self.connection.selection.zoom.is_some(),
                     status: &heading,
                 };
-                if let Some(target_tab) = crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x)
-                    && target_tab != self.connection.selection.scope.tab
-                {
-                    self.tab_return = None;
-                    self.suspend_for_switch().await?;
-                    let endpoint = self.endpoint;
-                    let session = self.session;
-                    let mut replacement = None;
-                    let exit = self
-                        .signals
-                        .guard(self.terminal, async {
-                            replacement = Some(endpoint.connect_tab(target_tab, session).await);
-                            Ok(())
-                        })
-                        .await?;
-                    if exit.is_some() {
-                        return Ok(exit);
+                match crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x) {
+                    Some(crate::screen::TabBarHit::Tab(target_tab))
+                        if target_tab != self.connection.selection.scope.tab =>
+                    {
+                        self.tab_return = None;
+                        self.suspend_for_switch().await?;
+                        let endpoint = self.endpoint;
+                        let session = self.session;
+                        let mut replacement = None;
+                        let exit = self
+                            .signals
+                            .guard(self.terminal, async {
+                                replacement = Some(endpoint.connect_tab(target_tab, session).await);
+                                Ok(())
+                            })
+                            .await?;
+                        if exit.is_some() {
+                            return Ok(exit);
+                        }
+                        if let Some(Ok(conn)) = replacement {
+                            return self.display_tab(conn, true, false).await;
+                        }
+                        self.resume_input()?;
+                        return Ok(None);
                     }
-                    if let Some(Ok(conn)) = replacement {
-                        return self.display_tab(conn, true, false).await;
+                    Some(crate::screen::TabBarHit::AddTab) => {
+                        self.signals.tab_management_keys.push(TabManagementKey::Add);
+                        return Ok(None);
                     }
-                    self.resume_input()?;
-                    return Ok(None);
+                    _ => {}
                 }
             }
             if let Ok(sz) = self.terminal.size()
@@ -2330,7 +2337,12 @@ impl Viewer<'_> {
                 if mouse.y == hit_box.area.row && hit_box.area.width >= 18 {
                     let right_end = hit_box.area.column + hit_box.area.width;
                     let from_right = right_end.saturating_sub(mouse.x);
-                    if (5..=7).contains(&from_right) {
+                    if from_right <= 4 {
+                        self.signals
+                            .tab_management_keys
+                            .push(TabManagementKey::PaneClose);
+                        return Ok(None);
+                    } else if (5..=7).contains(&from_right) {
                         return self.edit_displayed_tab(TabEdit::Zoom).await;
                     } else if hit_box.area.width >= 30 && (8..=10).contains(&from_right) {
                         return self

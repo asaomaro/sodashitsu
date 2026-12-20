@@ -289,11 +289,17 @@ pub(crate) struct TabBarChrome<'a> {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) enum TabBarHit {
+    Tab(uuid::Uuid),
+    AddTab,
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn tab_bar_hit(
     columns: usize,
     chrome: &TabBarChrome<'_>,
     x: usize,
-) -> Option<uuid::Uuid> {
+) -> Option<TabBarHit> {
     use unicode_width::UnicodeWidthChar;
     let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
     let mut used = 0usize;
@@ -327,9 +333,12 @@ pub(crate) fn tab_bar_hit(
             break;
         }
         if x >= used && x < used + w {
-            return Some(*tab_id);
+            return Some(TabBarHit::Tab(*tab_id));
         }
         used += w;
+    }
+    if used + 3 <= tab_limit && x >= used && x < used + 3 {
+        return Some(TabBarHit::AddTab);
     }
     None
 }

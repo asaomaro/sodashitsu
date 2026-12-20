@@ -1573,6 +1573,157 @@ async fn post_desktop_monitor_restore(
     save_json_store(&shared, DESKTOP_MONITOR_RESTORE_FILE, body).await
 }
 
+async fn apply_desktop_monitor_restore(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let cfg: Value = if body.get("monitors").is_some() {
+        body
+    } else {
+        fs::read(shared.files.directory().join(DESKTOP_MONITOR_RESTORE_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(|| json!({ "monitors": [] }))
+    };
+    let monitors = cfg
+        .get("monitors")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let applied = tokio::task::spawn_blocking(move || {
+        let mut count = 0usize;
+        for m in &monitors {
+            if let (Some(name), Some(mode)) = (
+                m.get("name").and_then(Value::as_str),
+                m.get("mode").and_then(Value::as_str),
+            ) && !name.is_empty()
+                && !mode.is_empty()
+            {
+                let mut cmd = Command::new("xrandr");
+                cmd.args(["--output", name, "--mode", mode]);
+                if let Some(pos) = m.get("pos").and_then(Value::as_str) {
+                    cmd.args(["--pos", pos]);
+                }
+                if cmd.output().is_ok_and(|o| o.status.success()) {
+                    count += 1;
+                }
+            }
+        }
+        count
+    })
+    .await
+    .unwrap_or(0);
+    Json(json!({ "ok": true, "appliedCount": applied })).into_response()
+}
+
+static AUDIO_RING: OnceLock<Mutex<std::collections::VecDeque<Value>>> = OnceLock::new();
+
+async fn push_desktop_audio_chunk(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(mut chunk): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if let Some(obj) = chunk.as_object_mut() {
+        obj.insert("atMs".into(), Value::from(now_ms));
+    }
+    let ring = AUDIO_RING.get_or_init(|| Mutex::new(std::collections::VecDeque::with_capacity(64)));
+    let queued = if let Ok(mut q) = ring.lock() {
+        if q.len() >= 64 {
+            q.pop_front();
+        }
+        q.push_back(chunk);
+        q.len()
+    } else {
+        0
+    };
+    Json(json!({ "ok": true, "queued": queued })).into_response()
+}
+
+async fn poll_desktop_audio_chunks(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let ring = AUDIO_RING.get_or_init(|| Mutex::new(std::collections::VecDeque::with_capacity(64)));
+    let chunks: Vec<Value> = if let Ok(mut q) = ring.lock() {
+        q.drain(..).collect()
+    } else {
+        Vec::new()
+    };
+    Json(json!({ "chunks": chunks })).into_response()
+}
+
+/// Periodic outbound reverse-connection health check & status updater.
+pub(super) async fn check_reverse_connections(state_dir: &Path) {
+    let path = state_dir.join(MACHINE_REVERSE_FILE);
+    let Ok(bytes) = fs::read(&path) else {
+        return;
+    };
+    let Ok(mut root) = serde_json::from_slice::<Value>(&bytes) else {
+        return;
+    };
+    let Some(arr) = root.get_mut("connections").and_then(Value::as_array_mut) else {
+        return;
+    };
+    if arr.is_empty() {
+        return;
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut changed = false;
+    for item in arr.iter_mut() {
+        let Some(target) = item
+            .get("target")
+            .or_else(|| item.get("host"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let addr = if target.contains(':') {
+            target
+        } else {
+            format!("{target}:22")
+        };
+        let reachable = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            tokio::net::TcpStream::connect(&addr),
+        )
+        .await
+        .is_ok_and(|r| r.is_ok());
+        if let Some(obj) = item.as_object_mut() {
+            obj.insert(
+                "status".into(),
+                Value::String(if reachable {
+                    "connected".into()
+                } else {
+                    "reconnecting".into()
+                }),
+            );
+            obj.insert("lastCheckedAtMs".into(), Value::from(now_ms));
+            changed = true;
+        }
+    }
+    if changed && let Ok(out) = serde_json::to_vec(&root) {
+        let _ = atomic_write_json(state_dir, MACHINE_REVERSE_FILE, &out);
+    }
+}
+
 async fn post_machine_invite(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -2095,6 +2246,16 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             get(get_desktop_monitor_restore)
                 .post(post_desktop_monitor_restore)
                 .layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/v1/desktop/monitor-restore/apply",
+            post(apply_desktop_monitor_restore).layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/v1/desktop/audio/stream",
+            get(poll_desktop_audio_chunks)
+                .post(push_desktop_audio_chunk)
+                .layer(DefaultBodyLimit::max(131072)),
         )
         .route(
             "/api/v1/machines/invite",

@@ -851,6 +851,8 @@ impl ServerHandle {
         }
         let panes = self.shared.panes.clone();
         let clients = self.shared.clients.clone();
+        #[cfg(target_os = "linux")]
+        let state_dir_bg = self.shared.files.directory().to_path_buf();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(30));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -861,6 +863,8 @@ impl ServerHandle {
                     break;
                 }
                 let _ = panes.flush_pane_histories_internal().await;
+                #[cfg(target_os = "linux")]
+                web_extras::check_reverse_connections(&state_dir_bg).await;
             }
         });
         started
