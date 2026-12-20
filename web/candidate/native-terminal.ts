@@ -49,6 +49,8 @@ export class NativeTerminalBridge {
     const currentTarget = target;
     const painting = target.chain.catch(() => {}).then(async () => {
       if (!current() || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
+      // Coalesce burst snapshots (e.g. rapid resize drag or fast output): skip stale queued frames.
+      if (currentTarget.snapshot !== snapshot) return;
       await currentTarget.display.apply(snapshot);
       if (!current() || this.displays.get(pane) !== currentTarget || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
       currentTarget.owner=this.owner(pane,snapshot.header.run_id);
@@ -77,5 +79,14 @@ export class NativeTerminalBridge {
     for (const target of this.displays.values()) target.dispose();
     this.displays.clear();
   }
-  hide(pane:string):void {const target=this.displays.get(pane);if(target){this.displays.delete(pane);target.dispose();}}
+  hide(pane:string):void {
+    const target=this.displays.get(pane);
+    if(target){
+      // Keep `target.display` (and its previous snapshot state) alive across tab/workspace switches
+      // so returning to the pane repaints incrementally without a blank reset flash.
+      target.images.clear();
+      target.accepted=undefined;
+      target.owner=()=>false;
+    }
+  }
 }

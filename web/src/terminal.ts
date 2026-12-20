@@ -142,11 +142,14 @@ export class NativeDisplay {
         for(let i=0;!full&&i<Math.min(order.history,oldOrder.history-dropped);i++)if(order.lines[i]!==oldOrder.lines[i+dropped])full=true;
       }
     }
-    let output='';
+    let output=CSI+'?2026h'+CSI+'?25l';
     if(full) {
-      if(paletteOnly && old) output=CSI+'?47l'+CSI+'2J'+CSI+'3J'+CSI+'H';
-      else this.term.reset();
-      this.term.resize(h.cols,h.rows);this.term.options.scrollback=Math.min(h.limits.scrollback,this.scrollbackLimit??h.limits.scrollback);
+      // Atomic clear + repaint inside Synchronized Output (DEC 2026) instead of synchronous
+      // `this.term.reset()`, eliminating the blank-black flash on resize / tab switch / full repaint.
+      output+=CSI+'?47l'+CSI+'0m'+CSI+'2J'+CSI+'3J'+CSI+'H';
+      if(this.term.cols!==h.cols||this.term.rows!==h.rows) this.term.resize(h.cols,h.rows);
+      const nextScrollback=Math.min(h.limits.scrollback,this.scrollbackLimit??h.limits.scrollback);
+      if(this.term.options.scrollback!==nextScrollback) this.term.options.scrollback=nextScrollback;
       output+=paintLines(snapshot,h.normal,0,h.normal.lines.length);
     } else if(old) {
       const oldNormal=old.header.normal,order=h.normal;
@@ -159,23 +162,43 @@ export class NativeDisplay {
           const start=order.lines.length-added;
           output+=position(0,oldY)+paintLines(snapshot,order,startVisible,start);
           for(let i=start;i<order.lines.length;i++)output+=(i>0&&rowAt(snapshot,order,i-1).wrapped?'':'\r\n')+paintRow(rowAt(snapshot,order,i),snapshot);
+          // Repaint the finite visible grid, keeping the existing scrollback/selection intact.
+          output+=position(0,0)+paintLines(snapshot,order,order.history,order.lines.length);
+        } else {
+          // Only repaint visible rows whose content key actually changed.
+          for(let y=0;y<h.rows;y++) {
+            const idx=order.history+y,oldIdx=oldNormal.history+y;
+            if(idx<order.lines.length&&order.lines[idx]!==oldNormal.lines[oldIdx]) {
+              output+=position(0,y)+paintRow(rowAt(snapshot,order,idx),snapshot)+CSI+'K';
+            }
+          }
         }
-        // Repaint the finite visible grid, keeping the existing scrollback/selection intact.
-        output+=position(0,0)+paintLines(snapshot,order,order.history,order.lines.length);
       }
       if(h.alternate_active) {
         const switched=!old.header.alternate_active||normalChanged;
-        if(switched)output+=CSI+'?47h';
-        if(switched||h.alternate.lines.some((key,i)=>key!==old.header.alternate.lines[i]))output+=position(0,0)+paintLines(snapshot,h.alternate,0,h.rows);
+        if(switched) {
+          output+=CSI+'?47h'+position(0,0)+paintLines(snapshot,h.alternate,0,h.rows);
+        } else {
+          for(let y=0;y<h.rows;y++) {
+            if(h.alternate.lines[y]!==old.header.alternate.lines[y]) {
+              output+=position(0,y)+paintRow(rowAt(snapshot,h.alternate,y),snapshot)+CSI+'K';
+            }
+          }
+        }
       }
     }
     if(full&&h.alternate_active)output+=CSI+'?47h'+paintLines(snapshot,h.alternate,0,h.rows);
     const active=h.alternate_active?h.alternate:h.normal;
     // Re-enabling 1004 on every repaint makes xterm report focus on every frame.
-    output+=CSI+'0m'+position(Math.min(active.cursor[0],h.cols-1),active.cursor[1])+modes(snapshot,!paletteOnly&&(full||old?.header.input.focus_reporting!==h.input.focus_reporting));
+    output+=CSI+'0m'+position(Math.min(active.cursor[0],h.cols-1),active.cursor[1])+modes(snapshot,!paletteOnly&&(full||old?.header.input.focus_reporting!==h.input.focus_reporting))+CSI+'?2026l';
     await new Promise<void>(resolve=>this.term.write(output,resolve));
     if(this.disposed)return;this.previous=snapshot;
-    if(!h.alternate_active){if(atBottom)this.term.scrollToBottom();else this.term.scrollToLine(Math.max(0,viewport-dropped));}
+    if(!h.alternate_active){
+      const nextLine=atBottom?this.term.buffer.active.baseY:Math.max(0,viewport-dropped);
+      if(this.term.buffer.active.viewportY!==nextLine) {
+        if(atBottom)this.term.scrollToBottom();else this.term.scrollToLine(nextLine);
+      }
+    }
   }
   selectionText():string {
     const snapshot=this.previous,selection=this.term.getSelectionPosition();
