@@ -136,6 +136,53 @@ impl Access {
             secure,
         }
     }
+
+    pub fn allow_origin_str(&mut self, raw: &str) {
+        let trimmed = raw.trim();
+        let Some((proto, host_port)) = trimmed.split_once("://") else {
+            return;
+        };
+        if !matches!(proto, "http" | "https")
+            || host_port.is_empty()
+            || host_port.contains('/')
+            || host_port.contains('?')
+            || host_port.contains('#')
+        {
+            return;
+        }
+        let origin = format!("{proto}://{host_port}");
+        if !self.origins.iter().any(|v| v == &origin) {
+            self.origins.push(origin);
+        }
+        if !self.authorities.iter().any(|v| v == host_port) {
+            self.authorities.push(host_port.to_owned());
+        }
+    }
+
+    /// Load `allowed-origins.json` (`{"version":1,"origins":[...]}` or `[...]`) from `state_dir`
+    /// when serving HTTP on loopback behind a reverse proxy (Caddy/Tailscale).
+    pub fn load_allowed_origins_file(&mut self, state_dir: &Path, address: SocketAddr) {
+        if self.secure || !address.ip().is_loopback() {
+            return;
+        }
+        let Ok(bytes) = std::fs::read(state_dir.join("allowed-origins.json")) else {
+            return;
+        };
+        let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            return;
+        };
+        let list = val
+            .get("origins")
+            .and_then(serde_json::Value::as_array)
+            .or_else(|| val.as_array());
+        if let Some(items) = list {
+            for item in items {
+                if let Some(s) = item.as_str() {
+                    self.allow_origin_str(s);
+                }
+            }
+        }
+    }
 }
 fn read(ctx: &Context, path: &Path, private: bool) -> Result<Zeroizing<Vec<u8>>> {
     let policy = ReadPolicy {

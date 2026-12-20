@@ -111,6 +111,8 @@ pub(crate) struct TabSelection {
     pub(crate) scope: TabScope,
     pub(crate) layout: Layout,
     pub(crate) zoom: Option<Uuid>,
+    pub(crate) workspace_label: String,
+    pub(crate) tabs: Vec<(Uuid, String)>,
     terminals: HashSet<Uuid>,
 }
 
@@ -128,6 +130,24 @@ impl TabSelection {
                     .map(|tab| (workspace, tab))
             })
             .ok_or(Error::TabUnavailable)?;
+        let workspace_label = if workspace.label.trim().is_empty() {
+            sodashitsu_domain::default_workspace_label(&workspace.cwd)
+        } else {
+            workspace.label.clone()
+        };
+        let tabs = workspace
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let label = if t.label.trim().is_empty() {
+                    (i + 1).to_string()
+                } else {
+                    t.label.clone()
+                };
+                (t.id, label)
+            })
+            .collect();
         let selection = Self {
             scope: TabScope {
                 workspace: workspace.id,
@@ -135,6 +155,8 @@ impl TabSelection {
             },
             layout: tab.layout.clone(),
             zoom: tab.zoomed_pane_id,
+            workspace_label,
+            tabs,
             terminals: tab
                 .panes
                 .iter()

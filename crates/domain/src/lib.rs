@@ -5,7 +5,8 @@ mod model;
 mod operations;
 mod workspace_organization;
 pub use operations::{
-    AppEdit, Change, Edge, Edit, EditError, EditOutcome, TaskPane, nearest_parent_split,
+    AppEdit, Change, Edge, Edit, EditError, EditOutcome, TaskPane, default_workspace_label,
+    nearest_parent_split,
 };
 pub use workspace_organization::{
     OrganizationContainer, OrganizationDestination, OrganizationDirection, OrganizationEdit,

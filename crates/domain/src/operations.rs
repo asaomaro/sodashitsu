@@ -31,6 +31,19 @@ fn expected_ids<'de, D: Deserializer<'de>>(
     }
     Ok(values.map(|values| values.into_iter().map(|v| v.0).collect()))
 }
+pub fn default_workspace_label(cwd: &str) -> String {
+    let trimmed = cwd.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "workspace".to_owned();
+    }
+    std::path::Path::new(trimmed)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("workspace")
+        .to_owned()
+}
+
 fn nullable_text<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
     Option::<String>::deserialize(d)
 }
@@ -505,7 +518,13 @@ impl SessionDocument {
                 outcome = EditOutcome::Updated { updated };
             }
             Edit::AddWorkspace { cwd, shell } => {
-                let workspace = Workspace::single(cwd, shell)?;
+                let mut workspace = Workspace::single(cwd, shell)?;
+                if workspace.label.is_empty() {
+                    workspace.label = default_workspace_label(&workspace.cwd);
+                }
+                if workspace.tabs[0].label.is_empty() {
+                    workspace.tabs[0].label = "1".to_owned();
+                }
                 let tab = &workspace.tabs[0];
                 let pane_id = tab.focused_pane_id;
                 outcome = EditOutcome::Workspace {
@@ -548,7 +567,10 @@ impl SessionDocument {
                     .position(|w| w.id == workspace_id)
                     .ok_or(EditError::NotFound)?;
                 let mut single = Workspace::single(cwd, shell)?;
-                let tab = single.tabs.remove(0);
+                let mut tab = single.tabs.remove(0);
+                if tab.label.is_empty() {
+                    tab.label = (s.workspaces[w].tabs.len() + 1).to_string();
+                }
                 let pane_id = tab.focused_pane_id;
                 outcome = EditOutcome::Tab {
                     tab_id: tab.id,

@@ -515,7 +515,8 @@ impl Server {
                 }),
                 handoff::TakenHandoff::None => None,
             };
-        let access = tls::Access::new(address, tls.as_ref());
+        let mut access = tls::Access::new(address, tls.as_ref());
+        access.load_allowed_origins_file(files.directory(), address);
         let extensions = extensions::Host::start(
             files.clone(),
             clients.clone(),

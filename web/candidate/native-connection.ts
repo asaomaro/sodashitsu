@@ -544,9 +544,10 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     }
     if (method === 'tab.create') {
       const input = params as ParamsOf<'tab.create'>;
-      if (!input.workspaceId || input.plugin || input.nativeView) throw new OperationError('unavailable');
+      const targetWs = input.workspaceId ?? view?.snapshot?.()?.focus?.workspaceId ?? view?.snapshot?.()?.workspaces[0]?.id;
+      if (!targetWs || input.plugin || input.nativeView) throw new OperationError('unavailable');
       const connection = client.connectionId;
-      let { reply, snapshot } = await launch({ kind: 'add_tab', workspace_id: input.workspaceId }, input.newCwd);
+      let { reply, snapshot } = await launch({ kind: 'add_tab', workspace_id: targetWs }, input.newCwd);
       let labelOutcomeUnknown = false;
       if (input.label) {
         try { if (connection !== client.connectionId) throw new OperationError('stale_connection');
@@ -631,7 +632,23 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return {} as ResultOf<M>;
     }
     if (method === 'tab.close') {
-      throw new OperationError('confirmation_required');
+      const input = params as ParamsOf<'tab.close'>;
+      const snapshot = view?.snapshot?.();
+      const paneIds = snapshot?.panes.filter(p => p.tabId === input.tabId).map(p => p.id) ?? null;
+      await edit({ op: 'close_tab', tab_id: input.tabId, expected_pane_ids: paneIds });
+      return {} as ResultOf<M>;
+    }
+    if (method === 'pane.unsubscribe' || method === 'pane.input.set' || method === 'client.detach') {
+      return {} as ResultOf<M>;
+    }
+    if (method === 'pane.resize') {
+      const input = params as { paneId?: string; cols?: number; rows?: number };
+      const paneId = input.paneId ?? '';
+      const run = client.statuses.get(paneId)?.run_id;
+      if (paneId && run && input.cols && input.rows && client.canResize(paneId, run)) {
+        await client.resize(paneId, run, input.cols, input.rows, 0, 0);
+      }
+      return {} as ResultOf<M>;
     }
     if (view?.snapshot && method === 'pane.zoom') {
       const input = params as ParamsOf<'pane.zoom'>;

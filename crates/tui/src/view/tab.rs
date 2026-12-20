@@ -18,9 +18,9 @@ use crate::{
     navigation::{Cycle, PaneDirection, TabEdit, TabMove, pane_in_direction},
     projection::Projection,
     screen::{
-        CursorMode, Viewport, clear_and_heading, clear_and_tab_bar, pane_body_visible,
-        pane_cursor_visible, pane_frame_heading, refresh_tab_bar, visible_body_with_viewport,
-        workspace_picker,
+        CursorMode, TabBarChrome, Viewport, clear_and_heading, clear_and_tab_bar_chrome,
+        pane_body_visible, pane_cursor_visible, pane_frame_heading, refresh_tab_bar_chrome,
+        visible_body_with_viewport, workspace_picker,
     },
     tab_layout::{PaneBox, arrange},
     tty::{ImageScope, Terminal},
@@ -1726,7 +1726,15 @@ impl Viewer<'_> {
                         self.finish_switch().await?
                     } else {
                         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
-                        let heading = refresh_tab_bar(size, &self.heading());
+                        let status = self.heading();
+                        let chrome = TabBarChrome {
+                            workspace_label: &self.connection.selection.workspace_label,
+                            tabs: &self.connection.selection.tabs,
+                            active_tab: self.connection.selection.scope.tab,
+                            zoomed: self.connection.selection.zoom.is_some(),
+                            status: &status,
+                        };
+                        let heading = refresh_tab_bar_chrome(size, &chrome);
                         self.write(&heading, None).await?
                     }
                 }
@@ -1801,7 +1809,15 @@ impl Viewer<'_> {
             return Ok(None);
         }
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
-        self.write(&refresh_tab_bar(size, &current), None).await
+        let chrome = TabBarChrome {
+            workspace_label: &self.connection.selection.workspace_label,
+            tabs: &self.connection.selection.tabs,
+            active_tab: self.connection.selection.scope.tab,
+            zoomed: self.connection.selection.zoom.is_some(),
+            status: &current,
+        };
+        self.write(&refresh_tab_bar_chrome(size, &chrome), None)
+            .await
     }
 
     async fn handle_input_reply(
@@ -2898,7 +2914,14 @@ impl Viewer<'_> {
             }
             return Ok(exit);
         }
-        let mut output = clear_and_tab_bar(size, &heading, self.cursor_mode);
+        let chrome = TabBarChrome {
+            workspace_label: &self.connection.selection.workspace_label,
+            tabs: &self.connection.selection.tabs,
+            active_tab: self.connection.selection.scope.tab,
+            zoomed: self.connection.selection.zoom.is_some(),
+            status: &heading,
+        };
+        let mut output = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
         let zoomed = self.connection.selection.zoom.is_some();
         for entry in &self.boxes {
             let focused = self.active == Some(entry.pane);
@@ -4729,7 +4752,15 @@ impl Viewer<'_> {
                     String::new()
                 }
             } else {
-                clear_and_tab_bar(size, &self.heading(), self.cursor_mode)
+                let status = self.heading();
+                let chrome = TabBarChrome {
+                    workspace_label: &self.connection.selection.workspace_label,
+                    tabs: &self.connection.selection.tabs,
+                    active_tab: self.connection.selection.scope.tab,
+                    zoomed: self.connection.selection.zoom.is_some(),
+                    status: &status,
+                };
+                clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode)
             };
             let zoomed = self.connection.selection.zoom.is_some();
             for entry in &self.boxes {

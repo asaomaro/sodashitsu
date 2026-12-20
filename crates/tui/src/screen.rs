@@ -128,6 +128,138 @@ fn write_styled_tab_bar(output: &mut String, columns: usize, heading: &str) {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) struct TabBarChrome<'a> {
+    pub workspace_label: &'a str,
+    pub tabs: &'a [(uuid::Uuid, String)],
+    pub active_tab: uuid::Uuid,
+    pub zoomed: bool,
+    pub status: &'a str,
+}
+
+#[cfg(target_os = "linux")]
+fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &TabBarChrome<'_>) {
+    use unicode_width::UnicodeWidthChar;
+    let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
+
+    output.push_str(SODA_BG);
+    output.push_str(SODA_FG);
+    let mut used = 0usize;
+
+    let badge = if chrome.zoomed {
+        " ZOOM "
+    } else {
+        " 操舵室 "
+    };
+    let badge_w = width_of(badge);
+    if columns >= badge_w + 6 {
+        output.push_str(SODA_ACCENT_BG);
+        output.push_str(SODA_FG);
+        output.push_str("\x1b[1m");
+        output.push_str(badge);
+        output.push_str("\x1b[22m");
+        output.push_str(SODA_BG);
+        output.push(' ');
+        used += badge_w + 1;
+    }
+
+    // Workspace pill
+    if !chrome.workspace_label.is_empty() && used + 6 < columns {
+        let ws_text = format!("[{}] ", chrome.workspace_label);
+        let ws_w = width_of(&ws_text);
+        if used + ws_w + 8 < columns {
+            output.push_str(SODA_IDLE_FG);
+            output.push_str(&ws_text);
+            used += ws_w;
+        }
+    }
+
+    // Right-side status / hint budget
+    let right_text = if chrome.status.is_empty() {
+        " Ctrl-B ? ヘルプ ".to_owned()
+    } else {
+        format!(" {} ", chrome.status)
+    };
+    let right_budget = (columns / 3).min(width_of(&right_text));
+    let tab_limit = columns.saturating_sub(right_budget + 1);
+
+    // Horizontal tab strip (matching TS `tabBar.ts`)
+    for (idx, (tab_id, label)) in chrome.tabs.iter().enumerate() {
+        let item = format!(" {}:{} ", idx + 1, label);
+        let w = width_of(&item);
+        if used + w > tab_limit {
+            break;
+        }
+        if *tab_id == chrome.active_tab {
+            output.push_str(SODA_ACTIVE_BG);
+            output.push_str(SODA_FG);
+            output.push_str("\x1b[1m");
+            output.push_str(&item);
+            output.push_str("\x1b[22m");
+            output.push_str(SODA_BG);
+        } else {
+            output.push_str(SODA_IDLE_FG);
+            output.push_str(&item);
+        }
+        used += w;
+    }
+    if used + 3 <= tab_limit {
+        output.push_str(SODA_IDLE_FG);
+        output.push_str(" ＋");
+        used += 3;
+    }
+
+    // Right-aligned status
+    if right_budget > 0 && columns > used + 2 {
+        let avail = columns.saturating_sub(used);
+        let mut clipped = String::new();
+        let mut cw = 0usize;
+        for ch in right_text.chars().filter(|c| !c.is_control()) {
+            let Some(w) = ch.width() else { continue };
+            if cw + w > avail {
+                break;
+            }
+            clipped.push(ch);
+            cw += w;
+        }
+        let gap = columns.saturating_sub(used + cw);
+        output.push_str(SODA_BG);
+        for _ in 0..gap {
+            output.push(' ');
+        }
+        output.push_str(SODA_IDLE_FG);
+        output.push_str(&clipped);
+    } else {
+        output.push_str(SODA_BG);
+        output.push_str("\x1b[K");
+    }
+    output.push_str("\x1b[0m");
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn clear_and_tab_bar_chrome(
+    size: Size,
+    chrome: &TabBarChrome<'_>,
+    cursor_mode: CursorMode,
+) -> String {
+    let mut output = String::new();
+    if matches!(cursor_mode, CursorMode::Terminal) {
+        output.push_str("\x1b[?25l");
+    }
+    output.push_str("\x1b[0m\x1b[2J");
+    position(&mut output, 0, 0);
+    write_styled_tab_bar_chrome(&mut output, size.columns, chrome);
+    output
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn refresh_tab_bar_chrome(size: Size, chrome: &TabBarChrome<'_>) -> String {
+    let mut output = String::from("\x1b7\x1b[0m\x1b[1;1H\x1b[2K");
+    write_styled_tab_bar_chrome(&mut output, size.columns, chrome);
+    output.push_str("\x1b8");
+    output
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn clear_and_tab_bar(size: Size, heading: &str, cursor_mode: CursorMode) -> String {
     let mut output = String::new();
     if matches!(cursor_mode, CursorMode::Terminal) {

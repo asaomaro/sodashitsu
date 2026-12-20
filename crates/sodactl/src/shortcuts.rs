@@ -16,16 +16,20 @@ const USAGE: &str = "\
 Usage:
   sodactl tab list --url URL [--ca-file ABS]
   sodactl pane list --url URL [--ca-file ABS]
-  sodactl pane status PANE_UUID --url URL [--ca-file ABS]
+  sodactl pane status|start PANE_UUID --url URL [--ca-file ABS]
+  sodactl session dump --url URL [--ca-file ABS]
   sodactl assistant status|enable|disable --url URL [--ca-file ABS]
   sodactl desktop status|init --url URL [--ca-file ABS]
   sodactl attach [--tab UUID | --pane UUID] --url URL
   sodactl exec ...   (alias for `sodactl work exec ...`)";
 
 pub(super) fn matches(args: &[OsString]) -> bool {
-    args.first()
-        .and_then(|a| a.to_str())
-        .is_some_and(|s| matches!(s, "tab" | "pane" | "assistant" | "desktop" | "attach"))
+    args.first().and_then(|a| a.to_str()).is_some_and(|s| {
+        matches!(
+            s,
+            "tab" | "pane" | "session" | "assistant" | "desktop" | "attach"
+        )
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +45,15 @@ enum Parsed {
     },
     PaneStatus {
         pane: Uuid,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    PaneStart {
+        pane: Uuid,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    SessionDump {
         url: String,
         ca: Option<PathBuf>,
     },
@@ -115,7 +128,7 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let (url, ca) = parse_url_and_ca(&rest[1..])?;
                     Ok(Parsed::PaneList { url, ca })
                 }
-                "status" => {
+                "status" | "start" => {
                     let raw_id = rest
                         .get(1)
                         .and_then(|a| a.to_str())
@@ -123,10 +136,25 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let pane =
                         Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
                     let (url, ca) = parse_url_and_ca(&rest[2..])?;
-                    Ok(Parsed::PaneStatus { pane, url, ca })
+                    if sub == "start" {
+                        Ok(Parsed::PaneStart { pane, url, ca })
+                    } else {
+                        Ok(Parsed::PaneStatus { pane, url, ca })
+                    }
                 }
                 _ => Err(Failure::input(USAGE)),
             }
+        }
+        "session" => {
+            let sub = rest
+                .first()
+                .and_then(|a| a.to_str())
+                .ok_or_else(|| Failure::input(USAGE))?;
+            if sub != "dump" {
+                return Err(Failure::input(USAGE));
+            }
+            let (url, ca) = parse_url_and_ca(&rest[1..])?;
+            Ok(Parsed::SessionDump { url, ca })
         }
         "assistant" => {
             let sub = rest
@@ -337,6 +365,26 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     ca.as_deref(),
                     reqwest::Method::GET,
                     &format!("api/v1/panes/{pane}/status"),
+                    None,
+                )
+                .await
+            }
+            Parsed::PaneStart { pane, url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    &format!("api/v1/panes/{pane}/start"),
+                    None,
+                )
+                .await
+            }
+            Parsed::SessionDump { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/state",
                     None,
                 )
                 .await

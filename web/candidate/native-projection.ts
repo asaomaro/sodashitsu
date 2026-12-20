@@ -96,14 +96,28 @@ export function projectSession(document: Document, facts: NativeFacts): SessionS
       } : undefined; })(), representative: organization?.workspaces.find(item => item.workspace_id === w.id)?.representative, autoLabel: null })),
     groups: native.groups,
     layout: { top, groups, ungrouped },
-    focus: native.focus && { workspaceId: native.focus.workspace_id, tabId: native.focus.tab_id, paneId: native.focus.pane_id },
-    tabs: native.tabs.map(({ workspaceId, tab, layout }) => ({ id: tab.id, workspaceId, label: tab.label,
+    focus: (() => {
+      if (native.focus) {
+        return { workspaceId: native.focus.workspace_id, tabId: native.focus.tab_id, paneId: native.focus.pane_id };
+      }
+      const firstWs = native.workspaces[0];
+      const firstTab = firstWs?.tabs.find(t => t.id === firstWs.active_tab_id) ?? firstWs?.tabs[0];
+      if (firstWs && firstTab) {
+        return { workspaceId: firstWs.id, tabId: firstTab.id, paneId: firstTab.focused_pane_id };
+      }
+      return null;
+    })(),
+    tabs: native.tabs.map(({ workspaceId, tab, layout }) => {
+      const ws = native.workspaces.find(w => w.id === workspaceId);
+      const tabIndex = ws ? ws.tabs.findIndex(t => t.id === tab.id) : 0;
+      const effectiveLabel = tab.label && tab.label.trim().length > 0 ? tab.label : String(Math.max(1, tabIndex + 1));
+      return { id: tab.id, workspaceId, label: effectiveLabel,
       layout, focusedPaneId: tab.focused_pane_id, zoomedPaneId: tab.zoomed_pane_id, sizeOwnerClientId: null,
       ...(()=>{const pane=tab.app_perspective ? tab.panes.find(p=>p.content.kind==='app') : undefined;
         if(!pane || pane.content.kind!=='app' || !tab.app_perspective)return {};
         return {nativeApp:{paneId:pane.id,instanceId:pane.content.binding.id,extensionKey:pane.content.binding.extension_key,perspective:tab.app_perspective},displayPaneId:pane.id};})(),
       views:tab.views.map(v=>({id:v.id,extensionKey:v.extension_key,viewId:v.view_id,display:v.id.replaceAll('-',''),paneId:v.pane_id,target:v.target,placement:v.placement})),
-    })),
+    }; }),
     panes: native.panes.map(({ tabId, pane }) => {
       const status = facts.statuses.get(pane.id), observed = facts.frames.get(pane.id);
       const frame = status?.status === 'running' && status.run_id === observed?.header.run_id ? observed : undefined;

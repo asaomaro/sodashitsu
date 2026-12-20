@@ -2895,8 +2895,12 @@ impl State {
         label: Option<&str>,
     ) -> Result<(SessionDocument, Pane, Uuid, Uuid)> {
         let mut workspace = Workspace::single(cwd, shell).map_err(|_| Error::Internal)?;
-        if let Some(label) = label {
-            workspace.label = label.into();
+        workspace.label = label
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| sodashitsu_domain::default_workspace_label(&workspace.cwd));
+        if workspace.tabs[0].label.is_empty() {
+            workspace.tabs[0].label = "1".to_owned();
         }
         let pane = workspace.tabs[0].panes[0].clone();
         let tab_id = workspace.tabs[0].id;
