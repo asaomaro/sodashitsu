@@ -57,7 +57,87 @@ pub(crate) fn refresh_heading(size: Size, heading: &str) -> String {
     output
 }
 
-// Canonical Sodashitsu Dracula palette matching TypeScript `packages/client-core/src/theme/uiTokens.ts`.
+// Canonical Sodashitsu palettes (Dracula, TokyoNight, Catppuccin, Transparent).
+use std::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
+
+#[cfg(target_os = "linux")]
+static ACTIVE_THEME: AtomicU8 = AtomicU8::new(0);
+
+#[cfg(target_os = "linux")]
+pub(crate) struct TuiPalette {
+    pub name: &'static str,
+    pub bg: &'static str,
+    pub menu_bg: &'static str,
+    pub active_bg: &'static str,
+    pub accent_bg: &'static str,
+    pub accent_fg: &'static str,
+    pub border_fg: &'static str,
+    pub fg: &'static str,
+    pub idle_fg: &'static str,
+    pub done_fg: &'static str,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn current_palette() -> TuiPalette {
+    match ACTIVE_THEME.load(AtomicOrdering::Relaxed) % 4 {
+        1 => TuiPalette {
+            name: "TokyoNight",
+            bg: "\x1b[48;2;26;27;38m",
+            menu_bg: "\x1b[48;2;36;40;59m",
+            active_bg: "\x1b[48;2;65;72;104m",
+            accent_bg: "\x1b[48;2;122;162;247m",
+            accent_fg: "\x1b[38;2;122;162;247m",
+            border_fg: "\x1b[38;2;65;72;104m",
+            fg: "\x1b[38;2;192;202;245m",
+            idle_fg: "\x1b[38;2;120;134;180m",
+            done_fg: "\x1b[38;2;158;206;106m",
+        },
+        2 => TuiPalette {
+            name: "Catppuccin",
+            bg: "\x1b[48;2;30;30;46m",
+            menu_bg: "\x1b[48;2;49;50;68m",
+            active_bg: "\x1b[48;2;69;71;90m",
+            accent_bg: "\x1b[48;2;137;180;250m",
+            accent_fg: "\x1b[38;2;137;180;250m",
+            border_fg: "\x1b[38;2;88;91;112m",
+            fg: "\x1b[38;2;205;214;244m",
+            idle_fg: "\x1b[38;2;147;153;178m",
+            done_fg: "\x1b[38;2;166;227;161m",
+        },
+        3 => TuiPalette {
+            name: "Transparent",
+            bg: "\x1b[49m",
+            menu_bg: "\x1b[49m",
+            active_bg: "\x1b[48;2;68;71;90m",
+            accent_bg: "\x1b[48;2;96;112;161m",
+            accent_fg: "\x1b[38;2;138;154;208m",
+            border_fg: "\x1b[38;2;96;112;161m",
+            fg: "\x1b[38;2;248;248;242m",
+            idle_fg: "\x1b[38;2;138;154;208m",
+            done_fg: "\x1b[38;2;80;250;123m",
+        },
+        _ => TuiPalette {
+            name: "Dracula",
+            bg: "\x1b[48;2;30;31;41m",
+            menu_bg: "\x1b[48;2;40;42;54m",
+            active_bg: "\x1b[48;2;68;71;90m",
+            accent_bg: "\x1b[48;2;96;112;161m",
+            accent_fg: "\x1b[38;2;96;112;161m",
+            border_fg: "\x1b[38;2;68;71;90m",
+            fg: "\x1b[38;2;248;248;242m",
+            idle_fg: "\x1b[38;2;138;154;208m",
+            done_fg: "\x1b[38;2;80;250;123m",
+        },
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn cycle_theme() -> &'static str {
+    let next = (ACTIVE_THEME.load(AtomicOrdering::Relaxed) + 1) % 4;
+    ACTIVE_THEME.store(next, AtomicOrdering::Relaxed);
+    current_palette().name
+}
+
 const SODA_BG: &str = "\x1b[48;2;30;31;41m"; // --soda-bg #1e1f29
 const SODA_FG: &str = "\x1b[38;2;248;248;242m"; // --soda-fg #f8f8f2
 const SODA_ACCENT_BG: &str = "\x1b[48;2;96;112;161m"; // --soda-accent #6070a1

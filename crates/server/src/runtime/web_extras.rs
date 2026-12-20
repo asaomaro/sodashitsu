@@ -356,16 +356,20 @@ async fn set_vscode_settings(
     }
 }
 
-async fn get_auto_resume(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
-    if !authorize(&shared, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let enabled = fs::read(shared.files.directory().join(AUTO_RESUME_FILE))
+pub(super) fn auto_resume_enabled(state_dir: &Path) -> bool {
+    fs::read(state_dir.join(AUTO_RESUME_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice::<PersistedAutoResume>(&b).ok())
         .filter(|v| v.schema_version == 1)
         .map(|v| v.enabled)
-        .unwrap_or(false);
+        .unwrap_or(false)
+}
+
+async fn get_auto_resume(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let enabled = auto_resume_enabled(shared.files.directory());
     Json(json!({ "enabled": enabled })).into_response()
 }
 
@@ -880,6 +884,190 @@ async fn edit_pane_scrollback(
     .into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegisterSessionReq {
+    name: String,
+}
+
+async fn register_server_session(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<RegisterSessionReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let name = req.name.trim();
+    if name.is_empty()
+        || name.len() > 64
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mut sessions = load_named_sessions(shared.files.directory());
+    if !sessions.iter().any(|s| s.name == name) {
+        sessions.push(NamedSessionEntry {
+            name: name.to_owned(),
+            default: false,
+            current: false,
+        });
+        if let Ok(bytes) = serde_json::to_vec(&sessions) {
+            let _ = atomic_write_json(shared.files.directory(), SESSIONS_REGISTRY_FILE, &bytes);
+        }
+    }
+    Json(json!({ "sessions": sessions })).into_response()
+}
+
+async fn approve_pairing_request(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<RejectPairingReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut requests: Vec<Value> = fs::read(shared.files.directory().join(PAIRING_REQUESTS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        .unwrap_or_default();
+    let mut approved_fp = None;
+    let mut approved_label = String::new();
+    requests.retain(|item| {
+        let id = item
+            .get("id")
+            .or_else(|| item.get("requestId"))
+            .and_then(Value::as_str);
+        if id == Some(req.request_id.as_str()) {
+            approved_fp = item
+                .get("fingerprint")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase());
+            approved_label = item
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or("paired-device")
+                .to_owned();
+            false
+        } else {
+            true
+        }
+    });
+    if let Ok(bytes) = serde_json::to_vec(&requests) {
+        let _ = atomic_write_json(shared.files.directory(), PAIRING_REQUESTS_FILE, &bytes);
+    }
+    if let Some(fp) = approved_fp
+        && valid_fingerprint(&fp)
+    {
+        let mut ep = load_desktop_endpoint(shared.files.directory());
+        ep.peers
+            .retain(|p| !(p.fingerprint == fp && p.role == "viewer"));
+        ep.peers.push(DesktopEndpointPeer {
+            fingerprint: fp,
+            role: "viewer".into(),
+            label: approved_label,
+        });
+        let _ = save_desktop_endpoint(shared.files.directory(), ep);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilePathReq {
+    path: String,
+    #[serde(default)]
+    base: Option<String>,
+}
+
+fn resolve_safe_path(req: &FilePathReq) -> Result<PathBuf, StatusCode> {
+    if req.path.trim().is_empty() || req.path.contains('\0') {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let p = PathBuf::from(&req.path);
+    let joined = if p.is_absolute() {
+        p
+    } else if let Some(b) = req.base.as_deref().filter(|s| !s.is_empty()) {
+        PathBuf::from(b).join(p)
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("/"))
+            .join(p)
+    };
+    Ok(fs::canonicalize(&joined).unwrap_or(joined))
+}
+
+async fn file_resolve_api(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<FilePathReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match resolve_safe_path(&req) {
+        Ok(p) => Json(json!({ "path": p.to_string_lossy() })).into_response(),
+        Err(code) => code.into_response(),
+    }
+}
+
+async fn file_info_api(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<FilePathReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(p) = resolve_safe_path(&req) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    match fs::metadata(&p) {
+        Ok(m) => Json(json!({
+            "path": p.to_string_lossy(),
+            "exists": true,
+            "isDir": m.is_dir(),
+            "size": m.len(),
+        }))
+        .into_response(),
+        Err(_) => Json(json!({
+            "path": p.to_string_lossy(),
+            "exists": false,
+            "isDir": false,
+            "size": 0,
+        }))
+        .into_response(),
+    }
+}
+
+async fn file_read_api(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<FilePathReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(p) = resolve_safe_path(&req) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(bytes) = fs::read(&p) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    const LIMIT: usize = 256 * 1024;
+    let truncated = bytes.len() > LIMIT;
+    let slice = &bytes[..bytes.len().min(LIMIT)];
+    let content = String::from_utf8_lossy(slice).into_owned();
+    Json(json!({
+        "path": p.to_string_lossy(),
+        "content": content,
+        "truncated": truncated,
+    }))
+    .into_response()
+}
+
 async fn stop_server(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -982,7 +1170,12 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
                 .post(set_auto_resume)
                 .layer(DefaultBodyLimit::max(4096)),
         )
-        .route("/api/v1/server/sessions", get(list_server_sessions))
+        .route(
+            "/api/v1/server/sessions",
+            get(list_server_sessions)
+                .post(register_server_session)
+                .layer(DefaultBodyLimit::max(4096)),
+        )
         .route("/api/v1/server/stop", post(stop_server))
         .route(
             "/api/v1/worktrees/remove",
@@ -1021,8 +1214,24 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             get(list_pairing_requests),
         )
         .route(
+            "/api/v1/machines/pairing-requests/approve",
+            post(approve_pairing_request).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
             "/api/v1/machines/pairing-requests/reject",
             post(reject_pairing_request).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/files/resolve",
+            post(file_resolve_api).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/files/info",
+            post(file_info_api).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/files/read",
+            post(file_read_api).layer(DefaultBodyLimit::max(8192)),
         )
         .route(
             "/api/v1/assistant/reminders",

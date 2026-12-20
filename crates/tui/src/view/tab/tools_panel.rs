@@ -85,7 +85,7 @@ struct PanelState {
     jump_target: Option<(Uuid, Uuid)>,
 }
 
-const SETTINGS_ROW_COUNT: usize = 6;
+const SETTINGS_ROW_COUNT: usize = 7;
 
 impl PanelState {
     fn new(kind: ToolsPanelKind) -> Self {
@@ -273,14 +273,15 @@ impl PanelState {
         let cols = size.columns.max(24);
         let rows = size.rows.max(10);
         let mut out = String::with_capacity(cols * rows * 2);
-        // Canonical Sodashitsu Dracula palette matching TS `uiTokens.ts` & `page.ts`
-        let bg = "\x1b[48;2;30;31;41m"; // --soda-bg #1e1f29
-        let menu_bg = "\x1b[48;2;40;42;54m"; // --soda-menu-bg #282a36
-        let active_bg = "\x1b[48;2;68;71;90m"; // --soda-menu-active-bg #44475a
-        let accent_bg = "\x1b[48;2;96;112;161m"; // --soda-accent #6070a1
-        let accent_fg = "\x1b[38;2;96;112;161m";
-        let fg = "\x1b[38;2;248;248;242m"; // --soda-fg #f8f8f2
-        let idle_fg = "\x1b[38;2;138;154;208m"; // --soda-state-idle #8a9ad0
+        // Canonical Sodashitsu palette (follows active TUI theme)
+        let pal = crate::screen::current_palette();
+        let bg = pal.bg;
+        let menu_bg = pal.menu_bg;
+        let active_bg = pal.active_bg;
+        let accent_bg = pal.accent_bg;
+        let accent_fg = pal.accent_fg;
+        let fg = pal.fg;
+        let idle_fg = pal.idle_fg;
 
         let _ = write!(out, "\x1b[?25l{bg}{fg}\x1b[2J\x1b[H");
 
@@ -371,6 +372,10 @@ impl PanelState {
                 format!(
                     "リモートデスクトップ認証必須: [{}]",
                     on_off(self.settings.endpoint_required)
+                ),
+                format!(
+                    "TUI テーマ配色 (Enterで切替): [{}]",
+                    crate::screen::current_palette().name
                 ),
             ];
             let mut v = vec![
@@ -1010,7 +1015,7 @@ impl Viewer<'_> {
                                         "エージェント自動再開設定を更新しました"
                                     })
                             }
-                            _ => {
+                            5 => {
                                 let next = !state.settings.endpoint_required;
                                 let body = serde_json::to_vec(&json!({ "required": next })).ok();
                                 endpoint
@@ -1025,6 +1030,11 @@ impl Viewer<'_> {
                                         state.settings.endpoint_required = next;
                                         "リモートデスクトップ認証必須設定を更新しました"
                                     })
+                            }
+                            _ => {
+                                let name = crate::screen::cycle_theme();
+                                state.notice = format!("TUI テーマを {name} へ切り替えました");
+                                Ok("TUI テーマを切り替えました")
                             }
                         };
                         match res {

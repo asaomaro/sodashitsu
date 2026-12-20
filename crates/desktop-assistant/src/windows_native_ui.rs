@@ -729,11 +729,15 @@ fn save_custom_characters(list: &[CustomCharacter]) -> Result<(), String> {
     fs::write(custom_characters_index_path(), bytes).map_err(|e| format!("一覧保存失敗: {e}"))
 }
 
-pub fn custom_character_png_bytes(character_id: &str) -> Option<Vec<u8>> {
+pub fn custom_character_png_path(character_id: &str) -> Option<PathBuf> {
     let raw_id = character_id.strip_prefix("custom:")?;
     let list = list_custom_characters();
     let entry = list.into_iter().find(|c| c.id == raw_id)?;
-    fs::read(custom_characters_dir().join(entry.file_name)).ok()
+    Some(custom_characters_dir().join(entry.file_name))
+}
+
+pub fn custom_character_png_bytes(character_id: &str) -> Option<Vec<u8>> {
+    fs::read(custom_character_png_path(character_id)?).ok()
 }
 
 pub fn custom_character_name(character_id: &str) -> Option<String> {
@@ -2244,6 +2248,43 @@ fn sync_edit_overlay_position(b: &BubbleState) {
     }
 }
 
+fn format_markdown_display(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for (idx, line) in raw.lines().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let trimmed = line.trim_start();
+        let body = if let Some(h) = trimmed
+            .strip_prefix("### ")
+            .or_else(|| trimmed.strip_prefix("## "))
+            .or_else(|| trimmed.strip_prefix("# "))
+        {
+            format!("【{h}】")
+        } else if let Some(item) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            format!("• {item}")
+        } else {
+            line.to_owned()
+        };
+        let mut chars = body.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '*' && chars.peek() == Some(&'*') {
+                chars.next();
+                continue;
+            }
+            if c == '`' {
+                out.push(' ');
+                continue;
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn redraw_bubble() {
     UI.with(|cell| {
         let mut guard = cell.borrow_mut();
@@ -2533,8 +2574,9 @@ fn redraw_bubble() {
                         theme.surface
                     };
                     canvas.fill_rounded_rect(bx, my, bw, mh, 10.0, bg);
+                    let display_text = format_markdown_display(&m.text);
                     texts.push(TextDraw {
-                        text: m.text.clone(),
+                        text: display_text,
                         rect: HitRect {
                             x: bx + 10,
                             y: my + 8,

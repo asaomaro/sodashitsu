@@ -745,6 +745,7 @@ mod win_gui {
         width: i32,
         height: i32,
         base_bgra: Vec<u8>,
+        talk_bgra: Option<Vec<u8>>,
         anim_start: std::time::Instant,
         bounce_start: Option<std::time::Instant>,
         server_url: Option<String>,
@@ -1144,21 +1145,56 @@ mod win_gui {
                 let phase = (t_ms / 1150.0 + 0.6).sin();
                 let mut sx = 1.0 - 0.004 * (1.0 - phase) * 0.5;
                 let mut sy = 1.0 - 0.009 * (1.0 + phase) * 0.5;
+                let mut use_talk = false;
                 if bounce_beat > 0.001 {
                     sy -= 0.065 * bounce_beat;
                     sx -= 0.012 * bounce_beat;
+                    use_talk = st.talk_bgra.is_some();
                 } else if crate::windows_native_ui::is_voice_speaking() {
-                    let speak_beat = (t_ms / 90.0).sin().abs();
+                    let speak_wave = (t_ms / 110.0).sin();
+                    let speak_beat = speak_wave.abs();
                     sy -= 0.032 * speak_beat;
                     sx -= 0.008 * speak_beat;
+                    use_talk = speak_wave > 0.0 && st.talk_bgra.is_some();
                 }
-                let bgra = scale_anchored_bgra(&st.base_bgra, st.width, st.height, sx, sy, false);
+                let src = if use_talk {
+                    st.talk_bgra.as_deref().unwrap_or(&st.base_bgra)
+                } else {
+                    &st.base_bgra
+                };
+                let bgra = scale_anchored_bgra(src, st.width, st.height, sx, sy, false);
                 Some((st.width, st.height, bgra))
             }
         });
         if let Some((w, h, bgra)) = frame {
             unsafe { upload_portrait_bgra(hwnd, w, h, &bgra, false) };
         }
+    }
+
+    fn load_talk_variant_bgra(
+        character: &str,
+        target_h: u32,
+        expected_len: usize,
+    ) -> Option<Vec<u8>> {
+        let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
+        let parent = png_path.parent()?;
+        for name in [
+            "talk.png",
+            "open.png",
+            "mouth_open.png",
+            "happy.png",
+            "smile.png",
+        ] {
+            let cand = parent.join(name);
+            if cand.is_file()
+                && let Ok(bytes) = std::fs::read(&cand)
+                && let Ok((_, _, bgra)) = decode_scaled_bgra(&bytes, target_h)
+                && bgra.len() == expected_len
+            {
+                return Some(bgra);
+            }
+        }
+        None
     }
 
     unsafe fn set_tray_icon(hwnd: HWND, icon: HICON, modify: bool) {
@@ -1365,6 +1401,11 @@ mod win_gui {
                     st.width = w;
                     st.height = h;
                     st.base_bgra = bgra;
+                    st.talk_bgra = load_talk_variant_bgra(
+                        &st.character,
+                        st.character_size,
+                        st.base_bgra.len(),
+                    );
                     st.bounce_start = Some(std::time::Instant::now());
                     if !new_icon.is_null() {
                         unsafe { set_tray_icon(hwnd, new_icon, true) };
@@ -1592,6 +1633,11 @@ mod win_gui {
                                     st.width = w;
                                     st.height = h;
                                     st.base_bgra = bgra;
+                                    st.talk_bgra = load_talk_variant_bgra(
+                                        &st.character,
+                                        st.character_size,
+                                        st.base_bgra.len(),
+                                    );
                                     st.bounce_start = Some(std::time::Instant::now());
                                     if !new_icon.is_null() {
                                         unsafe { set_tray_icon(hwnd, new_icon, true) };
@@ -1746,6 +1792,8 @@ mod win_gui {
             }
             let tray_icon = create_tray_icon(&initial_char);
             set_tray_icon(hwnd, tray_icon, false);
+            let talk_bgra =
+                load_talk_variant_bgra(&initial_char, saved.character_size, base_bgra.len());
             PORTRAIT_STATE.with(|cell| {
                 *cell.borrow_mut() = Some(PortraitState {
                     hwnd,
@@ -1758,6 +1806,7 @@ mod win_gui {
                     width: w,
                     height: h,
                     base_bgra,
+                    talk_bgra,
                     anim_start: std::time::Instant::now(),
                     bounce_start: None,
                     server_url: server_url.map(ToOwned::to_owned),

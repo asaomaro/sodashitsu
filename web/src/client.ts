@@ -649,7 +649,7 @@ export class Client {
     if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
     return raw;
   }
-  async editPaneScrollback(paneId: string): Promise<unknown> {
+  async editPaneScrollback(paneId: string): Promise<{ ok: boolean; paneId: string; filePath?: string; editor?: string }> {
     const generation = this.machineOperatorGeneration;
     if (generation === null) throw new OperationError('stale_connection');
     const raw = await this.http(
@@ -657,6 +657,18 @@ export class Client {
       { method: 'POST', redirect: 'error' },
       undefined,
       { maximum: 8192, expectedStatus: 200 },
+    );
+    if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
+    return raw as { ok: boolean; paneId: string; filePath?: string; editor?: string };
+  }
+  async fileApi(action: 'resolve' | 'info' | 'read', path: string, base?: string): Promise<unknown> {
+    const generation = this.machineOperatorGeneration;
+    if (generation === null) throw new OperationError('stale_connection');
+    const raw = await this.http(
+      `/api/v1/files/${action}`,
+      { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(base ? { path, base } : { path }) },
+      undefined,
+      { maximum: 512 * 1024, expectedStatus: 200 },
     );
     if (this.machineOperatorGeneration !== generation) throw new OperationError('outcome_unknown');
     return raw;

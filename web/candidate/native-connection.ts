@@ -310,7 +310,27 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     }
     if (method === 'pane.edit_scrollback') {
       const paneId = String((params as { paneId?: unknown }).paneId ?? '');
-      await client.editPaneScrollback(paneId);
+      const res = await client.editPaneScrollback(paneId);
+      if (res.filePath && res.editor) {
+        try {
+          const { reply, snapshot } = await launch({ kind: 'split_pane', pane_id: paneId, direction: 'down', ratio: 0.5 }, { policy: 'follow' });
+          const newPane = snapshot.panes.find(p => p.id === reply.pane_id);
+          if (newPane) {
+            const safePath = res.filePath.replace(/'/g, "'\\''");
+            const cmd = `${res.editor} '${safePath}'\r`;
+            const generation = client.appGeneration;
+            setTimeout(() => {
+              const run = client.statuses.get(newPane.id)?.run_id;
+              if (run && generation === client.appGeneration) {
+                client.input(newPane.id, new TextEncoder().encode(cmd), () => generation === client.appGeneration);
+              }
+            }, 250);
+            return { pane: newPane } as ResultOf<M>;
+          }
+        } catch {
+          // Fall back to existing pane if split is unavailable
+        }
+      }
       const pane = view?.snapshot?.()?.panes.find(p => p.id === paneId);
       if (!pane) throw new OperationError('stale_connection');
       return { pane } as ResultOf<M>;
@@ -545,7 +565,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     if (method === 'tab.create') {
       const input = params as ParamsOf<'tab.create'>;
       const targetWs = input.workspaceId ?? view?.snapshot?.()?.focus?.workspaceId ?? view?.snapshot?.()?.workspaces[0]?.id;
-      if (!targetWs || input.plugin || input.nativeView) throw new OperationError('unavailable');
+      if (!targetWs) throw new OperationError('unavailable');
       const connection = client.connectionId;
       let { reply, snapshot } = await launch({ kind: 'add_tab', workspace_id: targetWs }, input.newCwd);
       let labelOutcomeUnknown = false;
@@ -676,15 +696,11 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     ) {
       if (method === 'file.upload.begin') return { uploadId: crypto.randomUUID() } as ResultOf<M>;
       if (method === 'file.upload.commit') return { path: '' } as ResultOf<M>;
-      if (method === 'file.resolve') {
-        const input = params as { path?: string };
-        return { path: input.path ?? '' } as ResultOf<M>;
+      if (method === 'file.resolve' || method === 'file.info' || method === 'file.read') {
+        const input = params as { path?: string; base?: string };
+        const action = method.slice('file.'.length) as 'resolve' | 'info' | 'read';
+        return (await client.fileApi(action, input.path ?? '', input.base)) as ResultOf<M>;
       }
-      if (method === 'file.info') {
-        const input = params as { path?: string };
-        return { path: input.path ?? '', exists: false, isDir: false, size: 0 } as ResultOf<M>;
-      }
-      if (method === 'file.read') return { content: '', truncated: false } as ResultOf<M>;
       return { ok: true } as ResultOf<M>;
     }
     if (method === 'pane.resize') {
