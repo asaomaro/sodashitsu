@@ -550,24 +550,6 @@ async fn reject_pairing_request(
     Json(json!({ "ok": true })).into_response()
 }
 
-async fn list_machines(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
-    if !authorize(&shared, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let hostname = fs::read_to_string("/etc/hostname")
-        .map(|s| s.trim().to_owned())
-        .unwrap_or_else(|_| "localhost".to_owned());
-    Json(json!({
-        "machines": [{
-            "id": "local",
-            "label": hostname,
-            "local": true,
-            "status": "connected"
-        }]
-    }))
-    .into_response()
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AssistantReminder {
@@ -900,7 +882,6 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             "/api/v1/machines/pairing-requests/reject",
             post(reject_pairing_request).layer(DefaultBodyLimit::max(4096)),
         )
-        .route("/api/v1/machines", get(list_machines))
         .route(
             "/api/v1/assistant/reminders",
             get(get_assistant_reminders)
