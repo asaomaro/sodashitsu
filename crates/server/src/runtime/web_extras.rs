@@ -63,6 +63,7 @@ struct PersistedDesktopEndpoint {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DesktopEndpointStatusReply {
+    available: bool,
     initialized: bool,
     required: bool,
     can_configure: bool,
@@ -117,6 +118,7 @@ fn save_desktop_endpoint(
 
 fn endpoint_reply(data: &PersistedDesktopEndpoint) -> DesktopEndpointStatusReply {
     DesktopEndpointStatusReply {
+        available: true,
         initialized: data.fingerprint.is_some(),
         required: data.required,
         can_configure: true,
@@ -499,6 +501,25 @@ struct NamedSessionEntry {
     default: bool,
     #[serde(default)]
     current: bool,
+    #[serde(default)]
+    running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    endpoint: Option<Value>,
+}
+
+fn load_serve_endpoint(state_dir: &Path) -> Option<Value> {
+    let raw = fs::read(state_dir.join("serve.json")).ok()?;
+    let val: Value = serde_json::from_slice(&raw).ok()?;
+    let host = val
+        .get("host")
+        .and_then(Value::as_str)
+        .unwrap_or("127.0.0.1");
+    let port = val.get("port").and_then(Value::as_u64)?;
+    let https = val
+        .get("url")
+        .and_then(Value::as_str)
+        .is_some_and(|u| u.starts_with("https://"));
+    Some(json!({ "host": host, "port": port, "https": https }))
 }
 
 fn load_named_sessions(state_dir: &Path) -> Vec<NamedSessionEntry> {
@@ -506,6 +527,7 @@ fn load_named_sessions(state_dir: &Path) -> Vec<NamedSessionEntry> {
         .ok()
         .and_then(|b| serde_json::from_slice::<Vec<NamedSessionEntry>>(&b).ok())
         .unwrap_or_default();
+    let current_endpoint = load_serve_endpoint(state_dir);
     if !sessions.iter().any(|s| s.name == "default" || s.default) {
         sessions.insert(
             0,
@@ -513,8 +535,18 @@ fn load_named_sessions(state_dir: &Path) -> Vec<NamedSessionEntry> {
                 name: "default".into(),
                 default: true,
                 current: true,
+                running: true,
+                endpoint: current_endpoint.clone(),
             },
         );
+    }
+    for s in &mut sessions {
+        if s.current {
+            s.running = true;
+            if s.endpoint.is_none() {
+                s.endpoint = current_endpoint.clone();
+            }
+        }
     }
     sessions
 }
@@ -585,15 +617,62 @@ async fn desktop_native_helper_start(
             let expected = expected_id.clone();
             let dl_dir = downloads_dir.clone();
             tokio::spawn(async move {
-                let mut buf = vec![0u8; 131_072];
-                let n = stream.read(&mut buf).await.unwrap_or(0);
-                let raw = &buf[..n];
-                let header_end = raw
-                    .windows(4)
-                    .position(|w| w == b"\r\n\r\n")
-                    .map(|p| p + 4)
-                    .unwrap_or(n);
-                let head = String::from_utf8_lossy(&raw[..header_end]);
+                let mut raw = Vec::new();
+                let mut tmp = [0u8; 8192];
+                let mut header_end: Option<usize> = None;
+                let mut content_length: usize = 0;
+                const MAX_BRIDGE_REQ: usize = 2 * 1024 * 1024;
+                while raw.len() < MAX_BRIDGE_REQ {
+                    let n = match tokio::time::timeout(
+                        std::time::Duration::from_secs(5),
+                        stream.read(&mut tmp),
+                    )
+                    .await
+                    {
+                        Ok(Ok(0)) | Err(_) | Ok(Err(_)) => break,
+                        Ok(Ok(n)) => n,
+                    };
+                    raw.extend_from_slice(&tmp[..n]);
+                    if header_end.is_none()
+                        && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                    {
+                        header_end = Some(pos + 4);
+                        let head_str = String::from_utf8_lossy(&raw[..pos]);
+                        for line in head_str.lines() {
+                            if let Some((k, v)) = line.split_once(':')
+                                && k.trim().eq_ignore_ascii_case("content-length")
+                            {
+                                content_length = v.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                    if let Some(hend) = header_end
+                        && raw.len() >= hend + content_length
+                    {
+                        break;
+                    }
+                }
+                let hend = header_end.unwrap_or(raw.len());
+                let head = String::from_utf8_lossy(&raw[..hend]);
+                let req_origin = head
+                    .lines()
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        k.trim()
+                            .eq_ignore_ascii_case("origin")
+                            .then(|| v.trim().to_owned())
+                    })
+                    .unwrap_or_else(|| "*".to_owned());
+                let cors_headers = format!(
+                    "Access-Control-Allow-Origin: {req_origin}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nVary: Origin\r\n"
+                );
+                if head.starts_with("OPTIONS ") {
+                    let resp = format!(
+                        "HTTP/1.1 204 No Content\r\n{cors_headers}Content-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    return;
+                }
                 let ok = head.contains(&format!("/bridge?id={expected}"));
                 let (status, body) = if !ok {
                     (
@@ -601,7 +680,8 @@ async fn desktop_native_helper_start(
                         "{\"type\":\"error\",\"message\":\"invalid bridge id\"}".to_owned(),
                     )
                 } else if head.starts_with("POST ") {
-                    let body_bytes = &raw[header_end..];
+                    let body_end = (hend + content_length).min(raw.len());
+                    let body_bytes = &raw[hend..body_end];
                     match serde_json::from_slice::<Value>(body_bytes) {
                         Ok(msg) => {
                             let kind = msg.get("type").and_then(Value::as_str).unwrap_or("");
@@ -666,7 +746,7 @@ async fn desktop_native_helper_start(
                     )
                 };
                 let resp = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\n{cors_headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = stream.write_all(resp.as_bytes()).await;
@@ -774,9 +854,26 @@ fn load_reminders(state_dir: &Path) -> Vec<AssistantReminder> {
         .unwrap_or_default()
 }
 
+fn assistant_event_rev() -> &'static std::sync::atomic::AtomicU64 {
+    static REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    &REV
+}
+
+fn assistant_event_notify() -> &'static tokio::sync::Notify {
+    static NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+fn bump_assistant_event() {
+    assistant_event_rev().fetch_add(1, std::sync::atomic::Ordering::Release);
+    assistant_event_notify().notify_waiters();
+}
+
 fn save_reminders(state_dir: &Path, items: &[AssistantReminder]) -> Result<(), String> {
     let bytes = serde_json::to_vec(items).map_err(|e| e.to_string())?;
-    atomic_write_json(state_dir, ASSISTANT_REMINDERS_FILE, &bytes).map_err(|e| e.to_string())
+    atomic_write_json(state_dir, ASSISTANT_REMINDERS_FILE, &bytes).map_err(|e| e.to_string())?;
+    bump_assistant_event();
+    Ok(())
 }
 
 async fn get_assistant_reminders(
@@ -866,6 +963,107 @@ async fn list_work_agent_requests(
         .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
         .unwrap_or_default();
     Json(json!({ "requests": requests })).into_response()
+}
+
+async fn launch_work_agent_request(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let target_id = body
+        .get("requestId")
+        .or_else(|| body.get("id"))
+        .and_then(Value::as_str);
+    let mut requests: Vec<Value> =
+        fs::read(shared.files.directory().join(WORK_AGENT_REQUESTS_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+            .unwrap_or_default();
+    let matched = target_id.and_then(|id| {
+        requests
+            .iter()
+            .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+            .cloned()
+    });
+    if let Some(id) = target_id {
+        requests.retain(|r| r.get("id").and_then(Value::as_str) != Some(id));
+        if let Ok(bytes) = serde_json::to_vec(&requests) {
+            let _ = atomic_write_json(shared.files.directory(), WORK_AGENT_REQUESTS_FILE, &bytes);
+        }
+    }
+    let req_ws = matched
+        .as_ref()
+        .and_then(|r| r.get("workspaceId").and_then(Value::as_str))
+        .or_else(|| body.get("workspaceId").and_then(Value::as_str))
+        .and_then(|s| Uuid::parse_str(s).ok());
+    let req_cwd = matched
+        .as_ref()
+        .and_then(|r| r.get("cwd").and_then(Value::as_str))
+        .map(str::to_owned);
+    let doc = match shared.panes.current() {
+        Ok(d) => d,
+        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    };
+    let ws = req_ws
+        .and_then(|id| doc.snapshot().workspaces.iter().find(|w| w.id == id))
+        .or_else(|| doc.snapshot().workspaces.first());
+    let Some(ws) = ws else {
+        return Json(json!({ "ok": false, "error": "no workspace available" })).into_response();
+    };
+    let ws_id = ws.id;
+    let cwd = req_cwd
+        .or_else(|| {
+            ws.tabs
+                .iter()
+                .flat_map(|t| t.panes.iter())
+                .find_map(|p| match &p.content {
+                    sodashitsu_domain::PaneContent::Terminal { cwd, .. } => Some(cwd.clone()),
+                    _ => None,
+                })
+        })
+        .unwrap_or_else(|| "/".to_owned());
+    let shell = ws
+        .tabs
+        .iter()
+        .flat_map(|t| t.panes.iter())
+        .find_map(|p| match &p.content {
+            sodashitsu_domain::PaneContent::Terminal { shell, .. } => Some(shell.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "/bin/bash".to_owned());
+    match shared
+        .panes
+        .apply_edit_internal(sodashitsu_domain::Edit::AddTab {
+            workspace_id: ws_id,
+            cwd,
+            shell,
+        })
+        .await
+    {
+        Ok(val) => {
+            let tab_id = val
+                .get("tab_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let pane_id = val
+                .get("pane_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            Json(json!({
+                "ok": true,
+                "workspaceId": ws_id.to_string(),
+                "tabId": tab_id,
+                "paneId": pane_id,
+            }))
+            .into_response()
+        }
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
 }
 
 async fn decide_work_agent_request(
@@ -1132,24 +1330,34 @@ async fn assistant_audio_chunk(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
+    use base64::Engine as _;
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Some(id) = body.get("uploadId").and_then(Value::as_str) else {
+    let Some(id) = body
+        .get("uploadId")
+        .and_then(Value::as_str)
+        .filter(|s| Uuid::parse_str(s).is_ok_and(|u| !u.is_nil()))
+    else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let data_b64 = body.get("data").and_then(Value::as_str).unwrap_or("");
-    let raw = data_b64.as_bytes();
+    let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(data_b64.trim()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
     let map = AUDIO_UPLOADS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut total = 0usize;
+    let mut total = None;
     if let Ok(mut g) = map.lock()
         && let Some(buf) = g.get_mut(id)
     {
-        if buf.len() + raw.len() <= 8 * 1024 * 1024 {
-            buf.extend_from_slice(raw);
+        if buf.len() + decoded.len() <= 8 * 1024 * 1024 {
+            buf.extend_from_slice(&decoded);
         }
-        total = buf.len();
+        total = Some(buf.len());
     }
+    let Some(total) = total else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     Json(json!({ "ok": true, "bytes": total })).into_response()
 }
 
@@ -1161,18 +1369,20 @@ async fn assistant_audio_commit(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Some(id) = body.get("uploadId").and_then(Value::as_str) else {
+    let Some(id) = body
+        .get("uploadId")
+        .and_then(Value::as_str)
+        .filter(|s| Uuid::parse_str(s).is_ok_and(|u| !u.is_nil()))
+    else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let map = AUDIO_UPLOADS.get_or_init(|| Mutex::new(HashMap::new()));
-    let bytes = map
-        .lock()
-        .ok()
-        .and_then(|mut g| g.remove(id))
-        .unwrap_or_default();
+    let Some(bytes) = map.lock().ok().and_then(|mut g| g.remove(id)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let dir = shared.files.directory().join("assistant-audio");
     let _ = fs::create_dir_all(&dir);
-    let wav_path = dir.join(format!("{id}.b64"));
+    let wav_path = dir.join(format!("{id}.wav"));
     let _ = fs::write(&wav_path, &bytes);
     Json(json!({
         "ok": true,
@@ -1456,20 +1666,27 @@ async fn work_import_chunk(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Some(id) = body.get("importId").and_then(Value::as_str) else {
+    let Some(id) = body
+        .get("importId")
+        .and_then(Value::as_str)
+        .filter(|s| Uuid::parse_str(s).is_ok_and(|u| !u.is_nil()))
+    else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let chunk = body.get("data").and_then(Value::as_str).unwrap_or("");
     let map = WORK_IMPORTS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut len = 0usize;
+    let mut len = None;
     if let Ok(mut g) = map.lock()
         && let Some(buf) = g.get_mut(id)
     {
         if buf.len() + chunk.len() <= 8 * 1024 * 1024 {
             buf.push_str(chunk);
         }
-        len = buf.len();
+        len = Some(buf.len());
     }
+    let Some(len) = len else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     Json(json!({ "ok": true, "bytes": len })).into_response()
 }
 
@@ -1481,15 +1698,20 @@ async fn work_import_finish(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Some(id) = body.get("importId").and_then(Value::as_str) else {
+    let Some(id) = body
+        .get("importId")
+        .and_then(Value::as_str)
+        .filter(|s| Uuid::parse_str(s).is_ok_and(|u| !u.is_nil()))
+    else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let map = WORK_IMPORTS.get_or_init(|| Mutex::new(HashMap::new()));
-    let raw = map
-        .lock()
-        .ok()
-        .and_then(|mut g| g.remove(id))
-        .unwrap_or_default();
+    let Some(raw) = map.lock().ok().and_then(|mut g| g.remove(id)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if serde_json::from_str::<Value>(&raw).is_err() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
     let dir = shared.files.directory().join("work-imports");
     let _ = fs::create_dir_all(&dir);
     let _ = fs::write(dir.join(format!("{id}.json")), raw.as_bytes());
@@ -1525,6 +1747,8 @@ async fn register_server_session(
             name: name.to_owned(),
             default: false,
             current: false,
+            running: false,
+            endpoint: None,
         });
         if let Ok(bytes) = serde_json::to_vec(&sessions) {
             let _ = atomic_write_json(shared.files.directory(), SESSIONS_REGISTRY_FILE, &bytes);
@@ -1587,28 +1811,66 @@ async fn approve_pairing_request(
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct FilePathReq {
+    #[serde(default)]
     path: String,
     #[serde(default)]
+    paths: Option<Vec<String>>,
+    #[serde(default)]
     base: Option<String>,
+    #[serde(default)]
+    pane_id: Option<String>,
+    #[serde(default)]
+    offset: Option<u64>,
 }
 
-fn resolve_safe_path(req: &FilePathReq) -> Result<PathBuf, StatusCode> {
-    if req.path.trim().is_empty() || req.path.contains('\0') {
+fn workspace_roots(shared: &Shared) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(doc) = shared.panes.current() {
+        for ws in &doc.snapshot().workspaces {
+            for tab in &ws.tabs {
+                for pane in &tab.panes {
+                    if let sodashitsu_domain::PaneContent::Terminal { cwd, .. } = &pane.content
+                        && !cwd.trim().is_empty()
+                    {
+                        let p = PathBuf::from(cwd);
+                        let canon = fs::canonicalize(&p).unwrap_or(p);
+                        if !roots.contains(&canon) {
+                            roots.push(canon);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    roots
+}
+
+fn resolve_confined_path(
+    shared: &Shared,
+    raw_path: &str,
+    base: Option<&str>,
+) -> Result<PathBuf, StatusCode> {
+    if raw_path.trim().is_empty() || raw_path.contains('\0') {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let p = PathBuf::from(&req.path);
+    let roots = workspace_roots(shared);
+    let p = PathBuf::from(raw_path);
     let joined = if p.is_absolute() {
         p
-    } else if let Some(b) = req.base.as_deref().filter(|s| !s.is_empty()) {
+    } else if let Some(b) = base.filter(|s| !s.is_empty()) {
         PathBuf::from(b).join(p)
+    } else if let Some(first) = roots.first() {
+        first.join(p)
     } else {
-        std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("/"))
-            .join(p)
+        return Err(StatusCode::FORBIDDEN);
     };
-    Ok(fs::canonicalize(&joined).unwrap_or(joined))
+    let canon = fs::canonicalize(&joined).map_err(|_| StatusCode::NOT_FOUND)?;
+    if !roots.iter().any(|r| canon.starts_with(r)) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(canon)
 }
 
 async fn file_resolve_api(
@@ -1619,7 +1881,34 @@ async fn file_resolve_api(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    match resolve_safe_path(&req) {
+    let pane_base = req.base.clone().or_else(|| {
+        let pid = req.pane_id.as_deref()?;
+        let uuid = Uuid::parse_str(pid).ok()?;
+        let doc = shared.panes.current().ok()?;
+        for ws in &doc.snapshot().workspaces {
+            for tab in &ws.tabs {
+                for pane in &tab.panes {
+                    if pane.id == uuid
+                        && let sodashitsu_domain::PaneContent::Terminal { cwd, .. } = &pane.content
+                    {
+                        return Some(cwd.clone());
+                    }
+                }
+            }
+        }
+        None
+    });
+    let base = pane_base.as_deref();
+    if let Some(paths) = req.paths.as_deref() {
+        let mut resolved = Vec::new();
+        for p in paths {
+            if let Ok(canon) = resolve_confined_path(&shared, p, base) {
+                resolved.push(canon.to_string_lossy().into_owned());
+            }
+        }
+        return Json(json!({ "paths": resolved })).into_response();
+    }
+    match resolve_confined_path(&shared, &req.path, base) {
         Ok(p) => Json(json!({ "path": p.to_string_lossy() })).into_response(),
         Err(code) => code.into_response(),
     }
@@ -1633,8 +1922,26 @@ async fn file_info_api(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok(p) = resolve_safe_path(&req) else {
-        return StatusCode::BAD_REQUEST.into_response();
+    if req.path.trim().is_empty() {
+        return Json(json!({
+            "maxUploadBytes": 8 * 1024 * 1024,
+            "chunkBytes": 64 * 1024,
+            "supported": true,
+        }))
+        .into_response();
+    }
+    let p = match resolve_confined_path(&shared, &req.path, req.base.as_deref()) {
+        Ok(p) => p,
+        Err(StatusCode::NOT_FOUND) => {
+            return Json(json!({
+                "path": req.path,
+                "exists": false,
+                "isDir": false,
+                "size": 0,
+            }))
+            .into_response();
+        }
+        Err(code) => return code.into_response(),
     };
     match fs::metadata(&p) {
         Ok(m) => Json(json!({
@@ -1662,22 +1969,68 @@ async fn file_read_api(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok(p) = resolve_safe_path(&req) else {
-        return StatusCode::BAD_REQUEST.into_response();
+    let p = match resolve_confined_path(&shared, &req.path, req.base.as_deref()) {
+        Ok(p) => p,
+        Err(code) => return code.into_response(),
     };
     let Ok(bytes) = fs::read(&p) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let offset = usize::try_from(req.offset.unwrap_or(0)).unwrap_or(bytes.len());
+    let rest = if offset < bytes.len() {
+        &bytes[offset..]
+    } else {
+        &[]
+    };
     const LIMIT: usize = 256 * 1024;
-    let truncated = bytes.len() > LIMIT;
-    let slice = &bytes[..bytes.len().min(LIMIT)];
+    let truncated = rest.len() > LIMIT;
+    let slice = &rest[..rest.len().min(LIMIT)];
     let content = String::from_utf8_lossy(slice).into_owned();
     Json(json!({
         "path": p.to_string_lossy(),
         "content": content,
+        "offset": offset,
+        "eof": !truncated,
         "truncated": truncated,
     }))
     .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PaneRawInputReq {
+    data: String,
+    #[serde(default)]
+    append_cr: bool,
+}
+
+async fn send_pane_input_raw(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(pane_id): AxumPath<String>,
+    Json(req): Json<PaneRawInputReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(id) = Uuid::parse_str(pane_id.trim()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if req.data.len() > 4096 {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    }
+    let mut payload = req.data.into_bytes();
+    if req.append_cr {
+        payload.push(b'\r');
+    }
+    if payload.is_empty() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    match shared.panes.send_pane_input_internal(id, payload).await {
+        Ok(()) => Json(json!({ "ok": true, "paneId": id.to_string() })).into_response(),
+        Err(err) if format!("{err:?}") == "NotFound" => StatusCode::NOT_FOUND.into_response(),
+        Err(_) => StatusCode::CONFLICT.into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -1770,6 +2123,16 @@ async fn assistant_chat_send(
         .as_deref()
         .and_then(|s| Uuid::parse_str(s.trim()).ok())
         .or_else(|| {
+            fs::read(shared.files.directory().join("assistant-session.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .and_then(|v| {
+                    v.get("paneId")
+                        .and_then(Value::as_str)
+                        .and_then(|s| Uuid::parse_str(s).ok())
+                })
+        })
+        .or_else(|| {
             shared
                 .panes
                 .current()
@@ -1832,6 +2195,7 @@ async fn assistant_chat_send(
             }
             if let Ok(bytes) = serde_json::to_vec(&history) {
                 let _ = atomic_write_json(shared.files.directory(), ASSISTANT_CHAT_FILE, &bytes);
+                bump_assistant_event();
             }
             Json(json!({
                 "ok": true,
@@ -1979,36 +2343,38 @@ async fn assistant_events_sse(State(shared): State<Arc<Shared>>, headers: Header
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let dir = shared.files.directory().to_path_buf();
     let clients = shared.clients.clone();
-    let stream = futures_util::stream::unfold(
-        (dir, clients, String::new()),
-        |(dir, clients, mut last_digest)| async move {
+    let stream =
+        futures_util::stream::unfold((clients, 0u64), |(clients, mut last_rev)| async move {
             loop {
                 if clients.status() != crate::runtime::lifecycle::Status::Running {
                     return None;
                 }
-                let chat_bytes = fs::read(dir.join(ASSISTANT_CHAT_FILE)).unwrap_or_default();
-                let rem_bytes = fs::read(dir.join(ASSISTANT_REMINDERS_FILE)).unwrap_or_default();
-                let digest = format!("{}:{}", chat_bytes.len(), rem_bytes.len());
-                if digest != last_digest {
-                    last_digest = digest;
-                    let payload = json!({
-                        "chatBytes": chat_bytes.len(),
-                        "reminderBytes": rem_bytes.len(),
-                    });
+                let cur = assistant_event_rev().load(std::sync::atomic::Ordering::Acquire);
+                if cur != last_rev {
+                    last_rev = cur;
+                    let payload = json!({ "rev": cur });
                     let ev = axum::response::sse::Event::default()
                         .event("sync")
                         .data(payload.to_string());
-                    return Some((
-                        Ok::<_, std::convert::Infallible>(ev),
-                        (dir, clients, last_digest),
-                    ));
+                    return Some((Ok::<_, std::convert::Infallible>(ev), (clients, last_rev)));
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                let notified = assistant_event_notify().notified();
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), notified).await;
+                if clients.status() != crate::runtime::lifecycle::Status::Running {
+                    return None;
+                }
+                let cur2 = assistant_event_rev().load(std::sync::atomic::Ordering::Acquire);
+                if cur2 != last_rev {
+                    last_rev = cur2;
+                    let payload = json!({ "rev": cur2 });
+                    let ev = axum::response::sse::Event::default()
+                        .event("sync")
+                        .data(payload.to_string());
+                    return Some((Ok::<_, std::convert::Infallible>(ev), (clients, last_rev)));
+                }
             }
-        },
-    );
+        });
     axum::response::sse::Sse::new(stream)
         .keep_alive(
             axum::response::sse::KeepAlive::new().interval(std::time::Duration::from_secs(15)),
@@ -2508,19 +2874,37 @@ async fn sync_desktop_folder_checkpoints(
         }
     }
     let checkpoint_id = Uuid::new_v4().to_string();
-    let payload = json!({
+    let entry = json!({
         "checkpointId": checkpoint_id,
         "path": root.to_string_lossy(),
         "entries": entries,
     });
-    if let Ok(bytes) = serde_json::to_vec(&payload) {
+    let mut store: Value = fs::read(
+        shared
+            .files
+            .directory()
+            .join(DESKTOP_FOLDER_CHECKPOINTS_FILE),
+    )
+    .ok()
+    .and_then(|b| serde_json::from_slice(&b).ok())
+    .unwrap_or_else(|| json!({ "checkpoints": [] }));
+    if !store.get("checkpoints").is_some_and(Value::is_array) {
+        store = json!({ "checkpoints": [] });
+    }
+    if let Some(arr) = store.get_mut("checkpoints").and_then(Value::as_array_mut) {
+        arr.retain(|c| {
+            c.get("path").and_then(Value::as_str) != Some(root.to_string_lossy().as_ref())
+        });
+        arr.push(entry.clone());
+    }
+    if let Ok(bytes) = serde_json::to_vec(&store) {
         let _ = atomic_write_json(
             shared.files.directory(),
             DESKTOP_FOLDER_CHECKPOINTS_FILE,
             &bytes,
         );
     }
-    Json(payload).into_response()
+    Json(entry).into_response()
 }
 
 async fn close_workspace_with_worktrees(
@@ -2593,7 +2977,12 @@ async fn apply_state_edit(
     }
     match shared.panes.apply_edit_internal(edit).await {
         Ok(val) => Json(val).into_response(),
-        Err(_) => StatusCode::BAD_REQUEST.into_response(),
+        Err(err) => match format!("{err:?}").as_str() {
+            "NotFound" => StatusCode::NOT_FOUND.into_response(),
+            "Conflict" => StatusCode::CONFLICT.into_response(),
+            "Closed" => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            _ => StatusCode::BAD_REQUEST.into_response(),
+        },
     }
 }
 
@@ -2915,11 +3304,15 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route("/api/v1/work/agent-requests", get(list_work_agent_requests))
         .route(
             "/api/v1/work/agent-launch",
-            post(decide_work_agent_request).layer(DefaultBodyLimit::max(8192)),
+            post(launch_work_agent_request).layer(DefaultBodyLimit::max(8192)),
         )
         .route(
             "/api/v1/work/agent-reject",
             post(decide_work_agent_request).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/panes/{id}/input-raw",
+            post(send_pane_input_raw).layer(DefaultBodyLimit::max(8192)),
         )
         .route(
             "/api/v1/panes/{id}/history",
@@ -3012,6 +3405,8 @@ mod tests {
             name: "work".into(),
             default: false,
             current: false,
+            running: false,
+            endpoint: None,
         }];
         fs::write(
             dir.join(SESSIONS_REGISTRY_FILE),

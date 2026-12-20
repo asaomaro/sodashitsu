@@ -62,6 +62,9 @@ impl Options {
         let mut rest = args[1..].iter();
         while let Some(arg) = rest.next() {
             if arg == "--wait" {
+                if wait {
+                    return Err(invalid());
+                }
                 wait = true;
             } else if arg == "--until" {
                 let v = rest.next().and_then(|s| s.to_str()).ok_or_else(invalid)?;
@@ -78,24 +81,35 @@ impl Options {
             }
         }
         let mut opts = client::option_pairs(&pairs, invalid)?;
-        let text = opts
+        let explicit_text = opts
             .remove("--text")
-            .and_then(|v| v.to_str().map(str::to_owned))
-            .or(positional_text)
-            .ok_or_else(invalid)?;
+            .and_then(|v| v.to_str().map(str::to_owned));
+        let used_positional = explicit_text.is_none() && positional_text.is_some();
+        let text = explicit_text.or(positional_text).ok_or_else(invalid)?;
         if !sodashitsu_protocol::agent_prompt::valid_text(&text) {
             return Err(invalid());
         }
         let until_present = !until_values.is_empty();
-        let state = match until_values.first().map(String::as_str) {
-            None | Some("idle") | Some("done") | Some("unknown") => State::Idle,
-            Some("working") => State::Working,
-            Some("blocked") => State::Blocked,
-            _ => return Err(invalid()),
-        };
+        let mut until_states = Vec::new();
+        for raw in &until_values {
+            let st = match raw.as_str() {
+                "idle" | "done" => State::Idle,
+                "working" => State::Working,
+                "blocked" => State::Blocked,
+                _ => return Err(invalid()),
+            };
+            if !until_states.contains(&st) {
+                until_states.push(st);
+            }
+        }
+        let state = until_states.first().copied().unwrap_or(State::Idle);
         let timeout_raw = opts.remove("--timeout");
         if !wait && (until_present || timeout_raw.is_some()) {
-            wait = true;
+            if used_positional {
+                wait = true;
+            } else {
+                return Err(invalid());
+            }
         }
         let millis = match timeout_raw {
             None => 60_000,

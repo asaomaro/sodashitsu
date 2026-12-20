@@ -124,6 +124,7 @@ impl Options {
             .ok_or_else(invalid)?;
         let mut pairs = Vec::new();
         let mut clear = false;
+        let mut positional_name: Option<AgentName> = None;
         let mut rest = args[1..].iter();
         while let Some(arg) = rest.next() {
             if arg == "--clear" {
@@ -131,28 +132,45 @@ impl Options {
                     return Err(invalid());
                 }
                 clear = true;
+            } else if arg.to_str().is_some_and(|s| !s.starts_with("--"))
+                && positional_name.is_none()
+            {
+                positional_name = arg.to_str().and_then(AgentName::parse);
+                if positional_name.is_none() {
+                    return Err(invalid());
+                }
             } else {
                 pairs.push(arg.clone());
                 pairs.push(rest.next().ok_or_else(invalid)?.clone());
             }
         }
         let mut options = client::option_pairs(&pairs, invalid)?;
-        let name = options
+        let flag_name = options
             .remove("--name")
             .map(|v| v.to_str().and_then(AgentName::parse).ok_or_else(invalid))
             .transpose()?;
+        if flag_name.is_some() && positional_name.is_some() {
+            return Err(invalid());
+        }
+        let name = flag_name.or(positional_name);
         if clear == name.is_some() {
             return Err(invalid());
         }
-        let url = options
+        let url_owned = options
             .remove("--url")
-            .and_then(|v| v.to_str())
-            .ok_or_else(invalid)?;
+            .and_then(|v| v.to_str().map(str::to_owned))
+            .unwrap_or_else(|| {
+                std::env::var("SODACTL_URL")
+                    .or_else(|_| std::env::var("SODA_SERVER_URL"))
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
+            });
         let ca = options.remove("--ca-file").map(Path::new);
         if !options.is_empty() {
             return Err(invalid());
         }
-        let (url, ca) = client::server(url, ca)?;
+        let (url, ca) = client::server(&url_owned, ca)?;
         Ok(Self {
             selector,
             name,

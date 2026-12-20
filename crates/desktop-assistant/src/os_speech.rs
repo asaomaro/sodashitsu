@@ -337,7 +337,9 @@ mod backend {
             }); \
             $s.Dispose(); \
             ConvertTo-Json -InputObject $list -Compress";
+        use std::os::windows::process::CommandExt as _;
         let out = Command::new("powershell.exe")
+            .creation_flags(0x0800_0000)
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -407,8 +409,10 @@ mod backend {
             req.rate, req.volume
         );
 
+        use std::os::windows::process::CommandExt as _;
         let started = Instant::now();
         let child = Command::new("powershell.exe")
+            .creation_flags(0x0800_0000)
             .args([
                 "-NoProfile",
                 "-NonInteractive",

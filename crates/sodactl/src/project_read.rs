@@ -46,6 +46,9 @@ impl<'a> Query<'a> {
     fn parse(args: &'a [OsString], stdin: impl Read) -> Result<Self, Failure> {
         match args {
             [skill, rest @ ..] if skill == "skill" => skill::parse(rest).map(Self::Skill),
+            [memory, rest @ ..] if memory == "memory" => {
+                Self::memory(rest, stdin).map(Self::Memory)
+            }
             [git, history] if git == "git" && history == "history" => Ok(Self::GitHistory),
             [git, status] if git == "git" && status == "status" => Ok(Self::GitStatus),
             [git, diff, options @ ..] if git == "git" && diff == "diff" => Self::git_diff(options),
@@ -98,6 +101,77 @@ impl<'a> Query<'a> {
             }
             _ => Err(Failure::input(
                 "expected sodactl work file read, write, status, list, or search",
+            )),
+        }
+    }
+
+    fn memory(rest: &[OsString], mut stdin: impl Read) -> Result<MemoryAction, Failure> {
+        use sodashitsu_protocol::work_memory::{ContentVersion, Name, Text};
+        match rest {
+            [op] if op == "list" => Ok(MemoryAction::List),
+            [op, flag, name] if op == "read" && flag == "--name" => {
+                let raw = name
+                    .to_str()
+                    .ok_or_else(|| Failure::input("memory name must be UTF-8"))?;
+                let parsed =
+                    Name::new(raw.to_owned()).map_err(|_| Failure::input("invalid memory name"))?;
+                Ok(MemoryAction::Read { name: parsed })
+            }
+            [op, name] if op == "read" && !name.to_str().is_some_and(|s| s.starts_with('-')) => {
+                let raw = name
+                    .to_str()
+                    .ok_or_else(|| Failure::input("memory name must be UTF-8"))?;
+                let parsed =
+                    Name::new(raw.to_owned()).map_err(|_| Failure::input("invalid memory name"))?;
+                Ok(MemoryAction::Read { name: parsed })
+            }
+            [op, options @ ..] if op == "write" => {
+                let mut name: Option<String> = None;
+                let mut expected_version: Option<String> = None;
+                let mut text_opt: Option<String> = None;
+                let mut iter = options.iter();
+                while let Some(arg) = iter.next() {
+                    match arg.to_str() {
+                        Some("--name") => {
+                            name = iter.next().and_then(|v| v.to_str()).map(str::to_owned);
+                        }
+                        Some("--expected-version") => {
+                            expected_version =
+                                iter.next().and_then(|v| v.to_str()).map(str::to_owned);
+                        }
+                        Some("--text") => {
+                            text_opt = iter.next().and_then(|v| v.to_str()).map(str::to_owned);
+                        }
+                        _ => return Err(Failure::input("invalid work memory write option")),
+                    }
+                }
+                let raw_name = name.ok_or_else(|| Failure::input("--name is required"))?;
+                let parsed_name =
+                    Name::new(raw_name).map_err(|_| Failure::input("invalid memory name"))?;
+                let version = expected_version
+                    .map(|v| {
+                        ContentVersion::new(v)
+                            .map_err(|_| Failure::input("invalid expected version"))
+                    })
+                    .transpose()?;
+                let raw_text = match text_opt {
+                    Some(t) => t,
+                    None => {
+                        let mut buf = String::new();
+                        stdin.read_to_string(&mut buf).map_err(Failure::io)?;
+                        buf
+                    }
+                };
+                let parsed_text = Text::new(raw_text)
+                    .map_err(|_| Failure::input("memory text exceeds limit or is invalid"))?;
+                Ok(MemoryAction::Write {
+                    name: parsed_name,
+                    expected_version: version,
+                    text: parsed_text,
+                })
+            }
+            _ => Err(Failure::input(
+                "expected sodactl work memory list, read --name NAME, or write --name NAME [--expected-version V] [--text TEXT]",
             )),
         }
     }

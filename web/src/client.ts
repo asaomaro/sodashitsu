@@ -3970,7 +3970,6 @@ export class Client {
     return result;
   }
   async apiJson(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
-    if (this.env.binding) throw new OperationError('unavailable');
     const res = await fetch(path, {
       method,
       credentials: 'same-origin',

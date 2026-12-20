@@ -2217,8 +2217,13 @@ impl Viewer<'_> {
         if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
             return Ok(None);
         }
-        // Right-click opens Settings/Context overlay directly.
-        if mouse.kind == MouseKind::Down && mouse.button == 2 {
+        // Right-click opens Settings/Context overlay directly unless the pane app captures mouse.
+        if mouse.kind == MouseKind::Down
+            && mouse.button == 2
+            && !w.modes.mouse_click
+            && !w.modes.mouse_drag
+            && !w.modes.mouse_motion
+        {
             self.signals
                 .tools_panel_keys
                 .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
@@ -2264,7 +2269,9 @@ impl Viewer<'_> {
                         return Ok(None);
                     }
                     Some(crate::screen::TabBarHit::AddTab) => {
-                        self.signals.tab_management_keys.push(TabManagementKey::Add);
+                        if self.tab_management_supported() {
+                            self.signals.tab_management_keys.push(TabManagementKey::Add);
+                        }
                         return Ok(None);
                     }
                     Some(crate::screen::TabBarHit::ExpandSidebar) => {

@@ -207,9 +207,7 @@ async fn certificates(path: PathBuf) -> Result<Vec<reqwest::Certificate>, Failur
     Ok(certs)
 }
 pub(super) async fn http(ca: Option<PathBuf>) -> Result<Client, Failure> {
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .map_err(|_| network())?;
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let mut builder = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())

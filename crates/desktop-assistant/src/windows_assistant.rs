@@ -1123,15 +1123,28 @@ mod win_gui {
     fn tick_portrait_animation(hwnd: HWND) {
         let fs_active = is_other_app_fullscreen(hwnd);
         crate::windows_native_ui::set_fullscreen_active(fs_active);
-        if fs_active {
-            let hide = PORTRAIT_STATE.with(|cell| {
-                cell.borrow()
-                    .as_ref()
-                    .is_some_and(|st| st.hide_on_fullscreen)
-            });
-            if hide {
-                return;
+        let hide_on_fs = PORTRAIT_STATE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .is_some_and(|st| st.hide_on_fullscreen && st.visible)
+        });
+        if hide_on_fs {
+            unsafe {
+                let is_vis =
+                    windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd) != 0;
+                if fs_active && is_vis {
+                    ShowWindow(hwnd, SW_HIDE);
+                    return;
+                } else if !fs_active && !is_vis {
+                    ShowWindow(
+                        hwnd,
+                        windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE,
+                    );
+                }
             }
+        }
+        if fs_active && hide_on_fs {
+            return;
         }
         let frame = PORTRAIT_STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
@@ -1256,7 +1269,8 @@ mod win_gui {
     ) -> Option<Vec<u8>> {
         let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
         let parent_root = png_path.parent()?;
-        let char_sub = parent_root.join(character);
+        let slug = character.strip_prefix("custom:").unwrap_or(character);
+        let char_sub = parent_root.join(slug);
         let parent = if char_sub.is_dir() {
             char_sub.as_path()
         } else {
@@ -1292,7 +1306,8 @@ mod win_gui {
     fn load_talk_variant_bgra(character: &str, target_h: u32, base_bgra: &[u8]) -> Option<Vec<u8>> {
         let png_path = crate::windows_native_ui::custom_character_png_path(character)?;
         let parent_root = png_path.parent()?;
-        let char_sub = parent_root.join(character);
+        let slug = character.strip_prefix("custom:").unwrap_or(character);
+        let char_sub = parent_root.join(slug);
         let parent = if char_sub.is_dir() {
             char_sub.as_path()
         } else {
@@ -1724,6 +1739,7 @@ mod win_gui {
                         unsafe {
                             SetWindowPos(hwnd, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
                         }
+                        crate::windows_native_ui::save_portrait_position(x, y);
                         crate::windows_native_ui::on_portrait_moved();
                     }
                     IDM_CHAR_FEMALE
@@ -1887,19 +1903,23 @@ mod win_gui {
             } else {
                 saved.character_id.clone()
             };
-            let initial_topmost = always_on_top || saved.window_layer == "front";
+            let initial_topmost =
+                saved.window_layer == "front" || (saved.window_layer.is_empty() && always_on_top);
             let (w, h, base_bgra) =
                 render_layered_portrait_sized(hwnd, &initial_char, saved.character_size, true)
                     .unwrap_or_else(|| (240, 240, Vec::new()));
             if let Some((sx, sy)) = saved.portrait_pos {
-                let mut work: RECT = zeroed();
-                let (cx, cy) = if SystemParametersInfoW(
-                    SPI_GETWORKAREA,
-                    0,
-                    &mut work as *mut RECT as *mut _,
-                    0,
-                ) != 0
+                let mut mi: windows_sys::Win32::Graphics::Gdi::MONITORINFO = zeroed();
+                mi.cbSize =
+                    std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::MONITORINFO>() as u32;
+                let mon = windows_sys::Win32::Graphics::Gdi::MonitorFromPoint(
+                    POINT { x: sx, y: sy },
+                    windows_sys::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST,
+                );
+                let (cx, cy) = if !mon.is_null()
+                    && windows_sys::Win32::Graphics::Gdi::GetMonitorInfoW(mon, &mut mi) != 0
                 {
+                    let work = mi.rcWork;
                     (
                         sx.clamp(work.left, (work.right - w).max(work.left)),
                         sy.clamp(work.top, (work.bottom - h).max(work.top)),

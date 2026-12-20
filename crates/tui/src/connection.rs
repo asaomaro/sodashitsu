@@ -542,7 +542,7 @@ impl Endpoint {
             .await
             .map_err(|e| format!("request failed: {e:?}"))?;
         let status = resp.status();
-        let bytes = bounded_body(resp)
+        let bytes = bounded_body_with_limit(resp, 4 * 1024 * 1024)
             .await
             .map_err(|e| format!("response read error: {e:?}"))?;
         if !status.is_success() {

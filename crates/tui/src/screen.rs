@@ -71,6 +71,7 @@ static TUI_STATE_LOADED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "linux")]
 fn tui_state_path() -> Option<std::path::PathBuf> {
     let base = std::env::var_os("XDG_STATE_HOME")
+        .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(|| {
             std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state"))

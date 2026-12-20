@@ -41,6 +41,9 @@ pub(super) fn matches(args: &[OsString]) -> bool {
             .is_some_and(|sub| matches!(sub, "dump" | "watch")),
         "pane" => {
             let sub = args.get(1).and_then(|a| a.to_str()).unwrap_or("");
+            if sub == "--help" || sub == "-h" {
+                return true;
+            }
             if sub == "info" || args.iter().any(|a| a == "--current" || a == "--machine") {
                 return false;
             }
@@ -137,6 +140,7 @@ enum Parsed {
     PaneSend {
         pane: Uuid,
         text: String,
+        append_cr: bool,
         url: String,
         ca: Option<PathBuf>,
     },
@@ -181,6 +185,12 @@ enum Parsed {
         url: String,
         ca: Option<PathBuf>,
     },
+    DesktopNativeHelper {
+        action: String,
+        viewer_id: String,
+        url: String,
+        ca: Option<PathBuf>,
+    },
     DesktopExtra {
         route: &'static str,
         url: String,
@@ -203,6 +213,11 @@ fn default_url_from_env() -> String {
 
 fn parse_url_and_ca(rest: &[OsString]) -> Result<(String, Option<PathBuf>), Failure> {
     let opts = client::option_pairs(rest, || Failure::input(USAGE))?;
+    if opts.contains_key("--machine") {
+        return Err(Failure::input(
+            "--machine is not supported for this local shortcut subcommand",
+        ));
+    }
     let url = opts
         .get("--url")
         .and_then(|v| v.to_str())
@@ -210,7 +225,7 @@ fn parse_url_and_ca(rest: &[OsString]) -> Result<(String, Option<PathBuf>), Fail
         .unwrap_or_else(default_url_from_env);
     let ca = opts.get("--ca-file").map(|v| PathBuf::from(*v));
     for key in opts.keys() {
-        if !matches!(*key, "--url" | "--ca-file" | "--machine") {
+        if !matches!(*key, "--url" | "--ca-file") {
             return Err(Failure::input(USAGE));
         }
     }
@@ -255,6 +270,11 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                         (None, &rest[1..])
                     };
                     let opts = client::option_pairs(opt_slice, || Failure::input(USAGE))?;
+                    for key in opts.keys() {
+                        if !matches!(*key, "--workspace" | "--label" | "--url" | "--ca-file") {
+                            return Err(Failure::input(USAGE));
+                        }
+                    }
                     let workspace = match workspace {
                         Some(w) => w,
                         None => {
@@ -374,6 +394,11 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let pane =
                         Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
                     let opts = client::option_pairs(&rest[2..], || Failure::input(USAGE))?;
+                    for key in opts.keys() {
+                        if !matches!(*key, "--direction" | "--url" | "--ca-file") {
+                            return Err(Failure::input(USAGE));
+                        }
+                    }
                     let direction = opts
                         .get("--direction")
                         .and_then(|v| v.to_str())
@@ -399,15 +424,32 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                         .ok_or_else(|| Failure::input("PANE_UUID is required"))?;
                     let pane =
                         Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
-                    let text = rest
+                    let raw_text = rest
                         .get(2)
                         .and_then(|a| a.to_str())
-                        .ok_or_else(|| Failure::input("TEXT is required"))?
-                        .to_owned();
+                        .ok_or_else(|| Failure::input("TEXT is required"))?;
+                    let (text, append_cr) = if sub == "control" {
+                        let ctrl = match raw_text.to_ascii_lowercase().as_str() {
+                            "c" | "ctrl-c" | "ctrl+c" | "^c" => "\x03".to_owned(),
+                            "d" | "ctrl-d" | "ctrl+d" | "^d" => "\x04".to_owned(),
+                            "z" | "ctrl-z" | "ctrl+z" | "^z" => "\x1a".to_owned(),
+                            "l" | "ctrl-l" | "ctrl+l" | "^l" => "\x0c".to_owned(),
+                            "esc" | "escape" => "\x1b".to_owned(),
+                            "enter" | "return" | "cr" => "\r".to_owned(),
+                            "tab" => "\t".to_owned(),
+                            _ => raw_text.to_owned(),
+                        };
+                        (ctrl, false)
+                    } else if sub == "run" {
+                        (raw_text.to_owned(), true)
+                    } else {
+                        (raw_text.to_owned(), false)
+                    };
                     let (url, ca) = parse_url_and_ca(&rest[3..])?;
                     Ok(Parsed::PaneSend {
                         pane,
                         text,
+                        append_cr,
                         url,
                         ca,
                     })
@@ -467,6 +509,31 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                 .first()
                 .and_then(|a| a.to_str())
                 .ok_or_else(|| Failure::input(USAGE))?;
+            if sub == "native-helper"
+                && let Some(action) = rest
+                    .get(1)
+                    .and_then(|a| a.to_str())
+                    .filter(|s| matches!(*s, "start" | "stop"))
+            {
+                let opts = client::option_pairs(&rest[2..], || Failure::input(USAGE))?;
+                let viewer_id = opts
+                    .get("--viewer-id")
+                    .and_then(|v| v.to_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| Uuid::new_v4().to_string());
+                let url = opts
+                    .get("--url")
+                    .and_then(|v| v.to_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(default_url_from_env);
+                let ca = opts.get("--ca-file").map(|v| PathBuf::from(*v));
+                return Ok(Parsed::DesktopNativeHelper {
+                    action: action.to_owned(),
+                    viewer_id,
+                    url,
+                    ca,
+                });
+            }
             let (url, ca) = parse_url_and_ca(&rest[1..])?;
             match sub {
                 "status" | "identity" | "region" | "native-helper" | "mcp" => {
@@ -523,23 +590,121 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
     }
 }
 
+fn state_workspaces(state: &Value) -> Option<&Vec<Value>> {
+    state
+        .get("snapshot")
+        .and_then(|s| s.get("workspaces"))
+        .or_else(|| state.get("workspaces"))
+        .and_then(Value::as_array)
+}
+
+fn default_shell() -> String {
+    std::env::var("SHELL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "/bin/bash".to_owned())
+}
+
+fn resolve_workspace_cwd_shell(state: &Value, ws_id: &str) -> (String, String) {
+    if let Some(workspaces) = state_workspaces(state) {
+        for ws in workspaces {
+            let id = ws
+                .get("id")
+                .or_else(|| ws.get("workspace_id"))
+                .and_then(Value::as_str);
+            if id == Some(ws_id)
+                && let Some(tabs) = ws.get("tabs").and_then(Value::as_array)
+            {
+                for tab in tabs {
+                    if let Some(panes) = tab.get("panes").and_then(Value::as_array) {
+                        for pane in panes {
+                            if let Some(content) = pane.get("content")
+                                && let Some(cwd) = content.get("cwd").and_then(Value::as_str)
+                            {
+                                let shell = content
+                                    .get("shell")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(default_shell);
+                                return (cwd.to_owned(), shell);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let cwd = std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "/".to_owned());
+    (cwd, default_shell())
+}
+
+fn resolve_pane_cwd_shell_tab(state: &Value, pane_id: &str) -> (String, String, String) {
+    if let Some(workspaces) = state_workspaces(state) {
+        for ws in workspaces {
+            if let Some(tabs) = ws.get("tabs").and_then(Value::as_array) {
+                for tab in tabs {
+                    let tab_id = tab
+                        .get("id")
+                        .or_else(|| tab.get("tab_id"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    if let Some(panes) = tab.get("panes").and_then(Value::as_array) {
+                        for pane in panes {
+                            let pid = pane
+                                .get("id")
+                                .or_else(|| pane.get("pane_id"))
+                                .and_then(Value::as_str);
+                            if pid == Some(pane_id) {
+                                let content = pane.get("content");
+                                let cwd = content
+                                    .and_then(|c| c.get("cwd").and_then(Value::as_str))
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| {
+                                        std::env::current_dir()
+                                            .map(|p| p.to_string_lossy().into_owned())
+                                            .unwrap_or_else(|_| "/".to_owned())
+                                    });
+                                let shell = content
+                                    .and_then(|c| c.get("shell").and_then(Value::as_str))
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(default_shell);
+                                return (cwd, shell, tab_id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let cwd = std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "/".to_owned());
+    (cwd, default_shell(), String::new())
+}
+
 fn summarize_tabs(state: &Value) -> Value {
     let mut rows = Vec::new();
-    if let Some(workspaces) = state.get("workspaces").and_then(Value::as_array) {
+    if let Some(workspaces) = state_workspaces(state) {
         for ws in workspaces {
             let ws_id = ws.get("workspace_id").or_else(|| ws.get("id")).cloned();
             let ws_label = ws.get("label").cloned();
             if let Some(tabs) = ws.get("tabs").and_then(Value::as_array) {
                 for tab in tabs {
+                    let tid = tab.get("tab_id").or_else(|| tab.get("id")).cloned();
                     let pane_count = tab
                         .get("panes")
                         .and_then(Value::as_array)
                         .map(|a| a.len())
                         .unwrap_or(0);
                     rows.push(json!({
+                        "id": tid,
+                        "workspaceId": ws_id,
                         "workspace_id": ws_id,
                         "workspace_label": ws_label,
-                        "tab_id": tab.get("tab_id").or_else(|| tab.get("id")),
+                        "tab_id": tid,
                         "label": tab.get("label"),
                         "pane_count": pane_count,
                     }));
@@ -552,7 +717,7 @@ fn summarize_tabs(state: &Value) -> Value {
 
 fn summarize_panes(state: &Value) -> Value {
     let mut rows = Vec::new();
-    if let Some(workspaces) = state.get("workspaces").and_then(Value::as_array) {
+    if let Some(workspaces) = state_workspaces(state) {
         for ws in workspaces {
             let ws_id = ws.get("workspace_id").or_else(|| ws.get("id")).cloned();
             if let Some(tabs) = ws.get("tabs").and_then(Value::as_array) {
@@ -560,12 +725,17 @@ fn summarize_panes(state: &Value) -> Value {
                     let tab_id = tab.get("tab_id").or_else(|| tab.get("id")).cloned();
                     if let Some(panes) = tab.get("panes").and_then(Value::as_array) {
                         for pane in panes {
+                            let pid = pane.get("pane_id").or_else(|| pane.get("id")).cloned();
                             rows.push(json!({
+                                "id": pid,
+                                "workspaceId": ws_id,
+                                "tabId": tab_id,
                                 "workspace_id": ws_id,
                                 "tab_id": tab_id,
-                                "pane_id": pane.get("pane_id").or_else(|| pane.get("id")),
+                                "pane_id": pid,
                                 "label": pane.get("label"),
-                                "kind": pane.get("kind"),
+                                "kind": pane.get("kind").or_else(|| pane.get("content").and_then(|c| c.get("kind"))),
+                                "cwd": pane.get("content").and_then(|c| c.get("cwd")),
                             }));
                         }
                     }
@@ -637,310 +807,422 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
         .enable_all()
         .build()
         .map_err(Failure::io)?;
-    let output =
-        rt.block_on(async {
-            match parsed {
-                Parsed::TabList { url, ca } => {
-                    let state = api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        "api/v1/state",
-                        None,
-                    )
-                    .await?;
-                    Ok(summarize_tabs(&state))
-                }
-                Parsed::TabCreate {
-                    workspace,
+    let output = rt.block_on(async {
+        match parsed {
+            Parsed::TabList { url, ca } => {
+                let state = api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/state",
+                    None,
+                )
+                .await?;
+                Ok(summarize_tabs(&state))
+            }
+            Parsed::TabCreate {
+                workspace,
+                label,
+                url,
+                ca,
+            } => {
+                let state = api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/state",
+                    None,
+                )
+                .await
+                .unwrap_or(Value::Null);
+                let (cwd, shell) = resolve_workspace_cwd_shell(&state, &workspace.to_string());
+                let mut res = api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/state/edit",
+                    Some(json!({
+                        "op": "add_tab",
+                        "workspace_id": workspace.to_string(),
+                        "cwd": cwd,
+                        "shell": shell,
+                    })),
+                )
+                .await?;
+                if let (Some(label), Some(tab_id)) = (
                     label,
-                    url,
-                    ca,
-                } => {
-                    let res = api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/state/edit",
-                        Some(json!({ "op": "add_tab", "workspace_id": workspace.to_string() })),
-                    )
-                    .await?;
-                    if let (Some(label), Some(tab_id)) =
-                        (label, res.get("tab_id").and_then(Value::as_str))
-                    {
-                        let _ = api_request(
-                            &url,
-                            ca.as_deref(),
-                            reqwest::Method::POST,
-                            "api/v1/state/edit",
-                            Some(json!({ "op": "rename_tab", "tab_id": tab_id, "label": label })),
-                        )
-                        .await;
-                    }
-                    Ok(res)
-                }
-                Parsed::TabClose { tab, url, ca } => {
+                    res.get("tab_id").and_then(Value::as_str).map(str::to_owned),
+                ) {
                     api_request(
                         &url,
                         ca.as_deref(),
                         reqwest::Method::POST,
                         "api/v1/state/edit",
-                        Some(json!({ "op": "close_tab", "tab_id": tab.to_string() })),
+                        Some(json!({ "op": "rename_tab", "tab_id": tab_id, "label": label })),
                     )
-                    .await
+                    .await?;
                 }
-                Parsed::TabRename {
-                    tab,
-                    label,
-                    url,
-                    ca,
-                } => api_request(
+                if let Some(obj) = res.as_object_mut() {
+                    let tid = obj
+                        .get("tab_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let pid = obj
+                        .get("pane_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    obj.insert(
+                        "tab".into(),
+                        json!({ "id": tid, "workspaceId": workspace.to_string() }),
+                    );
+                    obj.insert(
+                        "pane".into(),
+                        json!({ "id": pid, "tabId": tid, "virtual": false }),
+                    );
+                }
+                Ok(res)
+            }
+            Parsed::TabClose { tab, url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/state/edit",
+                    Some(json!({
+                        "op": "close_tab",
+                        "tab_id": tab.to_string(),
+                        "expected_pane_ids": null,
+                    })),
+                )
+                .await
+            }
+            Parsed::TabRename {
+                tab,
+                label,
+                url,
+                ca,
+            } => {
+                api_request(
                     &url,
                     ca.as_deref(),
                     reqwest::Method::POST,
                     "api/v1/state/edit",
                     Some(json!({ "op": "rename_tab", "tab_id": tab.to_string(), "label": label })),
                 )
-                .await,
-                Parsed::PaneList { url, ca } => {
-                    let state = api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        "api/v1/state",
-                        None,
-                    )
-                    .await?;
-                    Ok(summarize_panes(&state))
-                }
-                Parsed::PaneCurrent { url, ca } => {
-                    let state = api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        "api/v1/state",
-                        None,
-                    )
-                    .await?;
-                    Ok(json!({ "focus": state.get("focus") }))
-                }
-                Parsed::PaneStatus { pane, url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        &format!("api/v1/panes/{pane}/status"),
-                        None,
-                    )
-                    .await
-                }
-                Parsed::PaneStart { pane, url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        &format!("api/v1/panes/{pane}/start"),
-                        None,
-                    )
-                    .await
-                }
-                Parsed::PaneClose { pane, url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/state/edit",
-                        Some(json!({ "op": "close_pane", "pane_id": pane.to_string() })),
-                    )
-                    .await
-                }
-                Parsed::PaneRead { pane, url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        &format!("api/v1/panes/{pane}/history"),
-                        None,
-                    )
-                    .await
-                }
-                Parsed::PaneObserve { pane, url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/desktop/agent/observe",
-                        Some(json!({ "paneId": pane.to_string() })),
-                    )
-                    .await
-                }
-                Parsed::PaneReportMetadata {
-                    pane,
-                    payload,
-                    url,
-                    ca,
-                } => {
-                    let data: Value = serde_json::from_str(&payload)
-                        .unwrap_or_else(|_| json!({ "raw": payload }));
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/metadata/report",
-                        Some(json!({ "paneId": pane.to_string(), "metadata": data })),
-                    )
-                    .await
-                }
-                Parsed::PaneSplit {
-                    pane,
-                    direction,
-                    url,
-                    ca,
-                } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/state/edit",
-                        Some(json!({
-                            "op": "split_pane",
-                            "pane_id": pane.to_string(),
-                            "direction": direction,
-                            "ratio": 0.5,
-                        })),
-                    )
-                    .await
-                }
-                Parsed::PaneSend {
-                    pane,
-                    text,
-                    url,
-                    ca,
-                } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/assistant/chat",
-                        Some(json!({ "paneId": pane.to_string(), "text": text })),
-                    )
-                    .await
-                }
-                Parsed::SessionDump { url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        "api/v1/state",
-                        None,
-                    )
-                    .await
-                }
-                Parsed::SessionWatch { url, ca } => {
-                    let mut last_raw = String::new();
-                    loop {
-                        let state = api_request(
+                .await
+            }
+            Parsed::PaneList { url, ca } => {
+                let state = api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/state",
+                    None,
+                )
+                .await?;
+                Ok(summarize_panes(&state))
+            }
+            Parsed::PaneCurrent { url, ca } => {
+                let state = api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/state",
+                    None,
+                )
+                .await?;
+                Ok(json!({ "focus": state.get("focus") }))
+            }
+            Parsed::PaneStatus { pane, url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    &format!("api/v1/panes/{pane}/status"),
+                    None,
+                )
+                .await
+            }
+            Parsed::PaneStart { pane, url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    &format!("api/v1/panes/{pane}/start"),
+                    None,
+                )
+                .await
+            }
+            Parsed::PaneClose { pane, url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/state/edit",
+                    Some(json!({ "op": "close_pane", "pane_id": pane.to_string() })),
+                )
+                .await
+            }
+            Parsed::PaneRead { pane, url, ca } => {
+                match api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    &format!("api/v1/panes/{pane}"),
+                    None,
+                )
+                .await
+                {
+                    Ok(val) => Ok(val),
+                    Err(_) => {
+                        api_request(
                             &url,
                             ca.as_deref(),
                             reqwest::Method::GET,
-                            "api/v1/state",
+                            &format!("api/v1/panes/{pane}/history"),
                             None,
                         )
-                        .await?;
-                        let serialized = serde_json::to_string(&state).unwrap_or_default();
-                        if serialized != last_raw {
-                            println!("{serialized}");
-                            last_raw = serialized;
-                        }
-                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        .await
                     }
                 }
-                Parsed::NotificationList { url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        "api/v1/extension-notices",
-                        None,
-                    )
-                    .await
-                }
-                Parsed::NotificationTest { url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/notifications/test",
-                        Some(json!({})),
-                    )
-                    .await
-                }
-                Parsed::AssistantEnsure { url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/assistant/ensure",
-                        Some(json!({})),
-                    )
-                    .await
-                }
-                Parsed::AssistantStop { url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/assistant/stop",
-                        None,
-                    )
-                    .await
-                }
-                Parsed::DesktopExtra { route, url, ca } => {
-                    api_request(&url, ca.as_deref(), reqwest::Method::GET, route, None).await
-                }
-                Parsed::AssistantGet { url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        "api/v1/assistant/settings",
-                        None,
-                    )
-                    .await
-                }
-                Parsed::AssistantSet { enabled, url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/assistant/settings",
-                        Some(json!({ "enabled": enabled })),
-                    )
-                    .await
-                }
-                Parsed::DesktopEndpointStatus { url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::GET,
-                        "api/v1/desktop/endpoint/status",
-                        None,
-                    )
-                    .await
-                }
-                Parsed::DesktopEndpointInit { url, ca } => {
-                    api_request(
-                        &url,
-                        ca.as_deref(),
-                        reqwest::Method::POST,
-                        "api/v1/desktop/endpoint/initialize",
-                        Some(json!({})),
-                    )
-                    .await
-                }
-                Parsed::Help | Parsed::Attach { .. } => unreachable!(),
             }
-        })?;
+            Parsed::PaneObserve { pane, url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/desktop/agent/observe",
+                    Some(json!({ "paneId": pane.to_string() })),
+                )
+                .await
+            }
+            Parsed::PaneReportMetadata {
+                pane,
+                payload,
+                url,
+                ca,
+            } => {
+                let data: Value =
+                    serde_json::from_str(&payload).unwrap_or_else(|_| json!({ "raw": payload }));
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/metadata/report",
+                    Some(json!({ "paneId": pane.to_string(), "metadata": data })),
+                )
+                .await
+            }
+            Parsed::PaneSplit {
+                pane,
+                direction,
+                url,
+                ca,
+            } => {
+                let state = api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/state",
+                    None,
+                )
+                .await
+                .unwrap_or(Value::Null);
+                let (cwd, shell, tab_id) = resolve_pane_cwd_shell_tab(&state, &pane.to_string());
+                let dir = match direction.as_str() {
+                    "horizontal" | "right" | "left" => "horizontal",
+                    "vertical" | "down" | "bottom" | "up" => "vertical",
+                    other => other,
+                };
+                let mut res = api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/state/edit",
+                    Some(json!({
+                        "op": "split_pane",
+                        "pane_id": pane.to_string(),
+                        "direction": dir,
+                        "ratio": 0.5,
+                        "cwd": cwd,
+                        "shell": shell,
+                    })),
+                )
+                .await?;
+                if let Some(obj) = res.as_object_mut() {
+                    let pid = obj
+                        .get("pane_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    obj.insert(
+                        "pane".into(),
+                        json!({ "id": pid, "tabId": tab_id, "virtual": false }),
+                    );
+                }
+                Ok(res)
+            }
+            Parsed::PaneSend {
+                pane,
+                text,
+                append_cr,
+                url,
+                ca,
+            } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    &format!("api/v1/panes/{pane}/input-raw"),
+                    Some(json!({ "data": text, "appendCr": append_cr })),
+                )
+                .await
+            }
+            Parsed::SessionDump { url, ca } => {
+                let mut state = api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/state",
+                    None,
+                )
+                .await?;
+                let tabs = summarize_tabs(&state)
+                    .get("tabs")
+                    .cloned()
+                    .unwrap_or_else(|| json!([]));
+                let panes = summarize_panes(&state)
+                    .get("panes")
+                    .cloned()
+                    .unwrap_or_else(|| json!([]));
+                if let Some(obj) = state.as_object_mut() {
+                    obj.entry("tabs").or_insert(tabs);
+                    obj.entry("panes").or_insert(panes);
+                }
+                Ok(state)
+            }
+            Parsed::SessionWatch { url, ca } => {
+                let mut last_raw = String::new();
+                loop {
+                    let state = api_request(
+                        &url,
+                        ca.as_deref(),
+                        reqwest::Method::GET,
+                        "api/v1/state",
+                        None,
+                    )
+                    .await?;
+                    let serialized = serde_json::to_string(&state).unwrap_or_default();
+                    if serialized != last_raw {
+                        println!("{serialized}");
+                        last_raw = serialized;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+            }
+            Parsed::NotificationList { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/extension-notices",
+                    None,
+                )
+                .await
+            }
+            Parsed::NotificationTest { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/notifications/test",
+                    Some(json!({})),
+                )
+                .await
+            }
+            Parsed::AssistantEnsure { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/assistant/ensure",
+                    Some(json!({})),
+                )
+                .await
+            }
+            Parsed::AssistantStop { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/assistant/stop",
+                    None,
+                )
+                .await
+            }
+            Parsed::DesktopExtra { route, url, ca } => {
+                api_request(&url, ca.as_deref(), reqwest::Method::GET, route, None).await
+            }
+            Parsed::AssistantGet { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/assistant/settings",
+                    None,
+                )
+                .await
+            }
+            Parsed::AssistantSet { enabled, url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/assistant/settings",
+                    Some(json!({ "enabled": enabled })),
+                )
+                .await
+            }
+            Parsed::DesktopEndpointStatus { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::GET,
+                    "api/v1/desktop/endpoint/status",
+                    None,
+                )
+                .await
+            }
+            Parsed::DesktopEndpointInit { url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/desktop/endpoint/initialize",
+                    Some(json!({})),
+                )
+                .await
+            }
+            Parsed::DesktopNativeHelper {
+                action,
+                viewer_id,
+                url,
+                ca,
+            } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    &format!("api/v1/desktop/native-helper/{action}"),
+                    Some(json!({ "viewerId": viewer_id })),
+                )
+                .await
+            }
+            Parsed::Help | Parsed::Attach { .. } => unreachable!(),
+        }
+    })?;
     writeln!(stdout, "{output}").map_err(Failure::io)?;
     stdout.flush().map_err(Failure::io)
 }

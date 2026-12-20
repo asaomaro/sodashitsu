@@ -20,10 +20,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           m.extension.id;
   if (m.type !== "ext.panes") return;
   const wanted = new Set();
-  for (const p of m.panes) {
+  for (const p of m.panes ?? []) {
+    const appExt = p.content?.kind === "app" ? p.content.binding?.extension_key : p.plugin?.extensionKey;
+    const appDisplay = p.content?.kind === "app" ? (p.content.binding?.id ?? "vscode-desktop") : p.plugin?.display;
     const names = [
-      ...(p.plugin?.extensionKey === key ? [p.plugin.display] : []),
-      ...(p.views ?? []).filter((v) => v.extensionKey === key).map((v) => v.display),
+      ...(appExt === key && appDisplay ? [appDisplay] : []),
+      ...(p.views ?? [])
+        .filter((v) => (v.extension_key ?? v.extensionKey) === key)
+        .map((v) => v.display ?? v.id ?? v.view_id)
+        .filter(Boolean),
     ];
     for (const name of names) {
       const id = p.id + "|" + name;
@@ -45,5 +50,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       );
     }
   }
-  for (const id of shown) if (!wanted.has(id)) shown.delete(id);
+  for (const id of Array.from(shown)) {
+    if (!wanted.has(id)) {
+      shown.delete(id);
+      const [paneId, name] = id.split("|");
+      process.stdout.write(
+        JSON.stringify({
+          method: "display.close",
+          params: { paneId, name },
+        }) + "\n",
+      );
+    }
+  }
 });

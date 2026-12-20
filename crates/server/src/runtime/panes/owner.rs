@@ -1373,6 +1373,12 @@ impl Handle {
         });
     }
 
+    pub(super) fn send_input_now(&self, bytes: Vec<u8>) -> Result<()> {
+        self.send
+            .try_send(Control::AutoResumeInput(bytes))
+            .map_err(control_error)
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn approval_recipient(&self) -> ApprovalRecipient {
         ApprovalRecipient(self.send.downgrade())
@@ -1702,6 +1708,12 @@ impl PreparedStart {
             ..Limits::default()
         };
         let pty = Pty::adopt(fd, pid, limits).map_err(|_| Error::SpawnFailed)?;
+        if let Ok(geom) = pty.geometry()
+            && geom.cols >= 2
+            && geom.rows >= 1
+        {
+            let _ = terminal.resize(geom.cols as usize, geom.rows as usize);
+        }
         drop(permit);
         if !screen.is_empty() {
             let _ = terminal.feed(screen.as_bytes());

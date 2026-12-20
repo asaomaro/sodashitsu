@@ -104,7 +104,16 @@ impl Service {
                     nix::sys::signal::Signal::SIGTERM,
                 );
             }
-            let _ = c.wait();
+            std::thread::spawn(move || {
+                for _ in 0..20 {
+                    if !matches!(c.try_wait(), Ok(None)) {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                let _ = c.kill();
+                let _ = c.wait();
+            });
         }
     }
 

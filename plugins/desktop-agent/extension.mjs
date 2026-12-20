@@ -11,7 +11,7 @@ function call(method,params){
 const secret={type:'string',pattern:'^[A-Za-z0-9_-]{43}$'};
 const properties={attach:{ticket:secret},observe:{leaseId:secret,afterFrameSeq:{type:'integer',minimum:1},region:{type:'object',properties:{x:{type:'integer',minimum:0},y:{type:'integer',minimum:0},width:{type:'integer',minimum:1},height:{type:'integer',minimum:1}},required:['x','y','width','height'],additionalProperties:false}},act:{leaseId:secret,observationId:secret,inputs:{type:'array',minItems:1,maxItems:32,items:{type:'object'}}},release:{leaseId:secret}};
 const descriptions={attach:'人が共有窓で発行したコードを一度だけ使用する',observe:'許可済み画面の最新画像を取得する',act:'確認済み画像に対する操作を送る（自動再送なし）',release:'このアプリ画面の操作許可を解放する'};
-const operations=methods.map(name=>({name,description:descriptions[name],inputSchema:{type:'object',properties:properties[name],required:name==='attach'?['ticket']:name==='act'?['leaseId','observationId','inputs']:['leaseId'],additionalProperties:false}}));
+const operations=methods.map(name=>({name,description:descriptions[name],input_schema:{type:'object',properties:properties[name],required:name==='attach'?['ticket']:name==='act'?['leaseId','observationId','inputs']:['leaseId'],additionalProperties:false}}));
 const input=createInterface({input:process.stdin});
 input.on('line',line=>{
  let message;try{message=JSON.parse(line);}catch{return;}
@@ -27,21 +27,27 @@ input.on('line',line=>{
  if(message.type==='ext.panes'){
   panes=message.panes??[];for(const id of shown)if(!panes.some(p=>p.id===id))shown.delete(id);
   for(const pane of panes){
-   if(pane.plugin?.extensionKey!==key||shown.has(pane.id)||shown.size>=16)continue;shown.add(pane.id);
-   void call('display.set',{paneId:pane.id,name:pane.plugin.display,title:'デスクトップ操作',kind:'panel',format:'html',content:'<main><h1>デスクトップ操作</h1><p>このアプリは plugin operations / plugin call から利用します。共有窓で発行した一度限りのコードによる attach、observe、act、release に対応します。</p><p>画面提供・操作の許可は自動では取得しません。使用後は release で解放してください。</p></main>'}).catch(()=>{shown.delete(pane.id);});
+   const extKey=pane.content?.kind==='app'?pane.content.binding?.extension_key:pane.plugin?.extensionKey;
+   const displayName=pane.content?.kind==='app'?(pane.content.binding?.id??'desktop-agent'):pane.plugin?.display;
+   if(extKey!==key||shown.has(pane.id)||shown.size>=16)continue;shown.add(pane.id);
+   void call('display.set',{paneId:pane.id,name:displayName,title:'デスクトップ操作',kind:'panel',format:'html',content:'<main><h1>デスクトップ操作</h1><p>このアプリは plugin operations / plugin call から利用します。共有窓で発行した一度限りのコードによる attach、observe、act、release に対応します。</p><p>画面提供・操作の許可は自動では取得しません。使用後は release で解放してください。</p></main>'}).catch(()=>{shown.delete(pane.id);});
   }return;
  }
  if(message.type==='app.call'){
+  const callId=message.call_id??message.callId;
   void (async()=>{
    try{
-    const pane=panes.find(p=>p.id===message.target?.paneId&&p.tabId===message.target?.tabId&&p.workspaceId===message.target?.workspaceId);
+    const tPaneId=message.target?.pane_id??message.target?.paneId;
+    const tTabId=message.target?.tab_id??message.target?.tabId;
+    const tWsId=message.target?.workspace_id??message.target?.workspaceId;
+    const pane=panes.find(p=>p.id===tPaneId&&(p.tab_id??p.tabId)===tTabId&&(p.workspace_id??p.workspaceId)===tWsId);
     if(!pane||!methods.includes(message.operation))throw Error('対象のアプリ画面がありません');
     const params=message.params??{};if(!params||typeof params!=='object'||Array.isArray(params)||Object.keys(params).some(key=>!Object.hasOwn(properties[message.operation],key)))throw Error('未対応の入力項目です');
     const result=await call(`desktop.agent.${message.operation}`,{...params,paneId:pane.id});
     // Do not enlarge the existing plugin.call limit or silently persist screenshots.
     if(Buffer.byteLength(JSON.stringify(result))>256*1024-1024)throw Error('結果がplugin.callの上限を超えます。共有窓の画像の幅または品質を下げて、改めて取得してください');
-    send({method:'app.result',params:{callId:message.callId,ok:true,result}});
-   }catch(error){send({method:'app.result',params:{callId:message.callId,ok:false,error:String(error.message).slice(0,500)}});}
+    send({method:'app.result',params:{call_id:callId,ok:true,result}});
+   }catch(error){send({method:'app.result',params:{call_id:callId,ok:false,error:String(error.message).slice(0,500)}});}
   })();
  }
 });

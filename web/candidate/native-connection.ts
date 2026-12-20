@@ -326,7 +326,17 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return (await client.apiJson('POST', '/api/v1/machines/reverse-connections', params ?? {})) as ResultOf<M>;
     }
     if (method === 'desktop.capabilities') {
-      return { screen: true, input: true, clipboard: true, audio: true, agent: true } as ResultOf<M>;
+      return {
+        available: true,
+        allowInput: true,
+        endpointRequired: false,
+        deltas: true,
+        screen: true,
+        input: true,
+        clipboard: true,
+        audio: true,
+        agent: true,
+      } as ResultOf<M>;
     }
     if (method === 'work.export_start') {
       return (await client.apiJson('POST', '/api/v1/work/export/start')) as ResultOf<M>;
@@ -400,12 +410,16 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
             const safePath = res.filePath.replace(/'/g, "'\\''");
             const cmd = `${res.editor} '${safePath}'\r`;
             const generation = client.appGeneration;
-            setTimeout(() => {
+            const waitAndSend = (attemptsLeft: number) => {
+              if (generation !== client.appGeneration) return;
               const run = client.statuses.get(newPane.id)?.run_id;
-              if (run && generation === client.appGeneration) {
+              if (run) {
                 client.input(newPane.id, new TextEncoder().encode(cmd), () => generation === client.appGeneration);
+              } else if (attemptsLeft > 0) {
+                setTimeout(() => waitAndSend(attemptsLeft - 1), 50);
               }
-            }, 250);
+            };
+            setTimeout(() => waitAndSend(40), 50);
             return { pane: newPane } as ResultOf<M>;
           }
         } catch {
@@ -420,7 +434,18 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const owner = client.localManagementConnection();
       const current = () => owner();
       if (!current()) throw new OperationError('stale_connection');
-      if (method === 'agent_integration.status') return projectStatus(await client.readIntegrations(current)) as ResultOf<M>;
+      if (method === 'agent_integration.status') {
+        const projected = projectStatus(await client.readIntegrations(current));
+        try {
+          const ar = (await client.apiJson('GET', '/api/v1/agents/integrations/auto-resume')) as { enabled?: unknown };
+          if (typeof ar?.enabled === 'boolean') {
+            return { ...projected, autoResumeEnabled: ar.enabled } as ResultOf<M>;
+          }
+        } catch {
+          // keep null when endpoint is unavailable
+        }
+        return projected as ResultOf<M>;
+      }
       const hooks = method === 'agent_integration.install' || method === 'agent_integration.uninstall';
       const input = params as { kind?: string };
       if (hooks ? input.kind !== 'agy' && input.kind !== 'muse' && input.kind !== 'grok' && input.kind !== 'cursor' : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
@@ -778,9 +803,8 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       if (method === 'file.upload.begin') return { uploadId: crypto.randomUUID() } as ResultOf<M>;
       if (method === 'file.upload.commit') return { path: '' } as ResultOf<M>;
       if (method === 'file.resolve' || method === 'file.info' || method === 'file.read') {
-        const input = params as { path?: string; base?: string };
         const action = method.slice('file.'.length) as 'resolve' | 'info' | 'read';
-        return (await client.fileApi(action, input.path ?? '', input.base)) as ResultOf<M>;
+        return (await client.apiJson('POST', `/api/v1/fs/${action}`, params ?? {})) as ResultOf<M>;
       }
       return { ok: true } as ResultOf<M>;
     }
@@ -815,8 +839,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
           };
           const found = findSplit(tab.layout);
           if (found) {
-            const signed = found.inFirst ? delta : -delta;
-            const nextRatio = Math.max(0.1, Math.min(0.9, found.ratio + signed));
+            const nextRatio = Math.max(0.1, Math.min(0.9, found.ratio + delta));
             await edit({ op: 'resize_split', split_id: found.id, ratio: nextRatio });
           }
         }

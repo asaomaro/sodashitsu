@@ -607,7 +607,12 @@ async fn fetch_panel(
                 .await
             {
                 Ok(val) => {
-                    if let Some(workspaces) = val.get("workspaces").and_then(Value::as_array) {
+                    let workspaces = val
+                        .get("snapshot")
+                        .and_then(|s| s.get("workspaces"))
+                        .or_else(|| val.get("workspaces"))
+                        .and_then(Value::as_array);
+                    if let Some(workspaces) = workspaces {
                         for ws in workspaces {
                             let ws_label = ws
                                 .get("label")
@@ -681,14 +686,15 @@ async fn fetch_panel(
                 .await
             {
                 Ok(val) => {
-                    let ws_count = val
-                        .get("workspaces")
-                        .and_then(Value::as_array)
-                        .map(|a| a.len())
-                        .unwrap_or(0);
+                    let workspaces = val
+                        .get("snapshot")
+                        .and_then(|s| s.get("workspaces"))
+                        .or_else(|| val.get("workspaces"))
+                        .and_then(Value::as_array);
+                    let ws_count = workspaces.map(|a| a.len()).unwrap_or(0);
                     let mut tab_count = 0usize;
                     let mut pane_count = 0usize;
-                    if let Some(workspaces) = val.get("workspaces").and_then(Value::as_array) {
+                    if let Some(workspaces) = workspaces {
                         for ws in workspaces {
                             if let Some(tabs) = ws.get("tabs").and_then(Value::as_array) {
                                 tab_count += tabs.len();
@@ -723,8 +729,10 @@ async fn fetch_panel(
         }
         ToolsPanelKind::Usage => {
             let mut lines = vec!["=== エージェント利用状況 ===".to_owned(), String::new()];
-            let path = format!("/api/v1/agents/usage?workspace_id={workspace}&pane_id={pane}");
-            let notice = match endpoint.api_json(Method::GET, &path, &session, None).await {
+            let notice = match endpoint
+                .api_json(Method::GET, "/api/v1/agents/usage/live", &session, None)
+                .await
+            {
                 Ok(val) => {
                     let pretty = serde_json::to_string_pretty(&val).unwrap_or_default();
                     for l in pretty.lines().take(200) {
@@ -767,13 +775,16 @@ async fn fetch_panel(
                 .api_json(Method::GET, "/api/v1/vscode/settings", &session, None)
                 .await
             {
-                settings.vscode_enabled =
-                    val.get("enabled").and_then(Value::as_bool).unwrap_or(false);
-                settings.vscode_allow_input = val
+                let perms = val.get("permissions").unwrap_or(&val);
+                settings.vscode_enabled = perms
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                settings.vscode_allow_input = perms
                     .get("allowInput")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                settings.vscode_allow_fit = val
+                settings.vscode_allow_fit = perms
                     .get("allowFit")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
@@ -831,38 +842,19 @@ async fn fetch_panel(
                 format!("対象ワークスペース: {workspace} / ペイン: {pane}"),
                 String::new(),
             ];
-            let rep_path =
-                format!("/api/v1/agents/reported?workspace_id={workspace}&pane_id={pane}");
             match endpoint
-                .api_json(Method::GET, &rep_path, &session, None)
+                .api_json(Method::GET, "/api/v1/agents/sessions", &session, None)
                 .await
             {
                 Ok(val) => {
-                    lines.push("[報告されたエージェントセッション]".into());
-                    if let Ok(pretty) = serde_json::to_string_pretty(&val) {
-                        for l in pretty.lines().take(60) {
-                            lines.push(format!("  {l}"));
-                        }
-                    }
-                }
-                Err(e) => lines.push(format!("エージェント報告なし / 取得失敗 ({e})")),
-            }
-            lines.push(String::new());
-            let sub_path =
-                format!("/api/v1/agents/subagents?workspace_id={workspace}&pane_id={pane}");
-            match endpoint
-                .api_json(Method::GET, &sub_path, &session, None)
-                .await
-            {
-                Ok(val) => {
-                    lines.push("[サブエージェント一覧]".into());
+                    lines.push("[検出されたエージェントセッション]".into());
                     if let Ok(pretty) = serde_json::to_string_pretty(&val) {
                         for l in pretty.lines().take(120) {
                             lines.push(format!("  {l}"));
                         }
                     }
                 }
-                Err(e) => lines.push(format!("サブエージェントなし / 取得失敗 ({e})")),
+                Err(e) => lines.push(format!("エージェントセッション取得失敗 ({e})")),
             }
             PanelPayload {
                 kind,
@@ -870,7 +862,7 @@ async fn fetch_panel(
                 goto_entries: Vec::new(),
                 settings: None,
                 extensions: Vec::new(),
-                notice: Some("会話・サブエージェント情報を更新しました".into()),
+                notice: Some("会話・エージェントセッション情報を更新しました".into()),
             }
         }
         ToolsPanelKind::Extensions => {
@@ -933,7 +925,11 @@ async fn fetch_panel(
             {
                 for n in arr {
                     let t = n.get("title").and_then(Value::as_str).unwrap_or("通知");
-                    let m = n.get("message").and_then(Value::as_str).unwrap_or("");
+                    let m = n
+                        .get("body")
+                        .or_else(|| n.get("message"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
                     lines.push(format!("• [{t}] {m}"));
                 }
             }
@@ -1157,21 +1153,24 @@ impl Viewer<'_> {
                             6 => {
                                 let name = crate::screen::cycle_theme();
                                 state.notice = format!("TUI テーマを {name} へ切り替えました");
-                                Ok("TUI テーマを切り替えました")
+                                Ok("")
                             }
                             _ => {
                                 let on = crate::screen::toggle_sidebar();
-                                Ok(if on {
-                                    "TUI 左サイドバーを表示にしました"
+                                state.notice = if on {
+                                    "TUI 左サイドバーを表示にしました".into()
                                 } else {
-                                    "TUI 左サイドバーを非表示にしました"
-                                })
+                                    "TUI 左サイドバーを非表示にしました".into()
+                                };
+                                Ok("")
                             }
                         };
                         match res {
                             Ok(msg) => {
-                                state.notice = msg.into();
-                                state.dirty_fetch = true;
+                                if !msg.is_empty() {
+                                    state.notice = msg.into();
+                                    state.dirty_fetch = true;
+                                }
                             }
                             Err(e) => {
                                 state.notice = format!("設定変更失敗: {e}");
@@ -1363,6 +1362,8 @@ mod tests {
             ToolsPanelKind::Settings,
             ToolsPanelKind::Conversation,
             ToolsPanelKind::Extensions,
+            ToolsPanelKind::Notifications,
+            ToolsPanelKind::Connections,
             ToolsPanelKind::Help,
         ] {
             assert!(!state.handle_key(ToolsPanelKey::Key(b"\t".to_vec())));

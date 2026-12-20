@@ -241,6 +241,15 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
+    if let [group, operation, selector, rest @ ..] = args
+        && group == "agent"
+        && operation == "get"
+        && selector
+            .to_str()
+            .is_some_and(|s| !s.is_empty() && !s.starts_with("--"))
+    {
+        return run_positional_get(selector.to_str().unwrap_or(""), rest);
+    }
     let command = Command::parse(args)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -250,6 +259,145 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     let mut stdout = io::stdout().lock();
     stdout.write_all(&bytes).map_err(Failure::io)?;
     writeln!(stdout).map_err(Failure::io)?;
+    stdout.flush().map_err(Failure::io)
+}
+
+fn run_positional_get(selector: &str, rest: &[OsString]) -> Result<(), Failure> {
+    let opts = client::option_pairs(rest, invalid)?;
+    for key in opts.keys() {
+        if !matches!(*key, "--url" | "--ca-file") {
+            return Err(invalid());
+        }
+    }
+    let url_raw = opts
+        .get("--url")
+        .and_then(|v| v.to_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            std::env::var("SODACTL_URL")
+                .or_else(|_| std::env::var("SODA_SERVER_URL"))
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
+        });
+    let ca = opts.get("--ca-file").map(|v| Path::new(*v));
+    let (url, ca) = client::server(&url_raw, ca)?;
+    let session = client::secret("SODA_SESSION")?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| client::network())?;
+    let key = selector.strip_prefix('@').unwrap_or(selector);
+    let out_val = runtime.block_on(async {
+        let http = client::http(ca).await?;
+        let state_url = url.join("api/v1/state").map_err(|_| client::network())?;
+        let resp = http
+            .get(state_url)
+            .header(header::COOKIE, format!("soda_rust_session={session}"))
+            .send()
+            .await
+            .map_err(|_| client::network())?;
+        if resp.status() == StatusCode::UNAUTHORIZED {
+            return Err(client::unauthorized());
+        }
+        let body = client::bounded_body(resp, 4 * 1024 * 1024).await?;
+        let state: Value = serde_json::from_slice(&body).map_err(|_| client::network())?;
+        let workspaces = state
+            .get("snapshot")
+            .and_then(|s| s.get("workspaces"))
+            .or_else(|| state.get("workspaces"))
+            .and_then(Value::as_array);
+        let sess_url = url
+            .join("api/v1/agents/sessions")
+            .map_err(|_| client::network())?;
+        let sess_map: Value = match http
+            .get(sess_url)
+            .header(header::COOKIE, format!("soda_rust_session={session}"))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => client::bounded_body(r, 1024 * 1024)
+                .await
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or(Value::Null),
+            _ => Value::Null,
+        };
+        let sessions_arr = sess_map.get("sessions").and_then(Value::as_array);
+        if let Some(ws_list) = workspaces {
+            for ws in ws_list {
+                let ws_id = ws
+                    .get("id")
+                    .or_else(|| ws.get("workspace_id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if let Some(tabs) = ws.get("tabs").and_then(Value::as_array) {
+                    for tab in tabs {
+                        let tab_id = tab
+                            .get("id")
+                            .or_else(|| tab.get("tab_id"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if let Some(panes) = tab.get("panes").and_then(Value::as_array) {
+                            for pane in panes {
+                                let pane_id = pane
+                                    .get("id")
+                                    .or_else(|| pane.get("pane_id"))
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                let label = pane
+                                    .get("label")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                let sess = sessions_arr.and_then(|arr| {
+                                    arr.iter().find(|s| {
+                                        s.get("paneId")
+                                            .or_else(|| s.get("pane_id"))
+                                            .and_then(Value::as_str)
+                                            == Some(pane_id)
+                                    })
+                                });
+                                let sess_name = sess
+                                    .and_then(|s| s.get("name").and_then(Value::as_str))
+                                    .unwrap_or("");
+                                let sess_kind = sess
+                                    .and_then(|s| s.get("kind").and_then(Value::as_str))
+                                    .unwrap_or("");
+                                let sess_instance = sess
+                                    .and_then(|s| {
+                                        s.get("instanceId")
+                                            .or_else(|| s.get("sessionId"))
+                                            .and_then(Value::as_str)
+                                    })
+                                    .unwrap_or("");
+                                if pane_id == key
+                                    || (!sess_name.is_empty() && sess_name == key)
+                                    || (!label.is_empty() && label == key)
+                                {
+                                    return Ok(serde_json::json!({
+                                        "agent": {
+                                            "workspaceId": ws_id,
+                                            "tabId": tab_id,
+                                            "paneId": pane_id,
+                                            "name": if !sess_name.is_empty() { sess_name } else { label },
+                                            "kind": sess_kind,
+                                            "instanceId": sess_instance,
+                                        }
+                                    }));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Err(unavailable(
+            "AgentTargetUnavailable",
+            "the agent target is unavailable",
+        ))
+    })?;
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{out_val}").map_err(Failure::io)?;
     stdout.flush().map_err(Failure::io)
 }
 

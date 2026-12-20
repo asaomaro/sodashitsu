@@ -397,6 +397,12 @@ fn toggle_audio_recording() -> String {
     }
     let ctrl = crate::audio_recording::RecordControl::new();
     let ctrl_bg = ctrl.clone();
+    let portrait_raw = UI.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|ui| ui.portrait_hwnd as usize)
+            .unwrap_or(0)
+    });
     if let Ok(mut guard) = RECORD_CTRL.lock() {
         *guard = Some(ctrl);
     }
@@ -436,6 +442,11 @@ fn toggle_audio_recording() -> String {
         if let Ok(mut st) = LAST_RECORD_STATUS.lock() {
             *st = Some(msg);
         }
+        if portrait_raw != 0 {
+            unsafe {
+                PostMessageW(portrait_raw as HWND, WM_LIVE_SYNC, 0, 0);
+            }
+        }
     });
     "録音中です（最大60秒）。もう一度押すと停止・保存します。".to_owned()
 }
@@ -457,8 +468,9 @@ fn http_get_loopback_json(server_url: &str, session: &str, path: &str) -> Option
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let device_id = device_identity_fingerprint();
     let req = format!(
-        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_rust_session={session}\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_rust_session={session}\r\nX-Soda-Device-Id: {device_id}\r\nConnection: close\r\n\r\n"
     );
     stream.write_all(req.as_bytes()).ok()?;
     let mut raw = Vec::new();
@@ -498,8 +510,9 @@ fn http_post_loopback_json(
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let device_id = device_identity_fingerprint();
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_rust_session={session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_rust_session={session}\r\nX-Soda-Device-Id: {device_id}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         payload.len()
     );
     stream.write_all(req.as_bytes()).ok()?;
@@ -526,12 +539,18 @@ fn device_identity_fingerprint() -> String {
             return trimmed.to_owned();
         }
     }
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let pid = std::process::id() as u128;
-    let id = format!("{:032x}{:032x}", ts, pid.wrapping_mul(0x9e3779b97f4a7c15));
+    let id = {
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        let mut hex = String::with_capacity(64);
+        for i in 0..4u64 {
+            let mut h = RandomState::new().build_hasher();
+            h.write_u64(i);
+            h.write_u32(std::process::id());
+            hex.push_str(&format!("{:016x}", h.finish()));
+        }
+        hex
+    };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -544,10 +563,12 @@ pub fn start_sse_listener() {
     if SSE_STARTED.swap(true, Ordering::AcqRel) {
         return;
     }
-    let server_url = UI.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .and_then(|ui| ui.prefs.server_url.clone())
+    let (portrait_raw, server_url) = UI.with(|cell| {
+        let guard = cell.borrow();
+        match guard.as_ref() {
+            Some(ui) => (ui.portrait_hwnd as usize, ui.prefs.server_url.clone()),
+            None => (0, None),
+        }
     });
     let Some(url) = server_url else {
         return;
@@ -580,14 +601,25 @@ pub fn start_sse_listener() {
                         "GET /api/v1/assistant/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: soda_rust_session={session}\r\nX-Soda-Device-Id: {device_id}\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n"
                     );
                     if stream.write_all(req.as_bytes()).is_ok() {
-                        let reader = std::io::BufReader::new(stream);
-                        for line in reader.lines() {
-                            match line {
-                                Ok(l) if l.starts_with("data:") => {
-                                    trigger_live_sync_async();
+                        let mut reader = std::io::BufReader::new(stream);
+                        let mut status_line = String::new();
+                        if reader.read_line(&mut status_line).is_ok()
+                            && status_line.contains(" 200 ")
+                        {
+                            for line in reader.lines() {
+                                match line {
+                                    Ok(l) if l.starts_with("data:") => {
+                                        if !LIVE_POLLING.swap(true, Ordering::AcqRel) {
+                                            spawn_live_sync_worker(
+                                                portrait_raw,
+                                                url.clone(),
+                                                session.clone(),
+                                            );
+                                        }
+                                    }
+                                    Ok(_) => {}
+                                    Err(_) => break,
                                 }
-                                Ok(_) => {}
-                                Err(_) => break,
                             }
                         }
                     }
@@ -617,11 +649,20 @@ pub fn trigger_live_sync_async() {
         LIVE_POLLING.store(false, Ordering::Release);
         return;
     };
+    spawn_live_sync_worker(portrait_raw, url, session);
+}
+
+fn spawn_live_sync_worker(portrait_raw: usize, url: String, session: String) {
     std::thread::spawn(move || {
         let mut snap = LiveSnapshot::default();
         if let Some(state) = http_get_loopback_json(&url, &session, "/api/v1/state") {
             snap.connected = true;
-            if let Some(workspaces) = state.get("workspaces").and_then(Value::as_array) {
+            let workspaces = state
+                .get("snapshot")
+                .and_then(|s| s.get("workspaces"))
+                .or_else(|| state.get("workspaces"))
+                .and_then(Value::as_array);
+            if let Some(workspaces) = workspaces {
                 for ws in workspaces {
                     let ws_name = ws.get("label").and_then(Value::as_str).unwrap_or("ws");
                     if let Some(tabs) = ws.get("tabs").and_then(Value::as_array) {
@@ -649,14 +690,20 @@ pub fn trigger_live_sync_async() {
             snap.connected = true;
             if let Some(arr) = ext.get("notices").and_then(Value::as_array) {
                 for n in arr {
-                    let id = n.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+                    let id = n
+                        .get("notice_id")
+                        .or_else(|| n.get("id"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
                     let title = n
                         .get("title")
                         .and_then(Value::as_str)
                         .unwrap_or("通知")
                         .to_owned();
                     let message = n
-                        .get("message")
+                        .get("body")
+                        .or_else(|| n.get("message"))
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_owned();
@@ -746,37 +793,6 @@ pub fn save_portrait_position(x: i32, y: i32) {
 }
 
 pub fn handle_live_sync_message() {
-    let snap = LIVE_SNAPSHOT.lock().ok().and_then(|g| g.clone());
-    let Some(snap) = snap else {
-        return;
-    };
-    let mut unseen: Option<LiveNoticeItem> = None;
-    if let Ok(mut seen) = SEEN_NOTICE_IDS.lock() {
-        for n in &snap.notices {
-            if !seen.contains(&n.id) {
-                seen.push(n.id.clone());
-                unseen = Some(n.clone());
-            }
-        }
-        if seen.len() > 256 {
-            let drain = seen.len() - 256;
-            seen.drain(..drain);
-        }
-    }
-    let prefs = UI.with(|cell| cell.borrow().as_ref().map(|ui| ui.prefs.clone()));
-    if let Some(notice) = unseen {
-        trigger_emotion(2, 4);
-        let suppress = prefs.as_ref().is_some_and(|p| p.hide_on_fullscreen)
-            && FULLSCREEN_SUPPRESS.load(Ordering::Acquire);
-        if !suppress {
-            show_notice_popup(&notice.title, &notice.message);
-            if let Some(p) = prefs
-                && p.voice_enabled
-            {
-                speak_text_async(format!("{}。{}", notice.title, notice.message), p);
-            }
-        }
-    }
     if let Ok(mut sp) = PENDING_SPEAKERS.lock()
         && let Some(res) = sp.take()
     {
@@ -804,6 +820,46 @@ pub fn handle_live_sync_message() {
             }
         });
         redraw_settings();
+    }
+    if let Ok(mut rec_st) = LAST_RECORD_STATUS.lock()
+        && let Some(status) = rec_st.take()
+    {
+        UI.with(|cell| {
+            if let Some(t) = cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut()) {
+                t.status_text = status;
+            }
+        });
+        redraw_tools();
+    }
+    let snap = LIVE_SNAPSHOT.lock().ok().and_then(|g| g.clone());
+    if let Some(snap) = snap {
+        let mut unseen: Option<LiveNoticeItem> = None;
+        if let Ok(mut seen) = SEEN_NOTICE_IDS.lock() {
+            for n in &snap.notices {
+                if !seen.contains(&n.id) {
+                    seen.push(n.id.clone());
+                    unseen = Some(n.clone());
+                }
+            }
+            if seen.len() > 256 {
+                let drain = seen.len() - 256;
+                seen.drain(..drain);
+            }
+        }
+        let prefs = UI.with(|cell| cell.borrow().as_ref().map(|ui| ui.prefs.clone()));
+        if let Some(notice) = unseen {
+            trigger_emotion(2, 4);
+            let suppress = prefs.as_ref().is_some_and(|p| p.hide_on_fullscreen)
+                && FULLSCREEN_SUPPRESS.load(Ordering::Acquire);
+            if !suppress {
+                show_notice_popup(&notice.title, &notice.message);
+                if let Some(p) = prefs
+                    && p.voice_enabled
+                {
+                    speak_text_async(format!("{}。{}", notice.title, notice.message), p);
+                }
+            }
+        }
     }
     let new_replies: Vec<String> = PENDING_CHAT_REPLIES
         .lock()
@@ -848,12 +904,14 @@ pub struct CustomCharacter {
 
 static VOICE_SPEAKING: AtomicBool = AtomicBool::new(false);
 static VOICE_STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+static VOICE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn is_voice_speaking() -> bool {
     VOICE_SPEAKING.load(Ordering::Acquire)
 }
 
 pub fn stop_voice_playback() {
+    VOICE_GEN.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut guard) = VOICE_STOP.lock()
         && let Some(flag) = guard.take()
     {
@@ -866,6 +924,7 @@ pub fn speak_text_async(text: String, prefs: NativePreferences) {
         return;
     }
     stop_voice_playback();
+    let voice_gen = VOICE_GEN.fetch_add(1, Ordering::AcqRel) + 1;
     let stop = Arc::new(AtomicBool::new(false));
     if let Ok(mut guard) = VOICE_STOP.lock() {
         *guard = Some(stop.clone());
@@ -896,7 +955,9 @@ pub fn speak_text_async(text: String, prefs: NativePreferences) {
             };
             let _ = crate::os_speech::speak(&req, &stop);
         }
-        VOICE_SPEAKING.store(false, Ordering::Release);
+        if VOICE_GEN.load(Ordering::Acquire) == voice_gen {
+            VOICE_SPEAKING.store(false, Ordering::Release);
+        }
     });
 }
 
@@ -1831,6 +1892,29 @@ unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip:
 }
 
 fn work_area_rect() -> RECT {
+    let portrait_hwnd = UI.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|ui| ui.portrait_hwnd)
+            .unwrap_or(null_mut())
+    });
+    if !portrait_hwnd.is_null() {
+        let mut mi: windows_sys::Win32::Graphics::Gdi::MONITORINFO = unsafe { zeroed() };
+        mi.cbSize = std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::MONITORINFO>() as u32;
+        let mon = unsafe {
+            windows_sys::Win32::Graphics::Gdi::MonitorFromWindow(
+                portrait_hwnd,
+                windows_sys::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST,
+            )
+        };
+        if !mon.is_null()
+            && unsafe { windows_sys::Win32::Graphics::Gdi::GetMonitorInfoW(mon, &mut mi) != 0 }
+            && mi.rcWork.right > mi.rcWork.left
+            && mi.rcWork.bottom > mi.rcWork.top
+        {
+            return mi.rcWork;
+        }
+    }
     let mut area: RECT = unsafe { zeroed() };
     let ok =
         unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0) };
@@ -4916,11 +5000,19 @@ unsafe extern "system" fn settings_wnd_proc(
             0
         },
         WM_DESTROY => {
-            UI.with(|cell| {
+            let standalone = UI.with(|cell| {
                 if let Some(ui) = cell.borrow_mut().as_mut() {
                     ui.settings = None;
+                    ui.portrait_hwnd.is_null()
+                } else {
+                    false
                 }
             });
+            if standalone {
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
+                }
+            }
             0
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
@@ -5438,24 +5530,36 @@ unsafe extern "system" fn tools_wnd_proc(
                         redraw_tools();
                     }
                     ToolsAction::CaptureOcr => {
+                        let portrait_raw = UI.with(|cell| {
+                            cell.borrow()
+                                .as_ref()
+                                .map(|ui| ui.portrait_hwnd as usize)
+                                .unwrap_or(0)
+                        });
                         let msg = match capture_primary_screen_png() {
                             Ok(path) => {
                                 let p_str = path.to_string_lossy().replace('\'', "''");
                                 let ps = format!(
-                                    "Add-Type -AssemblyName System.Runtime.WindowsRuntime; \
+                                    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+                                     Add-Type -AssemblyName System.Runtime.WindowsRuntime; \
+                                     $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {{ $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' }})[0]; \
+                                     function Await($op, $t) {{ $m = $asTask.MakeGenericMethod($t); $task = $m.Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }}; \
                                      [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]|Out-Null; \
                                      [Windows.Graphics.Imaging.BitmapDecoder,Windows.Foundation,ContentType=WindowsRuntime]|Out-Null; \
                                      [Windows.Storage.StorageFile,Windows.Foundation,ContentType=WindowsRuntime]|Out-Null; \
-                                     $f=[Windows.Storage.StorageFile]::GetFileFromPathAsync('{p_str}').GetAwaiter().GetResult(); \
-                                     $s=$f.OpenAsync([Windows.Storage.FileAccessMode]::Read).GetAwaiter().GetResult(); \
-                                     $d=[Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s).GetAwaiter().GetResult(); \
-                                     $b=$d.GetSoftwareBitmapAsync().GetAwaiter().GetResult(); \
-                                     $e=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); \
-                                     $r=$e.RecognizeAsync($b).GetAwaiter().GetResult(); \
+                                     $f = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{p_str}')) ([Windows.Storage.StorageFile]); \
+                                     $s = Await ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream]); \
+                                     $d = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder]); \
+                                     $b = Await ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap]); \
+                                     $e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); \
+                                     $r = Await ($e.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult]); \
+                                     if ($r.Text) {{ Set-Clipboard -Value $r.Text }}; \
                                      $r.Text"
                                 );
                                 std::thread::spawn(move || {
+                                    use std::os::windows::process::CommandExt as _;
                                     let res = std::process::Command::new("powershell.exe")
+                                        .creation_flags(0x0800_0000)
                                         .args([
                                             "-NoProfile",
                                             "-WindowStyle",
@@ -5473,17 +5577,6 @@ unsafe extern "system" fn tools_wnd_proc(
                                                 "OCR: テキストが検出されませんでした".to_owned()
                                             } else {
                                                 append_clipboard_history(&txt);
-                                                if let Ok(mut child) =
-                                                    std::process::Command::new("clip.exe")
-                                                        .stdin(std::process::Stdio::piped())
-                                                        .spawn()
-                                                {
-                                                    if let Some(mut stdin) = child.stdin.take() {
-                                                        use std::io::Write;
-                                                        let _ = stdin.write_all(txt.as_bytes());
-                                                    }
-                                                    let _ = child.wait();
-                                                }
                                                 let preview: String =
                                                     txt.chars().take(120).collect();
                                                 format!("OCR 結果 (コピー済): {preview}")
@@ -5496,6 +5589,11 @@ unsafe extern "system" fn tools_wnd_proc(
                                     };
                                     if let Ok(mut st) = LAST_RECORD_STATUS.lock() {
                                         *st = Some(status);
+                                    }
+                                    if portrait_raw != 0 {
+                                        unsafe {
+                                            PostMessageW(portrait_raw as HWND, WM_LIVE_SYNC, 0, 0);
+                                        }
                                     }
                                 });
                                 "画面を撮影し、Windows OCR を実行しています...".to_owned()
@@ -5528,12 +5626,6 @@ unsafe extern "system" fn tools_wnd_proc(
                         redraw_tools();
                     }
                     ToolsAction::AddReminder5m => {
-                        if let Ok(mut list) = LOCAL_REMINDERS.lock() {
-                            list.push((
-                                std::time::Instant::now() + std::time::Duration::from_secs(300),
-                                "5分が経過しました。".to_owned(),
-                            ));
-                        }
                         let server_url = UI.with(|cell| {
                             cell.borrow()
                                 .as_ref()
@@ -5547,7 +5639,7 @@ unsafe extern "system" fn tools_wnd_proc(
                                 .map(|d| d.as_millis() as u64 + 300_000)
                                 .unwrap_or(300_000);
                             std::thread::spawn(move || {
-                                let _ = http_post_loopback_json(
+                                let ok = http_post_loopback_json(
                                     &url,
                                     &session,
                                     "/api/v1/assistant/reminders",
@@ -5556,8 +5648,21 @@ unsafe extern "system" fn tools_wnd_proc(
                                         "message": "5分が経過しました。",
                                         "dueAtMs": due_at_ms
                                     }),
-                                );
+                                )
+                                .is_some();
+                                if !ok && let Ok(mut list) = LOCAL_REMINDERS.lock() {
+                                    list.push((
+                                        std::time::Instant::now()
+                                            + std::time::Duration::from_secs(300),
+                                        "5分が経過しました。".to_owned(),
+                                    ));
+                                }
                             });
+                        } else if let Ok(mut list) = LOCAL_REMINDERS.lock() {
+                            list.push((
+                                std::time::Instant::now() + std::time::Duration::from_secs(300),
+                                "5分が経過しました。".to_owned(),
+                            ));
                         }
                         UI.with(|cell| {
                             if let Some(t) =
@@ -5600,11 +5705,19 @@ unsafe extern "system" fn tools_wnd_proc(
             0
         },
         WM_DESTROY => {
-            UI.with(|cell| {
+            let standalone = UI.with(|cell| {
                 if let Some(ui) = cell.borrow_mut().as_mut() {
                     ui.tools = None;
+                    ui.portrait_hwnd.is_null()
+                } else {
+                    false
                 }
             });
+            if standalone {
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage(0);
+                }
+            }
             0
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },

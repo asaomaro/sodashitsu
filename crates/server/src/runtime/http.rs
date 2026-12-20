@@ -64,6 +64,7 @@ fn fixed_http_error_code(status: StatusCode) -> &'static str {
         StatusCode::FORBIDDEN => "origin_or_host_rejected",
         StatusCode::NOT_FOUND => "not_found",
         StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
+        StatusCode::CONFLICT => "conflict",
         StatusCode::PAYLOAD_TOO_LARGE => "input_limit",
         StatusCode::TOO_MANY_REQUESTS => "rate_limit",
         StatusCode::SERVICE_UNAVAILABLE => "unavailable",
@@ -403,25 +404,29 @@ async fn receive_body(request: Request, next: Next) -> Response {
     ) {
         2 * 1024 * 1024
     } else if request.uri().path().starts_with("/api/v1/panes/")
-        && request.uri().path().ends_with("/history")
+        && (request.uri().path().ends_with("/history")
+            || request.uri().path().ends_with("/input-raw"))
     {
         256 * 1024
-    } else if matches!(
-        request.uri().path(),
-        "/api/v1/desktop/audio/stream"
-            | "/api/v1/desktop/folder-checkpoints"
-            | "/api/v1/viewer-tabs"
-            | "/api/v1/mermaid/render-text"
-            | "/api/v1/assistant/chat"
-            | "/api/v1/assistant/ensure"
-            | "/api/v1/assistant/app/open"
-            | "/api/v1/assistant/app/call"
-            | "/api/v1/desktop/monitor-restore"
-            | "/api/v1/desktop/monitor-restore/apply"
-            | "/api/v1/machines/reverse-connections"
-            | "/api/v1/metadata/report"
-            | "/api/v1/state/edit"
-    ) {
+    } else if request.uri().path().starts_with("/api/v1/desktop/agent/")
+        || request.uri().path().starts_with("/api/v1/assistant/app/")
+        || matches!(
+            request.uri().path(),
+            "/api/v1/desktop/audio/stream"
+                | "/api/v1/desktop/folder-checkpoints"
+                | "/api/v1/desktop/folder-checkpoints/sync"
+                | "/api/v1/viewer-tabs"
+                | "/api/v1/mermaid/render-text"
+                | "/api/v1/assistant/chat"
+                | "/api/v1/assistant/ensure"
+                | "/api/v1/assistant/reminders"
+                | "/api/v1/desktop/monitor-restore"
+                | "/api/v1/desktop/monitor-restore/apply"
+                | "/api/v1/machines/reverse-connections"
+                | "/api/v1/metadata/report"
+                | "/api/v1/state/edit"
+        )
+    {
         128 * 1024
     } else {
         8192

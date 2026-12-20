@@ -1914,11 +1914,11 @@ impl AgentsManager {
                 .replace('\\', "/");
             return tc
                 .call(
-                    "task.prompt",
+                    "task.operator_prompt",
                     json!({
-                        "paneId": entry.anchor_pane_id.as_deref().unwrap_or(""),
-                        "requestId": entry.request_id.as_deref().unwrap_or(""),
-                        "taskFile": rel,
+                        "pane_id": entry.anchor_pane_id.as_deref().unwrap_or(""),
+                        "request_id": entry.request_id.as_deref().unwrap_or(""),
+                        "task_file": rel,
                     }),
                 )
                 .await;
@@ -1964,10 +1964,9 @@ impl AgentsManager {
             .ok_or_else(|| PluginError::expected("操作元の担当APIに対応していません"))?;
         match tc
             .call(
-                "task.status",
+                "task.operator_status",
                 json!({
-                    "paneId": entry.anchor_pane_id.as_deref().unwrap_or(""),
-                    "requestId": entry.request_id.as_deref().unwrap_or(""),
+                    "request_id": entry.request_id.as_deref().unwrap_or(""),
                 }),
             )
             .await
@@ -2793,17 +2792,17 @@ impl AgentsManager {
             .replace('\\', "/");
         let result = tc
             .call(
-                "task.start",
+                "task.operator_request",
                 json!({
-                    "paneId": ctx.pane_id,
-                    "execution": "operator",
+                    "pane_id": ctx.pane_id,
                     "kind": kind,
-                    "taskFile": rel,
+                    "task_file": rel,
                 }),
             )
             .await?;
         let request_id = result
-            .get("requestId")
+            .get("request_id")
+            .or_else(|| result.get("requestId"))
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();

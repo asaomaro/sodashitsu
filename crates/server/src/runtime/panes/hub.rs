@@ -3782,8 +3782,7 @@ impl State {
             Job::SendPaneInput(id, bytes, reply) => {
                 let result =
                     if let Some(handle) = self.slots.get(&id).and_then(|s| s.handle.as_ref()) {
-                        handle.send_auto_resume(bytes);
-                        Ok(())
+                        handle.send_input_now(bytes)
                     } else {
                         Err(Error::NotFound)
                     };

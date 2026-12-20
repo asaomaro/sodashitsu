@@ -1180,11 +1180,23 @@ const app = createApp(App);
 app.use(pinia);
 app.provide(ConnectionKey, conn);
 app.provide(LocalClientFactoryKey, (onOpened: () => void) => {
-  queueMicrotask(onOpened);
+  let active = false;
   return {
+    start: () => {
+      if (active) return;
+      active = true;
+      queueMicrotask(() => {
+        if (active) onOpened();
+      });
+    },
+    stop: () => {
+      active = false;
+    },
     request: (m: Parameters<typeof conn.request>[0], p: Parameters<typeof conn.request>[1]) =>
       conn.request(m, p),
-    close: () => undefined,
+    close: () => {
+      active = false;
+    },
   } as unknown as import("@sodashitsu/client-core").MachineSummaryClient;
 });
 app.provide(NativeCompositionKey, connection);

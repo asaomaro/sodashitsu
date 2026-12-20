@@ -406,8 +406,18 @@ impl RuntimeState {
             && self
                 .last_kinds_at
                 .is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+            && let Some((pane_id, instance_id)) = self.available.iter().find_map(|p| {
+                let inst = p.instance_id.as_deref().filter(|s| !s.is_empty())?;
+                Some((p.id.as_str(), inst))
+            })
         {
-            if let Ok(res) = self.rpc("task.kinds", json!({})).await {
+            if let Ok(res) = self
+                .rpc(
+                    "task.kinds",
+                    json!({ "pane_id": pane_id, "instance_id": instance_id }),
+                )
+                .await
+            {
                 if let Some(arr) = res.get("kinds").and_then(Value::as_array) {
                     self.agent_kinds = arr
                         .iter()
