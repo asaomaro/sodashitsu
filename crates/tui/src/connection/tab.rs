@@ -112,6 +112,7 @@ pub(crate) struct TabSelection {
     pub(crate) layout: Layout,
     pub(crate) zoom: Option<Uuid>,
     pub(crate) workspace_label: String,
+    pub(crate) workspaces: Vec<(Uuid, String)>,
     pub(crate) tabs: Vec<(Uuid, String)>,
     terminals: HashSet<Uuid>,
 }
@@ -135,6 +136,19 @@ impl TabSelection {
         } else {
             workspace.label.clone()
         };
+        let workspaces = document
+            .snapshot()
+            .workspaces
+            .iter()
+            .map(|ws| {
+                let label = if ws.label.trim().is_empty() {
+                    sodashitsu_domain::default_workspace_label(&ws.cwd)
+                } else {
+                    ws.label.clone()
+                };
+                (ws.id, label)
+            })
+            .collect();
         let tabs = workspace
             .tabs
             .iter()
@@ -156,6 +170,7 @@ impl TabSelection {
             layout: tab.layout.clone(),
             zoom: tab.zoomed_pane_id,
             workspace_label,
+            workspaces,
             tabs,
             terminals: tab
                 .panes

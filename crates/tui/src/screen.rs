@@ -373,6 +373,136 @@ pub(crate) fn pane_frame_heading(
     output.push_str("\x1b[0m");
 }
 
+const SODA_MENU_BG: &str = "\x1b[48;2;40;42;54m"; // --soda-menu-bg #282a36
+
+/// Paint TypeScript `sidebar.ts`-style left sidebar (`Workspaces` & `Tabs`) in Dracula palette.
+#[cfg(target_os = "linux")]
+pub(crate) fn paint_sidebar(
+    output: &mut String,
+    area: Area,
+    workspaces: &[(uuid::Uuid, String)],
+    active_workspace: uuid::Uuid,
+    tabs: &[(uuid::Uuid, String)],
+    active_tab: uuid::Uuid,
+) {
+    use unicode_width::UnicodeWidthChar;
+    if area.width < 6 || area.height == 0 {
+        return;
+    }
+    let inner_w = area.width.saturating_sub(1);
+    let mut rows: Vec<(bool, bool, String)> = Vec::new(); // (is_header, is_active, text)
+    rows.push((true, false, " ▾ Workspaces".to_owned()));
+    for (id, label) in workspaces {
+        let active = *id == active_workspace;
+        let mark = if active { "●" } else { "○" };
+        rows.push((false, active, format!("  {mark} {label}")));
+    }
+    rows.push((false, false, String::new()));
+    rows.push((true, false, " ▾ Tabs".to_owned()));
+    for (idx, (id, label)) in tabs.iter().enumerate() {
+        let active = *id == active_tab;
+        let mark = if active { "▸" } else { " " };
+        rows.push((false, active, format!(" {mark} {}:{}", idx + 1, label)));
+    }
+
+    for r in 0..area.height {
+        position(output, area.column, area.row + r);
+        let (is_header, is_active, text) = rows
+            .get(r)
+            .map(|(h, a, t)| (*h, *a, t.as_str()))
+            .unwrap_or((false, false, ""));
+        if is_active {
+            output.push_str(SODA_ACTIVE_BG);
+            output.push_str(SODA_FG);
+            output.push_str("\x1b[1m");
+        } else if is_header {
+            output.push_str(SODA_MENU_BG);
+            output.push_str(SODA_ACCENT_FG);
+            output.push_str("\x1b[1m");
+        } else {
+            output.push_str(SODA_MENU_BG);
+            output.push_str(SODA_IDLE_FG);
+        }
+        let mut used = 0usize;
+        for ch in text.chars().filter(|c| !c.is_control()) {
+            let Some(w) = ch.width() else { continue };
+            if used + w > inner_w {
+                break;
+            }
+            output.push(ch);
+            used += w;
+        }
+        while used < inner_w {
+            output.push(' ');
+            used += 1;
+        }
+        output.push_str("\x1b[22m");
+        output.push_str(SODA_MENU_BG);
+        output.push_str(SODA_BORDER_FG);
+        output.push('│');
+        output.push_str("\x1b[0m");
+    }
+}
+
+/// Paint TypeScript `systemFooter`-style bottom bar (CPU load, RAM, key hints).
+#[cfg(target_os = "linux")]
+pub(crate) fn paint_system_footer(
+    output: &mut String,
+    size: Size,
+    footer_row: usize,
+    panes: usize,
+) {
+    use unicode_width::UnicodeWidthChar;
+    position(output, 0, footer_row);
+    let load = std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|s| s.split_whitespace().next().map(str::to_owned))
+        .unwrap_or_else(|| "-".to_owned());
+    let mem_pct = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| {
+            let mut total = 0u64;
+            let mut avail = 0u64;
+            for line in s.lines() {
+                if let Some(r) = line.strip_prefix("MemTotal:") {
+                    total = r.split_whitespace().next()?.parse().ok()?;
+                } else if let Some(r) = line.strip_prefix("MemAvailable:") {
+                    avail = r.split_whitespace().next()?.parse().ok()?;
+                }
+            }
+            (total > 0).then(|| ((total.saturating_sub(avail)) * 100) / total)
+        })
+        .map(|p| format!("{p}%"))
+        .unwrap_or_else(|| "-".to_owned());
+
+    let left = format!(" LOAD {load} │ MEM {mem_pct} │ PANES {panes}");
+    let right = "Ctrl-B g:移動  Ctrl-B s:設定  Ctrl-B E:拡張  Ctrl-B ?:ヘルプ ";
+    let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
+
+    output.push_str(SODA_BG);
+    output.push_str(SODA_IDLE_FG);
+    let mut used = 0usize;
+    for ch in left.chars() {
+        let Some(w) = ch.width() else { continue };
+        if used + w >= size.columns {
+            break;
+        }
+        output.push(ch);
+        used += w;
+    }
+    let rw = width_of(right);
+    if size.columns > used + rw + 2 {
+        for _ in 0..size.columns.saturating_sub(used + rw) {
+            output.push(' ');
+        }
+        output.push_str(SODA_IDLE_FG);
+        output.push_str(right);
+    } else {
+        output.push_str("\x1b[K");
+    }
+    output.push_str("\x1b[0m");
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
     if area.width == 0 || area.height == 0 {

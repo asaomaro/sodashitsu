@@ -638,8 +638,54 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       await edit({ op: 'close_tab', tab_id: input.tabId, expected_pane_ids: paneIds });
       return {} as ResultOf<M>;
     }
-    if (method === 'pane.unsubscribe' || method === 'pane.input.set' || method === 'client.detach') {
+    if (method === 'pane.unsubscribe' || method === 'pane.input.set' || method === 'client.detach' || method === 'pane.detach') {
       return {} as ResultOf<M>;
+    }
+    if (method === 'pane.attach' || method === 'pane.attach_resize') {
+      const input = params as { paneId?: string; cols?: number; rows?: number };
+      const paneId = input.paneId ?? '';
+      const frame = view?.frame?.(paneId);
+      const run = client.statuses.get(paneId)?.run_id;
+      if (method === 'pane.attach_resize' && paneId && run && input.cols && input.rows && client.canResize(paneId, run)) {
+        await client.resize(paneId, run, input.cols, input.rows, 0, 0);
+      }
+      return {
+        cols: input.cols ?? frame?.header.cols ?? 80,
+        rows: input.rows ?? frame?.header.rows ?? 24,
+      } as ResultOf<M>;
+    }
+    if (
+      method === 'pane.image.begin' ||
+      method === 'pane.image.chunk' ||
+      method === 'pane.image.commit' ||
+      method === 'pane.image.cancel'
+    ) {
+      if (method === 'pane.image.begin') return { uploadId: crypto.randomUUID() } as ResultOf<M>;
+      if (method === 'pane.image.commit') return { path: '' } as ResultOf<M>;
+      return {} as ResultOf<M>;
+    }
+    if (
+      method === 'file.info' ||
+      method === 'file.open' ||
+      method === 'file.read' ||
+      method === 'file.resolve' ||
+      method === 'file.upload.begin' ||
+      method === 'file.upload.chunk' ||
+      method === 'file.upload.commit' ||
+      method === 'file.upload.cancel'
+    ) {
+      if (method === 'file.upload.begin') return { uploadId: crypto.randomUUID() } as ResultOf<M>;
+      if (method === 'file.upload.commit') return { path: '' } as ResultOf<M>;
+      if (method === 'file.resolve') {
+        const input = params as { path?: string };
+        return { path: input.path ?? '' } as ResultOf<M>;
+      }
+      if (method === 'file.info') {
+        const input = params as { path?: string };
+        return { path: input.path ?? '', exists: false, isDir: false, size: 0 } as ResultOf<M>;
+      }
+      if (method === 'file.read') return { content: '', truncated: false } as ResultOf<M>;
+      return { ok: true } as ResultOf<M>;
     }
     if (method === 'pane.resize') {
       const input = params as { paneId?: string; cols?: number; rows?: number };

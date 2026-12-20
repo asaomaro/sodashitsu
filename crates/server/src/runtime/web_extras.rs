@@ -356,6 +356,19 @@ async fn set_vscode_settings(
     }
 }
 
+async fn get_auto_resume(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let enabled = fs::read(shared.files.directory().join(AUTO_RESUME_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<PersistedAutoResume>(&b).ok())
+        .filter(|v| v.schema_version == 1)
+        .map(|v| v.enabled)
+        .unwrap_or(false);
+    Json(json!({ "enabled": enabled })).into_response()
+}
+
 async fn set_auto_resume(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -462,21 +475,94 @@ async fn desktop_native_helper_start(
         url,
     };
     let expected_id = id;
+    let downloads_dir = shared.files.directory().join("desktop-downloads");
     let task = tokio::spawn(async move {
+        use base64::Engine as _;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         while let Ok((mut stream, _)) = listener.accept().await {
             let expected = expected_id.clone();
+            let dl_dir = downloads_dir.clone();
             tokio::spawn(async move {
-                let mut buf = [0u8; 2048];
+                let mut buf = vec![0u8; 131_072];
                 let n = stream.read(&mut buf).await.unwrap_or(0);
-                let head = String::from_utf8_lossy(&buf[..n]);
+                let raw = &buf[..n];
+                let header_end = raw
+                    .windows(4)
+                    .position(|w| w == b"\r\n\r\n")
+                    .map(|p| p + 4)
+                    .unwrap_or(n);
+                let head = String::from_utf8_lossy(&raw[..header_end]);
                 let ok = head.contains(&format!("/bridge?id={expected}"));
-                let body = if ok {
-                    format!("{{\"type\":\"ready\",\"id\":\"{expected}\"}}")
+                let (status, body) = if !ok {
+                    (
+                        "404 Not Found",
+                        "{\"type\":\"error\",\"message\":\"invalid bridge id\"}".to_owned(),
+                    )
+                } else if head.starts_with("POST ") {
+                    let body_bytes = &raw[header_end..];
+                    match serde_json::from_slice::<Value>(body_bytes) {
+                        Ok(msg) => {
+                            let kind = msg.get("type").and_then(Value::as_str).unwrap_or("");
+                            let gesture = msg
+                                .get("gesture")
+                                .and_then(Value::as_str)
+                                .unwrap_or("transfer");
+                            match kind {
+                                "arm" => (
+                                    "200 OK",
+                                    json!({ "type": "armed", "gesture": gesture }).to_string(),
+                                ),
+                                "start" => (
+                                    "200 OK",
+                                    json!({ "type": "running", "gesture": gesture }).to_string(),
+                                ),
+                                "bytes" => {
+                                    let idx = msg.get("index").and_then(Value::as_u64).unwrap_or(0);
+                                    let b64 = msg.get("data").and_then(Value::as_str).unwrap_or("");
+                                    let _ = fs::create_dir_all(&dl_dir);
+                                    let safe_g: String = gesture
+                                        .chars()
+                                        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                                        .take(64)
+                                        .collect();
+                                    let file_path = dl_dir.join(format!("{safe_g}-{idx}.bin"));
+                                    let ok_write = base64::engine::general_purpose::STANDARD
+                                        .decode(b64)
+                                        .ok()
+                                        .and_then(|decoded| {
+                                            OpenOptions::new()
+                                                .create(true)
+                                                .append(true)
+                                                .open(&file_path)
+                                                .and_then(|mut f| f.write_all(&decoded))
+                                                .ok()
+                                        })
+                                        .is_some();
+                                    ("200 OK", json!({ "type": "done", "gesture": gesture, "ok": ok_write }).to_string())
+                                }
+                                "cancel" => (
+                                    "200 OK",
+                                    json!({ "type": "done", "gesture": gesture, "ok": false })
+                                        .to_string(),
+                                ),
+                                _ => (
+                                    "400 Bad Request",
+                                    "{\"type\":\"error\",\"message\":\"unknown request type\"}"
+                                        .to_owned(),
+                                ),
+                            }
+                        }
+                        Err(_) => (
+                            "400 Bad Request",
+                            "{\"type\":\"error\",\"message\":\"invalid json\"}".to_owned(),
+                        ),
+                    }
                 } else {
-                    "{\"type\":\"error\",\"message\":\"invalid bridge id\"}".to_owned()
+                    (
+                        "200 OK",
+                        format!("{{\"type\":\"ready\",\"id\":\"{expected}\"}}"),
+                    )
                 };
-                let status = if ok { "200 OK" } else { "404 Not Found" };
                 let resp = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -706,6 +792,55 @@ async fn decide_work_agent_request(
     Json(json!({ "ok": true })).into_response()
 }
 
+async fn get_pane_history(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(pane_id): AxumPath<String>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(id) = Uuid::parse_str(pane_id.trim()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let text = fs::read_to_string(
+        shared
+            .files
+            .directory()
+            .join("pane-history")
+            .join(format!("{id}.txt")),
+    )
+    .unwrap_or_default();
+    Json(json!({ "paneId": id.to_string(), "text": text })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavePaneHistoryReq {
+    text: String,
+}
+
+async fn save_pane_history(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(pane_id): AxumPath<String>,
+    Json(req): Json<SavePaneHistoryReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(id) = Uuid::parse_str(pane_id.trim()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let dir = shared.files.directory().join("pane-history");
+    let _ = fs::create_dir_all(&dir);
+    let trimmed: String = req.text.chars().take(128 * 1024).collect();
+    if fs::write(dir.join(format!("{id}.txt")), trimmed.as_bytes()).is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
 async fn edit_pane_scrollback(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -724,10 +859,15 @@ async fn edit_pane_scrollback(
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let file_path = dir.join(format!("pane-{id}-{ts}.txt"));
-    let _ = fs::write(
-        &file_path,
-        format!("# Sodashitsu scrollback edit buffer for pane {id}\n"),
-    );
+    let existing = fs::read_to_string(
+        shared
+            .files
+            .directory()
+            .join("pane-history")
+            .join(format!("{id}.txt")),
+    )
+    .unwrap_or_else(|_| format!("# Sodashitsu scrollback edit buffer for pane {id}\n"));
+    let _ = fs::write(&file_path, existing);
     let editor = std::env::var("VISUAL")
         .or_else(|_| std::env::var("EDITOR"))
         .unwrap_or_else(|_| "vi".to_owned());
@@ -838,7 +978,9 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         )
         .route(
             "/api/v1/agents/integrations/auto-resume",
-            post(set_auto_resume).layer(DefaultBodyLimit::max(4096)),
+            get(get_auto_resume)
+                .post(set_auto_resume)
+                .layer(DefaultBodyLimit::max(4096)),
         )
         .route("/api/v1/server/sessions", get(list_server_sessions))
         .route("/api/v1/server/stop", post(stop_server))
@@ -904,6 +1046,12 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             "/api/v1/work/agent-reject",
             post(decide_work_agent_request).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/panes/{id}/history",
+            get(get_pane_history)
+                .post(save_pane_history)
+                .layer(DefaultBodyLimit::max(262_144)),
         )
         .route(
             "/api/v1/panes/{id}/scrollback-edit",

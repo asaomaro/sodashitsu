@@ -3746,6 +3746,18 @@ impl State {
                 };
                 let _ = reply.send(result);
             }
+            Job::EnsureNotEmpty(cwd, shell, reply) => {
+                let empty = self
+                    .current()
+                    .map(|d| d.snapshot().workspaces.is_empty())
+                    .unwrap_or(false);
+                let result = if empty {
+                    self.create_workspace(cwd, shell).await.map(|_| ())
+                } else {
+                    Ok(())
+                };
+                let _ = reply.send(result);
+            }
             Job::DesktopSelection(device, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.desktop_selection(device).await);

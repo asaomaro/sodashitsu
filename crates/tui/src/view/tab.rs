@@ -19,10 +19,10 @@ use crate::{
     projection::Projection,
     screen::{
         CursorMode, TabBarChrome, Viewport, clear_and_heading, clear_and_tab_bar_chrome,
-        pane_body_visible, pane_cursor_visible, pane_frame_heading, refresh_tab_bar_chrome,
-        visible_body_with_viewport, workspace_picker,
+        paint_sidebar, paint_system_footer, pane_body_visible, pane_cursor_visible,
+        pane_frame_heading, refresh_tab_bar_chrome, visible_body_with_viewport, workspace_picker,
     },
-    tab_layout::{PaneBox, arrange},
+    tab_layout::{PaneBox, arrange_in, chrome_regions},
     tty::{ImageScope, Terminal},
 };
 use futures_util::FutureExt;
@@ -2865,10 +2865,11 @@ impl Viewer<'_> {
             // Input can reset during a display switch before the receipt is written.
             self.fork_notice(Some(result));
         }
-        self.boxes = arrange(
+        let (sidebar_area, main_area, footer_row) = chrome_regions(size);
+        self.boxes = arrange_in(
             &self.connection.selection.layout,
             self.connection.selection.zoom,
-            size,
+            main_area,
         );
         if self
             .boxes
@@ -2922,6 +2923,19 @@ impl Viewer<'_> {
             status: &heading,
         };
         let mut output = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
+        if let Some(sb) = sidebar_area {
+            paint_sidebar(
+                &mut output,
+                sb,
+                &self.connection.selection.workspaces,
+                self.connection.selection.scope.workspace,
+                &self.connection.selection.tabs,
+                self.connection.selection.scope.tab,
+            );
+        }
+        if let Some(fr) = footer_row {
+            paint_system_footer(&mut output, size, fr, self.boxes.len());
+        }
         let zoomed = self.connection.selection.zoom.is_some();
         for entry in &self.boxes {
             let focused = self.active == Some(entry.pane);
@@ -4596,10 +4610,11 @@ impl Viewer<'_> {
                 return Err(Error::ProjectionTimeout);
             }
             let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
-            self.boxes = arrange(
+            let (_, main_area, _) = chrome_regions(size);
+            self.boxes = arrange_in(
                 &self.connection.selection.layout,
                 self.connection.selection.zoom,
-                size,
+                main_area,
             );
             if self
                 .boxes
@@ -4760,7 +4775,22 @@ impl Viewer<'_> {
                     zoomed: self.connection.selection.zoom.is_some(),
                     status: &status,
                 };
-                clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode)
+                let mut out = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
+                let (sidebar_area, _, footer_row) = chrome_regions(size);
+                if let Some(sb) = sidebar_area {
+                    paint_sidebar(
+                        &mut out,
+                        sb,
+                        &self.connection.selection.workspaces,
+                        self.connection.selection.scope.workspace,
+                        &self.connection.selection.tabs,
+                        self.connection.selection.scope.tab,
+                    );
+                }
+                if let Some(fr) = footer_row {
+                    paint_system_footer(&mut out, size, fr, self.boxes.len());
+                }
+                out
             };
             let zoomed = self.connection.selection.zoom.is_some();
             for entry in &self.boxes {

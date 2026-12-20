@@ -32,12 +32,52 @@ pub(crate) fn arrange(layout: &Layout, zoom: Option<Uuid>, size: Size) -> Vec<Pa
         width: size.columns,
         height: size.rows.saturating_sub(1),
     };
+    arrange_in(layout, zoom, area)
+}
+
+pub(crate) fn arrange_in(layout: &Layout, zoom: Option<Uuid>, area: Area) -> Vec<PaneBox> {
     if let Some(pane) = zoom {
         return vec![PaneBox { pane, area }];
     }
     let mut panes = Vec::new();
     divide(layout, area, &mut panes);
     panes
+}
+
+pub(crate) const SIDEBAR_WIDTH: usize = 24;
+
+pub(crate) fn chrome_regions(size: Size) -> (Option<Area>, Area, Option<usize>) {
+    let footer_row = if size.rows >= 12 {
+        Some(size.rows - 1)
+    } else {
+        None
+    };
+    let body_height = size
+        .rows
+        .saturating_sub(1 + usize::from(footer_row.is_some()));
+    if size.columns >= 100 {
+        let sidebar = Area {
+            column: 0,
+            row: 1,
+            width: SIDEBAR_WIDTH,
+            height: body_height,
+        };
+        let main = Area {
+            column: SIDEBAR_WIDTH,
+            row: 1,
+            width: size.columns.saturating_sub(SIDEBAR_WIDTH),
+            height: body_height,
+        };
+        (Some(sidebar), main, footer_row)
+    } else {
+        let main = Area {
+            column: 0,
+            row: 1,
+            width: size.columns,
+            height: body_height,
+        };
+        (None, main, footer_row)
+    }
 }
 
 fn divide(tree: &Layout, area: Area, panes: &mut Vec<PaneBox>) {

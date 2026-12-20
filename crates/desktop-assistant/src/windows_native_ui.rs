@@ -370,7 +370,20 @@ fn toggle_audio_recording() -> String {
                         .unwrap_or(0);
                     let path = dir.join(format!("rec-{ts}.wav"));
                     match fs::write(&path, wav) {
-                        Ok(()) => format!("録音を保存しました: {}", path.display()),
+                        Ok(()) => {
+                            let transcript = std::process::Command::new("soda-desktop-speech")
+                                .arg(&path)
+                                .output()
+                                .ok()
+                                .filter(|o| o.status.success())
+                                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+                                .filter(|s| !s.is_empty());
+                            if let Some(txt) = transcript {
+                                format!("録音・文字起こし完了: {txt}")
+                            } else {
+                                format!("録音を保存しました: {}", path.display())
+                            }
+                        }
                         Err(e) => format!("録音保存失敗: {e}"),
                     }
                 }
@@ -1762,6 +1775,8 @@ enum ToolsAction {
     OpenBubble,
     ToggleRecord,
     CaptureScreen,
+    CaptureOcr,
+    OpenNotes,
     AddReminder5m,
     RefreshLive,
 }
@@ -4817,8 +4832,10 @@ fn redraw_tools() {
                 104,
             ),
             ("スクショ撮影", ToolsAction::CaptureScreen, 104),
+            ("画面OCR", ToolsAction::CaptureOcr, 84),
             ("5分リマインド", ToolsAction::AddReminder5m, 104),
-            ("状態更新", ToolsAction::RefreshLive, 82),
+            ("メモ", ToolsAction::OpenNotes, 64),
+            ("更新", ToolsAction::RefreshLive, 56),
         ];
         bx = inner_x + 12;
         for (label, act, bw) in row2 {
@@ -5094,6 +5111,86 @@ unsafe extern "system" fn tools_wnd_proc(
                                 cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
                             {
                                 t.status_text = msg;
+                            }
+                        });
+                        redraw_tools();
+                    }
+                    ToolsAction::CaptureOcr => {
+                        let msg = match capture_primary_screen_png() {
+                            Ok(path) => {
+                                let p_str = path.to_string_lossy().replace('\'', "''");
+                                let ps = format!(
+                                    "Add-Type -AssemblyName System.Runtime.WindowsRuntime; \
+                                     [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]|Out-Null; \
+                                     [Windows.Graphics.Imaging.BitmapDecoder,Windows.Foundation,ContentType=WindowsRuntime]|Out-Null; \
+                                     [Windows.Storage.StorageFile,Windows.Foundation,ContentType=WindowsRuntime]|Out-Null; \
+                                     $f=[Windows.Storage.StorageFile]::GetFileFromPathAsync('{p_str}').GetAwaiter().GetResult(); \
+                                     $s=$f.OpenAsync([Windows.Storage.FileAccessMode]::Read).GetAwaiter().GetResult(); \
+                                     $d=[Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s).GetAwaiter().GetResult(); \
+                                     $b=$d.GetSoftwareBitmapAsync().GetAwaiter().GetResult(); \
+                                     $e=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); \
+                                     $r=$e.RecognizeAsync($b).GetAwaiter().GetResult(); \
+                                     $r.Text"
+                                );
+                                std::thread::spawn(move || {
+                                    let res = std::process::Command::new("powershell.exe")
+                                        .args([
+                                            "-NoProfile",
+                                            "-WindowStyle",
+                                            "Hidden",
+                                            "-Command",
+                                            &ps,
+                                        ])
+                                        .output();
+                                    let status = match res {
+                                        Ok(out) if out.status.success() => {
+                                            let txt = String::from_utf8_lossy(&out.stdout)
+                                                .trim()
+                                                .to_owned();
+                                            if txt.is_empty() {
+                                                "OCR: テキストが検出されませんでした".to_owned()
+                                            } else {
+                                                let preview: String =
+                                                    txt.chars().take(120).collect();
+                                                format!("OCR 結果: {preview}")
+                                            }
+                                        }
+                                        _ => format!(
+                                            "OCR 実行不可（画像は保存済み: {}）",
+                                            path.display()
+                                        ),
+                                    };
+                                    if let Ok(mut st) = LAST_RECORD_STATUS.lock() {
+                                        *st = Some(status);
+                                    }
+                                });
+                                "画面を撮影し、Windows OCR を実行しています...".to_owned()
+                            }
+                            Err(e) => e,
+                        };
+                        UI.with(|cell| {
+                            if let Some(t) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
+                            {
+                                t.status_text = msg;
+                            }
+                        });
+                        redraw_tools();
+                    }
+                    ToolsAction::OpenNotes => {
+                        let notes_path = app_data_dir().join("notes.txt");
+                        if !notes_path.exists() {
+                            let _ = fs::write(&notes_path, "# 操舵室 クイックメモ\r\n");
+                        }
+                        let _ = std::process::Command::new("notepad.exe")
+                            .arg(&notes_path)
+                            .spawn();
+                        UI.with(|cell| {
+                            if let Some(t) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
+                            {
+                                t.status_text =
+                                    format!("メモを開きました: {}", notes_path.display());
                             }
                         });
                         redraw_tools();

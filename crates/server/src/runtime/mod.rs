@@ -822,8 +822,16 @@ impl ServerHandle {
         self.handoff_result.as_ref()
     }
     /// Auto-start restored terminal panes that are not already running (e.g. cold restart
-    /// without live handoff), matching TypeScript `SessionService.restore()`.
+    /// without live handoff), and create a default workspace when empty — matching TypeScript
+    /// `SessionService.restore()` + `ensureNotEmpty()`.
     pub async fn auto_start_restored_panes(&self) -> usize {
+        if let Ok(doc) = self.shared.panes.current()
+            && doc.snapshot().workspaces.is_empty()
+        {
+            let cwd = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned());
+            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_owned());
+            let _ = self.shared.panes.ensure_not_empty(cwd, shell).await;
+        }
         let Ok(doc) = self.shared.panes.current() else {
             return 0;
         };
