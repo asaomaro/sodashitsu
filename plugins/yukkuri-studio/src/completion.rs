@@ -2,6 +2,7 @@ use crate::delivery::script_video_type;
 use crate::model::{artifact_name, project_artifacts};
 use crate::path_migrations::migrated_path;
 use crate::source::short_source;
+use crate::stat_ino;
 use crate::{
     Result, StudioError, is_within_dir, now_ms, relative_path, resolve_path, stat_identity,
     stat_mtime_ms,
@@ -9,7 +10,6 @@ use crate::{
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::{self, Metadata};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -124,7 +124,7 @@ fn receipt_matches(base: &Path, receipt: &ReceiptEntry, video: &VideoEntry) -> b
     }
 
     let expected_size = video.st.len() as i64;
-    let expected_mtime = video.st.mtime();
+    let expected_mtime = stat_mtime_ms(&video.st) / 1000;
 
     for (key, expected) in [("size", expected_size), ("mtime", expected_mtime)] {
         match obj.get(key) {
@@ -354,7 +354,7 @@ pub fn completion_state(root: &Path, state: &Value) -> Result<Value> {
                     html_review_current = saved.get("file").and_then(Value::as_str) == Some(&rel)
                         && saved.get("size").and_then(Value::as_u64) == Some(st.len())
                         && saved.get("mtimeMs").and_then(Value::as_i64) == Some(stat_mtime_ms(&st))
-                        && saved.get("ino").and_then(Value::as_u64) == Some(st.ino());
+                        && saved.get("ino").and_then(Value::as_u64) == Some(stat_ino(&st));
                 }
             }
             let html_review_status = if let Some(hr) = p.get("htmlReview").filter(|v| !v.is_null())

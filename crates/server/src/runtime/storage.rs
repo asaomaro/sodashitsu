@@ -39,6 +39,8 @@ struct ServerLease {
     identity: Identity,
     #[cfg(target_os = "linux")]
     lock: nix::fcntl::Flock<std::fs::File>,
+    #[cfg(target_os = "windows")]
+    _lock: std::fs::File,
 }
 #[cfg(test)]
 struct PausedSave {
@@ -104,7 +106,41 @@ impl ServerLease {
         lease.parent(ctx)?;
         Ok(lease)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    fn acquire(ctx: &Context, path: &Path) -> Result<Self> {
+        use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(Error::InvalidState),
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err(Error::Persistence),
+        }
+        let parent = ParentDir::create_private(ctx, path).map_err(|_| Error::Persistence)?;
+        let directory = parent.path().to_owned();
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(directory.join("server.lock"))
+            .map_err(|e| {
+                if e.raw_os_error() == Some(32) || e.raw_os_error() == Some(33) {
+                    Error::StateInUse
+                } else {
+                    Error::Persistence
+                }
+            })?;
+        parent.verify_current(ctx).map_err(|_| Error::Persistence)?;
+        let lease = Self {
+            directory,
+            identity: parent.identity(),
+            _lock: lock,
+        };
+        lease.parent(ctx)?;
+        Ok(lease)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     fn acquire(_: &Context, _: &Path) -> Result<Self> {
         Err(Error::Unsupported)
     }

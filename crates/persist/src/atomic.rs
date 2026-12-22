@@ -652,7 +652,154 @@ mod linux {
 pub use linux::{PreparedStream, PreparedWrite, StreamPlacement, reclaim_staging};
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{identity_at, os, random_name};
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+mod windows {
+    use super::*;
+    use std::io::Write;
+    use std::path::PathBuf;
+    pub struct PreparedWrite<'op> {
+        context: &'op Context,
+        parent: &'op ParentDir<'op>,
+        target_name: PathBuf,
+        temp_path: PathBuf,
+        committed: bool,
+    }
+    impl<'op> PreparedWrite<'op> {
+        pub fn staged_identity(&self) -> Result<crate::file::Identity> {
+            Ok(crate::file::Identity {
+                device: 0,
+                inode: 0,
+            })
+        }
+        pub fn prepare(
+            context: &'op Context,
+            parent: &'op ParentDir<'op>,
+            name: &Path,
+            bytes: &[u8],
+        ) -> Result<Self> {
+            Self::prepare_with_mode(context, parent, name, bytes, 0o600)
+        }
+        pub fn prepare_with_mode(
+            context: &'op Context,
+            parent: &'op ParentDir<'op>,
+            name: &Path,
+            bytes: &[u8],
+            _mode: u32,
+        ) -> Result<Self> {
+            context.ensure_live()?;
+            crate::file::basename(name)?;
+            let hex = {
+                use std::collections::hash_map::RandomState;
+                use std::hash::{BuildHasher, Hasher};
+                let mut h = RandomState::new().build_hasher();
+                h.write_u32(std::process::id());
+                format!("{:016x}", h.finish())
+            };
+            let temp_name = format!(".{}.{}.tmp", name.to_string_lossy(), hex);
+            let temp_path = parent.path().join(temp_name);
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)
+                .map_err(|e| crate::Error::from_io(e, crate::Stage::Prepare))?;
+            file.write_all(bytes)
+                .map_err(|e| crate::Error::from_io(e, crate::Stage::Prepare))?;
+            let _ = file.sync_all();
+            drop(file);
+            Ok(Self {
+                context,
+                parent,
+                target_name: name.to_path_buf(),
+                temp_path,
+                committed: false,
+            })
+        }
+        pub fn commit_with_check(
+            self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+            mode: CommitMode,
+            check: impl FnOnce() -> Result<()>,
+        ) -> Result<AtomicReport> {
+            self.commit_with_publication(context, lease, mode, check, |rename| rename())
+        }
+        pub fn commit_with_final_check(
+            self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+            mode: CommitMode,
+            check: impl FnOnce() -> Result<()>,
+            final_check: impl FnOnce() -> Result<()>,
+        ) -> Result<AtomicReport> {
+            self.commit_with_check(context, lease, mode, || {
+                check()?;
+                final_check()
+            })
+        }
+        pub fn commit_with_publication(
+            mut self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+            mode: CommitMode,
+            check: impl FnOnce() -> Result<()>,
+            publish: impl FnOnce(Box<dyn FnOnce() -> Result<()> + '_>) -> Result<()>,
+        ) -> Result<AtomicReport> {
+            crate::file::check_context(self.context, context)?;
+            context.commit(|| {
+                if let Some(l) = lease {
+                    l.verify(context)?;
+                }
+                check()?;
+                let dest = self.parent.path().join(&self.target_name);
+                let existed = dest.exists();
+                if existed && matches!(mode, CommitMode::CreateOnly) {
+                    return Err(crate::Error::from_io(
+                        std::io::ErrorKind::AlreadyExists.into(),
+                        crate::Stage::Commit,
+                    ));
+                }
+                let temp = self.temp_path.clone();
+                let committed_flag = &mut self.committed;
+                publish(Box::new(move || {
+                    if let Err(first_err) = std::fs::rename(&temp, &dest) {
+                        if existed {
+                            let _ = std::fs::remove_file(&dest);
+                            std::fs::rename(&temp, &dest)
+                                .map_err(|e| crate::Error::from_io(e, crate::Stage::Commit))?;
+                        } else {
+                            return Err(crate::Error::from_io(first_err, crate::Stage::Commit));
+                        }
+                    }
+                    context.set_effect(crate::TargetEffect::Replaced);
+                    *committed_flag = true;
+                    Ok(())
+                }))?;
+                Ok(AtomicReport {
+                    replaced: self.committed,
+                    cleanup_incomplete: false,
+                })
+            })
+        }
+        pub fn commit(
+            self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+        ) -> Result<AtomicReport> {
+            self.commit_with_check(context, lease, CommitMode::Replace, || Ok(()))
+        }
+    }
+    impl Drop for PreparedWrite<'_> {
+        fn drop(&mut self) {
+            if !self.committed {
+                let _ = std::fs::remove_file(&self.temp_path);
+            }
+            let _ = self.context;
+        }
+    }
+}
+#[cfg(target_os = "windows")]
+pub use windows::PreparedWrite;
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 mod unsupported {
     use super::*;
     pub struct PreparedWrite<'op>(std::marker::PhantomData<&'op Context>);
@@ -708,6 +855,16 @@ mod unsupported {
         ) -> Result<AtomicReport> {
             self.commit_with_check(context, lease, mode, check)
         }
+        pub fn commit_with_publication(
+            self,
+            context: &Context,
+            lease: Option<&crate::lock::LockLease<'_>>,
+            mode: CommitMode,
+            check: impl FnOnce() -> Result<()>,
+            _publish: impl FnOnce(Box<dyn FnOnce() -> Result<()> + '_>) -> Result<()>,
+        ) -> Result<AtomicReport> {
+            self.commit_with_check(context, lease, mode, check)
+        }
         pub fn commit(
             self,
             _: &Context,
@@ -720,5 +877,5 @@ mod unsupported {
         }
     }
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub use unsupported::PreparedWrite;

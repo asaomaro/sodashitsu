@@ -275,7 +275,14 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
             let operator_cli = std::env::current_exe()
                 .ok()
                 .filter(|path| path.is_absolute())
-                .map(|path| path.with_file_name("sodactl"));
+                .map(|path| {
+                    let bin = if cfg!(target_os = "windows") {
+                        "sodactl.exe"
+                    } else {
+                        "sodactl"
+                    };
+                    path.with_file_name(bin)
+                });
             let mut server =
                 Server::start_with_handoff(config, operator_cli, handoff_nonce).await?;
             let _ = server.auto_start_restored_panes().await;

@@ -331,7 +331,7 @@ impl Controller {
         )
     }
     pub fn with_ports(options: Options, ports: Arc<dyn Ports>) -> Result<Self, Error> {
-        if !cfg!(target_os = "linux") {
+        if !cfg!(any(target_os = "linux", target_os = "windows")) {
             return Err(Error::Unsupported);
         }
         if !options.state_dir.is_absolute()

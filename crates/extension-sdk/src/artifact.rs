@@ -63,18 +63,36 @@ impl Client {
         Ok(())
     }
 }
-/// Exact Linux filesystem metadata. This is a selection value, never a host permission.
-#[cfg(target_os = "linux")]
+/// Exact filesystem metadata. This is a selection value, never a host permission.
 pub fn stamp(metadata: &std::fs::Metadata) -> Result<Stamp> {
-    use std::os::unix::fs::MetadataExt;
-    let nanos =
-        u32::try_from(metadata.mtime_nsec()).map_err(|_| Error::new(ErrorKind::InvalidInput))?;
-    Stamp::new(
-        metadata.len(),
-        metadata.dev(),
-        metadata.ino(),
-        metadata.mtime(),
-        nanos,
-    )
-    .map_err(|_| Error::new(ErrorKind::InvalidInput))
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let nanos = u32::try_from(metadata.mtime_nsec())
+            .map_err(|_| Error::new(ErrorKind::InvalidInput))?;
+        Stamp::new(
+            metadata.len(),
+            metadata.dev(),
+            metadata.ino(),
+            metadata.mtime(),
+            nanos,
+        )
+        .map_err(|_| Error::new(ErrorKind::InvalidInput))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let dur = metadata
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .unwrap_or_default();
+        Stamp::new(
+            metadata.len(),
+            0,
+            0,
+            dur.as_secs() as i64,
+            dur.subsec_nanos(),
+        )
+        .map_err(|_| Error::new(ErrorKind::InvalidInput))
+    }
 }

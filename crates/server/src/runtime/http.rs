@@ -1341,6 +1341,7 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .route("/assets/microphoneWorklet.js", get(super::assets::serve))
         .route("/theme-boot.js", get(super::assets::serve))
         .route("/logo.svg", get(super::assets::serve))
+        .route("/favicon.ico", get(super::assets::serve))
         .route("/display/static.html", get(super::assets::serve))
         .route("/display/script.html", get(super::assets::serve))
         .route("/ask-view/{*path}", get(super::assets::serve))

@@ -45,7 +45,14 @@ impl ParentDir<'_> {
                 })
                 .inspect_err(|error| context.cleanup_failed(error.os_code))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        {
+            let _ = expected;
+            let target = self.canonical.join(name);
+            let _ = std::fs::remove_file(&target);
+            Ok(())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let _ = expected;
             Err(error(Kind::Unsupported, Stage::Cleanup))

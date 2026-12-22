@@ -107,7 +107,11 @@ pub fn current_uid() -> Result<u32> {
     {
         Ok(nix::unistd::getuid().as_raw())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        Ok(0)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Err(error(Kind::Unsupported, Stage::Operation))
     }
@@ -160,7 +164,44 @@ fn from_metadata(meta: std::fs::Metadata) -> Result<Metadata> {
             ctime: (meta.ctime(), meta.ctime_nsec()),
         })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        let ty = meta.file_type();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs() as i64, d.subsec_nanos() as i64))
+            .unwrap_or((0, 0));
+        let ctime = meta
+            .created()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs() as i64, d.subsec_nanos() as i64))
+            .unwrap_or(mtime);
+        Ok(Metadata {
+            identity: Identity {
+                device: 0,
+                inode: 0,
+            },
+            file_type: if ty.is_file() {
+                FileType::Regular
+            } else if ty.is_dir() {
+                FileType::Directory
+            } else if ty.is_symlink() {
+                FileType::Symlink
+            } else {
+                FileType::Other
+            },
+            uid: 0,
+            mode: if ty.is_dir() { 0o700 } else { 0o600 },
+            len: meta.len(),
+            links: 1,
+            mtime,
+            ctime,
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = meta;
         Err(error(Kind::Unsupported, Stage::Stat))
@@ -198,7 +239,18 @@ fn open_path(context: &Context, path: &Path, directory: bool) -> Result<File> {
             .open(path)
             .map_err(|e| io(e, Stage::Open))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.read(true);
+        if directory {
+            opts.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+        }
+        opts.open(path).map_err(|e| io(e, Stage::Open))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = (path, directory);
         Err(error(Kind::Unsupported, Stage::Open))
@@ -232,7 +284,14 @@ pub(crate) fn open_relative(
 fn open_exact_directory(context: &Context, path: &Path, allow_parents: bool) -> Result<File> {
     #[cfg(target_os = "linux")]
     return walk_exact_directory(path, allow_parents, || context.ensure_live());
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        let _ = allow_parents;
+        absolute(path)?;
+        supported(context)?;
+        open_path(context, path, true)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = allow_parents;
         absolute(path)?;
@@ -378,18 +437,19 @@ impl<'op> BoundedFile<'op> {
         basename(name)?;
         policy.validate()?;
         #[cfg(target_os = "linux")]
-        let flags = (nix::fcntl::OFlag::O_RDONLY
-            | nix::fcntl::OFlag::O_NOFOLLOW
-            | nix::fcntl::OFlag::O_NONBLOCK
-            | nix::fcntl::OFlag::O_CLOEXEC)
-            .bits();
-        #[cfg(not(target_os = "linux"))]
-        let flags = 0;
-        Self::from_file(
-            context,
-            open_relative(context, &parent.file, name, flags)?,
-            policy,
-        )
+        let opened = {
+            let flags = (nix::fcntl::OFlag::O_RDONLY
+                | nix::fcntl::OFlag::O_NOFOLLOW
+                | nix::fcntl::OFlag::O_NONBLOCK
+                | nix::fcntl::OFlag::O_CLOEXEC)
+                .bits();
+            open_relative(context, &parent.file, name, flags)?
+        };
+        #[cfg(target_os = "windows")]
+        let opened = open_path(context, &parent.canonical.join(name), false)?;
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let opened = open_relative(context, &parent.file, name, 0)?;
+        Self::from_file(context, opened, policy)
     }
     fn from_file(context: &'op Context, file: File, policy: ReadPolicy) -> Result<Self> {
         context.ensure_live()?;
@@ -591,21 +651,47 @@ impl<'op> ParentDir<'op> {
         basename(name)?;
         parent.verify_current(context)?;
         #[cfg(target_os = "linux")]
-        let flags = {
+        let (file, created) = {
             use nix::fcntl::OFlag;
-            (OFlag::O_RDONLY
+            let flags = (OFlag::O_RDONLY
                 | OFlag::O_DIRECTORY
                 | OFlag::O_NOFOLLOW
                 | OFlag::O_NONBLOCK
                 | OFlag::O_CLOEXEC)
-                .bits()
+                .bits();
+            match open_relative(context, &parent.file, name, flags) {
+                Ok(file) => (file, false),
+                Err(e) if create && e.os_code == Some(2) => {
+                    let (file, created) = initialize_child(context, parent, name, flags)?;
+                    if created {
+                        after_create();
+                    }
+                    (file, created)
+                }
+                Err(e) => return Err(e),
+            }
         };
-        #[cfg(not(target_os = "linux"))]
-        let flags = 0;
-        let (file, created) = match open_relative(context, &parent.file, name, flags) {
+        #[cfg(target_os = "windows")]
+        let (file, created) = {
+            let child_path = parent.canonical.join(name);
+            let mut created = false;
+            if create && !child_path.exists() {
+                match std::fs::create_dir(&child_path) {
+                    Ok(()) => {
+                        created = true;
+                        after_create();
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(io(e, Stage::Prepare)),
+                }
+            }
+            (open_path(context, &child_path, true)?, created)
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let (file, created) = match open_relative(context, &parent.file, name, 0) {
             Ok(file) => (file, false),
             Err(e) if create && e.os_code == Some(2) => {
-                let (file, created) = initialize_child(context, parent, name, flags)?;
+                let (file, created) = initialize_child(context, parent, name, 0)?;
                 if created {
                     after_create();
                 }
@@ -645,6 +731,10 @@ impl<'op> ParentDir<'op> {
                 .mode(0o700)
                 .create(path)
                 .map_err(|e| io(e, Stage::Prepare))?;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            std::fs::create_dir_all(path).map_err(|e| io(e, Stage::Prepare))?;
         }
         Self::open(context, path)
     }

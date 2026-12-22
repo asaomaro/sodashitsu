@@ -28,6 +28,7 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs::{Metadata, OpenOptions};
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use time::format_description::well_known::Rfc3339;
@@ -212,7 +213,67 @@ pub fn pid_alive(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }
-    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+    #[cfg(unix)]
+    {
+        nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .ok()
+            .is_some_and(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()))
+    }
+}
+
+pub fn terminate_pid(pid: u32) {
+    #[cfg(unix)]
+    {
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid as i32),
+            nix::sys::signal::Signal::SIGTERM,
+        );
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/F"])
+            .output();
+    }
+}
+
+pub fn stat_ino(meta: &Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        meta.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        0
+    }
+}
+
+pub fn stat_dev(meta: &Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        meta.dev()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        0
+    }
+}
+
+pub fn open_options_0600() -> OpenOptions {
+    let mut opts = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        opts.mode(0o600);
+    }
+    opts
 }
 
 pub fn normalize_lexical(path: &Path) -> PathBuf {
@@ -274,28 +335,57 @@ pub fn is_within_dir(base: &Path, candidate: &Path) -> bool {
 }
 
 pub fn stat_identity(meta: &Metadata) -> String {
-    let mtime_ns = (meta.mtime() as i128) * 1_000_000_000 + (meta.mtime_nsec() as i128);
-    let ctime_ns = (meta.ctime() as i128) * 1_000_000_000 + (meta.ctime_nsec() as i128);
-    format!(
-        "{}:{}:{}:{}:{}",
-        meta.dev(),
-        meta.ino(),
-        meta.len(),
-        mtime_ns,
-        ctime_ns
-    )
+    #[cfg(unix)]
+    {
+        let mtime_ns = (meta.mtime() as i128) * 1_000_000_000 + (meta.mtime_nsec() as i128);
+        let ctime_ns = (meta.ctime() as i128) * 1_000_000_000 + (meta.ctime_nsec() as i128);
+        format!(
+            "{}:{}:{}:{}:{}",
+            meta.dev(),
+            meta.ino(),
+            meta.len(),
+            mtime_ns,
+            ctime_ns
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        let mtime_ns = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as i128)
+            .unwrap_or(0);
+        let ctime_ns = meta
+            .created()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as i128)
+            .unwrap_or(0);
+        format!("0:0:{}:{}:{}", meta.len(), mtime_ns, ctime_ns)
+    }
 }
 
 pub fn stat_mtime_ms(meta: &Metadata) -> i64 {
-    meta.mtime() * 1000 + meta.mtime_nsec() / 1_000_000
+    #[cfg(unix)]
+    {
+        meta.mtime() * 1000 + meta.mtime_nsec() / 1_000_000
+    }
+    #[cfg(not(unix))]
+    {
+        meta.modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
 }
 
 pub fn write_atomic(path: &Path, content: &[u8]) -> Result<()> {
     let tmp = PathBuf::from(format!("{}.{}.tmp", path.display(), Uuid::new_v4()));
-    let mut file = OpenOptions::new()
+    let mut file = open_options_0600()
         .write(true)
         .create_new(true)
-        .mode(0o600)
         .open(&tmp)?;
     file.write_all(content)?;
     drop(file);
@@ -304,10 +394,9 @@ pub fn write_atomic(path: &Path, content: &[u8]) -> Result<()> {
 }
 
 pub fn write_new_file_0600(path: &Path, content: &[u8]) -> Result<()> {
-    let mut file = OpenOptions::new()
+    let mut file = open_options_0600()
         .write(true)
         .create_new(true)
-        .mode(0o600)
         .open(path)?;
     file.write_all(content)?;
     Ok(())

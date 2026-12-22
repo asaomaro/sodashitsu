@@ -49,7 +49,7 @@ fn lookup(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/public/theme-boot.js"),
         ),
-        "/logo.svg" => (
+        "/logo.svg" | "/favicon.ico" => (
             "image/svg+xml",
             include_bytes!("../../../../web/public/logo.svg"),
         ),

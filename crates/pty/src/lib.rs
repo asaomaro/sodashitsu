@@ -16,9 +16,16 @@ pub use linux::{
         reporter_ancestry,
     },
 };
-#[cfg(not(all(feature = "process", target_os = "linux")))]
+#[cfg(all(feature = "process", target_os = "windows"))]
+mod windows;
+#[cfg(all(feature = "process", target_os = "windows"))]
+pub use windows::{
+    ExitObserver, ObservationProbe, ObservationSample, PendingInput, ProcessImage,
+    ProcessObservation, Pty,
+};
+#[cfg(not(all(feature = "process", any(target_os = "linux", target_os = "windows"))))]
 mod unsupported;
-#[cfg(not(all(feature = "process", target_os = "linux")))]
+#[cfg(not(all(feature = "process", any(target_os = "linux", target_os = "windows"))))]
 pub use unsupported::{
     ExitObserver, ObservationProbe, ObservationSample, PendingInput, ProcessImage,
     ProcessObservation, Pty,
@@ -105,7 +112,10 @@ impl InputWriteStep<'_> {
 }
 
 pub fn capabilities() -> Capabilities {
-    let available = cfg!(all(feature = "process", target_os = "linux"));
+    let available = cfg!(all(
+        feature = "process",
+        any(target_os = "linux", target_os = "windows")
+    ));
     Capabilities {
         linux_pty: available,
         pixel_resize: available,

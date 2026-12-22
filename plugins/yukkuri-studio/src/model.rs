@@ -1,4 +1,5 @@
 use crate::delivery::delivery_options;
+use crate::open_options_0600;
 use crate::path_migrations::migrated_path;
 use crate::playlist_routing::{apply_playlist_routing, read_playlist_routing};
 use crate::series::is_mv;
@@ -9,7 +10,6 @@ use crate::{
 use serde_json::{Map, Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -143,10 +143,9 @@ where
     let reclaim_path = root.join(".yukkuri-studio/update.lock.reclaim");
     let mut acquired = false;
     for _ in 0..100 {
-        match OpenOptions::new()
+        match open_options_0600()
             .write(true)
             .create_new(true)
-            .mode(0o600)
             .open(&lock_path)
         {
             Ok(mut file) => {
@@ -155,10 +154,9 @@ where
                 break;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if let Ok(_reclaim) = OpenOptions::new()
+                if let Ok(_reclaim) = open_options_0600()
                     .write(true)
                     .create_new(true)
-                    .mode(0o600)
                     .open(&reclaim_path)
                 {
                     if let Ok(raw) = fs::read_to_string(&lock_path)

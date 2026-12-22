@@ -3742,7 +3742,6 @@ impl State {
     }
     async fn job(&mut self, job: Job, _live: &mut mpsc::Receiver<AuthenticatedJob>) {
         match job {
-            #[cfg(target_os = "linux")]
             Job::AutoStartTerminal(id, reply) => {
                 let already_running = self
                     .slots
@@ -3881,6 +3880,7 @@ impl State {
                 };
                 let _ = reply.send(res);
             }
+            #[cfg(target_os = "linux")]
             Job::DesktopSelection(device, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.desktop_selection(device).await);

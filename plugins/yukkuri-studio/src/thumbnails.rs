@@ -1,10 +1,11 @@
 use crate::model::artifact_path;
-use crate::{Result, StudioError, now_ms, sha256_hex, stat_mtime_ms};
+use crate::{Result, StudioError, now_ms, sha256_hex, stat_dev, stat_ino, stat_mtime_ms};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -75,7 +76,8 @@ pub fn thumbnail_descriptor(root: &Path, project: &Value) -> Option<ThumbnailDes
     {
         let mtime_ms = stat_mtime_ms(&st);
         let path_str = path.to_string_lossy().into_owned();
-        let hash_input = json!([project_id, path_str, st.len(), mtime_ms, st.ino()]).to_string();
+        let hash_input =
+            json!([project_id, path_str, st.len(), mtime_ms, stat_ino(&st)]).to_string();
         let id = sha256_hex(hash_input.as_bytes());
         return Some(ThumbnailDescriptor {
             id,
@@ -85,8 +87,8 @@ pub fn thumbnail_descriptor(root: &Path, project: &Value) -> Option<ThumbnailDes
             stamp: Some(ThumbnailStamp {
                 size: st.len(),
                 mtime_ms,
-                ino: st.ino(),
-                dev: st.dev(),
+                ino: stat_ino(&st),
+                dev: stat_dev(&st),
             }),
             video_id: None,
         });
@@ -126,16 +128,19 @@ pub async fn read_thumbnail(root: &Path, project: &Value, expected: &str) -> Res
             .stamp
             .as_ref()
             .ok_or_else(|| StudioError::new("サムネイルが変わりました"))?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-            .open(&path)?;
+        let mut opts = OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            opts.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
+        }
+        let mut file = opts.open(&path)?;
         let before = file.metadata()?;
         if !before.is_file()
             || before.len() != stamp.size
             || stat_mtime_ms(&before) != stamp.mtime_ms
-            || before.ino() != stamp.ino
-            || before.dev() != stamp.dev
+            || stat_ino(&before) != stamp.ino
+            || stat_dev(&before) != stamp.dev
         {
             return Err(StudioError::new("サムネイルが変わりました"));
         }

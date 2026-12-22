@@ -160,7 +160,7 @@ pub struct Config {
 }
 impl Config {
     fn validate(&self) -> Result<()> {
-        if !cfg!(target_os = "linux") {
+        if !cfg!(any(target_os = "linux", target_os = "windows")) {
             return Err(Error::Unsupported);
         }
         if !self.state_dir.is_absolute() || (self.tls.is_none() && !self.listen.ip().is_loopback())
@@ -787,7 +787,7 @@ impl Server {
     }
     /// Explicit offline credential rotation. Refuses ownership held by a running server.
     pub async fn reset_token(state_dir: PathBuf) -> Result<Secret> {
-        if !cfg!(target_os = "linux") {
+        if !cfg!(any(target_os = "linux", target_os = "windows")) {
             return Err(Error::Unsupported);
         }
         if !state_dir.is_absolute() {
@@ -828,8 +828,37 @@ impl ServerHandle {
         if let Ok(doc) = self.shared.panes.current()
             && doc.snapshot().workspaces.is_empty()
         {
-            let cwd = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned());
-            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_owned());
+            #[cfg(target_os = "windows")]
+            let (cwd, shell) = {
+                let cwd = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        std::env::current_dir()
+                            .ok()
+                            .map(|p| p.to_string_lossy().into_owned())
+                    })
+                    .unwrap_or_else(|| r"C:\".to_owned());
+                let pwsh = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+                let shell = std::env::var("SODA_SHELL")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        std::path::Path::new(pwsh)
+                            .is_file()
+                            .then(|| pwsh.to_owned())
+                    })
+                    .or_else(|| std::env::var("COMSPEC").ok())
+                    .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_owned());
+                (cwd, shell)
+            };
+            #[cfg(not(target_os = "windows"))]
+            let (cwd, shell) = {
+                let cwd = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned());
+                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_owned());
+                (cwd, shell)
+            };
             let _ = self.shared.panes.ensure_not_empty(cwd, shell).await;
         }
         let Ok(doc) = self.shared.panes.current() else {

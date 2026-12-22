@@ -4,10 +4,9 @@ use crate::instructions::{PostInstructionOptions, post_instruction};
 use crate::model::{artifact_path, load, project_of, project_of_mut, update};
 use crate::playlist_routing::{apply_playlist_routing, read_playlist_routing};
 use crate::youtube_feedback::playlist_posting_instruction;
-use crate::{Result, StudioError, now_iso, relative_path, stat_mtime_ms};
+use crate::{Result, StudioError, now_iso, relative_path, stat_ino, stat_mtime_ms};
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 pub fn html_identity(root: &Path, project: &Value) -> Result<Value> {
@@ -19,7 +18,7 @@ pub fn html_identity(root: &Path, project: &Value) -> Result<Value> {
         "file": relative_path(&base, &path).to_string_lossy().into_owned(),
         "size": st.len(),
         "mtimeMs": stat_mtime_ms(&st),
-        "ino": st.ino(),
+        "ino": stat_ino(&st),
     }))
 }
 

@@ -49,14 +49,22 @@ impl Roots {
     }
     pub fn capture() -> Self {
         let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .or_else(|| {
-                nix::unistd::User::from_uid(nix::unistd::getuid())
-                    .ok()
-                    .flatten()
-                    .map(|u| u.dir)
-                    .filter(|p| p.is_absolute())
+                #[cfg(target_os = "linux")]
+                {
+                    nix::unistd::User::from_uid(nix::unistd::getuid())
+                        .ok()
+                        .flatten()
+                        .map(|u| u.dir)
+                        .filter(|p| p.is_absolute())
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    None
+                }
             });
         Self(
             home.into_iter()

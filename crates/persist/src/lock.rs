@@ -183,7 +183,7 @@ mod linux {
             observe: impl Fn(Acquisition),
         ) -> Result<Self> {
             file::check_context(parent.context, context)?;
-            file::basename(target)?;
+            crate::file::basename(target)?;
             if options.retry.is_zero() {
                 return Err(error(Kind::InvalidLimit));
             }
@@ -278,7 +278,7 @@ mod linux {
             }
         }
         pub fn verify(&self, context: &Context) -> Result<()> {
-            file::check_context(self.context, context)?;
+            crate::file::check_context(self.context, context)?;
             self.parent.verify_current(context)?;
             self.verify_owned(Some(context))
         }
@@ -487,9 +487,78 @@ mod linux {
 }
 #[cfg(target_os = "linux")]
 pub use linux::LockLease;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+pub struct LockLease<'op> {
+    context: &'op Context,
+    lock_path: std::path::PathBuf,
+    released: bool,
+}
+#[cfg(target_os = "windows")]
+impl<'op> LockLease<'op> {
+    pub fn acquire(
+        context: &'op Context,
+        parent: &'op ParentDir<'op>,
+        target: &Path,
+        options: LockOptions,
+    ) -> Result<Self> {
+        use std::io::Write;
+        context.ensure_live()?;
+        crate::file::basename(target)?;
+        let lock_name = format!("{}.lock", target.to_string_lossy());
+        let lock_path = parent.path().join(lock_name);
+        loop {
+            context.ensure_live()?;
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock_path)
+            {
+                Ok(mut f) => {
+                    let _ = write!(f, "{}", std::process::id());
+                    return Ok(Self {
+                        context,
+                        lock_path,
+                        released: false,
+                    });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if let Ok(meta) = std::fs::metadata(&lock_path)
+                        && let Ok(modified) = meta.modified()
+                        && modified.elapsed().unwrap_or_default() >= options.stale_after
+                    {
+                        let _ = std::fs::remove_file(&lock_path);
+                        continue;
+                    }
+                    context.wait(options.retry)?;
+                }
+                Err(e) => return Err(crate::Error::from_io(e, crate::Stage::Lock)),
+            }
+        }
+    }
+    pub fn verify(&self, context: &Context) -> Result<()> {
+        crate::file::check_context(self.context, context)?;
+        if !self.lock_path.exists() {
+            return Err(crate::Error::new(crate::Kind::LockLost, crate::Stage::Lock));
+        }
+        Ok(())
+    }
+    pub fn release(mut self) -> Result<()> {
+        let _ = std::fs::remove_file(&self.lock_path);
+        self.released = true;
+        Ok(())
+    }
+}
+#[cfg(target_os = "windows")]
+impl Drop for LockLease<'_> {
+    fn drop(&mut self) {
+        if !self.released {
+            let _ = std::fs::remove_file(&self.lock_path);
+        }
+    }
+}
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub struct LockLease<'op>(std::marker::PhantomData<&'op Context>);
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 impl<'op> LockLease<'op> {
     pub fn acquire(
         _: &'op Context,

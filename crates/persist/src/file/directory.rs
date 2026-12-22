@@ -234,21 +234,38 @@ impl<'op> ParentDir<'op> {
         basename(name)?;
         self.verify_current(context)?;
         #[cfg(target_os = "linux")]
-        let flags = (nix::fcntl::OFlag::O_PATH
-            | nix::fcntl::OFlag::O_NOFOLLOW
-            | nix::fcntl::OFlag::O_CLOEXEC)
-            .bits();
-        #[cfg(not(target_os = "linux"))]
-        let flags = 0;
-        let entry = open_relative(context, &self.file, name, flags)?;
-        let metadata = descriptor_metadata(&entry)?;
+        let metadata = {
+            let flags = (nix::fcntl::OFlag::O_PATH
+                | nix::fcntl::OFlag::O_NOFOLLOW
+                | nix::fcntl::OFlag::O_CLOEXEC)
+                .bits();
+            let entry = open_relative(context, &self.file, name, flags)?;
+            descriptor_metadata(&entry)?
+        };
+        #[cfg(target_os = "windows")]
+        let metadata = {
+            let target = self.canonical.join(name);
+            from_metadata(std::fs::symlink_metadata(&target).map_err(|e| io(e, Stage::Stat))?)?
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let metadata = {
+            let entry = open_relative(context, &self.file, name, 0)?;
+            descriptor_metadata(&entry)?
+        };
         self.verify_current(context)?;
         Ok(metadata)
     }
     /// Sync entries of the held directory after a successful placement.
     pub fn sync_entries(&self, context: &Context) -> Result<()> {
         check_context(self.context, context)?;
-        self.file.sync_all().map_err(|e| io(e, Stage::Commit))
+        #[cfg(target_os = "linux")]
+        {
+            self.file.sync_all().map_err(|e| io(e, Stage::Commit))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(())
+        }
     }
     /// Read bounded names from a separate, close-on-exec directory description.
     /// A soft cutoff returns a verified partial list. The Context hard deadline

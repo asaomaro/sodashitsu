@@ -660,12 +660,11 @@ impl RuntimeState {
                 "{} · {label}",
                 p.get("title").and_then(Value::as_str).unwrap_or("")
             );
-            use std::os::unix::fs::MetadataExt;
             let fingerprint = json!([
                 path.to_string_lossy().as_ref(),
                 stat.len(),
                 yukkuri_studio::stat_mtime_ms(&stat),
-                stat.ino()
+                yukkuri_studio::stat_ino(&stat)
             ])
             .to_string();
             let limit = state
@@ -1825,10 +1824,7 @@ impl RuntimeState {
                     })
                 };
                 if let Some(pid_u32) = pid_to_kill {
-                    let _ = nix::sys::signal::kill(
-                        nix::unistd::Pid::from_raw(pid_u32 as i32),
-                        nix::sys::signal::Signal::SIGTERM,
-                    );
+                    yukkuri_studio::terminate_pid(pid_u32);
                 }
             }
             "task" => {
@@ -2361,10 +2357,7 @@ async fn run_extension() -> std::result::Result<(), Box<dyn std::error::Error>> 
         let jobs_guard = rt.jobs.lock().unwrap();
         for job in jobs_guard.values() {
             if let Some(pid_u32) = job.pid {
-                let _ = nix::sys::signal::kill(
-                    nix::unistd::Pid::from_raw(pid_u32 as i32),
-                    nix::sys::signal::Signal::SIGTERM,
-                );
+                yukkuri_studio::terminate_pid(pid_u32);
             }
         }
     }
