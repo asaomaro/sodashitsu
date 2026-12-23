@@ -23,7 +23,6 @@ mod copilot_fork;
 mod custom_commands;
 #[cfg(target_os = "linux")]
 mod desktop_conversation;
-#[cfg(target_os = "linux")]
 mod desktop_share;
 mod displays;
 #[cfg(target_os = "linux")]
@@ -205,7 +204,6 @@ struct Shared {
     #[cfg(target_os = "linux")]
     summary_settings: agent_summary::settings::SummarySettingsStore,
     web_preferences: web_preferences::store::WebPreferencesStore,
-    #[cfg(target_os = "linux")]
     desktop_settings: desktop_share::settings::DesktopSettingsStore,
     #[cfg(target_os = "linux")]
     desktop_owner: Arc<desktop_share::Owner>,
@@ -434,7 +432,6 @@ impl Server {
         let summary_settings =
             agent_summary::settings::SummarySettingsStore::load(files.clone(), clients.clone())
                 .await?;
-        #[cfg(target_os = "linux")]
         let desktop_settings =
             desktop_share::settings::DesktopSettingsStore::load(files.clone(), clients.clone())
                 .await?;
@@ -595,7 +592,6 @@ impl Server {
             #[cfg(target_os = "linux")]
             summary_settings,
             web_preferences,
-            #[cfg(target_os = "linux")]
             desktop_settings,
             #[cfg(target_os = "linux")]
             desktop_owner: Arc::new(desktop_share::Owner::default()),

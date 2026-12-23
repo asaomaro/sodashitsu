@@ -1266,17 +1266,17 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             "/api/v1/desktop-share",
             get(super::desktop_share::websocket),
         )
+        .merge(terminal_files::routes())
+        .merge(machines::routes())
+        .merge(clipboard_image::routes())
+        .merge(dropped_file::routes());
+    router
         .route(
             "/api/v1/desktop-settings",
             get(super::desktop_share::get_settings)
                 .post(super::desktop_share::set_settings)
                 .layer(axum::extract::DefaultBodyLimit::max(8192)),
         )
-        .merge(terminal_files::routes())
-        .merge(machines::routes())
-        .merge(clipboard_image::routes())
-        .merge(dropped_file::routes());
-    router
         .route(
             "/api/v1/assistant/settings",
             get(super::assistant_settings::get)

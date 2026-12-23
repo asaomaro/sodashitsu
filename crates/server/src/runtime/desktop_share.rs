@@ -1,32 +1,46 @@
 //! One admitted desktop source with a bounded text clipboard lane.
+#[cfg(target_os = "linux")]
 mod frame;
+#[cfg(target_os = "linux")]
 mod framer;
+#[cfg(target_os = "linux")]
 mod helper;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod line_writer;
+#[cfg(target_os = "linux")]
 mod session;
 pub(in crate::runtime) mod settings;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod slot;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod worker;
 
 use crate::runtime::{Shared, http};
+#[cfg(target_os = "linux")]
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::{
     Json,
-    extract::{
-        State,
-        ws::{Message, WebSocket, WebSocketUpgrade},
-    },
+    extract::State,
     http::{HeaderMap, StatusCode},
     response::Response,
 };
+#[cfg(target_os = "linux")]
 use futures_util::{Sink, Stream, StreamExt, future::poll_fn};
 use serde::Serialize;
-use sodashitsu_protocol::desktop_view::{self, SetPolicy, SettingsSnapshot, ViewerMessage};
-use std::{pin::Pin, sync::Arc, task::Poll, time::Duration};
+#[cfg(target_os = "linux")]
+use sodashitsu_protocol::desktop_view::{self, ViewerMessage};
+use sodashitsu_protocol::desktop_view::{SetPolicy, SettingsSnapshot};
+use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::{pin::Pin, task::Poll, time::Duration};
+#[cfg(target_os = "linux")]
 use tokio::sync::Semaphore;
 
+#[cfg(target_os = "linux")]
 pub(super) struct Owner {
     source: Arc<Semaphore>,
 }
+#[cfg(target_os = "linux")]
 impl Default for Owner {
     fn default() -> Self {
         Self {
@@ -34,6 +48,7 @@ impl Default for Owner {
         }
     }
 }
+#[cfg(target_os = "linux")]
 impl Owner {
     /// A returned permit proves the blocking worker finished child/group/pipe drain.
     pub(super) async fn drained(&self) -> bool {
@@ -54,11 +69,17 @@ struct SettingsReply {
     native_platform: &'static str,
 }
 fn settings_reply(snapshot: SettingsSnapshot, can_configure: bool) -> Response {
+    #[cfg(target_os = "linux")]
+    let native_platform = worker::native_platform();
+    #[cfg(target_os = "windows")]
+    let native_platform = "windows";
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    let native_platform = "unsupported";
     axum::response::IntoResponse::into_response(Json(SettingsReply {
         snapshot,
         can_configure,
         supported: true,
-        native_platform: worker::native_platform(),
+        native_platform,
     }))
 }
 
@@ -78,8 +99,7 @@ pub(super) async fn get_settings(
     let Ok(grant) = lease.grant(&shared.auth) else {
         return fail(StatusCode::UNAUTHORIZED);
     };
-    let local =
-        shared.actor.is_none() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let local = !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
     match shared.desktop_settings.get(&grant) {
         Ok(value) => settings_reply(value, local && grant.normal_session()),
         Err(_) => fail(StatusCode::FORBIDDEN),
@@ -102,8 +122,7 @@ pub(super) async fn set_settings(
     peer: Option<axum::Extension<http::preview_origin::AcceptedPeer>>,
     Json(change): Json<SetPolicy>,
 ) -> Response {
-    let local =
-        shared.actor.is_none() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let local = !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
     let Some(secret) = http::session(&headers, &shared) else {
         return fail(StatusCode::UNAUTHORIZED);
     };
@@ -132,6 +151,7 @@ pub(super) async fn set_settings(
         _ => fail(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
+#[cfg(target_os = "linux")]
 pub(super) async fn websocket(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -173,6 +193,7 @@ pub(super) async fn websocket(
         drop(lease);
     })
 }
+#[cfg(target_os = "linux")]
 async fn send(
     socket: &mut WebSocket,
     gate: &worker::SourceGate,
@@ -223,6 +244,7 @@ async fn send(
     .await
     .map_err(|_| ())?
 }
+#[cfg(target_os = "linux")]
 async fn read(
     socket: &mut WebSocket,
     gate: &worker::SourceGate,
@@ -239,6 +261,7 @@ async fn read(
     })
     .await
 }
+#[cfg(target_os = "linux")]
 async fn initial_failure(socket: &mut WebSocket, message: &str) {
     let _ = tokio::time::timeout(
         Duration::from_secs(2),
@@ -250,6 +273,7 @@ async fn initial_failure(socket: &mut WebSocket, message: &str) {
     )
     .await;
 }
+#[cfg(target_os = "linux")]
 async fn run(
     mut socket: WebSocket,
     shared: Arc<Shared>,

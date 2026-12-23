@@ -25,7 +25,6 @@ impl AcceptedPeer {
         self.remote.ip().to_canonical().is_loopback()
             && self.local.ip().to_canonical().is_loopback()
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn of(socket: &tokio::net::TcpStream, tls: bool) -> Option<Self> {
         Some(Self {
             remote: socket.peer_addr().ok()?,

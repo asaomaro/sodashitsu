@@ -1033,8 +1033,17 @@ async fn run_clipboard_paste(
     Ok(json!({ "pasted_bytes": bytes.len() }))
 }
 
+#[allow(dead_code)]
 fn main() -> ExitCode {
-    let action = match parse_args(std::env::args().skip(1)) {
+    run_cli(std::env::args().skip(1))
+}
+
+pub fn run_cli<I, S>(args: I) -> ExitCode
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let action = match parse_args(args) {
         Ok(action) => action,
         Err(err) => {
             eprintln!("soda-tui: {err}");

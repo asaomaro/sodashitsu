@@ -14,8 +14,12 @@ mod launch;
 #[cfg(target_os = "linux")]
 #[path = "soda/voice.rs"]
 mod voice;
+#[cfg(windows)]
+#[path = "../../../tui/src/bin/soda_tui.rs"]
+#[allow(dead_code, unused_imports)]
+mod win_tui;
 
-const USAGE: &str = "Usage: soda [--state-dir ABS] (Linux terminal UI)\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (Linux, SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (Linux, SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda [--state-dir ABS]\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
 struct ServeOverrides {
     extra_origins: Vec<String>,
     shell: Option<String>,
@@ -466,6 +470,40 @@ fn main() -> ExitCode {
             return voice::run(options);
         }
     }
+    #[cfg(windows)]
+    if let Some((command, options)) = args.split_first() {
+        if command == "tui" {
+            let cli_args: Vec<String> = options
+                .iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            return win_tui::run_cli(cli_args);
+        }
+    }
+    #[cfg(windows)]
+    let args = if args.is_empty() || args.first().is_some_and(|flag| flag == "--state-dir") {
+        let mut expanded = vec![OsString::from("serve")];
+        if args.is_empty() {
+            let default_dir = std::env::var_os("LOCALAPPDATA")
+                .map(|base| PathBuf::from(base).join("sodashitsu-rust"))
+                .or_else(|| {
+                    std::env::var_os("USERPROFILE").map(|base| {
+                        PathBuf::from(base)
+                            .join(".local")
+                            .join("state")
+                            .join("sodashitsu-rust")
+                    })
+                })
+                .unwrap_or_else(|| PathBuf::from(r"C:\sodashitsu-rust"));
+            expanded.push(OsString::from("--state-dir"));
+            expanded.push(default_dir.into_os_string());
+        } else {
+            expanded.extend(args);
+        }
+        expanded
+    } else {
+        args
+    };
     let action = match parse(&args) {
         Ok(Action::Help) => {
             println!("{USAGE}");

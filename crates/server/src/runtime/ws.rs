@@ -3100,6 +3100,33 @@ pub(super) async fn run(
                     #[cfg(target_os = "linux")]
                     _ => Err(Error::InvalidInput),
                     #[cfg(not(target_os = "linux"))]
+                    Method::AgentIntegrationsStatus => {
+                        if !shared.auth.verify_normal_session(&lease.secret())
+                            || lease.grant(&shared.auth).is_err()
+                        {
+                            Err(Error::Unauthorized)
+                        } else if !matches!(request.params, Some(ref p) if p.as_object().is_some_and(|v| v.is_empty()))
+                        {
+                            Err(Error::InvalidInput)
+                        } else {
+                            let sources = shared.agent_integrations.sources();
+                            match shared
+                                .agent_integrations
+                                .pool
+                                .start(Duration::from_secs(4), move |ctx| {
+                                    super::agent_integrations::read(ctx, &sources)
+                                }) {
+                                Ok(op) => match op.wait().await {
+                                    sodashitsu_persist::operation::Outcome::Finished(Ok(status)) => {
+                                        serde_json::to_value(status).map_err(|_| Error::Internal)
+                                    }
+                                    _ => Err(Error::Unavailable),
+                                },
+                                Err(_) => Err(Error::Busy),
+                            }
+                        }
+                    }
+                    #[cfg(not(target_os = "linux"))]
                     _ => Err(Error::Unavailable),
                 };
                 let reply = match result {

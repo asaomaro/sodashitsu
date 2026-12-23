@@ -139,7 +139,6 @@ async fn accepted(
         .peer_addr()
         .ok()
         .map(|addr| AcceptedIp(addr.ip().to_canonical()));
-    #[cfg(target_os = "linux")]
     let preview_peer = super::http::preview_origin::AcceptedPeer::of(&socket.stream, tls.is_some());
     if let Some(tls) = tls {
         let Ok(permit) = handshakes.try_acquire_owned() else {
@@ -155,38 +154,23 @@ async fn accepted(
         };
         drop(permit);
         if let Ok(Ok(socket)) = result {
-            connection(
-                Box::new(socket),
-                shared,
-                accepted_ip,
-                #[cfg(target_os = "linux")]
-                preview_peer,
-            )
-            .await;
+            connection(Box::new(socket), shared, accepted_ip, preview_peer).await;
         }
     } else {
-        connection(
-            socket,
-            shared,
-            accepted_ip,
-            #[cfg(target_os = "linux")]
-            preview_peer,
-        )
-        .await;
+        connection(socket, shared, accepted_ip, preview_peer).await;
     }
 }
 async fn connection<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: T,
     shared: Arc<Shared>,
     accepted_ip: Option<AcceptedIp>,
-    #[cfg(target_os = "linux")] preview_peer: Option<super::http::preview_origin::AcceptedPeer>,
+    preview_peer: Option<super::http::preview_origin::AcceptedPeer>,
 ) {
     let router = super::http::router(shared.clone());
     let router = match accepted_ip {
         Some(ip) => router.layer(axum::Extension(ip)),
         None => router,
     };
-    #[cfg(target_os = "linux")]
     let router = match preview_peer {
         Some(peer) => router.layer(axum::Extension(peer)),
         None => router,
