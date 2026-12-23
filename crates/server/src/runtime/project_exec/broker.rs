@@ -225,18 +225,33 @@ fn run_pinned(
             .verify_current(context)
             .map_err(Failure::Directory)?;
     }
+    #[cfg(target_os = "linux")]
     directories[0]
         .verify_logical_name(context, &request.expected.handle)
         .map_err(Failure::Directory)?;
     ensure_cleanup(cleanup_unconfirmed)?;
     let cwd = directories.last().expect("pinned root");
     process::run(context, &request.script, path, home, |command| {
-        cwd.spawn_in_checked(context, command, || {
+        #[cfg(target_os = "linux")]
+        {
+            cwd.spawn_in_checked(context, command, || {
+                if let Some(authorize) = request.before_launch {
+                    authorize()
+                        .map_err(|_| PersistError::new(Kind::ConditionChanged, Stage::Open))?;
+                }
+                Ok(())
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
             if let Some(authorize) = request.before_launch {
                 authorize().map_err(|_| PersistError::new(Kind::ConditionChanged, Stage::Open))?;
             }
-            Ok(())
-        })
+            command.current_dir(cwd.path());
+            command
+                .spawn()
+                .map_err(|e| PersistError::from_io(e, Stage::Open))
+        }
     })
     .map_err(Failure::Process)
 }

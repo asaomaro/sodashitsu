@@ -1,8 +1,14 @@
 //! Bounded asynchronous resource reads on ordinary management sockets.
+#[cfg(not(target_os = "linux"))]
+use super::{ClientLease, Error, Method, Request, Shared, WebSocket};
+#[cfg(target_os = "linux")]
 use super::{
     ClientLease, Error, Method, Request, Shared, WebSocket, graph, publication, wait_writer,
 };
 use crate::runtime::{lifecycle::ConnectionGrant, panes::Operation, resource_monitor::Snapshot};
+#[cfg(not(target_os = "linux"))]
+use std::time::Duration;
+#[cfg(target_os = "linux")]
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -36,7 +42,7 @@ impl Screen {
             if self.pending.is_some() {
                 return Err(Error::Busy);
             }
-            if shared.actor.is_some() {
+            if shared.is_actor() {
                 return Err(Error::Unauthorized);
             }
             if id == 0 {
@@ -104,7 +110,7 @@ impl Screen {
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(error) => graph::reject(id, error, socket, shared, lease).await,
+            Err(error) => reject(id, error, socket, shared, lease).await,
         }
     }
     pub(super) async fn deliver(
@@ -117,102 +123,139 @@ impl Screen {
         let (id, grant, _) = self.pending.take().ok_or(())?;
         let snapshot = match result {
             Ok(value) => value,
-            Err(error) => return graph::reject(id, error, socket, shared, lease).await,
+            Err(error) => return reject(id, error, socket, shared, lease).await,
         };
         match snapshot {
             Snapshot::Host(system) => {
-                let encoded = system.encode_reply(id).map_err(|_| ())?;
-                wait_writer(socket, lease).await?;
-                publication::queue_connection(
-                    socket,
-                    shared,
-                    grant,
-                    Instant::now() + Duration::from_secs(3),
-                    encoded,
-                )
-                .map_err(|_| ())?
-                .map_err(|_| ())?
-                .flush(socket, lease)
-                .await
-            }
-            Snapshot::Monitor(mut monitor, roots) => {
-                let source = shared.panes.source();
-                let document = source.current().map_err(|_| ())?;
-                let mut active = roots
-                    .into_iter()
-                    .filter(|root| {
-                        root.binding.is_current()
-                            && document.snapshot().workspaces.iter().any(|workspace| {
-                                workspace.id == root.workspace
-                                    && workspace.tabs.iter().any(|tab| {
-                                        tab.panes.iter().any(|pane| pane.id == root.pane)
-                                    })
-                            })
-                    })
-                    .collect::<Vec<_>>();
-                let before = monitor.processes.len();
-                monitor.processes.retain(|row| {
-                    row.pane_id
-                        .is_none_or(|pane| active.iter().any(|root| root.pane == pane))
-                });
-                for row in &mut monitor.processes {
-                    if let Some(pane) = row.pane_id
-                        && let Some(root) = active.iter().find(|root| root.pane == pane)
-                    {
-                        row.group = if root.is_agent() { "agent" } else { "terminal" };
-                        if let Some(label) = document
-                            .snapshot()
-                            .workspaces
-                            .iter()
-                            .find(|workspace| workspace.id == root.workspace)
-                            .and_then(|workspace| {
-                                workspace
-                                    .tabs
-                                    .iter()
-                                    .flat_map(|tab| &tab.panes)
-                                    .find(|current| current.id == pane)
-                            })
-                        {
-                            let current: String = label
-                                .label
-                                .as_deref()
-                                .unwrap_or("端末")
-                                .chars()
-                                .filter(|c| !c.is_control())
-                                .take(80)
-                                .collect();
-                            row.label = if current.is_empty() {
-                                "端末".into()
-                            } else {
-                                current
-                            };
-                        }
-                    }
-                }
-                if monitor.processes.len() != before {
-                    monitor.partial = true;
-                    if monitor.warnings.is_empty() {
-                        monitor
-                            .warnings
-                            .push("Some processes or measurements were unavailable".into());
-                    }
-                }
-                active.sort_by_key(|root| root.run);
-                let authority = publication::DisplayAuthority {
-                    connection: grant,
-                    source,
-                    document: Arc::clone(&document),
-                    runs: active.into_iter().map(|root| root.binding).collect(),
-                    deadline: Instant::now() + Duration::from_secs(3),
-                };
-                let encoded = monitor.encode_reply(id).map_err(|_| ())?;
-                wait_writer(socket, lease).await?;
-                publication::queue_display(socket, shared, authority, encoded)
+                #[cfg(target_os = "linux")]
+                {
+                    let encoded = system.encode_reply(id).map_err(|_| ())?;
+                    wait_writer(socket, lease).await?;
+                    publication::queue_connection(
+                        socket,
+                        shared,
+                        grant,
+                        Instant::now() + Duration::from_secs(3),
+                        encoded,
+                    )
                     .map_err(|_| ())?
                     .map_err(|_| ())?
                     .flush(socket, lease)
                     .await
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let _ = grant;
+                    let value = serde_json::json!({"id": id, "result": system});
+                    super::json_send(socket, shared, lease, &value, super::FRAME_BYTES).await
+                }
+            }
+            Snapshot::Monitor(mut monitor, roots) => {
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let _ = (grant, roots);
+                    let value = serde_json::json!({"id": id, "result": monitor});
+                    return super::json_send(socket, shared, lease, &value, super::FRAME_BYTES)
+                        .await;
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    let source = shared.panes.source();
+                    let document = source.current().map_err(|_| ())?;
+                    let mut active = roots
+                        .into_iter()
+                        .filter(|root| {
+                            root.binding.is_current()
+                                && document.snapshot().workspaces.iter().any(|workspace| {
+                                    workspace.id == root.workspace
+                                        && workspace.tabs.iter().any(|tab| {
+                                            tab.panes.iter().any(|pane| pane.id == root.pane)
+                                        })
+                                })
+                        })
+                        .collect::<Vec<_>>();
+                    let before = monitor.processes.len();
+                    monitor.processes.retain(|row| {
+                        row.pane_id
+                            .is_none_or(|pane| active.iter().any(|root| root.pane == pane))
+                    });
+                    for row in &mut monitor.processes {
+                        if let Some(pane) = row.pane_id
+                            && let Some(root) = active.iter().find(|root| root.pane == pane)
+                        {
+                            row.group = if root.is_agent() { "agent" } else { "terminal" };
+                            if let Some(label) = document
+                                .snapshot()
+                                .workspaces
+                                .iter()
+                                .find(|workspace| workspace.id == root.workspace)
+                                .and_then(|workspace| {
+                                    workspace
+                                        .tabs
+                                        .iter()
+                                        .flat_map(|tab| &tab.panes)
+                                        .find(|current| current.id == pane)
+                                })
+                            {
+                                let current: String = label
+                                    .label
+                                    .as_deref()
+                                    .unwrap_or("端末")
+                                    .chars()
+                                    .filter(|c| !c.is_control())
+                                    .take(80)
+                                    .collect();
+                                row.label = if current.is_empty() {
+                                    "端末".into()
+                                } else {
+                                    current
+                                };
+                            }
+                        }
+                    }
+                    if monitor.processes.len() != before {
+                        monitor.partial = true;
+                        if monitor.warnings.is_empty() {
+                            monitor
+                                .warnings
+                                .push("Some processes or measurements were unavailable".into());
+                        }
+                    }
+                    active.sort_by_key(|root| root.run);
+                    let authority = publication::DisplayAuthority {
+                        connection: grant,
+                        source,
+                        document: Arc::clone(&document),
+                        runs: active.into_iter().map(|root| root.binding).collect(),
+                        deadline: Instant::now() + Duration::from_secs(3),
+                    };
+                    let encoded = monitor.encode_reply(id).map_err(|_| ())?;
+                    wait_writer(socket, lease).await?;
+                    publication::queue_display(socket, shared, authority, encoded)
+                        .map_err(|_| ())?
+                        .map_err(|_| ())?
+                        .flush(socket, lease)
+                        .await
+                }
             }
         }
+    }
+}
+
+async fn reject(
+    id: u32,
+    error: Error,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> Result<(), ()> {
+    #[cfg(target_os = "linux")]
+    {
+        graph::reject(id, error, socket, shared, lease).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let reply = serde_json::json!({"id": id, "error": {"code": super::category(error)}});
+        super::json_send(socket, shared, lease, &reply, super::FRAME_BYTES).await
     }
 }

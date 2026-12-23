@@ -25,7 +25,7 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         )
 }
 fn caller(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant> {
-    if shared.actor.is_some() {
+    if shared.is_actor() {
         return Err(Error::Unauthorized);
     }
     let secret = shared

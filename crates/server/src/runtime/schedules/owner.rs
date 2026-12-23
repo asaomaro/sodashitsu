@@ -1,9 +1,13 @@
-use super::{Change, Job, Receipt, agent, command, core_error, new_id, now, store::Store};
+#[cfg(target_os = "linux")]
+use super::agent;
+use super::{Change, Job, Receipt, command, core_error, new_id, now, store::Store};
+#[cfg(target_os = "linux")]
+use crate::runtime::panes::{PromptScope, ScheduledTarget};
 use crate::runtime::{
     Error, Result,
     caller::CallerGrant,
     lifecycle::{Clients, Status},
-    panes::{Hub, PromptScope, ScheduledTarget},
+    panes::Hub,
 };
 use sodashitsu_persist::operation::Cancellation;
 use sodashitsu_schedules::{
@@ -26,6 +30,7 @@ struct Active {
 
 enum Cancel {
     Command(Cancellation),
+    #[cfg(target_os = "linux")]
     Agent(Arc<PromptScope>),
 }
 
@@ -35,6 +40,7 @@ impl Cancel {
             Self::Command(command) => {
                 command.cancel();
             }
+            #[cfg(target_os = "linux")]
             Self::Agent(scope) => scope.revoke_scheduled(),
         }
     }
@@ -157,7 +163,13 @@ impl Owner {
                         self.commands.location(*workspace_id)?;
                     }
                     Action::Agent { pane_id, .. } => {
+                        #[cfg(target_os = "linux")]
                         self.panes.check_schedule_pane(pane_id.uuid())?;
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            let _ = pane_id;
+                            return Err(Error::Unsupported);
+                        }
                     }
                 }
                 match id {
@@ -208,14 +220,28 @@ impl Owner {
                 self.start_command(started, target).await?
             }
             Action::Agent { pane_id, .. } => {
-                let deadline = Instant::now() + draft.timeout();
-                let lookup_deadline = deadline.min(Instant::now() + TARGET_LOOKUP_TIME);
-                let target = self
-                    .panes
-                    .scheduled_prompt_target(pane_id.uuid(), lookup_deadline)
-                    .await;
-                self.check_allocation(caller)?;
-                self.start_agent(started, target, deadline).await?
+                #[cfg(target_os = "linux")]
+                {
+                    let deadline = Instant::now() + draft.timeout();
+                    let lookup_deadline = deadline.min(Instant::now() + TARGET_LOOKUP_TIME);
+                    let target = self
+                        .panes
+                        .scheduled_prompt_target(pane_id.uuid(), lookup_deadline)
+                        .await;
+                    self.check_allocation(caller)?;
+                    self.start_agent(started, target, deadline).await?
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let _ = pane_id;
+                    self.check_allocation(caller)?;
+                    let stored = self.store.publish_agent(started).await?;
+                    let id = stored.id();
+                    let revision = self.store.snapshot().revision();
+                    self.record(id, command::failed("エージェント予約実行は準備中です"))
+                        .await?;
+                    Receipt { id, revision }
+                }
             }
         };
         Ok(Some(receipt))
@@ -263,6 +289,7 @@ impl Owner {
         Ok(Receipt { id, revision })
     }
 
+    #[cfg(target_os = "linux")]
     async fn start_agent(
         &mut self,
         started: Started,

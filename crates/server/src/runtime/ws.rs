@@ -25,7 +25,6 @@ use uuid::Uuid;
 mod agent_display;
 #[cfg(target_os = "linux")]
 mod agent_fork;
-#[cfg(target_os = "linux")]
 mod resource_monitor;
 #[cfg(target_os = "linux")]
 pub(super) use agent_fork::readiness::Registry as ForkReadiness;
@@ -776,14 +775,10 @@ async fn next_file(_screen: &mut FileScreen) -> FileEvent {
     std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type ScheduleSubscription = tokio::sync::watch::Receiver<Arc<sodashitsu_schedules::Document>>;
-#[cfg(not(target_os = "linux"))]
-type ScheduleSubscription = ();
 
-async fn next_schedule(_subscription: &mut Option<ScheduleSubscription>) -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    if let Some(subscription) = _subscription.as_mut() {
+async fn next_schedule(subscription: &mut Option<ScheduleSubscription>) -> Option<u64> {
+    if let Some(subscription) = subscription.as_mut() {
         return subscription
             .changed()
             .await
@@ -1155,10 +1150,8 @@ pub(super) async fn run(
     let mut summary_settings = summary_settings::Screen::default();
     #[cfg(target_os = "linux")]
     let mut agent_display = agent_display::Screen::default();
-    #[cfg(target_os = "linux")]
     let mut resource_screen = resource_monitor::Screen::default();
     let mut web_preferences = web_preferences::Screen::default();
-    #[cfg(target_os = "linux")]
     let mut custom_watch: Option<
         tokio::sync::watch::Receiver<sodashitsu_protocol::custom_commands::Catalog>,
     > = None;
@@ -1249,10 +1242,7 @@ pub(super) async fn run(
     type WebPreferencesEvent = web_preferences::Event;
     enum Event {
         AgentDisplay,
-        #[cfg(target_os = "linux")]
         Resource(Result<super::resource_monitor::Snapshot, Error>),
-        #[cfg(not(target_os = "linux"))]
-        Resource(()),
         WebPreferences(WebPreferencesEvent),
         CustomCommandsChanged(bool),
         CustomCommandDone(
@@ -1364,12 +1354,7 @@ pub(super) async fn run(
                     #[cfg(not(target_os = "linux"))]
                     { std::future::pending::<()>().await }
                 }=>Event::AgentDisplay,
-                value=async {
-                    #[cfg(target_os = "linux")]
-                    { resource_screen.next().await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending::<()>().await }
-                }=>Event::Resource(value),
+                value=resource_screen.next()=>Event::Resource(value),
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
                 value=async {
                     #[cfg(target_os = "linux")]
@@ -1378,12 +1363,7 @@ pub(super) async fn run(
                     { std::future::pending().await }
                 }=>Event::SummarySettings(value),
                 value=web_preferences.next()=>Event::WebPreferences(value),
-                value=async {
-                    #[cfg(target_os = "linux")]
-                    { match &mut custom_watch { Some(watch) => watch.changed().await.is_ok(), None => std::future::pending().await } }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
-                }=>Event::CustomCommandsChanged(value),
+                value=async { match &mut custom_watch { Some(watch) => watch.changed().await.is_ok(), None => std::future::pending().await } }=>Event::CustomCommandsChanged(value),
                 value=async {
                     #[cfg(target_os = "linux")]
                     { match &mut custom_pending { Some((_, receiver)) => receiver.await, None => std::future::pending().await } }
@@ -1457,10 +1437,9 @@ pub(super) async fn run(
             }}=>event,
         };
         match event {
-            Event::Resource(_value) => {
-                #[cfg(target_os = "linux")]
+            Event::Resource(value) => {
                 if resource_screen
-                    .deliver(_value, &mut socket, &shared, &mut lease)
+                    .deliver(value, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
                 {
@@ -2356,7 +2335,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::SystemResources | Method::ResourceMonitor
@@ -2788,14 +2766,12 @@ pub(super) async fn run(
                         machines = None;
                         Ok(json!({"unsubscribed":true}))
                     }
-                    #[cfg(target_os = "linux")]
                     Method::SchedulesSubscribe if request.params.is_none() => {
                         let mut subscription = shared.schedules.changes();
                         let revision = subscription.borrow_and_update().revision();
                         schedules = Some(subscription);
                         Ok(json!({"revision":revision}))
                     }
-                    #[cfg(target_os = "linux")]
                     Method::SchedulesUnsubscribe if request.params.is_none() => {
                         schedules = None;
                         Ok(json!({"unsubscribed":true}))
@@ -2812,9 +2788,8 @@ pub(super) async fn run(
                         .ok_or(Error::InvalidInput)
                         .and_then(|params| display_view.frame(params))
                         .map(|registered| json!({"registered":registered})),
-                    #[cfg(target_os = "linux")]
                     Method::CustomCommandsList | Method::CustomCommandsReload => {
-                        if shared.actor.is_some()
+                        if shared.is_actor()
                             || !shared.auth.verify_normal_session(&lease.secret())
                             || lease.grant(&shared.auth).is_err()
                         {

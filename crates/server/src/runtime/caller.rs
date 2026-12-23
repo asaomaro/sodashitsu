@@ -44,7 +44,6 @@ impl CallerGrant {
     pub(super) fn owner_current(&self) -> bool {
         self.clients.status() == Status::Running && self.auth.session_owner_current(&self.owner())
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_held_login<T>(
         &self,
         publish: impl FnOnce() -> Option<T>,

@@ -189,7 +189,7 @@ impl Broker {
             }
             let active = roots
                 .into_iter()
-                .filter(|root| valid.contains(&root.pane) && root.binding.is_current())
+                .filter(|root| valid.contains(&root.pane) && root.binding_current())
                 .collect();
             if !monitor.valid() {
                 return Err(Error::Unavailable);
@@ -222,9 +222,15 @@ impl Broker {
             (sample, valid)
         };
         let raw_sample = sample.clone();
+        #[cfg(target_os = "linux")]
         let page = u64::try_from(rustix::param::page_size()).map_err(|_| Error::Unavailable)?;
+        #[cfg(not(target_os = "linux"))]
+        let page = 4096u64;
+        #[cfg(target_os = "linux")]
         let ticks = u64::try_from(rustix::param::clock_ticks_per_second())
             .map_err(|_| Error::Unavailable)?;
+        #[cfg(not(target_os = "linux"))]
+        let ticks = 100u64;
         let mut processes = Vec::new();
         let mut next_baseline = BTreeMap::new();
         for row in sample.processes.take().unwrap_or_default() {
@@ -294,7 +300,7 @@ impl Broker {
         state.previous_processes = next_baseline;
         let active = roots
             .into_iter()
-            .filter(|root| valid.contains(&root.pane) && root.binding.is_current())
+            .filter(|root| valid.contains(&root.pane) && root.binding_current())
             .collect();
         let monitor = Monitor {
             version: 1,

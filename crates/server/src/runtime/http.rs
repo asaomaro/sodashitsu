@@ -28,9 +28,7 @@ mod files;
 mod machines;
 pub(in crate::runtime) mod preview_origin;
 mod registrations;
-#[cfg(target_os = "linux")]
 mod reminders;
-#[cfg(target_os = "linux")]
 mod schedules;
 #[cfg(target_os = "linux")]
 mod terminal_files;
@@ -202,25 +200,11 @@ fn streamed_pane_upload(request: &Request) -> bool {
     }
 }
 
-fn reminder_namespace(_request: &Request) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        reminders::namespace(_request)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+fn reminder_namespace(request: &Request) -> bool {
+    reminders::namespace(request)
 }
-fn schedule_namespace(_request: &Request) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        schedules::namespace(_request)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+fn schedule_namespace(request: &Request) -> bool {
+    schedules::namespace(request)
 }
 
 async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
@@ -256,20 +240,10 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         response
     } else if let Some(response) = machine_preflight(&request, &shared) {
         response
-    } else if cfg!(target_os = "linux") && reminder_namespace(&request) {
-        #[cfg(target_os = "linux")]
-        {
-            reminders::admit(request, &shared, next).await
-        }
-        #[cfg(not(target_os = "linux"))]
-        unreachable!()
+    } else if reminder_namespace(&request) {
+        reminders::admit(request, &shared, next).await
     } else if schedule_namespace(&request) {
-        #[cfg(target_os = "linux")]
-        {
-            schedules::admit(request, &shared, next).await
-        }
-        #[cfg(not(target_os = "linux"))]
-        unreachable!()
+        schedules::admit(request, &shared, next).await
     } else if let Err(error) = apps::preflight(&request, &shared) {
         operation_error(error)
     } else {
@@ -284,12 +258,12 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let mut response = if status.is_client_error() || status.is_server_error() {
         let machine = workspace_organization::sanitize(&response)
             .or_else(|| tab_management::sanitize(&response))
-            .or_else(|| pane_transfer::sanitize(&response));
+            .or_else(|| pane_transfer::sanitize(&response))
+            .or_else(|| reminders::sanitize(&response));
         #[cfg(target_os = "linux")]
         let machine = machine
             .or_else(|| worktree_management::sanitize(&response))
             .or_else(|| machines::sanitize(&response))
-            .or_else(|| reminders::sanitize(&response))
             .or_else(|| clipboard_image::sanitize(&response))
             .or_else(|| dropped_file::sanitize(&response))
             .or_else(|| terminal_files::sanitize(&response));
@@ -1301,9 +1275,7 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .merge(terminal_files::routes())
         .merge(machines::routes())
         .merge(clipboard_image::routes())
-        .merge(dropped_file::routes())
-        .merge(schedules::routes())
-        .merge(reminders::routes());
+        .merge(dropped_file::routes());
     router
         .route(
             "/api/v1/assistant/settings",
@@ -1311,6 +1283,8 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
                 .post(super::assistant_settings::set)
                 .layer(axum::extract::DefaultBodyLimit::max(8192)),
         )
+        .merge(schedules::routes())
+        .merge(reminders::routes())
         .merge(super::web_extras::routes())
         .merge(files::routes())
         .merge(work::routes())

@@ -4,12 +4,14 @@ use super::{
     format::{Format, image_or_audio},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+#[cfg(unix)]
 use nix::fcntl::OFlag;
 use sodashitsu_persist::operation::Context;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     fs::OpenOptions,
     io::{self, Read},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
 };
 
@@ -69,12 +71,14 @@ pub(super) fn file(
     }
     live(context)?;
     let mut reservation = budget.reserve();
-    let flags = (OFlag::O_NONBLOCK | OFlag::O_NOCTTY | OFlag::O_CLOEXEC).bits();
-    let mut fd = OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(input)
-        .map_err(|_| Error::InvalidInput)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        let flags = (OFlag::O_NONBLOCK | OFlag::O_NOCTTY | OFlag::O_CLOEXEC).bits();
+        options.custom_flags(flags);
+    }
+    let mut fd = options.open(input).map_err(|_| Error::InvalidInput)?;
     let metadata = fd.metadata().map_err(|_| Error::InvalidInput)?;
     if !metadata.is_file() {
         return Err(Error::InvalidInput);

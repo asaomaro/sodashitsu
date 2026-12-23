@@ -19,11 +19,26 @@ use sodashitsu_protocol::{
     agent_integrations::{AgentStatus, Agents, CliStatus, HookStatus, Status},
     json::{self, Limits},
 };
+#[cfg(unix)]
+use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
 use std::{
     ffi::OsString,
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     path::{Path, PathBuf},
 };
+
+fn os_str_bytes(value: &std::ffi::OsStr) -> std::borrow::Cow<'_, [u8]> {
+    #[cfg(unix)]
+    {
+        std::borrow::Cow::Borrowed(value.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        match value.to_string_lossy() {
+            std::borrow::Cow::Borrowed(s) => std::borrow::Cow::Borrowed(s.as_bytes()),
+            std::borrow::Cow::Owned(s) => std::borrow::Cow::Owned(s.into_bytes()),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct RootSources {
@@ -33,9 +48,8 @@ pub(super) struct RootSources {
 }
 impl RootSources {
     fn valid(path: &Path) -> bool {
-        path.is_absolute()
-            && path.as_os_str().as_bytes().len() <= 4096
-            && !path.as_os_str().as_bytes().contains(&0)
+        let bytes = os_str_bytes(path.as_os_str());
+        path.is_absolute() && bytes.len() <= 4096 && !bytes.contains(&0)
     }
     fn config(var: &str, home: Option<&Path>, default: &str, suffix: &str) -> Option<PathBuf> {
         let value = std::env::var_os(var).filter(|v| !v.is_empty());
@@ -147,7 +161,7 @@ fn cli(path: &Option<OsString>, name: &str) -> CliStatus {
     let Some(path) = path else {
         return CliStatus::Unknown;
     };
-    if path.as_bytes().len() > sodashitsu_tasks::limits::PATH_BYTES {
+    if os_str_bytes(path.as_os_str()).len() > sodashitsu_tasks::limits::PATH_BYTES {
         return CliStatus::Unknown;
     }
     let parts: Vec<_> = std::env::split_paths(path)
@@ -157,22 +171,38 @@ fn cli(path: &Option<OsString>, name: &str) -> CliStatus {
         return CliStatus::Unknown;
     }
     let mut unknown = false;
+    #[cfg(windows)]
+    let names = [
+        name.to_owned(),
+        format!("{name}.exe"),
+        format!("{name}.cmd"),
+        format!("{name}.bat"),
+    ];
+    #[cfg(not(windows))]
+    let names = [name.to_owned()];
     for dir in parts {
         if dir.as_os_str().is_empty() || !dir.is_absolute() {
             continue;
         }
-        let candidate = dir.join(name);
-        if !RootSources::valid(&candidate) {
-            unknown = true;
-            continue;
-        }
-        match std::fs::metadata(candidate) {
-            Ok(m) if m.is_file() && m.permissions().mode() & 0o111 != 0 => {
-                return CliStatus::Detected;
+        for candidate_name in &names {
+            let candidate = dir.join(candidate_name);
+            if !RootSources::valid(&candidate) {
+                unknown = true;
+                continue;
             }
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => unknown = true,
+            match std::fs::metadata(&candidate) {
+                #[cfg(unix)]
+                Ok(m) if m.is_file() && m.permissions().mode() & 0o111 != 0 => {
+                    return CliStatus::Detected;
+                }
+                #[cfg(not(unix))]
+                Ok(m) if m.is_file() => {
+                    return CliStatus::Detected;
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => unknown = true,
+            }
         }
     }
     if unknown {

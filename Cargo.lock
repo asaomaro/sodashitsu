@@ -3246,6 +3246,7 @@ dependencies = [
  "rustix-openpty",
  "serde_json",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3309,6 +3310,7 @@ dependencies = [
  "toml 1.2.1+spec-1.1.0",
  "url",
  "uuid",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

@@ -1,15 +1,17 @@
 //! Bounded /proc collection. Never reads argv, environ, executable paths, or cwd.
+#[cfg(target_os = "linux")]
 use super::parse::{self, Cpu, Stat};
+#[cfg(not(target_os = "linux"))]
+use super::parse::{Cpu, Stat};
 use crate::runtime::panes::ResourceRoot;
 use sodashitsu_persist::{Error, Kind, Result, Stage, operation::Context};
-use sodashitsu_protocol::resource_monitor::{MAX_PROCESSES, SAFE_INTEGER, System};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs::OpenOptions,
-    io::Read,
-    os::unix::fs::OpenOptionsExt,
-    time::{Instant, SystemTime, UNIX_EPOCH},
-};
+#[cfg(target_os = "linux")]
+use sodashitsu_protocol::resource_monitor::MAX_PROCESSES;
+use sodashitsu_protocol::resource_monitor::{SAFE_INTEGER, System};
+use std::collections::BTreeSet;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+#[cfg(target_os = "linux")]
+use std::{collections::BTreeMap, fs::OpenOptions, io::Read, os::unix::fs::OpenOptionsExt};
 
 const FILE_LIMIT: usize = 64 * 1024;
 const PID_LIMIT: usize = 4096;
@@ -31,6 +33,7 @@ pub(super) struct Sample {
     pub proofs: Vec<(uuid::Uuid, uuid::Uuid, u32, u64)>,
 }
 
+#[cfg(target_os = "linux")]
 fn read(path: &str) -> Option<String> {
     let flags =
         rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::CLOEXEC;
@@ -48,6 +51,7 @@ fn read(path: &str) -> Option<String> {
     }
     String::from_utf8(bytes).ok()
 }
+#[cfg(target_os = "linux")]
 fn stat(pid: u32) -> Option<Stat> {
     let stat = parse::process_stat(read(&format!("/proc/{pid}/stat"))?.as_bytes())?;
     (stat.pid == pid).then_some(stat)
@@ -60,10 +64,12 @@ fn clean_hostname(value: &str) -> Option<String> {
     (!value.is_empty() && value.len() <= 255 && !value.chars().any(char::is_control))
         .then(|| value.to_owned())
 }
+#[cfg(target_os = "linux")]
 fn number(value: &str) -> Option<f64> {
     let value = value.parse::<f64>().ok()?;
     (value.is_finite() && value >= 0.0 && value <= SAFE_INTEGER as f64).then_some(value)
 }
+#[cfg(target_os = "linux")]
 fn physical_cpus(text: &str) -> Option<u32> {
     let mut cores = BTreeSet::new();
     let mut processors = 0usize;
@@ -96,6 +102,7 @@ fn unavailable() -> Error {
     Error::new(Kind::Unsupported, Stage::Read)
 }
 
+#[cfg(target_os = "linux")]
 fn ancestry(
     row: &Stat,
     all: &BTreeMap<u32, Stat>,
@@ -130,6 +137,7 @@ fn ancestry(
     None
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn sample(
     context: &Context,
     roots: &[ResourceRoot],
@@ -391,6 +399,7 @@ mod tests {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn verify(
     context: &Context,
     sample: &Sample,
@@ -416,4 +425,94 @@ pub(super) fn verify(
         }
     }
     Ok(valid)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn sample(
+    context: &Context,
+    _roots: &[ResourceRoot],
+    include_processes: bool,
+) -> Result<Sample> {
+    context.ensure_live()?;
+    let sampled_at_ms = u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| unavailable())?
+            .as_millis(),
+    )
+    .ok()
+    .and_then(bounded_u64)
+    .ok_or_else(unavailable)?;
+    let at = Instant::now();
+    let cpu_count = std::thread::available_parallelism()
+        .ok()
+        .and_then(|n| u32::try_from(n.get()).ok());
+    let hostname = std::env::var("COMPUTERNAME")
+        .ok()
+        .and_then(|v| clean_hostname(&v));
+    #[cfg(windows)]
+    let (memory_total_bytes, memory_available_bytes, uptime_seconds, cpu) = {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::SystemInformation::{
+            GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+        };
+        use windows_sys::Win32::System::Threading::GetSystemTimes;
+        let mut mem: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        mem.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        let (total, avail) = if unsafe { GlobalMemoryStatusEx(&mut mem) } != 0 {
+            (bounded_u64(mem.ullTotalPhys), bounded_u64(mem.ullAvailPhys))
+        } else {
+            (None, None)
+        };
+        let uptime = Some((unsafe { GetTickCount64() } as f64) / 1000.0);
+        let mut idle: FILETIME = unsafe { std::mem::zeroed() };
+        let mut kernel: FILETIME = unsafe { std::mem::zeroed() };
+        let mut user: FILETIME = unsafe { std::mem::zeroed() };
+        let ft = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | (f.dwLowDateTime as u64);
+        let cpu = if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0 {
+            let idle_v = ft(idle);
+            let kernel_v = ft(kernel);
+            let user_v = ft(user);
+            Cpu::from_windows(user_v, kernel_v.saturating_sub(idle_v), idle_v)
+        } else {
+            None
+        };
+        (total, avail, uptime, cpu)
+    };
+    #[cfg(not(windows))]
+    let (memory_total_bytes, memory_available_bytes, uptime_seconds, cpu) =
+        (None, None, None, None);
+    let system = System {
+        version: 1,
+        sampled_at_ms,
+        cpu_percent: None,
+        cpu_count,
+        physical_cpu_count: None,
+        memory_total_bytes,
+        memory_available_bytes,
+        server_rss_bytes: None,
+        uptime_seconds,
+        load_average: None,
+        hostname,
+        is_wsl: false,
+    };
+    Ok(Sample {
+        system,
+        cpu,
+        at,
+        processes: include_processes.then(Vec::new),
+        partial: false,
+        server_start: 0,
+        proofs: Vec::new(),
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn verify(
+    context: &Context,
+    _sample: &Sample,
+    _roots: &[ResourceRoot],
+) -> Result<BTreeSet<uuid::Uuid>> {
+    context.ensure_live()?;
+    Ok(BTreeSet::new())
 }

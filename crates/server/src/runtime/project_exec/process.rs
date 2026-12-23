@@ -1,4 +1,6 @@
+#[cfg(target_os = "linux")]
 use crate::runtime::child_group::ChildGroup;
+#[cfg(target_os = "linux")]
 use nix::{
     errno::Errno,
     fcntl::{FcntlArg, OFlag, fcntl},
@@ -8,13 +10,18 @@ use sodashitsu_persist::{Error, Kind, operation::Context};
 use sodashitsu_tasks::machine_operator::project_exec::{
     CommandText as Script, OUTPUT_BYTES as OUTPUT_LIMIT,
 };
+#[cfg(target_os = "linux")]
+use std::io::ErrorKind;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+#[cfg(target_os = "linux")]
+use std::os::{
+    fd::AsFd,
+    unix::process::{CommandExt, ExitStatusExt},
+};
 use std::{
     ffi::OsStr,
-    io::{ErrorKind, Read},
-    os::{
-        fd::AsFd,
-        unix::process::{CommandExt, ExitStatusExt},
-    },
+    io::Read,
     path::Path,
     process::{Child, Command, Stdio},
     time::Duration,
@@ -76,13 +83,26 @@ pub(super) fn run(
     home: &Path,
     spawn: impl FnOnce(&mut Command) -> sodashitsu_persist::Result<Child>,
 ) -> Result<Completion, Failure> {
-    run_shell(
-        context,
-        restricted_shell(Path::new("/bin/sh"), path, home),
-        "-c",
-        script.as_str(),
-        spawn,
-    )
+    #[cfg(target_os = "linux")]
+    {
+        run_shell(
+            context,
+            restricted_shell(Path::new("/bin/sh"), path, home),
+            "-c",
+            script.as_str(),
+            spawn,
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut command = Command::new("powershell.exe");
+        command
+            .env("PATH", path)
+            .env("USERPROFILE", home)
+            .env("HOME", home)
+            .args(["-NoProfile", "-NonInteractive", "-Command", script.as_str()]);
+        run_shell_windows(context, command, spawn)
+    }
 }
 
 pub(in crate::runtime) fn run_workspace(
@@ -90,9 +110,101 @@ pub(in crate::runtime) fn run_workspace(
     script: &str,
     spawn: impl FnOnce(&mut Command) -> sodashitsu_persist::Result<Child>,
 ) -> Result<Completion, Failure> {
-    run_shell(context, Command::new("/bin/sh"), "-lc", script, spawn)
+    #[cfg(target_os = "linux")]
+    {
+        run_shell(context, Command::new("/bin/sh"), "-lc", script, spawn)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut command = Command::new("powershell.exe");
+        command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+        run_shell_windows(context, command, spawn)
+    }
 }
 
+#[cfg(not(target_os = "linux"))]
+fn read_bounded(mut reader: impl Read + Send + 'static) -> std::thread::JoinHandle<Output> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut truncated = false;
+        let mut buf = [0u8; 4096];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if bytes.len() < OUTPUT_LIMIT {
+                        let take = (OUTPUT_LIMIT - bytes.len()).min(n);
+                        bytes.extend_from_slice(&buf[..take]);
+                        if take < n {
+                            truncated = true;
+                        }
+                    } else {
+                        truncated = true;
+                    }
+                }
+            }
+        }
+        Output {
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+            truncated,
+        }
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_shell_windows(
+    context: &Context,
+    mut command: Command,
+    spawn: impl FnOnce(&mut Command) -> sodashitsu_persist::Result<Child>,
+) -> Result<Completion, Failure> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    command.creation_flags(0x0000_0200 | 0x0800_0000);
+    let mut child = match context.ensure_live().and_then(|()| spawn(&mut command)) {
+        Ok(child) => child,
+        Err(error) => {
+            return stop_reason(error)
+                .map(Completion::stopped)
+                .map_err(Failure::Start);
+        }
+    };
+    let stdout_thread = child.stdout.take().map(read_bounded);
+    let stderr_thread = child.stderr.take().map(read_bounded);
+    let termination = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Termination::Exited(status.code().unwrap_or(-1)),
+            Ok(None) => {
+                if let Err(error) = context.ensure_live() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break stop_reason(error).map_err(Failure::Context)?;
+                }
+                std::thread::sleep(Duration::from_millis(WAIT_MS as u64));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Failure::Capture);
+            }
+        }
+    };
+    let stdout = stdout_thread
+        .and_then(|t| t.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_thread
+        .and_then(|t| t.join().ok())
+        .unwrap_or_default();
+    Ok(Completion {
+        termination,
+        stdout,
+        stderr,
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn restricted_shell(shell: &Path, path: &OsStr, home: &Path) -> Command {
     let mut command = Command::new(shell);
     command
@@ -103,6 +215,7 @@ fn restricted_shell(shell: &Path, path: &OsStr, home: &Path) -> Command {
     command
 }
 
+#[cfg(target_os = "linux")]
 fn run_shell(
     context: &Context,
     mut command: Command,
@@ -127,6 +240,7 @@ fn run_shell(
     collect(context, child)
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Default)]
 struct Capture {
     bytes: Vec<u8>,
@@ -134,6 +248,7 @@ struct Capture {
     truncated: bool,
 }
 
+#[cfg(target_os = "linux")]
 impl Capture {
     fn read(&mut self, pipe: &mut impl Read, buffer: &mut [u8]) -> Result<(), Failure> {
         match pipe.read(buffer) {
@@ -162,6 +277,7 @@ impl Capture {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn collect(context: &Context, child: Child) -> Result<Completion, Failure> {
     let mut group = ChildGroup::new(child);
     let mut stdout = Capture::default();
@@ -192,6 +308,7 @@ fn collect(context: &Context, child: Child) -> Result<Completion, Failure> {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn running(check: sodashitsu_persist::Result<()>, group: &mut ChildGroup) -> Result<bool, Failure> {
     if let Err(error) = check {
         stop_reason(error).map_err(Failure::Context)?;
@@ -201,6 +318,7 @@ fn running(check: sodashitsu_persist::Result<()>, group: &mut ChildGroup) -> Res
     Ok(true)
 }
 
+#[cfg(target_os = "linux")]
 fn receive(
     context: &Context,
     group: &mut ChildGroup,

@@ -9,14 +9,12 @@ use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
 /// Orders a pane's transition out of its run with a nonblocking transport poll.
-#[cfg(target_os = "linux")]
 #[derive(Default)]
 pub(in crate::runtime) struct RunSendGate {
     closed: Mutex<bool>,
     changed: Notify,
 }
 
-#[cfg(target_os = "linux")]
 impl RunSendGate {
     pub(in crate::runtime) fn close(&self) {
         let newly_closed = self
@@ -172,7 +170,6 @@ impl Clients {
     pub fn status(&self) -> Status {
         *self.status.borrow()
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn while_running<T>(&self, publish: impl FnOnce() -> Option<T>) -> Option<T> {
         let status = self.status.borrow();
         if *status != Status::Running {
@@ -181,7 +178,6 @@ impl Clients {
         publish()
     }
     /// Take a short-lived launch guard without waiting after a filesystem check.
-    #[cfg(target_os = "linux")]
     pub(super) fn try_while_running<T>(&self, launch: impl FnOnce() -> Result<T>) -> Result<T> {
         let state = self.state.try_lock().map_err(|error| match error {
             std::sync::TryLockError::WouldBlock => Error::Busy,

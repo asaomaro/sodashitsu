@@ -1,5 +1,4 @@
 //! One native owner of current state, authentication and bounded native transport.
-#[cfg(target_os = "linux")]
 mod agent_integrations;
 #[cfg(target_os = "linux")]
 mod agent_summary;
@@ -21,7 +20,6 @@ mod child_group;
 mod clipboard_images;
 #[cfg(target_os = "linux")]
 mod copilot_fork;
-#[cfg(target_os = "linux")]
 mod custom_commands;
 #[cfg(target_os = "linux")]
 mod desktop_conversation;
@@ -55,15 +53,11 @@ mod preview_http;
 mod preview_socket;
 #[cfg(target_os = "linux")]
 mod preview_stream;
-#[cfg(target_os = "linux")]
 mod project_exec;
 #[cfg(target_os = "linux")]
 mod questions;
-#[cfg(target_os = "linux")]
 mod reminders;
-#[cfg(target_os = "linux")]
 mod resource_monitor;
-#[cfg(target_os = "linux")]
 mod schedules;
 #[cfg(target_os = "linux")]
 mod session_tools;
@@ -172,7 +166,6 @@ impl Config {
 }
 #[derive(Clone)]
 struct Shared {
-    #[cfg(target_os = "linux")]
     agent_integrations: agent_integrations::Service,
     assistant_settings: Arc<assistant_settings::Service>,
     auth: AuthService,
@@ -218,11 +211,9 @@ struct Shared {
     desktop_owner: Arc<desktop_share::Owner>,
     #[cfg(target_os = "linux")]
     cdp: Arc<cdp_share::Service>,
-    #[cfg(target_os = "linux")]
     custom_commands: Arc<custom_commands::Service>,
     #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
-    #[cfg(target_os = "linux")]
     resource_monitor: Arc<resource_monitor::Broker>,
     #[cfg(target_os = "linux")]
     session_tools: Arc<session_tools::Service>,
@@ -240,9 +231,7 @@ struct Shared {
     desktop_engines: Vec<sodashitsu_protocol::desktop_conversation::Engine>,
     #[cfg(target_os = "linux")]
     preview_controller: Arc<ws::PreviewController>,
-    #[cfg(target_os = "linux")]
     schedules: schedules::Broker,
-    #[cfg(target_os = "linux")]
     reminders: reminders::Broker,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
@@ -432,14 +421,11 @@ impl Server {
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
         #[cfg(target_os = "linux")]
         let notification_state = files.load_notifications().await?;
-        #[cfg(target_os = "linux")]
         let schedule_store = schedules::Store::load(files.clone(), schedules::now()?).await?;
-        #[cfg(target_os = "linux")]
         let reminder_data = files.load_reminders().await;
         #[cfg(target_os = "linux")]
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
-        #[cfg(target_os = "linux")]
         let custom_commands = custom_commands::Service::load(files.clone()).await?;
         let web_preferences =
             web_preferences::store::WebPreferencesStore::load(files.clone(), clients.clone())
@@ -555,10 +541,8 @@ impl Server {
         )
         .map_err(|_| Error::Internal)?;
         let panes = Arc::new(panes);
-        #[cfg(target_os = "linux")]
         let (schedules, scheduler) =
             schedules::Broker::prepare(schedule_store, panes.clone(), clients.clone())?;
-        #[cfg(target_os = "linux")]
         let (reminders, reminder_owner) =
             reminders::Broker::prepare(files.clone(), clients.clone(), reminder_data);
         let agents = panes.agent_context();
@@ -572,7 +556,6 @@ impl Server {
         dropped_files.prune_on_start().await;
         #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
-        #[cfg(target_os = "linux")]
         let resource_monitor = resource_monitor::Broker::new(clients.clone());
         #[cfg(target_os = "linux")]
         let session_tools = session_tools::Service::new(files.clone(), clients.clone());
@@ -602,10 +585,8 @@ impl Server {
         #[cfg(target_os = "linux")]
         let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
-            #[cfg(target_os = "linux")]
             custom_commands,
             login_attempts: Arc::default(),
-            #[cfg(target_os = "linux")]
             agent_integrations: agent_integrations::Service::new(),
             assistant_settings,
             agents,
@@ -622,7 +603,6 @@ impl Server {
             cdp,
             #[cfg(target_os = "linux")]
             agent_usage,
-            #[cfg(target_os = "linux")]
             resource_monitor,
             #[cfg(target_os = "linux")]
             session_tools,
@@ -642,9 +622,7 @@ impl Server {
             desktop_engines,
             #[cfg(target_os = "linux")]
             preview_controller: Arc::default(),
-            #[cfg(target_os = "linux")]
             schedules,
-            #[cfg(target_os = "linux")]
             reminders,
             auth,
             clients: clients.clone(),
@@ -776,7 +754,12 @@ impl Server {
             }
             #[cfg(not(target_os = "linux"))]
             {
-                transport::run(listener, owned, tls.map(|tls| tls.acceptor)).await
+                let schedules = tokio::spawn(scheduler.run());
+                let reminders = tokio::spawn(reminder_owner.run());
+                let report = transport::run(listener, owned, tls.map(|tls| tls.acceptor)).await;
+                schedules.abort();
+                reminders.abort();
+                report
             }
         });
         Ok(ServerHandle {

@@ -21,9 +21,7 @@ use std::{
 };
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
-#[cfg(target_os = "linux")]
 const SCHEDULE_FILE: &str = "schedules.json";
-#[cfg(target_os = "linux")]
 const REMINDERS_FILE: &str = "desktop-reminders.json";
 #[cfg(target_os = "linux")]
 const NOTIFICATIONS_FILE: &str = "notifications.json";
@@ -344,7 +342,6 @@ impl StateFiles {
     pub(super) fn directory(&self) -> &Path {
         &self.lease.directory
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn directory_identity(&self) -> Identity {
         self.lease.identity
     }
@@ -552,7 +549,6 @@ impl StateFiles {
         }
         result
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn load_custom_commands(
         &self,
     ) -> Result<(Option<Vec<u8>>, Option<String>, Option<String>)> {
@@ -1230,7 +1226,6 @@ impl StateFiles {
         );
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn load_reminders(&self) -> Result<super::reminders::Document> {
         let files = self.clone();
         let operation = self
@@ -1248,7 +1243,6 @@ impl StateFiles {
         settle(operation).await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn save_reminders(&self, bytes: Vec<u8>) -> Result<()> {
         let serial = self.writer.clone().lock_owned().await;
         let files = self.clone();
@@ -1287,7 +1281,6 @@ impl StateFiles {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn load_schedules(&self) -> Result<sodashitsu_schedules::Document> {
         use sodashitsu_schedules::{Document, MAX_DOCUMENT_BYTES};
 
@@ -1300,7 +1293,6 @@ impl StateFiles {
         .await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn save_schedules(
         &self,
         document: Arc<sodashitsu_schedules::Document>,

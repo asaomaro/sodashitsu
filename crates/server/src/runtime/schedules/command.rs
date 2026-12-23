@@ -10,8 +10,9 @@ use sodashitsu_persist::{
     operation::{OperationPool, Outcome},
 };
 use sodashitsu_schedules::{ACTIVE_LIMIT, Action, Completion, Id, Run};
+#[cfg(unix)]
+use std::os::fd::{AsFd, OwnedFd};
 use std::{
-    os::fd::{AsFd, OwnedFd},
     path::PathBuf,
     sync::{Arc, TryLockError},
     time::Duration,
@@ -38,6 +39,7 @@ pub(super) struct Target {
     location: Location,
     identity: Identity,
     // Holding this descriptor prevents reuse of the old inode before launch.
+    #[cfg(unix)]
     _directory: OwnedFd,
 }
 
@@ -75,6 +77,7 @@ impl Commands {
                     DirectoryPolicy::project(),
                 )?;
                 let identity = parent.identity();
+                #[cfg(unix)]
                 let directory = parent
                     .as_fd()
                     .try_clone_to_owned()
@@ -82,6 +85,7 @@ impl Commands {
                 Ok(Target {
                     location,
                     identity,
+                    #[cfg(unix)]
                     _directory: directory,
                 })
             })
@@ -128,7 +132,13 @@ impl Commands {
                     before_authority();
                 }
                 loop {
+                    #[cfg(target_os = "linux")]
                     let spawn = parent.prepare_spawn(context, command)?;
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        parent.verify_current(context)?;
+                        command.current_dir(&location.path);
+                    }
                     // A contended guard never delays the launch after its last
                     // filesystem check. Retry outside all guards, then check the
                     // current physical name again before the next attempt.
@@ -148,7 +158,16 @@ impl Commands {
                                 if let Some(before_spawn) = &before_spawn {
                                     before_spawn();
                                 }
-                                Ok(spawn.launch())
+                                #[cfg(target_os = "linux")]
+                                {
+                                    Ok(spawn.launch())
+                                }
+                                #[cfg(not(target_os = "linux"))]
+                                {
+                                    Ok(command
+                                        .spawn()
+                                        .map_err(|e| PersistError::from_io(e, Stage::Open)))
+                                }
                             },
                         )
                     });

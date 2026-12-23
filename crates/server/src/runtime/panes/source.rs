@@ -114,7 +114,6 @@ impl Source {
         Ok((current.document.clone(), epoch))
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn command_location(
         &self,
         workspace: uuid::Uuid,
@@ -126,7 +125,6 @@ impl Source {
 
     /// Keep the selected command cwd current through spawn. This lock covers
     /// only the synchronous action, never persistence, collection or a reply.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_command_location<T>(
         &self,
         workspace: uuid::Uuid,

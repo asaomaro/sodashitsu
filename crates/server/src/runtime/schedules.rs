@@ -6,6 +6,7 @@ use std::{
 };
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 
+#[cfg(target_os = "linux")]
 mod agent;
 mod command;
 mod owner;

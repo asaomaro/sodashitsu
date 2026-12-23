@@ -9,7 +9,7 @@ publish.workspace = true
 default = ["runtime"]
 auth = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:base64", "dep:sha2", "dep:getrandom", "dep:subtle", "dep:uuid", "dep:ring", "dep:data-encoding", "dep:url"]
 test-support = ["auth"]
-runtime = ["auth", "dep:imagesize", "dep:sodashitsu-tui", "dep:sodashitsu-preview-helper", "dep:sodashitsu-management-client", "dep:sodashitsu-machines", "dep:sodashitsu-schedules", "dep:sodashitsu-agent-observation", "dep:sodashitsu-agent-usage", "dep:sodashitsu-work-inspection", "dep:sodashitsu-workspace-files", "dep:sodashitsu-tasks", "dep:sodashitsu-artifacts", "dep:sodashitsu-apps", "dep:sodashitsu-display", "dep:sodashitsu-protocol", "dep:sodashitsu-extension-host", "dep:sodashitsu-extension-package", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:tokio-tungstenite", "dep:nix", "dep:rustix", "tokio/net", "tokio/io-util", "tokio/process", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:rustls-native-certs", "dep:url", "dep:tokio-rustls", "dep:zeroize", "dep:tempfile", "dep:toml", "dep:sodashitsu-pty", "dep:sodashitsu-terminal", "dep:futures-util", "dep:rusqlite", "dep:jiff"]
+runtime = ["auth", "dep:imagesize", "dep:sodashitsu-tui", "dep:sodashitsu-preview-helper", "dep:sodashitsu-management-client", "dep:sodashitsu-machines", "dep:sodashitsu-schedules", "dep:sodashitsu-agent-observation", "dep:sodashitsu-agent-usage", "dep:sodashitsu-work-inspection", "dep:sodashitsu-workspace-files", "dep:sodashitsu-tasks", "dep:sodashitsu-artifacts", "dep:sodashitsu-apps", "dep:sodashitsu-display", "dep:sodashitsu-protocol", "dep:sodashitsu-extension-host", "dep:sodashitsu-extension-package", "dep:sodashitsu-persist", "dep:sodashitsu-domain", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:tokio-tungstenite", "dep:nix", "dep:rustix", "dep:windows-sys", "tokio/net", "tokio/io-util", "tokio/process", "tokio/signal", "tokio/rt-multi-thread", "dep:rustls", "dep:rustls-native-certs", "dep:url", "dep:tokio-rustls", "dep:zeroize", "dep:tempfile", "dep:toml", "dep:sodashitsu-pty", "dep:sodashitsu-terminal", "dep:futures-util", "dep:rusqlite", "dep:jiff"]
 
 [dependencies]
 imagesize = { version = "=0.15.0", optional = true }
@@ -50,18 +50,21 @@ tokio-tungstenite = { version = "=0.29.0", default-features = false, features = 
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"], optional = true }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"], optional = true }
 zeroize = { version = "=1.9.1", optional = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 jiff = { version = "=0.2.45", default-features = false, features = ["std", "tzdb-zoneinfo"], optional = true }
 rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled", "limits"], optional = true }
+rustls-native-certs = { version = "=0.8.5", optional = true }
+tempfile = { version = "=3.27.0", optional = true }
+toml = { version = "=1.2.1", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 sodashitsu-tui = { path = "../tui", optional = true }
 sodashitsu-preview-helper = { workspace = true, optional = true }
 sodashitsu-management-client = { workspace = true, optional = true }
-rustls-native-certs = { version = "=0.8.5", optional = true }
 nix = { version = "=0.31.3", features = ["fs", "user", "signal", "process", "poll"], optional = true }
 rustix = { version = "=1.1.6", features = ["fs", "process", "param"], optional = true }
-tempfile = { version = "=3.27.0", optional = true }
-toml = { version = "=1.2.1", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 nix = { version = "=0.31.3", features = ["ptrace"] }

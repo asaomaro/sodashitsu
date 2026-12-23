@@ -6,6 +6,17 @@ pub(super) struct Cpu {
     fields: [u64; 8],
 }
 
+#[cfg(not(target_os = "linux"))]
+impl Cpu {
+    pub(super) fn from_windows(user: u64, kernel_busy: u64, idle: u64) -> Option<Self> {
+        let fields = [user, 0, kernel_busy, idle, 0, 0, 0, 0];
+        fields
+            .iter()
+            .try_fold(0u64, |sum, value| sum.checked_add(*value))?;
+        Some(Self { fields })
+    }
+}
+
 pub(super) fn host_cpu(text: &str) -> Option<Cpu> {
     let mut fields = text.lines().next()?.split_ascii_whitespace();
     if fields.next()? != "cpu" {

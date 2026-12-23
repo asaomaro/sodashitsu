@@ -154,6 +154,7 @@ impl Service {
             .await
             .map_err(|_| Error::Internal)?
     }
+    #[cfg(target_os = "linux")]
     pub async fn shell(
         self: &Arc<Self>,
         definition: Definition,
@@ -163,10 +164,11 @@ impl Service {
         grant: crate::runtime::lifecycle::ConnectionGrant,
         source: Option<crate::runtime::panes::BindingRun>,
     ) -> Result<()> {
-        use std::{
-            os::unix::process::CommandExt,
-            process::{Command, Stdio},
-        };
+        #[cfg(unix)]
+        use std::os::unix::process::CommandExt;
+        #[cfg(windows)]
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
         let permit = self
             .shell_slots
             .clone()
@@ -193,9 +195,20 @@ impl Service {
                     let _ = send.send(Err(Error::Conflict));
                     return;
                 }
-                let mut command = Command::new("/bin/sh");
+                #[cfg(unix)]
+                let mut command = {
+                    let mut command = Command::new("/bin/sh");
+                    command.args(["-lc", &definition.command]);
+                    command
+                };
+                #[cfg(windows)]
+                let mut command = {
+                    let mut command = Command::new("powershell.exe");
+                    command.args(["-NoProfile", "-Command", &definition.command]);
+                    command.creation_flags(0x0000_0200 | 0x0800_0000);
+                    command
+                };
                 command
-                    .args(["-lc", &definition.command])
                     .current_dir(cwd)
                     .env_clear()
                     .envs(environment)
@@ -204,6 +217,7 @@ impl Service {
                     .stderr(Stdio::null());
                 // SAFETY: the child executes only the async-signal-safe setsid syscall
                 // before exec; no allocation, locks or shared runtime state are touched.
+                #[cfg(unix)]
                 unsafe {
                     command.pre_exec(|| {
                         rustix::process::setsid()
