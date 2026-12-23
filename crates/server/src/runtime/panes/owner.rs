@@ -114,7 +114,6 @@ enum Control {
     #[cfg(target_os = "linux")]
     PromptInput(PromptInput),
     Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<bool>>),
-    #[cfg(target_os = "linux")]
     Grid(
         ConnectionGrant,
         uuid::Uuid,
@@ -1233,7 +1232,6 @@ impl Handle {
     pub fn finished(&self) -> bool {
         self.completed.borrow().is_some() || self.task.as_ref().is_none_or(JoinHandle::is_finished)
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn accepts_invocation(&self) -> bool {
         !*self.stop.borrow() && !self.send.is_closed() && !self.finished()
     }
@@ -1425,7 +1423,6 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn grid(
         &self,
         grant: ConnectionGrant,
@@ -3050,7 +3047,6 @@ fn apply_grid(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 struct GridLease {
     grant: ConnectionGrant,
     id: uuid::Uuid,
@@ -3062,7 +3058,6 @@ struct GridLease {
     ordinary: Option<(ConnectionGrant, Geometry)>,
 }
 
-#[cfg(target_os = "linux")]
 async fn wait_grid_change(grid: &mut Option<GridLease>) {
     match grid {
         Some(lease) => {
@@ -3070,10 +3065,6 @@ async fn wait_grid_change(grid: &mut Option<GridLease>) {
         }
         None => std::future::pending().await,
     }
-}
-#[cfg(not(target_os = "linux"))]
-async fn wait_grid_change(_: &mut ()) {
-    std::future::pending().await
 }
 
 async fn run(
@@ -3101,10 +3092,7 @@ async fn run(
     let mut prompt = PromptVerification::default();
     let mut pending_bytes = 0usize;
     let mut pending_since = None;
-    #[cfg(target_os = "linux")]
     let mut grid: Option<GridLease> = None;
-    #[cfg(not(target_os = "linux"))]
-    let mut grid = ();
     let mut closing = false;
     let mut error = None;
     #[cfg(all(test, target_os = "linux"))]
@@ -3131,7 +3119,6 @@ async fn run(
                 }
             }
         }
-        #[cfg(target_os = "linux")]
         if !closing
             && grid.as_ref().is_some_and(|lease| {
                 now >= lease.expires || lease.grant.check().is_err() || *lease.cancel.borrow()
@@ -3502,7 +3489,6 @@ async fn run(
                         if matches!(result, Err(Error::Internal)){error=Some("resize_incomplete");closing=true;controls.close();pty.stop();}
                         let _=reply.send(result);
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::Grid(grant,id,action,reply))=>{
                         let valid = grant.normal_session() && !id.is_nil();
                         let same = grid.as_ref().is_some_and(|g| g.id==id && g.grant.id()==grant.id());
@@ -3642,7 +3628,6 @@ async fn run(
             }
             #[cfg(target_os = "linux")]
             Control::PromptInput(input) => input.reply_with(Err(Error::Conflict)),
-            #[cfg(target_os = "linux")]
             Control::Grid(_, _, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }

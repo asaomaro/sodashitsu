@@ -1,21 +1,14 @@
 mod agents;
 mod login_settings;
-#[cfg(target_os = "linux")]
 mod pane_arrangement;
-#[cfg(target_os = "linux")]
 #[path = "http/pane_management.rs"]
 mod pane_management;
-#[cfg(target_os = "linux")]
 mod pane_transfer;
-#[cfg(target_os = "linux")]
 #[path = "http/tab_management.rs"]
 mod tab_management;
-#[cfg(target_os = "linux")]
 mod web_management;
-#[cfg(target_os = "linux")]
 #[path = "http/workspace_management.rs"]
 mod workspace_management;
-#[cfg(target_os = "linux")]
 #[path = "http/workspace_organization.rs"]
 mod workspace_organization;
 #[cfg(target_os = "linux")]
@@ -289,18 +282,17 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     let allow = response.headers().get(header::ALLOW).cloned();
     let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
     let mut response = if status.is_client_error() || status.is_server_error() {
-        #[cfg(target_os = "linux")]
         let machine = workspace_organization::sanitize(&response)
-            .or_else(|| worktree_management::sanitize(&response))
             .or_else(|| tab_management::sanitize(&response))
-            .or_else(|| pane_transfer::sanitize(&response))
+            .or_else(|| pane_transfer::sanitize(&response));
+        #[cfg(target_os = "linux")]
+        let machine = machine
+            .or_else(|| worktree_management::sanitize(&response))
             .or_else(|| machines::sanitize(&response))
             .or_else(|| reminders::sanitize(&response))
             .or_else(|| clipboard_image::sanitize(&response))
             .or_else(|| dropped_file::sanitize(&response))
             .or_else(|| terminal_files::sanitize(&response));
-        #[cfg(not(target_os = "linux"))]
-        let machine: Option<Response> = None;
         machine
             .or_else(|| agents::sanitize(&response))
             .or_else(|| work::sanitize(&response))
@@ -344,33 +336,27 @@ async fn receive_body(request: Request, next: Next) -> Response {
         && request.uri().path() == sodashitsu_protocol::worktree_management::PATH
     {
         sodashitsu_protocol::worktree_management::MAX_BODY_BYTES
-    } else if cfg!(target_os = "linux")
-        && request.method() == axum::http::Method::POST
+    } else if request.method() == axum::http::Method::POST
         && request.uri().path() == "/api/v1/workspace-organization"
     {
         512 * 1024
-    } else if cfg!(target_os = "linux")
-        && request.method() == axum::http::Method::POST
+    } else if request.method() == axum::http::Method::POST
         && request.uri().path() == "/api/v1/terminal/move-pane/screen"
     {
         1024
-    } else if cfg!(target_os = "linux")
-        && request.method() == axum::http::Method::POST
+    } else if request.method() == axum::http::Method::POST
         && request.uri().path() == "/api/v1/pane-management"
     {
         sodashitsu_protocol::local_tui::MANAGE_PANE_BODY_BYTES
-    } else if cfg!(target_os = "linux")
-        && request.method() == axum::http::Method::POST
+    } else if request.method() == axum::http::Method::POST
         && request.uri().path() == "/api/v1/workspace-management"
     {
         sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_BODY_BYTES
-    } else if cfg!(target_os = "linux")
-        && request.method() == axum::http::Method::POST
+    } else if request.method() == axum::http::Method::POST
         && request.uri().path() == "/api/v1/tab-management"
     {
         sodashitsu_protocol::local_tui::MANAGE_TAB_BODY_BYTES
-    } else if cfg!(target_os = "linux")
-        && request.method() == axum::http::Method::POST
+    } else if request.method() == axum::http::Method::POST
         && (request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_TAB_PATH
             || request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_PATH
             || request.uri().path() == sodashitsu_protocol::local_tui::MANAGE_PANE_PATH
@@ -1207,12 +1193,7 @@ async fn websocket(
     })
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {
-    #[cfg(target_os = "linux")]
     let router = Router::new()
-        .route(
-            sodashitsu_protocol::worktree_management::PATH,
-            post(worktree_management::manage),
-        )
         .route(web_management::PANE_PATH, post(web_management::pane))
         .route(
             web_management::WORKSPACE_PATH,
@@ -1239,8 +1220,11 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
             "/api/v1/terminal/move-pane/screen",
             post(pane_transfer::capture),
         );
-    #[cfg(not(target_os = "linux"))]
-    let router = Router::new();
+    #[cfg(target_os = "linux")]
+    let router = router.route(
+        sodashitsu_protocol::worktree_management::PATH,
+        post(worktree_management::manage),
+    );
     complete_router(router, shared)
 }
 
@@ -1314,20 +1298,20 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
                 .post(super::desktop_share::set_settings)
                 .layer(axum::extract::DefaultBodyLimit::max(8192)),
         )
+        .merge(terminal_files::routes())
+        .merge(machines::routes())
+        .merge(clipboard_image::routes())
+        .merge(dropped_file::routes())
+        .merge(schedules::routes())
+        .merge(reminders::routes());
+    router
         .route(
             "/api/v1/assistant/settings",
             get(super::assistant_settings::get)
                 .post(super::assistant_settings::set)
                 .layer(axum::extract::DefaultBodyLimit::max(8192)),
         )
-        .merge(terminal_files::routes())
-        .merge(machines::routes())
-        .merge(clipboard_image::routes())
-        .merge(dropped_file::routes())
-        .merge(schedules::routes())
-        .merge(reminders::routes())
-        .merge(super::web_extras::routes());
-    router
+        .merge(super::web_extras::routes())
         .merge(files::routes())
         .merge(work::routes())
         .merge(agents::routes())

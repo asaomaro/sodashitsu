@@ -8,7 +8,6 @@ use axum::{
 };
 use std::sync::Arc;
 
-#[cfg(target_os = "linux")]
 pub(super) async fn create(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -42,11 +41,6 @@ pub(super) async fn create(
         Ok(value) => (StatusCode::CREATED, Json(value)).into_response(),
         Err(error) => operation_error(error),
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn create() -> StatusCode {
-    StatusCode::NOT_FOUND
 }
 
 #[cfg(all(test, target_os = "linux"))]

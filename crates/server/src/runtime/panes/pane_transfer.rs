@@ -503,37 +503,45 @@ impl State {
         let scope_digest = if old_ws == new_ws {
             hash(b"sodashitsu:transfer-same-workspace:v1\0", &old_ws)?
         } else {
-            let targets = self.worktree_targets(doc);
-            let left = targets
-                .iter()
-                .find(|t| t.origin.workspace == old_ws)
-                .ok_or(Rejection::TargetChanged)?
-                .clone();
-            let right = targets
-                .iter()
-                .find(|t| t.origin.workspace == new_ws)
-                .ok_or(Rejection::TargetChanged)?
-                .clone();
-            let (digest, compatible) = self
-                .graph_worktrees
-                .transfer_identity(
-                    left.clone(),
-                    right.clone(),
-                    old.cwd.clone().into(),
-                    target.cwd.clone().into(),
-                )
-                .await
-                .map_err(|_| Rejection::WorktreeUnavailable)?;
-            let current = self.worktree_targets(doc);
-            if !current.iter().any(|t| t.origin == left.origin)
-                || !current.iter().any(|t| t.origin == right.origin)
+            #[cfg(target_os = "linux")]
             {
-                return Err(Rejection::TargetChanged);
+                let targets = self.worktree_targets(doc);
+                let left = targets
+                    .iter()
+                    .find(|t| t.origin.workspace == old_ws)
+                    .ok_or(Rejection::TargetChanged)?
+                    .clone();
+                let right = targets
+                    .iter()
+                    .find(|t| t.origin.workspace == new_ws)
+                    .ok_or(Rejection::TargetChanged)?
+                    .clone();
+                let (digest, compatible) = self
+                    .graph_worktrees
+                    .transfer_identity(
+                        left.clone(),
+                        right.clone(),
+                        old.cwd.clone().into(),
+                        target.cwd.clone().into(),
+                    )
+                    .await
+                    .map_err(|_| Rejection::WorktreeUnavailable)?;
+                let current = self.worktree_targets(doc);
+                if !current.iter().any(|t| t.origin == left.origin)
+                    || !current.iter().any(|t| t.origin == right.origin)
+                {
+                    return Err(Rejection::TargetChanged);
+                }
+                if !compatible {
+                    return Err(Rejection::DifferentWorktree);
+                }
+                digest
             }
-            if !compatible {
-                return Err(Rejection::DifferentWorktree);
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = (old, target);
+                return Err(Rejection::WorktreeUnavailable);
             }
-            digest
         };
         let ids = s
             .workspaces

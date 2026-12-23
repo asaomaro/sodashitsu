@@ -1,6 +1,5 @@
 //! Additional Web UI endpoints: VS Code sharing settings, agent auto-resume preference,
 //! server session list, graceful server stop, and safe git worktree removal.
-#![cfg(target_os = "linux")]
 
 use crate::runtime::{Shared, http};
 use axum::{
@@ -12,11 +11,12 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::Command,
     sync::{Arc, Mutex, OnceLock},
@@ -291,14 +291,18 @@ struct WorktreeRemoveRequest {
 fn atomic_write_json(state_dir: &Path, filename: &str, bytes: &[u8]) -> std::io::Result<()> {
     let target = state_dir.join(filename);
     let tmp = state_dir.join(format!(".{filename}.{}.tmp", Uuid::new_v4().simple()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let mut file = opts.open(&tmp)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
+    #[cfg(windows)]
+    if target.exists() {
+        let _ = fs::remove_file(&target);
+    }
     fs::rename(&tmp, &target)?;
     Ok(())
 }
@@ -3041,7 +3045,15 @@ async fn stop_server(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> R
     }
     tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        let _ = nix::sys::signal::kill(nix::unistd::getpid(), nix::sys::signal::Signal::SIGTERM);
+        #[cfg(unix)]
+        {
+            let _ =
+                nix::sys::signal::kill(nix::unistd::getpid(), nix::sys::signal::Signal::SIGTERM);
+        }
+        #[cfg(not(unix))]
+        {
+            std::process::exit(0);
+        }
     });
     Json(json!({ "ok": true })).into_response()
 }

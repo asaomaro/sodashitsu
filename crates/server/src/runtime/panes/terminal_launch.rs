@@ -1,12 +1,21 @@
+#[cfg(not(target_os = "linux"))]
+use super::State;
+#[cfg(target_os = "linux")]
 use super::{Origin, State, Target};
 use crate::runtime::{Error, Result, lifecycle::ConnectionGrant};
 use sodashitsu_domain::{Direction, Edit, EditOutcome};
+#[cfg(target_os = "linux")]
 use sodashitsu_persist::operation::Outcome;
 use sodashitsu_protocol::terminal_launch::{Cwd, Intent, Reply, Request, Source};
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::time::Duration;
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Clone)]
+pub(super) struct Target {
+    pub(super) opened: PathBuf,
+}
 
 #[derive(Clone)]
 pub(super) struct LaunchDefaults {
@@ -17,6 +26,7 @@ pub(super) struct LaunchDefaults {
 impl LaunchDefaults {
     pub(super) fn capture() -> Self {
         let absolute = |p: PathBuf| p.is_absolute().then_some(p);
+        #[cfg(target_os = "linux")]
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .and_then(absolute)
@@ -26,10 +36,21 @@ impl LaunchDefaults {
                     .flatten()
                     .and_then(|u| absolute(u.dir))
             });
+        #[cfg(not(target_os = "linux"))]
+        let home = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+            .and_then(absolute);
+        #[cfg(target_os = "linux")]
         let shell = std::env::var("SHELL")
             .ok()
             .filter(|s| Path::new(s).is_absolute() && !s.contains('\0'))
             .or_else(|| Some("/bin/sh".into()));
+        #[cfg(not(target_os = "linux"))]
+        let shell = std::env::var("COMSPEC")
+            .ok()
+            .filter(|s| !s.is_empty() && !s.contains('\0'))
+            .or_else(|| Some("powershell.exe".into()));
         Self {
             current: std::env::current_dir().ok().and_then(absolute),
             home,
@@ -41,15 +62,22 @@ fn run_matches(source: &Source, last: Option<uuid::Uuid>, active: bool) -> bool 
     source.run_id == last && source.running == active
 }
 pub(super) fn usable(path: &Path) -> bool {
-    path.is_absolute()
-        && std::fs::metadata(path).is_ok_and(|m| m.is_dir())
-        && nix::unistd::faccessat(
-            nix::fcntl::AT_FDCWD,
-            path,
-            nix::unistd::AccessFlags::X_OK,
-            nix::fcntl::AtFlags::AT_EACCESS,
-        )
-        .is_ok()
+    #[cfg(target_os = "linux")]
+    {
+        path.is_absolute()
+            && std::fs::metadata(path).is_ok_and(|m| m.is_dir())
+            && nix::unistd::faccessat(
+                nix::fcntl::AT_FDCWD,
+                path,
+                nix::unistd::AccessFlags::X_OK,
+                nix::fcntl::AtFlags::AT_EACCESS,
+            )
+            .is_ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        path.is_absolute() && std::fs::metadata(path).is_ok_and(|m| m.is_dir())
+    }
 }
 pub(super) fn resolve_cwd(
     policy: &Cwd,
@@ -65,6 +93,7 @@ pub(super) fn resolve_cwd(
             .find(|p| usable(p))
     };
     let desired = match policy {
+        #[cfg(target_os = "linux")]
         Cwd::Follow { .. } => target.and_then(|t| {
             let first = t.directory(deadline).0;
             if usable(&first) {
@@ -80,6 +109,11 @@ pub(super) fn resolve_cwd(
             let saved = hint.directory(deadline).0;
             usable(&saved).then_some(saved)
         }),
+        #[cfg(not(target_os = "linux"))]
+        Cwd::Follow { .. } => {
+            let _ = deadline;
+            target.and_then(|t| usable(&t.opened).then(|| t.opened.clone()))
+        }
         Cwd::Home {} => defaults.home.clone(),
         Cwd::Current {} => defaults.current.clone(),
         Cwd::Path { path } => {
@@ -139,23 +173,31 @@ impl State {
             .and_then(|p| p.content.terminal())
             .map(|(cwd, _)| PathBuf::from(cwd))
             .ok_or(Error::Conflict)?;
-        let handle = if source.running {
-            slot.handle.as_ref()
-        } else {
-            None
-        };
-        Ok(Target {
-            origin: Origin {
-                workspace: workspace.id,
-                terminal: source.run_id.map(|run| (source.pane_id, run)),
-                cwd_hint: handle.and_then(|h| h.directory_hint()),
-                opened: saved,
-            },
-            terminal: handle.map(|h| h.directory_probe()),
-        })
+        #[cfg(target_os = "linux")]
+        {
+            let handle = if source.running {
+                slot.handle.as_ref()
+            } else {
+                None
+            };
+            Ok(Target {
+                origin: Origin {
+                    workspace: workspace.id,
+                    terminal: source.run_id.map(|run| (source.pane_id, run)),
+                    cwd_hint: handle.and_then(|h| h.directory_hint()),
+                    opened: saved,
+                },
+                terminal: handle.map(|h| h.directory_probe()),
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(Target { opened: saved })
+        }
     }
     /// Resolve the app tab's real initial worker by the same bounded cwd and
     /// shell policy used for ordinary terminal launches.
+    #[cfg(target_os = "linux")]
     pub(super) async fn app_worker(
         &self,
         document: &sodashitsu_domain::SessionDocument,
@@ -222,22 +264,34 @@ impl State {
         };
         let defaults = self.launch_defaults.clone();
         let policy = request.cwd.clone();
-        let op = self
-            .graph_worktrees
-            .operations
-            .start(Duration::from_secs(2), move |context| {
-                Ok(resolve_cwd(
-                    &policy,
-                    target.as_ref(),
-                    &defaults,
-                    context.deadline(),
-                    usable,
-                ))
+        #[cfg(target_os = "linux")]
+        let (cwd, cwd_fallback) = {
+            let op = self
+                .graph_worktrees
+                .operations
+                .start(Duration::from_secs(2), move |context| {
+                    Ok(resolve_cwd(
+                        &policy,
+                        target.as_ref(),
+                        &defaults,
+                        context.deadline(),
+                        usable,
+                    ))
+                })
+                .map_err(|_| Error::Busy)?;
+            match op.wait().await {
+                Outcome::Finished(Ok(value)) => value,
+                _ => return Err(Error::Unavailable),
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
+        let (cwd, cwd_fallback) = {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            tokio::task::spawn_blocking(move || {
+                resolve_cwd(&policy, target.as_ref(), &defaults, deadline, usable)
             })
-            .map_err(|_| Error::Busy)?;
-        let (cwd, cwd_fallback) = match op.wait().await {
-            Outcome::Finished(Ok(value)) => value,
-            _ => return Err(Error::Unavailable),
+            .await
+            .map_err(|_| Error::Unavailable)?
         };
         let cwd = cwd
             .and_then(|p| p.to_str().map(str::to_owned))

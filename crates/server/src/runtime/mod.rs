@@ -9,7 +9,6 @@ mod agents;
 mod apps;
 mod artifacts;
 mod assets;
-#[cfg(target_os = "linux")]
 mod assistant_settings;
 #[cfg(target_os = "linux")]
 pub(crate) mod bridge;
@@ -79,9 +78,7 @@ mod tls;
 mod transport;
 #[cfg(target_os = "linux")]
 pub mod voice;
-#[cfg(target_os = "linux")]
 mod web_extras;
-#[cfg(target_os = "linux")]
 mod web_preferences;
 mod work;
 #[cfg(target_os = "linux")]
@@ -177,7 +174,6 @@ impl Config {
 struct Shared {
     #[cfg(target_os = "linux")]
     agent_integrations: agent_integrations::Service,
-    #[cfg(target_os = "linux")]
     assistant_settings: Arc<assistant_settings::Service>,
     auth: AuthService,
     login_attempts: Arc<tokio::sync::Mutex<http::LoginAttempts>>,
@@ -215,7 +211,6 @@ struct Shared {
     agent_summaries: Arc<agent_summary::Service>,
     #[cfg(target_os = "linux")]
     summary_settings: agent_summary::settings::SummarySettingsStore,
-    #[cfg(target_os = "linux")]
     web_preferences: web_preferences::store::WebPreferencesStore,
     #[cfg(target_os = "linux")]
     desktop_settings: desktop_share::settings::DesktopSettingsStore,
@@ -261,6 +256,18 @@ struct Shared {
     machines: Arc<std::sync::OnceLock<machines::Handle>>,
     #[cfg(all(test, target_os = "linux"))]
     bridge_realms: Arc<std::sync::OnceLock<bridge::realm::WeakRealms>>,
+}
+impl Shared {
+    pub(super) fn is_actor(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.actor.is_some()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
 }
 /// A stopped runtime is complete only after accepted IO and client guards settle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -434,7 +441,6 @@ impl Server {
         let preferences = displays::settings::load(files.clone()).await?;
         #[cfg(target_os = "linux")]
         let custom_commands = custom_commands::Service::load(files.clone()).await?;
-        #[cfg(target_os = "linux")]
         let web_preferences =
             web_preferences::store::WebPreferencesStore::load(files.clone(), clients.clone())
                 .await?;
@@ -446,7 +452,6 @@ impl Server {
         let desktop_settings =
             desktop_share::settings::DesktopSettingsStore::load(files.clone(), clients.clone())
                 .await?;
-        #[cfg(target_os = "linux")]
         let assistant_settings = Arc::new(assistant_settings::Service::load(
             files.directory().to_owned(),
         ));
@@ -602,14 +607,12 @@ impl Server {
             login_attempts: Arc::default(),
             #[cfg(target_os = "linux")]
             agent_integrations: agent_integrations::Service::new(),
-            #[cfg(target_os = "linux")]
             assistant_settings,
             agents,
             #[cfg(target_os = "linux")]
             agent_summaries: agent_summary::Service::new(files.directory())?,
             #[cfg(target_os = "linux")]
             summary_settings,
-            #[cfg(target_os = "linux")]
             web_preferences,
             #[cfg(target_os = "linux")]
             desktop_settings,

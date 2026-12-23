@@ -114,7 +114,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn apply_transfer(
         &mut self,
         expected: Arc<SessionDocument>,
@@ -125,6 +124,7 @@ impl State {
         notice_id: Uuid,
     ) -> super::super::AppReport {
         let mut publication = None;
+        #[cfg(target_os = "linux")]
         let result = self
             .apply_change_inner(
                 expected,
@@ -135,6 +135,12 @@ impl State {
                 None,
             )
             .await;
+        #[cfg(not(target_os = "linux"))]
+        let result = {
+            let _ = (pane, old_workspace, new_workspace, notice_id);
+            self.apply_change_inner(expected, change, &mut publication)
+                .await
+        };
         super::super::AppReport {
             result,
             effect: publication

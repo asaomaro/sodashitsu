@@ -728,7 +728,7 @@ impl Worker {
                     None
                 }
             };
-            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            #[cfg(feature = "runtime")]
             self.shared.memo_invalidated.send_replace(());
             if let Some(data) = data {
                 self.save(data).await?;

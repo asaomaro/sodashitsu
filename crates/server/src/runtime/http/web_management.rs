@@ -14,7 +14,7 @@ fn authorize(
     headers: &HeaderMap,
 ) -> Result<crate::runtime::lifecycle::ConnectionGrant, tab_management::Failure> {
     use tab_management::Failure::Rejected;
-    if shared.actor.is_some() {
+    if shared.is_actor() {
         return Err(Rejected(TabManagementRejection::Unauthorized));
     }
     let secret = session(headers, shared).ok_or(Rejected(TabManagementRejection::Unauthorized))?;

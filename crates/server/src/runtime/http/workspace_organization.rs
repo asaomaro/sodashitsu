@@ -54,7 +54,7 @@ pub(super) async fn items(State(shared): State<Arc<Shared>>, headers: HeaderMap)
         return super::failure(StatusCode::UNAUTHORIZED);
     };
     if !shared.auth.verify_normal_session(&secret)
-        || shared.actor.is_some()
+        || shared.is_actor()
         || !grant.is_normal_for(&shared.clients)
     {
         return super::failure(StatusCode::UNAUTHORIZED);
@@ -96,7 +96,7 @@ pub(super) async fn manage(
             return failure(Failure::Rejected(Rejection::Unauthorized));
         };
         if !shared.auth.verify_normal_session(&secret)
-            || shared.actor.is_some()
+            || shared.is_actor()
             || !grant.is_normal_for(&shared.clients)
         {
             return failure(Failure::Rejected(Rejection::Unauthorized));

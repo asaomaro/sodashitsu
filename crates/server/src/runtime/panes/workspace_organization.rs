@@ -178,46 +178,73 @@ impl State {
     ) -> crate::runtime::Result<Items> {
         use sha2::{Digest, Sha256};
         use sodashitsu_domain::graph_layout::Top;
-        use std::time::{Duration, Instant};
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut targets = self.worktree_targets(document);
-        self.graph_worktrees.invalidate_strict_certainty(&targets);
-        if let Some(read) = self.graph_worktrees.start_strict(&targets, deadline) {
-            let readings = read.await;
-            let now = self.worktree_targets(document);
-            if targets
-                .iter()
-                .map(|t| &t.origin)
-                .ne(now.iter().map(|t| &t.origin))
-            {
-                return Err(crate::runtime::Error::Unavailable);
+        #[cfg(target_os = "linux")]
+        let (facts, topology) = {
+            use std::time::{Duration, Instant};
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut targets = self.worktree_targets(document);
+            self.graph_worktrees.invalidate_strict_certainty(&targets);
+            if let Some(read) = self.graph_worktrees.start_strict(&targets, deadline) {
+                let readings = read.await;
+                let now = self.worktree_targets(document);
+                if targets
+                    .iter()
+                    .map(|t| &t.origin)
+                    .ne(now.iter().map(|t| &t.origin))
+                {
+                    return Err(crate::runtime::Error::Unavailable);
+                }
+                targets = now;
+                self.graph_worktrees.adopt_strict(readings, &targets);
             }
-            targets = now;
-            self.graph_worktrees.adopt_strict(readings, &targets);
-        }
-        if let Some(recheck) = self.graph_worktrees.recheck(&targets, deadline) {
-            let locations = recheck.await;
-            let now = self.worktree_targets(document);
-            if targets
-                .iter()
-                .map(|t| &t.origin)
-                .ne(now.iter().map(|t| &t.origin))
-            {
-                return Err(crate::runtime::Error::Unavailable);
+            if let Some(recheck) = self.graph_worktrees.recheck(&targets, deadline) {
+                let locations = recheck.await;
+                let now = self.worktree_targets(document);
+                if targets
+                    .iter()
+                    .map(|t| &t.origin)
+                    .ne(now.iter().map(|t| &t.origin))
+                {
+                    return Err(crate::runtime::Error::Unavailable);
+                }
+                targets = now;
+                let (changed, verified) = self
+                    .graph_worktrees
+                    .observe_strict_locations(locations, &targets);
+                if changed || !verified {
+                    return Err(crate::runtime::Error::Unavailable);
+                }
             }
-            targets = now;
-            let (changed, verified) = self
+            let facts = self
                 .graph_worktrees
-                .observe_strict_locations(locations, &targets);
-            if changed || !verified {
-                return Err(crate::runtime::Error::Unavailable);
-            }
-        }
-        let facts = self
-            .graph_worktrees
-            .strict_facts(&targets)
-            .ok_or(crate::runtime::Error::Unavailable)?;
-        let topology = self.graph_worktrees.strict_topology(document, &targets);
+                .strict_facts(&targets)
+                .ok_or(crate::runtime::Error::Unavailable)?;
+            let topology = self.graph_worktrees.strict_topology(document, &targets);
+            (facts, topology)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let (facts, topology) = {
+            let facts = document
+                .snapshot()
+                .workspaces
+                .iter()
+                .map(
+                    |w| sodashitsu_protocol::workspace_organization::WorkspaceFact {
+                        workspace_id: w.id,
+                        repo_key: None,
+                        worktree_key: None,
+                        is_main: None,
+                        representative: true,
+                        branch: None,
+                    },
+                )
+                .collect();
+            let topology: Vec<Top> = sodashitsu_domain::graph_layout::local_members(document)
+                .into_iter()
+                .map(Top::Workspace)
+                .collect();
+            (facts, topology)
+        };
         let items: Vec<ProjectedItem> = topology
             .into_iter()
             .map(|top| {

@@ -1,11 +1,9 @@
-#[cfg(target_os = "linux")]
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::runtime) struct WorkspaceCloseRequest {
     pub workspace_id: uuid::Uuid,
     pub action: WorkspaceCloseAction,
 }
-#[cfg(target_os = "linux")]
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(in crate::runtime) enum WorkspaceCloseAction {
@@ -206,7 +204,6 @@ pub(super) enum TerminalTabEdit {
     Split(sodashitsu_domain::Direction),
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(super) enum GridAction {
     Acquire(Geometry),
@@ -215,7 +212,6 @@ pub(super) enum GridAction {
 }
 
 pub(super) enum Operation {
-    #[cfg(target_os = "linux")]
     TerminalLaunch(
         sodashitsu_protocol::terminal_launch::Request,
         ConnectionGrant,
@@ -236,19 +232,15 @@ pub(super) enum Operation {
         ConnectionGrant,
         Option<ObservedNotice>,
     ),
-    #[cfg(target_os = "linux")]
     CaptureTransferScreen(uuid::Uuid, uuid::Uuid, uuid::Uuid, ConnectionGrant),
-    #[cfg(target_os = "linux")]
     TransferTerminalPane(
         sodashitsu_protocol::local_tui::TransferRequest,
         ConnectionGrant,
     ),
-    #[cfg(target_os = "linux")]
     ArrangeTerminalPane(
         sodashitsu_protocol::local_tui::ArrangementRequest,
         ConnectionGrant,
     ),
-    #[cfg(target_os = "linux")]
     ManageTerminalPane(
         sodashitsu_protocol::local_tui::PaneManagementRequest,
         ConnectionGrant,
@@ -261,21 +253,16 @@ pub(super) enum Operation {
     ),
     #[cfg(target_os = "linux")]
     CloseCustomPopup(Uuid, ConnectionGrant),
-    #[cfg(target_os = "linux")]
     ManageTerminalWorkspace(
         sodashitsu_protocol::local_tui::WorkspaceManagementRequest,
         ConnectionGrant,
     ),
-    #[cfg(target_os = "linux")]
     ManageWebWorkspaceClose(WorkspaceCloseRequest, ConnectionGrant),
-    #[cfg(target_os = "linux")]
     ManageTerminalTab(
         sodashitsu_protocol::local_tui::TabManagementRequest,
         ConnectionGrant,
     ),
-    #[cfg(target_os = "linux")]
     WorkspaceOrganization(sodashitsu_protocol::workspace_organization::Request),
-    #[cfg(target_os = "linux")]
     WorkspaceOrganizationItems(ConnectionGrant),
     #[cfg(target_os = "linux")]
     WorktreeManagement(
@@ -283,7 +270,6 @@ pub(super) enum Operation {
         ConnectionGrant,
         Arc<crate::runtime::git_history::Broker>,
     ),
-    #[cfg(target_os = "linux")]
     WorkspaceOrganizationItem(
         sodashitsu_protocol::workspace_organization::Request,
         ConnectionGrant,
@@ -315,7 +301,6 @@ pub(super) enum Operation {
     ),
     #[cfg(target_os = "linux")]
     GraphRead(ConnectionGrant),
-    #[cfg(target_os = "linux")]
     ConfirmProjection(Uuid, Uuid, ConnectionGrant),
     Start(Uuid),
     #[cfg(target_os = "linux")]
@@ -325,7 +310,6 @@ pub(super) enum Operation {
     DesktopStop(DesktopActionTarget),
     Input(Uuid, Uuid, ConnectionGrant, Vec<u8>),
     Resize(Uuid, Uuid, ConnectionGrant, Geometry),
-    #[cfg(target_os = "linux")]
     Grid(Uuid, Uuid, ConnectionGrant, Uuid, GridAction),
     Observe(
         Uuid,

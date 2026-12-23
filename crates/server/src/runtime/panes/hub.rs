@@ -25,30 +25,23 @@ pub(in crate::runtime) mod graph_remote_input;
 #[cfg(target_os = "linux")]
 #[path = "graph_remote_peers.rs"]
 mod graph_remote_peers;
-#[cfg(target_os = "linux")]
 #[path = "pane_arrangement.rs"]
 mod pane_arrangement;
-#[cfg(target_os = "linux")]
 #[path = "pane_management.rs"]
 mod pane_management;
-#[cfg(target_os = "linux")]
 #[path = "pane_transfer.rs"]
 mod pane_transfer;
 #[cfg(target_os = "linux")]
 #[path = "remote_approval_recipients.rs"]
 pub(in crate::runtime) mod remote_approval_recipients;
-#[cfg(target_os = "linux")]
 #[path = "tab_management.rs"]
 mod tab_management;
-#[cfg(target_os = "linux")]
 #[path = "terminal_launch.rs"]
 mod terminal_launch;
 #[path = "topology.rs"]
 mod topology;
-#[cfg(target_os = "linux")]
 #[path = "workspace_management.rs"]
 mod workspace_management;
-#[cfg(target_os = "linux")]
 #[path = "workspace_organization.rs"]
 mod workspace_organization;
 #[cfg(target_os = "linux")]
@@ -70,8 +63,9 @@ use super::{
     graph_sampling::{self, GraphSampling},
     graph_worktrees::{Origin, Target, Worktrees},
 };
+use crate::runtime::lifecycle::ConnectionGrant;
 #[cfg(target_os = "linux")]
-use crate::runtime::lifecycle::{ConnectionGrant, RunSendGate};
+use crate::runtime::lifecycle::RunSendGate;
 use crate::{
     auth::AuthService,
     runtime::{
@@ -630,11 +624,15 @@ impl Slot {
         self.resume_image = Some(image);
     }
 
-    #[cfg(target_os = "linux")]
     fn active_run(&self, run: Uuid) -> bool {
         self.run_id == Some(run)
             && !self.stop_pending
             && self.handle.as_ref().is_some_and(Handle::accepts_invocation)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn operator_pending(&self) -> bool {
+        false
     }
 
     #[cfg(target_os = "linux")]
@@ -855,9 +853,7 @@ pub(super) struct State {
     pub(super) graph_revision: tokio::sync::watch::Sender<GraphRevision>,
     #[cfg(target_os = "linux")]
     graph_worktrees: Worktrees,
-    #[cfg(target_os = "linux")]
     launch_defaults: terminal_launch::LaunchDefaults,
-    #[cfg(target_os = "linux")]
     theme_launch: bool,
     #[cfg(target_os = "linux")]
     command_spawn: Option<custom_commands::CommandSpawn>,
@@ -964,7 +960,6 @@ impl Drop for Guard {
         }
     }
 }
-#[cfg(target_os = "linux")]
 fn terminal_ids(tab: &sodashitsu_domain::Tab) -> impl Iterator<Item = Uuid> + '_ {
     tab.panes
         .iter()
@@ -972,13 +967,24 @@ fn terminal_ids(tab: &sodashitsu_domain::Tab) -> impl Iterator<Item = Uuid> + '_
         .map(|pane| pane.id)
 }
 
-#[cfg(target_os = "linux")]
 fn terminal_tab_digest(tab: &sodashitsu_domain::Tab) -> Result<[u8; 32]> {
     sodashitsu_domain::terminal_layout_digest(&tab.layout, tab.zoomed_pane_id, terminal_ids(tab))
         .map_err(|_| Error::Internal)
 }
 
 impl State {
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn plan_close_pane(
+        &self,
+        document: &sodashitsu_domain::SessionDocument,
+        pane: Uuid,
+    ) -> Result<sodashitsu_domain::Change> {
+        Self::plan_edit(
+            document,
+            sodashitsu_domain::Edit::ClosePane { pane_id: pane },
+        )
+    }
+
     #[cfg(target_os = "linux")]
     async fn ensure_graph_links(
         &mut self,
@@ -2503,9 +2509,7 @@ impl State {
             graph_revision: tokio::sync::watch::channel(GraphRevision::Unread).0,
             #[cfg(target_os = "linux")]
             graph_worktrees: Worktrees::new(),
-            #[cfg(target_os = "linux")]
             launch_defaults: terminal_launch::LaunchDefaults::capture(),
-            #[cfg(target_os = "linux")]
             theme_launch: false,
             #[cfg(target_os = "linux")]
             command_spawn: None,
@@ -3275,13 +3279,12 @@ impl State {
                 }
                 self.edit(edit).await
             }
-            #[cfg(target_os = "linux")]
             Operation::TerminalLaunch(request, grant) => self.terminal_launch(request, grant).await,
-            #[cfg(target_os = "linux")]
             Operation::WorkspaceOrganization(..)
             | Operation::WorkspaceOrganizationItems(..)
-            | Operation::WorkspaceOrganizationItem(..)
-            | Operation::WorktreeManagement(..) => Err(Error::Internal),
+            | Operation::WorkspaceOrganizationItem(..) => Err(Error::Internal),
+            #[cfg(target_os = "linux")]
+            Operation::WorktreeManagement(..) => Err(Error::Internal),
             Operation::App(job) => {
                 #[cfg(test)]
                 job.before_select().await;
@@ -3315,20 +3318,16 @@ impl State {
                 .create_workspace(cwd, shell)
                 .await
                 .map(|focus| json!(focus)),
-            #[cfg(target_os = "linux")]
             Operation::CaptureTransferScreen(workspace, tab, selected, grant) => {
                 self.capture_transfer_screen(workspace, tab, selected, grant)
                     .await
             }
-            #[cfg(target_os = "linux")]
             Operation::TransferTerminalPane(request, grant) => {
                 self.transfer_terminal_pane(request, grant).await
             }
-            #[cfg(target_os = "linux")]
             Operation::ArrangeTerminalPane(request, grant) => {
                 self.arrange_terminal_pane(request, grant).await
             }
-            #[cfg(target_os = "linux")]
             Operation::ManageTerminalPane(request, grant) => {
                 self.manage_terminal_pane(request, grant).await
             }
@@ -3341,15 +3340,12 @@ impl State {
                 self.popup_close(&grant, launch).await?;
                 Ok(json!({"closed":true}))
             }
-            #[cfg(target_os = "linux")]
             Operation::ManageTerminalWorkspace(request, grant) => {
                 self.manage_terminal_workspace(request, grant).await
             }
-            #[cfg(target_os = "linux")]
             Operation::ManageWebWorkspaceClose(request, grant) => {
                 self.manage_web_workspace_close(request, grant).await
             }
-            #[cfg(target_os = "linux")]
             Operation::ManageTerminalTab(request, grant) => {
                 self.manage_terminal_tab(request, grant).await
             }
@@ -3567,7 +3563,6 @@ impl State {
                 grant.check()?;
                 Ok(graph)
             }
-            #[cfg(target_os = "linux")]
             Operation::ConfirmProjection(pane, run, grant) => {
                 grant.check()?;
                 let slot = self.slots.get_mut(&pane).ok_or(Error::NotFound)?;
@@ -3714,7 +3709,6 @@ impl State {
                 }
                 Ok(json!({"resized":resized,"deferred":!resized}))
             }
-            #[cfg(target_os = "linux")]
             Operation::Grid(id, run, grant, lease, action) => {
                 if !grant.normal_session() || lease.is_nil() {
                     return Err(Error::Unauthorized);
@@ -6104,7 +6098,46 @@ impl State {
             operation => operation,
         };
         #[cfg(not(target_os = "linux"))]
-        let operation = job.operation;
+        let operation = match job.operation {
+            Operation::WorkspaceOrganizationItems(grant) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.read_organization_items(job.secret, grant).await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            Operation::WorkspaceOrganizationItem(request, grant) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.organize_workspace_granted(request, job.secret, grant)
+                        .await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            Operation::WorkspaceOrganization(request) => {
+                let result = if self.clients.status() == Status::Running
+                    && !job.secret.is_bridge()
+                    && self.auth.verify_session(Some(&job.secret))
+                {
+                    self.organize_workspace(request, job.secret).await
+                } else {
+                    Err(Error::Unauthorized)
+                };
+                let _ = job.reply.send(result);
+                return;
+            }
+            operation => operation,
+        };
         let result = if self.clients.status() == Status::Fault {
             Err(Error::Persistence)
         } else if self.auth.verify_session(Some(&job.secret)) {

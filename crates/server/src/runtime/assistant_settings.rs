@@ -1,5 +1,4 @@
 //! Native desktop assistant settings and lifecycle control (`/api/v1/assistant/settings`).
-#![cfg(target_os = "linux")]
 
 use crate::runtime::{Shared, http};
 use axum::{
@@ -9,10 +8,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::Mutex,
@@ -82,20 +82,25 @@ impl Service {
         let tmp = self
             .state_dir
             .join(format!(".{SETTINGS_FILE}.{}.tmp", Uuid::new_v4().simple()));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        opts.mode(0o600);
+        let mut file = opts.open(&tmp)?;
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
+        #[cfg(windows)]
+        if target.exists() {
+            let _ = fs::remove_file(&target);
+        }
         fs::rename(&tmp, &target)?;
         Ok(())
     }
 
     fn kill_child(child: &mut Option<Child>) {
         if let Some(mut c) = child.take() {
+            #[cfg(unix)]
             if let Ok(pid) = i32::try_from(c.id())
                 && pid > 0
             {
@@ -103,6 +108,10 @@ impl Service {
                     nix::unistd::Pid::from_raw(pid),
                     nix::sys::signal::Signal::SIGTERM,
                 );
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = c.kill();
             }
             std::thread::spawn(move || {
                 for _ in 0..20 {
@@ -242,14 +251,30 @@ impl Service {
 
     fn assistant_binary() -> Option<(PathBuf, bool)> {
         let exe = std::env::current_exe().ok()?;
-        if Self::is_wsl() {
-            let win_candidate = exe.with_file_name("soda-desktop-assistant-win.exe");
-            if win_candidate.is_file() {
-                return Some((win_candidate, true));
+        #[cfg(windows)]
+        {
+            for name in [
+                "soda-desktop-assistant.exe",
+                "soda-desktop-assistant-win.exe",
+            ] {
+                let candidate = exe.with_file_name(name);
+                if candidate.is_file() {
+                    return Some((candidate, false));
+                }
             }
+            return None;
         }
-        let candidate = exe.with_file_name("soda-desktop-assistant");
-        candidate.is_file().then_some((candidate, false))
+        #[cfg(not(windows))]
+        {
+            if Self::is_wsl() {
+                let win_candidate = exe.with_file_name("soda-desktop-assistant-win.exe");
+                if win_candidate.is_file() {
+                    return Some((win_candidate, true));
+                }
+            }
+            let candidate = exe.with_file_name("soda-desktop-assistant");
+            candidate.is_file().then_some((candidate, false))
+        }
     }
 
     fn snapshot(&self, can_configure: bool) -> SettingsReply {
@@ -340,8 +365,7 @@ pub(super) async fn get(
     let Ok(grant) = lease.grant(&shared.auth) else {
         return http::failure(StatusCode::UNAUTHORIZED);
     };
-    let local =
-        shared.actor.is_none() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let local = !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
     let can_configure = local && grant.normal_session();
     Json(shared.assistant_settings.snapshot(can_configure)).into_response()
 }
@@ -362,8 +386,7 @@ pub(super) async fn set(
     let Ok(grant) = lease.grant(&shared.auth) else {
         return http::failure(StatusCode::UNAUTHORIZED);
     };
-    let local =
-        shared.actor.is_none() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let local = !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
     if !local || !grant.normal_session() {
         return http::failure(StatusCode::FORBIDDEN);
     }

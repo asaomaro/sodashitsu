@@ -13,7 +13,6 @@ pub(in crate::runtime) enum ManagedChannel {
     Helper,
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(in crate::runtime) struct AcceptedPeer {
     remote: std::net::SocketAddr,
@@ -21,12 +20,12 @@ pub(in crate::runtime) struct AcceptedPeer {
     tls: bool,
 }
 
-#[cfg(target_os = "linux")]
 impl AcceptedPeer {
     pub(in crate::runtime) fn is_loopback(self) -> bool {
         self.remote.ip().to_canonical().is_loopback()
             && self.local.ip().to_canonical().is_loopback()
     }
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn of(socket: &tokio::net::TcpStream, tls: bool) -> Option<Self> {
         Some(Self {
             remote: socket.peer_addr().ok()?,
@@ -124,7 +123,6 @@ impl PreviewOrigin {
         self.0
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn as_str(&self) -> &str {
         self.0.to_str().expect("validated management origin")
     }

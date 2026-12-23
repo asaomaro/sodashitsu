@@ -68,7 +68,6 @@ mod questions;
 mod summary_settings;
 #[cfg(target_os = "linux")]
 mod transfer;
-#[cfg(target_os = "linux")]
 mod web_preferences;
 #[cfg(target_os = "linux")]
 pub(super) const QUESTION_RESPONSE_BYTES: usize = questions::RESPOND_BYTES;
@@ -97,6 +96,11 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
             .max(sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES)
             .max(sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES);
     }
+    #[cfg(not(target_os = "linux"))]
+    {
+        return 256 * 1024;
+    }
+    #[cfg(target_os = "linux")]
     ORDINARY_INPUT_BYTES
 }
 #[derive(Deserialize)]
@@ -246,53 +250,29 @@ enum Method {
     StateRead,
     SystemResources,
     ResourceMonitor,
-    #[cfg(target_os = "linux")]
     AgentDisplayWatch,
-    #[cfg(target_os = "linux")]
     AgentDisplaySeen,
-    #[cfg(target_os = "linux")]
     AgentIntegrationsStatus,
-    #[cfg(target_os = "linux")]
     AgentHookChange,
-    #[cfg(target_os = "linux")]
     AgentStatuslineInstall,
-    #[cfg(target_os = "linux")]
     AgentStatuslineUninstall,
-    #[cfg(target_os = "linux")]
     GraphRead,
-    #[cfg(target_os = "linux")]
     GraphScreenRead,
-    #[cfg(target_os = "linux")]
     GraphPaneOptions,
-    #[cfg(target_os = "linux")]
     GraphPaneAdd,
-    #[cfg(target_os = "linux")]
     GraphPaneReceipt,
-    #[cfg(target_os = "linux")]
     GraphPaneContinue,
-    #[cfg(target_os = "linux")]
     GraphLinksGet,
-    #[cfg(target_os = "linux")]
     GraphRemoteCatalogGet,
-    #[cfg(target_os = "linux")]
     GraphForkOriginsGet,
-    #[cfg(target_os = "linux")]
     GraphLayoutGet,
-    #[cfg(target_os = "linux")]
     GraphArrangementGet,
-    #[cfg(target_os = "linux")]
     GraphArrangementMove,
-    #[cfg(target_os = "linux")]
     GraphLinksUpdate,
-    #[cfg(target_os = "linux")]
     GraphHistory,
-    #[cfg(target_os = "linux")]
     GraphHistoryWatch,
-    #[cfg(target_os = "linux")]
     GraphHistoryUnwatch,
-    #[cfg(target_os = "linux")]
     GraphSettingsWatch,
-    #[cfg(target_os = "linux")]
     GraphSettingsUnwatch,
     GraphLimitWatch,
     GraphLimitUnwatch,
@@ -303,161 +283,83 @@ enum Method {
     AgentNameSet,
     AgentNameResolve,
     AgentStartNameStatus,
-    #[cfg(target_os = "linux")]
     DesktopConversationGet,
-    #[cfg(target_os = "linux")]
     DesktopConversationChange,
-    #[cfg(target_os = "linux")]
     DesktopConversationReceipt,
-    #[cfg(target_os = "linux")]
     AgentConversation,
-    #[cfg(target_os = "linux")]
     AgentSessionToolsWatch,
-    #[cfg(target_os = "linux")]
     AgentSessionNotes,
-    #[cfg(target_os = "linux")]
     AgentSessionTodos,
-    #[cfg(target_os = "linux")]
     AgentSessionNoteSave,
-    #[cfg(target_os = "linux")]
     AgentSessionNoteDelete,
-    #[cfg(target_os = "linux")]
     AgentConversationSourceWatch,
-    #[cfg(target_os = "linux")]
     AgentConversationSourceUnwatch,
-    #[cfg(target_os = "linux")]
     AgentUsage,
-    #[cfg(target_os = "linux")]
     AgentUsageAccounts,
-    #[cfg(target_os = "linux")]
     AgentUsageInsights,
-    #[cfg(target_os = "linux")]
     AgentUsageAccountCost,
-    #[cfg(target_os = "linux")]
     CodexSubagents,
-    #[cfg(target_os = "linux")]
     ChildHistory,
-    #[cfg(target_os = "linux")]
     ChildControl,
-    #[cfg(target_os = "linux")]
     ChildSend,
-    #[cfg(target_os = "linux")]
     ChildHistoryTranscriptOpen,
-    #[cfg(target_os = "linux")]
     ChildHistoryUsageOpen,
-    #[cfg(target_os = "linux")]
     ChildTranscriptOpen,
-    #[cfg(target_os = "linux")]
     ChildTranscriptRead,
-    #[cfg(target_os = "linux")]
     ChildTranscriptClose,
-    #[cfg(target_os = "linux")]
     ChildUsageOpen,
-    #[cfg(target_os = "linux")]
     ChildUsageRead,
-    #[cfg(target_os = "linux")]
     AgentSummary,
-    #[cfg(target_os = "linux")]
     AgentSummaryCached,
-    #[cfg(target_os = "linux")]
     AgentSummaryModels,
-    #[cfg(target_os = "linux")]
     AgentSummaryModelOptions,
-    #[cfg(target_os = "linux")]
     AgentSummaryCancel,
-    #[cfg(target_os = "linux")]
     AgentUsageAnalysisGenerate,
-    #[cfg(target_os = "linux")]
     AgentUsageAnalysisCancel,
-    #[cfg(target_os = "linux")]
     AgentSummarySettingsGet,
-    #[cfg(target_os = "linux")]
     WebPreferencesGet,
-    #[cfg(target_os = "linux")]
     WebPreferencesPatch,
-    #[cfg(target_os = "linux")]
     AgentSummarySettingsSet,
-    #[cfg(target_os = "linux")]
     AgentSessions,
-    #[cfg(target_os = "linux")]
     AgentResume,
-    #[cfg(target_os = "linux")]
     AgentForkPreview,
-    #[cfg(target_os = "linux")]
     AgentForkWorktreePreview,
-    #[cfg(target_os = "linux")]
     AgentForkWorktreeStart,
-    #[cfg(target_os = "linux")]
     AgentForkStart,
-    #[cfg(target_os = "linux")]
     AgentForkStatus,
-    #[cfg(target_os = "linux")]
     AgentForkNoticeStatus,
-    #[cfg(target_os = "linux")]
     PreviewRegister,
-    #[cfg(target_os = "linux")]
     PreviewList,
-    #[cfg(target_os = "linux")]
     PreviewStop,
-    #[cfg(target_os = "linux")]
     PreviewRemove,
-    #[cfg(target_os = "linux")]
     PreviewWatch,
-    #[cfg(target_os = "linux")]
     PreviewUnwatch,
-    #[cfg(target_os = "linux")]
     PreviewHelperAttach,
-    #[cfg(target_os = "linux")]
     PreviewHelperRenew,
-    #[cfg(target_os = "linux")]
     PreviewHelperBind,
-    #[cfg(target_os = "linux")]
     PreviewHelperSelect,
-    #[cfg(target_os = "linux")]
     PreviewHelperProbe,
-    #[cfg(target_os = "linux")]
     PreviewHelperStart,
-    #[cfg(target_os = "linux")]
     PreviewHelperStop,
-    #[cfg(target_os = "linux")]
     PreviewPrepare,
-    #[cfg(target_os = "linux")]
     PreviewHelperWork,
-    #[cfg(target_os = "linux")]
     PreviewHelperActive,
-    #[cfg(target_os = "linux")]
     PreviewCancelPrepare,
-    #[cfg(target_os = "linux")]
     PreviewHelperReady,
-    #[cfg(target_os = "linux")]
     PreviewHelperReadiness,
-    #[cfg(target_os = "linux")]
     PreviewViewReadiness,
-    #[cfg(target_os = "linux")]
     PreviewOfferList,
-    #[cfg(target_os = "linux")]
     PreviewOfferGet,
-    #[cfg(target_os = "linux")]
     PreviewViewAccept,
-    #[cfg(target_os = "linux")]
     PreviewViewStatus,
-    #[cfg(target_os = "linux")]
     PreviewViewClose,
-    #[cfg(target_os = "linux")]
     PreviewHttpBegin,
-    #[cfg(target_os = "linux")]
     PreviewHttpWrite,
-    #[cfg(target_os = "linux")]
     PreviewHttpRead,
-    #[cfg(target_os = "linux")]
     PreviewHttpCancel,
-    #[cfg(target_os = "linux")]
     PreviewWsBegin,
-    #[cfg(target_os = "linux")]
     PreviewWsWrite,
-    #[cfg(target_os = "linux")]
     PreviewWsRead,
-    #[cfg(target_os = "linux")]
     PreviewWsCancel,
     NotificationCurrent,
     NotificationConfirmOpen,
@@ -467,85 +369,50 @@ enum Method {
     NotificationLiveSubscribe,
     NotificationInboxSubscribe,
     NotificationInboxUnsubscribe,
-    #[cfg(target_os = "linux")]
     NotificationSummary,
-    #[cfg(target_os = "linux")]
     NotificationReply,
-    #[cfg(target_os = "linux")]
     NotificationReplyStatus,
-    #[cfg(target_os = "linux")]
     WorkExportStart,
-    #[cfg(target_os = "linux")]
     WorkExportRead,
-    #[cfg(target_os = "linux")]
     WorkImportStart,
-    #[cfg(target_os = "linux")]
     WorkImportChunk,
-    #[cfg(target_os = "linux")]
     WorkImportFinish,
-    #[cfg(target_os = "linux")]
     WorkImportInstall,
-    #[cfg(target_os = "linux")]
     ClipboardImageBegin,
-    #[cfg(target_os = "linux")]
     ClipboardImageChunk,
-    #[cfg(target_os = "linux")]
     ClipboardImageCommit,
-    #[cfg(target_os = "linux")]
     ClipboardImageCancel,
-    #[cfg(target_os = "linux")]
     DroppedFileBegin,
-    #[cfg(target_os = "linux")]
     DroppedFileChunk,
-    #[cfg(target_os = "linux")]
     DroppedFileCommit,
-    #[cfg(target_os = "linux")]
     DroppedFileCancel,
     TerminalTheme,
-    #[cfg(target_os = "linux")]
     CustomCommandsList,
-    #[cfg(target_os = "linux")]
     CustomCommandsReload,
-    #[cfg(target_os = "linux")]
     CustomCommandRun,
-    #[cfg(target_os = "linux")]
     CustomCommandPopupClose,
     PaneSubscribe,
     PaneUnsubscribe,
     PaneUnsubscribeAll,
     Ping,
     PaneAck,
-    #[cfg(target_os = "linux")]
     PaneConfirm,
     PaneInput,
-    #[cfg(target_os = "linux")]
     PaneGrid,
-    #[cfg(target_os = "linux")]
     MachinesSubscribe,
-    #[cfg(target_os = "linux")]
     MachinesUnsubscribe,
     DisplaySubscribe,
     DisplayFrame,
     DisplayAck,
-    #[cfg(target_os = "linux")]
     QuestionSubscribe,
-    #[cfg(target_os = "linux")]
     QuestionSubscribeSingle,
-    #[cfg(target_os = "linux")]
     QuestionSubscribeText,
-    #[cfg(target_os = "linux")]
     QuestionUnsubscribe,
-    #[cfg(target_os = "linux")]
     QuestionList,
-    #[cfg(target_os = "linux")]
     QuestionRead,
-    #[cfg(target_os = "linux")]
     QuestionMediaRead,
-    #[cfg(target_os = "linux")]
     QuestionRespond,
-    #[cfg(target_os = "linux")]
     SchedulesSubscribe,
-    #[cfg(target_os = "linux")]
     SchedulesUnsubscribe,
 }
 #[cfg(target_os = "linux")]
@@ -1290,7 +1157,6 @@ pub(super) async fn run(
     let mut agent_display = agent_display::Screen::default();
     #[cfg(target_os = "linux")]
     let mut resource_screen = resource_monitor::Screen::default();
-    #[cfg(target_os = "linux")]
     let mut web_preferences = web_preferences::Screen::default();
     #[cfg(target_os = "linux")]
     let mut custom_watch: Option<
@@ -1380,10 +1246,7 @@ pub(super) async fn run(
     type SummarySettingsEvent = summary_settings::Event;
     #[cfg(not(target_os = "linux"))]
     type SummarySettingsEvent = ();
-    #[cfg(target_os = "linux")]
     type WebPreferencesEvent = web_preferences::Event;
-    #[cfg(not(target_os = "linux"))]
-    type WebPreferencesEvent = ();
     enum Event {
         AgentDisplay,
         #[cfg(target_os = "linux")]
@@ -1514,12 +1377,7 @@ pub(super) async fn run(
                     #[cfg(not(target_os = "linux"))]
                     { std::future::pending().await }
                 }=>Event::SummarySettings(value),
-                value=async {
-                    #[cfg(target_os = "linux")]
-                    { web_preferences.next().await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
-                }=>Event::WebPreferences(value),
+                value=web_preferences.next()=>Event::WebPreferences(value),
                 value=async {
                     #[cfg(target_os = "linux")]
                     { match &mut custom_watch { Some(watch) => watch.changed().await.is_ok(), None => std::future::pending().await } }
@@ -1619,10 +1477,9 @@ pub(super) async fn run(
                     break;
                 }
             }
-            Event::WebPreferences(_value) => {
-                #[cfg(target_os = "linux")]
+            Event::WebPreferences(value) => {
                 if web_preferences
-                    .deliver(_value, &mut socket, &shared, &mut lease)
+                    .deliver(value, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
                 {
@@ -2116,9 +1973,7 @@ pub(super) async fn run(
                     Method::AgentUsage | Method::CodexSubagents | Method::ChildHistory => {
                         super::agent_usage::REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::WebPreferencesPatch => 256 * 1024,
-                    #[cfg(target_os = "linux")]
                     Method::WebPreferencesGet => 2048,
                     #[cfg(target_os = "linux")]
                     Method::AgentUsageAnalysisGenerate => 4096,
@@ -2488,7 +2343,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::WebPreferencesGet | Method::WebPreferencesPatch
@@ -2913,26 +2767,6 @@ pub(super) async fn run(
                     Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
                 );
                 let result: Result<serde_json::Value, Error> = match request.method {
-                    #[cfg(not(target_os = "linux"))]
-                    Method::SystemResources | Method::ResourceMonitor => Err(Error::Unavailable),
-                    #[cfg(not(target_os = "linux"))]
-                    Method::NotificationCurrent
-                    | Method::NotificationConfirmOpen
-                    | Method::NotificationState
-                    | Method::NotificationSubscribe
-                    | Method::NotificationUpdate
-                    | Method::NotificationLiveSubscribe
-                    | Method::NotificationInboxSubscribe
-                    | Method::NotificationInboxUnsubscribe
-                    | Method::GraphLimitWatch
-                    | Method::GraphLimitUnwatch
-                    | Method::AgentSendKeys
-                    | Method::AgentPrompt
-                    | Method::AgentPromptChecked
-                    | Method::AgentStart
-                    | Method::AgentNameSet
-                    | Method::AgentNameResolve
-                    | Method::AgentStartNameStatus => Err(Error::Unavailable),
                     #[cfg(target_os = "linux")]
                     Method::MachinesSubscribe if request.params.is_none() => {
                         if machines.is_some() {
@@ -3032,7 +2866,6 @@ pub(super) async fn run(
                             Err(Error::InvalidInput)
                         }
                     }
-                    #[cfg(target_os = "linux")]
                     Method::PaneGrid => {
                         #[derive(Deserialize)]
                         #[serde(deny_unknown_fields)]
@@ -3111,7 +2944,7 @@ pub(super) async fn run(
                                     && !pane.is_nil()
                                     && !run.is_nil()
                                     && !id.is_nil()
-                                    && shared.actor.is_none()
+                                    && !shared.is_actor()
                                     && shared.auth.verify_normal_session(&lease.secret()) =>
                             {
                                 let watch = !matches!(action, super::panes::GridAction::Release)
@@ -3160,7 +2993,6 @@ pub(super) async fn run(
                             }
                         }
                     }
-                    #[cfg(target_os = "linux")]
                     Method::PaneConfirm => {
                         let confirm = request
                             .params
@@ -3290,7 +3122,10 @@ pub(super) async fn run(
                             _ => Err(Error::InvalidInput),
                         }
                     }
+                    #[cfg(target_os = "linux")]
                     _ => Err(Error::InvalidInput),
+                    #[cfg(not(target_os = "linux"))]
+                    _ => Err(Error::Unavailable),
                 };
                 let reply = match result {
                     Ok(value) => json!({"id":request.id,"result":value}),

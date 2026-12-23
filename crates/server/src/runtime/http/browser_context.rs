@@ -57,7 +57,14 @@ fn hostname() -> Option<String> {
     valid_hostname(&value)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+fn hostname() -> Option<String> {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .and_then(|value| valid_hostname(&value))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn hostname() -> Option<String> {
     None
 }

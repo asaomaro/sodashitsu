@@ -1,4 +1,7 @@
 //! Per-management-connection interest and bounded in-flight settings save.
+#[cfg(not(target_os = "linux"))]
+use super::{ClientLease, Error, Method, Request, Shared, WebSocket};
+#[cfg(target_os = "linux")]
 use super::{
     ClientLease, Error, Method, Request, Shared, WebSocket, encode, graph, publication, wait_writer,
 };
@@ -53,7 +56,11 @@ impl Screen {
     ) -> Result<(), ()> {
         let id = request.id;
         let result = (|| {
-            if shared.actor.is_some() || !shared.auth.verify_normal_session(&lease.secret()) {
+            #[cfg(target_os = "linux")]
+            if shared.actor.is_some() {
+                return Err(Error::Unauthorized);
+            }
+            if !shared.auth.verify_normal_session(&lease.secret()) {
                 return Err(Error::Unauthorized);
             }
             let grant = lease.grant(&shared.auth)?;
@@ -93,7 +100,7 @@ impl Screen {
                 .await
             }
             Ok(None) => Ok(()),
-            Err(error) => graph::reject(id, error, socket, shared, lease).await,
+            Err(error) => reject(id, error, socket, shared, lease).await,
         }
     }
 
@@ -133,10 +140,28 @@ impl Screen {
                         )
                         .await
                     }
-                    Err(error) => graph::reject(id, error, socket, shared, lease).await,
+                    Err(error) => reject(id, error, socket, shared, lease).await,
                 }
             }
         }
+    }
+}
+
+async fn reject(
+    id: u32,
+    error: Error,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> Result<(), ()> {
+    #[cfg(target_os = "linux")]
+    {
+        graph::reject(id, error, socket, shared, lease).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let reply = json!({"id": id, "error": {"code": super::category(error)}});
+        super::json_send(socket, shared, lease, &reply, super::FRAME_BYTES).await
     }
 }
 
@@ -147,17 +172,25 @@ async fn send(
     grant: ConnectionGrant,
     value: serde_json::Value,
 ) -> Result<(), ()> {
-    let encoded = encode(&value, super::FRAME_BYTES)?;
-    wait_writer(socket, lease).await?;
-    publication::queue_connection(
-        socket,
-        shared,
-        grant,
-        Instant::now() + Duration::from_secs(3),
-        encoded,
-    )
-    .map_err(|_| ())?
-    .map_err(|_| ())?
-    .flush(socket, lease)
-    .await
+    #[cfg(target_os = "linux")]
+    {
+        let encoded = encode(&value, super::FRAME_BYTES)?;
+        wait_writer(socket, lease).await?;
+        publication::queue_connection(
+            socket,
+            shared,
+            grant,
+            Instant::now() + Duration::from_secs(3),
+            encoded,
+        )
+        .map_err(|_| ())?
+        .map_err(|_| ())?
+        .flush(socket, lease)
+        .await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = grant;
+        super::json_send(socket, shared, lease, &value, super::FRAME_BYTES).await
+    }
 }

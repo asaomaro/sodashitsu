@@ -365,7 +365,6 @@ impl ConnectionGrant {
     pub(super) fn close_preview_lease(&self) {
         self.clients.close_preview_lease(self.id);
     }
-    #[cfg(target_os = "linux")]
     pub fn is_normal_for(&self, clients: &Arc<Clients>) -> bool {
         self.belongs_to(clients) && !self.secret.is_bridge()
     }
@@ -384,7 +383,6 @@ impl ConnectionGrant {
             _ => false,
         }
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
         Arc::ptr_eq(&self.clients, clients)
     }
@@ -475,11 +473,9 @@ impl ConnectionGrant {
         publish()
     }
 
-    #[cfg(target_os = "linux")]
     pub fn cancellation(&self) -> Result<watch::Receiver<bool>> {
         self.with_entry(|entry| entry.cancelled.subscribe())
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn memo_invalidations(&self) -> watch::Receiver<()> {
         self.auth.memo_invalidations()
     }

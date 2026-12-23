@@ -222,7 +222,7 @@ impl AuthService {
             _permit: permit,
         });
         drop(state);
-        #[cfg(all(feature = "runtime", target_os = "linux"))]
+        #[cfg(feature = "runtime")]
         if resetting {
             self.0.shared.memo_invalidated.send_replace(());
         }
@@ -294,7 +294,7 @@ impl AuthService {
     }
 
     /// Wake active IO when the in-memory authority disappears before disk save.
-    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    #[cfg(feature = "runtime")]
     pub(crate) fn memo_invalidations(&self) -> tokio::sync::watch::Receiver<()> {
         self.0.shared.memo_invalidated.subscribe()
     }
