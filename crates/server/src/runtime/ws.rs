@@ -3117,9 +3117,9 @@ pub(super) async fn run(
                                     super::agent_integrations::read(ctx, &sources)
                                 }) {
                                 Ok(op) => match op.wait().await {
-                                    sodashitsu_persist::operation::Outcome::Finished(Ok(status)) => {
-                                        serde_json::to_value(status).map_err(|_| Error::Internal)
-                                    }
+                                    sodashitsu_persist::operation::Outcome::Finished(Ok(
+                                        status,
+                                    )) => serde_json::to_value(status).map_err(|_| Error::Internal),
                                     _ => Err(Error::Unavailable),
                                 },
                                 Err(_) => Err(Error::Busy),

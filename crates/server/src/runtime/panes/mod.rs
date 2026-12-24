@@ -183,8 +183,9 @@ use crate::auth::{AuthService, Secret};
 pub(in crate::runtime) use hub::desktop_conversation::ActionTarget as DesktopActionTarget;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::graph_remote_input::RemoteSourceAuthority;
+pub(in crate::runtime) use owner::BindingRun;
 #[cfg(target_os = "linux")]
-pub(in crate::runtime) use owner::{BindingRun, GraphDeliveryProof, GraphSelection, PinnedActor};
+pub(in crate::runtime) use owner::{GraphDeliveryProof, GraphSelection, PinnedActor};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
 use std::{path::Path, sync::Arc};
@@ -302,7 +303,6 @@ pub(super) enum Operation {
     GraphRead(ConnectionGrant),
     ConfirmProjection(Uuid, Uuid, ConnectionGrant),
     Start(Uuid),
-    #[cfg(target_os = "linux")]
     UploadRun(Uuid, Uuid, ConnectionGrant, oneshot::Sender<BindingRun>),
     Stop(Uuid, Uuid, ConnectionGrant),
     #[cfg(target_os = "linux")]
@@ -2241,7 +2241,6 @@ impl Hub {
             .map_err(queue_error)?;
         receive.await.map_err(|_| Error::Internal)?
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn upload_run(
         &self,
         secret: Secret,
@@ -2253,6 +2252,15 @@ impl Hub {
         self.call(secret, Operation::UploadRun(pane, run, grant, send))
             .await?;
         receive.await.map_err(|_| Error::Internal)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(in crate::runtime) async fn conversation_scope(
+        &self,
+        _target: super::agents::Target,
+        _actor: Option<&super::bridge::realm::Actor>,
+    ) -> super::agents::Result<BindingScope> {
+        Err(crate::runtime::agents::Failure::Unauthorized)
     }
 
     pub async fn observe(
@@ -2272,6 +2280,41 @@ impl Hub {
         let result = join.as_mut().ok_or(Error::Closed)?.await;
         join.take();
         result.map_err(|_| Error::ShutdownIncomplete)?
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Clone)]
+pub(in crate::runtime) struct BindingScope;
+
+#[cfg(not(target_os = "linux"))]
+impl BindingScope {
+    pub(in crate::runtime) async fn run_ended(&self) {
+        std::future::pending::<()>().await
+    }
+
+    pub(in crate::runtime) async fn notice_workspace_ended(&self) {
+        std::future::pending::<()>().await
+    }
+
+    pub(in crate::runtime) fn directory_probe(&self) -> sodashitsu_pty::ObservationProbe {
+        #[cfg(target_os = "windows")]
+        {
+            sodashitsu_pty::ObservationProbe::empty()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            unreachable!()
+        }
+    }
+
+    pub(in crate::runtime) fn publish_run<T>(
+        &self,
+        _grant: &ConnectionGrant,
+        _actor: Option<&crate::runtime::bridge::realm::WeakActor>,
+        _effect: impl FnOnce() -> std::result::Result<T, crate::runtime::agents::Failure>,
+    ) -> std::result::Result<T, crate::runtime::agents::Failure> {
+        Err(crate::runtime::agents::Failure::Unauthorized)
     }
 }
 

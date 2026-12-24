@@ -271,7 +271,7 @@ impl Service {
                     #[cfg(not(unix))]
                     let home = std::env::var_os("USERPROFILE")
                         .or_else(|| std::env::var_os("HOME"))
-                        .map(PathBuf::from);
+                        .map(std::path::PathBuf::from);
                     #[cfg(unix)]
                     let host =
                         std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();

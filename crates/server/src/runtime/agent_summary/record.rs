@@ -80,7 +80,40 @@ impl Settings {
     }
 
     pub(in crate::runtime) fn normalized(&self) -> Result<Self> {
-        super::executor::normalized(self).map_err(|_| Error::InvalidInput)
+        #[cfg(target_os = "linux")]
+        {
+            super::executor::normalized(self).map_err(|_| Error::InvalidInput)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut settings = self.clone();
+            let efforts: &[&str] = match settings.engine {
+                RunnerKind::Claude => &["", "low", "medium", "high", "xhigh", "max"],
+                RunnerKind::Codex | RunnerKind::Muse => &[
+                    "", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+                ],
+                RunnerKind::Agy => &["", "low", "medium", "high", "xhigh", "max"],
+                RunnerKind::Copilot | RunnerKind::Grok => &[
+                    "", "none", "minimal", "low", "medium", "high", "xhigh", "max",
+                ],
+                RunnerKind::Cursor => &[""],
+            };
+            if !settings.valid() || !efforts.contains(&settings.effort.as_str()) {
+                return Err(Error::InvalidInput);
+            }
+            if settings.engine == RunnerKind::Codex {
+                let lower = settings.model.to_ascii_lowercase();
+                if lower.strip_prefix("gpt-").is_some_and(|model| {
+                    model.starts_with(|character: char| character.is_ascii_digit())
+                        && model.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
+                        })
+                }) {
+                    settings.model = lower;
+                }
+            }
+            Ok(settings)
+        }
     }
 
     pub(super) fn valid(&self) -> bool {

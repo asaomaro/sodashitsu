@@ -1,6 +1,4 @@
-use super::super::lifecycle::ConnectionGrant;
-#[cfg(target_os = "linux")]
-use super::super::lifecycle::RunSendGate;
+use super::super::lifecycle::{ConnectionGrant, RunSendGate};
 use super::{
     super::{Error, Result, storage::StateFiles},
     render::{Publisher, Receiver},
@@ -621,7 +619,6 @@ impl AgentKeyInput {
 struct OwnerControls {
     receiver: mpsc::Receiver<Control>,
     finished: watch::Sender<Option<Result<ExitReport>>>,
-    #[cfg(target_os = "linux")]
     send_gate: Arc<RunSendGate>,
 }
 
@@ -629,7 +626,6 @@ impl OwnerControls {
     fn close(&mut self) {
         // Closing the inbox invalidates the run before the owner drains its
         // requests or waits for the child to be reaped.
-        #[cfg(target_os = "linux")]
         self.send_gate.close();
         self.receiver.close();
     }
@@ -656,7 +652,6 @@ impl Drop for OwnerControls {
 }
 
 pub(super) struct Handle {
-    #[cfg(target_os = "linux")]
     send_gate: Arc<RunSendGate>,
     #[cfg(target_os = "linux")]
     directory_probe: sodashitsu_pty::ObservationProbe,
@@ -671,19 +666,20 @@ pub(super) struct Handle {
     lease: Option<JoinHandle<Result<ExitReport>>>,
     observer: ExitObserver,
 }
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(in crate::runtime) struct BindingRun {
     pub(in crate::runtime) send_gate: Arc<RunSendGate>,
     stop: watch::Receiver<bool>,
     completed: watch::Receiver<Option<Result<ExitReport>>>,
+    #[cfg(target_os = "linux")]
     control: mpsc::WeakSender<Control>,
+    #[cfg(target_os = "linux")]
     activity: Arc<observation::Activity>,
 }
-#[cfg(target_os = "linux")]
 impl BindingRun {
     /// Resolve a fresh tracker identity to the stable dedicated identity and
     /// physical proof, inside the owner and the manual-input gate.
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn desktop_actor(
         &self,
         tracker_id: uuid::Uuid,
@@ -732,6 +728,7 @@ impl BindingRun {
             .ok()?;
         receive.await.ok().flatten()
     }
+    #[cfg(target_os = "linux")]
     pub(super) async fn notice_actor(
         &self,
         id: uuid::Uuid,
@@ -744,16 +741,19 @@ impl BindingRun {
             .ok()?;
         receive.await.ok().flatten()
     }
+    #[cfg(target_os = "linux")]
     pub(super) fn manual_input(&self) -> bool {
         self.manual_input_generation() != 0
     }
 
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn manual_input_generation(&self) -> u64 {
         self.activity
             .manual_input
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn lock_manual_input_generation(
         &self,
         generation: u64,
@@ -762,6 +762,7 @@ impl BindingRun {
         (self.manual_input_generation() == generation).then_some(guard)
     }
 
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_manual_input_generation<T>(
         &self,
         generation: u64,
@@ -771,13 +772,14 @@ impl BindingRun {
         (self.manual_input_generation() == generation).then(effect)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn take_fork_receipt_omission(&self) -> bool {
         self.activity
             .omit_fork_receipt
             .swap(false, std::sync::atomic::Ordering::AcqRel)
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn fork_input(&self, input: super::hub::fork_child::ForkInput) -> Result<()> {
         self.control
             .upgrade()
@@ -786,6 +788,7 @@ impl BindingRun {
             .map_err(control_error)
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn notification_input(&self, input: PromptInput) -> Result<()> {
         self.control
             .upgrade()
@@ -794,7 +797,7 @@ impl BindingRun {
             .map_err(control_error)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(in crate::runtime) async fn fork_notice(
         &self,
         grant: ConnectionGrant,
@@ -817,6 +820,7 @@ impl BindingRun {
         .await
     }
 
+    #[cfg(target_os = "linux")]
     #[allow(clippy::too_many_arguments)]
     pub(in crate::runtime) async fn fork_notice_with_report(
         &self,
@@ -919,14 +923,21 @@ impl BindingRun {
     }
 
     fn is_live(&self) -> bool {
-        self.stop.has_changed().is_ok()
+        let base = self.stop.has_changed().is_ok()
             && !*self.stop.borrow()
             && self.completed.has_changed().is_ok()
-            && self.completed.borrow().is_none()
-            && self
+            && self.completed.borrow().is_none();
+        #[cfg(target_os = "linux")]
+        {
+            base && self
                 .control
                 .upgrade()
                 .is_some_and(|sender| !sender.is_closed())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            base
+        }
     }
 }
 /// Proof issued by the running owner of a selected local pane.
@@ -1235,13 +1246,14 @@ impl Handle {
     pub(super) fn accepts_invocation(&self) -> bool {
         !*self.stop.borrow() && !self.send.is_closed() && !self.finished()
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn binding_run(&self) -> BindingRun {
         BindingRun {
             send_gate: self.send_gate.clone(),
             stop: self.stop.subscribe(),
             completed: self.completed.clone(),
+            #[cfg(target_os = "linux")]
             control: self.send.downgrade(),
+            #[cfg(target_os = "linux")]
             activity: self.activity.clone(),
         }
     }
@@ -1804,12 +1816,10 @@ impl PreparedStart {
         let owned_observer = observer.clone();
         let activity = Arc::new(observation::Activity::default());
         let (finished, completed) = watch::channel(None);
-        #[cfg(target_os = "linux")]
         let send_gate = Arc::new(RunSendGate::default());
         let mut controls = OwnerControls {
             receiver: receive,
             finished,
-            #[cfg(target_os = "linux")]
             send_gate: send_gate.clone(),
         };
         let future = {
@@ -1831,7 +1841,6 @@ impl PreparedStart {
             }
         };
         Ok(Handle {
-            #[cfg(target_os = "linux")]
             send_gate,
             #[cfg(target_os = "linux")]
             directory_probe,

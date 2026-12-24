@@ -1,6 +1,5 @@
 //! One native owner of current state, authentication and bounded native transport.
 mod agent_integrations;
-#[cfg(target_os = "linux")]
 mod agent_summary;
 #[cfg(target_os = "linux")]
 mod agent_usage;
@@ -14,6 +13,15 @@ pub(crate) mod bridge;
 #[cfg(not(target_os = "linux"))]
 #[allow(dead_code)]
 pub(crate) mod bridge {
+    pub(crate) mod mux {
+        use tokio::time::Instant;
+        type WritePoll = std::task::Poll<std::io::Result<usize>>;
+        type WithWrite = dyn Fn(&mut dyn FnMut() -> WritePoll) -> Option<WritePoll> + Send + Sync;
+        pub(in crate::runtime) struct PhysicalWrite {
+            pub(in crate::runtime) deadline: Option<Instant>,
+            pub(in crate::runtime) authorize: Box<WithWrite>,
+        }
+    }
     pub(crate) mod realm {
         use crate::auth::Secret;
         use tokio::sync::watch;
@@ -77,7 +85,6 @@ mod caller;
 mod cdp_share;
 #[cfg(target_os = "linux")]
 mod child_group;
-#[cfg(target_os = "linux")]
 mod clipboard_images;
 #[cfg(target_os = "linux")]
 mod copilot_fork;
@@ -86,7 +93,6 @@ mod custom_commands;
 mod desktop_conversation;
 mod desktop_share;
 mod displays;
-#[cfg(target_os = "linux")]
 mod dropped_files;
 mod extensions;
 mod files;
@@ -122,7 +128,6 @@ mod schedules;
 mod session_tools;
 mod storage;
 mod tasks;
-#[cfg(target_os = "linux")]
 mod terminal_files;
 mod terminal_theme;
 #[cfg(all(test, target_os = "linux"))]
@@ -237,11 +242,8 @@ struct Shared {
     apps: Arc<apps::Broker>,
     artifacts: Option<Arc<artifacts::Broker>>,
     workspace_files: Arc<files::Broker>,
-    #[cfg(target_os = "linux")]
     terminal_files: Arc<terminal_files::Service>,
-    #[cfg(target_os = "linux")]
     clipboard_images: Arc<clipboard_images::Broker>,
-    #[cfg(target_os = "linux")]
     dropped_files: Arc<dropped_files::Broker>,
     git_history: Arc<git_history::Broker>,
     work: Arc<work::Broker>,
@@ -260,7 +262,6 @@ struct Shared {
     agents: Arc<agents::Context>,
     #[cfg(target_os = "linux")]
     agent_summaries: Arc<agent_summary::Service>,
-    #[cfg(target_os = "linux")]
     summary_settings: agent_summary::settings::SummarySettingsStore,
     web_preferences: web_preferences::store::WebPreferencesStore,
     desktop_settings: desktop_share::settings::DesktopSettingsStore,
@@ -485,7 +486,6 @@ impl Server {
         let web_preferences =
             web_preferences::store::WebPreferencesStore::load(files.clone(), clients.clone())
                 .await?;
-        #[cfg(target_os = "linux")]
         let summary_settings =
             agent_summary::settings::SummarySettingsStore::load(files.clone(), clients.clone())
                 .await?;
@@ -599,13 +599,9 @@ impl Server {
         let (reminders, reminder_owner) =
             reminders::Broker::prepare(files.clone(), clients.clone(), reminder_data);
         let agents = panes.agent_context();
-        #[cfg(target_os = "linux")]
         let clipboard_images = clipboard_images::Broker::new(files.clone(), panes.clone());
-        #[cfg(target_os = "linux")]
         clipboard_images.prune_on_start().await;
-        #[cfg(target_os = "linux")]
         let dropped_files = dropped_files::Broker::new(files.clone(), panes.clone());
-        #[cfg(target_os = "linux")]
         dropped_files.prune_on_start().await;
         #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
@@ -645,7 +641,6 @@ impl Server {
             agents,
             #[cfg(target_os = "linux")]
             agent_summaries: agent_summary::Service::new(files.directory())?,
-            #[cfg(target_os = "linux")]
             summary_settings,
             web_preferences,
             desktop_settings,
@@ -685,11 +680,8 @@ impl Server {
             artifacts,
             git_history: git_history::Broker::new(clients.clone(), workspace_files.clone()),
             workspace_files,
-            #[cfg(target_os = "linux")]
             terminal_files: terminal_files::Service::new()?,
-            #[cfg(target_os = "linux")]
             clipboard_images,
-            #[cfg(target_os = "linux")]
             dropped_files,
             work,
             #[cfg(target_os = "linux")]

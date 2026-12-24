@@ -796,9 +796,262 @@ mod windows {
             let _ = self.context;
         }
     }
+
+    pub const STAGING_PREFIX: &str = ".soda-tmp-";
+
+    pub fn is_staging_directory(name: &Path) -> bool {
+        name.to_str()
+            .and_then(|name| name.strip_prefix(STAGING_PREFIX))
+            .is_some_and(|nonce| {
+                nonce.len() == 32
+                    && nonce
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
+    }
+
+    fn random_staging_name() -> Result<PathBuf> {
+        use std::fmt::Write as _;
+        let bytes = crate::file::nonce()?;
+        let mut text = String::with_capacity(STAGING_PREFIX.len() + 32);
+        text.push_str(STAGING_PREFIX);
+        for byte in bytes {
+            write!(text, "{byte:02x}").expect("writing to String cannot fail");
+        }
+        Ok(text.into())
+    }
+
+    pub fn reclaim_staging(
+        context: &Context,
+        parent: &ParentDir<'_>,
+        name: &Path,
+        _data_limit: usize,
+    ) -> Result<()> {
+        crate::file::check_context(parent.context, context)?;
+        crate::file::basename(name)?;
+        if !is_staging_directory(name) {
+            return Ok(());
+        }
+        context.ensure_live()?;
+        let target = parent.path().join(name);
+        if target.is_dir() {
+            let _ = std::fs::remove_dir_all(&target);
+        }
+        Ok(())
+    }
+
+    pub fn remove_empty_private_directory(
+        context: &Context,
+        parent: &ParentDir<'_>,
+        name: &Path,
+        child: &ParentDir<'_>,
+    ) -> Result<()> {
+        crate::file::check_context(parent.context, context)?;
+        crate::file::basename(name)?;
+        if child.path().parent() != Some(parent.path())
+            || child.path().file_name() != name.file_name()
+        {
+            return Err(crate::Error::new(
+                crate::Kind::InvalidPath,
+                crate::Stage::Cleanup,
+            ));
+        }
+        context.ensure_live()?;
+        std::fs::remove_dir(parent.path().join(name))
+            .map_err(|e| crate::Error::from_io(e, crate::Stage::Cleanup))
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum StreamPlacement {
+        Placed { cleanup_incomplete: bool },
+        Existing,
+        Unsupported,
+    }
+
+    pub struct PreparedStream<'op> {
+        context: &'op Context,
+        parent: &'op ParentDir<'op>,
+        target: PathBuf,
+        temp_path: PathBuf,
+        moved: bool,
+    }
+
+    impl<'op> PreparedStream<'op> {
+        pub fn prepare(
+            context: &'op Context,
+            parent: &'op ParentDir<'op>,
+            target: &Path,
+            content: impl FnOnce(&mut std::fs::File) -> Result<()>,
+        ) -> Result<Self> {
+            crate::file::check_context(parent.context, context)?;
+            crate::file::basename(target)?;
+            context.ensure_live()?;
+            let temp_name = random_staging_name()?;
+            let temp_path = parent.path().join(&temp_name);
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)
+                .map_err(|e| crate::Error::from_io(e, crate::Stage::Prepare))?;
+            if let Err(err) = content(&mut file) {
+                drop(file);
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(err);
+            }
+            let _ = file.sync_all();
+            drop(file);
+            Ok(Self {
+                context,
+                parent,
+                target: target.to_owned(),
+                temp_path,
+                moved: false,
+            })
+        }
+
+        pub fn publish(
+            mut self,
+            context: &Context,
+            accept: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+            final_check: impl FnOnce() -> Result<()>,
+        ) -> Result<StreamPlacement> {
+            crate::file::check_context(self.context, context)?;
+            context.accept_commit(accept)?;
+            final_check()?;
+            let dest = self.parent.path().join(&self.target);
+            if dest.exists() {
+                return Ok(StreamPlacement::Existing);
+            }
+            match std::fs::rename(&self.temp_path, &dest) {
+                Ok(()) => {
+                    self.moved = true;
+                    context.set_effect(crate::TargetEffect::Replaced);
+                    Ok(StreamPlacement::Placed {
+                        cleanup_incomplete: false,
+                    })
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    Ok(StreamPlacement::Existing)
+                }
+                Err(e) => Err(crate::Error::from_io(e, crate::Stage::Commit)),
+            }
+        }
+    }
+
+    impl Drop for PreparedStream<'_> {
+        fn drop(&mut self) {
+            if !self.moved {
+                let _ = std::fs::remove_file(&self.temp_path);
+            }
+        }
+    }
+
+    pub struct PreparedDirectory<'parent, 'op> {
+        context: &'op Context,
+        parent: &'parent ParentDir<'op>,
+        temp_path: PathBuf,
+        moved: bool,
+    }
+
+    impl<'parent, 'op> PreparedDirectory<'parent, 'op> {
+        pub fn prepare(context: &'op Context, parent: &'parent ParentDir<'op>) -> Result<Self> {
+            crate::file::check_context(parent.context, context)?;
+            context.ensure_live()?;
+            let name = random_staging_name()?;
+            let temp_path = parent.path().join(name);
+            std::fs::create_dir(&temp_path)
+                .map_err(|e| crate::Error::from_io(e, crate::Stage::Prepare))?;
+            Ok(Self {
+                context,
+                parent,
+                temp_path,
+                moved: false,
+            })
+        }
+
+        pub fn write(
+            &mut self,
+            name: &Path,
+            content: impl FnOnce(&mut std::fs::File) -> Result<()>,
+        ) -> Result<()> {
+            crate::file::basename(name)?;
+            self.context.ensure_live()?;
+            let path = self.temp_path.join(name);
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|e| crate::Error::from_io(e, crate::Stage::Prepare))?;
+            content(&mut file)?;
+            self.context.ensure_live()?;
+            let _ = file.sync_all();
+            Ok(())
+        }
+
+        pub fn publish(
+            self,
+            target: &Path,
+            accept: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+            verify_scope: impl FnOnce() -> Result<()>,
+        ) -> Result<()> {
+            self.publish_guarded(target, accept, verify_scope, |rename| rename())
+        }
+
+        pub fn publish_guarded(
+            mut self,
+            target: &Path,
+            accept: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+            verify_scope: impl FnOnce() -> Result<()>,
+            publish: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>,
+        ) -> Result<()> {
+            crate::file::basename(target)?;
+            self.context.ensure_live()?;
+            self.context.accept_commit(accept)?;
+            verify_scope()?;
+            let dest = self.parent.path().join(target);
+            let mut invoked = false;
+            publish(&mut || {
+                if std::mem::replace(&mut invoked, true) {
+                    return Err(crate::Error::new(
+                        crate::Kind::ConditionChanged,
+                        crate::Stage::Commit,
+                    ));
+                }
+                if dest.exists() {
+                    return Err(crate::Error::new(
+                        crate::Kind::ConditionChanged,
+                        crate::Stage::Commit,
+                    ));
+                }
+                std::fs::rename(&self.temp_path, &dest)
+                    .map_err(|e| crate::Error::from_io(e, crate::Stage::Commit))?;
+                self.moved = true;
+                self.context.set_effect(crate::TargetEffect::Replaced);
+                Ok(())
+            })?;
+            if !self.moved {
+                return Err(crate::Error::new(
+                    crate::Kind::ConditionChanged,
+                    crate::Stage::Commit,
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for PreparedDirectory<'_, '_> {
+        fn drop(&mut self) {
+            if !self.moved {
+                let _ = std::fs::remove_dir_all(&self.temp_path);
+            }
+        }
+    }
 }
 #[cfg(target_os = "windows")]
-pub use windows::PreparedWrite;
+pub use windows::{
+    PreparedDirectory, PreparedStream, PreparedWrite, StreamPlacement, is_staging_directory,
+    reclaim_staging, remove_empty_private_directory,
+};
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 mod unsupported {
     use super::*;

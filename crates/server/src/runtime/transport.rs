@@ -1,4 +1,3 @@
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod terminal_file;
 use super::{DRAIN_TIMEOUT, Error, Result, Shared, StopReport, lifecycle::Status};
 use crate::auth::{Command, Health};
@@ -26,18 +25,15 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy)]
 pub(super) struct AcceptedIp(pub std::net::IpAddr);
 const HTTP_LIFETIME: Duration = Duration::from_secs(20);
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(super) struct HttpDeadline(tokio::sync::watch::Sender<tokio::time::Instant>);
 
-#[cfg(target_os = "linux")]
 impl HttpDeadline {
     pub(super) fn allow_admitted_upload(&self, duration: Duration) {
         self.0.send_replace(tokio::time::Instant::now() + duration);
     }
 }
 
-#[cfg(target_os = "linux")]
 async fn http_lifetime(mut deadline: tokio::sync::watch::Receiver<tokio::time::Instant>) {
     loop {
         let limit = *deadline.borrow_and_update();
@@ -183,15 +179,10 @@ pub(super) async fn serve<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     router: axum::Router,
     keep_alive: bool,
 ) {
-    #[cfg(target_os = "linux")]
     let slot = terminal_file::WriteSlot::default();
-    #[cfg(target_os = "linux")]
     serve_with_slot(socket, shared, router, keep_alive, slot).await;
-    #[cfg(not(target_os = "linux"))]
-    serve_inner(socket, shared, router, keep_alive).await;
 }
 
-#[cfg(target_os = "linux")]
 pub(super) async fn serve_with_slot<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: T,
     shared: Arc<Shared>,
@@ -216,7 +207,6 @@ async fn serve_inner<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     keep_alive: bool,
 ) {
     let mut status = shared.clients.subscribe();
-    #[cfg(target_os = "linux")]
     let (router, lifetime) = {
         let (send, receive) =
             tokio::sync::watch::channel(tokio::time::Instant::now() + HTTP_LIFETIME);
@@ -225,8 +215,6 @@ async fn serve_inner<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
             http_lifetime(receive),
         )
     };
-    #[cfg(not(target_os = "linux"))]
-    let lifetime = tokio::time::sleep(HTTP_LIFETIME);
     let service = TowerToHyperService::new(router);
     let mut builder = hyper::server::conn::http1::Builder::new();
     builder
@@ -299,7 +287,6 @@ pub(super) async fn run(
                 if matches!(result, Some(Err(_))) { shared.clients.fault(); }
             },
             _=health.tick()=>{
-                #[cfg(target_os = "linux")]
                 shared.terminal_files.prune();
                 if shared.auth.health() != Health::Ready { shared.clients.fault(); }
             },
@@ -338,9 +325,7 @@ pub(super) async fn run(
     #[cfg(target_os = "linux")]
     drop(local_tui);
     shared.agents.stop();
-    #[cfg(target_os = "linux")]
     shared.cdp.stop();
-    #[cfg(target_os = "linux")]
     shared.terminal_files.stop();
     // Cleanup owns Shared even when the public shutdown deadline expires.
     let mut drain = tokio::spawn(async move {
@@ -449,7 +434,6 @@ pub(super) async fn finish_services(
         .shutdown()
         .await
         .map_err(|_| Error::ShutdownIncomplete);
-    #[cfg(target_os = "linux")]
     let terminal_files = shared.terminal_files.shutdown().await;
     let panes = shared.panes.wait_stopped().await;
     let agents = shared
@@ -499,7 +483,6 @@ pub(super) async fn finish_services(
     #[cfg(target_os = "linux")]
     dropped_files?;
     workspace_files?;
-    #[cfg(target_os = "linux")]
     terminal_files?;
     panes?;
     agents?;

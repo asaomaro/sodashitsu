@@ -373,7 +373,47 @@ impl<'op> ParentDir<'op> {
             self.verify_current(context)?;
             Ok(result)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        {
+            let mut result = DirectoryNames {
+                names: Vec::new(),
+                limited: false,
+            };
+            let mut bytes = 0usize;
+            let mut scanned = 0usize;
+            let entries = std::fs::read_dir(&self.canonical).map_err(|e| io(e, Stage::Open))?;
+            for entry in entries {
+                context.ensure_live()?;
+                if Instant::now() >= cutoff {
+                    result.limited = true;
+                    break;
+                }
+                let entry = entry.map_err(|e| io(e, Stage::Read))?;
+                let name = entry.file_name();
+                if scanned == SCAN_ENTRIES {
+                    result.limited = true;
+                    break;
+                }
+                scanned += 1;
+                if exclude(&name) && entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                    continue;
+                }
+                let name_len = name.len();
+                if result.names.len() == max_entries || name_len > max_bytes - bytes {
+                    result.limited = true;
+                    break;
+                }
+                bytes += name_len;
+                result
+                    .names
+                    .try_reserve(1)
+                    .map_err(|_| error(Kind::Allocation, Stage::Read))?;
+                result.names.push(name);
+            }
+            self.verify_current(context)?;
+            Ok(result)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let _ = (cutoff, exclude);
             Err(error(Kind::Unsupported, Stage::Read))

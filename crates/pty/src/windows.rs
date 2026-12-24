@@ -677,6 +677,11 @@ pub struct ProcessObservation {
 }
 
 impl ObservationProbe {
+    pub fn empty() -> Self {
+        Self {
+            cwd: PathBuf::new(),
+        }
+    }
     pub fn working_directory(&self, _deadline: Instant) -> Result<PathBuf, ObservationError> {
         Ok(self.cwd.clone())
     }

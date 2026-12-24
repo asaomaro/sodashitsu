@@ -3583,7 +3583,6 @@ impl State {
                 self.start_terminal(id).await?;
                 Ok(json!({"started":true}))
             }
-            #[cfg(target_os = "linux")]
             Operation::UploadRun(pane, run, grant, reply) => {
                 if !grant.is_normal_for(&self.clients) {
                     return Err(Error::Unauthorized);

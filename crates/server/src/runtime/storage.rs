@@ -1,9 +1,7 @@
-#[cfg(target_os = "linux")]
 use super::agent_summary::record::{
     FILE_LIMIT as SUMMARY_FILE_LIMIT, Key as SummaryKey, Record as SummaryRecord,
     SourceKey as SummarySourceKey,
 };
-#[cfg(target_os = "linux")]
 use super::lifecycle::RunSendGate;
 use super::{Error, Result, lifecycle::Clients};
 use crate::auth::{self, AuthData, AuthStorage, StorageFuture};
@@ -886,7 +884,6 @@ impl StateFiles {
         .await
     }
 
-    #[cfg(target_os = "linux")]
     fn summary_sessions(
         &self,
         context: &Context,
@@ -898,7 +895,6 @@ impl StateFiles {
             .unwrap_or_else(|| Ok(Registry::default()))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn load_summary_sessions(
         &self,
     ) -> Result<super::agent_summary::sessions::Registry> {
@@ -912,7 +908,6 @@ impl StateFiles {
         settle(operation).await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn record_summary_session(
         &self,
         issued: SummaryKey,

@@ -18,10 +18,8 @@ pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
 mod apps;
 mod artifacts;
 mod browser_context;
-#[cfg(target_os = "linux")]
 mod clipboard_image;
 mod displays;
-#[cfg(target_os = "linux")]
 mod dropped_file;
 mod files;
 #[cfg(target_os = "linux")]
@@ -30,7 +28,6 @@ pub(in crate::runtime) mod preview_origin;
 mod registrations;
 mod reminders;
 mod schedules;
-#[cfg(target_os = "linux")]
 mod terminal_files;
 mod terminal_launch;
 mod work;
@@ -166,37 +163,13 @@ fn machine_body_limit(_request: &Request) -> Option<usize> {
     }
 }
 fn terminal_file_preflight(request: &Request, shared: &Shared) -> Option<Response> {
-    #[cfg(target_os = "linux")]
-    {
-        terminal_files::preflight(request, shared)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (request, shared);
-        None
-    }
+    terminal_files::preflight(request, shared)
 }
 fn terminal_file_body_limit(request: &Request) -> Option<usize> {
-    #[cfg(target_os = "linux")]
-    {
-        terminal_files::body_limit(request)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = request;
-        None
-    }
+    terminal_files::body_limit(request)
 }
 fn streamed_pane_upload(request: &Request) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        clipboard_image::direct_body(request) || dropped_file::direct_body(request)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = request;
-        false
-    }
+    clipboard_image::direct_body(request) || dropped_file::direct_body(request)
 }
 
 fn reminder_namespace(request: &Request) -> bool {
@@ -258,14 +231,14 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
         let machine = workspace_organization::sanitize(&response)
             .or_else(|| tab_management::sanitize(&response))
             .or_else(|| pane_transfer::sanitize(&response))
-            .or_else(|| reminders::sanitize(&response));
-        #[cfg(target_os = "linux")]
-        let machine = machine
-            .or_else(|| worktree_management::sanitize(&response))
-            .or_else(|| machines::sanitize(&response))
+            .or_else(|| reminders::sanitize(&response))
             .or_else(|| clipboard_image::sanitize(&response))
             .or_else(|| dropped_file::sanitize(&response))
             .or_else(|| terminal_files::sanitize(&response));
+        #[cfg(target_os = "linux")]
+        let machine = machine
+            .or_else(|| worktree_management::sanitize(&response))
+            .or_else(|| machines::sanitize(&response));
         machine
             .or_else(|| agents::sanitize(&response))
             .or_else(|| work::sanitize(&response))
@@ -394,19 +367,16 @@ async fn receive_body(request: Request, next: Next) -> Response {
     bounded_body(request, next, limit).await
 }
 async fn bounded_body(request: Request, next: Next, limit: usize) -> Response {
-    #[cfg(target_os = "linux")]
     let terminal_file = terminal_files::body_limit(&request).is_some();
     let (parts, body) = request.into_parts();
     match tokio::time::timeout(Duration::from_secs(5), to_bytes(body, limit)).await {
         Err(_) => {
-            #[cfg(target_os = "linux")]
             if terminal_file {
                 return terminal_files::limit_error("timeout");
             }
             failure(StatusCode::GATEWAY_TIMEOUT)
         }
         Ok(Err(_)) => {
-            #[cfg(target_os = "linux")]
             if terminal_file {
                 return terminal_files::limit_error("size_limit");
             }
@@ -1262,11 +1232,9 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             "/api/v1/desktop-share",
             get(super::desktop_share::websocket),
         )
-        .merge(terminal_files::routes())
-        .merge(machines::routes())
-        .merge(clipboard_image::routes())
-        .merge(dropped_file::routes());
+        .merge(machines::routes());
     router
+        .merge(terminal_files::routes())
         .route("/api/v1/cdp-view", get(super::cdp_share::viewer))
         .route("/desktop-cdp", get(super::cdp_share::bridge))
         .route(
@@ -1281,6 +1249,8 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
                 .post(super::assistant_settings::set)
                 .layer(axum::extract::DefaultBodyLimit::max(8192)),
         )
+        .merge(clipboard_image::routes())
+        .merge(dropped_file::routes())
         .merge(schedules::routes())
         .merge(reminders::routes())
         .merge(super::web_extras::routes())
