@@ -277,13 +277,20 @@ pub(super) async fn run_windows(
     let allow_input = snapshot.policy.allow_input;
     let allow_clipboard = snapshot.policy.allow_clipboard;
 
+    let encoded_script = {
+        let utf16: Vec<u8> = HELPER_SCRIPT
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        STANDARD.encode(utf16)
+    };
     let mut child = match Command::new("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
             "-STA",
-            "-Command",
-            HELPER_SCRIPT,
+            "-EncodedCommand",
+            &encoded_script,
         ])
         .env("SODA_DS_WIDTH", options.width.to_string())
         .env("SODA_DS_FPS", options.fps.to_string())
