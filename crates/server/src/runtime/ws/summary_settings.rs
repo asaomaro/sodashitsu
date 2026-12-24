@@ -7,9 +7,7 @@ use super::{
 };
 use crate::runtime::lifecycle::ConnectionGrant;
 use serde_json::json;
-#[cfg(target_os = "linux")]
-use sodashitsu_protocol::agent_summary::ModelOptionsRequest;
-use sodashitsu_protocol::agent_summary::{SetSettings, SettingsSnapshot};
+use sodashitsu_protocol::agent_summary::{ModelOptionsRequest, SetSettings, SettingsSnapshot};
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 use tokio::sync::{oneshot, watch};
@@ -22,7 +20,6 @@ pub(super) struct Screen {
         ConnectionGrant,
         oneshot::Receiver<super::super::Result<SettingsSnapshot>>,
     )>,
-    #[cfg(target_os = "linux")]
     models: Option<(
         u32,
         ConnectionGrant,
@@ -33,57 +30,33 @@ pub(super) struct Screen {
 pub(super) enum Event {
     Changed(Option<SettingsSnapshot>),
     Saved(super::super::Result<SettingsSnapshot>),
-    #[cfg(target_os = "linux")]
     Models(super::super::Result<crate::runtime::agent_summary::catalog::Options>),
 }
 
 impl Screen {
     pub(super) async fn next(&mut self) -> Event {
-        #[cfg(target_os = "linux")]
-        {
-            tokio::select! {
-                value = async {
-                    match &mut self.watch {
-                        Some((_, watch)) => match watch.changed().await {
-                            Ok(()) => Some(watch.borrow_and_update().clone()),
-                            Err(_) => None,
-                        },
-                        None => std::future::pending().await,
-                    }
-                } => Event::Changed(value),
-                value = async {
-                    match &mut self.pending {
-                        Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
-                        None => std::future::pending().await,
-                    }
-                } => Event::Saved(value),
-                value = async {
-                    match &mut self.models {
-                        Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
-                        None => std::future::pending().await,
-                    }
-                } => Event::Models(value),
-            }
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            tokio::select! {
-                value = async {
-                    match &mut self.watch {
-                        Some((_, watch)) => match watch.changed().await {
-                            Ok(()) => Some(watch.borrow_and_update().clone()),
-                            Err(_) => None,
-                        },
-                        None => std::future::pending().await,
-                    }
-                } => Event::Changed(value),
-                value = async {
-                    match &mut self.pending {
-                        Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
-                        None => std::future::pending().await,
-                    }
-                } => Event::Saved(value),
-            }
+        tokio::select! {
+            value = async {
+                match &mut self.watch {
+                    Some((_, watch)) => match watch.changed().await {
+                        Ok(()) => Some(watch.borrow_and_update().clone()),
+                        Err(_) => None,
+                    },
+                    None => std::future::pending().await,
+                }
+            } => Event::Changed(value),
+            value = async {
+                match &mut self.pending {
+                    Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
+                    None => std::future::pending().await,
+                }
+            } => Event::Saved(value),
+            value = async {
+                match &mut self.models {
+                    Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
+                    None => std::future::pending().await,
+                }
+            } => Event::Models(value),
         }
     }
 
@@ -121,7 +94,6 @@ impl Screen {
                     self.pending = Some((id, grant, rx));
                     Ok(None)
                 }
-                #[cfg(target_os = "linux")]
                 Method::AgentSummaryModelOptions => {
                     if self.models.is_some() {
                         return Err(Error::Busy);
@@ -133,13 +105,16 @@ impl Screen {
                     let input =
                         ModelOptionsRequest::parse(request.params.ok_or(Error::InvalidInput)?)
                             .map_err(|_| Error::InvalidInput)?;
-                    let service = shared.agent_summaries.clone();
+                    #[cfg(target_os = "linux")]
+                    let catalog = shared.agent_summaries.catalog.clone();
+                    #[cfg(not(target_os = "linux"))]
+                    let catalog = shared.summary_catalog.clone();
                     let work_grant = grant.clone();
                     let (mut tx, rx) = oneshot::channel();
                     tokio::spawn(async move {
                         let result = tokio::select! {
                             _ = tx.closed() => return,
-                            result = service.catalog.read_refresh(input.engine, input.refresh) => result,
+                            result = catalog.read_refresh(input.engine, input.refresh) => result,
                         };
                         let result = result
                             .map_err(|error| match error {
@@ -158,8 +133,6 @@ impl Screen {
                     self.models = Some((id, grant, rx));
                     Ok(None)
                 }
-                #[cfg(not(target_os = "linux"))]
-                Method::AgentSummaryModelOptions => Err(Error::Unavailable),
                 _ => Err(Error::InvalidInput),
             }
         })();
@@ -211,7 +184,6 @@ impl Screen {
                     Err(error) => reject(id, error, socket, shared, lease).await,
                 }
             }
-            #[cfg(target_os = "linux")]
             Event::Models(result) => {
                 let (id, grant, _) = self.models.take().ok_or(())?;
                 match result {

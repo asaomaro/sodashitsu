@@ -259,6 +259,8 @@ struct Shared {
     agents: Arc<agents::Context>,
     #[cfg(target_os = "linux")]
     agent_summaries: Arc<agent_summary::Service>,
+    #[cfg(not(target_os = "linux"))]
+    summary_catalog: agent_summary::catalog::Catalog,
     summary_settings: agent_summary::settings::SummarySettingsStore,
     web_preferences: web_preferences::store::WebPreferencesStore,
     desktop_settings: desktop_share::settings::DesktopSettingsStore,
@@ -636,6 +638,8 @@ impl Server {
             agents,
             #[cfg(target_os = "linux")]
             agent_summaries: agent_summary::Service::new(files.directory())?,
+            #[cfg(not(target_os = "linux"))]
+            summary_catalog: agent_summary::catalog::Catalog::default(),
             summary_settings,
             web_preferences,
             desktop_settings,

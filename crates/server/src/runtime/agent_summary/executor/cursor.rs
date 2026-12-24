@@ -5,7 +5,6 @@ use sodashitsu_persist::operation::Context;
 use sodashitsu_protocol::agent_report::SessionId;
 use std::{
     ffi::OsString,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Child, Command},
     time::Instant,
@@ -54,21 +53,37 @@ fn fixed_worker(executable: &Path) -> Result<PathBuf, Failure> {
     for component in ["libexec", "sodashitsu", "cursor-summary"] {
         dir.push(component);
         let meta = std::fs::symlink_metadata(&dir).map_err(|_| Failure::ModelUnavailable)?;
-        if !meta.is_dir()
-            || meta.mode() & 0o022 != 0
-            || ![0, rustix::process::getuid().as_raw()].contains(&meta.uid())
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::MetadataExt;
+            if !meta.is_dir()
+                || meta.mode() & 0o022 != 0
+                || ![0, rustix::process::getuid().as_raw()].contains(&meta.uid())
+            {
+                return Err(Failure::ModelUnavailable);
+            }
+        }
+        #[cfg(not(unix))]
+        if !meta.is_dir() {
             return Err(Failure::ModelUnavailable);
         }
     }
     for file in ["worker.mjs", "runtime.mjs", "package.json"] {
         let path = dir.join(file);
         let meta = std::fs::symlink_metadata(&path).map_err(|_| Failure::ModelUnavailable)?;
-        if !meta.is_file()
-            || meta.mode() & 0o022 != 0
-            || ![0, rustix::process::getuid().as_raw()].contains(&meta.uid())
-            || std::fs::canonicalize(&path).map_err(|_| Failure::ModelUnavailable)? != path
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::MetadataExt;
+            if !meta.is_file()
+                || meta.mode() & 0o022 != 0
+                || ![0, rustix::process::getuid().as_raw()].contains(&meta.uid())
+                || std::fs::canonicalize(&path).map_err(|_| Failure::ModelUnavailable)? != path
+            {
+                return Err(Failure::ModelUnavailable);
+            }
+        }
+        #[cfg(not(unix))]
+        if !meta.is_file() {
             return Err(Failure::ModelUnavailable);
         }
     }

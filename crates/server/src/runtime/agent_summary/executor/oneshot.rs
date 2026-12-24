@@ -10,7 +10,6 @@ use sodashitsu_protocol::agent_summary::RunnerKind;
 use std::{
     fs::{self, DirBuilder, OpenOptions},
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -29,19 +28,24 @@ fn read(context: &Context, path: &Path) -> Result<Option<Vec<u8>>, Failure> {
     }
 }
 fn dir(path: &Path) -> Result<(), Failure> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
-        .map_err(|_| Failure::Config)
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path).map_err(|_| Failure::Config)
 }
 fn write(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .map_err(|_| Failure::Config)?;
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path).map_err(|_| Failure::Config)?;
     file.write_all(bytes).map_err(|_| Failure::Config)
 }
 fn copy(context: &Context, source: &Path, target: &Path) -> Result<(), Failure> {
@@ -96,12 +100,36 @@ fn safe_path() -> std::ffi::OsString {
     std::env::join_paths(paths).unwrap_or_default()
 }
 fn program(name: &str) -> Result<PathBuf, Failure> {
-    for dir in std::env::split_paths(&safe_path()) {
-        let path = dir.join(name);
-        if let Ok(path) = fs::canonicalize(path) {
-            if fs::metadata(&path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            {
-                return Ok(path);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for dir in std::env::split_paths(&safe_path()) {
+            let path = dir.join(name);
+            if let Ok(path) = fs::canonicalize(path) {
+                if fs::metadata(&path)
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                {
+                    return Ok(path);
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        let candidates = [
+            format!("{name}.exe"),
+            format!("{name}.cmd"),
+            format!("{name}.bat"),
+            name.to_owned(),
+        ];
+        for dir in std::env::split_paths(&safe_path()) {
+            for candidate in &candidates {
+                let path = dir.join(candidate);
+                if let Ok(path) = fs::canonicalize(path)
+                    && fs::metadata(&path).is_ok_and(|m| m.is_file())
+                {
+                    return Ok(path);
+                }
             }
         }
     }

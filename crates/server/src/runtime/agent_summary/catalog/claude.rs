@@ -3,17 +3,20 @@ use super::{MAX_BYTES, metadata};
 use crate::runtime::agent_summary::executor::{clean_environment, process};
 use serde_json::Value;
 use sodashitsu_persist::operation::Context;
-use std::{fs::Permissions, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{path::Path, process::Command};
 
 const REQUEST_ID: &str = "sodashitsu-model-options";
 const INITIALIZE: &[u8] = b"{\"type\":\"control_request\",\"request_id\":\"sodashitsu-model-options\",\"request\":{\"subtype\":\"initialize\"}}\n";
 
 pub(super) fn read(context: &Context, executable: &Path) -> Option<Vec<metadata::Model>> {
-    let directory = tempfile::Builder::new()
-        .prefix("soda-claude-model-options-")
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir()
-        .ok()?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("soda-claude-model-options-");
+    #[cfg(unix)]
+    {
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+        builder.permissions(Permissions::from_mode(0o700));
+    }
+    let directory = builder.tempdir().ok()?;
     let mut command = Command::new(executable);
     clean_environment(&mut command);
     command

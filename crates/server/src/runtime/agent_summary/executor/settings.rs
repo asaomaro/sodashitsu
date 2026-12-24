@@ -1,4 +1,5 @@
 use super::Failure;
+#[cfg(unix)]
 use nix::unistd::geteuid;
 use sodashitsu_persist::{
     Kind,
@@ -9,7 +10,6 @@ use sodashitsu_persist::{
 use std::{
     fs::{self, DirBuilder},
     io,
-    os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -92,13 +92,27 @@ fn configuration(
     dedicated: &Path,
 ) -> Result<Configuration, Failure> {
     context.ensure_live().map_err(Failure::context)?;
-    match DirBuilder::new().mode(0o700).create(dedicated) {
+    let mut builder = DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(dedicated) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(_) => return Err(Failure::Config),
     }
     let info = fs::symlink_metadata(dedicated).map_err(|_| Failure::Config)?;
-    if !info.is_dir() || info.uid() != geteuid().as_raw() || info.mode() & 0o077 != 0 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if !info.is_dir() || info.uid() != geteuid().as_raw() || info.mode() & 0o077 != 0 {
+            return Err(Failure::Config);
+        }
+    }
+    #[cfg(not(unix))]
+    if !info.is_dir() {
         return Err(Failure::Config);
     }
     let parent = ParentDir::open(context, dedicated).map_err(Failure::context)?;

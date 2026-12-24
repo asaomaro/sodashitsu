@@ -1,7 +1,5 @@
 //! Bounded state for native conversation summaries.
-#[cfg(target_os = "linux")]
 pub(super) mod catalog;
-#[cfg(target_os = "linux")]
 mod executor;
 #[cfg(target_os = "linux")]
 mod jobs;
