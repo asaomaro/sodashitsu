@@ -10,7 +10,6 @@ use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
     poll::{PollFd, PollFlags, PollTimeout, poll},
 };
-#[cfg(target_os = "linux")]
 use sodashitsu_persist::file::DirectorySpawn;
 use sodashitsu_persist::{file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::{FORMAT, GIT_BYTES, GIT_RECORDS};
@@ -77,12 +76,19 @@ impl Tool {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn check_checkout_support(&self, context: &Context) -> Result<()> {
-        match self {
-            Self::System(tool) => confinement::check_checkout_support(context, tool),
-            #[cfg(test)]
-            _ => Err(Failure::Unsupported),
+        #[cfg(target_os = "linux")]
+        {
+            match self {
+                Self::System(tool) => confinement::check_checkout_support(context, tool),
+                #[cfg(test)]
+                _ => Err(Failure::Unsupported),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = context;
+            Ok(())
         }
     }
 
@@ -249,13 +255,11 @@ pub(super) fn worktree(
     run_git(context, worktree.metadata, git, Some(worktree), configure)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct CheckoutCommand<'a, 'op> {
     command: Command,
     directory: &'a ParentDir<'op>,
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(super) enum CheckoutStep<'a> {
     Register { branch: &'a str, head: &'a str },
@@ -263,7 +267,6 @@ pub(super) enum CheckoutStep<'a> {
     Materialize { head: &'a str },
 }
 
-#[cfg(target_os = "linux")]
 impl<'a, 'op> CheckoutCommand<'a, 'op> {
     pub(super) fn prepare(
         context: &Context,
@@ -279,12 +282,18 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
             _ => return Err(Failure::Unsupported),
         };
         let binary_dir = tool.path.parent().ok_or(Failure::MissingGit)?;
+        let null_dev = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let hooks_arg = if cfg!(windows) {
+            "core.hooksPath=NUL"
+        } else {
+            "core.hooksPath=/dev/null"
+        };
         let mut command = Command::new(&tool.path);
         command
             .env_clear()
             .envs([
                 ("LC_ALL", "C"),
-                ("GIT_CONFIG_GLOBAL", "/dev/null"),
+                ("GIT_CONFIG_GLOBAL", null_dev),
                 ("GIT_CONFIG_NOSYSTEM", "1"),
                 ("GIT_ALLOW_PROTOCOL", ""),
                 ("GIT_NO_LAZY_FETCH", "1"),
@@ -298,7 +307,7 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
                 "-c",
                 "core.fsmonitor=false",
                 "-c",
-                "core.hooksPath=/dev/null",
+                hooks_arg,
                 "-c",
                 "submodule.recurse=false",
                 "-c",
@@ -306,8 +315,20 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0);
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            if let Ok(sys) = std::env::var("SYSTEMROOT") {
+                command.env("SYSTEMROOT", sys);
+            }
+            command.creation_flags(0x0800_0000);
+        }
         let (directory, registration) = match step {
             CheckoutStep::Register { branch, head } => {
                 command
@@ -329,6 +350,7 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
                 (target, false)
             }
         };
+        #[cfg(target_os = "linux")]
         confinement::configure_checkout(
             context,
             &mut command,
@@ -338,6 +360,8 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
             target,
             registration,
         )?;
+        #[cfg(not(target_os = "linux"))]
+        let _ = (context, common, registration);
         Ok(Self { command, directory })
     }
 
@@ -356,7 +380,6 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn remove_checkout(
     context: &Context,
     git: &Tool,
@@ -374,12 +397,18 @@ pub(super) fn remove_checkout(
         _ => return Err(Failure::Unsupported),
     };
     let binary_dir = tool.path.parent().ok_or(Failure::MissingGit)?;
+    let null_dev = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let hooks_arg = if cfg!(windows) {
+        "core.hooksPath=NUL"
+    } else {
+        "core.hooksPath=/dev/null"
+    };
     let mut command = Command::new(&tool.path);
     command
         .env_clear()
         .envs([
             ("LC_ALL", "C"),
-            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_CONFIG_GLOBAL", null_dev),
             ("GIT_CONFIG_NOSYSTEM", "1"),
             ("GIT_ALLOW_PROTOCOL", ""),
             ("GIT_NO_LAZY_FETCH", "1"),
@@ -394,7 +423,7 @@ pub(super) fn remove_checkout(
             "-c",
             "core.fsmonitor=false",
             "-c",
-            "core.hooksPath=/dev/null",
+            hooks_arg,
             "-c",
             "submodule.recurse=false",
             "--git-dir=.",
@@ -409,18 +438,31 @@ pub(super) fn remove_checkout(
         .arg(target.path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0);
-    // SAFETY: duplicate the already configured stdout pipe to stderr in the child.
-    unsafe {
-        command.pre_exec(|| {
-            if nix::libc::dup2(nix::libc::STDOUT_FILENO, nix::libc::STDERR_FILENO) < 0 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
-        });
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+        // SAFETY: duplicate the already configured stdout pipe to stderr in the child.
+        unsafe {
+            command.pre_exec(|| {
+                if nix::libc::dup2(nix::libc::STDOUT_FILENO, nix::libc::STDERR_FILENO) < 0 {
+                    Err(io::Error::last_os_error())
+                } else {
+                    Ok(())
+                }
+            });
+        }
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Ok(sys) = std::env::var("SYSTEMROOT") {
+            command.env("SYSTEMROOT", sys);
+        }
+        command.creation_flags(0x0800_0000);
+    }
+    #[cfg(target_os = "linux")]
     confinement::configure_remove(
         context,
         &mut command,
@@ -431,6 +473,8 @@ pub(super) fn remove_checkout(
         admin,
         admin_parent,
     )?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = (target_parent, admin, admin_parent);
     let child = start(
         common
             .prepare_spawn(context, &mut command)

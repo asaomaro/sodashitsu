@@ -82,7 +82,6 @@ pub(crate) mod bridge {
 }
 mod caller;
 mod cdp_share;
-#[cfg(target_os = "linux")]
 mod child_group;
 mod clipboard_images;
 #[cfg(target_os = "linux")]
@@ -133,7 +132,6 @@ mod terminal_theme;
 mod test_graph_pty;
 mod tls;
 mod transport;
-#[cfg(target_os = "linux")]
 pub mod voice;
 mod web_extras;
 mod web_preferences;

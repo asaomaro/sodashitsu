@@ -1,4 +1,5 @@
 //! Join a noninteractive child without releasing its process-group identity early.
+#[cfg(target_os = "linux")]
 use nix::{
     errno::Errno,
     sys::{
@@ -7,23 +8,40 @@ use nix::{
     },
     unistd::{Pid, getpgid},
 };
+#[cfg(target_os = "linux")]
 use std::{
     fs::{self, File},
-    io::{self, Read},
+    io::Read,
+};
+use std::{
+    io,
     process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus},
 };
+
+#[cfg(target_os = "linux")]
+mod platform {
+    pub(super) use super::Pid;
+}
+#[cfg(not(target_os = "linux"))]
+mod platform {
+    pub(super) type Pid = u32;
+}
 
 /// The child has been launched with its process group set to its own PID.
 pub(super) struct ChildGroup {
     child: Option<Child>,
-    pid: Pid,
+    pid: platform::Pid,
     signalled: bool,
 }
 
 impl ChildGroup {
     pub(super) fn new(child: Child) -> Self {
+        #[cfg(target_os = "linux")]
+        let pid = Pid::from_raw(child.id() as i32);
+        #[cfg(not(target_os = "linux"))]
+        let pid = child.id();
         Self {
-            pid: Pid::from_raw(child.id() as i32),
+            pid,
             child: Some(child),
             signalled: false,
         }
@@ -41,6 +59,7 @@ impl ChildGroup {
         self.child.as_mut()?.stderr.take()
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn exited(&mut self) -> io::Result<bool> {
         self.require_child()?;
         loop {
@@ -62,7 +81,14 @@ impl ChildGroup {
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn exited(&mut self) -> io::Result<bool> {
+        let child = self.require_child()?;
+        Ok(child.try_wait()?.is_some())
+    }
+
     /// Graceful first signal for Muse; `terminate` still sends SIGKILL later.
+    #[cfg(target_os = "linux")]
     pub(super) fn terminate_gracefully(&mut self) -> io::Result<()> {
         self.require_child()?;
         match killpg(self.pid, Signal::SIGTERM) {
@@ -71,6 +97,12 @@ impl ChildGroup {
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn terminate_gracefully(&mut self) -> io::Result<()> {
+        self.terminate()
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn terminate(&mut self) -> io::Result<()> {
         self.require_child()?;
         if !self.signalled {
@@ -82,13 +114,43 @@ impl ChildGroup {
         Ok(())
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn terminate(&mut self) -> io::Result<()> {
+        let pid = self.pid;
+        if self.child.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "child already reaped",
+            ));
+        }
+        if !self.signalled {
+            self.signalled = true;
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new("taskkill.exe")
+                    .args(["/F", "/T", "/PID", &pid.to_string()])
+                    .creation_flags(0x0800_0000)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+            }
+            let _ = pid;
+            if let Some(child) = self.child.as_mut() {
+                let _ = child.kill();
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn finish(&mut self) -> io::Result<ExitStatus> {
         self.finish_after_group(|_| Ok(()))
     }
 
     pub(super) fn finish_after_group(
         &mut self,
-        drain: impl FnOnce(Pid) -> io::Result<()>,
+        drain: impl FnOnce(platform::Pid) -> io::Result<()>,
     ) -> io::Result<ExitStatus> {
         // Keep the leader unreaped until after the last group signal. Its PID
         // cannot be borrowed by a different group while we hold the child.
@@ -96,7 +158,7 @@ impl ChildGroup {
         if !self.exited()? {
             // An exec'd program can join a different group in this session.
             // Stop our direct child without signalling the group it joined.
-            self.require_child()?.kill()?;
+            let _ = self.require_child()?.kill();
         }
         // Linux reserves the process group ID while its leader is unreaped.
         let drained = group_signal.and_then(|()| drain(self.pid));
@@ -109,7 +171,7 @@ impl ChildGroup {
     fn require_child(&mut self) -> io::Result<&mut Child> {
         self.child
             .as_mut()
-            .ok_or_else(|| io::Error::from(Errno::ECHILD))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "child already reaped"))
     }
 }
 
@@ -121,23 +183,32 @@ impl Drop for ChildGroup {
     }
 }
 
-pub(super) fn wait_for_group(group: Pid) -> io::Result<()> {
+#[cfg(target_os = "linux")]
+pub(super) fn wait_for_group(group: platform::Pid) -> io::Result<()> {
     // This cleanup outlives the caller's deadline. The leader has not been
     // reaped, so a recycled PID cannot make us wait for an unrelated group.
     wait_until_gone(|| group_has_live_member(group));
     Ok(())
 }
 
+#[cfg(not(target_os = "linux"))]
+pub(super) fn wait_for_group(_group: platform::Pid) -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 pub(super) fn wait_until_gone(mut scan: impl FnMut() -> io::Result<bool>) {
     while !matches!(scan(), Ok(false)) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
 
+#[cfg(target_os = "linux")]
 fn disappeared(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(nix::libc::ESRCH)
 }
 
+#[cfg(target_os = "linux")]
 fn group_has_live_member(group: Pid) -> io::Result<bool> {
     for entry in fs::read_dir("/proc")? {
         let entry = entry?;

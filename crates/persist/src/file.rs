@@ -4,9 +4,7 @@ mod cleanup;
 mod directory;
 mod handle;
 mod statusline_delete;
-#[cfg(target_os = "linux")]
-pub use directory::DirectorySpawn;
-pub use directory::{DirectoryNames, DirectoryPolicy};
+pub use directory::{DirectoryNames, DirectoryPolicy, DirectorySpawn};
 pub use handle::{DIRECTORY_HANDLE_BYTES, DirectoryHandle};
 use std::{
     fs::File,

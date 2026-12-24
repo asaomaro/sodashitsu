@@ -44,9 +44,9 @@ mod topology;
 mod workspace_management;
 #[path = "workspace_organization.rs"]
 mod workspace_organization;
-#[cfg(target_os = "linux")]
 #[path = "worktree_management.rs"]
 mod worktree_management;
+use super::graph_worktrees::{Origin, Target, Worktrees};
 #[cfg(target_os = "linux")]
 use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
@@ -61,7 +61,6 @@ use super::{
     graph_delivery::{GraphDelivery, LIMIT_EVENT_CAPACITY, LimitEvent},
     graph_history::RunEvent,
     graph_sampling::{self, GraphSampling},
-    graph_worktrees::{Origin, Target, Worktrees},
 };
 use crate::runtime::lifecycle::ConnectionGrant;
 #[cfg(target_os = "linux")]
@@ -851,7 +850,6 @@ pub(super) struct State {
     graph_links: Option<graph_links::Document>,
     #[cfg(target_os = "linux")]
     pub(super) graph_revision: tokio::sync::watch::Sender<GraphRevision>,
-    #[cfg(target_os = "linux")]
     graph_worktrees: Worktrees,
     launch_defaults: terminal_launch::LaunchDefaults,
     theme_launch: bool,
@@ -1248,7 +1246,6 @@ impl State {
         Ok(response)
     }
 
-    #[cfg(target_os = "linux")]
     fn worktree_targets(&self, current: &SessionDocument) -> Vec<Target> {
         current
             .snapshot()
@@ -2507,7 +2504,6 @@ impl State {
             graph_links: None,
             #[cfg(target_os = "linux")]
             graph_revision: tokio::sync::watch::channel(GraphRevision::Unread).0,
-            #[cfg(target_os = "linux")]
             graph_worktrees: Worktrees::new(),
             launch_defaults: terminal_launch::LaunchDefaults::capture(),
             theme_launch: false,
@@ -3283,7 +3279,6 @@ impl State {
             Operation::WorkspaceOrganization(..)
             | Operation::WorkspaceOrganizationItems(..)
             | Operation::WorkspaceOrganizationItem(..) => Err(Error::Internal),
-            #[cfg(target_os = "linux")]
             Operation::WorktreeManagement(..) => Err(Error::Internal),
             Operation::App(job) => {
                 #[cfg(test)]
@@ -6049,7 +6044,6 @@ impl State {
             let _ = job.reply.send(result);
             return;
         }
-        #[cfg(target_os = "linux")]
         let operation = match job.operation {
             Operation::WorktreeManagement(request, grant, broker) => {
                 let result = if self.clients.status() == Status::Running
@@ -6063,47 +6057,6 @@ impl State {
                 let _ = job.reply.send(result);
                 return;
             }
-            Operation::WorkspaceOrganizationItems(grant) => {
-                let result = if self.clients.status() == Status::Running
-                    && !job.secret.is_bridge()
-                    && self.auth.verify_session(Some(&job.secret))
-                {
-                    self.read_organization_items(job.secret, grant).await
-                } else {
-                    Err(Error::Unauthorized)
-                };
-                let _ = job.reply.send(result);
-                return;
-            }
-            Operation::WorkspaceOrganizationItem(request, grant) => {
-                let result = if self.clients.status() == Status::Running
-                    && !job.secret.is_bridge()
-                    && self.auth.verify_session(Some(&job.secret))
-                {
-                    self.organize_workspace_granted(request, job.secret, grant)
-                        .await
-                } else {
-                    Err(Error::Unauthorized)
-                };
-                let _ = job.reply.send(result);
-                return;
-            }
-            Operation::WorkspaceOrganization(request) => {
-                let result = if self.clients.status() == Status::Running
-                    && !job.secret.is_bridge()
-                    && self.auth.verify_session(Some(&job.secret))
-                {
-                    self.organize_workspace(request, job.secret).await
-                } else {
-                    Err(Error::Unauthorized)
-                };
-                let _ = job.reply.send(result);
-                return;
-            }
-            operation => operation,
-        };
-        #[cfg(not(target_os = "linux"))]
-        let operation = match job.operation {
             Operation::WorkspaceOrganizationItems(grant) => {
                 let result = if self.clients.status() == Status::Running
                     && !job.secret.is_bridge()

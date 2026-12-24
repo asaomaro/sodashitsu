@@ -30,7 +30,6 @@ mod agent_names;
 pub(in crate::runtime) mod graph_history;
 #[cfg(target_os = "linux")]
 mod graph_sampling;
-#[cfg(target_os = "linux")]
 mod graph_worktrees;
 mod hub;
 #[cfg(target_os = "linux")]
@@ -265,7 +264,6 @@ pub(super) enum Operation {
     ),
     WorkspaceOrganization(sodashitsu_protocol::workspace_organization::Request),
     WorkspaceOrganizationItems(ConnectionGrant),
-    #[cfg(target_os = "linux")]
     WorktreeManagement(
         sodashitsu_protocol::worktree_management::Request,
         ConnectionGrant,

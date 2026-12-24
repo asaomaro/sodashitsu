@@ -231,33 +231,44 @@ async fn publish_speakers(bytes: Vec<u8>, signals: &mut Signals) -> Result<(), F
     let publication = Arc::new(Publication::default());
     let owner = publication.clone();
     let output = tokio::task::spawn_blocking(move || {
-        let stdout = io::stdout();
-        let flags =
-            nix::fcntl::fcntl(&stdout, nix::fcntl::FcntlArg::F_GETFL).map_err(io::Error::from)?;
-        let nonblocking = flags & nix::libc::O_NONBLOCK != 0;
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        let mut remaining = bytes.as_slice();
-        while !remaining.is_empty() {
-            owner.current()?;
-            if nonblocking && std::time::Instant::now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "speaker output timed out",
-                ));
-            }
-            // Write directly: Stdout's line buffering can hide WouldBlock until flush.
-            let result = nix::unistd::write(&stdout, remaining).map_err(io::Error::from);
-            match result {
-                Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
-                Ok(count) => remaining = &remaining[count..],
-                Err(error) if nonblocking && error.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10))
+        #[cfg(unix)]
+        {
+            let stdout = io::stdout();
+            let flags = nix::fcntl::fcntl(&stdout, nix::fcntl::FcntlArg::F_GETFL)
+                .map_err(io::Error::from)?;
+            let nonblocking = flags & nix::libc::O_NONBLOCK != 0;
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            let mut remaining = bytes.as_slice();
+            while !remaining.is_empty() {
+                owner.current()?;
+                if nonblocking && std::time::Instant::now() >= deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "speaker output timed out",
+                    ));
                 }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
+                // Write directly: Stdout's line buffering can hide WouldBlock until flush.
+                let result = nix::unistd::write(&stdout, remaining).map_err(io::Error::from);
+                match result {
+                    Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
+                    Ok(count) => remaining = &remaining[count..],
+                    Err(error) if nonblocking && error.kind() == io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10))
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
             }
+            Ok(())
         }
-        Ok(())
+        #[cfg(not(unix))]
+        {
+            use std::io::Write as _;
+            owner.current()?;
+            let mut stdout = io::stdout().lock();
+            stdout.write_all(&bytes)?;
+            stdout.flush()
+        }
     });
     tokio::pin!(output);
     tokio::select! {

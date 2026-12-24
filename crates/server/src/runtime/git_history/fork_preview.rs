@@ -18,7 +18,6 @@ use sodashitsu_workspace_files::git_worktree::Changes;
 use std::{
     fs,
     io::ErrorKind,
-    os::unix::ffi::OsStrExt,
     path::{Component, Path, PathBuf},
 };
 
@@ -227,10 +226,10 @@ fn registered_target(
     if !status.success() || !output.starts_with(b"worktree ") || !output.ends_with(b"\0\0") {
         return Err(Failure::Failed);
     }
-    let target = target.as_os_str().as_bytes();
+    let target = super::git_path_bytes(target);
     Ok(output
         .split(|byte| *byte == 0)
-        .any(|field| field.strip_prefix(b"worktree ") == Some(target)))
+        .any(|field| field.strip_prefix(b"worktree ") == Some(target.as_slice())))
 }
 
 fn checkout_revision(

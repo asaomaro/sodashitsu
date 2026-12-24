@@ -14,10 +14,21 @@ use sodashitsu_persist::operation::{Context, OperationPool, Outcome};
 use sodashitsu_pty::ObservationProbe;
 use std::{
     collections::BTreeMap,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+fn path_bytes(path: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        path.as_os_str().as_bytes().to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        path.to_string_lossy().as_bytes().to_vec()
+    }
+}
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
@@ -231,17 +242,17 @@ impl Worktrees {
                 hash.update([0]);
             }
             for path in [Some(origin.opened), origin.cwd_hint, Some(dir)] {
-                let bytes = path.as_ref().map_or(&[][..], |p| p.as_os_str().as_bytes());
+                let bytes = path.as_ref().map_or_else(Vec::new, |p| path_bytes(p));
                 hash.update((bytes.len() as u64).to_be_bytes());
-                hash.update(bytes);
+                hash.update(&bytes);
             }
             hash.update([source as u8]);
             if let Some(identity) = identity {
                 hash.update([1]);
                 for path in [identity.common, identity.worktree] {
-                    let bytes = path.as_os_str().as_bytes();
+                    let bytes = path_bytes(&path);
                     hash.update((bytes.len() as u64).to_be_bytes());
-                    hash.update(bytes);
+                    hash.update(&bytes);
                 }
             } else {
                 hash.update([0]);
@@ -638,8 +649,7 @@ impl Worktrees {
                 .map(|target| {
                     let entry = &self.entries[&target.origin.workspace];
                     let identity = entry.cached.strict_identity.as_ref();
-                    let key =
-                        |p: &Path| URL_SAFE_NO_PAD.encode(Sha256::digest(p.as_os_str().as_bytes()));
+                    let key = |p: &Path| URL_SAFE_NO_PAD.encode(Sha256::digest(path_bytes(p)));
                     sodashitsu_protocol::workspace_organization::WorkspaceFact {
                         workspace_id: target.origin.workspace,
                         repo_key: identity.map(|i| key(&i.common)),
@@ -806,7 +816,7 @@ impl Worktrees {
                 output[index] = members.pop().map(|(_, member)| Top::Workspace(member));
             } else {
                 members.sort_by_key(|&(linked, _)| linked);
-                let key = URL_SAFE_NO_PAD.encode(Sha256::digest(common.as_os_str().as_bytes()));
+                let key = URL_SAFE_NO_PAD.encode(Sha256::digest(path_bytes(&common)));
                 output[index] = Some(Top::Worktree {
                     key,
                     members: members.into_iter().map(|(_, member)| member).collect(),

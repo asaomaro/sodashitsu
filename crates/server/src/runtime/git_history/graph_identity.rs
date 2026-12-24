@@ -6,7 +6,6 @@ use sodashitsu_persist::{
 };
 use std::{
     ffi::OsStr,
-    os::unix::{ffi::OsStrExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
 };
@@ -130,12 +129,13 @@ pub(super) fn query(
     arguments: &[&str],
     diagnostic: bool,
 ) -> Result<(ExitStatus, Vec<u8>)> {
+    let null_dev = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let mut command = Command::new(executable);
     command
         .env_clear()
         .envs([
             ("LC_ALL", "C"),
-            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_CONFIG_GLOBAL", null_dev),
             ("GIT_CONFIG_NOSYSTEM", "1"),
             ("GIT_ALLOW_PROTOCOL", ""),
             ("GIT_NO_LAZY_FETCH", "1"),
@@ -146,20 +146,33 @@ pub(super) fn query(
         .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0);
-    // Git's C-locale diagnostic distinguishes failed discovery from a
-    // corrupt configured repository. Collect both streams with one byte cap.
-    if diagnostic {
-        // SAFETY: The child has its stdio pipes installed. dup2 is async-signal-safe.
-        unsafe {
-            command.pre_exec(|| {
-                if nix::libc::dup2(nix::libc::STDOUT_FILENO, nix::libc::STDERR_FILENO) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+        // Git's C-locale diagnostic distinguishes failed discovery from a
+        // corrupt configured repository. Collect both streams with one byte cap.
+        if diagnostic {
+            // SAFETY: The child has its stdio pipes installed. dup2 is async-signal-safe.
+            unsafe {
+                command.pre_exec(|| {
+                    if nix::libc::dup2(nix::libc::STDOUT_FILENO, nix::libc::STDERR_FILENO) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
         }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = diagnostic;
+        if let Ok(sys) = std::env::var("SYSTEMROOT") {
+            command.env("SYSTEMROOT", sys);
+        }
+        command.creation_flags(0x0800_0000);
     }
     let child = cwd.spawn_in(context, &mut command).map_err(io_failure)?;
     collect_status(context, child, MAX_OUTPUT)
@@ -189,11 +202,20 @@ fn parse_identity(output: &[u8], has_head: bool) -> Result<Option<WorktreeIdenti
 }
 
 pub(super) fn metadata_path(bytes: &[u8]) -> Result<PathBuf> {
-    let path = Path::new(OsStr::from_bytes(bytes));
+    #[cfg(unix)]
+    let path = {
+        use std::os::unix::ffi::OsStrExt;
+        Path::new(OsStr::from_bytes(bytes)).to_owned()
+    };
+    #[cfg(not(unix))]
+    let path = {
+        let s = std::str::from_utf8(bytes).map_err(|_| Failure::Failed)?;
+        PathBuf::from(s.trim_end_matches('\r'))
+    };
     if !path.is_absolute() || bytes.len() > 4096 || bytes.contains(&0) {
         return Err(Failure::Failed);
     }
-    Ok(path.to_owned())
+    Ok(path)
 }
 
 pub(super) fn commit_id(bytes: &[u8]) -> bool {
@@ -242,10 +264,12 @@ fn split_identity(
     };
     let common = read("--git-common-dir")?;
     let worktree = read("--git-dir")?;
+    let common_bytes = super::git_path_bytes(&common);
+    let worktree_bytes = super::git_path_bytes(&worktree);
     let confirmed = paths
-        .strip_prefix(common.as_os_str().as_bytes())
+        .strip_prefix(common_bytes.as_slice())
         .and_then(|rest| rest.strip_prefix(b"\n"))
-        .is_some_and(|rest| rest == worktree.as_os_str().as_bytes());
+        .is_some_and(|rest| rest == worktree_bytes.as_slice());
     if !confirmed {
         return Err(Failure::Changed);
     }

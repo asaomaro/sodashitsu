@@ -1,27 +1,20 @@
 //! Scoped, read-only Git history and commits.
 mod broker;
-#[cfg(target_os = "linux")]
 mod checkout;
 mod diff;
-#[cfg(target_os = "linux")]
 mod fork_preview;
-#[cfg(target_os = "linux")]
 pub(super) mod graph_identity;
 mod process;
 mod repository;
 mod worktree;
-#[cfg(target_os = "linux")]
 mod worktree_management;
 
 pub(super) use broker::{Broker, Owner, deadline};
-#[cfg(target_os = "linux")]
 pub(super) use checkout::{
     CheckoutRejection as CheckoutReason, Effect as CheckoutEffect, Location as CheckoutLocation,
     Rejection as CheckoutRejection,
 };
-#[cfg(target_os = "linux")]
 pub(super) use fork_preview::{Details as ForkDetails, Unavailable as ForkUnavailable};
-#[cfg(target_os = "linux")]
 pub(super) use worktree_management::{
     Inventory as WorktreeInventory, RemoveEffect as WorktreeRemoveEffect,
 };

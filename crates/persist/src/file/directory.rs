@@ -37,13 +37,11 @@ pub struct DirectoryNames {
 }
 
 /// A configured command holding the directory and operation borrows until spawn.
-#[cfg(target_os = "linux")]
 pub struct DirectorySpawn<'a> {
     context: &'a Context,
     command: &'a mut std::process::Command,
 }
 
-#[cfg(target_os = "linux")]
 impl DirectorySpawn<'_> {
     pub fn launch(self) -> Result<std::process::Child> {
         self.context.ensure_live()?;
@@ -61,7 +59,6 @@ impl std::os::fd::AsFd for ParentDir<'_> {
 impl<'op> ParentDir<'op> {
     /// Start a caller-configured process in this exact directory. The caller
     /// owns the returned child, including if its deadline elapsed in spawn.
-    #[cfg(target_os = "linux")]
     pub fn spawn_in(
         &self,
         context: &Context,
@@ -72,7 +69,6 @@ impl<'op> ParentDir<'op> {
 
     /// Check the caller's live authority after revalidating the pinned cwd.
     /// A rejected check leaves the command unstarted.
-    #[cfg(target_os = "linux")]
     pub fn spawn_in_checked(
         &self,
         context: &Context,
@@ -85,16 +81,21 @@ impl<'op> ParentDir<'op> {
     }
 
     /// Revalidate and configure the exact cwd before taking a caller's guard.
-    #[cfg(target_os = "linux")]
     pub fn prepare_spawn<'a>(
         &'a self,
         context: &'a Context,
         command: &'a mut std::process::Command,
     ) -> Result<DirectorySpawn<'a>> {
-        use std::os::fd::AsRawFd;
-
         self.verify_current(context)?;
-        command.current_dir(format!("/proc/self/fd/{}", self.file.as_raw_fd()));
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::fd::AsRawFd;
+            command.current_dir(format!("/proc/self/fd/{}", self.file.as_raw_fd()));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            command.current_dir(&self.canonical);
+        }
         Ok(DirectorySpawn { context, command })
     }
 

@@ -11,7 +11,6 @@ mod web_management;
 mod workspace_management;
 #[path = "http/workspace_organization.rs"]
 mod workspace_organization;
-#[cfg(target_os = "linux")]
 mod worktree_management;
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) use agents::tests::Fixture as AgentHttpFixture;
@@ -234,11 +233,10 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
             .or_else(|| reminders::sanitize(&response))
             .or_else(|| clipboard_image::sanitize(&response))
             .or_else(|| dropped_file::sanitize(&response))
-            .or_else(|| terminal_files::sanitize(&response));
+            .or_else(|| terminal_files::sanitize(&response))
+            .or_else(|| worktree_management::sanitize(&response));
         #[cfg(target_os = "linux")]
-        let machine = machine
-            .or_else(|| worktree_management::sanitize(&response))
-            .or_else(|| machines::sanitize(&response));
+        let machine = machine.or_else(|| machines::sanitize(&response));
         machine
             .or_else(|| agents::sanitize(&response))
             .or_else(|| work::sanitize(&response))
@@ -276,8 +274,7 @@ async fn receive_body(request: Request, next: Next) -> Response {
             "/api/v1/desktop-share" | "/api/v1/cdp-view" | "/desktop-cdp"
         ) {
         0
-    } else if cfg!(target_os = "linux")
-        && request.method() == axum::http::Method::POST
+    } else if request.method() == axum::http::Method::POST
         && request.uri().path() == sodashitsu_protocol::worktree_management::PATH
     {
         sodashitsu_protocol::worktree_management::MAX_BODY_BYTES
@@ -1162,7 +1159,6 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
             "/api/v1/terminal/move-pane/screen",
             post(pane_transfer::capture),
         );
-    #[cfg(target_os = "linux")]
     let router = router.route(
         sodashitsu_protocol::worktree_management::PATH,
         post(worktree_management::manage),

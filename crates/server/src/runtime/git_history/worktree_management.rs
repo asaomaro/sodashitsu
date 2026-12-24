@@ -119,7 +119,6 @@ pub(super) fn remove(
     start: impl FnOnce(sodashitsu_persist::file::DirectorySpawn<'_>) -> Result<std::process::Child>,
 ) -> Result<RemoveEffect> {
     use sodashitsu_persist::file::{BoundedFile, DirectoryPolicy, ReadPolicy};
-    use std::os::unix::ffi::OsStrExt;
     if !path.is_absolute()
         || path.components().any(|part| {
             matches!(
@@ -194,7 +193,7 @@ pub(super) fn remove(
     .read_stable(context)
     .map_err(super::io_failure)?;
     let expected_gitdir = path.join(".git");
-    if back.strip_suffix(b"\n") != Some(expected_gitdir.as_os_str().as_bytes()) {
+    if back.strip_suffix(b"\n") != Some(super::git_path_bytes(&expected_gitdir).as_slice()) {
         return Err(Failure::Changed);
     }
     let Some(_lease) = super::checkout::RepositoryLease::acquire(common.identity()) else {

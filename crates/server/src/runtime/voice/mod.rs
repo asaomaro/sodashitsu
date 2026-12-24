@@ -10,7 +10,6 @@ use super::child_group::{ChildGroup, wait_for_group};
 use serde::Serialize;
 use std::{
     fmt, io,
-    os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, ExitStatus, Stdio},
     time::Duration,
@@ -141,8 +140,17 @@ impl Worker {
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0);
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
         if let Some(path) = &profile.python_path {
             command.env("PYTHONPATH", path);
         }

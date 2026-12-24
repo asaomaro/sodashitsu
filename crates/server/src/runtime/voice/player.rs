@@ -4,7 +4,6 @@ use crate::runtime::child_group::{ChildGroup, wait_for_group};
 use std::{
     fmt,
     future::ready,
-    os::unix::process::CommandExt,
     process::{Command, ExitStatus, Stdio},
     time::Duration,
 };
@@ -81,16 +80,39 @@ pub async fn play_wav(
     device: Option<&str>,
     cancel: impl Future<Output = ()>,
 ) -> Result<(), PlaybackError> {
-    let mut command = Command::new("aplay");
-    command.arg("-q").env_clear().envs(
-        AUDIO_ENV
-            .iter()
-            .filter_map(|&name| std::env::var_os(name).map(|value| (name, value))),
-    );
-    if let Some(device) = device {
-        validate_device(device)?;
-        command.arg("-D").arg(device);
-    }
+    #[cfg(unix)]
+    let command = {
+        let mut command = Command::new("aplay");
+        command.arg("-q").env_clear().envs(
+            AUDIO_ENV
+                .iter()
+                .filter_map(|&name| std::env::var_os(name).map(|value| (name, value))),
+        );
+        if let Some(device) = device {
+            validate_device(device)?;
+            command.arg("-D").arg(device);
+        }
+        command
+    };
+    #[cfg(windows)]
+    let command = {
+        if let Some(device) = device {
+            validate_device(device)?;
+        }
+        let mut command = Command::new("powershell.exe");
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$in=[Console]::OpenStandardInput();$ms=New-Object System.IO.MemoryStream;$in.CopyTo($ms);$ms.Position=0;$sp=New-Object System.Media.SoundPlayer($ms);$sp.PlaySync()",
+        ]);
+        command
+    };
+    #[cfg(not(any(unix, windows)))]
+    let command = {
+        let _ = device;
+        Command::new("aplay")
+    };
     play(command, wav, cancel, Instant::now() + PLAY_TIME).await
 }
 
@@ -113,13 +135,21 @@ async fn play(
         return Err(PlaybackError::Timeout);
     }
 
-    let mut child = command
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|_| PlaybackError::Launch)?;
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command.spawn().map_err(|_| PlaybackError::Launch)?;
     let input = child.stdin.take();
     let mut player = Player::new(child);
     let input = input

@@ -11,7 +11,6 @@ use std::{
 #[cfg(target_os = "linux")]
 #[path = "soda/launch.rs"]
 mod launch;
-#[cfg(target_os = "linux")]
 #[path = "soda/voice.rs"]
 mod voice;
 #[cfg(windows)]
@@ -478,6 +477,9 @@ fn main() -> ExitCode {
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect();
             return win_tui::run_cli(cli_args);
+        }
+        if command == "voice" {
+            return voice::run(options);
         }
     }
     #[cfg(windows)]

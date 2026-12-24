@@ -31,10 +31,10 @@ use std::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
-#[cfg(target_os = "linux")]
 use super::{checkout, fork_preview};
+use crate::runtime::storage::StateFiles;
 #[cfg(target_os = "linux")]
-use crate::runtime::{agents, panes::ForkSource, storage::StateFiles};
+use crate::runtime::{agents, panes::ForkSource};
 #[cfg(target_os = "linux")]
 use sodashitsu_pty::ProcessDirectory;
 
@@ -397,7 +397,6 @@ impl Broker {
     }
 
     /// Inspect an ordinary workspace checkout under the same bounded Git pool as fork.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn inspect_workspace_worktrees(
         self: &Arc<Self>,
         directory: PathBuf,
@@ -444,7 +443,6 @@ impl Broker {
         .await
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn remove_workspace_worktree(
         self: &Arc<Self>,
         directory: PathBuf,
@@ -499,7 +497,6 @@ impl Broker {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn create_workspace_worktree(
         self: &Arc<Self>,
         directory: PathBuf,
@@ -738,7 +735,6 @@ impl Broker {
         }
     }
 
-    #[cfg(target_os = "linux")]
     async fn fork_read<T: Send + 'static>(
         &self,
         slot: Arc<ProjectGit>,

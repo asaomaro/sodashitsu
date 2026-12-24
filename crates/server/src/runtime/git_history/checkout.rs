@@ -11,9 +11,10 @@ use sodashitsu_persist::{
     file::{DirectoryPolicy, DirectorySpawn, Identity, ParentDir},
     operation::Context,
 };
+#[cfg(unix)]
+use std::os::fd::{AsFd, OwnedFd};
 use std::{
     collections::BTreeSet,
-    os::fd::{AsFd, OwnedFd},
     path::{Path, PathBuf},
     process::Child,
     sync::{Arc, Mutex},
@@ -60,7 +61,10 @@ pub(in crate::runtime) struct Location {
     pub path: PathBuf,
     pub source_root: PathBuf,
     pub identity: Identity,
+    #[cfg(unix)]
     _held: Arc<OwnedFd>,
+    #[cfg(not(unix))]
+    _held: Arc<()>,
 }
 
 pub(in crate::runtime) enum Effect {
@@ -199,10 +203,13 @@ pub(super) fn create_with_intent(
             }
             confirm_checkout(context, git, &target, &common, branch, head)?;
         }
+        #[cfg(unix)]
         let held = target
             .as_fd()
             .try_clone_to_owned()
             .map_err(|_| Failure::Failed)?;
+        #[cfg(not(unix))]
+        let held = ();
         Ok(Location {
             path: target.path().to_owned(),
             source_root: source.path().to_owned(),
