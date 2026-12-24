@@ -1,5 +1,7 @@
 //! Guard each physical socket operation with the active preview and request.
-use super::{IDLE, Lifetime, current_time};
+#[cfg(target_os = "linux")]
+use super::Lifetime;
+use super::{IDLE, current_time};
 use crate::runtime::{agents, lifecycle::RunSendGate};
 use std::{
     future::{Future, poll_fn},
@@ -125,6 +127,7 @@ impl Activity {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) struct Transport {
     socket: TcpStream,
     lifetime: Arc<Lifetime>,
@@ -132,6 +135,7 @@ pub(in crate::runtime) struct Transport {
     activity: Option<Arc<Activity>>,
 }
 
+#[cfg(target_os = "linux")]
 impl Transport {
     pub(in crate::runtime) async fn connect(
         address: SocketAddr,
@@ -156,6 +160,7 @@ impl Transport {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn authorized<T>(
     lifetime: &Lifetime,
     pending: Option<&PendingOperation>,
@@ -170,6 +175,7 @@ fn authorized<T>(
         .unwrap_or_else(|_| Poll::Ready(Err(io::Error::from(io::ErrorKind::PermissionDenied))))
 }
 
+#[cfg(target_os = "linux")]
 impl AsyncRead for Transport {
     fn poll_read(
         mut self: Pin<&mut Self>,
@@ -195,6 +201,7 @@ impl AsyncRead for Transport {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl AsyncWrite for Transport {
     fn poll_write(
         mut self: Pin<&mut Self>,

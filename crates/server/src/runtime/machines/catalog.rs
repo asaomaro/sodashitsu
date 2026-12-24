@@ -67,14 +67,17 @@ fn read(ctx: &Context, parent: &ParentDir<'_>) -> persist::Result<Option<Disk>> 
     if file::metadata(ctx, &parent.path().join(FILE))? != metadata {
         return Err(error(Kind::IdentityChanged, Stage::Read));
     }
-    use std::os::unix::fs::MetadataExt;
-    let current = std::fs::symlink_metadata(parent.path().join(FILE))
-        .map_err(|e| persist::Error::from_io(e, Stage::Stat))?;
-    if current.nlink() != 1
-        || current.dev() != metadata.identity.device
-        || current.ino() != metadata.identity.inode
+    #[cfg(unix)]
     {
-        return Err(error(Kind::IdentityChanged, Stage::Read));
+        use std::os::unix::fs::MetadataExt;
+        let current = std::fs::symlink_metadata(parent.path().join(FILE))
+            .map_err(|e| persist::Error::from_io(e, Stage::Stat))?;
+        if current.nlink() != 1
+            || current.dev() != metadata.identity.device
+            || current.ino() != metadata.identity.inode
+        {
+            return Err(error(Kind::IdentityChanged, Stage::Read));
+        }
     }
     ctx.ensure_live()?;
     Ok(Some(Disk { catalog, metadata }))

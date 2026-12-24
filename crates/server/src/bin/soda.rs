@@ -363,15 +363,27 @@ fn main() -> ExitCode {
     if args.len() == 1 && args[0] == "handoff-preflight" {
         return ExitCode::SUCCESS;
     }
-    #[cfg(target_os = "linux")]
     if let Some((command, options)) = args.split_first()
         && command == "session"
     {
+        #[cfg(target_os = "linux")]
         let default_dir = std::env::var_os("XDG_STATE_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
             .map(|b| b.join("sodashitsu-rust"))
             .unwrap_or_else(|| PathBuf::from("/tmp/sodashitsu-rust"));
+        #[cfg(not(target_os = "linux"))]
+        let default_dir = std::env::var_os("LOCALAPPDATA")
+            .map(|b| PathBuf::from(b).join("sodashitsu-rust"))
+            .or_else(|| {
+                std::env::var_os("USERPROFILE").map(|h| {
+                    PathBuf::from(h)
+                        .join(".local")
+                        .join("state")
+                        .join("sodashitsu-rust")
+                })
+            })
+            .unwrap_or_else(|| std::env::temp_dir().join("sodashitsu-rust"));
         let sub = options.first().and_then(|s| s.to_str()).unwrap_or("");
         let state_dir = match options.get(1..) {
             Some([flag, dir]) if flag == "--state-dir" => PathBuf::from(dir),
@@ -409,10 +421,22 @@ fn main() -> ExitCode {
                 && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
                 && let Some(pid) = val.get("pid").and_then(serde_json::Value::as_i64)
             {
+                #[cfg(target_os = "linux")]
                 let _ = nix::sys::signal::kill(
                     nix::unistd::Pid::from_raw(pid as i32),
                     nix::sys::signal::Signal::SIGTERM,
                 );
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("taskkill.exe")
+                        .args(["/F", "/PID", &pid.to_string()])
+                        .creation_flags(0x0800_0000)
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status();
+                }
                 println!("{}", serde_json::json!({ "stopped": true, "pid": pid }));
                 return ExitCode::SUCCESS;
             }
@@ -422,7 +446,6 @@ fn main() -> ExitCode {
         eprintln!("Usage: soda session list|stop [--state-dir ABS]");
         return ExitCode::from(2);
     }
-    #[cfg(target_os = "linux")]
     if let Some((command, options)) = args.split_first()
         && command == "handoff"
     {
@@ -437,6 +460,7 @@ fn main() -> ExitCode {
             eprintln!("Usage: soda handoff --state-dir ABS");
             return ExitCode::from(2);
         };
+        #[cfg(target_os = "linux")]
         return match sodashitsu_server::runtime::handoff::run_handoff_cli(&state_dir) {
             Ok(msg) => {
                 println!("{msg}");
@@ -447,6 +471,74 @@ fn main() -> ExitCode {
                 ExitCode::from(code)
             }
         };
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let serve_path = state_dir.join("serve.json");
+            let serve_val: Option<serde_json::Value> = std::fs::read(&serve_path)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok());
+            let listen = serve_val
+                .as_ref()
+                .and_then(|v| v.get("url"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(|u| {
+                    u.strip_prefix("http://")
+                        .or_else(|| u.strip_prefix("https://"))
+                })
+                .map(|s| s.trim_end_matches('/').to_owned())
+                .unwrap_or_else(|| "127.0.0.1:7780".to_owned());
+            if let Some(pid) = serve_val
+                .as_ref()
+                .and_then(|v| v.get("pid"))
+                .and_then(serde_json::Value::as_u64)
+            {
+                let _ = std::process::Command::new("taskkill.exe")
+                    .args(["/F", "/PID", &pid.to_string()])
+                    .creation_flags(0x0800_0000)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status();
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            let Ok(exe) = std::env::current_exe() else {
+                eprintln!("soda: failed to locate current executable");
+                return ExitCode::from(1);
+            };
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            match std::process::Command::new(exe)
+                .arg("serve")
+                .arg("--state-dir")
+                .arg(&state_dir)
+                .arg("--listen")
+                .arg(&listen)
+                .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            {
+                Ok(child) => {
+                    println!(
+                        "soda: restarted server on http://{listen} (pid {})",
+                        child.id()
+                    );
+                    return ExitCode::SUCCESS;
+                }
+                Err(err) => {
+                    eprintln!("soda: failed to restart server: {err}");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
+        {
+            eprintln!("soda: handoff is unsupported on this OS");
+            return ExitCode::from(1);
+        }
     }
     #[cfg(target_os = "linux")]
     if args.len() == 1 && args[0] == sodashitsu_tui::file_source::INTERNAL_ARG {

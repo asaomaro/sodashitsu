@@ -2,11 +2,9 @@
 use super::{HeaderMap, Shared, header, single};
 use axum::http::HeaderValue;
 
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) const MANAGED_HEADER: &str = "soda-preview-managed";
 
 /// Inserted only at the trusted SSH bridge HTTP ingress.
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(in crate::runtime) enum ManagedChannel {
     Inspect,
@@ -85,7 +83,6 @@ impl AcceptedPeer {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) const RELAY_HEADER: &str = "soda-preview-origin";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,7 +103,6 @@ impl PreviewOrigin {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn take_relay(headers: &mut HeaderMap) -> Result<Option<Self>, ()> {
         if headers.get_all(RELAY_HEADER).iter().count() > 1 {
             return Err(());
@@ -117,7 +113,6 @@ impl PreviewOrigin {
             .transpose()
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn into_header(self) -> HeaderValue {
         self.0
     }

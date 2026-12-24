@@ -21,7 +21,6 @@ mod clipboard_image;
 mod displays;
 mod dropped_file;
 mod files;
-#[cfg(target_os = "linux")]
 mod machines;
 pub(in crate::runtime) mod preview_origin;
 mod registrations;
@@ -59,7 +58,6 @@ fn fixed_http_error_code(status: StatusCode) -> &'static str {
         _ => "invalid_request",
     }
 }
-#[cfg(target_os = "linux")]
 pub(super) fn known_bridge_http_error(path: &str, status: StatusCode, code: &str) -> bool {
     if code == fixed_http_error_code(status) {
         return true;
@@ -136,30 +134,15 @@ fn authenticated(headers: &HeaderMap, shared: &Shared) -> bool {
             .auth
             .verify_session(session(headers, shared).as_ref())
 }
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) fn git_body_limit(path: &str) -> Option<usize> {
     files::git::body_limit(path)
 }
 
-fn machine_preflight(_request: &Request, _shared: &Shared) -> Option<Response> {
-    #[cfg(target_os = "linux")]
-    {
-        machines::preflight(_request, _shared)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        None
-    }
+fn machine_preflight(request: &Request, shared: &Shared) -> Option<Response> {
+    machines::preflight(request, shared)
 }
-fn machine_body_limit(_request: &Request) -> Option<usize> {
-    #[cfg(target_os = "linux")]
-    {
-        machines::body_limit(_request)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        None
-    }
+fn machine_body_limit(request: &Request) -> Option<usize> {
+    machines::body_limit(request)
 }
 fn terminal_file_preflight(request: &Request, shared: &Shared) -> Option<Response> {
     terminal_files::preflight(request, shared)
@@ -181,11 +164,8 @@ fn schedule_namespace(request: &Request) -> bool {
 async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) -> Response {
     let artifact = artifacts::namespace(request.uri().path());
     let response = if shared.clients.status() != Status::Running {
-        #[cfg(target_os = "linux")]
-        let scoped = machines::admission_unavailable(&request);
-        #[cfg(not(target_os = "linux"))]
-        let scoped: Option<Response> = None;
-        scoped.unwrap_or_else(|| failure(StatusCode::SERVICE_UNAVAILABLE))
+        machines::admission_unavailable(&request)
+            .unwrap_or_else(|| failure(StatusCode::SERVICE_UNAVAILABLE))
     } else if !valid_origin(&request, &shared) {
         failure(StatusCode::FORBIDDEN)
     } else if streamed_pane_upload(&request) {
@@ -234,9 +214,8 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
             .or_else(|| clipboard_image::sanitize(&response))
             .or_else(|| dropped_file::sanitize(&response))
             .or_else(|| terminal_files::sanitize(&response))
-            .or_else(|| worktree_management::sanitize(&response));
-        #[cfg(target_os = "linux")]
-        let machine = machine.or_else(|| machines::sanitize(&response));
+            .or_else(|| worktree_management::sanitize(&response))
+            .or_else(|| machines::sanitize(&response));
         machine
             .or_else(|| agents::sanitize(&response))
             .or_else(|| work::sanitize(&response))
@@ -1222,7 +1201,6 @@ pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
 }
 
 fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
-    #[cfg(target_os = "linux")]
     let router = router.merge(machines::routes());
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let router = router.route(

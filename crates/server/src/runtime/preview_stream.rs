@@ -1,7 +1,8 @@
 //! Shared preview stream authority and limits for HTTP and application WebSockets.
 pub(super) mod io;
+use super::agents;
+#[cfg(target_os = "linux")]
 use super::{
-    agents,
     lifecycle::RunSendGate,
     panes::{BindingScope, PreviewTransferProof},
 };
@@ -66,12 +67,14 @@ impl Drop for Slot {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) struct Lifetime {
     pub(super) authority: Arc<PreviewTransferProof>,
     pub(super) gate: RunSendGate,
     expires: watch::Sender<Instant>,
 }
 
+#[cfg(target_os = "linux")]
 impl Lifetime {
     pub(super) fn new(authority: Arc<PreviewTransferProof>, now: Instant) -> Self {
         Self {
@@ -153,12 +156,14 @@ impl Lifetime {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(in crate::runtime) struct Publication {
     authority: Arc<PreviewTransferProof>,
     lifetime: Option<Arc<Lifetime>>,
 }
 
+#[cfg(target_os = "linux")]
 impl Publication {
     pub(super) fn active(lifetime: Arc<Lifetime>) -> Self {
         Self {

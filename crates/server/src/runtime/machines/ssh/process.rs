@@ -1,6 +1,7 @@
 //! Pin the actual unreaped leader until its final group signal, then reap.
 //! The established kernel ownership pattern is also used by extension-host.
 use super::{Error, Result};
+#[cfg(target_os = "linux")]
 use nix::{
     errno::Errno,
     sys::{
@@ -9,17 +10,21 @@ use nix::{
     },
     unistd::Pid,
 };
+#[cfg(target_os = "linux")]
+use std::{os::unix::process::CommandExt, process::Child};
 use std::{
-    os::unix::process::CommandExt,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
 };
 use tokio::{
     io::AsyncReadExt,
     process::{ChildStderr, ChildStdin, ChildStdout},
-    signal::unix::{Signal, SignalKind, signal},
     sync::{OwnedSemaphorePermit, Semaphore, watch},
     task::JoinHandle,
+};
+#[cfg(target_os = "linux")]
+use tokio::{
+    signal::unix::{Signal, SignalKind, signal},
     time::{Duration, sleep},
 };
 pub(in crate::runtime::machines) struct Pool {
@@ -182,12 +187,14 @@ impl Drop for Owner {
         self.stop();
     }
 }
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Lease {
     Held,
     Lost,
     Disarmed,
 }
+#[cfg(target_os = "linux")]
 struct ChildOwner {
     child: Option<Child>,
     pid: Pid,
@@ -197,6 +204,7 @@ struct ChildOwner {
     #[cfg(test)]
     reaper_gate: Option<tokio::sync::oneshot::Receiver<()>>,
 }
+#[cfg(target_os = "linux")]
 impl ChildOwner {
     fn observed(&mut self) -> std::result::Result<bool, Errno> {
         if self.lease != Lease::Held {
@@ -253,6 +261,7 @@ impl ChildOwner {
         }
     }
 }
+#[cfg(target_os = "linux")]
 impl Drop for ChildOwner {
     fn drop(&mut self) {
         if self.lease == Lease::Held {
@@ -303,6 +312,7 @@ impl Drop for ChildOwner {
         }
     }
 }
+#[cfg(target_os = "linux")]
 pub(super) fn spawn(
     mut command: Command,
     reservation: Reservation,
@@ -375,6 +385,7 @@ async fn stderr(mut input: ChildStderr, mut stop: watch::Receiver<bool>) -> bool
         }
     }
 }
+#[cfg(target_os = "linux")]
 async fn run(
     mut child: ChildOwner,
     input: ChildStderr,
@@ -427,4 +438,78 @@ async fn run(
         complete: term && final_signal && reaped,
         error: (!healthy).then_some(Error::Unavailable),
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn spawn(
+    command: Command,
+    reservation: Reservation,
+) -> Result<(ChildStdout, ChildStdin, Owner)> {
+    let reservation = Arc::new(reservation);
+    let mut cmd = tokio::process::Command::from(command);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd.spawn().map_err(|_| Error::SpawnFailed)?;
+    reservation.tracking.send_replace(SpawnState::Started);
+    let output = child.stdin.take().ok_or(Error::Unavailable)?;
+    let input = child.stdout.take().ok_or(Error::Unavailable)?;
+    let err = child.stderr.take().ok_or(Error::Unavailable)?;
+    let (stop, mut stopping) = watch::channel(false);
+    let (closed, status) = watch::channel(false);
+    let res_clone = reservation.clone();
+    let task = tokio::spawn(async move {
+        let (cancel_stderr, stderr_stop) = watch::channel(false);
+        let mut stderr_task = Some(tokio::spawn(stderr(err, stderr_stop)));
+        let mut healthy = true;
+        loop {
+            if *stopping.borrow() {
+                break;
+            }
+            tokio::select! { biased;
+                _ = stopping.changed() => break,
+                res = child.wait() => {
+                    if res.is_err() {
+                        healthy = false;
+                    }
+                    break;
+                }
+                result = async { stderr_task.as_mut().unwrap().await }, if stderr_task.is_some() => {
+                    stderr_task.take();
+                    if !result.unwrap_or(false) {
+                        healthy = false;
+                        break;
+                    }
+                }
+            }
+        }
+        closed.send_replace(true);
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+        cancel_stderr.send_replace(true);
+        if let Some(t) = stderr_task {
+            healthy &= t.await.unwrap_or(false);
+        }
+        res_clone.tracking.send_replace(SpawnState::Finished(true));
+        Exit {
+            complete: true,
+            error: (!healthy).then_some(Error::Unavailable),
+        }
+    });
+    Ok((
+        input,
+        output,
+        Owner {
+            stop,
+            closed: status,
+            task: Some(task),
+            exit: None,
+            reservation,
+        },
+    ))
 }

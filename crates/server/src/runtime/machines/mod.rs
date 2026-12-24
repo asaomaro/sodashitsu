@@ -1,6 +1,5 @@
 //! A-side machine services. Boot identity is the actual local bridge instance.
 mod catalog;
-#[cfg(target_os = "linux")]
 pub(super) mod graph_catalog;
 #[cfg(target_os = "linux")]
 pub(super) mod graph_observer;

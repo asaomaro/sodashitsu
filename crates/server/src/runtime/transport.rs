@@ -263,7 +263,7 @@ pub(super) async fn run(
     tls: Option<tokio_rustls::TlsAcceptor>,
     #[cfg(target_os = "linux")] mut bridge: super::bridge::service::Owner,
     #[cfg(target_os = "linux")] local_tui: Option<super::bridge::local_tui::Endpoint>,
-    #[cfg(target_os = "linux")] machines: super::machines::Owner,
+    machines: super::machines::Owner,
     #[cfg(target_os = "linux")] invocations: tokio::task::JoinHandle<Result<()>>,
     #[cfg(target_os = "linux")] schedules: tokio::task::JoinHandle<Result<()>>,
     #[cfg(target_os = "linux")] reminders: tokio::task::JoinHandle<Result<()>>,
@@ -348,7 +348,7 @@ pub(super) async fn run(
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let result = finish_services(shared).await;
+            let result = finish_services(shared, Some(machines)).await;
             wait_transport_resources(&slots, &handshakes).await?;
             result
         }
@@ -362,14 +362,13 @@ pub(super) async fn run(
 pub(super) async fn finish_services(
     shared: Arc<Shared>,
     #[cfg(target_os = "linux")] mut bridge: Option<&mut super::bridge::service::Owner>,
-    #[cfg(target_os = "linux")] machines: Option<super::machines::Owner>,
+    machines: Option<super::machines::Owner>,
 ) -> Result<StopReport> {
     shared.agents.stop();
     #[cfg(target_os = "linux")]
     let summaries = shared.agent_summaries.drain().await;
     #[cfg(target_os = "linux")]
     let previews = shared.preview_controller.drain().await;
-    #[cfg(target_os = "linux")]
     let machines_drained = match machines.as_ref() {
         Some(machines) => machines.drained().await,
         None => true,
@@ -446,11 +445,11 @@ pub(super) async fn finish_services(
         Some(bridge) => bridge.wait().await,
         None => Ok(()),
     };
+    if !machines_drained {
+        return Err(Error::ShutdownIncomplete);
+    }
     #[cfg(target_os = "linux")]
     {
-        if !machines_drained {
-            return Err(Error::ShutdownIncomplete);
-        }
         bridge_drained?;
         bridge_finished?;
     }

@@ -128,7 +128,6 @@ fn error_parts(reason: Failure) -> (StatusCode, &'static str) {
         Failure::Internal => (StatusCode::SERVICE_UNAVAILABLE, "file_internal"),
     }
 }
-#[cfg(target_os = "linux")]
 pub(super) fn known_bridge_error(status: StatusCode, code: &str) -> bool {
     [
         Failure::Unauthorized,

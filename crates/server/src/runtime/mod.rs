@@ -7,79 +7,7 @@ mod apps;
 mod artifacts;
 mod assets;
 mod assistant_settings;
-#[cfg(target_os = "linux")]
 pub(crate) mod bridge;
-#[cfg(not(target_os = "linux"))]
-#[allow(dead_code)]
-pub(crate) mod bridge {
-    pub(crate) mod mux {
-        use tokio::time::Instant;
-        type WritePoll = std::task::Poll<std::io::Result<usize>>;
-        type WithWrite = dyn Fn(&mut dyn FnMut() -> WritePoll) -> Option<WritePoll> + Send + Sync;
-        pub(in crate::runtime) struct PhysicalWrite {
-            pub(in crate::runtime) deadline: Option<Instant>,
-            pub(in crate::runtime) authorize: Box<WithWrite>,
-        }
-    }
-    pub(crate) mod realm {
-        use crate::auth::Secret;
-        use tokio::sync::watch;
-        #[derive(Clone)]
-        pub(in crate::runtime) struct Actor(());
-        #[derive(Clone)]
-        pub(in crate::runtime) struct WeakActor(());
-        impl Actor {
-            pub(in crate::runtime) fn current(&self) -> bool {
-                false
-            }
-            pub(in crate::runtime) fn with_attachment<T>(
-                &self,
-                _publish: impl FnOnce() -> T,
-            ) -> Option<T> {
-                None
-            }
-            pub(in crate::runtime) fn secret(&self) -> Option<Secret> {
-                None
-            }
-            pub(in crate::runtime) fn role(&self) -> sodashitsu_machines::control::Role {
-                sodashitsu_machines::control::Role::TerminalClient
-            }
-            pub(in crate::runtime) fn downgrade(&self) -> WeakActor {
-                WeakActor(())
-            }
-            pub(in crate::runtime) fn cancelled(&self) -> watch::Receiver<bool> {
-                watch::channel(true).1
-            }
-        }
-        impl WeakActor {
-            pub(in crate::runtime) fn same_realm(&self, _other: &Self) -> bool {
-                false
-            }
-            pub(in crate::runtime) fn current(&self) -> bool {
-                false
-            }
-            pub(in crate::runtime) fn with_attachment<T>(
-                &self,
-                _publish: impl FnOnce() -> T,
-            ) -> Option<T> {
-                None
-            }
-            pub(in crate::runtime) fn owns_terminal_session(&self, _session: &Secret) -> bool {
-                false
-            }
-            pub(in crate::runtime) fn with_shared_attachments<T>(
-                _actors: &[Self],
-                _publish: impl FnOnce() -> T,
-            ) -> Option<T> {
-                None
-            }
-            pub(in crate::runtime) async fn ended(&self) {}
-            pub(in crate::runtime) fn belongs_to(&self, _actor: &Actor) -> bool {
-                false
-            }
-        }
-    }
-}
 mod caller;
 mod cdp_share;
 mod child_group;
@@ -99,7 +27,6 @@ mod git_history;
 pub mod handoff;
 mod http;
 mod lifecycle;
-#[cfg(target_os = "linux")]
 mod machines;
 #[cfg(target_os = "linux")]
 mod muse_msp;
@@ -114,7 +41,6 @@ mod panes;
 mod preview_http;
 #[cfg(target_os = "linux")]
 mod preview_socket;
-#[cfg(target_os = "linux")]
 mod preview_stream;
 mod project_exec;
 #[cfg(target_os = "linux")]
@@ -295,7 +221,6 @@ struct Shared {
     ws_output: Option<Arc<ws::publication::Output>>,
     #[cfg(all(test, target_os = "linux"))]
     ws_output_test: Arc<ws::publication::TestOutput>,
-    #[cfg(target_os = "linux")]
     machines: Arc<std::sync::OnceLock<machines::Handle>>,
     #[cfg(all(test, target_os = "linux"))]
     bridge_realms: Arc<std::sync::OnceLock<bridge::realm::WeakRealms>>,
@@ -477,7 +402,6 @@ impl Server {
         let notification_state = files.load_notifications().await?;
         let schedule_store = schedules::Store::load(files.clone(), schedules::now()?).await?;
         let reminder_data = files.load_reminders().await;
-        #[cfg(target_os = "linux")]
         let machine_store = machines::prepare(files.clone(), clients.clone()).await?;
         let preferences = displays::settings::load(files.clone()).await?;
         let custom_commands = custom_commands::Service::load(files.clone()).await?;
@@ -701,7 +625,6 @@ impl Server {
             ws_output: None,
             #[cfg(all(test, target_os = "linux"))]
             ws_output_test: Arc::default(),
-            #[cfg(target_os = "linux")]
             machines: Arc::new(std::sync::OnceLock::new()),
             #[cfg(all(test, target_os = "linux"))]
             bridge_realms: Arc::new(std::sync::OnceLock::new()),
@@ -793,9 +716,14 @@ impl Server {
             }
             #[cfg(not(target_os = "linux"))]
             {
+                let (machine_handle, machine_owner) =
+                    machines::start(uuid::Uuid::new_v4(), machine_store, clients.clone()).await?;
+                let _ = owned.machines.set(machine_handle);
                 let schedules = tokio::spawn(scheduler.run());
                 let reminders = tokio::spawn(reminder_owner.run());
-                let report = transport::run(listener, owned, tls.map(|tls| tls.acceptor)).await;
+                let report =
+                    transport::run(listener, owned, tls.map(|tls| tls.acceptor), machine_owner)
+                        .await;
                 schedules.abort();
                 reminders.abort();
                 report

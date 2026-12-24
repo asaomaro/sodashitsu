@@ -67,14 +67,12 @@ mod summary_settings;
 #[cfg(target_os = "linux")]
 mod transfer;
 mod web_preferences;
-#[cfg(target_os = "linux")]
-pub(super) const QUESTION_RESPONSE_BYTES: usize = questions::RESPOND_BYTES;
+pub(super) const QUESTION_RESPONSE_BYTES: usize = 16 * 1024;
 
 pub(in crate::runtime) const FRAME_BYTES: usize = 1024 * 1024;
 pub(in crate::runtime) const STATE_BYTES: usize = sodashitsu_domain::MAX_DOCUMENT_BYTES + 8192;
 const TRANSACTION_BYTES: usize = 16 * 1024 * 1024;
 const ORDINARY_INPUT_BYTES: usize = 16 * 1024;
-#[cfg(target_os = "linux")]
 pub(super) use sodashitsu_protocol::agent_transfer::TRANSFER_PARTS_PER_SECOND;
 
 pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
@@ -124,7 +122,6 @@ fn parse_request(text: &str, limit: usize) -> Option<Request> {
 }
 
 /// Enforce file method capability and correlation on both small and large frames.
-#[cfg(target_os = "linux")]
 pub(super) fn file_relay_input(
     text: &str,
     maximum: usize,
@@ -179,7 +176,6 @@ pub(super) fn file_relay_input(
 
 /// Returns a local error request id for a recognized, bounded chunk whose
 /// parameters are invalid. Unrelated or oversized input still closes the relay.
-#[cfg(target_os = "linux")]
 pub(super) fn large_relay_input(
     text: &str,
     maximum: usize,
@@ -190,6 +186,7 @@ pub(super) fn large_relay_input(
     use sodashitsu_protocol::web_preview::{app_socket, http};
     let request = parse_request(text, maximum).ok_or(Error::InvalidInput)?;
     match request.method {
+        #[cfg(target_os = "linux")]
         Method::QuestionRespond if allow_questions && text.len() <= QUESTION_RESPONSE_BYTES => {
             questions::response(request.params)
                 .map(|_| None)
@@ -569,18 +566,11 @@ fn encode(value: &impl Serialize, maximum: usize) -> Result<String, ()> {
     serde_json::to_writer(&mut writer, value).map_err(|_| ())?;
     String::from_utf8(writer.bytes).map_err(|_| ())
 }
-#[cfg(target_os = "linux")]
 type MachineSubscription = super::machines::metadata::Subscription;
-#[cfg(not(target_os = "linux"))]
-type MachineSubscription = ();
-#[cfg(target_os = "linux")]
 type MachinePacket = super::machines::metadata::Packet;
-#[cfg(not(target_os = "linux"))]
-type MachinePacket = ();
 
-async fn next_machine(_subscription: &mut Option<MachineSubscription>) -> Option<MachinePacket> {
-    #[cfg(target_os = "linux")]
-    if let Some(subscription) = _subscription.as_mut() {
+async fn next_machine(subscription: &mut Option<MachineSubscription>) -> Option<MachinePacket> {
+    if let Some(subscription) = subscription.as_mut() {
         return subscription.next().await;
     }
     std::future::pending().await
@@ -787,7 +777,6 @@ async fn next_schedule(subscription: &mut Option<ScheduleSubscription>) -> Optio
     std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 async fn send_machine(
     socket: &mut WebSocket,
     shared: &Shared,
@@ -1747,23 +1736,19 @@ pub(super) async fn run(
                     questions = None;
                 }
             }
-            Event::Machine(_packet) =>
-            {
-                #[cfg(target_os = "linux")]
-                match _packet {
-                    Some(packet) => {
-                        if let Some(subscription) = &machines
-                            && send_machine(&mut socket, &shared, &mut lease, subscription, packet)
-                                .await
-                                .is_err()
-                        {
-                            code = 1013;
-                            break;
-                        }
+            Event::Machine(packet) => match packet {
+                Some(packet) => {
+                    if let Some(subscription) = &machines
+                        && send_machine(&mut socket, &shared, &mut lease, subscription, packet)
+                            .await
+                            .is_err()
+                    {
+                        code = 1013;
+                        break;
                     }
-                    None => machines = None,
                 }
-            }
+                None => machines = None,
+            },
             Event::Domain(true) => {
                 let document = domain.borrow_and_update().clone();
                 if json_send(
@@ -2845,7 +2830,6 @@ pub(super) async fn run(
                     Method::DisplaySubscribe | Method::DisplayFrame | Method::DisplayAck
                 );
                 let result: Result<serde_json::Value, Error> = match request.method {
-                    #[cfg(target_os = "linux")]
                     Method::MachinesSubscribe if request.params.is_none() => {
                         if machines.is_some() {
                             Ok(json!({"subscribed":true}))
@@ -2861,7 +2845,6 @@ pub(super) async fn run(
                                 })
                         }
                     }
-                    #[cfg(target_os = "linux")]
                     Method::MachinesUnsubscribe if request.params.is_none() => {
                         machines = None;
                         Ok(json!({"unsubscribed":true}))
