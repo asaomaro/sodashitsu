@@ -125,7 +125,7 @@ try {
         $now = $sw.ElapsedMilliseconds
         if ($now -ge $nextCapture) {
             $t0 = $sw.ElapsedMilliseconds
-            $srcG.CopyFromScreen($bounds.X, $bounds.Y, 0, 0, $bounds.Size)
+            try { $srcG.CopyFromScreen($bounds.X, $bounds.Y, 0, 0, $bounds.Size) } catch {}
             $t1 = $sw.ElapsedMilliseconds
             $dstG.DrawImage($srcBmp, 0, 0, $targetW, $targetH)
             $ms = New-Object System.IO.MemoryStream
