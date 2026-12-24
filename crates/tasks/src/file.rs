@@ -2,21 +2,18 @@
 use crate::{Cancellation, Error, Kind, Kinds, RelativePath, Result, artifact, limits};
 use std::{ffi::OsStr, path::Path};
 
-#[cfg(target_os = "linux")]
 mod linux {
     use super::*;
     use sha2::{Digest, Sha256};
     use sodashitsu_artifacts::{SelectedFile, Stamp};
-    use std::{
-        ffi::OsString,
-        fs::{self, File, OpenOptions},
-        os::{
-            fd::AsRawFd,
-            unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-        },
-        path::PathBuf,
-        time::Duration,
+    #[cfg(target_os = "linux")]
+    use std::fs::{File, OpenOptions};
+    #[cfg(target_os = "linux")]
+    use std::os::{
+        fd::AsRawFd,
+        unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     };
+    use std::{ffi::OsString, fs, path::PathBuf, time::Duration};
 
     pub struct MachineMcp<'a> {
         command: &'a str,
@@ -86,6 +83,7 @@ mod linux {
     struct Directory {
         logical: PathBuf,
         canonical: PathBuf,
+        #[cfg(target_os = "linux")]
         _file: File,
         identity: (u64, u64),
         cwd: PathBuf,
@@ -101,28 +99,35 @@ mod linux {
             if !original.is_dir() {
                 return Err(Error::Invalid);
             }
-            let opened = OpenOptions::new()
-                .read(true)
-                .custom_flags(
-                    (rustix::fs::OFlags::DIRECTORY
-                        | rustix::fs::OFlags::NOFOLLOW
-                        | rustix::fs::OFlags::NONBLOCK
-                        | rustix::fs::OFlags::CLOEXEC)
-                        .bits() as i32,
-                )
-                .open(&canonical)
-                .map_err(|_| Error::Io)?;
-            let file =
-                File::from(rustix::io::fcntl_dupfd_cloexec(&opened, 3).map_err(|_| Error::Io)?);
-            let meta = file.metadata().map_err(|_| Error::Io)?;
-            let identity = (meta.dev(), meta.ino());
-            if !meta.is_dir() || identity != (original.dev(), original.ino()) {
-                return Err(Error::Changed);
-            }
-            let cwd = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+            #[cfg(target_os = "linux")]
+            let (file, identity, cwd) = {
+                let opened = OpenOptions::new()
+                    .read(true)
+                    .custom_flags(
+                        (rustix::fs::OFlags::DIRECTORY
+                            | rustix::fs::OFlags::NOFOLLOW
+                            | rustix::fs::OFlags::NONBLOCK
+                            | rustix::fs::OFlags::CLOEXEC)
+                            .bits() as i32,
+                    )
+                    .open(&canonical)
+                    .map_err(|_| Error::Io)?;
+                let file =
+                    File::from(rustix::io::fcntl_dupfd_cloexec(&opened, 3).map_err(|_| Error::Io)?);
+                let meta = file.metadata().map_err(|_| Error::Io)?;
+                let identity = (meta.dev(), meta.ino());
+                if !meta.is_dir() || identity != (original.dev(), original.ino()) {
+                    return Err(Error::Changed);
+                }
+                let cwd = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+                (file, identity, cwd)
+            };
+            #[cfg(not(target_os = "linux"))]
+            let (identity, cwd) = ((0, 0), canonical.clone());
             let directory = Self {
                 logical: root.to_owned(),
                 canonical,
+                #[cfg(target_os = "linux")]
                 _file: file,
                 identity,
                 cwd,
@@ -136,7 +141,12 @@ mod linux {
                 return Err(Error::Changed);
             }
             let meta = fs::symlink_metadata(&self.canonical).map_err(|_| Error::Changed)?;
+            #[cfg(target_os = "linux")]
             if !meta.is_dir() || (meta.dev(), meta.ino()) != self.identity {
+                return Err(Error::Changed);
+            }
+            #[cfg(not(target_os = "linux"))]
+            if !meta.is_dir() {
                 return Err(Error::Changed);
             }
             cancel.check().map_err(artifact)
@@ -166,22 +176,37 @@ mod linux {
         executable: &'static str,
         cancel: &Cancellation,
     ) -> Result<Option<PathBuf>> {
+        #[cfg(windows)]
+        let suffixes = ["", ".exe", ".cmd", ".bat"];
+        #[cfg(not(windows))]
+        let suffixes = [""];
         for directory in directories {
             cancel.check().map_err(artifact)?;
-            let candidate = directory.join(executable);
-            if candidate.as_os_str().as_encoded_bytes().len() > limits::EXECUTABLE_BYTES {
-                continue;
-            }
-            let Ok(meta) = fs::metadata(&candidate) else {
-                continue;
-            };
-            if meta.is_file() && meta.permissions().mode() & 0o111 != 0 {
-                // This only discovers executable metadata, never logs in or runs --help.
-                let resolved = fs::canonicalize(candidate).map_err(|_| Error::Changed)?;
-                if resolved.as_os_str().as_encoded_bytes().len() > limits::EXECUTABLE_BYTES {
-                    return Err(Error::Limit);
+            for suffix in suffixes {
+                let name = if suffix.is_empty() {
+                    executable.to_owned()
+                } else {
+                    format!("{executable}{suffix}")
+                };
+                let candidate = directory.join(&name);
+                if candidate.as_os_str().as_encoded_bytes().len() > limits::EXECUTABLE_BYTES {
+                    continue;
                 }
-                return Ok(Some(resolved));
+                let Ok(meta) = fs::metadata(&candidate) else {
+                    continue;
+                };
+                #[cfg(target_os = "linux")]
+                let is_exec = meta.is_file() && meta.permissions().mode() & 0o111 != 0;
+                #[cfg(not(target_os = "linux"))]
+                let is_exec = meta.is_file();
+                if is_exec {
+                    // This only discovers executable metadata, never logs in or runs --help.
+                    let resolved = fs::canonicalize(candidate).map_err(|_| Error::Changed)?;
+                    if resolved.as_os_str().as_encoded_bytes().len() > limits::EXECUTABLE_BYTES {
+                        return Err(Error::Limit);
+                    }
+                    return Ok(Some(resolved));
+                }
             }
         }
         Ok(None)
@@ -251,6 +276,7 @@ mod linux {
             if meta.len() == 0 {
                 return Err(Error::Invalid);
             }
+            #[cfg(target_os = "linux")]
             let stamp = Stamp::new(
                 meta.len(),
                 meta.dev(),
@@ -259,7 +285,24 @@ mod linux {
                 u32::try_from(meta.mtime_nsec()).map_err(|_| Error::Invalid)?,
             )
             .map_err(artifact)?;
+            #[cfg(not(target_os = "linux"))]
+            let stamp = {
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .unwrap_or_default();
+                Stamp::new(
+                    meta.len(),
+                    0,
+                    0,
+                    modified.as_secs() as i64,
+                    modified.subsec_nanos(),
+                )
+                .map_err(artifact)?
+            };
             let selected = SelectedFile::open(root, path, stamp, cancel).map_err(artifact)?;
+            #[cfg(target_os = "linux")]
             if selected.project_identity() != directory.identity {
                 return Err(Error::Changed);
             }
@@ -455,28 +498,8 @@ mod linux {
             &self.directory.cwd
         }
     }
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     mod tests;
 }
-#[cfg(target_os = "linux")]
 pub(crate) use linux::kinds;
-#[cfg(target_os = "linux")]
 pub use linux::{InitialLaunch, MachineMcp, Prepared};
-
-#[cfg(not(target_os = "linux"))]
-pub struct Prepared;
-#[cfg(not(target_os = "linux"))]
-pub struct InitialLaunch;
-#[cfg(not(target_os = "linux"))]
-impl Prepared {
-    pub fn open(_: &Path, _: &RelativePath, _: Kind, _: &OsStr, _: &Cancellation) -> Result<Self> {
-        Err(Error::Unsupported)
-    }
-    pub fn revalidate(&self, _: &OsStr, _: &Cancellation) -> Result<()> {
-        Err(Error::Unsupported)
-    }
-}
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn kinds(_: &OsStr, _: &Cancellation) -> Result<Kinds> {
-    Err(Error::Unsupported)
-}

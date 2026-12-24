@@ -20,8 +20,9 @@ pub use linux::{
 mod windows;
 #[cfg(all(feature = "process", target_os = "windows"))]
 pub use windows::{
-    ExitObserver, ObservationProbe, ObservationSample, PendingInput, ProcessImage,
-    ProcessObservation, Pty,
+    ExitObserver, NativeExecutable, ObservationProbe, ObservationSample, OutputStamp, PendingInput,
+    ProcessDirectory, ProcessImage, ProcessObservation, ProjectDirectoryGuard, Pty,
+    posix_shell_name,
 };
 #[cfg(not(all(feature = "process", any(target_os = "linux", target_os = "windows"))))]
 mod unsupported;
@@ -38,10 +39,11 @@ pub const INPUT_PROOF_FRESHNESS: std::time::Duration = std::time::Duration::from
 #[derive(Default)]
 pub struct InputGate(
     std::sync::Mutex<InputState>,
-    #[cfg(all(feature = "process", target_os = "linux"))] std::sync::OnceLock<WritePreflight>,
+    #[cfg(all(feature = "process", any(target_os = "linux", target_os = "windows")))]
+    std::sync::OnceLock<WritePreflight>,
 );
 
-#[cfg(all(feature = "process", target_os = "linux"))]
+#[cfg(all(feature = "process", any(target_os = "linux", target_os = "windows")))]
 type WritePreflight = Box<
     dyn Fn() -> std::pin::Pin<
             Box<dyn std::future::Future<Output = Option<std::time::Instant>> + Send>,
@@ -52,17 +54,17 @@ type WritePreflight = Box<
 #[derive(Default)]
 struct InputState {
     revoked: bool,
-    #[cfg(all(feature = "process", target_os = "linux"))]
+    #[cfg(all(feature = "process", any(target_os = "linux", target_os = "windows")))]
     started: bool,
-    #[cfg(all(feature = "process", target_os = "linux"))]
+    #[cfg(all(feature = "process", any(target_os = "linux", target_os = "windows")))]
     output_epoch: Option<u64>,
-    #[cfg(all(feature = "process", target_os = "linux"))]
+    #[cfg(all(feature = "process", any(target_os = "linux", target_os = "windows")))]
     continuation_epoch: Option<u64>,
 }
 
 impl InputGate {
     /// Run an optional bounded proof after readiness and before locking the write.
-    #[cfg(all(feature = "process", target_os = "linux"))]
+    #[cfg(all(feature = "process", any(target_os = "linux", target_os = "windows")))]
     pub fn prepare_with<F, T>(&self, prepare: F) -> bool
     where
         F: Fn() -> T + Send + Sync + 'static,
@@ -78,7 +80,7 @@ impl InputGate {
     }
 
     /// An output or geometry change only invalidates an input that has not started.
-    #[cfg(all(feature = "process", target_os = "linux"))]
+    #[cfg(all(feature = "process", any(target_os = "linux", target_os = "windows")))]
     pub fn revoke_unwritten_on_screen_change(&self) {
         if let Ok(mut state) = self.0.lock()
             && state.output_epoch.is_some()

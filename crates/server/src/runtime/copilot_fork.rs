@@ -1,14 +1,18 @@
 //! Closed Copilot fork/resume/working-directory transaction.
 use crate::runtime::child_group::{ChildGroup, wait_for_group};
+#[cfg(unix)]
 use nix::{
     fcntl::{FcntlArg, OFlag, fcntl},
     poll::{PollFd, PollFlags, PollTimeout, poll},
 };
 use serde_json::{Value, json};
 use sodashitsu_persist::operation::Context;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+#[cfg(unix)]
+use std::os::{fd::AsFd, unix::process::CommandExt};
 use std::{
     io::{self, Read, Write},
-    os::{fd::AsFd, unix::process::CommandExt},
     path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -52,7 +56,7 @@ pub(in crate::runtime) fn fork_once(
     };
     let Some(target) = target
         .to_str()
-        .filter(|s| s.starts_with('/') && !s.chars().any(char::is_control))
+        .filter(|s| Path::new(s).is_absolute() && !s.chars().any(char::is_control))
     else {
         return Result::NotStarted;
     };
@@ -114,77 +118,35 @@ fn exchange(
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
     live(ctx, deadline)?;
     let child = command.spawn().map_err(|_| Failure::Io)?;
     let mut group = ChildGroup::new(child);
     let result = (|| {
         let mut input = group.take_stdin().ok_or(Failure::Io)?;
-        let mut output = group.take_stdout().ok_or(Failure::Io)?;
-        let mut errors = group.take_stderr().ok_or(Failure::Io)?;
+        let output = group.take_stdout().ok_or(Failure::Io)?;
+        let errors = group.take_stderr().ok_or(Failure::Io)?;
+        #[cfg(unix)]
         for fd in [input.as_fd(), output.as_fd(), errors.as_fd()] {
             fcntl(fd, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).map_err(|_| Failure::Io)?;
         }
+        let mut pipes = PipePoller::new(output, errors);
         let connect = frame(json!({"jsonrpc":"2.0","id":1,"method":"connect","params":{}}))?;
         write_all(ctx, deadline, &mut input, &connect)?;
         let mut pending = Vec::new();
         let mut stdout = 0usize;
         let mut stderr = 0usize;
-        let mut bytes = [0u8; 8192];
         let mut stage = 1u8;
         let mut new_id = None;
         let mut answer = None;
         let mut pre_request_bytes = 0usize;
         loop {
             live(ctx, deadline)?;
-            let mut fds = [
-                PollFd::new(output.as_fd(), PollFlags::POLLIN),
-                PollFd::new(errors.as_fd(), PollFlags::POLLIN),
-            ];
-            match poll(&mut fds, PollTimeout::from(20u16)) {
-                Ok(_) | Err(nix::errno::Errno::EINTR) => {}
-                Err(_) => return Err(Failure::Io),
-            }
-            loop {
-                match errors.read(&mut bytes) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        stderr = stderr.saturating_add(n);
-                        if stderr > STDERR {
-                            return Err(Failure::Limit);
-                        }
-                    }
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                        ) =>
-                    {
-                        break;
-                    }
-                    Err(_) => return Err(Failure::Io),
-                }
-            }
-            let mut eof = false;
-            loop {
-                match output.read(&mut bytes) {
-                    Ok(0) => {
-                        eof = true;
-                        break;
-                    }
-                    Ok(n) => {
-                        stdout = stdout.saturating_add(n);
-                        if stdout > MAX {
-                            return Err(Failure::Limit);
-                        }
-                        pending.extend_from_slice(&bytes[..n]);
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(_) => return Err(Failure::Io),
-                }
-            }
+            let eof = pipes.poll_into(&mut pending, &mut stdout, &mut stderr)?;
             while let Some((row, used)) = decode(&pending)? {
                 let prior = pre_request_bytes > 0;
                 pre_request_bytes = pre_request_bytes.saturating_sub(used);
@@ -373,6 +335,179 @@ fn live(ctx: &Context, deadline: Instant) -> std::result::Result<(), Failure> {
         Ok(())
     }
 }
+#[cfg(unix)]
+struct PipePoller {
+    output: std::process::ChildStdout,
+    errors: std::process::ChildStderr,
+}
+
+#[cfg(unix)]
+impl PipePoller {
+    fn new(output: std::process::ChildStdout, errors: std::process::ChildStderr) -> Self {
+        Self { output, errors }
+    }
+
+    fn poll_into(
+        &mut self,
+        pending: &mut Vec<u8>,
+        stdout: &mut usize,
+        stderr: &mut usize,
+    ) -> std::result::Result<bool, Failure> {
+        let mut bytes = [0u8; 8192];
+        let mut fds = [
+            PollFd::new(self.output.as_fd(), PollFlags::POLLIN),
+            PollFd::new(self.errors.as_fd(), PollFlags::POLLIN),
+        ];
+        match poll(&mut fds, PollTimeout::from(20u16)) {
+            Ok(_) | Err(nix::errno::Errno::EINTR) => {}
+            Err(_) => return Err(Failure::Io),
+        }
+        loop {
+            match self.errors.read(&mut bytes) {
+                Ok(0) => break,
+                Ok(n) => {
+                    *stderr = stderr.saturating_add(n);
+                    if *stderr > STDERR {
+                        return Err(Failure::Limit);
+                    }
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    break;
+                }
+                Err(_) => return Err(Failure::Io),
+            }
+        }
+        let mut eof = false;
+        loop {
+            match self.output.read(&mut bytes) {
+                Ok(0) => {
+                    eof = true;
+                    break;
+                }
+                Ok(n) => {
+                    *stdout = stdout.saturating_add(n);
+                    if *stdout > MAX {
+                        return Err(Failure::Limit);
+                    }
+                    pending.extend_from_slice(&bytes[..n]);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => return Err(Failure::Io),
+            }
+        }
+        Ok(eof)
+    }
+}
+
+#[cfg(not(unix))]
+enum PipeEvent {
+    Stdout(Vec<u8>),
+    StdoutEof,
+    Stderr(usize),
+    IoError,
+}
+
+#[cfg(not(unix))]
+struct PipePoller {
+    rx: std::sync::mpsc::Receiver<PipeEvent>,
+}
+
+#[cfg(not(unix))]
+impl PipePoller {
+    fn new(mut output: std::process::ChildStdout, mut errors: std::process::ChildStderr) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx_err = tx.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            let mut total = 0usize;
+            loop {
+                match errors.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        total = total.saturating_add(n);
+                        if tx_err.send(PipeEvent::Stderr(n)).is_err() || total > STDERR {
+                            break;
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => {
+                        let _ = tx_err.send(PipeEvent::IoError);
+                        break;
+                    }
+                }
+            }
+        });
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            let mut total = 0usize;
+            loop {
+                match output.read(&mut buf) {
+                    Ok(0) => {
+                        let _ = tx.send(PipeEvent::StdoutEof);
+                        break;
+                    }
+                    Ok(n) => {
+                        total = total.saturating_add(n);
+                        if tx.send(PipeEvent::Stdout(buf[..n].to_vec())).is_err() || total > MAX {
+                            break;
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => {
+                        let _ = tx.send(PipeEvent::IoError);
+                        break;
+                    }
+                }
+            }
+        });
+        Self { rx }
+    }
+
+    fn poll_into(
+        &mut self,
+        pending: &mut Vec<u8>,
+        stdout: &mut usize,
+        stderr: &mut usize,
+    ) -> std::result::Result<bool, Failure> {
+        let mut eof = false;
+        match self.rx.recv_timeout(TICK) {
+            Ok(ev) => {
+                let mut cur = Some(ev);
+                while let Some(event) = cur {
+                    match event {
+                        PipeEvent::Stdout(chunk) => {
+                            *stdout = stdout.saturating_add(chunk.len());
+                            if *stdout > MAX {
+                                return Err(Failure::Limit);
+                            }
+                            pending.extend_from_slice(&chunk);
+                        }
+                        PipeEvent::StdoutEof => eof = true,
+                        PipeEvent::Stderr(n) => {
+                            *stderr = stderr.saturating_add(n);
+                            if *stderr > STDERR {
+                                return Err(Failure::Limit);
+                            }
+                        }
+                        PipeEvent::IoError => return Err(Failure::Io),
+                    }
+                    cur = self.rx.try_recv().ok();
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => eof = true,
+        }
+        Ok(eof)
+    }
+}
+
+#[cfg(unix)]
 fn wait_writable(
     ctx: &Context,
     deadline: Instant,
@@ -388,6 +523,15 @@ fn wait_writable(
         }
     }
 }
+#[cfg(not(unix))]
+fn wait_writable(
+    ctx: &Context,
+    deadline: Instant,
+    _pipe: &impl Write,
+) -> std::result::Result<(), Failure> {
+    live(ctx, deadline)
+}
+#[cfg(unix)]
 fn write_all(
     ctx: &Context,
     deadline: Instant,
@@ -404,6 +548,24 @@ fn write_all(
                     e.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                 ) => {}
+            Err(_) => return Err(Failure::Io),
+        }
+    }
+    Ok(())
+}
+#[cfg(not(unix))]
+fn write_all(
+    ctx: &Context,
+    deadline: Instant,
+    pipe: &mut impl Write,
+    mut bytes: &[u8],
+) -> std::result::Result<(), Failure> {
+    while !bytes.is_empty() {
+        live(ctx, deadline)?;
+        match pipe.write(bytes) {
+            Ok(0) => return Err(Failure::Io),
+            Ok(n) => bytes = &bytes[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(_) => return Err(Failure::Io),
         }
     }

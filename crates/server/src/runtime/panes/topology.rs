@@ -1,10 +1,8 @@
-#[cfg(target_os = "linux")]
 use super::AuthenticatedJob;
 use super::{PaneRun, State, now};
 use crate::runtime::{Error, Result};
 use sodashitsu_domain::{Change, Edit, EditError, SessionDocument};
 use std::sync::Arc;
-#[cfg(target_os = "linux")]
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -90,17 +88,7 @@ impl State {
     ) -> super::super::AppReport {
         let mut publication = None;
         let result = self
-            .apply_change_inner(
-                expected,
-                change,
-                &mut publication,
-                #[cfg(target_os = "linux")]
-                None,
-                #[cfg(target_os = "linux")]
-                None,
-                #[cfg(target_os = "linux")]
-                None,
-            )
+            .apply_change_inner(expected, change, &mut publication, None, None, None)
             .await;
         super::super::AppReport {
             result,
@@ -124,7 +112,6 @@ impl State {
         notice_id: Uuid,
     ) -> super::super::AppReport {
         let mut publication = None;
-        #[cfg(target_os = "linux")]
         let result = self
             .apply_change_inner(
                 expected,
@@ -135,12 +122,6 @@ impl State {
                 None,
             )
             .await;
-        #[cfg(not(target_os = "linux"))]
-        let result = {
-            let _ = (pane, old_workspace, new_workspace, notice_id);
-            self.apply_change_inner(expected, change, &mut publication)
-                .await
-        };
         super::super::AppReport {
             result,
             effect: publication
@@ -153,7 +134,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn apply_fork_child(
         &mut self,
         expected: Arc<SessionDocument>,
@@ -165,7 +145,6 @@ impl State {
             .await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn apply_fork_cleanup(
         &mut self,
         expected: Arc<SessionDocument>,
@@ -181,9 +160,9 @@ impl State {
         expected: Arc<SessionDocument>,
         change: Change,
         actual: &mut Option<super::Publication>,
-        #[cfg(target_os = "linux")] transfer: Option<(Uuid, Uuid, Uuid, Uuid)>,
-        #[cfg(target_os = "linux")] fork: Option<super::fork_child::ForkSource>,
-        #[cfg(target_os = "linux")] mut live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
+        transfer: Option<(Uuid, Uuid, Uuid, Uuid)>,
+        fork: Option<super::fork_child::ForkSource>,
+        mut live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
     ) -> Result<serde_json::Value> {
         super::super::preflight(&change.document).map_err(|_| Error::InvalidInput)?;
         // Allocate terminal run IDs before any OS IO; app panes do not spawn.
@@ -199,7 +178,6 @@ impl State {
             .collect::<Result<Vec<_>>>()?;
         let mut launched = Vec::new();
         for ((pane, workspace), run) in terminals.into_iter().zip(runs) {
-            #[cfg(target_os = "linux")]
             let started = if let Some(source) = fork.as_ref() {
                 let spec = self.interactive_spawn(pane, &run)?;
                 let live = live.as_deref_mut().ok_or(Error::Internal)?;
@@ -215,17 +193,11 @@ impl State {
             } else {
                 self.launch(pane, &run).await
             };
-            #[cfg(not(target_os = "linux"))]
-            let started = self.launch(pane, &run).await;
             match started {
                 Ok(handle) => launched.push((pane.clone(), workspace, run, handle)),
                 Err(error) => {
-                    self.rollback_change(
-                        &mut launched,
-                        #[cfg(target_os = "linux")]
-                        live.as_deref_mut(),
-                    )
-                    .await?;
+                    self.rollback_change(&mut launched, live.as_deref_mut())
+                        .await?;
                     return Err(error);
                 }
             }
@@ -242,12 +214,8 @@ impl State {
                 .and_then(|slot| slot.handle.as_ref())
                 .is_some_and(super::Handle::observing)
         }) {
-            self.rollback_change(
-                &mut launched,
-                #[cfg(target_os = "linux")]
-                live.as_deref_mut(),
-            )
-            .await?;
+            self.rollback_change(&mut launched, live.as_deref_mut())
+                .await?;
             return Err(Error::Busy);
         }
         let mut incomplete = false;
@@ -266,15 +234,10 @@ impl State {
             }
         }
         if incomplete {
-            self.rollback_change(
-                &mut launched,
-                #[cfg(target_os = "linux")]
-                live.as_deref_mut(),
-            )
-            .await?;
+            self.rollback_change(&mut launched, live.as_deref_mut())
+                .await?;
             return Err(Error::ShutdownIncomplete);
         }
-        #[cfg(target_os = "linux")]
         let saved = if let Some(live) = live.as_deref_mut() {
             match fork.as_ref().map_or(Ok(()), |source| source.check()) {
                 Ok(()) => {
@@ -315,17 +278,11 @@ impl State {
         } else {
             self.publish(expected, change.document.clone()).await
         };
-        #[cfg(not(target_os = "linux"))]
-        let saved = self.publish(expected, change.document.clone()).await;
         let publication = match saved {
             Ok(report) => report,
             Err(error) => {
-                self.rollback_change(
-                    &mut launched,
-                    #[cfg(target_os = "linux")]
-                    live.as_deref_mut(),
-                )
-                .await?;
+                self.rollback_change(&mut launched, live.as_deref_mut())
+                    .await?;
                 return Err(error);
             }
         };
@@ -333,24 +290,16 @@ impl State {
         let saved_result = publication.saved.result;
         *actual = Some(publication);
         if !published {
-            self.rollback_change(
-                &mut launched,
-                #[cfg(target_os = "linux")]
-                live,
-            )
-            .await?;
+            self.rollback_change(&mut launched, live).await?;
             return Err(saved_result.err().unwrap_or(Error::Persistence));
         }
-        #[cfg(target_os = "linux")]
         if transfer.is_some() {
             self.refresh_graph_sampling();
         }
-        #[cfg(target_os = "linux")]
         let removed_panes = !change.removed.is_empty();
         for id in change.removed {
             self.slots.remove(&id);
         }
-        #[cfg(target_os = "linux")]
         if removed_panes {
             self.reconcile_graph_delivery(None);
         }
@@ -378,9 +327,8 @@ impl State {
     async fn rollback_change(
         &mut self,
         launched: &mut [(sodashitsu_domain::Pane, Uuid, PaneRun, super::Handle)],
-        #[cfg(target_os = "linux")] live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
+        live: Option<&mut mpsc::Receiver<AuthenticatedJob>>,
     ) -> Result<()> {
-        #[cfg(target_os = "linux")]
         if let Some(live) = live {
             return self.graph_io(live, rollback(launched)).await;
         }

@@ -51,6 +51,26 @@ impl ParentDir<'_> {
         Ok(spool)
     }
 
+    #[cfg(windows)]
+    pub fn anonymous_file(&self, context: &Context) -> Result<std::fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        file::check_context(self.context, context)?;
+        self.verify_current(context)?;
+        let mut h = std::collections::hash_map::RandomState::new();
+        use std::hash::{BuildHasher, Hasher};
+        let mut hasher = h.build_hasher();
+        hasher.write_u32(std::process::id());
+        let name = format!(".soda-spool-{:016x}", hasher.finish());
+        let path = self.path().join(name);
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .custom_flags(0x0400_0000) // FILE_FLAG_DELETE_ON_CLOSE
+            .open(&path)
+            .map_err(|e| Error::from_io(e, Stage::Prepare))
+    }
+
     /// Create one literal, new file in a private directory during preparation.
     /// Never overwrites. 600/700 modes are explicit. This is not a domain commit:
     /// a completed file may remain on any subsequent failure or cancellation.

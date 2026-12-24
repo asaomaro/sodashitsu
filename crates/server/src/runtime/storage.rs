@@ -21,11 +21,8 @@ use std::{
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const SCHEDULE_FILE: &str = "schedules.json";
 const REMINDERS_FILE: &str = "desktop-reminders.json";
-#[cfg(target_os = "linux")]
 const NOTIFICATIONS_FILE: &str = "notifications.json";
-#[cfg(target_os = "linux")]
 const GRAPH_LINKS_FILE: &str = "graph-links.json";
-#[cfg(target_os = "linux")]
 pub(super) enum NotificationGuard {
     Current(super::panes::ObservedNotice),
     Reply(Arc<super::panes::NotificationWrite>, Instant),
@@ -619,7 +616,6 @@ impl StateFiles {
         }
         Ok(())
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn load_graph_links(
         &self,
     ) -> Result<Option<sodashitsu_domain::graph_links::Document>> {
@@ -641,7 +637,6 @@ impl StateFiles {
         settle(operation).await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn save_graph_links(
         &self,
         bytes: Vec<u8>,
@@ -711,7 +706,6 @@ impl StateFiles {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn replace_graph_catalog(
         &self,
         ctx: &Context,
@@ -748,7 +742,6 @@ impl StateFiles {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
     fn replace_lineage(
         &self,
         ctx: &Context,
@@ -870,7 +863,6 @@ impl StateFiles {
         (budget > 0).then_some(budget)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn load_notifications(
         &self,
     ) -> Result<sodashitsu_protocol::notifications::Snapshot> {
@@ -990,7 +982,6 @@ impl StateFiles {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn load_summary_record(
         &self,
         key: SummarySourceKey,
@@ -998,7 +989,6 @@ impl StateFiles {
         self.load_summary_record_with_check(key, |_| Ok(())).await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn load_summary_record_with_check(
         &self,
         key: SummarySourceKey,
@@ -1022,7 +1012,6 @@ impl StateFiles {
         settle(operation).await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn save_summary_record(
         &self,
         record: &SummaryRecord,
@@ -1094,7 +1083,6 @@ impl StateFiles {
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn save_notifications(
         &self,
         document: Arc<sodashitsu_protocol::notifications::Snapshot>,
@@ -1352,16 +1340,8 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
     ) -> Result<DomainSave> {
-        self.save_domain_with_policy(
-            expected,
-            document,
-            false,
-            #[cfg(target_os = "linux")]
-            None,
-            #[cfg(target_os = "linux")]
-            None,
-        )
-        .await
+        self.save_domain_with_policy(expected, document, false, None, None)
+            .await
     }
 
     pub(super) async fn save_operator_domain(
@@ -1369,19 +1349,10 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
     ) -> Result<DomainSave> {
-        self.save_domain_with_policy(
-            expected,
-            document,
-            true,
-            #[cfg(target_os = "linux")]
-            None,
-            #[cfg(target_os = "linux")]
-            None,
-        )
-        .await
+        self.save_domain_with_policy(expected, document, true, None, None)
+            .await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn save_graph_operator_domain(
         &self,
         expected: Arc<SessionDocument>,
@@ -1393,7 +1364,6 @@ impl StateFiles {
             .await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn save_waiting_focus(
         &self,
         expected: Arc<SessionDocument>,
@@ -1457,22 +1427,18 @@ impl StateFiles {
         expected: Arc<SessionDocument>,
         document: Arc<SessionDocument>,
         keep_when_unchanged: bool,
-        #[cfg(target_os = "linux")] focus_gates: Option<(
+        focus_gates: Option<(
             [Arc<RunSendGate>; 2],
             Option<(Arc<super::panes::CompletionScope>, Instant)>,
             super::lifecycle::ConnectionGrant,
         )>,
-        #[cfg(target_os = "linux")] graph_admission: Option<(
-            super::caller::CallerGrant,
-            std::time::Instant,
-        )>,
+        graph_admission: Option<(super::caller::CallerGrant, std::time::Instant)>,
     ) -> Result<DomainSave> {
         let bytes = document
             .to_storage_json()
             .map_err(|_| Error::InvalidState)?;
         // No work is accepted before this exclusion/admission. After pool.start,
         // a bounded monitor owns the Operation, not the caller's reply future.
-        #[cfg(target_os = "linux")]
         let serial = if let Some((_, deadline)) = graph_admission.as_ref() {
             tokio::time::timeout_at((*deadline).into(), self.writer.clone().lock_owned())
                 .await
@@ -1480,8 +1446,6 @@ impl StateFiles {
         } else {
             self.writer.clone().lock_owned().await
         };
-        #[cfg(not(target_os = "linux"))]
-        let serial = self.writer.clone().lock_owned().await;
         let permit = self
             .domain_monitors
             .clone()
@@ -1520,7 +1484,6 @@ impl StateFiles {
                         Ok(())
                     },
                     |rename| {
-                        #[cfg(target_os = "linux")]
                         if let Some(([run, notice], completion, connection)) = &focus_gates {
                             let changed = || {
                                 sodashitsu_persist::Error::new(
@@ -1546,7 +1509,6 @@ impl StateFiles {
                     },
                 );
                 committed.map_err(|error| {
-                    #[cfg(target_os = "linux")]
                     if focus_gates.is_some() && error.kind == Kind::ConditionChanged {
                         return Error::Conflict;
                     }
@@ -1557,7 +1519,6 @@ impl StateFiles {
             };
             Ok(work())
         };
-        #[cfg(target_os = "linux")]
         let operation = if let Some((caller, deadline)) = graph_admission {
             caller
                 .with_held_login(|| {
@@ -1568,8 +1529,6 @@ impl StateFiles {
         } else {
             self.pool.start(IO_TIMEOUT, work)
         };
-        #[cfg(not(target_os = "linux"))]
-        let operation = self.pool.start(IO_TIMEOUT, work);
         let operation = operation.map_err(|_| {
             if keep_when_unchanged {
                 Error::Busy

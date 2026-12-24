@@ -9,9 +9,10 @@ use sodashitsu_protocol::{
     pane_invocation::parse_id,
     work_memory::{FILE_COUNT, NAME_BYTES, Name, TEXT_BYTES},
 };
+#[cfg(unix)]
+use std::os::fd::{AsFd, OwnedFd};
 use std::{
     io::ErrorKind,
-    os::fd::{AsFd, OwnedFd},
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -28,7 +29,10 @@ pub(in crate::runtime) struct Area<'op> {
 
 pub(in crate::runtime) struct AreaWitness {
     names: [PathBuf; DEPTH],
+    #[cfg(unix)]
     parents: Vec<(Identity, OwnedFd)>,
+    #[cfg(not(unix))]
+    parents: Vec<(Identity, ())>,
 }
 
 impl AreaWitness {
@@ -67,6 +71,15 @@ impl AreaWitness {
             }
         }
         Ok(())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(in crate::runtime) fn verify_names(
+        &self,
+        context: &Context,
+        project: &ParentDir<'_>,
+    ) -> Result<()> {
+        self.verify(context, project)
     }
 
     pub(in crate::runtime) fn verify(
@@ -195,12 +208,19 @@ impl<'op> Area<'op> {
             .iter()
             .skip(1)
             .map(|directory| {
-                // Retain the inode until publication so a replacement cannot reuse its identity.
-                let descriptor = directory
-                    .as_fd()
-                    .try_clone_to_owned()
-                    .map_err(|_| Error::Persistence)?;
-                Ok((directory.identity(), descriptor))
+                #[cfg(unix)]
+                {
+                    // Retain the inode until publication so a replacement cannot reuse its identity.
+                    let descriptor = directory
+                        .as_fd()
+                        .try_clone_to_owned()
+                        .map_err(|_| Error::Persistence)?;
+                    Ok((directory.identity(), descriptor))
+                }
+                #[cfg(not(unix))]
+                {
+                    Ok((directory.identity(), ()))
+                }
             })
             .collect::<Result<_>>()?;
         Ok(AreaWitness {

@@ -22,13 +22,16 @@ use sodashitsu_protocol::{
     agent_report::State as Report,
     agent_transfer::{Manifest, Read, Start, TRANSFER_LIFETIME as LIFETIME},
 };
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
 #[cfg(test)]
 use std::time::Duration;
 use std::{
     collections::BTreeMap,
     fs::File,
     io::ErrorKind,
-    os::unix::fs::FileExt,
     sync::{Arc, Mutex},
 };
 use tokio::{
@@ -53,6 +56,28 @@ impl From<agents::Failure> for Failure {
     }
 }
 type Result<T> = std::result::Result<T, Failure>;
+
+fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        file.read_exact_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        while !buf.is_empty() {
+            let n = file.seek_read(buf, offset)?;
+            if n == 0 {
+                return Err(std::io::Error::new(
+                    ErrorKind::UnexpectedEof,
+                    "failed to fill whole buffer",
+                ));
+            }
+            buf = &mut buf[n..];
+            offset += n as u64;
+        }
+        Ok(())
+    }
+}
 
 fn persist(error: PersistError) -> Failure {
     match error.effect {
@@ -607,9 +632,7 @@ impl Broker {
                     context.ensure_live()?;
                     let mut data = vec![0; count];
                     if !data.is_empty() {
-                        snapshot
-                            .file
-                            .read_exact_at(&mut data, offset)
+                        read_exact_at(&snapshot.file, &mut data, offset)
                             .map_err(|e| PersistError::from_io(e, Stage::Read))?;
                     }
                     context.ensure_live()?;

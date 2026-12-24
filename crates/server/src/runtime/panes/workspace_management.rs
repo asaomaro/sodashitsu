@@ -425,7 +425,6 @@ impl State {
             }
         }
         let metadata = if linked {
-            #[cfg(target_os = "linux")]
             {
                 let targets = self.worktree_targets(&document);
                 Some(
@@ -434,10 +433,6 @@ impl State {
                         .await
                         .map_err(|_| Rejection::TargetChanged)?,
                 )
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                None::<serde_json::Value>
             }
         } else {
             None

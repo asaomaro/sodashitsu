@@ -4,17 +4,21 @@ use super::State;
 use super::{Origin, State, Target};
 use crate::runtime::{Error, Result, lifecycle::ConnectionGrant};
 use sodashitsu_domain::{Direction, Edit, EditOutcome};
-#[cfg(target_os = "linux")]
 use sodashitsu_persist::operation::Outcome;
 use sodashitsu_protocol::terminal_launch::{Cwd, Intent, Reply, Request, Source};
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 #[cfg(not(target_os = "linux"))]
 #[derive(Clone)]
 pub(super) struct Target {
     pub(super) opened: PathBuf,
+}
+#[cfg(not(target_os = "linux"))]
+impl Target {
+    pub(super) fn directory(&self, _deadline: std::time::Instant) -> (PathBuf, bool) {
+        (self.opened.clone(), true)
+    }
 }
 
 #[derive(Clone)]
@@ -197,7 +201,6 @@ impl State {
     }
     /// Resolve the app tab's real initial worker by the same bounded cwd and
     /// shell policy used for ordinary terminal launches.
-    #[cfg(target_os = "linux")]
     pub(super) async fn app_worker(
         &self,
         document: &sodashitsu_domain::SessionDocument,

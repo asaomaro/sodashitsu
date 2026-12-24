@@ -10,6 +10,7 @@ use crate::runtime::{
     },
     storage::StateFiles,
 };
+#[cfg(unix)]
 use nix::{
     fcntl::{AT_FDCWD, AtFlags},
     unistd::{AccessFlags, faccessat},
@@ -149,10 +150,11 @@ impl WorkingDirectory {
 }
 
 fn check_operator_cli(path: &Path) -> Result<()> {
-    if !path.is_absolute()
-        || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
-        || faccessat(AT_FDCWD, path, AccessFlags::X_OK, AtFlags::AT_EACCESS).is_err()
-    {
+    if !path.is_absolute() || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(LaunchFailure::EngineUnavailable);
+    }
+    #[cfg(unix)]
+    if faccessat(AT_FDCWD, path, AccessFlags::X_OK, AtFlags::AT_EACCESS).is_err() {
         return Err(LaunchFailure::EngineUnavailable);
     }
     Ok(())

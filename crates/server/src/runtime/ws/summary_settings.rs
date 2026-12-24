@@ -1,14 +1,10 @@
 //! Per-management-connection interest and bounded in-flight settings save.
-#[cfg(not(target_os = "linux"))]
-use super::{ClientLease, Error, Method, Request, Shared, WebSocket};
-#[cfg(target_os = "linux")]
 use super::{
     ClientLease, Error, Method, Request, Shared, WebSocket, encode, graph, publication, wait_writer,
 };
 use crate::runtime::lifecycle::ConnectionGrant;
 use serde_json::json;
 use sodashitsu_protocol::agent_summary::{ModelOptionsRequest, SetSettings, SettingsSnapshot};
-#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 use tokio::sync::{oneshot, watch};
 
@@ -105,10 +101,7 @@ impl Screen {
                     let input =
                         ModelOptionsRequest::parse(request.params.ok_or(Error::InvalidInput)?)
                             .map_err(|_| Error::InvalidInput)?;
-                    #[cfg(target_os = "linux")]
                     let catalog = shared.agent_summaries.catalog.clone();
-                    #[cfg(not(target_os = "linux"))]
-                    let catalog = shared.summary_catalog.clone();
                     let work_grant = grant.clone();
                     let (mut tx, rx) = oneshot::channel();
                     tokio::spawn(async move {
@@ -211,15 +204,7 @@ async fn reject(
     shared: &Shared,
     lease: &mut ClientLease,
 ) -> Result<(), ()> {
-    #[cfg(target_os = "linux")]
-    {
-        graph::reject(id, error, socket, shared, lease).await
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let reply = json!({"id": id, "error": {"code": super::category(error)}});
-        super::json_send(socket, shared, lease, &reply, super::FRAME_BYTES).await
-    }
+    { graph::reject(id, error, socket, shared, lease).await }
 }
 
 async fn send(
@@ -229,7 +214,6 @@ async fn send(
     grant: ConnectionGrant,
     value: serde_json::Value,
 ) -> Result<(), ()> {
-    #[cfg(target_os = "linux")]
     {
         let encoded = encode(&value, super::FRAME_BYTES)?;
         wait_writer(socket, lease).await?;
@@ -244,11 +228,6 @@ async fn send(
         .map_err(|_| ())?
         .flush(socket, lease)
         .await
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = grant;
-        super::json_send(socket, shared, lease, &value, super::FRAME_BYTES).await
     }
 }
 

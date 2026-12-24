@@ -503,7 +503,6 @@ impl State {
         let scope_digest = if old_ws == new_ws {
             hash(b"sodashitsu:transfer-same-workspace:v1\0", &old_ws)?
         } else {
-            #[cfg(target_os = "linux")]
             {
                 let targets = self.worktree_targets(doc);
                 let left = targets
@@ -536,11 +535,6 @@ impl State {
                     return Err(Rejection::DifferentWorktree);
                 }
                 digest
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                let _ = (old, target);
-                return Err(Rejection::WorktreeUnavailable);
             }
         };
         let ids = s

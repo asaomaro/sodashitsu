@@ -1,7 +1,4 @@
 //! Per-management-connection interest and bounded in-flight settings save.
-#[cfg(not(target_os = "linux"))]
-use super::{ClientLease, Error, Method, Request, Shared, WebSocket};
-#[cfg(target_os = "linux")]
 use super::{
     ClientLease, Error, Method, Request, Shared, WebSocket, encode, graph, publication, wait_writer,
 };
@@ -56,7 +53,6 @@ impl Screen {
     ) -> Result<(), ()> {
         let id = request.id;
         let result = (|| {
-            #[cfg(target_os = "linux")]
             if shared.actor.is_some() {
                 return Err(Error::Unauthorized);
             }
@@ -154,15 +150,7 @@ async fn reject(
     shared: &Shared,
     lease: &mut ClientLease,
 ) -> Result<(), ()> {
-    #[cfg(target_os = "linux")]
-    {
-        graph::reject(id, error, socket, shared, lease).await
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let reply = json!({"id": id, "error": {"code": super::category(error)}});
-        super::json_send(socket, shared, lease, &reply, super::FRAME_BYTES).await
-    }
+    { graph::reject(id, error, socket, shared, lease).await }
 }
 
 async fn send(
@@ -172,7 +160,6 @@ async fn send(
     grant: ConnectionGrant,
     value: serde_json::Value,
 ) -> Result<(), ()> {
-    #[cfg(target_os = "linux")]
     {
         let encoded = encode(&value, super::FRAME_BYTES)?;
         wait_writer(socket, lease).await?;
@@ -187,10 +174,5 @@ async fn send(
         .map_err(|_| ())?
         .flush(socket, lease)
         .await
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = grant;
-        super::json_send(socket, shared, lease, &value, super::FRAME_BYTES).await
     }
 }

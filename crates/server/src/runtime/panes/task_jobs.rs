@@ -32,11 +32,6 @@ impl State {
         };
         job.finish(completion);
     }
-    #[cfg(not(target_os = "linux"))]
-    async fn run_task(&mut self, _: &TaskJob) -> std::result::Result<(), Failure> {
-        Err(Failure::Code(ErrorCode::TaskUnavailable))
-    }
-    #[cfg(target_os = "linux")]
     async fn run_task(&mut self, job: &TaskJob) -> std::result::Result<(), Failure> {
         let prepared = job.take_prepared().map_err(|error| rejected(job, error))?;
         let prepared = job.revalidate(prepared).await.map_err(Failure::Code)?;

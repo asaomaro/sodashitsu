@@ -107,7 +107,6 @@ impl Resources {
             resources: self.clone(),
         }))
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn confirm_image(
         self: &Arc<Self>,
         image: sodashitsu_pty::ProcessImage,
@@ -116,7 +115,6 @@ impl Resources {
         self.confirm_images([image], deadline).await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn confirm_image_once(
         self: &Arc<Self>,
         image: sodashitsu_pty::ProcessImage,
@@ -134,7 +132,6 @@ impl Resources {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn completion_image_status(
         self: &Arc<Self>,
         image: sodashitsu_pty::ProcessImage,
@@ -187,7 +184,6 @@ impl Resources {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn confirm_images<const N: usize>(
         self: &Arc<Self>,
         images: [sodashitsu_pty::ProcessImage; N],
@@ -209,7 +205,6 @@ impl Resources {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn start_image_check<const N: usize>(
         self: &Arc<Self>,
         images: [sodashitsu_pty::ProcessImage; N],
@@ -346,7 +341,6 @@ impl Admission {
                         #[cfg(all(test, target_os = "linux"))]
                         guard.resources.reads.fetch_add(1, Ordering::AcqRel);
                         let sample = probe.sample(deadline);
-                        #[cfg(target_os = "linux")]
                         let sample = sample.and_then(|mut sample| {
                             if binding.needs_image() {
                                 sample.pin_images(deadline)?;
@@ -354,7 +348,6 @@ impl Admission {
                             Ok(sample)
                         });
                         let read = match read(sample) {
-                            #[cfg(target_os = "linux")]
                             Ok(Read::Snapshot(sample, _)) if !binding.is_completion() && !binding.is_graph_input() => {
                                 let candidate = sodashitsu_agent_observation::resume_candidate(&sample, deadline)
                                     .and_then(|selected| match selected {
@@ -401,7 +394,6 @@ impl Drop for WorkerGuard {
         }
     }
 }
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) enum ResumeEvidence {
     Other,
     Provider {
@@ -411,8 +403,6 @@ pub(in crate::runtime) enum ResumeEvidence {
         origin: Arc<crate::runtime::pane_invocation::ReportOrigin>,
     },
 }
-#[cfg(not(target_os = "linux"))]
-pub(in crate::runtime) struct ResumeEvidence;
 pub(in crate::runtime) enum Read {
     Snapshot(ObservationSample, Option<ResumeEvidence>),
     Unknown,

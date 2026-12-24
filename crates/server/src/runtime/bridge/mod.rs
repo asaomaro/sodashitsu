@@ -66,7 +66,7 @@ pub(in crate::runtime) mod realm {
             false
         }
         pub(in crate::runtime) fn with_shared_attachments<T>(
-            _actors: &[Self],
+            _actors: &[&Self],
             _publish: impl FnOnce() -> T,
         ) -> Option<T> {
             None

@@ -89,7 +89,6 @@ pub(super) enum Status {
 struct Entry {
     verifier: Verifier,
     cancelled: watch::Sender<bool>,
-    #[cfg(target_os = "linux")]
     preview_closing: watch::Sender<bool>,
 }
 struct State {
@@ -128,7 +127,6 @@ impl Window {
     }
 }
 impl Clients {
-    #[cfg(target_os = "linux")]
     pub(super) fn publish_session<T>(
         &self,
         auth: &crate::auth::AuthService,
@@ -238,7 +236,6 @@ impl Clients {
             Entry {
                 verifier: verifier(&secret),
                 cancelled,
-                #[cfg(target_os = "linux")]
                 preview_closing: watch::channel(false).0,
             },
         );
@@ -301,7 +298,6 @@ impl Clients {
             .clients
             .len()
     }
-    #[cfg(target_os = "linux")]
     fn close_preview_lease(&self, id: Uuid) {
         let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(entry) = state.clients.get(&id) {
@@ -357,14 +353,12 @@ impl ConnectionGrant {
     pub(super) fn normal_session(&self) -> bool {
         self.check().is_ok() && self.auth.verify_normal_session(&self.secret)
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn close_preview_lease(&self) {
         self.clients.close_preview_lease(self.id);
     }
     pub fn is_normal_for(&self, clients: &Arc<Clients>) -> bool {
         self.belongs_to(clients) && !self.secret.is_bridge()
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn is_terminal_authorized_for(
         &self,
         clients: &Arc<Clients>,
@@ -382,7 +376,6 @@ impl ConnectionGrant {
     pub(super) fn belongs_to(&self, clients: &Arc<Clients>) -> bool {
         Arc::ptr_eq(&self.clients, clients)
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn same_session(&self, other: &Self) -> bool {
         self.belongs_to(&other.clients) && verifier(&self.secret) == verifier(&other.secret)
     }
@@ -418,7 +411,6 @@ impl ConnectionGrant {
 
     /// Qualify the actual preview WS leases under one auth lock, preserving
     /// their independent expiry and closing state.
-    #[cfg(target_os = "linux")]
     pub(super) fn publish_preview_owners<T>(
         owners: &[(&Self, Option<&super::bridge::realm::WeakActor>)],
         effect: impl FnOnce() -> T,
@@ -475,7 +467,6 @@ impl ConnectionGrant {
         self.auth.memo_invalidations()
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_ended(&self) {
         let listeners = (|| {
             let state = self.clients.state.lock().ok()?;
@@ -494,7 +485,6 @@ impl ConnectionGrant {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub fn owner_current(&self) -> bool {
         self.clients.state.lock().is_ok_and(|state| {
             self.entry(&state)
@@ -538,7 +528,6 @@ impl ClientLease {
             && state.clients.contains_key(&self.id)
             && auth.verify_session(Some(&self.secret))
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn close_preview_lease(&self) {
         self.clients.close_preview_lease(self.id);
     }

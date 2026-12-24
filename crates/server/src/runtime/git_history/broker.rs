@@ -33,9 +33,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 use super::{checkout, fork_preview};
 use crate::runtime::storage::StateFiles;
-#[cfg(target_os = "linux")]
 use crate::runtime::{agents, panes::ForkSource};
-#[cfg(target_os = "linux")]
 use sodashitsu_pty::ProcessDirectory;
 
 const CAPACITY: u32 = 2;
@@ -568,7 +566,6 @@ impl Broker {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn fork_preview(
         self: &Arc<Self>,
         directory: Arc<ProcessDirectory>,
@@ -628,7 +625,6 @@ impl Broker {
         Ok(Ok(details))
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn fork_checkout(
         self: &Arc<Self>,
         source: ForkSource,

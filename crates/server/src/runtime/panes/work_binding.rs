@@ -23,7 +23,6 @@ pub(in crate::runtime) struct BindingScope {
 impl BindingScope {
     /// Preserve the exact bound run and workspace while discarding the
     /// delivery proof deadline. Callers must supply fresh input authorization.
-    #[cfg(target_os = "linux")]
     pub(super) fn retain_graph_selection(&self) -> Result<Self> {
         let mut retained = self.clone();
         retained.target = self.target.retain_graph_selection()?;
@@ -471,7 +470,6 @@ impl BindingScope {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn prompt_document_matches(
     document: &sodashitsu_domain::SessionDocument,
     workspace: uuid::Uuid,

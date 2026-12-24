@@ -12,39 +12,25 @@ pub(in crate::runtime) enum WorkspaceCloseAction {
     InspectLinked {},
     CloseLinked { digest: [u8; 32] },
 }
-#[cfg(target_os = "linux")]
 mod display_author;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use display_author::DisplayAuthor;
-#[cfg(target_os = "linux")]
 mod graph;
-#[cfg(target_os = "linux")]
 mod graph_delivery;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use graph_delivery::{
     GraphEndpoint, GraphWrite, LimitEvent, SupervisionWrite,
 };
-#[cfg(target_os = "linux")]
 mod agent_names;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod graph_history;
-#[cfg(target_os = "linux")]
 mod graph_sampling;
 mod graph_worktrees;
 mod hub;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::agent_start::Receipts as StartReceipts;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::fork_child::{
     ForkChild, ForkMspWrite, ForkReservation, ForkSource,
 };
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::graph_remote_input;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::remote_approval_recipients;
-#[cfg(target_os = "linux")]
 mod notifications;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use notifications::{
     CompletionScope, NoticeSummaryAuthority, NoticeSummaryKey, NotificationRequest,
     NotificationWrite, ObservedLiveNotices, ObservedNotice, ReplyAdmission, ReplyBinding,
@@ -55,31 +41,23 @@ pub(super) use source::Source;
 #[cfg(test)]
 pub(super) use source::scope_snapshot;
 mod owner;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use owner::BindingRun as NameBindingRun;
-#[cfg(target_os = "linux")]
 mod preview;
-#[cfg(target_os = "linux")]
 pub(super) use preview::preparations::transfer::{
     TransferJob as PreviewTransferJob, TransferProof as PreviewTransferProof,
     TransferRequest as PreviewTransferRequest, TransferResult as PreviewTransferResult,
     TransferSource as PreviewTransferSource,
 };
-#[cfg(target_os = "linux")]
 pub(super) use preview::preparations::{
     OfferJob as PreviewOfferJob, PreparationJob as PreviewPreparationJob,
     Proof as PreviewPreparationProof, ResultReply as PreviewPreparationResult,
 };
-#[cfg(target_os = "linux")]
 pub(super) type PreviewHttpJob =
     preview::preparations::Job<sodashitsu_protocol::web_preview::http::Request>;
-#[cfg(target_os = "linux")]
 pub(super) type PreviewSocketJob =
     preview::preparations::Job<sodashitsu_protocol::web_preview::app_socket::Request>;
-#[cfg(target_os = "linux")]
 pub(super) type PreviewOfferResult =
     preview::preparations::ResultReply<sodashitsu_protocol::web_preview::offers::Reply>;
-#[cfg(target_os = "linux")]
 type PaneOpenResult = std::result::Result<
     std::result::Result<
         preview::preparations::PendingPaneOpen,
@@ -87,7 +65,6 @@ type PaneOpenResult = std::result::Result<
     >,
     sodashitsu_protocol::pane_invocation::Failure,
 >;
-#[cfg(target_os = "linux")]
 pub(super) use preview::{
     Action as PreviewAction, HelperJob as PreviewHelperJob, HelperProof as PreviewHelperProof,
     ManagedViewer as ManagedPreviewViewer, Pending as PendingPreview, RemoteViewerRequest,
@@ -160,17 +137,13 @@ pub(super) enum PreviewTestPoint {
     BeforeAppSocketData,
     BeforeFlush,
 }
-#[cfg(target_os = "linux")]
 mod question;
 pub(crate) mod render;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::prompt_input::{
     PromptActor, PromptReadiness, PromptScope, ScheduledTarget,
 };
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use question::{QuestionAuthor, QuestionOrigin};
 mod snapshot;
-#[cfg(target_os = "linux")]
 mod work_binding;
 use super::{
     Error, Result,
@@ -178,12 +151,9 @@ use super::{
     storage::StateFiles,
 };
 use crate::auth::{AuthService, Secret};
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::desktop_conversation::ActionTarget as DesktopActionTarget;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use hub::graph_remote_input::RemoteSourceAuthority;
 pub(in crate::runtime) use owner::BindingRun;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use owner::{GraphDeliveryProof, GraphSelection, PinnedActor};
 use sodashitsu_domain::SessionDocument;
 use sodashitsu_pty::Geometry;
@@ -193,10 +163,8 @@ use tokio::{
     task::JoinHandle,
 };
 use uuid::Uuid;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use work_binding::{BindingScope, UsageReportAuthority};
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(super) enum TerminalTabEdit {
     Focus,
@@ -220,12 +188,10 @@ pub(super) enum Operation {
         cwd: String,
         shell: String,
     },
-    #[cfg(target_os = "linux")]
     InitialTerminalTab {
         cwd: String,
         shell: String,
     },
-    #[cfg(target_os = "linux")]
     EditTerminalTab(
         TerminalTabEdit,
         sodashitsu_protocol::local_tui::TabFocus,
@@ -245,13 +211,11 @@ pub(super) enum Operation {
         sodashitsu_protocol::local_tui::PaneManagementRequest,
         ConnectionGrant,
     ),
-    #[cfg(target_os = "linux")]
     RunCustomCommand(
         sodashitsu_protocol::custom_commands::Run,
         ConnectionGrant,
         Arc<super::custom_commands::Service>,
     ),
-    #[cfg(target_os = "linux")]
     CloseCustomPopup(Uuid, ConnectionGrant),
     ManageTerminalWorkspace(
         sodashitsu_protocol::local_tui::WorkspaceManagementRequest,
@@ -279,7 +243,6 @@ pub(super) enum Operation {
     Info(Uuid),
     Status(Uuid),
     ResourceRoots(ConnectionGrant, oneshot::Sender<Vec<ResourceRoot>>),
-    #[cfg(target_os = "linux")]
     DisplaySubscribe(
         sodashitsu_protocol::agent_display::Pane,
         ConnectionGrant,
@@ -288,22 +251,18 @@ pub(super) enum Operation {
             BindingRun,
         )>,
     ),
-    #[cfg(target_os = "linux")]
     DisplaySeen(sodashitsu_protocol::agent_display::Seen, ConnectionGrant),
-    #[cfg(target_os = "linux")]
     DisplayInterest(
         Vec<sodashitsu_protocol::agent_display::Pane>,
         ConnectionGrant,
         crate::runtime::caller::CallerGrant,
         std::sync::Weak<()>,
     ),
-    #[cfg(target_os = "linux")]
     GraphRead(ConnectionGrant),
     ConfirmProjection(Uuid, Uuid, ConnectionGrant),
     Start(Uuid),
     UploadRun(Uuid, Uuid, ConnectionGrant, oneshot::Sender<BindingRun>),
     Stop(Uuid, Uuid, ConnectionGrant),
-    #[cfg(target_os = "linux")]
     DesktopStop(DesktopActionTarget),
     Input(Uuid, Uuid, ConnectionGrant, Vec<u8>),
     Resize(Uuid, Uuid, ConnectionGrant, Geometry),
@@ -315,7 +274,6 @@ pub(super) enum Operation {
         oneshot::Sender<Result<render::Receiver>>,
     ),
 }
-#[cfg(target_os = "linux")]
 impl Operation {
     fn touches_only_live_pane(&self) -> bool {
         matches!(
@@ -344,7 +302,6 @@ struct AuthenticatedJob {
     reply: oneshot::Sender<Result<serde_json::Value>>,
 }
 
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) enum GraphSettingsRequest {
     Screen,
     Links,
@@ -362,7 +319,6 @@ pub(in crate::runtime) enum GraphSettingsRequest {
         deadline: std::time::Instant,
     },
 }
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(super) enum ReportKind {
     Parent,
@@ -381,7 +337,6 @@ pub(super) enum ReportKind {
         require_active: bool,
     },
 }
-#[cfg(target_os = "linux")]
 pub(super) enum ReportSnapshot {
     Parent(sodashitsu_protocol::agent_report::State),
     Subagents(sodashitsu_protocol::subagent_report::Snapshot, Option<Uuid>),
@@ -394,7 +349,6 @@ pub(super) enum ReportSnapshot {
         Option<sodashitsu_protocol::agent_report::ChildUsageProof>,
     ),
 }
-#[cfg(target_os = "linux")]
 struct ReportRead {
     target: super::agents::Target,
     kind: ReportKind,
@@ -402,12 +356,10 @@ struct ReportRead {
     reply: oneshot::Sender<super::agents::Result<ReportSnapshot>>,
     _permit: tokio::sync::OwnedSemaphorePermit,
 }
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) struct GraphRemoteGuard {
     lane: Uuid,
     send: mpsc::Sender<Job>,
 }
-#[cfg(target_os = "linux")]
 impl Drop for GraphRemoteGuard {
     fn drop(&mut self) {
         let send = self.send.clone();
@@ -438,35 +390,28 @@ enum Job {
         sodashitsu_domain::Edit,
         oneshot::Sender<Result<serde_json::Value>>,
     ),
-    #[cfg(target_os = "linux")]
     DesktopSelection(
         Uuid,
         oneshot::Sender<Result<hub::desktop_conversation::Selection>>,
     ),
-    #[cfg(target_os = "linux")]
     DesktopPrompt(hub::desktop_conversation::DesktopPrompt),
-    #[cfg(target_os = "linux")]
     ForkChild(hub::fork_child::Job),
-    #[cfg(target_os = "linux")]
     AnnotateFork {
         source: sodashitsu_agent_observation::Request,
         child: sodashitsu_agent_observation::Request,
         routing: hub::operator_jobs::PublicationRouting,
     },
-    #[cfg(target_os = "linux")]
     DiscardForkChild {
         pane: Uuid,
         run: Uuid,
         routing: hub::operator_jobs::PublicationRouting,
         reply: oneshot::Sender<Result<bool>>,
     },
-    #[cfg(target_os = "linux")]
     PrepareRemoteApprovalReply(
         super::pane_invocation::Authenticated,
         oneshot::Sender<hub::approval_reply::RemotePrepared>,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     AdmitRemoteApprovalReply(
         super::pane_invocation::Authenticated,
         hub::approval_reply::RemoteRoute,
@@ -476,21 +421,18 @@ enum Job {
         oneshot::Sender<hub::approval_reply::RemoteAdmitted>,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     PrepareApprovalReply(
         super::pane_invocation::Authenticated,
         Arc<sodashitsu_pty::InputGate>,
         oneshot::Sender<hub::approval_reply::PreparedReply>,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     AdmitApprovalReply(
         super::pane_invocation::Authenticated,
         hub::approval_reply::Admission,
         oneshot::Sender<hub::approval_reply::AdmittedReply>,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     RemoteDelegateAction {
         link: Uuid,
         id: Uuid,
@@ -499,13 +441,11 @@ enum Job {
         reply:
             oneshot::Sender<Result<Option<Arc<graph_delivery::remote_pair::RemoteApprovalWrite>>>>,
     },
-    #[cfg(target_os = "linux")]
     StageRemoteApproval {
         key: hub::remote_approval_recipients::RecipientKey,
         row: hub::remote_approval_recipients::Recipient,
         reply: oneshot::Sender<Result<()>>,
     },
-    #[cfg(target_os = "linux")]
     DeliveredRemoteApproval {
         key: hub::remote_approval_recipients::RecipientKey,
         stream: Uuid,
@@ -513,7 +453,6 @@ enum Job {
         proof: hub::graph_remote_input::DeliveredRecipientProof,
         reply: oneshot::Sender<Result<()>>,
     },
-    #[cfg(target_os = "linux")]
     CommitRemoteApproval {
         key: hub::remote_approval_recipients::RecipientKey,
         stream: Uuid,
@@ -524,7 +463,6 @@ enum Job {
         relay: oneshot::Sender<hub::remote_approval_recipients::RemoteDecision>,
         reply: oneshot::Sender<Result<()>>,
     },
-    #[cfg(target_os = "linux")]
     RetireRemoteApproval {
         key: hub::remote_approval_recipients::RecipientKey,
         stream: Uuid,
@@ -536,16 +474,12 @@ enum Job {
         hub::remote_approval_recipients::RecipientKey,
         oneshot::Sender<bool>,
     ),
-    #[cfg(target_os = "linux")]
     GraphRemoteApprovalKey(hub::graph_remote_input::RemoteKeyAdmission),
-    #[cfg(target_os = "linux")]
     GraphRemoteRefresh,
-    #[cfg(target_os = "linux")]
     GraphRemoteProjection {
         grant: ConnectionGrant,
         reply: oneshot::Sender<Result<Vec<super::machines::graph_catalog::Projection>>>,
     },
-    #[cfg(target_os = "linux")]
     GraphRemoteObserved {
         machine: Uuid,
         worker: Uuid,
@@ -555,16 +489,12 @@ enum Job {
             super::machines::graph_proof::RemoteProof,
         )>,
     },
-    #[cfg(target_os = "linux")]
     GraphRemoteUnavailable {
         machine: Uuid,
         worker: Uuid,
     },
-    #[cfg(target_os = "linux")]
     GraphRemoteInput(hub::graph_remote_input::Admission),
-    #[cfg(target_os = "linux")]
     GraphRemoteTail(hub::graph_remote_input::TailAdmission),
-    #[cfg(target_os = "linux")]
     GraphRemoteDemand {
         lane: Uuid,
         panes: Vec<Uuid>,
@@ -572,9 +502,7 @@ enum Job {
         actor: crate::runtime::bridge::realm::WeakActor,
         reply: oneshot::Sender<Result<u64>>,
     },
-    #[cfg(target_os = "linux")]
     GraphRemoteRelease(Uuid),
-    #[cfg(target_os = "linux")]
     GraphRemoteSample {
         lane: Uuid,
         pane: Uuid,
@@ -591,26 +519,22 @@ enum Job {
             >,
         >,
     },
-    #[cfg(target_os = "linux")]
     GraphRemoteSelect {
         grant: ConnectionGrant,
         actor: crate::runtime::bridge::realm::WeakActor,
         run: sodashitsu_protocol::graph_agent::Run,
         reply: oneshot::Sender<Result<GraphSelection>>,
     },
-    #[cfg(target_os = "linux")]
     GraphOrdered {
         routing: hub::operator_jobs::PublicationRouting,
         reply: oneshot::Sender<hub::operator_jobs::PublicationRouting>,
     },
-    #[cfg(target_os = "linux")]
     GraphSettings {
         grant: ConnectionGrant,
         request: GraphSettingsRequest,
         routing: hub::operator_jobs::PublicationRouting,
         reply: oneshot::Sender<Result<serde_json::Value>>,
     },
-    #[cfg(target_os = "linux")]
     GraphHistory {
         grant: ConnectionGrant,
         link_id: Option<Uuid>,
@@ -656,23 +580,16 @@ enum Job {
     AdoptHandoff(Vec<AdoptedPane>, oneshot::Sender<Result<(usize, usize)>>),
     Authenticated(AuthenticatedJob),
     ExtensionTask(crate::runtime::tasks::TaskJob),
-    #[cfg(target_os = "linux")]
     Operator(hub::operator_jobs::OperatorJob),
     Agent(crate::runtime::agents::Job),
-    #[cfg(target_os = "linux")]
     AgentKeys(owner::AgentKeyInput),
-    #[cfg(target_os = "linux")]
     AgentPrompt(hub::agent_keys::LocalPrompt),
-    #[cfg(target_os = "linux")]
     AgentStart(hub::agent_start::Reservation),
-    #[cfg(target_os = "linux")]
     ReportRead(ReportRead),
-    #[cfg(target_os = "linux")]
     SummaryIdWatch(
         super::agent_summary::record::Key,
         oneshot::Sender<Result<Arc<super::lifecycle::RunSendGate>>>,
     ),
-    #[cfg(target_os = "linux")]
     SummarySpawn {
         command: std::process::Command,
         dedicated: Option<super::agent_summary::record::Key>,
@@ -681,17 +598,11 @@ enum Job {
         deadline: std::time::Instant,
         reply: oneshot::Sender<Result<(std::process::Child, std::time::Instant)>>,
     },
-    #[cfg(target_os = "linux")]
     Notification(notifications::Lookup),
-    #[cfg(target_os = "linux")]
     LiveNotices(notifications::LiveLookup),
-    #[cfg(target_os = "linux")]
     PromptRead(hub::prompt_input::Read),
-    #[cfg(target_os = "linux")]
     PromptWrite(hub::prompt_input::Write),
-    #[cfg(target_os = "linux")]
     ScheduledPromptTarget(Uuid, oneshot::Sender<Result<ScheduledTarget>>),
-    #[cfg(target_os = "linux")]
     CursorTicket(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -702,7 +613,6 @@ enum Job {
         >,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     InvocationProbe(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -716,13 +626,11 @@ enum Job {
         >,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     CurrentInvocation(
         super::pane_invocation::Authenticated,
         oneshot::Sender<sodashitsu_protocol::pane_invocation::Reply>,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     PreviewInvocation(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -730,38 +638,29 @@ enum Job {
         >,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     PreviewOpenInvocation(
         super::pane_invocation::Authenticated,
         Arc<super::lifecycle::RunSendGate>,
         oneshot::Sender<PaneOpenResult>,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     PreviewWs(WsPreview, oneshot::Sender<preview::WsResult>),
-    #[cfg(target_os = "linux")]
     ManagedPreviewViewer(
         uuid::Uuid,
         super::lifecycle::ConnectionGrant,
         oneshot::Sender<super::agents::Result<ManagedPreviewViewer>>,
     ),
-    #[cfg(target_os = "linux")]
     ManagedRemotePreviewViewer(
         preview::RemoteViewerRequest,
         oneshot::Sender<super::agents::Result<Option<ManagedPreviewViewer>>>,
     ),
-    #[cfg(target_os = "linux")]
     PreviewHelper(PreviewHelperJob, oneshot::Sender<preview::HelperResult>),
-    #[cfg(target_os = "linux")]
     PreviewPreparation(
         PreviewPreparationJob,
         oneshot::Sender<PreviewPreparationResult>,
     ),
-    #[cfg(target_os = "linux")]
     PreviewOffer(PreviewOfferJob, oneshot::Sender<PreviewOfferResult>),
-    #[cfg(target_os = "linux")]
     PreviewTransfer(PreviewTransferJob, oneshot::Sender<PreviewTransferResult>),
-    #[cfg(target_os = "linux")]
     SessionToolsProof(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -769,7 +668,6 @@ enum Job {
         >,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     ProjectInvocation(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -777,7 +675,6 @@ enum Job {
         >,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     DisplayAuthor(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -785,7 +682,6 @@ enum Job {
         >,
         tokio::sync::OwnedSemaphorePermit,
     ),
-    #[cfg(target_os = "linux")]
     QuestionAuthor(
         super::pane_invocation::Authenticated,
         oneshot::Sender<
@@ -794,13 +690,11 @@ enum Job {
         tokio::sync::OwnedSemaphorePermit,
     ),
 }
-#[cfg(target_os = "linux")]
 type ProjectInvocation = (
     sodashitsu_protocol::pane_invocation::Target,
     watch::Receiver<super::operator_requests::project_read::Readiness>,
 );
 
-#[cfg(target_os = "linux")]
 pub(super) struct SessionToolsProof {
     pub target: sodashitsu_protocol::pane_invocation::Target,
     pub report: sodashitsu_protocol::session_tools::ReportRef,
@@ -814,7 +708,6 @@ pub(super) struct SessionToolsProof {
         sodashitsu_pty::ObservationProbe,
     )>,
 }
-#[cfg(target_os = "linux")]
 impl SessionToolsProof {
     pub fn publish<T>(&self, effect: impl FnOnce() -> T) -> Option<T> {
         self.source
@@ -907,7 +800,6 @@ pub(in crate::runtime) struct AppReport {
     pub cleanup_incomplete: bool,
     pub published: bool,
 }
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum GraphRevision {
@@ -916,7 +808,6 @@ pub(super) enum GraphRevision {
     ReadbackRequired,
 }
 
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use owner::observation::DisplayValue;
 
 #[derive(Clone)]
@@ -926,29 +817,18 @@ pub(in crate::runtime) struct ResourceRoot {
     pub run: Uuid,
     pub pid: u32,
     pub label: String,
-    #[cfg(target_os = "linux")]
     pub agent: tokio::sync::watch::Receiver<DisplayValue>,
-    #[cfg(target_os = "linux")]
     pub probe: sodashitsu_pty::ObservationProbe,
-    #[cfg(target_os = "linux")]
     pub binding: BindingRun,
 }
 impl ResourceRoot {
     pub fn binding_current(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        {
-            self.binding.is_current()
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            true
-        }
+        { self.binding.is_current() }
     }
     pub fn is_agent(&self) -> bool {
         self.agent_identity().is_some()
     }
     pub fn agent_identity(&self) -> Option<(Uuid, std::time::Instant)> {
-        #[cfg(target_os = "linux")]
         {
             let DisplayValue::Observed(state, _) = *self.agent.borrow() else {
                 return None;
@@ -962,48 +842,30 @@ impl ResourceRoot {
                 })?;
             Some((state.agent.id(), state.captured_at))
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            None
-        }
     }
 }
 
 pub(super) struct Hub {
     send: mpsc::Sender<Job>,
-    #[cfg(target_os = "linux")]
     auto_shared: Arc<std::sync::OnceLock<std::sync::Weak<super::Shared>>>,
-    #[cfg(target_os = "linux")]
     live: mpsc::Sender<AuthenticatedJob>,
-    #[cfg(target_os = "linux")]
     operator_publications: Arc<std::sync::Mutex<usize>>,
     source: Source,
-    #[cfg(target_os = "linux")]
     popup_notices: tokio::sync::broadcast::Sender<(Uuid, serde_json::Value)>,
     auth: AuthService,
     clients: Arc<Clients>,
     agents: Arc<super::agents::Context>,
-    #[cfg(target_os = "linux")]
     notice_changes: notifications::NoticeChanges,
-    #[cfg(target_os = "linux")]
     graph_results: tokio::sync::broadcast::Sender<graph_history::RunEvent>,
-    #[cfg(target_os = "linux")]
     graph_limits: tokio::sync::broadcast::Sender<LimitEvent>,
-    #[cfg(target_os = "linux")]
     graph_revision: tokio::sync::watch::Sender<GraphRevision>,
-    #[cfg(target_os = "linux")]
     graph_remote_events: tokio::sync::broadcast::Sender<(u64, Uuid, Option<(Uuid, Uuid)>)>,
-    #[cfg(target_os = "linux")]
     graph_remote_hard: tokio::sync::watch::Sender<Uuid>,
-    #[cfg(target_os = "linux")]
     invocation_jobs: Arc<tokio::sync::Semaphore>,
-    #[cfg(target_os = "linux")]
     preview_http: super::preview_http::Manager,
-    #[cfg(target_os = "linux")]
     preview_socket: super::preview_socket::Manager,
     #[cfg(all(test, target_os = "linux"))]
     preview_publication: std::sync::Mutex<Option<Arc<PreviewPublication>>>,
-    #[cfg(target_os = "linux")]
     report_reads: Arc<tokio::sync::Semaphore>,
     #[cfg(all(test, target_os = "linux"))]
     invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
@@ -1110,15 +972,14 @@ impl Hub {
         files: Arc<StateFiles>,
         auth: AuthService,
         clients: Arc<Clients>,
-        #[cfg(target_os = "linux")] pane_socket: Option<String>,
-        #[cfg(target_os = "linux")] management_port: u16,
+        pane_socket: Option<String>,
+        management_port: u16,
     ) -> Result<Self> {
         preflight(&document)?;
         let source = Source::new(document);
         let (send, receive) = mpsc::channel(32);
         let (live, live_jobs) = mpsc::channel(32);
         let state = hub::State::new(source.clone(), files, auth.clone(), clients.clone())?;
-        #[cfg(target_os = "linux")]
         let state = state
             .with_pane_socket(pane_socket)
             .with_management_port(management_port)
@@ -1126,64 +987,38 @@ impl Hub {
         #[cfg(all(test, target_os = "linux"))]
         let invocation_lookups = state.invocation_lookups.clone();
         let agents = state.agents.clone();
-        #[cfg(target_os = "linux")]
         let auto_shared = state.auto_shared.clone();
-        #[cfg(target_os = "linux")]
         let popup_notices = state.popup_notices.clone();
-        #[cfg(target_os = "linux")]
         let notice_changes = state.notice_changes.clone();
-        #[cfg(target_os = "linux")]
         let graph_results = state.graph_result_publisher();
-        #[cfg(target_os = "linux")]
         let graph_limits = state.graph_limits.clone();
-        #[cfg(target_os = "linux")]
         let graph_revision = state.graph_revision.clone();
-        #[cfg(target_os = "linux")]
         let graph_remote_events = state.graph_remote_events.clone();
-        #[cfg(target_os = "linux")]
         let graph_remote_hard = state.graph_remote_hard.clone();
-        #[cfg(target_os = "linux")]
         let operator_publications = state.operator_publications.clone();
-        #[cfg(not(target_os = "linux"))]
-        drop(live);
         let future = hub::run(state, receive, live_jobs);
-        #[cfg(target_os = "linux")]
         let preview_pool = super::preview_stream::Pool::default();
         Ok(Self {
             send,
-            #[cfg(target_os = "linux")]
             auto_shared,
-            #[cfg(target_os = "linux")]
             live,
-            #[cfg(target_os = "linux")]
             operator_publications,
             source,
-            #[cfg(target_os = "linux")]
             popup_notices,
             auth,
             clients,
             agents,
-            #[cfg(target_os = "linux")]
             notice_changes,
-            #[cfg(target_os = "linux")]
             graph_results,
-            #[cfg(target_os = "linux")]
             graph_limits,
-            #[cfg(target_os = "linux")]
             graph_revision,
-            #[cfg(target_os = "linux")]
             graph_remote_events,
-            #[cfg(target_os = "linux")]
             graph_remote_hard,
-            #[cfg(target_os = "linux")]
             invocation_jobs: Arc::new(tokio::sync::Semaphore::new(16)),
             #[cfg(all(test, target_os = "linux"))]
             preview_publication: std::sync::Mutex::new(None),
-            #[cfg(target_os = "linux")]
             preview_http: super::preview_http::Manager::new(preview_pool.clone()),
-            #[cfg(target_os = "linux")]
             preview_socket: super::preview_socket::Manager::new(preview_pool),
-            #[cfg(target_os = "linux")]
             report_reads: Arc::new(tokio::sync::Semaphore::new(4)),
             #[cfg(all(test, target_os = "linux"))]
             invocation_lookups,
@@ -1205,7 +1040,6 @@ impl Hub {
     pub fn source(&self) -> Source {
         self.source.clone()
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_auto_shared(&self, shared: &Arc<super::Shared>) -> Result<()> {
         self.auto_shared
             .set(Arc::downgrade(shared))
@@ -1214,7 +1048,6 @@ impl Hub {
     pub(in crate::runtime) fn agent_context(&self) -> Arc<super::agents::Context> {
         self.agents.clone()
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn cursor_ticket(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1227,7 +1060,6 @@ impl Hub {
             .await
             .unwrap_or(Err(Failure::Unavailable))
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn invocation_probe(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1243,7 +1075,6 @@ impl Hub {
             .await
             .unwrap_or(Err(Failure::Unavailable))
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn current_invocation(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1258,7 +1089,6 @@ impl Hub {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_invocation(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1269,7 +1099,6 @@ impl Hub {
             .unwrap_or(Err(Failure::Unavailable))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_open_invocation(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1283,7 +1112,6 @@ impl Hub {
         .unwrap_or(Err(Failure::Unavailable))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_ws(&self, request: WsPreview) -> preview::WsResult {
         use super::agents::Failure;
         let (reply, receive) = oneshot::channel();
@@ -1296,7 +1124,6 @@ impl Hub {
         receive.await.map_err(|_| Failure::Cancelled)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_helper(&self, request: PreviewHelperJob) -> preview::HelperResult {
         use super::agents::Failure;
         let (reply, receive) = oneshot::channel();
@@ -1309,7 +1136,6 @@ impl Hub {
         receive.await.map_err(|_| Failure::Cancelled)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn managed_preview_viewer(
         &self,
         id: uuid::Uuid,
@@ -1326,7 +1152,6 @@ impl Hub {
         receive.await.map_err(|_| Failure::Cancelled)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn managed_remote_preview_viewer(
         &self,
         request: preview::RemoteViewerRequest,
@@ -1342,7 +1167,6 @@ impl Hub {
         receive.await.map_err(|_| Failure::Cancelled)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_preparation(
         &self,
         request: PreviewPreparationJob,
@@ -1358,7 +1182,6 @@ impl Hub {
         receive.await.map_err(|_| Failure::Cancelled)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_offer(&self, request: PreviewOfferJob) -> PreviewOfferResult {
         use crate::runtime::agents::Failure;
         let (reply, receive) = oneshot::channel();
@@ -1371,7 +1194,6 @@ impl Hub {
         receive.await.map_err(|_| Failure::Cancelled)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_transfer(
         &self,
         request: PreviewTransferJob,
@@ -1387,7 +1209,6 @@ impl Hub {
         receive.await.map_err(|_| Failure::Cancelled)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_http(
         &self,
         job: PreviewHttpJob,
@@ -1429,7 +1250,6 @@ impl Hub {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn preview_socket(
         &self,
         job: PreviewSocketJob,
@@ -1567,7 +1387,6 @@ impl Hub {
         false
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn session_tools_proof(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1578,7 +1397,6 @@ impl Hub {
             .unwrap_or(Err(Failure::Unavailable))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn project_invocation(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1589,7 +1407,6 @@ impl Hub {
             .unwrap_or(Err(Failure::Unavailable))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn question_author(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1600,7 +1417,6 @@ impl Hub {
             .unwrap_or(Err(Failure::Unavailable))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn display_author(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1611,7 +1427,6 @@ impl Hub {
             .unwrap_or(Err(Failure::Unavailable))
     }
 
-    #[cfg(target_os = "linux")]
     fn queue_invocation<T>(
         &self,
         authenticated: super::pane_invocation::Authenticated,
@@ -1650,7 +1465,6 @@ impl Hub {
             return Err(Failure::Unauthorized);
         }
         admission.target().check()?;
-        #[cfg(target_os = "linux")]
         let report_target = admission.target().clone();
         let (reply, receive) = oneshot::channel();
         self.send
@@ -1663,7 +1477,6 @@ impl Hub {
                 mpsc::error::TrySendError::Closed(_) => Failure::Cancelled,
             })?;
         let observed = receive.await.map_err(|_| Failure::Internal)??;
-        #[cfg(target_os = "linux")]
         if report_target.is_local_session()
             && matches!(
                 observed.status(),
@@ -1676,7 +1489,6 @@ impl Hub {
         }
         Ok(observed)
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn read_agent_report(
         &self,
         target: super::agents::Target,
@@ -1688,7 +1500,6 @@ impl Hub {
         self.read_report_job(target, kind).await
     }
 
-    #[cfg(target_os = "linux")]
     async fn read_report_job(
         &self,
         target: super::agents::Target,
@@ -1725,14 +1536,12 @@ impl Hub {
             .map_err(|_| Failure::Cancelled)?
             .map_err(|_| Failure::Cancelled)?
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn refresh_graph_remote(&self) -> Result<()> {
         self.send
             .send(Job::GraphRemoteRefresh)
             .await
             .map_err(|_| Error::Closed)
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn graph_remote_projection(
         &self,
         grant: ConnectionGrant,
@@ -1746,18 +1555,15 @@ impl Hub {
             .map_err(|_| Error::Busy)?;
         receive.await.map_err(|_| Error::Closed)?
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_remote_hard(&self) -> tokio::sync::watch::Receiver<Uuid> {
         self.graph_remote_hard.subscribe()
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_remote_events(
         &self,
     ) -> tokio::sync::broadcast::Receiver<(u64, Uuid, Option<(Uuid, Uuid)>)> {
         self.graph_remote_events.subscribe()
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn graph_remote_demand(
         &self,
         lane: Uuid,
@@ -1777,14 +1583,12 @@ impl Hub {
             .map_err(|_| Error::Busy)?;
         receive.await.map_err(|_| Error::Closed)?
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_remote_guard(&self, lane: Uuid) -> GraphRemoteGuard {
         GraphRemoteGuard {
             lane,
             send: self.send.clone(),
         }
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn graph_remote_sample(
         &self,
         lane: Uuid,
@@ -1812,7 +1616,6 @@ impl Hub {
         receive.await.map_err(|_| Error::Closed)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn graph_remote_selection(
         &self,
         grant: ConnectionGrant,
@@ -1831,7 +1634,6 @@ impl Hub {
         receive.await.map_err(|_| Error::Closed)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn binding_scope(
         &self,
         target: super::agents::Target,
@@ -1845,7 +1647,6 @@ impl Hub {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn graph_delivery_binding_scope(
         &self,
         target: super::agents::Target,
@@ -1862,7 +1663,6 @@ impl Hub {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn fork_binding_scope(
         &self,
         target: super::agents::Target,
@@ -1878,7 +1678,6 @@ impl Hub {
             _ => Err(super::agents::Failure::Internal),
         }
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn watch_summary_id(
         &self,
         key: super::agent_summary::record::Key,
@@ -1893,7 +1692,6 @@ impl Hub {
         result.await.map_err(|_| Error::Closed)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn spawn_summary_process(
         &self,
         command: std::process::Command,
@@ -1919,7 +1717,6 @@ impl Hub {
         result.blocking_recv().map_err(|_| Error::Closed)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn usage_scope(
         &self,
         target: super::agents::Target,
@@ -1937,7 +1734,6 @@ impl Hub {
             _ => Err(super::agents::Failure::Internal),
         }
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn conversation_scope(
         &self,
         target: super::agents::Target,
@@ -2085,7 +1881,6 @@ impl Hub {
             .unwrap();
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn graph_settings(
         &self,
         grant: ConnectionGrant,
@@ -2109,7 +1904,6 @@ impl Hub {
         receive.await.map_err(|_| Error::Internal)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn queue_fork_origin(
         &self,
         source: sodashitsu_agent_observation::Request,
@@ -2126,7 +1920,6 @@ impl Hub {
         )
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn subscribe_graph_results(
         &self,
         grant: &ConnectionGrant,
@@ -2150,7 +1943,6 @@ impl Hub {
             .unwrap_or_else(|_| panic!("private test has no limit receiver"));
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn subscribe_graph_limits(
         &self,
         grant: &ConnectionGrant,
@@ -2162,7 +1954,6 @@ impl Hub {
         Ok(self.graph_limits.subscribe())
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn subscribe_graph_revision(
         &self,
         grant: &ConnectionGrant,
@@ -2174,7 +1965,6 @@ impl Hub {
         Ok(self.graph_revision.subscribe())
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn graph_history(
         &self,
         grant: ConnectionGrant,
@@ -2200,7 +1990,6 @@ impl Hub {
         receive.await.map_err(|_| Error::Internal)?
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn popup_notices(
         &self,
     ) -> tokio::sync::broadcast::Receiver<(Uuid, serde_json::Value)> {
@@ -2219,7 +2008,6 @@ impl Hub {
             operation,
             reply,
         };
-        #[cfg(target_os = "linux")]
         {
             let publishing = self
                 .operator_publications
@@ -2233,10 +2021,6 @@ impl Hub {
                     .map_err(queue_error)?;
             }
         }
-        #[cfg(not(target_os = "linux"))]
-        self.send
-            .try_send(Job::Authenticated(job))
-            .map_err(queue_error)?;
         receive.await.map_err(|_| Error::Internal)?
     }
     pub(in crate::runtime) async fn upload_run(
@@ -2250,15 +2034,6 @@ impl Hub {
         self.call(secret, Operation::UploadRun(pane, run, grant, send))
             .await?;
         receive.await.map_err(|_| Error::Internal)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(in crate::runtime) async fn conversation_scope(
-        &self,
-        _target: super::agents::Target,
-        _actor: Option<&super::bridge::realm::Actor>,
-    ) -> super::agents::Result<BindingScope> {
-        Err(crate::runtime::agents::Failure::Unauthorized)
     }
 
     pub async fn observe(
@@ -2278,41 +2053,6 @@ impl Hub {
         let result = join.as_mut().ok_or(Error::Closed)?.await;
         join.take();
         result.map_err(|_| Error::ShutdownIncomplete)?
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-#[derive(Clone)]
-pub(in crate::runtime) struct BindingScope;
-
-#[cfg(not(target_os = "linux"))]
-impl BindingScope {
-    pub(in crate::runtime) async fn run_ended(&self) {
-        std::future::pending::<()>().await
-    }
-
-    pub(in crate::runtime) async fn notice_workspace_ended(&self) {
-        std::future::pending::<()>().await
-    }
-
-    pub(in crate::runtime) fn directory_probe(&self) -> sodashitsu_pty::ObservationProbe {
-        #[cfg(target_os = "windows")]
-        {
-            sodashitsu_pty::ObservationProbe::empty()
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            unreachable!()
-        }
-    }
-
-    pub(in crate::runtime) fn publish_run<T>(
-        &self,
-        _grant: &ConnectionGrant,
-        _actor: Option<&crate::runtime::bridge::realm::WeakActor>,
-        _effect: impl FnOnce() -> std::result::Result<T, crate::runtime::agents::Failure>,
-    ) -> std::result::Result<T, crate::runtime::agents::Failure> {
-        Err(crate::runtime::agents::Failure::Unauthorized)
     }
 }
 

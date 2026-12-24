@@ -132,8 +132,20 @@ pub struct PendingInput {
 }
 
 impl PendingInput {
+    pub fn expected_bytes(&self) -> usize {
+        0
+    }
     pub async fn wait(self) -> InputWrite {
         self.rx.await.unwrap_or(InputWrite::Unknown)
+    }
+}
+
+#[derive(Clone)]
+pub struct OutputStamp;
+
+impl OutputStamp {
+    pub fn with_current<T>(&self, action: impl FnOnce() -> T) -> Option<T> {
+        Some(action())
     }
 }
 
@@ -486,6 +498,34 @@ impl Pty {
         })
     }
 
+    pub fn spawn_project(
+        spec: SpawnSpec,
+        limits: Limits,
+        _project: ProjectDirectoryGuard,
+    ) -> Result<Self, StartError> {
+        Self::spawn(spec, limits)
+    }
+
+    pub fn spawn_project_checked(
+        spec: SpawnSpec,
+        limits: Limits,
+        _project: ProjectDirectoryGuard,
+        verify: impl FnOnce() -> Result<(), StartError>,
+    ) -> Result<Self, StartError> {
+        limits.validate()?;
+        verify()?;
+        Self::spawn(spec, limits)
+    }
+
+    pub fn spawn_native_project_checked(
+        spec: SpawnSpec,
+        limits: Limits,
+        project: ProjectDirectoryGuard,
+        verify: impl FnOnce() -> Result<(), StartError>,
+    ) -> Result<Self, StartError> {
+        Self::spawn_project_checked(spec, limits, project, verify)
+    }
+
     pub fn pid(&self) -> u32 {
         self.pid
     }
@@ -587,6 +627,24 @@ impl Pty {
         Ok(PendingInput { rx })
     }
 
+    pub fn output_consumed(&self) -> bool {
+        true
+    }
+    pub fn output_stamp(&self) -> Option<OutputStamp> {
+        Some(OutputStamp)
+    }
+    pub fn guard_unwritten_output(&self, _gate: &InputGate) -> bool {
+        true
+    }
+    pub fn guard_same_output(&self, _gate: &InputGate, _stamp: &OutputStamp) -> bool {
+        true
+    }
+    pub fn guard_split_output(&self, _gate: &InputGate) -> bool {
+        true
+    }
+    pub fn refresh_split_output(&self, _gate: &InputGate) -> bool {
+        true
+    }
     pub fn pending_write_bytes(&self) -> usize {
         self.pending_bytes.load(Ordering::Acquire)
     }
@@ -664,14 +722,85 @@ pub struct ProcessImage {
 }
 
 impl ProcessImage {
+    pub fn same_image(&self, _other: &Self) -> bool {
+        false
+    }
     pub fn in_group(&self, _foreground: ForegroundStamp) -> bool {
         false
     }
     pub fn executable_matches(&self) -> bool {
         false
     }
+    pub fn executable_status(&self) -> Result<bool, ObservationError> {
+        Ok(false)
+    }
 }
 
+pub struct NativeExecutable;
+
+impl NativeExecutable {
+    pub fn open(path: &std::path::Path) -> Result<Self, StartError> {
+        if path.is_absolute() && path.is_file() {
+            Ok(Self)
+        } else {
+            Err(StartError::InvalidSpec)
+        }
+    }
+}
+
+pub struct ProjectDirectoryGuard {
+    path: PathBuf,
+}
+
+impl ProjectDirectoryGuard {
+    pub fn new(name: &std::path::Path, _device: u64, _inode: u64) -> Result<Self, StartError> {
+        if !name.is_absolute() {
+            return Err(StartError::InvalidSpec);
+        }
+        Ok(Self {
+            path: name.to_path_buf(),
+        })
+    }
+
+    pub fn require_private_root(self, root: &std::path::Path) -> Result<Self, StartError> {
+        if !root.is_absolute() || !self.path.starts_with(root) {
+            return Err(StartError::InvalidSpec);
+        }
+        Ok(self)
+    }
+}
+
+pub fn posix_shell_name(name: &str) -> bool {
+    matches!(name, "sh" | "bash" | "dash" | "zsh" | "ksh" | "mksh")
+}
+
+pub struct ProcessDirectory {
+    path: PathBuf,
+    identity: (u64, u64),
+}
+
+impl ProcessDirectory {
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+    pub fn identity(&self) -> (u64, u64) {
+        self.identity
+    }
+    pub fn matches_path(&self) -> bool {
+        self.path.is_dir()
+    }
+    pub fn same_directory(&self, other: &Self) -> bool {
+        self.path == other.path && self.identity == other.identity
+    }
+    pub fn matches_identity(&self, device: u64, inode: u64) -> bool {
+        self.identity == (device, inode)
+    }
+    pub fn spawn_guard(&self) -> Result<ProjectDirectoryGuard, StartError> {
+        ProjectDirectoryGuard::new(&self.path, self.identity.0, self.identity.1)
+    }
+}
+
+#[derive(Clone)]
 pub struct ProcessObservation {
     _private: (),
 }
@@ -681,6 +810,36 @@ impl ObservationProbe {
         Self {
             cwd: PathBuf::new(),
         }
+    }
+    pub fn native_launch_image(&self) -> Option<ProcessImage> {
+        None
+    }
+    pub fn geometry(&self) -> Result<Geometry, ObservationError> {
+        Err(ObservationError::Unsupported)
+    }
+    pub fn output_sequence(&self) -> Result<u64, ObservationError> {
+        Ok(0)
+    }
+    pub fn resource_root_identity(
+        &self,
+        _deadline: Instant,
+    ) -> Result<(u32, u64), ObservationError> {
+        Err(ObservationError::Unsupported)
+    }
+    pub fn has_root_foreground(&self) -> bool {
+        false
+    }
+    pub fn root_shell_directory(
+        &self,
+        _deadline: Instant,
+    ) -> Result<ProcessDirectory, ObservationError> {
+        Err(ObservationError::Unsupported)
+    }
+    pub fn root_shell_evidence(
+        &self,
+        _deadline: Instant,
+    ) -> Result<(ProcessDirectory, ProcessImage), ObservationError> {
+        Err(ObservationError::Unsupported)
     }
     pub fn working_directory(&self, _deadline: Instant) -> Result<PathBuf, ObservationError> {
         Ok(self.cwd.clone())
@@ -711,6 +870,9 @@ impl ObservationSample {
     }
     pub fn same_run_root(&self, _other: &Self) -> bool {
         false
+    }
+    pub fn pin_images(&self, _deadline: Instant) -> Result<Vec<ProcessImage>, ObservationError> {
+        Ok(Vec::new())
     }
 }
 

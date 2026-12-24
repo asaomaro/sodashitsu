@@ -154,7 +154,6 @@ impl Service {
             .await
             .map_err(|_| Error::Internal)?
     }
-    #[cfg(target_os = "linux")]
     pub async fn shell(
         self: &Arc<Self>,
         definition: Definition,

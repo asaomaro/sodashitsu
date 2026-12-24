@@ -786,3 +786,53 @@ mod daemon {
 pub(in crate::runtime) use daemon::{
     DirectChannel, DirectMode, DirectResult, DirectState, child_status,
 };
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::runtime) struct DirectState;
+#[cfg(not(target_os = "linux"))]
+pub(in crate::runtime) enum DirectResult {
+    Rejected,
+    Accepted(String),
+    Unknown,
+}
+#[cfg(not(target_os = "linux"))]
+pub(in crate::runtime) struct DirectChannel<'a>(std::marker::PhantomData<&'a ()>);
+#[cfg(not(target_os = "linux"))]
+impl<'a> DirectChannel<'a> {
+    pub(in crate::runtime) fn open(_context: &'a Context, _home: &Path) -> Option<Self> {
+        None
+    }
+    pub(in crate::runtime) fn probe(
+        &mut self,
+        _parent: &str,
+        _child: &str,
+        _child_path: &Path,
+    ) -> Option<DirectState> {
+        None
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::runtime) fn send_once(
+        &mut self,
+        _expected: &DirectState,
+        _child: &str,
+        _text: &str,
+        _request_id: uuid::Uuid,
+        _scope: &crate::runtime::panes::BindingScope,
+        _connection: &crate::runtime::lifecycle::ConnectionGrant,
+        _proof: &crate::runtime::agent_usage::codex_selected::Proof,
+        _expires: std::time::Instant,
+        _attempt_marker: &std::sync::atomic::AtomicBool,
+    ) -> DirectResult {
+        DirectResult::Rejected
+    }
+}
+#[cfg(not(target_os = "linux"))]
+pub(in crate::runtime) fn child_status(
+    _context: &Context,
+    _home: &Path,
+    _parent: &str,
+    children: &[String],
+) -> Vec<&'static str> {
+    vec!["unknown"; children.len()]
+}

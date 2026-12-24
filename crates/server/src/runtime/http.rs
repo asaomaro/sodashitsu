@@ -1048,8 +1048,8 @@ async fn websocket(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
     transferred: Option<axum::Extension<preview_origin::PreviewOrigin>>,
-    #[cfg(target_os = "linux")] peer: Option<axum::Extension<preview_origin::AcceptedPeer>>,
-    #[cfg(target_os = "linux")] managed: Option<axum::Extension<preview_origin::ManagedChannel>>,
+    peer: Option<axum::Extension<preview_origin::AcceptedPeer>>,
+    managed: Option<axum::Extension<preview_origin::ManagedChannel>>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let Some(secret) = session(&headers, &shared) else {
@@ -1061,8 +1061,7 @@ async fn websocket(
         Err(_) => return failure(StatusCode::SERVICE_UNAVAILABLE),
     };
     let input_bytes = ws::client_message_bytes(&shared);
-    #[cfg(target_os = "linux")]
-    let write_buffer = if shared.actor.is_some() {
+    let write_buffer = if shared.is_actor() {
         // Protected replies call start_send under the
         // session and peer guards. Keep one bounded text frame until flush;
         // OwnedIo must be able to recheck the actor during each physical poll.
@@ -1070,8 +1069,6 @@ async fn websocket(
     } else {
         0
     };
-    #[cfg(not(target_os = "linux"))]
-    let write_buffer = 0;
     let upgrade = upgrade
         .protocols(["soda.v1"])
         .read_buffer_size(4096)
@@ -1085,29 +1082,16 @@ async fn websocket(
     let origin = transferred
         .map(|axum::Extension(origin)| origin)
         .or_else(|| preview_origin::PreviewOrigin::from_public(&headers, &shared));
-    #[cfg(target_os = "linux")]
-    let direct_preview = shared.actor.is_none()
+    let direct_preview = !shared.is_actor()
         && peer.is_some_and(|axum::Extension(peer)| peer.qualifies(&headers, origin.as_ref()));
-    #[cfg(target_os = "linux")]
     let desktop_local =
-        shared.actor.is_none() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+        !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
     upgrade.on_upgrade(move |socket| async move {
-        #[cfg(target_os = "linux")]
         if let Some(axum::Extension(mode)) = managed {
             ws::serve_managed_preview(socket, shared, lease, origin, mode).await;
             return;
         }
-        ws::run(
-            socket,
-            shared,
-            lease,
-            origin,
-            #[cfg(target_os = "linux")]
-            direct_preview,
-            #[cfg(target_os = "linux")]
-            desktop_local,
-        )
-        .await;
+        ws::run(socket, shared, lease, origin, direct_preview, desktop_local).await;
     })
 }
 pub(super) fn router(shared: Arc<Shared>) -> Router {

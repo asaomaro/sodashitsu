@@ -365,9 +365,7 @@ pub(super) async fn finish_services(
     machines: Option<super::machines::Owner>,
 ) -> Result<StopReport> {
     shared.agents.stop();
-    #[cfg(target_os = "linux")]
     let summaries = shared.agent_summaries.drain().await;
-    #[cfg(target_os = "linux")]
     let previews = shared.preview_controller.drain().await;
     let machines_drained = match machines.as_ref() {
         Some(machines) => machines.drained().await,
@@ -379,46 +377,35 @@ pub(super) async fn finish_services(
         None => Ok(()),
     };
     shared.clients.drained().await;
-    #[cfg(target_os = "linux")]
     shared
         .cdp
         .shutdown()
         .await
         .map_err(|_| Error::ShutdownIncomplete)?;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if !shared.desktop_owner.drained().await {
         return Err(Error::ShutdownIncomplete);
     }
-    #[cfg(target_os = "linux")]
     shared
         .desktop_settings
         .shutdown()
         .await
         .map_err(|_| Error::ShutdownIncomplete)?;
-    #[cfg(target_os = "linux")]
     shared.agent_integrations.drain().await;
-    #[cfg(target_os = "linux")]
     shared
         .web_preferences
         .shutdown()
         .await
         .map_err(|_| Error::ShutdownIncomplete)?;
-    #[cfg(target_os = "linux")]
     let notifications = shared.notifications.drain().await;
     let git_history = shared.git_history.drain().await;
     let agent_usage = shared.agent_usage.drain().await;
     let resource_monitor = shared.resource_monitor.drain().await;
-    #[cfg(target_os = "linux")]
     let session_tools = shared.session_tools.drain().await;
-    #[cfg(target_os = "linux")]
     let work_transfer = shared.work_transfer.drain().await;
-    #[cfg(target_os = "linux")]
     let work_bindings = shared.work_binding.drain().await;
-    #[cfg(target_os = "linux")]
     let operator_requests = shared.operator_requests.drain().await;
-    #[cfg(target_os = "linux")]
     let clipboard_images = shared.clipboard_images.drain().await;
-    #[cfg(target_os = "linux")]
     let dropped_files = shared.dropped_files.drain().await;
     let work = shared
         .work
@@ -454,26 +441,17 @@ pub(super) async fn finish_services(
         bridge_finished?;
     }
     work?;
-    #[cfg(target_os = "linux")]
     summaries?;
-    #[cfg(target_os = "linux")]
     session_tools?;
-    #[cfg(target_os = "linux")]
     previews.map_err(|_| Error::ShutdownIncomplete)?;
-    #[cfg(target_os = "linux")]
     notifications?;
     git_history?;
     agent_usage?;
     resource_monitor?;
-    #[cfg(target_os = "linux")]
     work_transfer?;
-    #[cfg(target_os = "linux")]
     work_bindings?;
-    #[cfg(target_os = "linux")]
     operator_requests?;
-    #[cfg(target_os = "linux")]
     clipboard_images?;
-    #[cfg(target_os = "linux")]
     dropped_files?;
     workspace_files?;
     terminal_files?;

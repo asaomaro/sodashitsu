@@ -6,6 +6,35 @@ use sodashitsu_protocol::agent_transfer::{
 };
 use tokio::sync::oneshot;
 
+fn write_all_at_compat(
+    file: &std::fs::File,
+    mut buf: &[u8],
+    mut offset: u64,
+) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        let _ = (&mut buf, &mut offset);
+        file.write_all_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        while !buf.is_empty() {
+            let n = file.seek_write(buf, offset)?;
+            if n == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "failed to write whole buffer",
+                ));
+            }
+            buf = &buf[n..];
+            offset += n as u64;
+        }
+        Ok(())
+    }
+}
+
 struct Incoming {
     file: File,
     project: Project,
@@ -390,20 +419,18 @@ impl Broker {
                 context.ensure_live()?;
                 #[cfg(test)]
                 if fail_write {
-                    upload
-                        .incoming
-                        .file
-                        .write_all_at(&part.bytes[..1], upload.cursor.absolute)
-                        .map_err(|e| PersistError::from_io(e, Stage::Prepare))?;
+                    write_all_at_compat(
+                        &upload.incoming.file,
+                        &part.bytes[..1],
+                        upload.cursor.absolute,
+                    )
+                    .map_err(|e| PersistError::from_io(e, Stage::Prepare))?;
                     return Err(PersistError::from_io(
                         std::io::Error::from_raw_os_error(5),
                         Stage::Prepare,
                     ));
                 }
-                upload
-                    .incoming
-                    .file
-                    .write_all_at(&part.bytes, upload.cursor.absolute)
+                write_all_at_compat(&upload.incoming.file, &part.bytes, upload.cursor.absolute)
                     .map_err(|e| PersistError::from_io(e, Stage::Prepare))?;
                 context.ensure_live()?;
                 let offset = upload

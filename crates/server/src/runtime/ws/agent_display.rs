@@ -126,7 +126,6 @@ impl Screen {
                     let mut agent = json!({"id":state.agent.id(),"kind":state.agent.kind(),"state":state.agent.state(),"since_ms":state.since_ms,"completion_seq":state.completion_seq,"seen_seq":state.seen_seq});
                     // Only a fresh observed instance can carry a presentation name;
                     // the tracker may hold a stale name after a rename or clear.
-                    #[cfg(target_os = "linux")]
                     if let Some(name) = shared.agents.names.display_name(
                         sodashitsu_protocol::agent_keys::Target {
                             workspace_id: pane.workspace_id,

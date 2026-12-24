@@ -8,11 +8,9 @@ impl State {
             operation,
             reply,
         } = job;
-        #[cfg(target_os = "linux")]
         let mut desktop = None;
         let (id, run, grant) = match operation {
             Operation::Stop(id, run, grant) => (id, run, grant),
-            #[cfg(target_os = "linux")]
             Operation::DesktopStop(target) => {
                 let ids = (
                     target.binding.pane_id,
@@ -32,7 +30,6 @@ impl State {
                 return Err(Error::Unauthorized);
             }
             grant.check()?;
-            #[cfg(target_os = "linux")]
             if let Some(target) = &desktop {
                 let document = self.current()?;
                 if !super::desktop_conversation::binding_is_current(&document, &target.binding) {
@@ -44,7 +41,6 @@ impl State {
                 return Err(Error::Conflict);
             }
             let Some(handle) = &slot.handle else {
-                #[cfg(target_os = "linux")]
                 if desktop.is_some() {
                     return Err(Error::Conflict);
                 }
@@ -57,7 +53,6 @@ impl State {
             if slot.stop_pending && !handle.finished() {
                 return Err(Error::Busy);
             }
-            #[cfg(target_os = "linux")]
             if let Some(target) = desktop {
                 grant.publish(|| {
                     if std::time::Instant::now() >= target.deadline
@@ -74,11 +69,8 @@ impl State {
             } else {
                 handle.stop();
             }
-            #[cfg(not(target_os = "linux"))]
-            handle.stop();
             let completion = handle.completion();
             slot.stop_pending = true;
-            #[cfg(target_os = "linux")]
             slot.clear_report();
             Ok(Ok(completion))
         })();
@@ -90,7 +82,6 @@ impl State {
                 let _ = reply.send(Ok(value));
             }
             Ok(Ok(mut completed)) => {
-                #[cfg(target_os = "linux")]
                 self.forget_graph_run(id);
                 let clients = self.clients.clone();
                 self.stops.spawn(async move {

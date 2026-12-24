@@ -21,50 +21,32 @@ use std::{
     time::{Duration, Instant},
 };
 use uuid::Uuid;
-#[cfg(target_os = "linux")]
 mod agent_display;
-#[cfg(target_os = "linux")]
 mod agent_fork;
 mod resource_monitor;
-#[cfg(target_os = "linux")]
 pub(super) use agent_fork::readiness::Registry as ForkReadiness;
-#[cfg(target_os = "linux")]
 mod agent_keys;
-#[cfg(target_os = "linux")]
 mod child_control;
-#[cfg(target_os = "linux")]
 mod clipboard;
-#[cfg(target_os = "linux")]
 mod conversation;
-#[cfg(target_os = "linux")]
 mod dropped_file;
-#[cfg(target_os = "linux")]
 mod graph;
-#[cfg(target_os = "linux")]
 mod history;
-#[cfg(target_os = "linux")]
 pub(super) mod notifications;
-#[cfg(target_os = "linux")]
 mod preview;
-#[cfg(target_os = "linux")]
 mod usage_analysis;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) use preview::LocalRpc as PreviewLocalRpc;
-#[cfg(target_os = "linux")]
 pub(super) use preview::controller::Controller as PreviewController;
 #[cfg(all(test, target_os = "linux"))]
 pub(super) use preview::managed::{
     ManagedRun as ManagedPreviewRun, Pauses as ManagedPreviewPauses,
     ReadyPause as ManagedPreviewReadyPause, start as start_managed_preview,
 };
-#[cfg(target_os = "linux")]
 pub(super) use preview::remote_channel::serve as serve_managed_preview;
-#[cfg(target_os = "linux")]
 pub(super) mod publication;
-#[cfg(target_os = "linux")]
 mod questions;
 mod summary_settings;
-#[cfg(target_os = "linux")]
 mod transfer;
 mod web_preferences;
 pub(super) const QUESTION_RESPONSE_BYTES: usize = 16 * 1024;
@@ -76,7 +58,6 @@ const ORDINARY_INPUT_BYTES: usize = 16 * 1024;
 pub(super) use sodashitsu_protocol::agent_transfer::TRANSFER_PARTS_PER_SECOND;
 
 pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
-    #[cfg(target_os = "linux")]
     if _shared
         .actor
         .as_ref()
@@ -92,11 +73,6 @@ pub(super) fn client_message_bytes(_shared: &Shared) -> usize {
             .max(sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES)
             .max(sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES);
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        return 256 * 1024;
-    }
-    #[cfg(target_os = "linux")]
     ORDINARY_INPUT_BYTES
 }
 #[derive(Deserialize)]
@@ -186,7 +162,6 @@ pub(super) fn large_relay_input(
     use sodashitsu_protocol::web_preview::{app_socket, http};
     let request = parse_request(text, maximum).ok_or(Error::InvalidInput)?;
     match request.method {
-        #[cfg(target_os = "linux")]
         Method::QuestionRespond if allow_questions && text.len() <= QUESTION_RESPONSE_BYTES => {
             questions::response(request.params)
                 .map(|_| None)
@@ -410,7 +385,6 @@ enum Method {
     SchedulesSubscribe,
     SchedulesUnsubscribe,
 }
-#[cfg(target_os = "linux")]
 impl Method {
     fn preview_controller(&self) -> Option<sodashitsu_protocol::web_preview::controller::Method> {
         use sodashitsu_protocol::web_preview::controller::Method as Command;
@@ -576,192 +550,87 @@ async fn next_machine(subscription: &mut Option<MachineSubscription>) -> Option<
     std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type QuestionSubscription = questions::Subscription;
-#[cfg(not(target_os = "linux"))]
-type QuestionSubscription = ();
 
 async fn next_question(_subscription: &mut Option<QuestionSubscription>) -> bool {
-    #[cfg(target_os = "linux")]
     return questions::changed(_subscription).await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type ConversationPending = conversation::Pending;
-#[cfg(not(target_os = "linux"))]
-type ConversationPending = ();
-#[cfg(target_os = "linux")]
 type ConversationReply = conversation::Reply;
-#[cfg(not(target_os = "linux"))]
-type ConversationReply = ();
 
 async fn next_conversation(_pending: &mut Option<ConversationPending>) -> ConversationReply {
-    #[cfg(target_os = "linux")]
     return conversation::next(_pending).await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type UsageAnalysisPending = usage_analysis::Pending;
-#[cfg(not(target_os = "linux"))]
-type UsageAnalysisPending = ();
-#[cfg(target_os = "linux")]
 type UsageAnalysisReply = usage_analysis::Reply;
-#[cfg(not(target_os = "linux"))]
-type UsageAnalysisReply = ();
 async fn next_usage_analysis(_pending: &mut Option<UsageAnalysisPending>) -> UsageAnalysisReply {
-    #[cfg(target_os = "linux")]
     return usage_analysis::next(_pending).await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type ChildControlPending = child_control::Pending;
-#[cfg(not(target_os = "linux"))]
-type ChildControlPending = ();
-#[cfg(target_os = "linux")]
 type ChildControlReply = child_control::Reply;
-#[cfg(not(target_os = "linux"))]
-type ChildControlReply = ();
 async fn next_child_control(_pending: &mut Option<ChildControlPending>) -> ChildControlReply {
-    #[cfg(target_os = "linux")]
     return child_control::next(_pending).await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type ConversationSource = conversation::SourceSubscription;
-#[cfg(target_os = "linux")]
 type ConversationSources = conversation::SourceSubscriptions;
-#[cfg(not(target_os = "linux"))]
-type ConversationSource = ();
-#[cfg(not(target_os = "linux"))]
-type ConversationSources = ();
 
 async fn changed_conversation_source(_source: &mut ConversationSources) -> ConversationSource {
-    #[cfg(target_os = "linux")]
     return conversation::source_changed(_source).await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type HistoryPending = history::Pending;
-#[cfg(not(target_os = "linux"))]
-type HistoryPending = ();
-#[cfg(target_os = "linux")]
 type HistoryReply = history::Reply;
-#[cfg(not(target_os = "linux"))]
-type HistoryReply = ();
 
 async fn next_history(_pending: &mut Option<HistoryPending>) -> HistoryReply {
-    #[cfg(target_os = "linux")]
     return history::next(_pending).await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type PreviewPending = preview::Pending;
-#[cfg(not(target_os = "linux"))]
-type PreviewPending = ();
-#[cfg(target_os = "linux")]
 type PreviewReply = preview::Reply;
-#[cfg(not(target_os = "linux"))]
-type PreviewReply = ();
 
 async fn next_preview(_pending: &mut Option<PreviewPending>) -> PreviewReply {
-    #[cfg(target_os = "linux")]
     return preview::next(_pending).await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type PreviewControllerScreen = preview::controller_screen::Screen;
-#[cfg(not(target_os = "linux"))]
-type PreviewControllerScreen = ();
-#[cfg(target_os = "linux")]
 type PreviewControllerReply = (
     u32,
     super::agents::Result<preview::controller_screen::Success>,
 );
-#[cfg(not(target_os = "linux"))]
-type PreviewControllerReply = ();
 
 async fn next_preview_controller(_screen: &mut PreviewControllerScreen) -> PreviewControllerReply {
-    #[cfg(target_os = "linux")]
     return _screen.next().await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type NotificationScreen = notifications::Screen;
-#[cfg(not(target_os = "linux"))]
-type NotificationScreen = ();
-#[cfg(target_os = "linux")]
 type NotificationEvent = notifications::Event;
-#[cfg(not(target_os = "linux"))]
-type NotificationEvent = ();
 
 async fn next_notification(_screen: &mut NotificationScreen) -> NotificationEvent {
-    #[cfg(target_os = "linux")]
     return _screen.next().await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type TransferPending = transfer::Pending;
-#[cfg(not(target_os = "linux"))]
-type TransferPending = ();
-#[cfg(target_os = "linux")]
 type TransferReply = transfer::Reply;
-#[cfg(not(target_os = "linux"))]
-type TransferReply = ();
 
 async fn next_transfer(_pending: &mut Option<TransferPending>) -> TransferReply {
-    #[cfg(target_os = "linux")]
     return transfer::next(_pending).await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type ClipboardScreen = clipboard::Screen;
-#[cfg(not(target_os = "linux"))]
-type ClipboardScreen = ();
-#[cfg(target_os = "linux")]
 type ClipboardEvent = clipboard::Event;
-#[cfg(not(target_os = "linux"))]
-type ClipboardEvent = ();
 
 async fn next_clipboard(_screen: &mut ClipboardScreen) -> ClipboardEvent {
-    #[cfg(target_os = "linux")]
     return _screen.next().await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
-#[cfg(target_os = "linux")]
 type FileScreen = dropped_file::Screen;
-#[cfg(not(target_os = "linux"))]
-type FileScreen = ();
-#[cfg(target_os = "linux")]
 type FileEvent = dropped_file::Event;
-#[cfg(not(target_os = "linux"))]
-type FileEvent = ();
 async fn next_file(_screen: &mut FileScreen) -> FileEvent {
-    #[cfg(target_os = "linux")]
     return _screen.next().await;
-    #[cfg(not(target_os = "linux"))]
-    std::future::pending().await
 }
 
 type ScheduleSubscription = tokio::sync::watch::Receiver<Arc<sodashitsu_schedules::Document>>;
@@ -822,7 +691,6 @@ async fn send(
     }
 }
 
-#[cfg(target_os = "linux")]
 async fn wait_writer(socket: &mut WebSocket, lease: &mut ClientLease) -> Result<(), ()> {
     tokio::select! { biased;
         _ = lease.cancelled() => Err(()),
@@ -831,7 +699,6 @@ async fn wait_writer(socket: &mut WebSocket, lease: &mut ClientLease) -> Result<
     }
 }
 
-#[cfg(target_os = "linux")]
 async fn flush(socket: &mut WebSocket, lease: &mut ClientLease) -> Result<(), ()> {
     tokio::select! { biased;
         _ = lease.cancelled() => Err(()),
@@ -1078,7 +945,6 @@ async fn changed(subscriptions: &mut [Subscription], cursor: usize) -> (usize, b
     (indexes[index], result.is_ok())
 }
 
-#[cfg(target_os = "linux")]
 fn desktop_params<T: serde::de::DeserializeOwned>(
     params: Option<serde_json::Value>,
 ) -> Result<T, Error> {
@@ -1104,8 +970,8 @@ pub(super) async fn run(
     shared: Arc<Shared>,
     mut lease: ClientLease,
     _preview_origin: Option<super::http::preview_origin::PreviewOrigin>,
-    #[cfg(target_os = "linux")] directly_local_preview: bool,
-    #[cfg(target_os = "linux")] desktop_local: bool,
+    directly_local_preview: bool,
+    desktop_local: bool,
 ) {
     let display_view = match lease
         .grant(&shared.auth)
@@ -1122,7 +988,6 @@ pub(super) async fn run(
     let mut display_frames = Window::new();
     let mut display_acks = Window::new();
     let mut rate = Window::new();
-    #[cfg(target_os = "linux")]
     let mut preview_parts = Window::new();
     let mut input_rate = Window::new();
     let mut machines: Option<MachineSubscription> = None;
@@ -1130,48 +995,35 @@ pub(super) async fn run(
     let mut conversation: Option<ConversationPending> = None;
     let mut usage_analysis: Option<UsageAnalysisPending> = None;
     let mut child_control_pending: Option<ChildControlPending> = None;
-    #[cfg(target_os = "linux")]
     let mut agent_keys_pending = None;
-    #[cfg(target_os = "linux")]
     let mut agent_start_name_lease = None;
     let mut summary_settings = summary_settings::Screen::default();
-    #[cfg(target_os = "linux")]
     let mut agent_display = agent_display::Screen::default();
     let mut resource_screen = resource_monitor::Screen::default();
     let mut web_preferences = web_preferences::Screen::default();
     let mut custom_watch: Option<
         tokio::sync::watch::Receiver<sodashitsu_protocol::custom_commands::Catalog>,
     > = None;
-    #[cfg(target_os = "linux")]
     let mut custom_pending: Option<(
         u32,
         tokio::sync::oneshot::Receiver<Result<serde_json::Value, Error>>,
     )> = None;
-    #[cfg(target_os = "linux")]
     let mut popup_notices = shared.panes.popup_notices();
-    #[cfg(target_os = "linux")]
     let mut graph_links = None;
-    #[cfg(target_os = "linux")]
     let mut graph_catalog = None;
-    #[cfg(target_os = "linux")]
     let mut graph_observations = None;
-    #[cfg(target_os = "linux")]
     let mut graph_runs = graph::runs::Screen::default();
     let mut source_watch: Option<ConversationPending> = None;
     let mut model_catalog: Option<ConversationPending> = None;
     let mut conversation_source = ConversationSources::default();
-    #[cfg(target_os = "linux")]
     let mut child_selections = conversation::ChildSelections::default();
     let mut preview: Option<PreviewPending> = None;
-    #[cfg(target_os = "linux")]
     let mut preview_controller = PreviewControllerScreen::new(
         &shared,
         &lease,
         directly_local_preview,
         _preview_origin.clone(),
     );
-    #[cfg(not(target_os = "linux"))]
-    let mut preview_controller = ();
     let mut notification = NotificationScreen::default();
     let mut deferred = VecDeque::new();
     let mut deferred_preview = VecDeque::new();
@@ -1182,15 +1034,10 @@ pub(super) async fn run(
     let mut transfer: Option<TransferPending> = None;
     let mut clipboard_screen = ClipboardScreen::default();
     let mut file_screen = FileScreen::default();
-    #[cfg(target_os = "linux")]
     let mut file_chunks = Window::new();
-    #[cfg(target_os = "linux")]
     let mut file_controls = Window::new();
-    #[cfg(target_os = "linux")]
     let mut clipboard_requests = Window::new();
-    #[cfg(target_os = "linux")]
     let mut finished_upload = None;
-    #[cfg(target_os = "linux")]
     let mut transfer_reads = Window::new();
     let mut schedules: Option<ScheduleSubscription> = None;
     let mut subscriptions: Vec<Subscription> = Vec::new();
@@ -1210,18 +1057,9 @@ pub(super) async fn run(
     let idle_timeout = shared.agent_summaries.management_idle(idle_timeout);
     let mut idle = Instant::now() + idle_timeout;
     let mut code = 1000;
-    #[cfg(target_os = "linux")]
     type GraphReply = graph::Reply;
-    #[cfg(not(target_os = "linux"))]
-    type GraphReply = ();
-    #[cfg(target_os = "linux")]
     type AgentKeysReply = agent_keys::Reply;
-    #[cfg(not(target_os = "linux"))]
-    type AgentKeysReply = ();
-    #[cfg(target_os = "linux")]
     type GraphResultEvent = graph::runs::Event;
-    #[cfg(not(target_os = "linux"))]
-    type GraphResultEvent = ();
     type SummarySettingsEvent = summary_settings::Event;
     type WebPreferencesEvent = web_preferences::Event;
     enum Event {
@@ -1312,13 +1150,10 @@ pub(super) async fn run(
             .map(|sub| sub.ack_deadline)
             .min()
             .unwrap_or(idle);
-        #[cfg(target_os = "linux")]
         let generating_summary = conversation
             .as_ref()
             .is_some_and(ConversationPending::generates_summary)
             || usage_analysis.is_some();
-        #[cfg(not(target_os = "linux"))]
-        let generating_summary = false;
         let event = tokio::select! {
             biased;
             _=lease.cancelled()=>break,
@@ -1333,10 +1168,7 @@ pub(super) async fn run(
                 (index,changed)=changed(&mut subscriptions,cursor)=>Event::Pane(index,changed),
                 value=domain.changed()=>Event::Domain(value.is_ok()),
                 _=async {
-                    #[cfg(target_os = "linux")]
                     { agent_display.next().await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending::<()>().await }
                 }=>Event::AgentDisplay,
                 value=resource_screen.next()=>Event::Resource(value),
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
@@ -1344,16 +1176,10 @@ pub(super) async fn run(
                 value=web_preferences.next()=>Event::WebPreferences(value),
                 value=async { match &mut custom_watch { Some(watch) => watch.changed().await.is_ok(), None => std::future::pending().await } }=>Event::CustomCommandsChanged(value),
                 value=async {
-                    #[cfg(target_os = "linux")]
                     { match &mut custom_pending { Some((_, receiver)) => receiver.await, None => std::future::pending().await } }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
                 }=>Event::CustomCommandDone(value),
                 value=async {
-                    #[cfg(target_os = "linux")]
                     { popup_notices.recv().await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
                 }=>Event::PopupNotice(value),
                 value=next_machine(&mut machines)=>Event::Machine(value),
                 value=next_question(&mut questions)=>Event::Questions(value),
@@ -1363,40 +1189,22 @@ pub(super) async fn run(
                 value=next_conversation(&mut source_watch)=>Event::Conversation(value),
                 value=next_conversation(&mut model_catalog)=>Event::Conversation(value),
                 _=async {
-                    #[cfg(target_os = "linux")]
                     { agent_keys::expire_name(&mut agent_start_name_lease).await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending::<()>().await }
                 }=>Event::NameExpired,
                 value=async {
-                    #[cfg(target_os = "linux")]
                     { agent_keys::next(&mut agent_keys_pending).await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
                 }=>Event::AgentKeys(value),
                 value=async {
-                    #[cfg(target_os = "linux")]
                     { graph::next(&mut graph_links).await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
                 }=>Event::GraphLinks(value),
                 value=async {
-                    #[cfg(target_os = "linux")]
                     { graph::next(&mut graph_catalog).await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
                 }=>Event::GraphLinks(value),
                 value=async {
-                    #[cfg(target_os = "linux")]
                     { graph::next(&mut graph_observations).await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
                 }=>Event::GraphLinks(value),
                 value=async {
-                    #[cfg(target_os = "linux")]
                     { graph_runs.next().await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
                 }=>Event::GraphResult(value),
                 id=changed_conversation_source(&mut conversation_source)=>Event::ConversationSource(id),
                 value=async { match deferred_preview.pop_front() {
@@ -1426,7 +1234,6 @@ pub(super) async fn run(
                 }
             }
             Event::AgentDisplay => {
-                #[cfg(target_os = "linux")]
                 if agent_display
                     .deliver(&mut socket, &shared, &mut lease)
                     .await
@@ -1479,7 +1286,6 @@ pub(super) async fn run(
             Event::Schedules(None) => schedules = None,
             Event::NameExpired => {}
             Event::AgentKeys(_reply) => {
-                #[cfg(target_os = "linux")]
                 if agent_keys::deliver(_reply, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
@@ -1488,7 +1294,6 @@ pub(super) async fn run(
                 }
             }
             Event::GraphLinks(_reply) => {
-                #[cfg(target_os = "linux")]
                 if graph::deliver(_reply, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
@@ -1497,7 +1302,6 @@ pub(super) async fn run(
                 }
             }
             Event::GraphResult(_event) => {
-                #[cfg(target_os = "linux")]
                 if graph_runs
                     .deliver(_event, &mut socket, &shared, &mut lease)
                     .await
@@ -1507,7 +1311,6 @@ pub(super) async fn run(
                 }
             }
             Event::ChildControl(_reply) => {
-                #[cfg(target_os = "linux")]
                 if child_control::deliver(_reply, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
@@ -1516,7 +1319,6 @@ pub(super) async fn run(
                 }
             }
             Event::UsageAnalysis(_reply) => {
-                #[cfg(target_os = "linux")]
                 if usage_analysis::deliver(_reply, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
@@ -1529,7 +1331,6 @@ pub(super) async fn run(
                 }
             }
             Event::Conversation(_reply) => {
-                #[cfg(target_os = "linux")]
                 if conversation::deliver(
                     _reply,
                     &mut socket,
@@ -1550,7 +1351,6 @@ pub(super) async fn run(
                 }
             }
             Event::ConversationSource(_source) => {
-                #[cfg(target_os = "linux")]
                 if conversation::send_source_changed(_source, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
@@ -1560,7 +1360,6 @@ pub(super) async fn run(
                 }
             }
             Event::Preview(_reply) => {
-                #[cfg(target_os = "linux")]
                 if preview::deliver(_reply, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
@@ -1571,7 +1370,6 @@ pub(super) async fn run(
                 }
             }
             Event::PreviewController(_reply) => {
-                #[cfg(target_os = "linux")]
                 if preview::controller_screen::deliver(
                     _reply.0,
                     _reply.1,
@@ -1595,9 +1393,7 @@ pub(super) async fn run(
                     return;
                 }
             }
-            Event::CustomCommandsChanged(_changed) =>
-            {
-                #[cfg(target_os = "linux")]
+            Event::CustomCommandsChanged(_changed) => {
                 if !_changed {
                     custom_watch = None;
                 } else if let Some(watch) = &mut custom_watch {
@@ -1617,47 +1413,39 @@ pub(super) async fn run(
                 }
             }
             Event::CustomCommandDone(_value) => {
-                #[cfg(target_os = "linux")]
+                let value = _value;
+                let Some((id, _)) = custom_pending.take() else {
+                    break;
+                };
+                let reply = match value.unwrap_or(Err(Error::OutcomeUnknown)) {
+                    Ok(value) => json!({"id":id,"result":value}),
+                    Err(error) => {
+                        json!({"id":id,"error":{"code":if error == Error::SpawnFailed { "spawn_failed" } else { category(error) }}})
+                    }
+                };
+                if json_send(&mut socket, &shared, &mut lease, &reply, STATE_BYTES)
+                    .await
+                    .is_err()
                 {
-                    let value = _value;
-                    let Some((id, _)) = custom_pending.take() else {
-                        break;
-                    };
-                    let reply = match value.unwrap_or(Err(Error::OutcomeUnknown)) {
-                        Ok(value) => json!({"id":id,"result":value}),
-                        Err(error) => {
-                            json!({"id":id,"error":{"code":if error == Error::SpawnFailed { "spawn_failed" } else { category(error) }}})
-                        }
-                    };
-                    if json_send(&mut socket, &shared, &mut lease, &reply, STATE_BYTES)
+                    break;
+                }
+            }
+            Event::PopupNotice(_value) => match _value {
+                Ok((connection, notice)) if connection == lease.id() => {
+                    if json_send(&mut socket, &shared, &mut lease, &notice, STATE_BYTES)
                         .await
                         .is_err()
                     {
                         break;
                     }
                 }
-            }
-            Event::PopupNotice(_value) =>
-            {
-                #[cfg(target_os = "linux")]
-                match _value {
-                    Ok((connection, notice)) if connection == lease.id() => {
-                        if json_send(&mut socket, &shared, &mut lease, &notice, STATE_BYTES)
-                            .await
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(_) => {
-                        code = 1013;
-                        break;
-                    }
+                Ok(_) => {}
+                Err(_) => {
+                    code = 1013;
+                    break;
                 }
-            }
+            },
             Event::Notification(_event) => {
-                #[cfg(target_os = "linux")]
                 if notification
                     .deliver(_event, &mut socket, &shared, &mut lease)
                     .await
@@ -1668,7 +1456,6 @@ pub(super) async fn run(
                 }
             }
             Event::History(_reply) => {
-                #[cfg(target_os = "linux")]
                 if history::deliver(_reply, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
@@ -1677,7 +1464,6 @@ pub(super) async fn run(
                 }
             }
             Event::Transfer(_reply) => {
-                #[cfg(target_os = "linux")]
                 if transfer::deliver(
                     _reply,
                     &mut socket,
@@ -1695,7 +1481,6 @@ pub(super) async fn run(
                 }
             }
             Event::File(_event) => {
-                #[cfg(target_os = "linux")]
                 if file_screen
                     .deliver(_event, &mut socket, &shared, &mut lease)
                     .await
@@ -1706,7 +1491,6 @@ pub(super) async fn run(
                 }
             }
             Event::Clipboard(_event) => {
-                #[cfg(target_os = "linux")]
                 if clipboard_screen
                     .deliver(_event, &mut socket, &shared, &mut lease)
                     .await
@@ -1716,9 +1500,7 @@ pub(super) async fn run(
                     return;
                 }
             }
-            Event::Questions(_changed) =>
-            {
-                #[cfg(target_os = "linux")]
+            Event::Questions(_changed) => {
                 if _changed {
                     if json_send(
                         &mut socket,
@@ -1813,27 +1595,20 @@ pub(super) async fn run(
                     }
                     Message::Pong(_) => continue,
                     Message::Close(_) => {
-                        #[cfg(target_os = "linux")]
                         drop(agent_keys_pending.take());
-                        #[cfg(target_os = "linux")]
                         lease.close_preview_lease();
-                        #[cfg(target_os = "linux")]
                         preview_controller.clear();
                         drop(questions.take());
                         drop(conversation.take());
                         drop(preview.take());
-                        #[cfg(target_os = "linux")]
                         notification.clear();
                         drop(history.take());
                         drop(accounts.take());
                         drop(usage_insights.take());
                         drop(account_cost.take());
                         drop(transfer.take());
-                        #[cfg(target_os = "linux")]
                         drop(clipboard_screen);
-                        #[cfg(target_os = "linux")]
                         drop(file_screen);
-                        #[cfg(target_os = "linux")]
                         shared.work_transfer.owner_left(lease.id());
                         #[cfg(all(test, target_os = "linux"))]
                         shared.questions.before_screen_close().await;
@@ -1853,22 +1628,18 @@ pub(super) async fn run(
                     _ => break,
                 };
                 let maximum = match request.method {
-                    #[cfg(target_os = "linux")]
                     Method::DroppedFileChunk => {
                         sodashitsu_protocol::dropped_file::remote::CHUNK_REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::DroppedFileBegin
                     | Method::DroppedFileCommit
                     | Method::DroppedFileCancel => {
                         sodashitsu_protocol::dropped_file::remote::CONTROL_REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::ClipboardImageChunk => {
                         sodashitsu_protocol::clipboard_image::remote::CHUNK_REQUEST_BYTES
                     }
                     Method::PaneInput => ORDINARY_INPUT_BYTES,
-                    #[cfg(target_os = "linux")]
                     Method::AgentIntegrationsStatus
                     | Method::AgentHookChange
                     | Method::AgentStatuslineInstall
@@ -1886,23 +1657,18 @@ pub(super) async fn run(
                     | Method::AgentStartNameStatus => {
                         sodashitsu_protocol::agent_names::REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::DesktopConversationGet
                     | Method::DesktopConversationChange
                     | Method::DesktopConversationReceipt => {
                         sodashitsu_protocol::desktop_conversation::REQUEST_BYTES
                     }
                     Method::DisplaySubscribe => 8192,
-                    #[cfg(target_os = "linux")]
                     Method::QuestionRespond => questions::RESPOND_BYTES,
-                    #[cfg(target_os = "linux")]
                     Method::GraphLinksUpdate => graph::LINK_UPDATE_BYTES,
-                    #[cfg(target_os = "linux")]
                     Method::GraphPaneOptions
                     | Method::GraphPaneAdd
                     | Method::GraphPaneReceipt
                     | Method::GraphPaneContinue => sodashitsu_protocol::graph_pane::MAX_BYTES,
-                    #[cfg(target_os = "linux")]
                     Method::GraphArrangementMove => graph::ARRANGEMENT_MOVE_BYTES,
                     Method::AgentSessions => 2048,
                     Method::AgentUsageAccountCost => {
@@ -1914,38 +1680,28 @@ pub(super) async fn run(
                     Method::AgentUsageAccounts => {
                         sodashitsu_protocol::agent_usage_accounts::REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::ChildControl => sodashitsu_protocol::child_control::CONTROL_BYTES,
-                    #[cfg(target_os = "linux")]
                     Method::ChildSend => sodashitsu_protocol::child_control::SEND_BYTES,
-                    #[cfg(target_os = "linux")]
                     Method::AgentUsage | Method::CodexSubagents | Method::ChildHistory => {
                         super::agent_usage::REQUEST_BYTES
                     }
                     Method::WebPreferencesPatch => 256 * 1024,
                     Method::WebPreferencesGet => 2048,
-                    #[cfg(target_os = "linux")]
                     Method::AgentUsageAnalysisGenerate => 4096,
                     Method::AgentSummarySettingsGet
                     | Method::AgentSummarySettingsSet
                     | Method::AgentSummaryModelOptions => 2048,
-                    #[cfg(target_os = "linux")]
                     Method::AgentSummary
                     | Method::AgentSummaryCached
                     | Method::NotificationSummary => 2048,
-                    #[cfg(target_os = "linux")]
                     Method::NotificationReplyStatus => 2048,
-                    #[cfg(target_os = "linux")]
                     Method::NotificationReply => 48 * 1024,
-                    #[cfg(target_os = "linux")]
                     Method::AgentDisplayWatch => {
                         sodashitsu_protocol::agent_display::WATCH_REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::AgentSessionNoteSave => {
                         sodashitsu_protocol::session_tools::SAVE_REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::AgentSessionToolsWatch
                     | Method::AgentSessionNotes
                     | Method::AgentSessionTodos
@@ -1955,33 +1711,26 @@ pub(super) async fn run(
                     | Method::AgentSummaryCancel
                     | Method::AgentUsageAnalysisCancel
                     | Method::AgentSummaryModels => 1024,
-                    #[cfg(target_os = "linux")]
                     Method::WorkExportStart | Method::WorkExportRead | Method::WorkImportFinish => {
                         transfer::REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::WorkImportStart | Method::WorkImportInstall => {
                         sodashitsu_protocol::agent_transfer::IMPORT_START_REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::WorkImportChunk => {
                         sodashitsu_protocol::agent_transfer::IMPORT_CHUNK_REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::PreviewHttpBegin | Method::PreviewHttpWrite => {
                         sodashitsu_protocol::web_preview::http::LARGE_REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::PreviewWsBegin => {
                         sodashitsu_protocol::web_preview::app_socket::BEGIN_REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::PreviewWsWrite => {
                         sodashitsu_protocol::web_preview::app_socket::WRITE_REQUEST_BYTES
                     }
                     _ => 1024,
                 };
-                #[cfg(target_os = "linux")]
                 if let Some(actor) = &shared.actor
                     && ((request.method.notification().is_some()
                         && actor.role() != sodashitsu_machines::control::Role::TerminalClient)
@@ -2048,7 +1797,6 @@ pub(super) async fn run(
                         break;
                     }
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::DroppedFileBegin
@@ -2074,7 +1822,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::ClipboardImageBegin
@@ -2095,7 +1842,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::WorkExportStart
@@ -2137,9 +1883,7 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 let preview_part = request.method.preview_stream_part();
-                #[cfg(target_os = "linux")]
                 if preview_part
                     && !preview_parts.take(sodashitsu_protocol::web_preview::http::PARTS_PER_SECOND)
                 {
@@ -2160,7 +1904,6 @@ pub(super) async fn run(
                 let within_rate = match request.method {
                     Method::PaneInput => input_rate.take(240),
                     Method::DisplayFrame => display_frames.take(256),
-                    #[cfg(target_os = "linux")]
                     _ if preview_part => true,
                     _ => rate.take(MANAGEMENT_REQUESTS_PER_SECOND),
                 };
@@ -2168,7 +1911,6 @@ pub(super) async fn run(
                     code = 1008;
                     break;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::GraphHistoryWatch
@@ -2191,7 +1933,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(request.method, Method::GraphRemoteCatalogGet) {
                     if request.id == 0 {
                         code = 1008;
@@ -2221,7 +1962,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentIntegrationsStatus
@@ -2258,7 +1998,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(request.method, Method::GraphRead) {
                     if request.id == 0 {
                         code = 1008;
@@ -2273,7 +2012,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if let Some(method) = request.method.preview_controller() {
                     let id = request.id;
                     if let Err(error) = preview_controller.request(request, method, &shared, &lease)
@@ -2318,7 +2056,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentDisplayWatch | Method::AgentDisplaySeen
@@ -2347,7 +2084,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::DesktopConversationGet
@@ -2391,7 +2127,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentSendKeys
@@ -2421,7 +2156,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(request.method, Method::ChildControl | Method::ChildSend) {
                     let is_send = matches!(request.method, Method::ChildSend);
                     match child_control::start(
@@ -2443,7 +2177,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::ChildHistoryTranscriptOpen
@@ -2472,7 +2205,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(request.method, Method::ChildTranscriptClose) {
                     if conversation::close_child(
                         request,
@@ -2489,7 +2221,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentUsageAnalysisGenerate | Method::AgentUsageAnalysisCancel
@@ -2508,7 +2239,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentConversation
@@ -2546,7 +2276,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentConversationSourceUnwatch | Method::AgentSummaryCancel
@@ -2571,7 +2300,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if let Some(method) = request.method.preview() {
                     let started = if method
                         .request_bytes()
@@ -2601,7 +2329,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if let Some(method) = request.method.notification() {
                     if let Some(event) = notification.request(request, method, &shared, &lease)
                         && notification
@@ -2614,123 +2341,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(not(target_os = "linux"))]
-                if matches!(
-                    request.method,
-                    Method::AgentSessions
-                        | Method::AgentUsageAccounts
-                        | Method::AgentUsageInsights
-                        | Method::AgentUsageAccountCost
-                ) {
-                    let id = request.id;
-                    let result: Result<String, &'static str> = match lease.grant(&shared.auth) {
-                        Err(_) => Err("authentication_required"),
-                        Ok(connection) if !connection.is_normal_for(&shared.clients) => {
-                            Err("authentication_required")
-                        }
-                        Ok(connection) => {
-                            let deadline = super::agent_usage::deadline();
-                            match request.method {
-                                Method::AgentUsageAccountCost => {
-                                    if let Some(key) = request.params.as_ref().and_then(
-                                        sodashitsu_protocol::agent_usage_account_cost::request,
-                                    ) {
-                                        shared
-                                            .agent_usage
-                                            .account_cost(connection, key, deadline)
-                                            .await
-                                            .map_err(|_| "unavailable")
-                                            .and_then(|(cost, _)| {
-                                                cost.encode(id).map_err(|_| "internal")
-                                            })
-                                    } else {
-                                        Err("invalid_request")
-                                    }
-                                }
-                                Method::AgentUsageInsights => {
-                                    if let Some(params) = request.params.and_then(
-                                        sodashitsu_protocol::agent_usage_insights::Request::parse,
-                                    ) {
-                                        let labels = std::collections::BTreeMap::new();
-                                        shared
-                                            .agent_usage
-                                            .insights(
-                                                shared.files.clone(),
-                                                connection,
-                                                params,
-                                                labels,
-                                                std::env::var_os("PATH").unwrap_or_default(),
-                                                deadline,
-                                            )
-                                            .await
-                                            .map_err(|_| "unavailable")
-                                            .and_then(|snap| {
-                                                snap.encode(id).map_err(|_| "internal")
-                                            })
-                                    } else {
-                                        Err("invalid_request")
-                                    }
-                                }
-                                Method::AgentUsageAccounts => {
-                                    if request.params.as_ref().is_some_and(
-                                        sodashitsu_protocol::agent_usage_accounts::request,
-                                    ) {
-                                        shared
-                                            .agent_usage
-                                            .accounts(connection, deadline)
-                                            .await
-                                            .map_err(|_| "unavailable")
-                                            .and_then(|snap| {
-                                                snap.encode(id).map_err(|_| "internal")
-                                            })
-                                    } else {
-                                        Err("invalid_request")
-                                    }
-                                }
-                                Method::AgentSessions => {
-                                    if let Ok(params) =
-                                        sodashitsu_protocol::agent_history::ListRequest::parse(
-                                            request.params.unwrap_or_else(|| json!({})),
-                                        )
-                                    {
-                                        shared
-                                            .agent_usage
-                                            .catalogue(connection, None, deadline)
-                                            .await
-                                            .map_err(|_| "unavailable")
-                                            .and_then(|cat| {
-                                                cat.encode(id, &params).map_err(|_| "internal")
-                                            })
-                                    } else {
-                                        Err("invalid_request")
-                                    }
-                                }
-                                _ => Err("invalid_request"),
-                            }
-                        }
-                    };
-                    let send_ok = match result {
-                        Ok(encoded) => send(
-                            &mut socket,
-                            &shared,
-                            &mut lease,
-                            Message::Text(encoded.into()),
-                        )
-                        .await
-                        .is_ok(),
-                        Err(code) => {
-                            let reply = json!({"id": id, "error": {"code": code}});
-                            json_send(&mut socket, &shared, &mut lease, &reply, FRAME_BYTES)
-                                .await
-                                .is_ok()
-                        }
-                    };
-                    if !send_ok {
-                        break;
-                    }
-                    continue;
-                }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentSessions
@@ -2767,7 +2377,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if questions::handles(&request.method) {
                     if questions::handle(request, &mut questions, &mut socket, &shared, &mut lease)
                         .await
@@ -2777,7 +2386,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(request.method, Method::CustomCommandRun) {
                     let result: Result<(), Error> = if shared.actor.is_some()
                         || !shared.auth.verify_normal_session(&lease.secret())
@@ -2895,7 +2503,6 @@ pub(super) async fn run(
                             })
                         }
                     }
-                    #[cfg(target_os = "linux")]
                     Method::CustomCommandPopupClose => {
                         if shared.actor.is_some() || !shared.auth.verify_normal_session(&lease.secret()) { Err(Error::Unauthorized) }
                         else if let Some(params) = request.params.and_then(|v| serde_json::from_value::<sodashitsu_protocol::custom_commands::Close>(v).ok()) {
@@ -2907,10 +2514,7 @@ pub(super) async fn run(
                     }
                     Method::TerminalTheme => {
                         let normal = {
-                            #[cfg(target_os = "linux")]
                             let no_actor = shared.actor.is_none();
-                            #[cfg(not(target_os = "linux"))]
-                            let no_actor = true;
                             no_actor && shared.auth.verify_normal_session(&lease.secret())
                         };
                         if !normal || lease.grant(&shared.auth).is_err() {
@@ -3138,13 +2742,10 @@ pub(super) async fn run(
                                                     grid_watches.retain(|(pane, _, _)| {
                                                         *pane != value.pane_id
                                                     });
-                                                    #[cfg(target_os = "linux")]
                                                     let inline_images = value.inline_images
                                                         && shared.actor.as_ref().is_none_or(|actor| {
                                                             actor.role() == sodashitsu_machines::control::Role::TerminalClient
                                                         });
-                                                    #[cfg(not(target_os = "linux"))]
-                                                    let inline_images = value.inline_images;
                                                     let sub = Subscription {
                                                         pane: value.pane_id,
                                                         run: value.run_id,
@@ -3155,10 +2756,7 @@ pub(super) async fn run(
                                                         ack_deadline: Instant::now(),
                                                     };
                                                     subscriptions.push(sub);
-                                                    #[cfg(target_os = "linux")]
                                                     let no_actor = shared.actor.is_none();
-                                                    #[cfg(not(target_os = "linux"))]
-                                                    let no_actor = true;
                                                     if no_actor
                                                         && shared
                                                             .auth
@@ -3180,37 +2778,7 @@ pub(super) async fn run(
                             _ => Err(Error::InvalidInput),
                         }
                     }
-                    #[cfg(target_os = "linux")]
                     _ => Err(Error::InvalidInput),
-                    #[cfg(not(target_os = "linux"))]
-                    Method::AgentIntegrationsStatus => {
-                        if !shared.auth.verify_normal_session(&lease.secret())
-                            || lease.grant(&shared.auth).is_err()
-                        {
-                            Err(Error::Unauthorized)
-                        } else if !matches!(request.params, Some(ref p) if p.as_object().is_some_and(|v| v.is_empty()))
-                        {
-                            Err(Error::InvalidInput)
-                        } else {
-                            let sources = shared.agent_integrations.sources();
-                            match shared
-                                .agent_integrations
-                                .pool
-                                .start(Duration::from_secs(4), move |ctx| {
-                                    super::agent_integrations::read(ctx, &sources)
-                                }) {
-                                Ok(op) => match op.wait().await {
-                                    sodashitsu_persist::operation::Outcome::Finished(Ok(
-                                        status,
-                                    )) => serde_json::to_value(status).map_err(|_| Error::Internal),
-                                    _ => Err(Error::Unavailable),
-                                },
-                                Err(_) => Err(Error::Busy),
-                            }
-                        }
-                    }
-                    #[cfg(not(target_os = "linux"))]
-                    _ => Err(Error::Unavailable),
                 };
                 let reply = match result {
                     Ok(value) => json!({"id":request.id,"result":value}),
@@ -3227,27 +2795,20 @@ pub(super) async fn run(
             }
         }
     }
-    #[cfg(target_os = "linux")]
     drop(agent_keys_pending.take());
-    #[cfg(target_os = "linux")]
     lease.close_preview_lease();
-    #[cfg(target_os = "linux")]
     preview_controller.clear();
     drop(questions.take());
     drop(conversation.take());
     drop(preview.take());
-    #[cfg(target_os = "linux")]
     notification.clear();
     drop(history.take());
     drop(accounts.take());
     drop(usage_insights.take());
     drop(account_cost.take());
     drop(transfer.take());
-    #[cfg(target_os = "linux")]
     drop(clipboard_screen);
-    #[cfg(target_os = "linux")]
     drop(file_screen);
-    #[cfg(target_os = "linux")]
     shared.work_transfer.owner_left(lease.id());
     #[cfg(all(test, target_os = "linux"))]
     shared.questions.before_screen_close().await;

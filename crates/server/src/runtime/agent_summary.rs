@@ -1,9 +1,7 @@
 //! Bounded state for native conversation summaries.
 pub(super) mod catalog;
 mod executor;
-#[cfg(target_os = "linux")]
 mod jobs;
-#[cfg(target_os = "linux")]
 pub(super) use jobs::{
     Authority, Mode, NoticeState, Plan, Published, ReportJob, ReportPrepared, Service,
     SpawnAuthority,

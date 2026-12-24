@@ -12,10 +12,8 @@ mod caller;
 mod cdp_share;
 mod child_group;
 mod clipboard_images;
-#[cfg(target_os = "linux")]
 mod copilot_fork;
 mod custom_commands;
-#[cfg(target_os = "linux")]
 mod desktop_conversation;
 mod desktop_share;
 mod displays;
@@ -28,27 +26,19 @@ pub mod handoff;
 mod http;
 mod lifecycle;
 mod machines;
-#[cfg(target_os = "linux")]
 mod muse_msp;
-#[cfg(target_os = "linux")]
 mod notifications;
-#[cfg(target_os = "linux")]
 mod operator_requests;
-#[cfg(target_os = "linux")]
 mod pane_invocation;
 mod panes;
-#[cfg(target_os = "linux")]
 mod preview_http;
-#[cfg(target_os = "linux")]
 mod preview_socket;
 mod preview_stream;
 mod project_exec;
-#[cfg(target_os = "linux")]
 mod questions;
 mod reminders;
 mod resource_monitor;
 mod schedules;
-#[cfg(target_os = "linux")]
 mod session_tools;
 mod storage;
 mod tasks;
@@ -62,9 +52,7 @@ pub mod voice;
 mod web_extras;
 mod web_preferences;
 mod work;
-#[cfg(target_os = "linux")]
 mod work_binding;
-#[cfg(target_os = "linux")]
 mod work_transfer;
 pub use tls::TlsConfig;
 mod ws;
@@ -170,23 +158,14 @@ struct Shared {
     dropped_files: Arc<dropped_files::Broker>,
     git_history: Arc<git_history::Broker>,
     work: Arc<work::Broker>,
-    #[cfg(target_os = "linux")]
     work_binding: Arc<work_binding::Broker>,
-    #[cfg(target_os = "linux")]
     work_transfer: Arc<work_transfer::Broker>,
-    #[cfg(target_os = "linux")]
     work_memory_body: Arc<tokio::sync::Semaphore>,
-    #[cfg(target_os = "linux")]
     operator_write_bodies: Arc<tokio::sync::Semaphore>,
-    #[cfg(target_os = "linux")]
     operator_exec_bodies: Arc<tokio::sync::Semaphore>,
-    #[cfg(target_os = "linux")]
     operator_requests: Arc<operator_requests::Broker>,
     agents: Arc<agents::Context>,
-    #[cfg(target_os = "linux")]
     agent_summaries: Arc<agent_summary::Service>,
-    #[cfg(not(target_os = "linux"))]
-    summary_catalog: agent_summary::catalog::Catalog,
     summary_settings: agent_summary::settings::SummarySettingsStore,
     web_preferences: web_preferences::store::WebPreferencesStore,
     desktop_settings: desktop_share::settings::DesktopSettingsStore,
@@ -196,28 +175,19 @@ struct Shared {
     custom_commands: Arc<custom_commands::Service>,
     agent_usage: Arc<agent_usage::Broker>,
     resource_monitor: Arc<resource_monitor::Broker>,
-    #[cfg(target_os = "linux")]
     session_tools: Arc<session_tools::Service>,
-    #[cfg(target_os = "linux")]
     fork_readiness: Arc<ws::ForkReadiness>,
-    #[cfg(target_os = "linux")]
     questions: Arc<questions::Broker>,
-    #[cfg(target_os = "linux")]
     notifications: Arc<notifications::Broker>,
-    #[cfg(target_os = "linux")]
     notification_reply_receipts: Arc<ws::notifications::reply_receipts::Receipts>,
-    #[cfg(target_os = "linux")]
     desktop_conversation: Arc<std::sync::Mutex<desktop_conversation::Registry>>,
-    #[cfg(target_os = "linux")]
     desktop_engines: Vec<sodashitsu_protocol::desktop_conversation::Engine>,
-    #[cfg(target_os = "linux")]
     preview_controller: Arc<ws::PreviewController>,
     schedules: schedules::Broker,
     reminders: reminders::Broker,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
     actor: Option<bridge::realm::Actor>,
-    #[cfg(target_os = "linux")]
     ws_output: Option<Arc<ws::publication::Output>>,
     #[cfg(all(test, target_os = "linux"))]
     ws_output_test: Arc<ws::publication::TestOutput>,
@@ -381,7 +351,7 @@ impl Server {
         #[cfg(test)] fail_after_bridge: Option<tokio::sync::oneshot::Sender<String>>,
     ) -> Result<ServerHandle> {
         #[cfg(not(target_os = "linux"))]
-        let _ = (operator_cli, handoff_nonce);
+        let _ = handoff_nonce;
         config.validate()?;
         #[cfg(target_os = "linux")]
         let state_dir_for_handoff = config.state_dir.clone();
@@ -398,7 +368,6 @@ impl Server {
         let clients = Clients::new();
         let guard = ManagerGuard(clients.clone());
         let (files, existing) = StateFiles::open(config.state_dir, clients.clone()).await?;
-        #[cfg(target_os = "linux")]
         let notification_state = files.load_notifications().await?;
         let schedule_store = schedules::Store::load(files.clone(), schedules::now()?).await?;
         let reminder_data = files.load_reminders().await;
@@ -438,14 +407,16 @@ impl Server {
         if clients.status() != Status::Running || auth.health() != Health::Ready {
             return Err(Error::Persistence);
         }
+        #[cfg(target_os = "linux")]
+        let invocation_name = Some(invocation_endpoint.name().to_owned());
+        #[cfg(not(target_os = "linux"))]
+        let invocation_name = None;
         let panes = panes::Hub::start(
             document,
             files.clone(),
             auth.clone(),
             clients.clone(),
-            #[cfg(target_os = "linux")]
-            Some(invocation_endpoint.name().to_owned()),
-            #[cfg(target_os = "linux")]
+            invocation_name,
             address.port(),
         )?;
         #[cfg(target_os = "linux")]
@@ -527,20 +498,15 @@ impl Server {
         dropped_files.prune_on_start().await;
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         let resource_monitor = resource_monitor::Broker::new(clients.clone());
-        #[cfg(target_os = "linux")]
         let session_tools = session_tools::Service::new(files.clone(), clients.clone());
-        #[cfg(target_os = "linux")]
         let questions = questions::Broker::new(clients.clone(), agents.clone());
-        #[cfg(target_os = "linux")]
         let notifications = notifications::Broker::start(
             notification_state,
             files.clone(),
             panes.clone(),
             clients.clone(),
         );
-        #[cfg(target_os = "linux")]
         let work_binding = work_binding::Broker::new(panes.clone(), files.clone(), clients.clone());
-        #[cfg(target_os = "linux")]
         let operator_requests = Arc::new(operator_requests::Broker::new(
             panes.clone(),
             workspace_files.clone(),
@@ -548,11 +514,9 @@ impl Server {
             clock,
             operator_cli,
         ));
-        #[cfg(target_os = "linux")]
         let desktop_engines = operator_requests
             .desktop_engines(files.directory().to_owned())
             .await;
-        #[cfg(target_os = "linux")]
         let work_transfer = work_transfer::Broker::new(files.clone(), clients.clone());
         let shared = Arc::new(Shared {
             custom_commands,
@@ -560,10 +524,7 @@ impl Server {
             agent_integrations: agent_integrations::Service::new(),
             assistant_settings,
             agents,
-            #[cfg(target_os = "linux")]
             agent_summaries: agent_summary::Service::new(files.directory())?,
-            #[cfg(not(target_os = "linux"))]
-            summary_catalog: agent_summary::catalog::Catalog::default(),
             summary_settings,
             web_preferences,
             desktop_settings,
@@ -572,23 +533,15 @@ impl Server {
             cdp,
             agent_usage,
             resource_monitor,
-            #[cfg(target_os = "linux")]
             session_tools,
-            #[cfg(target_os = "linux")]
             fork_readiness: Arc::default(),
-            #[cfg(target_os = "linux")]
             questions,
-            #[cfg(target_os = "linux")]
             notifications,
-            #[cfg(target_os = "linux")]
             notification_reply_receipts: Arc::default(),
-            #[cfg(target_os = "linux")]
             desktop_conversation: Arc::new(std::sync::Mutex::new(
                 desktop_conversation::Registry::new(),
             )),
-            #[cfg(target_os = "linux")]
             desktop_engines,
-            #[cfg(target_os = "linux")]
             preview_controller: Arc::default(),
             schedules,
             reminders,
@@ -606,22 +559,15 @@ impl Server {
             clipboard_images,
             dropped_files,
             work,
-            #[cfg(target_os = "linux")]
             work_binding,
-            #[cfg(target_os = "linux")]
             work_transfer,
-            #[cfg(target_os = "linux")]
             work_memory_body: Arc::new(tokio::sync::Semaphore::new(4)),
-            #[cfg(target_os = "linux")]
             operator_write_bodies: Arc::new(tokio::sync::Semaphore::new(2)),
-            #[cfg(target_os = "linux")]
             operator_exec_bodies: Arc::new(tokio::sync::Semaphore::new(2)),
-            #[cfg(target_os = "linux")]
             operator_requests,
             access,
             transport_slots: Arc::new(tokio::sync::Semaphore::new(transport::CONNECTIONS)),
             actor: None,
-            #[cfg(target_os = "linux")]
             ws_output: None,
             #[cfg(all(test, target_os = "linux"))]
             ws_output_test: Arc::default(),
@@ -629,7 +575,6 @@ impl Server {
             #[cfg(all(test, target_os = "linux"))]
             bridge_realms: Arc::new(std::sync::OnceLock::new()),
         });
-        #[cfg(target_os = "linux")]
         shared.panes.bind_auto_shared(&shared)?;
         #[cfg(target_os = "linux")]
         let (bridge, local_tui) = match bridge::service::start(shared.clone()).await {

@@ -1,33 +1,52 @@
 //! Kernel-authenticated local connections to a particular running pane.
-use super::{Error, Result, Shared, lifecycle::Status};
+use super::Result;
+#[cfg(target_os = "linux")]
+use super::{Error, Shared, lifecycle::Status};
+use sodashitsu_protocol::pane_invocation::Request;
+#[cfg(target_os = "linux")]
 use sodashitsu_protocol::{
     agent_kind::AgentKind,
     agent_report::Event,
-    pane_invocation::{Failure, LINE_BYTES, Operation, Reply, Request, socket_name},
+    pane_invocation::{Failure, LINE_BYTES, Operation, Reply, socket_name},
 };
-use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, sync::Arc, time::Duration};
+use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::{os::linux::net::SocketAddrExt, os::unix::net::SocketAddr, time::Duration};
+use tokio::time::Instant;
+#[cfg(target_os = "linux")]
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{UnixListener, UnixStream},
     sync::{OwnedSemaphorePermit, Semaphore},
     task::{JoinHandle, JoinSet},
-    time::Instant,
 };
+#[cfg(target_os = "linux")]
 mod approval_reply;
+#[cfg(target_os = "linux")]
 mod display;
+#[cfg(target_os = "linux")]
 mod preview;
+#[cfg(target_os = "linux")]
 mod project_read;
+#[cfg(target_os = "linux")]
 mod question;
+#[cfg(target_os = "linux")]
 mod session_tools;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) mod test_reporter;
 
+#[cfg(target_os = "linux")]
 const CONNECTIONS: usize = 16;
+#[cfg(target_os = "linux")]
 const PREVIEW_WAITERS: usize = 16;
+#[cfg(target_os = "linux")]
 const DEADLINE: Duration = Duration::from_secs(2);
+#[cfg(target_os = "linux")]
 const REPORT_PROOF_BUDGET: Duration = Duration::from_millis(200);
+#[cfg(target_os = "linux")]
 const REPORT_ACCEPT_RESERVE: Duration = Duration::from_millis(250);
 
+#[cfg(target_os = "linux")]
 async fn bounded_turn_proof<T: Send + 'static>(
     deadline: Instant,
     permit: OwnedSemaphorePermit,
@@ -117,6 +136,7 @@ impl Authenticated {
 
 /// The agent selected from the authenticated hook peer's terminal ancestry.
 /// The descriptor follows that process even if its PID or group is recycled.
+#[cfg(target_os = "linux")]
 pub(super) struct ReportOrigin {
     group: u32,
     agent: rustix::process::Pid,
@@ -125,6 +145,63 @@ pub(super) struct ReportOrigin {
     agy_root_image: Option<sodashitsu_pty::ProcessImage>,
 }
 
+#[cfg(not(target_os = "linux"))]
+pub(super) struct ReportOrigin;
+
+#[cfg(not(target_os = "linux"))]
+impl ReportOrigin {
+    pub(in crate::runtime) fn from_resume_observation(
+        _observed: sodashitsu_pty::ProcessObservation,
+        _deadline: std::time::Instant,
+        _agy_image: Option<sodashitsu_pty::ProcessImage>,
+    ) -> Option<Arc<Self>> {
+        None
+    }
+    pub(super) fn directory(
+        &self,
+        _deadline: std::time::Instant,
+    ) -> Option<sodashitsu_pty::ProcessDirectory> {
+        None
+    }
+    pub(super) fn same_birth(&self, _other: &Self) -> bool {
+        false
+    }
+    pub(super) fn same_process(&self, _other: &Self) -> bool {
+        false
+    }
+    pub(super) fn matches_image(&self, _image: &sodashitsu_pty::ProcessImage) -> bool {
+        false
+    }
+    pub(super) fn exited(&self) -> bool {
+        false
+    }
+    pub(super) fn report_root_image(
+        &self,
+        _probe: &sodashitsu_pty::ObservationProbe,
+    ) -> Option<sodashitsu_pty::ProcessImage> {
+        None
+    }
+    pub(super) fn report_foreground_status(
+        &self,
+        _probe: &sodashitsu_pty::ObservationProbe,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+    pub(super) fn report_is_foreground(&self, _probe: &sodashitsu_pty::ObservationProbe) -> bool {
+        false
+    }
+    pub(super) fn foreground_status(
+        &self,
+        _probe: &sodashitsu_pty::ObservationProbe,
+    ) -> Result<bool> {
+        Ok(false)
+    }
+    pub(super) fn is_foreground(&self, _probe: &sodashitsu_pty::ObservationProbe) -> bool {
+        false
+    }
+}
+
+#[cfg(target_os = "linux")]
 impl ReportOrigin {
     fn capture(peer: u32, engine: AgentKind, deadline: std::time::Instant) -> Option<Arc<Self>> {
         let observed = if engine == AgentKind::Muse {
@@ -299,318 +376,334 @@ impl ReportOrigin {
     }
 }
 
-pub(super) struct Endpoint {
-    listener: UnixListener,
-    name: String,
-}
+#[cfg(target_os = "linux")]
+pub(super) use linux_endpoint::{Endpoint, read_line};
 
-impl Endpoint {
-    pub(super) fn bind() -> Result<Self> {
-        let instance = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
-        let name = socket_name(instance);
-        let address = SocketAddr::from_abstract_name(name.as_bytes()).map_err(|_| Error::Bind)?;
-        let listener = UnixListener::bind_addr(&address.into()).map_err(|_| Error::Bind)?;
-        Ok(Self { listener, name })
+#[cfg(target_os = "linux")]
+mod linux_endpoint {
+    use super::*;
+
+    pub(in crate::runtime) struct Endpoint {
+        listener: UnixListener,
+        name: String,
     }
 
-    pub(super) fn name(&self) -> &str {
-        &self.name
+    impl Endpoint {
+        pub(in crate::runtime) fn bind() -> Result<Self> {
+            let instance = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+            let name = socket_name(instance);
+            let address =
+                SocketAddr::from_abstract_name(name.as_bytes()).map_err(|_| Error::Bind)?;
+            let listener = UnixListener::bind_addr(&address.into()).map_err(|_| Error::Bind)?;
+            Ok(Self { listener, name })
+        }
+
+        pub(in crate::runtime) fn name(&self) -> &str {
+            &self.name
+        }
+
+        pub(in crate::runtime) fn start(self, shared: Arc<Shared>) -> JoinHandle<Result<()>> {
+            tokio::spawn(run(self.listener, shared))
+        }
     }
 
-    pub(super) fn start(self, shared: Arc<Shared>) -> JoinHandle<Result<()>> {
-        tokio::spawn(run(self.listener, shared))
+    fn peer_is_owner(socket: &UnixStream, expected_uid: u32) -> bool {
+        socket
+            .peer_cred()
+            .is_ok_and(|peer| peer.uid() == expected_uid)
     }
-}
 
-fn peer_is_owner(socket: &UnixStream, expected_uid: u32) -> bool {
-    socket
-        .peer_cred()
-        .is_ok_and(|peer| peer.uid() == expected_uid)
-}
-
-async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
-    let mut status = shared.clients.subscribe();
-    let uid = nix::unistd::geteuid().as_raw();
-    let mut connections = JoinSet::new();
-    let initial = Arc::new(Semaphore::new(CONNECTIONS));
-    let mut complete = true;
-    let display_bodies = Arc::new(Semaphore::new(4));
-    let preview_waiting = Arc::new(Semaphore::new(PREVIEW_WAITERS));
-    let turn_proofs = Arc::new(Semaphore::new(4));
-    while shared.clients.status() == Status::Running {
-        tokio::select! {
-            biased;
-            _ = status.changed() => {}
-            result = connections.join_next(), if !connections.is_empty() => {
-                if matches!(result, Some(Err(_))) {
-                    complete = false;
-                    shared.clients.fault();
-                }
-            }
-            accepted = async {
-                let permit = initial.clone().acquire_owned().await.expect("endpoint keeps the semaphore open");
-                listener.accept().await.map(|(socket, _)| (socket, permit))
-            } => {
-                match accepted {
-                    Ok((socket, permit)) => {
-                        let deadline = Instant::now() + DEADLINE;
-                        connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, display_bodies.clone(), preview_waiting.clone(), turn_proofs.clone()));
-                    }
-                    Err(_) => {
+    async fn run(listener: UnixListener, shared: Arc<Shared>) -> Result<()> {
+        let mut status = shared.clients.subscribe();
+        let uid = nix::unistd::geteuid().as_raw();
+        let mut connections = JoinSet::new();
+        let initial = Arc::new(Semaphore::new(CONNECTIONS));
+        let mut complete = true;
+        let display_bodies = Arc::new(Semaphore::new(4));
+        let preview_waiting = Arc::new(Semaphore::new(PREVIEW_WAITERS));
+        let turn_proofs = Arc::new(Semaphore::new(4));
+        while shared.clients.status() == Status::Running {
+            tokio::select! {
+                biased;
+                _ = status.changed() => {}
+                result = connections.join_next(), if !connections.is_empty() => {
+                    if matches!(result, Some(Err(_))) {
                         complete = false;
                         shared.clients.fault();
                     }
                 }
+                accepted = async {
+                    let permit = initial.clone().acquire_owned().await.expect("endpoint keeps the semaphore open");
+                    listener.accept().await.map(|(socket, _)| (socket, permit))
+                } => {
+                    match accepted {
+                        Ok((socket, permit)) => {
+                            let deadline = Instant::now() + DEADLINE;
+                            connections.spawn(connection(socket, shared.clone(), uid, deadline, permit, display_bodies.clone(), preview_waiting.clone(), turn_proofs.clone()));
+                        }
+                        Err(_) => {
+                            complete = false;
+                            shared.clients.fault();
+                        }
+                    }
+                }
             }
         }
+        drop(listener);
+        while let Some(result) = connections.join_next().await {
+            complete &= result.is_ok();
+        }
+        if complete {
+            Ok(())
+        } else {
+            Err(Error::ShutdownIncomplete)
+        }
     }
-    drop(listener);
-    while let Some(result) = connections.join_next().await {
-        complete &= result.is_ok();
-    }
-    if complete {
-        Ok(())
-    } else {
-        Err(Error::ShutdownIncomplete)
-    }
-}
 
-async fn read_line(
-    reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
-    limit: usize,
-) -> std::io::Result<Vec<u8>> {
-    let mut line = Vec::new();
-    reader
-        .take(limit as u64)
-        .read_until(b'\n', &mut line)
-        .await?;
-    Ok(line)
-}
+    pub(in crate::runtime) async fn read_line(
+        reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+        limit: usize,
+    ) -> std::io::Result<Vec<u8>> {
+        let mut line = Vec::new();
+        reader
+            .take(limit as u64)
+            .read_until(b'\n', &mut line)
+            .await?;
+        Ok(line)
+    }
 
-async fn connection(
-    mut socket: UnixStream,
-    shared: Arc<Shared>,
-    uid: u32,
-    deadline: Instant,
-    initial: OwnedSemaphorePermit,
-    display_bodies: Arc<Semaphore>,
-    preview_waiting: Arc<Semaphore>,
-    turn_proofs: Arc<Semaphore>,
-) {
-    let mut status = shared.clients.subscribe();
-    if shared.clients.status() != Status::Running {
-        return;
-    }
-    if !peer_is_owner(&socket, uid) {
-        let response = Reply::Rejected(Failure::Unauthorized).encode();
-        let _ = tokio::time::timeout_at(deadline, socket.write_all(&response)).await;
-        return;
-    }
-    let (inbound, mut outbound) = socket.split();
-    let mut reader = BufReader::with_capacity(LINE_BYTES, inbound);
-    let line = tokio::select! { biased;
-        _ = status.changed() => return,
-        result = tokio::time::timeout_at(deadline, read_line(&mut reader, LINE_BYTES)) => match result {
-            Ok(Ok(line)) if !line.is_empty() => line,
-            _ => return,
-        },
-    };
-    let request = match Request::parse(&line) {
-        Some(request) if matches!(request.operation, Operation::ApprovalReply(_)) => {
-            let authenticated = Authenticated::new(request, deadline);
-            approval_reply::serve(shared, reader, outbound, authenticated).await;
+    async fn connection(
+        mut socket: UnixStream,
+        shared: Arc<Shared>,
+        uid: u32,
+        deadline: Instant,
+        initial: OwnedSemaphorePermit,
+        display_bodies: Arc<Semaphore>,
+        preview_waiting: Arc<Semaphore>,
+        turn_proofs: Arc<Semaphore>,
+    ) {
+        let mut status = shared.clients.subscribe();
+        if shared.clients.status() != Status::Running {
             return;
         }
-        Some(request) if matches!(request.operation, Operation::Ask) => {
-            let authenticated = Authenticated::new(request, deadline);
-            question::serve(shared, reader, outbound, authenticated, initial).await;
+        if !peer_is_owner(&socket, uid) {
+            let response = Reply::Rejected(Failure::Unauthorized).encode();
+            let _ = tokio::time::timeout_at(deadline, socket.write_all(&response)).await;
             return;
         }
-        Some(request)
-            if matches!(
-                request.operation,
-                Operation::AgentSessionNotes | Operation::AgentSessionTodos
-            ) =>
-        {
-            let deadline = deadline - DEADLINE + Duration::from_secs(4);
-            let authenticated = Authenticated::new(request, deadline);
-            session_tools::serve(shared, reader, outbound, authenticated, initial).await;
-            return;
-        }
-        Some(request) if request.operation.is_operator_project() => {
-            let authenticated = Authenticated::new(request, deadline);
-            project_read::serve(shared, reader, outbound, authenticated, initial).await;
-            return;
-        }
-        Some(request) if matches!(&request.operation, Operation::Preview(_)) => {
-            let authenticated = Authenticated::new(request, deadline);
-            preview::serve(shared, reader, outbound, authenticated, initial).await;
-            return;
-        }
-        Some(request) if matches!(&request.operation, Operation::PreviewOpen(_)) => {
-            let authenticated = Authenticated::new(request, deadline);
-            preview::serve_open(
-                shared,
-                reader,
-                outbound,
-                authenticated,
-                initial,
-                preview_waiting,
-            )
-            .await;
-            return;
-        }
-        Some(
-            request @ Request {
-                operation: Operation::Display(operation),
-                ..
+        let (inbound, mut outbound) = socket.split();
+        let mut reader = BufReader::with_capacity(LINE_BYTES, inbound);
+        let line = tokio::select! { biased;
+            _ = status.changed() => return,
+            result = tokio::time::timeout_at(deadline, read_line(&mut reader, LINE_BYTES)) => match result {
+                Ok(Ok(line)) if !line.is_empty() => line,
+                _ => return,
             },
-        ) => {
-            let authenticated = Authenticated::new(request, deadline);
-            display::serve(
-                shared,
-                reader,
-                outbound,
-                authenticated,
-                operation,
-                initial,
-                display_bodies,
-            )
-            .await;
-            return;
-        }
-        request => request,
-    };
-    let exchange = async {
-        let result = match request {
-            Some(request) => {
-                let mut authenticated = Authenticated::new(request, deadline);
+        };
+        let request = match Request::parse(&line) {
+            Some(request) if matches!(request.operation, Operation::ApprovalReply(_)) => {
+                let authenticated = Authenticated::new(request, deadline);
+                approval_reply::serve(shared, reader, outbound, authenticated).await;
+                return;
+            }
+            Some(request) if matches!(request.operation, Operation::Ask) => {
+                let authenticated = Authenticated::new(request, deadline);
+                question::serve(shared, reader, outbound, authenticated, initial).await;
+                return;
+            }
+            Some(request)
                 if matches!(
-                    &authenticated.request.operation,
-                    Operation::CursorUsageReport(_) | Operation::CursorChildReport(_)
-                ) {
-                    authenticated = match shared.panes.cursor_ticket(authenticated).await {
-                        Ok(authenticated) => authenticated,
-                        Err(error) => {
-                            let _ = outbound.write_all(&Reply::Rejected(error).encode()).await;
-                            return;
+                    request.operation,
+                    Operation::AgentSessionNotes | Operation::AgentSessionTodos
+                ) =>
+            {
+                let deadline = deadline - DEADLINE + Duration::from_secs(4);
+                let authenticated = Authenticated::new(request, deadline);
+                session_tools::serve(shared, reader, outbound, authenticated, initial).await;
+                return;
+            }
+            Some(request) if request.operation.is_operator_project() => {
+                let authenticated = Authenticated::new(request, deadline);
+                project_read::serve(shared, reader, outbound, authenticated, initial).await;
+                return;
+            }
+            Some(request) if matches!(&request.operation, Operation::Preview(_)) => {
+                let authenticated = Authenticated::new(request, deadline);
+                preview::serve(shared, reader, outbound, authenticated, initial).await;
+                return;
+            }
+            Some(request) if matches!(&request.operation, Operation::PreviewOpen(_)) => {
+                let authenticated = Authenticated::new(request, deadline);
+                preview::serve_open(
+                    shared,
+                    reader,
+                    outbound,
+                    authenticated,
+                    initial,
+                    preview_waiting,
+                )
+                .await;
+                return;
+            }
+            Some(
+                request @ Request {
+                    operation: Operation::Display(operation),
+                    ..
+                },
+            ) => {
+                let authenticated = Authenticated::new(request, deadline);
+                display::serve(
+                    shared,
+                    reader,
+                    outbound,
+                    authenticated,
+                    operation,
+                    initial,
+                    display_bodies,
+                )
+                .await;
+                return;
+            }
+            request => request,
+        };
+        let exchange = async {
+            let result = match request {
+                Some(request) => {
+                    let mut authenticated = Authenticated::new(request, deadline);
+                    if matches!(
+                        &authenticated.request.operation,
+                        Operation::CursorUsageReport(_) | Operation::CursorChildReport(_)
+                    ) {
+                        authenticated = match shared.panes.cursor_ticket(authenticated).await {
+                            Ok(authenticated) => authenticated,
+                            Err(error) => {
+                                let _ = outbound.write_all(&Reply::Rejected(error).encode()).await;
+                                return;
+                            }
+                        };
+                    }
+                    let is_turn = matches!(
+                        &authenticated.request.operation,
+                        Operation::AgentReport(Event::CodexTurn { .. } | Event::ClaudeTurn { .. })
+                    );
+                    let engine = match &authenticated.request.operation {
+                        Operation::AgentReport(Event::Start { engine, .. }) => {
+                            Some((*engine).into())
                         }
+                        Operation::AgentReport(Event::AgyStart { .. }) => Some(AgentKind::Agy),
+                        Operation::AgentReport(Event::GrokStart { .. }) => Some(AgentKind::Grok),
+                        Operation::AgentReport(Event::CursorStart { .. }) => {
+                            Some(AgentKind::Cursor)
+                        }
+                        Operation::AgentReport(Event::CopilotStart { .. }) => {
+                            Some(AgentKind::Copilot)
+                        }
+                        Operation::AgentReport(Event::MuseStart { .. }) => Some(AgentKind::Muse),
+                        Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),
+                        Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(AgentKind::Claude),
+                        Operation::AgentUsageReport(_) => Some(AgentKind::Claude),
+                        Operation::CursorUsageReport(_) | Operation::CursorChildReport(_) => {
+                            Some(AgentKind::Cursor)
+                        }
+                        _ => None,
                     };
-                }
-                let is_turn = matches!(
-                    &authenticated.request.operation,
-                    Operation::AgentReport(Event::CodexTurn { .. } | Event::ClaudeTurn { .. })
-                );
-                let engine = match &authenticated.request.operation {
-                    Operation::AgentReport(Event::Start { engine, .. }) => Some((*engine).into()),
-                    Operation::AgentReport(Event::AgyStart { .. }) => Some(AgentKind::Agy),
-                    Operation::AgentReport(Event::GrokStart { .. }) => Some(AgentKind::Grok),
-                    Operation::AgentReport(Event::CursorStart { .. }) => Some(AgentKind::Cursor),
-                    Operation::AgentReport(Event::CopilotStart { .. }) => Some(AgentKind::Copilot),
-                    Operation::AgentReport(Event::MuseStart { .. }) => Some(AgentKind::Muse),
-                    Operation::AgentReport(Event::CodexTurn { .. }) => Some(AgentKind::Codex),
-                    Operation::AgentReport(Event::ClaudeTurn { .. }) => Some(AgentKind::Claude),
-                    Operation::AgentUsageReport(_) => Some(AgentKind::Claude),
-                    Operation::CursorUsageReport(_) | Operation::CursorChildReport(_) => {
-                        Some(AgentKind::Cursor)
-                    }
-                    _ => None,
-                };
-                let codex_probe = if engine == Some(AgentKind::Codex) {
-                    match shared.panes.invocation_probe(authenticated).await {
-                        Ok((auth, probe)) => {
-                            authenticated = auth;
-                            probe
+                    let codex_probe = if engine == Some(AgentKind::Codex) {
+                        match shared.panes.invocation_probe(authenticated).await {
+                            Ok((auth, probe)) => {
+                                authenticated = auth;
+                                probe
+                            }
+                            Err(error) => {
+                                let _ = outbound.write_all(&Reply::Rejected(error).encode()).await;
+                                return;
+                            }
                         }
-                        Err(error) => {
-                            let _ = outbound.write_all(&Reply::Rejected(error).encode()).await;
-                            return;
-                        }
-                    }
-                } else {
-                    None
-                };
-                let _initial = if let Some(engine) = engine
-                    && let Some(peer) = outbound
-                        .as_ref()
-                        .peer_cred()
-                        .ok()
-                        .and_then(|peer| peer.pid())
-                        .and_then(|pid| u32::try_from(pid).ok())
-                {
-                    if is_turn {
-                        if let Ok(permit) = turn_proofs.clone().try_acquire_owned() {
-                            let origins =
-                                bounded_turn_proof(deadline, permit, move |proof_deadline| {
-                                    let legacy =
-                                        ReportOrigin::capture(peer, engine, proof_deadline);
-                                    let completion =
-                                        if legacy.is_none() && engine == AgentKind::Codex {
+                    } else {
+                        None
+                    };
+                    let _initial = if let Some(engine) = engine
+                        && let Some(peer) = outbound
+                            .as_ref()
+                            .peer_cred()
+                            .ok()
+                            .and_then(|peer| peer.pid())
+                            .and_then(|pid| u32::try_from(pid).ok())
+                    {
+                        if is_turn {
+                            if let Ok(permit) = turn_proofs.clone().try_acquire_owned() {
+                                let origins =
+                                    bounded_turn_proof(deadline, permit, move |proof_deadline| {
+                                        let legacy =
+                                            ReportOrigin::capture(peer, engine, proof_deadline);
+                                        let completion =
+                                            if legacy.is_none() && engine == AgentKind::Codex {
+                                                ReportOrigin::capture_completion(
+                                                    peer,
+                                                    codex_probe.as_ref(),
+                                                    proof_deadline,
+                                                )
+                                            } else {
+                                                None
+                                            };
+                                        Some((legacy, completion))
+                                    })
+                                    .await;
+                                if let Some((legacy, completion)) = origins {
+                                    authenticated.report_origin = legacy;
+                                    authenticated.completion_origin = completion;
+                                }
+                            }
+                            initial
+                        } else {
+                            let proof_deadline = deadline
+                                .into_std()
+                                .min(std::time::Instant::now() + REPORT_PROOF_BUDGET);
+                            let Ok((origin, permit)) = tokio::task::spawn_blocking(move || {
+                                (ReportOrigin::capture(peer, engine, proof_deadline), initial)
+                            })
+                            .await
+                            else {
+                                return;
+                            };
+                            if origin.is_none() && engine == AgentKind::Codex {
+                                if let Ok(extra) = turn_proofs.clone().try_acquire_owned() {
+                                    authenticated.completion_origin =
+                                        bounded_turn_proof(deadline, extra, move |limit| {
                                             ReportOrigin::capture_completion(
                                                 peer,
                                                 codex_probe.as_ref(),
-                                                proof_deadline,
+                                                limit,
                                             )
-                                        } else {
-                                            None
-                                        };
-                                    Some((legacy, completion))
-                                })
-                                .await;
-                            if let Some((legacy, completion)) = origins {
-                                authenticated.report_origin = legacy;
-                                authenticated.completion_origin = completion;
+                                        })
+                                        .await;
+                                }
                             }
+                            authenticated.report_origin = origin;
+                            permit
                         }
-                        initial
                     } else {
-                        let proof_deadline = deadline
-                            .into_std()
-                            .min(std::time::Instant::now() + REPORT_PROOF_BUDGET);
-                        let Ok((origin, permit)) = tokio::task::spawn_blocking(move || {
-                            (ReportOrigin::capture(peer, engine, proof_deadline), initial)
-                        })
-                        .await
-                        else {
-                            return;
-                        };
-                        if origin.is_none() && engine == AgentKind::Codex {
-                            if let Ok(extra) = turn_proofs.clone().try_acquire_owned() {
-                                authenticated.completion_origin =
-                                    bounded_turn_proof(deadline, extra, move |limit| {
-                                        ReportOrigin::capture_completion(
-                                            peer,
-                                            codex_probe.as_ref(),
-                                            limit,
-                                        )
-                                    })
-                                    .await;
-                            }
-                        }
-                        authenticated.report_origin = origin;
-                        permit
+                        initial
+                    };
+                    tokio::select! { biased;
+                        _ = reader.read_u8() => return,
+                        result = shared.panes.current_invocation(authenticated) => result,
                     }
-                } else {
-                    initial
-                };
-                tokio::select! { biased;
-                    _ = reader.read_u8() => return,
-                    result = shared.panes.current_invocation(authenticated) => result,
                 }
-            }
-            None => Reply::Rejected(Failure::InvalidRequest),
+                None => Reply::Rejected(Failure::InvalidRequest),
+            };
+            let _ = outbound.write_all(&result.encode()).await;
         };
-        let _ = outbound.write_all(&result.encode()).await;
-    };
-    tokio::select! {
-        biased;
-        _ = status.changed() => {}
-        _ = tokio::time::timeout_at(deadline, exchange) => {}
+        tokio::select! {
+            biased;
+            _ = status.changed() => {}
+            _ = tokio::time::timeout_at(deadline, exchange) => {}
+        }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
+    use super::linux_endpoint::*;
     use super::*;
 
     #[tokio::test]

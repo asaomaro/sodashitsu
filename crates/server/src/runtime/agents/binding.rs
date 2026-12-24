@@ -1,5 +1,4 @@
 use super::*;
-#[cfg(target_os = "linux")]
 use crate::runtime::panes::{
     CompletionScope, GraphDeliveryProof, GraphEndpoint, GraphSelection, GraphWrite, PinnedActor,
     PromptScope, SupervisionWrite,
@@ -13,17 +12,13 @@ use crate::{
         storage::StateFiles,
     },
 };
-#[cfg(target_os = "linux")]
 use sodashitsu_agent_observation::ReadinessIdentity;
 use sodashitsu_agent_observation::Request;
 use sodashitsu_domain::{PaneContent, SessionDocument};
 use std::sync::Arc;
-#[cfg(target_os = "linux")]
 use std::sync::{Mutex, Weak};
-#[cfg(target_os = "linux")]
 use uuid::Uuid;
 
-#[cfg(target_os = "linux")]
 type ForkInput = Arc<Mutex<Option<(Uuid, PinnedActor)>>>;
 
 /// This native runtime's actual auth/source/resources, never deserialized from a request.
@@ -32,39 +27,24 @@ pub(in crate::runtime) struct Context {
     pub(super) clients: Arc<Clients>,
     source: Source,
     pub(super) resources: Arc<Resources>,
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) names: super::Names,
     pub(in crate::runtime) quota: crate::runtime::agent_usage::accounts::ClaudeStore,
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) cursor_children: crate::runtime::agent_usage::cursor_children::Inbox,
 }
 #[derive(Clone)]
 enum TargetAuthority {
-    #[cfg(target_os = "linux")]
     AutoSummary,
-    #[cfg(target_os = "linux")]
     NoticeJob,
-    Session {
-        caller: CallerGrant,
-        held: bool,
-    },
-    #[cfg(target_os = "linux")]
+    Session { caller: CallerGrant, held: bool },
     ForkRead(ForkReader),
-    #[cfg(target_os = "linux")]
     Scheduled(Arc<PromptScope>),
-    #[cfg(target_os = "linux")]
     Completion(Arc<CompletionScope>),
-    #[cfg(target_os = "linux")]
     Graph(GraphSelection),
-    #[cfg(target_os = "linux")]
     GraphInput(Arc<GraphWrite>, GraphEndpoint),
-    #[cfg(target_os = "linux")]
     GraphDeliveryProof(Arc<GraphDeliveryProof>),
-    #[cfg(target_os = "linux")]
     SupervisionInput(Arc<SupervisionWrite>),
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(in crate::runtime) struct ForkReader {
     context: Weak<Context>,
@@ -75,7 +55,6 @@ pub(in crate::runtime) struct ForkReader {
     input: Option<ForkInput>,
 }
 
-#[cfg(target_os = "linux")]
 impl ForkReader {
     pub(in crate::runtime) fn input_actor(&self, agent: Uuid) -> Option<PinnedActor> {
         self.input
@@ -187,7 +166,6 @@ impl Context {
         (gate, release)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn confirm_image(
         &self,
         image: sodashitsu_pty::ProcessImage,
@@ -196,7 +174,6 @@ impl Context {
         self.resources.confirm_image(image, deadline).await
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn confirm_completion_image(
         &self,
         image: sodashitsu_pty::ProcessImage,
@@ -205,7 +182,6 @@ impl Context {
         self.resources.confirm_image_once(image, deadline).await
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn completion_image_status(
         &self,
         image: sodashitsu_pty::ProcessImage,
@@ -216,7 +192,6 @@ impl Context {
             .await
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn confirm_images(
         &self,
         images: [sodashitsu_pty::ProcessImage; 2],
@@ -243,10 +218,8 @@ impl Context {
             clients,
             source,
             resources,
-            #[cfg(target_os = "linux")]
             names: super::Names::default(),
             quota: crate::runtime::agent_usage::accounts::ClaudeStore::default(),
-            #[cfg(target_os = "linux")]
             cursor_children: crate::runtime::agent_usage::cursor_children::Inbox::default(),
         }))
     }
@@ -293,7 +266,6 @@ impl Context {
         )
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_display(
         self: &Arc<Self>,
         caller: CallerGrant,
@@ -311,7 +283,6 @@ impl Context {
     }
 
     /// Read-only ordinary observation with an image pin for notification proof.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_notice_observation(
         self: &Arc<Self>,
         caller: CallerGrant,
@@ -325,7 +296,6 @@ impl Context {
         Ok(target)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_held(
         self: &Arc<Self>,
         caller: CallerGrant,
@@ -334,7 +304,6 @@ impl Context {
         self.bind_with(TargetAuthority::Session { caller, held: true }, request)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn fork_reader(
         self: &Arc<Self>,
         secret: &Secret,
@@ -364,7 +333,6 @@ impl Context {
         })
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn fork_input_reader(
         self: &Arc<Self>,
         secret: &Secret,
@@ -376,7 +344,6 @@ impl Context {
         Ok(reader)
     }
 
-    #[cfg(target_os = "linux")]
     fn check_fork_owner(&self, owner: &crate::auth::Verifier) -> Result<()> {
         if self.resources.stopping() || self.clients.status() != Status::Running {
             return Err(Failure::Cancelled);
@@ -387,7 +354,6 @@ impl Context {
             .ok_or(Failure::Unauthorized)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_fork_read(
         self: &Arc<Self>,
         reader: &ForkReader,
@@ -398,7 +364,6 @@ impl Context {
         self.bind_with(TargetAuthority::ForkRead(reader.clone()), reader.request)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_scheduled(
         self: &Arc<Self>,
         scope: Arc<PromptScope>,
@@ -407,7 +372,6 @@ impl Context {
         self.bind_with(TargetAuthority::Scheduled(scope), request)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_graph_observation(
         self: &Arc<Self>,
         selection: GraphSelection,
@@ -416,7 +380,6 @@ impl Context {
         self.bind_with(TargetAuthority::Graph(selection), request)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_graph_input(
         self: &Arc<Self>,
         scope: Arc<GraphWrite>,
@@ -431,7 +394,6 @@ impl Context {
 
     /// One fresh input-image capture for one graph delivery attempt.
     /// The caller must independently fence its mixed/remote delivery authority.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_graph_delivery_proof(
         self: &Arc<Self>,
         selection: GraphSelection,
@@ -451,7 +413,6 @@ impl Context {
         Ok((target, proof))
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_supervision_input(
         self: &Arc<Self>,
         scope: Arc<SupervisionWrite>,
@@ -478,9 +439,7 @@ impl Context {
             request,
             epoch,
             content,
-            #[cfg(target_os = "linux")]
             notice_image: false,
-            #[cfg(target_os = "linux")]
             display_grant: None,
         };
         target.check()?;
@@ -494,7 +453,6 @@ impl Context {
         let lease = self.resources.reserve(target.is_graph_observation())?;
         Ok(Admission::new(target, lease))
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_completion(
         self: &Arc<Self>,
         scope: Arc<CompletionScope>,
@@ -505,7 +463,6 @@ impl Context {
 
     /// Issued only by the Hub after a verified completed turn. This target is
     /// read-only and must be coupled to the current run and report generation.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn bind_auto_summary(
         self: &Arc<Self>,
         request: Request,
@@ -520,15 +477,12 @@ pub(in crate::runtime) struct Target {
     request: Request,
     epoch: u64,
     content: PaneContent,
-    #[cfg(target_os = "linux")]
     notice_image: bool,
-    #[cfg(target_os = "linux")]
     display_grant: Option<(crate::runtime::lifecycle::ConnectionGrant, Weak<()>)>,
 }
 impl Target {
     /// Retain only the exact selection and original workspace snapshot; this
     /// read-only target is not a renewed delivery/input proof.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn retain_graph_selection(&self) -> Result<Self> {
         let TargetAuthority::GraphDeliveryProof(proof) = &self.authority else {
             return Err(Failure::Unauthorized);
@@ -541,13 +495,11 @@ impl Target {
     }
     /// Only for an already authenticated notification job. Its independent
     /// owner must additionally hold the report and notice gates.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn detach_notice_job(&self) -> Self {
         let mut target = self.clone();
         target.authority = TargetAuthority::NoticeJob;
         target
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn notice_workspace_ended(&self) {
         let mut changes = self.context.source.changed();
         loop {
@@ -559,13 +511,11 @@ impl Target {
             }
         }
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn is_local_session(&self) -> bool {
         matches!(&self.authority, TargetAuthority::Session { caller, .. }
             if !caller.session().is_bridge())
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn is_terminal_session(
         &self,
         actor: &crate::runtime::bridge::realm::Actor,
@@ -583,7 +533,6 @@ impl Target {
             gate.wait().await;
         }
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn for_input(&self) -> bool {
         match &self.authority {
             TargetAuthority::Session { held, .. } => *held,
@@ -598,25 +547,21 @@ impl Target {
             | TargetAuthority::NoticeJob => false,
         }
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn needs_image(&self) -> bool {
         self.notice_image
             || (self.names_observation() && self.context.names.has_run(self.request))
             || self.for_input()
             || matches!(self.authority, TargetAuthority::Completion(_))
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn names_observation(&self) -> bool {
         self.display_grant.is_none()
             && (matches!(&self.authority, TargetAuthority::Session { caller, .. } if !caller.session().is_bridge())
                 || matches!(&self.authority, TargetAuthority::Graph(_)))
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn names(&self) -> &super::Names {
         &self.context.names
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn completion(&self) -> Option<&Arc<CompletionScope>> {
         match &self.authority {
             TargetAuthority::Completion(scope) => Some(scope),
@@ -625,21 +570,18 @@ impl Target {
     }
 
     pub(in crate::runtime) fn is_fork_read(&self) -> bool {
-        #[cfg(target_os = "linux")]
         if matches!(&self.authority, TargetAuthority::ForkRead(_)) {
             return true;
         }
         false
     }
     pub(in crate::runtime) fn is_completion(&self) -> bool {
-        #[cfg(target_os = "linux")]
         if matches!(&self.authority, TargetAuthority::Completion(_)) {
             return true;
         }
         false
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn fork_read_identity(&self) -> Option<&Mutex<ReadinessIdentity>> {
         match &self.authority {
             TargetAuthority::ForkRead(reader) => Some(&reader.identity),
@@ -647,7 +589,6 @@ impl Target {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn fork_input_record(
         &self,
     ) -> Option<&Mutex<Option<(Uuid, crate::runtime::panes::PinnedActor)>>> {
@@ -659,7 +600,6 @@ impl Target {
 
     pub(in crate::runtime) fn is_graph_observation(&self) -> bool {
         match &self.authority {
-            #[cfg(target_os = "linux")]
             TargetAuthority::Graph(_) => true,
             _ => false,
         }
@@ -667,7 +607,6 @@ impl Target {
 
     pub(in crate::runtime) fn is_graph_input(&self) -> bool {
         match &self.authority {
-            #[cfg(target_os = "linux")]
             TargetAuthority::GraphInput(..)
             | TargetAuthority::GraphDeliveryProof(_)
             | TargetAuthority::SupervisionInput(_) => true,
@@ -675,7 +614,6 @@ impl Target {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_input_scope(
         &self,
     ) -> Option<(&Arc<GraphWrite>, GraphEndpoint)> {
@@ -685,7 +623,6 @@ impl Target {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_delivery_proof(&self) -> Option<&Arc<GraphDeliveryProof>> {
         match &self.authority {
             TargetAuthority::GraphDeliveryProof(proof) => Some(proof),
@@ -693,7 +630,6 @@ impl Target {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_owner_selection(&self) -> Option<&GraphSelection> {
         match &self.authority {
             TargetAuthority::GraphInput(scope, endpoint) => scope.selection(*endpoint),
@@ -703,12 +639,10 @@ impl Target {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_scope_lost(&self) -> bool {
         self.graph_selection().is_some_and(|scope| !scope.current())
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn graph_selection(&self) -> Option<&GraphSelection> {
         match &self.authority {
             TargetAuthority::Graph(scope) => Some(scope),
@@ -725,7 +659,6 @@ impl Target {
     pub(in crate::runtime) fn check(&self) -> Result<()> {
         self.with_current(|| Ok(()))
     }
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn workspace_epoch(&self) -> u64 {
         self.epoch
     }
@@ -741,21 +674,18 @@ impl Target {
         &self,
         operation: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        #[cfg(target_os = "linux")]
         if let TargetAuthority::GraphInput(scope, _) = &self.authority {
             if self.context.resources.stopping() {
                 return Err(Failure::Cancelled);
             }
             return scope.with_current(operation).ok_or(Failure::Changed)?;
         }
-        #[cfg(target_os = "linux")]
         if let TargetAuthority::SupervisionInput(scope) = &self.authority {
             if self.context.resources.stopping() {
                 return Err(Failure::Cancelled);
             }
             return scope.with_current(operation).ok_or(Failure::Changed)?;
         }
-        #[cfg(target_os = "linux")]
         if matches!(
             self.authority,
             TargetAuthority::Scheduled(_)
@@ -792,7 +722,6 @@ impl Target {
             return Err(Failure::Changed);
         }
         self.check_snapshot(&document)?;
-        #[cfg(target_os = "linux")]
         if let Some((grant, scope)) = &self.display_grant {
             let _scope = scope.upgrade().ok_or(Failure::Cancelled)?;
             return self
@@ -811,7 +740,6 @@ impl Target {
     }
 
     /// Checked prompt only: pass the already guarded document to the final fence.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_prompt_document<T>(
         &self,
         operation: impl FnOnce(&SessionDocument) -> Result<T>,
@@ -842,7 +770,6 @@ impl Target {
 
     /// Preview is bound to the actual pane/run in native Source and to two WS
     /// leases. Project configuration does not change either of those owners.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_preview_snapshot<T>(
         &self,
         operation: impl FnOnce() -> Result<T>,
@@ -861,29 +788,23 @@ impl Target {
 
     fn check_authority(&self) -> Result<()> {
         match &self.authority {
-            #[cfg(target_os = "linux")]
             TargetAuthority::NoticeJob => (!self.context.resources.stopping())
                 .then_some(())
                 .ok_or(Failure::Cancelled),
             TargetAuthority::Session { caller, held } => self.context.check(caller, *held),
-            #[cfg(target_os = "linux")]
             TargetAuthority::ForkRead(reader) => {
                 if reader.actor.as_ref().is_some_and(|actor| !actor.current()) {
                     return Err(Failure::Unauthorized);
                 }
                 self.context.check_fork_owner(&reader.owner)
             }
-            #[cfg(target_os = "linux")]
             TargetAuthority::Graph(scope) => scope.current().then_some(()).ok_or(Failure::Changed),
-            #[cfg(target_os = "linux")]
             TargetAuthority::GraphDeliveryProof(proof) => {
                 proof.current().then_some(()).ok_or(Failure::Changed)
             }
-            #[cfg(target_os = "linux")]
             TargetAuthority::GraphInput(..) | TargetAuthority::SupervisionInput(_) => {
                 Err(Failure::Unauthorized)
             }
-            #[cfg(target_os = "linux")]
             TargetAuthority::Scheduled(scope) => {
                 // Snapshot checks may already hold Source. The scheduling
                 // proof checks only its own gates here.
@@ -892,9 +813,7 @@ impl Target {
                     .then_some(())
                     .ok_or(Failure::Unauthorized)
             }
-            #[cfg(target_os = "linux")]
             TargetAuthority::Completion(scope) => scope.with_current(|| ()).ok_or(Failure::Changed),
-            #[cfg(target_os = "linux")]
             TargetAuthority::AutoSummary => (self.context.clients.status() == Status::Running)
                 .then_some(())
                 .ok_or(Failure::Cancelled),

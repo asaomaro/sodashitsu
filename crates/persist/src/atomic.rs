@@ -679,6 +679,15 @@ mod windows {
         ) -> Result<Self> {
             Self::prepare_with_mode(context, parent, name, bytes, 0o600)
         }
+        pub fn prepare_staged(
+            context: &'op Context,
+            destination: &'op ParentDir<'op>,
+            _staging: &'op ParentDir<'op>,
+            name: &Path,
+            bytes: &[u8],
+        ) -> Result<Self> {
+            Self::prepare_with_mode(context, destination, name, bytes, 0o600)
+        }
         pub fn prepare_with_mode(
             context: &'op Context,
             parent: &'op ParentDir<'op>,

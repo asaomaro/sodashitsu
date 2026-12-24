@@ -88,7 +88,6 @@ struct Current {
 
 /// Continuity for one bounded readiness operation, separate from the
 /// short-lived public observation ID and the input authorization cache.
-#[cfg(target_os = "linux")]
 #[derive(Default)]
 pub struct ReadinessIdentity(Option<Current>);
 
@@ -101,7 +100,6 @@ pub struct PreparedObservation {
 }
 
 impl PreparedObservation {
-    #[cfg(target_os = "linux")]
     pub fn matches_process(&self, process: &sodashitsu_pty::ProcessObservation) -> bool {
         self.process
             .as_ref()
@@ -112,7 +110,6 @@ impl PreparedObservation {
         self.observation
     }
 
-    #[cfg(target_os = "linux")]
     pub fn associate_readiness(
         &mut self,
         identity: &mut ReadinessIdentity,

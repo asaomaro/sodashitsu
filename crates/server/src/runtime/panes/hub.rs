@@ -1,28 +1,19 @@
-#[cfg(target_os = "linux")]
 #[path = "agent_start.rs"]
 pub(super) mod agent_start;
-#[cfg(target_os = "linux")]
 #[path = "approval_reply.rs"]
 pub(super) mod approval_reply;
-#[cfg(target_os = "linux")]
 #[path = "current_split.rs"]
 mod current_split;
-#[cfg(target_os = "linux")]
 #[path = "custom_commands.rs"]
 mod custom_commands;
-#[cfg(target_os = "linux")]
 #[path = "custom_commands_popup.rs"]
 mod custom_commands_popup;
-#[cfg(target_os = "linux")]
 #[path = "fork_child.rs"]
 pub(super) mod fork_child;
-#[cfg(target_os = "linux")]
 #[path = "graph_lineage.rs"]
 mod graph_lineage;
-#[cfg(target_os = "linux")]
 #[path = "graph_remote_input.rs"]
 pub(in crate::runtime) mod graph_remote_input;
-#[cfg(target_os = "linux")]
 #[path = "graph_remote_peers.rs"]
 mod graph_remote_peers;
 #[path = "pane_arrangement.rs"]
@@ -31,7 +22,6 @@ mod pane_arrangement;
 mod pane_management;
 #[path = "pane_transfer.rs"]
 mod pane_transfer;
-#[cfg(target_os = "linux")]
 #[path = "remote_approval_recipients.rs"]
 pub(in crate::runtime) mod remote_approval_recipients;
 #[path = "tab_management.rs"]
@@ -47,7 +37,6 @@ mod workspace_organization;
 #[path = "worktree_management.rs"]
 mod worktree_management;
 use super::graph_worktrees::{Origin, Target, Worktrees};
-#[cfg(target_os = "linux")]
 use super::notifications::{NoticeChanges, NoticeState, ObservedNotice, WorkspaceChanges};
 use super::{
     AuthenticatedJob, Job, Operation, Source,
@@ -55,7 +44,6 @@ use super::{
     snapshot::{self, ExitInfo, PaneInfo, TextSnapshot},
     valid_path,
 };
-#[cfg(target_os = "linux")]
 use super::{
     GraphRevision, GraphSettingsRequest,
     graph_delivery::{GraphDelivery, LIMIT_EVENT_CAPACITY, LimitEvent},
@@ -63,7 +51,6 @@ use super::{
     graph_sampling::{self, GraphSampling},
 };
 use crate::runtime::lifecycle::ConnectionGrant;
-#[cfg(target_os = "linux")]
 use crate::runtime::lifecycle::RunSendGate;
 use crate::{
     auth::AuthService,
@@ -75,17 +62,14 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sodashitsu_domain::{Focus, Pane, SessionDocument, Workspace};
-#[cfg(target_os = "linux")]
 use sodashitsu_domain::{graph_layout, graph_links};
 use sodashitsu_protocol::pane_invocation::{CAPABILITY_ENV, PANE_ENV, RUN_ENV, SOCKET_ENV};
-#[cfg(target_os = "linux")]
 use sodashitsu_protocol::{
     agent_report,
     pane_invocation::{self, CAPABILITY_BYTES, Capability, Failure, Reply},
 };
 use sodashitsu_pty::{ExitReport, Geometry, SpawnSpec};
 use sodashitsu_terminal::{LiveSession, render::RenderBudget};
-#[cfg(target_os = "linux")]
 use std::collections::HashSet;
 use std::{
     collections::BTreeMap,
@@ -98,13 +82,11 @@ use uuid::Uuid;
 
 struct PaneRun {
     id: Uuid,
-    #[cfg(target_os = "linux")]
     capability: Option<Capability>,
 }
 
 // Retry only Busy before an observation is admitted. Keep the original
 // completion deadline and avoid scheduling an already-due busy loop.
-#[cfg(target_os = "linux")]
 fn retry_completion_admission(
     started: &std::sync::atomic::AtomicBool,
     retry_at: &mut Option<Instant>,
@@ -115,13 +97,11 @@ fn retry_completion_admission(
     started.store(false, std::sync::atomic::Ordering::Release);
 }
 
-#[cfg(target_os = "linux")]
 enum CompletionFlight {
     BeforeCaptureBusy,
     Confirmed(Option<Instant>),
 }
 
-#[cfg(target_os = "linux")]
 struct AutoTicket {
     request: sodashitsu_agent_observation::Request,
     revision: Uuid,
@@ -131,7 +111,6 @@ struct AutoTicket {
     due: tokio::time::Instant,
 }
 
-#[cfg(target_os = "linux")]
 struct ClaudeCompletionCandidate<P> {
     session: agent_report::SessionId,
     prompt: Uuid,
@@ -182,7 +161,6 @@ mod auto_candidate_tests {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl<P: Clone> ClaudeCompletionCandidate<P> {
     fn matched(
         slot: &Option<Self>,
@@ -201,14 +179,12 @@ impl<P: Clone> ClaudeCompletionCandidate<P> {
     }
 }
 
-#[cfg(target_os = "linux")]
 struct DisplayInterest {
     panes: Vec<sodashitsu_protocol::agent_display::Pane>,
     grant: ConnectionGrant,
     caller: crate::runtime::caller::CallerGrant,
     scope: std::sync::Weak<()>,
 }
-#[cfg(target_os = "linux")]
 struct DisplayPending {
     pane: Uuid,
     target: crate::runtime::agents::Target,
@@ -219,7 +195,6 @@ struct DisplayPending {
     >,
 }
 
-#[cfg(target_os = "linux")]
 struct ReservedProjectInvocation {
     run: Uuid,
     capability: Capability,
@@ -227,7 +202,6 @@ struct ReservedProjectInvocation {
         tokio::sync::watch::Receiver<crate::runtime::operator_requests::project_read::Readiness>,
 }
 
-#[cfg(target_os = "linux")]
 struct ReportGeneration {
     gate: Arc<RunSendGate>,
     revision: Uuid,
@@ -235,7 +209,6 @@ struct ReportGeneration {
     cursor_gate: Arc<RunSendGate>,
 }
 
-#[cfg(target_os = "linux")]
 impl Default for ReportGeneration {
     fn default() -> Self {
         Self {
@@ -247,7 +220,6 @@ impl Default for ReportGeneration {
     }
 }
 
-#[cfg(target_os = "linux")]
 struct PendingQuota {
     report: sodashitsu_protocol::agent_usage_report::Report,
     origin: Arc<super::super::pane_invocation::ReportOrigin>,
@@ -255,7 +227,6 @@ struct PendingQuota {
     next: tokio::time::Instant,
     retry: u8,
 }
-#[cfg(target_os = "linux")]
 fn quota_session_matches(raw: &str, expected: Uuid) -> bool {
     // SessionId preserves case and may hold non-UUID provider IDs. Accept only
     // the standard hyphenated UUID form, comparing UUID values symmetrically.
@@ -282,7 +253,6 @@ fn quota_session_requires_standard_uuid_with_case_insensitive_identity() {
     assert!(!quota_session_matches("not-a-uuid", id));
 }
 
-#[cfg(target_os = "linux")]
 enum QuotaVerdict {
     Accept,
     Hold,
@@ -290,57 +260,35 @@ enum QuotaVerdict {
 }
 
 struct Slot {
-    #[cfg(target_os = "linux")]
     agents: Arc<super::super::agents::Context>,
     stop_pending: bool,
-    #[cfg(target_os = "linux")]
     operator_hold: Option<std::sync::Weak<crate::runtime::operator_requests::OperatorLaunch>>,
-    #[cfg(target_os = "linux")]
     project_invocation: Option<ReservedProjectInvocation>,
     pane: Pane,
     run_id: Option<Uuid>,
     render_sequence: u64,
     handle: Option<Handle>,
-    #[cfg(target_os = "linux")]
     capability: Option<Capability>,
-    #[cfg(target_os = "linux")]
     report: agent_report::Reports,
-    #[cfg(target_os = "linux")]
     report_origin: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
-    #[cfg(target_os = "linux")]
     resume_consumed: Vec<Arc<super::super::pane_invocation::ReportOrigin>>,
-    #[cfg(target_os = "linux")]
     resume_full: bool,
-    #[cfg(target_os = "linux")]
     resume_image: Option<sodashitsu_pty::ProcessImage>,
-    #[cfg(target_os = "linux")]
     agy_hook_image: Option<(agent_report::ReportedEngine, sodashitsu_pty::ProcessImage)>,
-    #[cfg(target_os = "linux")]
     pending_quota: Option<PendingQuota>,
-    #[cfg(target_os = "linux")]
     completion_start: Option<Arc<super::super::pane_invocation::ReportOrigin>>,
-    #[cfg(target_os = "linux")]
     completion_candidate: Option<
         super::notifications::CompletionCandidate<Arc<super::super::pane_invocation::ReportOrigin>>,
     >,
-    #[cfg(target_os = "linux")]
     completion_check: Option<Arc<super::CompletionScope>>,
-    #[cfg(target_os = "linux")]
     completion_retry_at: Option<Instant>,
-    #[cfg(target_os = "linux")]
     auto_pending: Option<AutoTicket>,
-    #[cfg(target_os = "linux")]
     claude_completion:
         Option<ClaudeCompletionCandidate<Arc<super::super::pane_invocation::ReportOrigin>>>,
-    #[cfg(target_os = "linux")]
     lineage_parent: Option<pane_invocation::Target>,
-    #[cfg(target_os = "linux")]
     notices: NoticeState,
-    #[cfg(target_os = "linux")]
     report_generation: Option<ReportGeneration>,
-    #[cfg(target_os = "linux")]
     prompt_session_changed: bool,
-    #[cfg(target_os = "linux")]
     active_prompt: Option<std::sync::Weak<sodashitsu_pty::InputGate>>,
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
@@ -349,58 +297,36 @@ struct Slot {
 impl Slot {
     fn new(
         pane: Pane,
-        #[cfg(target_os = "linux")] notices: WorkspaceChanges,
-        #[cfg(target_os = "linux")] agents: Arc<super::super::agents::Context>,
+        notices: WorkspaceChanges,
+        agents: Arc<super::super::agents::Context>,
     ) -> Self {
         Self {
-            #[cfg(target_os = "linux")]
             agents,
             stop_pending: false,
-            #[cfg(target_os = "linux")]
             operator_hold: None,
-            #[cfg(target_os = "linux")]
             project_invocation: None,
             pane,
             run_id: None,
             render_sequence: 0,
             handle: None,
-            #[cfg(target_os = "linux")]
             capability: None,
-            #[cfg(target_os = "linux")]
             report: agent_report::Reports::default(),
-            #[cfg(target_os = "linux")]
             report_origin: None,
-            #[cfg(target_os = "linux")]
             resume_consumed: Vec::new(),
-            #[cfg(target_os = "linux")]
             resume_full: false,
-            #[cfg(target_os = "linux")]
             resume_image: None,
-            #[cfg(target_os = "linux")]
             agy_hook_image: None,
-            #[cfg(target_os = "linux")]
             pending_quota: None,
-            #[cfg(target_os = "linux")]
             completion_start: None,
-            #[cfg(target_os = "linux")]
             completion_candidate: None,
-            #[cfg(target_os = "linux")]
             completion_check: None,
-            #[cfg(target_os = "linux")]
             completion_retry_at: None,
-            #[cfg(target_os = "linux")]
             auto_pending: None,
-            #[cfg(target_os = "linux")]
             claude_completion: None,
-            #[cfg(target_os = "linux")]
             lineage_parent: None,
-            #[cfg(target_os = "linux")]
             notices: NoticeState::new(notices),
-            #[cfg(target_os = "linux")]
             report_generation: None,
-            #[cfg(target_os = "linux")]
             prompt_session_changed: false,
-            #[cfg(target_os = "linux")]
             active_prompt: None,
             terminal: None,
             exit: None,
@@ -409,15 +335,12 @@ impl Slot {
     }
 
     fn install(&mut self, run: PaneRun, handle: Handle) {
-        #[cfg(target_os = "linux")]
         handle.bind_graph_run(self.pane.id, run.id);
-        #[cfg(target_os = "linux")]
         if let Some(previous) = self.run_id {
             drop(self.agents.names.remove_pane_run(self.pane.id, previous));
         }
         self.run_id = Some(run.id);
         self.handle = Some(handle);
-        #[cfg(target_os = "linux")]
         {
             self.resume_consumed.clear();
             self.resume_full = false;
@@ -428,7 +351,6 @@ impl Slot {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn consume_resume(&mut self, origin: Arc<super::super::pane_invocation::ReportOrigin>) -> bool {
         if self.resume_full
             || self
@@ -449,7 +371,6 @@ impl Slot {
 
     // Called only after an owner observation has completed, before taking
     // source/publication guards. Failed or inconclusive checks never attach.
-    #[cfg(target_os = "linux")]
     fn poll_resume(&mut self) {
         let retired = self.resume_image.is_some()
             && self.report_origin.as_ref().is_some_and(|origin| {
@@ -629,12 +550,6 @@ impl Slot {
             && self.handle.as_ref().is_some_and(Handle::accepts_invocation)
     }
 
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn operator_pending(&self) -> bool {
-        false
-    }
-
-    #[cfg(target_os = "linux")]
     fn quota_verdict(
         &self,
         run: Uuid,
@@ -673,7 +588,6 @@ impl Slot {
             _ => QuotaVerdict::Hold,
         }
     }
-    #[cfg(target_os = "linux")]
     fn quota_tick(&mut self, now: tokio::time::Instant) {
         let Some(mut pending) = self.pending_quota.take() else {
             return;
@@ -694,7 +608,6 @@ impl Slot {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn revoke_prompt(&mut self) {
         if let Some(pending) = self
             .active_prompt
@@ -705,7 +618,6 @@ impl Slot {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn revoke_report(&mut self) {
         if let Some(handle) = &self.handle {
             handle.invalidate_resume_candidate();
@@ -724,7 +636,6 @@ impl Slot {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn cancel_completion(&mut self) {
         self.completion_retry_at = None;
         self.notices.retire_completed();
@@ -733,7 +644,6 @@ impl Slot {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn clear_report(&mut self) {
         self.revoke_prompt();
         self.revoke_report();
@@ -745,7 +655,6 @@ impl Slot {
     }
 
     async fn retire(&mut self) -> Result<()> {
-        #[cfg(target_os = "linux")]
         {
             if let Some(run) = self.run_id {
                 drop(self.agents.names.remove_pane_run(self.pane.id, run));
@@ -830,9 +739,7 @@ impl Slot {
 }
 pub(super) struct State {
     stops: tokio::task::JoinSet<()>,
-    #[cfg(target_os = "linux")]
     pub(super) auto_shared: Arc<std::sync::OnceLock<std::sync::Weak<crate::runtime::Shared>>>,
-    #[cfg(target_os = "linux")]
     completion_flights: tokio::task::JoinSet<(
         Uuid,
         Arc<super::CompletionScope>,
@@ -846,34 +753,21 @@ pub(super) struct State {
     pub(super) agents: Arc<crate::runtime::agents::Context>,
     slots: BTreeMap<Uuid, Slot>,
     pane_exits: tokio::task::JoinSet<(Uuid, Uuid)>,
-    #[cfg(target_os = "linux")]
     graph_links: Option<graph_links::Document>,
-    #[cfg(target_os = "linux")]
     pub(super) graph_revision: tokio::sync::watch::Sender<GraphRevision>,
     graph_worktrees: Worktrees,
     launch_defaults: terminal_launch::LaunchDefaults,
     theme_launch: bool,
-    #[cfg(target_os = "linux")]
     command_spawn: Option<custom_commands::CommandSpawn>,
-    #[cfg(target_os = "linux")]
     command_panes: BTreeMap<Uuid, custom_commands::TransientPane>,
-    #[cfg(target_os = "linux")]
     command_exits: tokio::task::JoinSet<(Uuid, Uuid)>,
-    #[cfg(target_os = "linux")]
     command_popups: BTreeMap<Uuid, custom_commands_popup::Popup>,
-    #[cfg(target_os = "linux")]
     popup_used: BTreeMap<Uuid, std::collections::BTreeSet<Uuid>>,
-    #[cfg(target_os = "linux")]
     popup_exits: tokio::task::JoinSet<(Uuid, Uuid, Uuid, Uuid)>,
-    #[cfg(target_os = "linux")]
     popup_connections: tokio::task::JoinSet<Uuid>,
-    #[cfg(target_os = "linux")]
     pub(super) popup_notices: tokio::sync::broadcast::Sender<(Uuid, serde_json::Value)>,
-    #[cfg(target_os = "linux")]
     graph_owners: HashSet<Uuid>,
-    #[cfg(target_os = "linux")]
     graph_remote_demands: BTreeMap<Uuid, HashSet<Uuid>>,
-    #[cfg(target_os = "linux")]
     graph_remote_samples: BTreeMap<
         Uuid,
         (
@@ -882,63 +776,38 @@ pub(super) struct State {
             Option<crate::runtime::agents::GraphObservation>,
         ),
     >,
-    #[cfg(target_os = "linux")]
     graph_remote_sequence: u64,
-    #[cfg(target_os = "linux")]
     graph_remote_peers: BTreeMap<Uuid, graph_remote_peers::Peer>,
-    #[cfg(target_os = "linux")]
     graph_remote_tasks: tokio::task::JoinSet<()>,
-    #[cfg(target_os = "linux")]
     graph_remote_tail_lock: Arc<tokio::sync::Semaphore>,
-    #[cfg(target_os = "linux")]
     graph_remote_proofs:
         BTreeMap<graph_links::Endpoint, crate::runtime::machines::graph_proof::RemoteProof>,
-    #[cfg(target_os = "linux")]
     graph_remote_values: BTreeMap<graph_links::Endpoint, sodashitsu_protocol::graph_agent::Sample>,
-    #[cfg(target_os = "linux")]
     pub(super) graph_remote_events:
         tokio::sync::broadcast::Sender<(u64, Uuid, Option<(Uuid, Uuid)>)>,
-    #[cfg(target_os = "linux")]
     pub(super) graph_remote_hard: tokio::sync::watch::Sender<Uuid>,
-    #[cfg(target_os = "linux")]
     graph_sampling: GraphSampling,
-    #[cfg(target_os = "linux")]
     display_interests: BTreeMap<Uuid, DisplayInterest>,
-    #[cfg(target_os = "linux")]
     display_pending: Option<DisplayPending>,
-    #[cfg(target_os = "linux")]
     display_last: Option<Uuid>,
-    #[cfg(target_os = "linux")]
     display_due: Option<tokio::time::Instant>,
-    #[cfg(target_os = "linux")]
     graph_delivery: GraphDelivery,
-    #[cfg(target_os = "linux")]
     remote_approval_recipients: remote_approval_recipients::Recipients,
-    #[cfg(target_os = "linux")]
     pending_local_approval: Option<(remote_approval_recipients::RecipientKey, Arc<RunSendGate>)>,
-    #[cfg(target_os = "linux")]
     graph_flight: Option<graph_jobs::ActiveFlight>,
-    #[cfg(target_os = "linux")]
     pub(super) graph_limits: tokio::sync::broadcast::Sender<LimitEvent>,
-    #[cfg(target_os = "linux")]
     pub(super) operator_publications: Arc<std::sync::Mutex<usize>>,
-    #[cfg(target_os = "linux")]
     graph_job_route: Option<mpsc::WeakSender<Job>>,
-    #[cfg(target_os = "linux")]
     summary_ids: Vec<(
         crate::runtime::agent_summary::record::Key,
         std::sync::Weak<RunSendGate>,
     )>,
-    #[cfg(target_os = "linux")]
     pub(super) notice_changes: NoticeChanges,
-    #[cfg(target_os = "linux")]
     preview: super::preview::Registry,
-    #[cfg(target_os = "linux")]
     pane_socket: Option<String>,
     #[cfg(all(test, target_os = "linux"))]
     pub(super) invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
     spawns: Arc<Semaphore>,
-    #[cfg(target_os = "linux")]
     operator_spawns: Arc<Semaphore>,
     render_budget: RenderBudget,
     guard: Guard,
@@ -971,19 +840,6 @@ fn terminal_tab_digest(tab: &sodashitsu_domain::Tab) -> Result<[u8; 32]> {
 }
 
 impl State {
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn plan_close_pane(
-        &self,
-        document: &sodashitsu_domain::SessionDocument,
-        pane: Uuid,
-    ) -> Result<sodashitsu_domain::Change> {
-        Self::plan_edit(
-            document,
-            sodashitsu_domain::Edit::ClosePane { pane_id: pane },
-        )
-    }
-
-    #[cfg(target_os = "linux")]
     async fn ensure_graph_links(
         &mut self,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
@@ -1009,13 +865,11 @@ impl State {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
     fn fork_origin_readback_needed(&self) -> bool {
         self.graph_links.is_some()
             && *self.graph_revision.borrow() == GraphRevision::ReadbackRequired
     }
 
-    #[cfg(target_os = "linux")]
     async fn local_graph_settings(
         &mut self,
         grant: ConnectionGrant,
@@ -1167,7 +1021,6 @@ impl State {
         Ok(value)
     }
 
-    #[cfg(target_os = "linux")]
     async fn local_graph_arrangement(
         &mut self,
         current: &SessionDocument,
@@ -1212,7 +1065,6 @@ impl State {
         Ok(response)
     }
 
-    #[cfg(target_os = "linux")]
     async fn local_graph_move(
         &mut self,
         current: &SessionDocument,
@@ -1296,7 +1148,6 @@ impl State {
             .collect()
     }
 
-    #[cfg(target_os = "linux")]
     async fn graph_topology(
         &mut self,
         current: &SessionDocument,
@@ -1313,7 +1164,6 @@ impl State {
             .await
     }
 
-    #[cfg(target_os = "linux")]
     async fn recheck_graph_topology(
         &mut self,
         current: &SessionDocument,
@@ -1333,7 +1183,6 @@ impl State {
         Ok(self.graph_worktrees.topology(current, &targets))
     }
 
-    #[cfg(target_os = "linux")]
     async fn require_graph_topology(
         &mut self,
         current: &SessionDocument,
@@ -1351,7 +1200,6 @@ impl State {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
     fn graph_arrangement_response(
         &self,
         current: &SessionDocument,
@@ -1377,7 +1225,6 @@ impl State {
         Ok(response)
     }
 
-    #[cfg(target_os = "linux")]
     async fn graph_compute<T: Send + 'static>(
         &mut self,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
@@ -1394,7 +1241,6 @@ impl State {
             .await
     }
 
-    #[cfg(target_os = "linux")]
     fn graph_observation<'a>(&self, current: &'a SessionDocument) -> super::graph::Observation<'a> {
         let mut observation = super::graph::observe(current, |pane| {
             let slot = self.slots.get(&pane)?;
@@ -1438,7 +1284,6 @@ impl State {
         observation
     }
 
-    #[cfg(target_os = "linux")]
     async fn save_graph_settings(
         &mut self,
         candidate: graph_links::Document,
@@ -1452,7 +1297,6 @@ impl State {
             .await
     }
 
-    #[cfg(target_os = "linux")]
     async fn save_graph_settings_catalog(
         &mut self,
         candidate: graph_links::Document,
@@ -1487,7 +1331,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     async fn persist_graph_settings(
         &mut self,
         candidate: graph_links::Document,
@@ -1517,7 +1360,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     async fn persist_fork_origin(
         &mut self,
         candidate: graph_links::Document,
@@ -1544,7 +1386,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     async fn local_graph_history(
         &mut self,
         grant: ConnectionGrant,
@@ -1564,12 +1405,10 @@ impl State {
         Ok(runs)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn graph_result_publisher(&self) -> tokio::sync::broadcast::Sender<RunEvent> {
         self.graph_delivery.history.publisher()
     }
 
-    #[cfg(target_os = "linux")]
     fn publish_graph_links(&mut self, document: Option<graph_links::Document>) {
         let revision = document
             .as_ref()
@@ -1583,14 +1422,12 @@ impl State {
         self.publish_graph_revision(revision);
     }
 
-    #[cfg(target_os = "linux")]
     fn publish_fork_origin_document(&mut self, document: graph_links::Document) {
         let revision = document.revision();
         self.graph_links = Some(document);
         self.publish_graph_revision(GraphRevision::Current { revision });
     }
 
-    #[cfg(target_os = "linux")]
     fn publish_graph_revision(&self, revision: GraphRevision) {
         self.graph_revision.send_if_modified(|current| {
             if *current == revision {
@@ -1601,7 +1438,6 @@ impl State {
         });
     }
 
-    #[cfg(target_os = "linux")]
     fn refresh_graph_owners(&mut self) {
         let mut current = self.graph_delivery.observation_owners();
         current.extend(self.graph_remote_demands.values().flatten().copied());
@@ -1614,7 +1450,6 @@ impl State {
         self.refresh_graph_sampling();
     }
 
-    #[cfg(target_os = "linux")]
     fn refresh_graph_sampling(&mut self) {
         self.graph_sampling
             .replace(self.graph_owners.iter().copied().filter(|id| {
@@ -1630,7 +1465,6 @@ impl State {
             }));
     }
 
-    #[cfg(target_os = "linux")]
     fn reconcile_graph_delivery(&mut self, previous: Option<&graph_links::Document>) {
         let mut active: HashSet<_> = self
             .slots
@@ -1653,7 +1487,6 @@ impl State {
         self.sync_graph_remote_peers();
     }
 
-    #[cfg(target_os = "linux")]
     fn sync_graph_remote_peers(&mut self) {
         while self.graph_remote_tasks.try_join_next().is_some() {}
         let mut desired: BTreeMap<Uuid, std::collections::BTreeSet<Uuid>> = BTreeMap::new();
@@ -1735,7 +1568,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn remote_graph_update(
         &mut self,
         machine: Uuid,
@@ -1823,7 +1655,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn remote_graph_unavailable(&mut self, machine: Uuid, worker: Uuid) {
         let Some(peer) = self.graph_remote_peers.get(&machine) else {
             return;
@@ -1837,7 +1668,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn transfer_cutover(
         &mut self,
         pane: Uuid,
@@ -1865,7 +1695,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn graph_observed(&mut self, result: graph_sampling::Settled) {
         let pane = result.target.request().pane_id();
         if result.target.check().is_ok() {
@@ -1928,7 +1757,6 @@ impl State {
         self.kick_graph_delivery();
     }
 
-    #[cfg(target_os = "linux")]
     fn forget_graph_run(&mut self, pane: Uuid) {
         if self.graph_remote_samples.remove(&pane).is_some() {
             if let Some(sequence) = self.graph_remote_sequence.checked_add(1) {
@@ -1941,7 +1769,6 @@ impl State {
             .observe(pane, None, std::time::Instant::now());
     }
 
-    #[cfg(target_os = "linux")]
     fn graph_sample(&mut self) {
         use crate::runtime::agents::{Job, ObservationReply};
         use sodashitsu_agent_observation::Request;
@@ -1984,7 +1811,6 @@ impl State {
         });
     }
 
-    #[cfg(target_os = "linux")]
     fn display_sample(&mut self) {
         use crate::runtime::agents::{Job, ObservationReply};
         self.display_interests.retain(|_, interest| {
@@ -2099,7 +1925,6 @@ impl State {
         });
     }
 
-    #[cfg(target_os = "linux")]
     fn completion_deadline(&self) -> Option<tokio::time::Instant> {
         self.slots
             .values()
@@ -2116,7 +1941,6 @@ impl State {
             .min()
     }
 
-    #[cfg(target_os = "linux")]
     fn auto_deadline(&self) -> Option<tokio::time::Instant> {
         self.slots
             .values()
@@ -2124,7 +1948,6 @@ impl State {
             .min()
     }
 
-    #[cfg(target_os = "linux")]
     fn auto_tick(&mut self) {
         let Some(shared) = self.auto_shared.get().and_then(std::sync::Weak::upgrade) else {
             for slot in self.slots.values_mut() {
@@ -2207,7 +2030,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn completion_tick(&mut self) {
         use std::sync::atomic::Ordering;
         let now = std::time::Instant::now();
@@ -2326,7 +2148,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn completion_settled(
         &mut self,
         pane: Uuid,
@@ -2439,7 +2260,6 @@ impl State {
         });
     }
 
-    #[cfg(target_os = "linux")]
     async fn graph_io<T>(
         &mut self,
         live: &mut mpsc::Receiver<AuthenticatedJob>,
@@ -2469,7 +2289,6 @@ impl State {
         )
         .map_err(|_| Error::Internal)?;
         let mut slots = BTreeMap::new();
-        #[cfg(target_os = "linux")]
         let notice_changes = NoticeChanges::default();
         for workspace in &source.current()?.snapshot().workspaces {
             for tab in &workspace.tabs {
@@ -2477,9 +2296,7 @@ impl State {
                     if pane.content.terminal().is_some() {
                         let slot = Slot::new(
                             pane.clone(),
-                            #[cfg(target_os = "linux")]
                             notice_changes.workspace(workspace.id),
-                            #[cfg(target_os = "linux")]
                             agents.clone(),
                         );
                         slots.insert(pane.id, slot);
@@ -2489,9 +2306,7 @@ impl State {
         }
         Ok(Self {
             stops: tokio::task::JoinSet::new(),
-            #[cfg(target_os = "linux")]
             auto_shared: Arc::new(std::sync::OnceLock::new()),
-            #[cfg(target_os = "linux")]
             completion_flights: tokio::task::JoinSet::new(),
             source,
             files,
@@ -2500,87 +2315,49 @@ impl State {
             agents,
             slots,
             pane_exits: tokio::task::JoinSet::new(),
-            #[cfg(target_os = "linux")]
             graph_links: None,
-            #[cfg(target_os = "linux")]
             graph_revision: tokio::sync::watch::channel(GraphRevision::Unread).0,
             graph_worktrees: Worktrees::new(),
             launch_defaults: terminal_launch::LaunchDefaults::capture(),
             theme_launch: false,
-            #[cfg(target_os = "linux")]
             command_spawn: None,
-            #[cfg(target_os = "linux")]
             command_panes: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             command_exits: tokio::task::JoinSet::new(),
-            #[cfg(target_os = "linux")]
             command_popups: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             popup_used: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             popup_exits: tokio::task::JoinSet::new(),
-            #[cfg(target_os = "linux")]
             popup_connections: tokio::task::JoinSet::new(),
-            #[cfg(target_os = "linux")]
             popup_notices: tokio::sync::broadcast::channel(128).0,
-            #[cfg(target_os = "linux")]
             graph_owners: HashSet::new(),
-            #[cfg(target_os = "linux")]
             graph_remote_demands: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             graph_remote_samples: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             graph_remote_sequence: 1,
-            #[cfg(target_os = "linux")]
             graph_remote_peers: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             graph_remote_tasks: tokio::task::JoinSet::new(),
-            #[cfg(target_os = "linux")]
             graph_remote_tail_lock: Arc::new(tokio::sync::Semaphore::new(1)),
-            #[cfg(target_os = "linux")]
             graph_remote_proofs: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             graph_remote_values: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             graph_remote_events: tokio::sync::broadcast::channel(128).0,
-            #[cfg(target_os = "linux")]
             graph_remote_hard: tokio::sync::watch::channel(Uuid::new_v4()).0,
-            #[cfg(target_os = "linux")]
             graph_sampling: GraphSampling::default(),
-            #[cfg(target_os = "linux")]
             display_interests: BTreeMap::new(),
-            #[cfg(target_os = "linux")]
             display_pending: None,
-            #[cfg(target_os = "linux")]
             display_last: None,
-            #[cfg(target_os = "linux")]
             display_due: None,
-            #[cfg(target_os = "linux")]
             graph_delivery: GraphDelivery::default(),
-            #[cfg(target_os = "linux")]
             remote_approval_recipients: remote_approval_recipients::Recipients::default(),
-            #[cfg(target_os = "linux")]
             pending_local_approval: None,
-            #[cfg(target_os = "linux")]
             graph_flight: None,
-            #[cfg(target_os = "linux")]
             graph_limits: tokio::sync::broadcast::channel(LIMIT_EVENT_CAPACITY).0,
-            #[cfg(target_os = "linux")]
             operator_publications: Arc::default(),
-            #[cfg(target_os = "linux")]
             graph_job_route: None,
-            #[cfg(target_os = "linux")]
             summary_ids: Vec::new(),
-            #[cfg(target_os = "linux")]
             notice_changes,
-            #[cfg(target_os = "linux")]
             preview: super::preview::Registry::new(0),
-            #[cfg(target_os = "linux")]
             pane_socket: None,
             #[cfg(all(test, target_os = "linux"))]
             invocation_lookups: Arc::default(),
             spawns: Arc::new(Semaphore::new(2)),
-            #[cfg(target_os = "linux")]
             operator_spawns: Arc::new(Semaphore::new(2)),
             render_budget: RenderBudget::default(),
             guard: Guard {
@@ -2593,9 +2370,7 @@ impl State {
     fn fresh_slot(&self, pane: Pane, _workspace: Uuid) -> Slot {
         Slot::new(
             pane,
-            #[cfg(target_os = "linux")]
             self.notice_changes.workspace(_workspace),
-            #[cfg(target_os = "linux")]
             self.agents.clone(),
         )
     }
@@ -2615,13 +2390,11 @@ impl State {
             .map(|workspace| workspace.id)
             .ok_or(Error::InvalidState)
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn with_pane_socket(mut self, name: Option<String>) -> Self {
         self.pane_socket = name;
         self
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn with_management_port(mut self, port: u16) -> Self {
         self.preview = super::preview::Registry::new(port);
         self
@@ -2629,7 +2402,6 @@ impl State {
 
     fn prepare_run(&self) -> Result<PaneRun> {
         let id = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
-        #[cfg(target_os = "linux")]
         let capability = if self.pane_socket.is_some() {
             let mut bytes = [0; CAPABILITY_BYTES];
             getrandom::fill(&mut bytes).map_err(|_| Error::Internal)?;
@@ -2637,11 +2409,7 @@ impl State {
         } else {
             None
         };
-        Ok(PaneRun {
-            id,
-            #[cfg(target_os = "linux")]
-            capability,
-        })
+        Ok(PaneRun { id, capability })
     }
 
     fn run_environment(
@@ -2666,7 +2434,6 @@ impl State {
                 )
             })
             .collect::<BTreeMap<_, _>>();
-        #[cfg(target_os = "linux")]
         if let (Some(socket), Some(capability)) = (&self.pane_socket, &_run.capability) {
             environment.extend([
                 (SOCKET_ENV.into(), socket.into()),
@@ -2693,9 +2460,7 @@ impl State {
             document,
             false,
             || {},
-            #[cfg(target_os = "linux")]
             None,
-            #[cfg(target_os = "linux")]
             None,
         )
         .await
@@ -2709,19 +2474,15 @@ impl State {
         document: SessionDocument,
         operator_launch: bool,
         cutover: impl FnOnce(),
-        #[cfg(target_os = "linux")] focus_gates: Option<(
+        focus_gates: Option<(
             [Arc<RunSendGate>; 2],
             Option<(Arc<super::CompletionScope>, Instant)>,
             ConnectionGrant,
         )>,
-        #[cfg(target_os = "linux")] graph_admission: Option<(
-            crate::runtime::caller::CallerGrant,
-            Instant,
-        )>,
+        graph_admission: Option<(crate::runtime::caller::CallerGrant, Instant)>,
     ) -> Result<Publication> {
         let document = Arc::new(document);
         source.prepare_publish(&expected)?;
-        #[cfg(target_os = "linux")]
         let guarded = match focus_gates {
             Some((gates, completion, connection)) => Some(
                 files
@@ -2736,12 +2497,9 @@ impl State {
             ),
             None => None,
         };
-        #[cfg(not(target_os = "linux"))]
-        let guarded = None;
         let mut saved = if let Some(saved) = guarded {
             saved
         } else if operator_launch {
-            #[cfg(target_os = "linux")]
             {
                 if let Some((caller, deadline)) = graph_admission {
                     files
@@ -2757,12 +2515,6 @@ impl State {
                         .save_operator_domain(expected.clone(), document.clone())
                         .await?
                 }
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                files
-                    .save_operator_domain(expected.clone(), document.clone())
-                    .await?
             }
         } else {
             files
@@ -2826,12 +2578,10 @@ impl State {
     }
     async fn launch(&self, pane: &Pane, run: &PaneRun) -> Result<Handle> {
         let mut spec = self.interactive_spawn(pane, run)?;
-        #[cfg(target_os = "linux")]
         let command = self
             .command_spawn
             .as_ref()
             .filter(|command| command.pane == pane.id);
-        #[cfg(target_os = "linux")]
         if let Some(command) = command {
             spec.program = "/bin/sh".into();
             spec.args = vec!["-c".into(), command.definition.command.clone().into()];
@@ -2839,10 +2589,7 @@ impl State {
             spec.geometry = command.geometry;
         }
         let theme = {
-            #[cfg(target_os = "linux")]
             let enabled = self.theme_launch;
-            #[cfg(not(target_os = "linux"))]
-            let enabled = false;
             enabled.then(|| {
                 owner::ThemeBinding::new(
                     self.clients.clone(),
@@ -2853,7 +2600,6 @@ impl State {
                 )
             })
         };
-        #[cfg(target_os = "linux")]
         if let Some(command) = command {
             let mut prepared =
                 owner::prepare_start(self.spawns.clone(), self.render_budget.clone()).await?;
@@ -2967,7 +2713,6 @@ impl State {
     async fn start_terminal(&mut self, id: Uuid) -> Result<()> {
         {
             let slot = self.slots.get_mut(&id).ok_or(Error::NotFound)?;
-            #[cfg(target_os = "linux")]
             if slot.operator_pending() {
                 return Err(Error::Busy);
             }
@@ -2979,7 +2724,6 @@ impl State {
         let pane = self.slots.get(&id).ok_or(Error::NotFound)?.pane.clone();
         let run = self.prepare_run()?;
         let handle = self.launch(&pane, &run).await?;
-        #[cfg(target_os = "linux")]
         if self.graph_owners.contains(&id) {
             handle.watch_graph(true);
         }
@@ -2990,7 +2734,6 @@ impl State {
         slot.exit = None;
         slot.error = None;
         self.watch_pane_exit(id, run_id);
-        #[cfg(target_os = "linux")]
         if self.graph_owners.contains(&id) {
             self.forget_graph_run(id);
             if self.graph_delivery.samples_pane(id) {
@@ -3015,7 +2758,6 @@ impl State {
         });
     }
     async fn pane_exited(&mut self, pane: Uuid, run: Uuid) {
-        #[cfg(target_os = "linux")]
         if self.command_panes.contains_key(&pane) {
             return;
         }
@@ -3046,7 +2788,6 @@ impl State {
             self.clients.fault();
         }
     }
-    #[cfg(target_os = "linux")]
     async fn initial_terminal_tab(&mut self, cwd: String, shell: String) -> Result<Value> {
         let document = self.current()?;
         let snapshot = document.snapshot();
@@ -3085,7 +2826,6 @@ impl State {
         }
         Ok(json!({"tab_id":tab_id}))
     }
-    #[cfg(target_os = "linux")]
     async fn edit_displayed_terminal_tab(
         &mut self,
         focus: sodashitsu_protocol::local_tui::TabFocus,
@@ -3238,7 +2978,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn split_terminal_result(&self, workspace: Uuid, tab: Uuid, pane: Uuid) -> Result<Value> {
         use sodashitsu_protocol::local_tui::{DisplayedRun, TabSplit};
 
@@ -3267,7 +3006,6 @@ impl State {
     async fn execute(&mut self, operation: Operation) -> Result<Value> {
         match operation {
             Operation::Edit(edit) => {
-                #[cfg(target_os = "linux")]
                 if let sodashitsu_domain::Edit::ClosePane { pane_id } = &edit {
                     let document = self.current()?;
                     let change = self.plan_close_pane(&document, *pane_id)?;
@@ -3284,15 +3022,8 @@ impl State {
                 #[cfg(test)]
                 job.before_select().await;
                 let (expected, revision) = self.source.current_with_revision()?;
-                #[cfg(target_os = "linux")]
                 let worker = if let Some(workspace_id) = job.create_workspace() {
                     self.app_worker(&expected, workspace_id).await.map(Some)
-                } else {
-                    Ok(None)
-                };
-                #[cfg(not(target_os = "linux"))]
-                let worker: Result<Option<(String, String)>> = if job.create_workspace().is_some() {
-                    Err(Error::Unavailable)
                 } else {
                     Ok(None)
                 };
@@ -3326,11 +3057,9 @@ impl State {
             Operation::ManageTerminalPane(request, grant) => {
                 self.manage_terminal_pane(request, grant).await
             }
-            #[cfg(target_os = "linux")]
             Operation::RunCustomCommand(request, grant, service) => {
                 self.run_custom_command(request, grant, service).await
             }
-            #[cfg(target_os = "linux")]
             Operation::CloseCustomPopup(launch, grant) => {
                 self.popup_close(&grant, launch).await?;
                 Ok(json!({"closed":true}))
@@ -3344,11 +3073,9 @@ impl State {
             Operation::ManageTerminalTab(request, grant) => {
                 self.manage_terminal_tab(request, grant).await
             }
-            #[cfg(target_os = "linux")]
             Operation::InitialTerminalTab { cwd, shell } => {
                 self.initial_terminal_tab(cwd, shell).await
             }
-            #[cfg(target_os = "linux")]
             Operation::EditTerminalTab(action, focus, grant, confirmed) => {
                 self.edit_displayed_terminal_tab(focus, grant, action, confirmed)
                     .await
@@ -3413,7 +3140,6 @@ impl State {
                     for id in ids {
                         self.slots.remove(&id);
                     }
-                    #[cfg(target_os = "linux")]
                     self.reconcile_graph_delivery(None);
                 }
                 publication.saved.result?;
@@ -3438,7 +3164,6 @@ impl State {
                     return Err(Error::Unauthorized);
                 }
                 grant.check()?;
-                #[cfg(target_os = "linux")]
                 let roots = {
                     let document = self.current()?;
                     let mut roots = Vec::new();
@@ -3477,13 +3202,10 @@ impl State {
                     }
                     roots
                 };
-                #[cfg(not(target_os = "linux"))]
-                let roots = Vec::new();
                 grant.check()?;
                 let _ = reply.send(roots);
                 Ok(json!({}))
             }
-            #[cfg(target_os = "linux")]
             Operation::DisplaySubscribe(pane, grant, reply) => {
                 if !grant.is_normal_for(&self.clients) {
                     return Err(Error::Unauthorized);
@@ -3503,7 +3225,6 @@ impl State {
                 let _ = reply.send((receiver, owner.binding_run()));
                 Ok(json!({}))
             }
-            #[cfg(target_os = "linux")]
             Operation::DisplaySeen(seen, grant) => {
                 if !grant.is_normal_for(&self.clients) {
                     return Err(Error::Unauthorized);
@@ -3530,7 +3251,6 @@ impl State {
                     .await?;
                 Ok(json!({"seen":true}))
             }
-            #[cfg(target_os = "linux")]
             Operation::DisplayInterest(panes, grant, caller, scope) => {
                 if !grant.is_normal_for(&self.clients) {
                     return Err(Error::Unauthorized);
@@ -3552,7 +3272,6 @@ impl State {
                 }
                 Ok(json!({}))
             }
-            #[cfg(target_os = "linux")]
             Operation::GraphRead(grant) => {
                 if !grant.is_normal_for(&self.clients) {
                     return Err(Error::Unauthorized);
@@ -3594,7 +3313,6 @@ impl State {
             }
             Operation::Observe(id, run, grant, reply) => {
                 grant.check()?;
-                #[cfg(target_os = "linux")]
                 if self.popup_matches(&grant, id, run) {
                     let observed = self.popup_observe(&grant, id, run).await;
                     let _ = reply.send(observed);
@@ -3654,11 +3372,9 @@ impl State {
             }
             // Stops are dispatched with their own retained completion waiter.
             Operation::Stop(..) => Err(Error::Internal),
-            #[cfg(target_os = "linux")]
             Operation::DesktopStop(..) => Err(Error::Internal),
             Operation::Input(id, run, grant, bytes) => {
                 grant.check()?;
-                #[cfg(target_os = "linux")]
                 if self.popup_matches(&grant, id, run) {
                     let accepted = self.popup_input(grant, id, run, bytes).await?;
                     return Ok(json!({"accepted_bytes":accepted}));
@@ -3672,7 +3388,6 @@ impl State {
                 let activity_connection = grant.id();
                 let accepted = handle.input(grant, bytes).await?;
                 self.clients.themes.activity(activity_connection);
-                #[cfg(target_os = "linux")]
                 {
                     slot.revoke_prompt();
                     slot.report.clear_input_waiting();
@@ -3746,7 +3461,6 @@ impl State {
                 } else {
                     self.start_terminal(id).await
                 };
-                #[cfg(target_os = "linux")]
                 if !already_running
                     && result.is_ok()
                     && crate::runtime::web_extras::auto_resume_enabled(self.files.directory())
@@ -3817,7 +3531,6 @@ impl State {
                     }
                 }
                 // Live cwd tracking -> auto-update workspace label when still using auto-generated name
-                #[cfg(target_os = "linux")]
                 if let Ok(doc) = self.current() {
                     let mut renames: Vec<(Uuid, String)> = Vec::new();
                     for ws in &doc.snapshot().workspaces {
@@ -3857,7 +3570,6 @@ impl State {
             }
             Job::ApplyEdit(edit, reply) => {
                 let res = {
-                    #[cfg(target_os = "linux")]
                     if let sodashitsu_domain::Edit::ClosePane { pane_id } = &edit {
                         match self
                             .current()
@@ -3869,26 +3581,20 @@ impl State {
                     } else {
                         self.edit(edit).await
                     }
-                    #[cfg(not(target_os = "linux"))]
-                    self.edit(edit).await
                 };
                 let _ = reply.send(res);
             }
-            #[cfg(target_os = "linux")]
             Job::DesktopSelection(device, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.desktop_selection(device).await);
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::DesktopPrompt(prompt) => self.desktop_prompt(prompt),
-            #[cfg(target_os = "linux")]
             Job::PrepareRemoteApprovalReply(authenticated, reply, _permit) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.prepare_remote_approval_reply(authenticated));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::AdmitRemoteApprovalReply(
                 authenticated,
                 route,
@@ -3908,19 +3614,16 @@ impl State {
                     ));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::PrepareApprovalReply(authenticated, gate, reply, _permit) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.prepare_approval_reply(authenticated, &gate));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::AdmitApprovalReply(authenticated, admission, reply, _permit) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.admit_approval_reply(&authenticated, admission));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::RemoteDelegateAction {
                 link,
                 id,
@@ -3930,7 +3633,6 @@ impl State {
             } => {
                 let _ = reply.send(self.remote_delegate_action(link, id, &live, action));
             }
-            #[cfg(target_os = "linux")]
             Job::StageRemoteApproval { key, row, reply } => {
                 let active = self
                     .slots
@@ -3960,7 +3662,6 @@ impl State {
                     };
                 let _ = reply.send(result);
             }
-            #[cfg(target_os = "linux")]
             Job::DeliveredRemoteApproval {
                 key,
                 stream,
@@ -3976,7 +3677,6 @@ impl State {
                 };
                 let _ = reply.send(result);
             }
-            #[cfg(target_os = "linux")]
             Job::CommitRemoteApproval {
                 key,
                 stream,
@@ -3995,7 +3695,6 @@ impl State {
                 };
                 let _ = reply.send(result);
             }
-            #[cfg(target_os = "linux")]
             Job::RetireRemoteApproval {
                 key,
                 stream,
@@ -4008,7 +3707,6 @@ impl State {
             Job::RemoteApprovalContainsForTest(key, reply) => {
                 let _ = reply.send(self.remote_approval_recipients.contains(key));
             }
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteProjection { grant, reply } => {
                 let result = grant.publish(|| {
                     let now = std::time::Instant::now();
@@ -4056,26 +3754,19 @@ impl State {
                 });
                 let _ = reply.send(result);
             }
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteApprovalKey(input) => self.graph_remote_approval_key(input),
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteRefresh => self.sync_graph_remote_peers(),
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteObserved {
                 machine,
                 worker,
                 pane,
                 sample,
             } => self.remote_graph_update(machine, worker, pane, sample),
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteUnavailable { machine, worker } => {
                 self.remote_graph_unavailable(machine, worker)
             }
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteInput(input) => self.graph_remote_input(input),
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteTail(input) => self.graph_remote_tail(input),
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteDemand {
                 lane,
                 panes,
@@ -4099,7 +3790,6 @@ impl State {
                     .and_then(|result| result);
                 let _ = reply.send(result);
             }
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteRelease(lane) => {
                 self.graph_remote_demands.remove(&lane);
                 self.graph_remote_samples.retain(|pane, _| {
@@ -4109,7 +3799,6 @@ impl State {
                 });
                 self.refresh_graph_owners();
             }
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteSample {
                 lane,
                 pane,
@@ -4147,7 +3836,6 @@ impl State {
                 };
                 let _ = reply.send(result);
             }
-            #[cfg(target_os = "linux")]
             Job::GraphRemoteSelect {
                 grant,
                 actor,
@@ -4192,14 +3880,12 @@ impl State {
                     .and_then(|result| result);
                 let _ = reply.send(result);
             }
-            #[cfg(target_os = "linux")]
             Job::GraphOrdered { routing, reply } => {
                 if let Err(mut routing) = reply.send(routing) {
                     let admitted = routing.release(Some(_live), 4);
                     self.drain_graph_publication(_live, admitted).await;
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::ForkChild(mut job) => {
                 if !job.reply.is_closed() {
                     let result = self.create_fork_child(job.source, _live).await;
@@ -4208,7 +3894,6 @@ impl State {
                 let admitted = job.routing.release(Some(_live), 4);
                 self.drain_graph_publication(_live, admitted).await;
             }
-            #[cfg(target_os = "linux")]
             Job::AnnotateFork {
                 source,
                 child,
@@ -4218,7 +3903,6 @@ impl State {
                 let admitted = routing.release(Some(_live), 4);
                 self.drain_graph_publication(_live, admitted).await;
             }
-            #[cfg(target_os = "linux")]
             Job::DiscardForkChild {
                 pane,
                 run,
@@ -4249,7 +3933,6 @@ impl State {
                     .record(link, super::graph_history::Outcome::Waiting);
                 let _ = reply.send(());
             }
-            #[cfg(target_os = "linux")]
             Job::GraphSettings {
                 grant,
                 request,
@@ -4263,7 +3946,6 @@ impl State {
                 let _ = reply.send(result);
                 self.drain_graph_publication(_live, admitted).await;
             }
-            #[cfg(target_os = "linux")]
             Job::GraphHistory {
                 grant,
                 link_id,
@@ -4429,24 +4111,17 @@ impl State {
             }
             Job::Authenticated(job) => self.authenticated_job(job).await,
             Job::ExtensionTask(job) => self.extension_task(job).await,
-            #[cfg(target_os = "linux")]
             Job::Operator(job) => self.operator_job(job, _live).await,
             Job::Agent(job) => self.agent_job(job).await,
-            #[cfg(target_os = "linux")]
             Job::AgentKeys(job) => self.agent_keys(job),
-            #[cfg(target_os = "linux")]
             Job::AgentPrompt(job) => self.agent_prompt(job),
-            #[cfg(target_os = "linux")]
             Job::AgentStart(job) => self.agent_start(job),
-            #[cfg(target_os = "linux")]
             Job::ReportRead(job) => self.report_read(job),
-            #[cfg(target_os = "linux")]
             Job::SummaryIdWatch(key, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.watch_summary_id(key));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::SummarySpawn {
                 mut command,
                 dedicated,
@@ -4475,9 +4150,7 @@ impl State {
                     .and_then(|result| result);
                 let _ = reply.send(result);
             }
-            #[cfg(target_os = "linux")]
             Job::Notification(job) => self.notification_lookup(job),
-            #[cfg(target_os = "linux")]
             Job::LiveNotices(job) => self.live_notice_lookup(job),
             #[cfg(all(test, target_os = "linux"))]
             Job::RetainedAgentReport(pane, reply) => {
@@ -4512,17 +4185,13 @@ impl State {
                         .is_some_and(|scope| scope.is_ready()),
                 );
             }
-            #[cfg(target_os = "linux")]
             Job::PromptRead(job) => self.prompt_read(job),
-            #[cfg(target_os = "linux")]
             Job::PromptWrite(job) => self.prompt_write(job),
-            #[cfg(target_os = "linux")]
             Job::ScheduledPromptTarget(pane, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.scheduled_prompt_target(pane));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::CursorTicket(mut authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4598,7 +4267,6 @@ impl State {
                     let _ = reply.send(result);
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::InvocationProbe(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4610,7 +4278,6 @@ impl State {
                     let _ = reply.send(result.map(|probe| (authenticated, probe)));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::CurrentInvocation(mut authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4657,7 +4324,6 @@ impl State {
                     }
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::PreviewInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4666,7 +4332,6 @@ impl State {
                     let _ = reply.send(self.preview_invocation(authenticated));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::PreviewOpenInvocation(authenticated, live, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4675,55 +4340,47 @@ impl State {
                     let _ = reply.send(self.preview_open_invocation(authenticated, live));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::PreviewWs(request, reply) => {
                 if !reply.is_closed() {
                     let _ = reply.send(self.preview_ws_command(request));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::ManagedPreviewViewer(id, owner, reply) => {
                 if !reply.is_closed() {
                     self.retain_preview_viewers();
                     let _ = reply.send(self.preview.managed_viewer(id, owner));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::ManagedRemotePreviewViewer(request, reply) => {
                 if !reply.is_closed() {
                     self.retain_preview_viewers();
                     let _ = reply.send(self.preview.managed_remote_viewer(request));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::PreviewHelper(request, reply) => {
                 if !reply.is_closed() {
                     self.retain_preview_viewers();
                     let _ = reply.send(self.preview.apply_helper(request));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::PreviewPreparation(request, reply) => {
                 if !reply.is_closed() {
                     let result = self.preview_preparation_command(request);
                     let _ = reply.send(result);
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::PreviewOffer(request, reply) => {
                 if !reply.is_closed() {
                     self.retain_preview_viewers();
                     let _ = reply.send(self.preview.apply_offer(request));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::PreviewTransfer(request, reply) => {
                 if !reply.is_closed() {
                     self.retain_preview_viewers();
                     let _ = reply.send(self.preview.authorize_transfer(request));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::SessionToolsProof(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4732,7 +4389,6 @@ impl State {
                     let _ = reply.send(self.session_tools_proof(authenticated.into_request()));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::ProjectInvocation(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4741,7 +4397,6 @@ impl State {
                     let _ = reply.send(self.project_invocation(authenticated.into_request()));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::DisplayAuthor(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4750,7 +4405,6 @@ impl State {
                     let _ = reply.send(self.display_author(authenticated.into_request()));
                 }
             }
-            #[cfg(target_os = "linux")]
             Job::QuestionAuthor(authenticated, reply, _permit) => {
                 if !reply.is_closed()
                     && !authenticated.expired()
@@ -4761,7 +4415,6 @@ impl State {
             }
         }
     }
-    #[cfg(target_os = "linux")]
     fn invoke(
         &mut self,
         request: pane_invocation::Request,
@@ -4781,7 +4434,6 @@ impl State {
             }),
             _ => None,
         };
-        #[cfg(target_os = "linux")]
         let state_dir_for_report = self.files.directory().to_path_buf();
         let slot = match self.invocation_slot(&request) {
             Ok(slot) => slot,
@@ -5085,7 +4737,6 @@ impl State {
                     None
                 };
                 if slot.report.apply_at(event, received_at_ms) {
-                    #[cfg(target_os = "linux")]
                     match slot.report.parent() {
                         agent_report::State::Reported {
                             engine, session, ..
@@ -5295,7 +4946,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn notification_lookup(&mut self, job: super::notifications::Lookup) {
         use crate::runtime::agents::Failure;
         let result = job
@@ -5352,7 +5002,6 @@ impl State {
             );
     }
 
-    #[cfg(target_os = "linux")]
     fn live_notice_lookup(&mut self, job: super::notifications::LiveLookup) {
         use crate::runtime::agents::{Failure, runtime};
         use sodashitsu_protocol::notifications::{Target, live::LiveNotice};
@@ -5445,7 +5094,6 @@ impl State {
         let _ = job.reply.send(result);
     }
 
-    #[cfg(target_os = "linux")]
     fn preview_ws_command(&mut self, request: super::WsPreview) -> super::preview::WsResult {
         use super::preview::{Action, ViewerOwner};
         use crate::runtime::agents;
@@ -5476,7 +5124,6 @@ impl State {
             })
     }
 
-    #[cfg(target_os = "linux")]
     fn watch_summary_id(
         &mut self,
         key: crate::runtime::agent_summary::record::Key,
@@ -5492,7 +5139,6 @@ impl State {
         Ok(gate)
     }
 
-    #[cfg(target_os = "linux")]
     fn check_summary_id(&self, key: &crate::runtime::agent_summary::record::Key) -> Result<()> {
         if self.slots.values().any(|slot| {
             slot.run_id.is_some_and(|run| slot.active_run(run))
@@ -5506,7 +5152,6 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn preview_preparation_command(
         &mut self,
         request: super::PreviewPreparationJob,
@@ -5539,7 +5184,6 @@ impl State {
         self.preview.apply_preparation(request)
     }
 
-    #[cfg(target_os = "linux")]
     fn retain_preview_viewers(&mut self) {
         // Viewer reclamation consults other connections outside the caller's
         // mutation guards. The Hub below still admits the current call under them.
@@ -5551,7 +5195,6 @@ impl State {
         });
     }
 
-    #[cfg(target_os = "linux")]
     fn preview_invocation(
         &mut self,
         authenticated: crate::runtime::pane_invocation::Authenticated,
@@ -5581,7 +5224,6 @@ impl State {
         Ok(super::PendingPreview { run, result })
     }
 
-    #[cfg(target_os = "linux")]
     fn preview_open_invocation(
         &mut self,
         authenticated: crate::runtime::pane_invocation::Authenticated,
@@ -5598,7 +5240,6 @@ impl State {
         Ok(self.preview.prepare_pane_open(target, open, live, deadline))
     }
 
-    #[cfg(target_os = "linux")]
     fn preview_invocation_target(
         &mut self,
         request: &pane_invocation::Request,
@@ -5634,7 +5275,6 @@ impl State {
         ))
     }
 
-    #[cfg(target_os = "linux")]
     fn preview_command(
         &mut self,
         target: sodashitsu_protocol::web_preview::Target,
@@ -5652,7 +5292,6 @@ impl State {
         self.preview.apply(target, command)
     }
 
-    #[cfg(target_os = "linux")]
     fn invocation_slot(
         &mut self,
         request: &pane_invocation::Request,
@@ -5671,7 +5310,6 @@ impl State {
         Ok(slot)
     }
 
-    #[cfg(target_os = "linux")]
     fn session_tools_proof(
         &mut self,
         request: pane_invocation::Request,
@@ -5750,7 +5388,6 @@ impl State {
         Ok(proof)
     }
 
-    #[cfg(target_os = "linux")]
     fn project_invocation(
         &self,
         request: pane_invocation::Request,
@@ -5777,7 +5414,6 @@ impl State {
         Ok((target, reserved.readiness.clone()))
     }
 
-    #[cfg(target_os = "linux")]
     fn display_author(
         &mut self,
         request: pane_invocation::Request,
@@ -5794,7 +5430,6 @@ impl State {
         super::DisplayAuthor::new(request.target, run)
     }
 
-    #[cfg(target_os = "linux")]
     fn question_author(
         &mut self,
         request: pane_invocation::Request,
@@ -5834,7 +5469,6 @@ impl State {
             .ok_or(Failure::StalePane)?;
         Ok(QuestionAuthor::new(self.agents.clone(), run, origin))
     }
-    #[cfg(target_os = "linux")]
     fn report_read(&mut self, job: super::ReportRead) {
         use super::{BindingScope, ReportKind, ReportSnapshot};
         use crate::runtime::agents::Failure;
@@ -6022,7 +5656,6 @@ impl State {
         let _ = job.reply.send(result);
     }
     async fn authenticated_job(&mut self, job: super::AuthenticatedJob) {
-        #[cfg(target_os = "linux")]
         if matches!(&job.operation, Operation::DesktopStop(..)) {
             self.stop_job(job);
             return;
@@ -6109,7 +5742,6 @@ impl State {
         let _ = job.reply.send(result);
     }
 }
-#[cfg(target_os = "linux")]
 fn graph_tabs(document: &SessionDocument) -> impl Iterator<Item = &sodashitsu_domain::Tab> {
     document
         .snapshot()
@@ -6118,14 +5750,12 @@ fn graph_tabs(document: &SessionDocument) -> impl Iterator<Item = &sodashitsu_do
         .flat_map(|workspace| &workspace.tabs)
 }
 
-#[cfg(target_os = "linux")]
 fn graph_node_ids(document: &SessionDocument) -> HashSet<Uuid> {
     graph_tabs(document)
         .flat_map(|tab| tab.panes.iter().map(|pane| pane.id))
         .collect()
 }
 
-#[cfg(target_os = "linux")]
 fn graph_movement_error(error: graph_links::MovementError) -> Error {
     match error {
         graph_links::MovementError::Settings(error) => graph_settings_error(error),
@@ -6133,7 +5763,6 @@ fn graph_movement_error(error: graph_links::MovementError) -> Error {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn check_graph_deadline(deadline: std::time::Instant) -> Result<()> {
     if std::time::Instant::now() < deadline {
         Ok(())
@@ -6142,7 +5771,6 @@ fn check_graph_deadline(deadline: std::time::Instant) -> Result<()> {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn graph_settings_error(error: graph_links::Error) -> Error {
     match error {
         graph_links::Error::Conflict => Error::Conflict,
@@ -6173,7 +5801,6 @@ pub(super) async fn run(
     mut live: mpsc::Receiver<AuthenticatedJob>,
 ) -> Result<()> {
     let mut status = state.clients.subscribe();
-    #[cfg(target_os = "linux")]
     if state.clients.status() == Status::Running {
         // The regular terminal service remains available if this document is unreadable.
         let files = state.files.clone();
@@ -6182,32 +5809,19 @@ pub(super) async fn run(
         }
     }
     while state.clients.status() == Status::Running {
-        #[cfg(target_os = "linux")]
         let display_deadline =
             if !state.display_interests.is_empty() || state.display_pending.is_some() {
                 Some(state.display_due.unwrap_or_else(tokio::time::Instant::now))
             } else {
                 None
             };
-        #[cfg(not(target_os = "linux"))]
-        let display_deadline = None;
-        #[cfg(target_os = "linux")]
         let completion_deadline = state.completion_deadline();
-        #[cfg(target_os = "linux")]
         let auto_deadline = state.auto_deadline();
-        #[cfg(target_os = "linux")]
         let quota_deadline = state
             .slots
             .values()
             .filter_map(|slot| slot.pending_quota.as_ref().map(|p| p.next))
             .min();
-        #[cfg(not(target_os = "linux"))]
-        let quota_deadline: Option<tokio::time::Instant> = None;
-        #[cfg(not(target_os = "linux"))]
-        let completion_deadline: Option<tokio::time::Instant> = None;
-        #[cfg(not(target_os = "linux"))]
-        let auto_deadline: Option<tokio::time::Instant> = None;
-        #[cfg(target_os = "linux")]
         let display_result = async {
             match &mut state.display_pending {
                 Some(pending) => {
@@ -6216,17 +5830,11 @@ pub(super) async fn run(
                 None => std::future::pending().await,
             }
         };
-        #[cfg(not(target_os = "linux"))]
-        let display_result = std::future::pending::<()>();
-        #[cfg(target_os = "linux")]
         let graph_deadline = if state.graph_flight.is_none() {
             state.graph_sampling.deadline(tokio::time::Instant::now())
         } else {
             None
         };
-        #[cfg(not(target_os = "linux"))]
-        let graph_deadline = None;
-        #[cfg(target_os = "linux")]
         let delivery_deadline = state
             .graph_delivery
             .deadline()
@@ -6237,62 +5845,23 @@ pub(super) async fn run(
                     .supervision_deadline(std::time::Instant::now()),
             )
             .min();
-        #[cfg(not(target_os = "linux"))]
-        let delivery_deadline = None;
-        #[cfg(target_os = "linux")]
         let graph_result = state.graph_sampling.completed();
-        #[cfg(not(target_os = "linux"))]
-        let graph_result = std::future::pending::<()>();
-        #[cfg(target_os = "linux")]
         let flight = graph_jobs::completed(&mut state.graph_flight);
-        #[cfg(not(target_os = "linux"))]
-        let flight = std::future::pending::<()>();
-        #[cfg(target_os = "linux")]
         let has_popup_connections = !state.popup_connections.is_empty();
-        #[cfg(not(target_os = "linux"))]
-        let has_popup_connections = false;
-        #[cfg(target_os = "linux")]
         let popup_connection = state.popup_connections.join_next();
-        #[cfg(not(target_os = "linux"))]
-        let popup_connection = std::future::pending::<()>();
-        #[cfg(target_os = "linux")]
         let has_popup_exits = !state.popup_exits.is_empty();
-        #[cfg(not(target_os = "linux"))]
-        let has_popup_exits = false;
-        #[cfg(target_os = "linux")]
         let popup_exit = state.popup_exits.join_next();
-        #[cfg(not(target_os = "linux"))]
-        let popup_exit = std::future::pending::<()>();
-        #[cfg(target_os = "linux")]
         let has_command_exits = !state.command_exits.is_empty();
-        #[cfg(not(target_os = "linux"))]
-        let has_command_exits = false;
-        #[cfg(target_os = "linux")]
         let command_exit = state.command_exits.join_next();
-        #[cfg(not(target_os = "linux"))]
-        let command_exit = std::future::pending::<()>();
-        #[cfg(target_os = "linux")]
         let has_completion_flights = !state.completion_flights.is_empty();
-        #[cfg(not(target_os = "linux"))]
-        let has_completion_flights = false;
-        #[cfg(target_os = "linux")]
         let completion_result = state.completion_flights.join_next();
-        #[cfg(not(target_os = "linux"))]
-        let completion_result = std::future::pending::<()>();
-        #[cfg(target_os = "linux")]
         let has_graph_remote_tasks = !state.graph_remote_tasks.is_empty();
-        #[cfg(not(target_os = "linux"))]
-        let has_graph_remote_tasks = false;
-        #[cfg(target_os = "linux")]
         let graph_remote_task = state.graph_remote_tasks.join_next();
-        #[cfg(not(target_os = "linux"))]
-        let graph_remote_task = std::future::pending::<()>();
         tokio::select! {
             biased;
             _ = status.changed() => {}
             result = graph_remote_task, if has_graph_remote_tasks => { let _ = result; }
             _ = display_result => {
-                #[cfg(target_os = "linux")]
                 {
                     if let Some(pending) = state.display_pending.as_ref().filter(|pending| {
                         pending.scope.upgrade().is_some() && pending.grant.check().is_ok() && pending.target.check().is_ok()
@@ -6304,7 +5873,6 @@ pub(super) async fn run(
                 }
             }
             _ = wait_for_graph_sample(display_deadline), if display_deadline.is_some() => {
-                #[cfg(target_os = "linux")]
                 { state.display_sample(); }
             }
             result = state.stops.join_next(), if !state.stops.is_empty() => {
@@ -6320,58 +5888,37 @@ pub(super) async fn run(
                 }
             }
             result = popup_connection, if has_popup_connections => {
-                #[cfg(target_os = "linux")]
                 match result { Some(Ok(connection)) => { if state.popup_owner_left(connection).await.is_err() { state.clients.fault(); } }, Some(Err(_)) => state.clients.fault(), None => {} }
-                #[cfg(not(target_os = "linux"))]
-                let _ = result;
             }
             result = popup_exit, if has_popup_exits => {
-                #[cfg(target_os = "linux")]
                 match result { Some(Ok((connection,launch,pane,run))) => { if state.popup_exited(connection,launch,pane,run).await.is_err() { state.clients.fault(); } }, Some(Err(_)) => state.clients.fault(), None => {} }
-                #[cfg(not(target_os = "linux"))]
-                let _ = result;
             }
             result = command_exit, if has_command_exits => {
-                #[cfg(target_os = "linux")]
                 match result { Some(Ok((pane,run))) => state.command_exited(pane,run).await, Some(Err(_)) => state.clients.fault(), None => {} }
-                #[cfg(not(target_os = "linux"))]
-                let _ = result;
             }
             result = completion_result, if has_completion_flights => {
-                #[cfg(target_os = "linux")]
                 match result {
                     Some(Ok((pane, scope, observed, workspace))) => state.completion_settled(pane, scope, observed, workspace),
                     Some(Err(_)) => state.clients.fault(),
                     None => {},
                 }
-                #[cfg(not(target_os = "linux"))]
-                let _ = result;
             }
             result = graph_result => {
-                #[cfg(target_os = "linux")]
                 state.graph_observed(result);
-                #[cfg(not(target_os = "linux"))]
-                let _ = result;
             }
             progress = flight => {
-                #[cfg(target_os = "linux")]
                 state.progress_graph_delivery(progress, &mut live).await;
-                #[cfg(not(target_os = "linux"))]
-                let _ = progress;
             }
             _ = wait_for_graph_sample(delivery_deadline), if delivery_deadline.is_some() => {
-                #[cfg(target_os = "linux")]
                 {
                     state.graph_delivery.advance(std::time::Instant::now());
                     state.kick_graph_delivery();
                 }
             }
             _ = wait_for_graph_sample(graph_deadline), if graph_deadline.is_some() => {
-                #[cfg(target_os = "linux")]
                 state.graph_sample();
             }
             _ = wait_for_graph_sample(quota_deadline), if quota_deadline.is_some() => {
-                #[cfg(target_os = "linux")]
                 {
                     for slot in state.slots.values_mut() {
                         slot.quota_tick(tokio::time::Instant::now());
@@ -6379,11 +5926,9 @@ pub(super) async fn run(
                 }
             }
             _ = wait_for_graph_sample(completion_deadline), if completion_deadline.is_some() => {
-                #[cfg(target_os = "linux")]
                 state.completion_tick();
             }
             _ = wait_for_graph_sample(auto_deadline), if auto_deadline.is_some() => {
-                #[cfg(target_os = "linux")]
                 state.auto_tick();
             }
             job = receive.recv() => {
@@ -6396,7 +5941,6 @@ pub(super) async fn run(
     // Revoke staged/active recipient entry points before closing the Hub queue
     // or joining any worker; a worker observing Stopping plus a closed queue
     // may treat the missing cleanup ACK as a synchronously retired map entry.
-    #[cfg(target_os = "linux")]
     {
         state.graph_delivery.stop_remote_approvals();
         state.remote_approval_recipients.shutdown();
@@ -6422,7 +5966,6 @@ pub(super) async fn run(
     while let Some(job) = live.recv().await {
         state.authenticated_job(job).await;
     }
-    #[cfg(target_os = "linux")]
     {
         state.graph_remote_peers.clear();
         while state.graph_remote_tasks.join_next().await.is_some() {}
@@ -6433,7 +5976,6 @@ pub(super) async fn run(
         }
     }
     let mut complete = true;
-    #[cfg(target_os = "linux")]
     if state.popup_shutdown().await.is_err() {
         complete = false;
     }
@@ -6459,17 +6001,13 @@ pub(super) async fn run(
 #[path = "app_tests.rs"]
 mod app_tests;
 
-#[cfg(target_os = "linux")]
 #[path = "desktop_conversation.rs"]
 pub(super) mod desktop_conversation;
-#[cfg(target_os = "linux")]
 #[path = "operator_jobs.rs"]
 pub(super) mod operator_jobs;
 
-#[cfg(target_os = "linux")]
 #[path = "agent_keys.rs"]
 pub(super) mod agent_keys;
-#[cfg(target_os = "linux")]
 #[path = "graph_jobs.rs"]
 pub(super) mod graph_jobs;
 
@@ -6482,11 +6020,9 @@ mod agent_jobs;
 #[path = "stop_jobs.rs"]
 mod stop_jobs;
 
-#[cfg(target_os = "linux")]
 #[path = "prompt_input.rs"]
 pub(super) mod prompt_input;
 
-#[cfg(target_os = "linux")]
 fn check_invocation_capability(
     expected: &Capability,
     supplied: &Capability,

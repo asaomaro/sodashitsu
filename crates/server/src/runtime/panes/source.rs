@@ -74,7 +74,6 @@ impl Source {
     }
     /// Make a nonblocking effect against the currently published native pane
     /// document. Callers must not consult the separate extension registry here.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_current_document<T>(
         &self,
         operation: impl FnOnce(&SessionDocument) -> T,
@@ -145,7 +144,6 @@ impl Source {
         action()
     }
     /// Project-scoped adoption for two workspace IDs under one Source guard.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_workspace_epochs<T>(
         &self,
         scopes: &[(uuid::Uuid, u64)],
@@ -155,7 +153,6 @@ impl Source {
     }
 
     // Readonly schedule observations can begin again after a publication.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn observe_workspace<T>(
         &self,
         workspace: uuid::Uuid,
@@ -165,7 +162,6 @@ impl Source {
         self.guard_workspace_epochs(&[(workspace, epoch)], Error::Busy, operation)
     }
 
-    #[cfg(target_os = "linux")]
     fn guard_workspace_epochs<T>(
         &self,
         scopes: &[(uuid::Uuid, u64)],

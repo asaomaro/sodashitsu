@@ -1,12 +1,9 @@
 //! Actual readonly caller/Source/IO resources. HTTP/Hub wiring is a separate layer.
 mod binding;
-#[cfg(target_os = "linux")]
 mod names;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use names::{Named, Names, StartGrant, StartReservation, StartState};
 mod resources;
 use crate::runtime::Error;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use binding::ForkReader;
 pub(in crate::runtime) use binding::{Context, Target};
 pub(in crate::runtime) use resources::{Admission, Read, Resources, ResumeEvidence, Ticket};
@@ -32,26 +29,21 @@ pub(in crate::runtime) struct Job {
 }
 pub(in crate::runtime) enum ObservationReply {
     Caller(tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>),
-    #[cfg(target_os = "linux")]
     Completion(tokio::sync::oneshot::Sender<CompletionObservation>),
-    #[cfg(target_os = "linux")]
     Display(
         tokio::sync::oneshot::Sender<Result<sodashitsu_agent_observation::Reply>>,
         std::sync::Weak<()>,
         super::lifecycle::ConnectionGrant,
     ),
-    #[cfg(target_os = "linux")]
     Graph(tokio::sync::oneshot::Sender<Result<Option<GraphObservation>>>),
 }
 
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) enum CompletionObservation {
     BeforeCaptureBusy,
     Result(Result<sodashitsu_agent_observation::Reply>),
 }
 
 /// Only data committed at the actual PTY owner, with no screen or input data.
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(in crate::runtime) struct GraphObservation {
     pub state: sodashitsu_agent_observation::GraphState,
@@ -61,11 +53,8 @@ impl ObservationReply {
     pub(in crate::runtime) fn is_closed(&self) -> bool {
         match self {
             Self::Caller(reply) => reply.is_closed(),
-            #[cfg(target_os = "linux")]
             Self::Completion(reply) => reply.is_closed(),
-            #[cfg(target_os = "linux")]
             Self::Display(reply, scope, _) => reply.is_closed() || scope.upgrade().is_none(),
-            #[cfg(target_os = "linux")]
             Self::Graph(reply) => reply.is_closed(),
         }
     }
@@ -76,18 +65,14 @@ impl ObservationReply {
     ) -> bool {
         match self {
             Self::Caller(reply) => reply.send(result).is_ok(),
-            #[cfg(target_os = "linux")]
             Self::Completion(reply) => reply.send(CompletionObservation::Result(result)).is_ok(),
-            #[cfg(target_os = "linux")]
             Self::Display(reply, scope, grant) => {
                 scope.upgrade().is_some() && grant.check().is_ok() && reply.send(result).is_ok()
             }
-            #[cfg(target_os = "linux")]
             Self::Graph(reply) => reply.send(result.map(|_| None)).is_ok(),
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn send_graph(
         self,
         result: Result<sodashitsu_agent_observation::Reply>,
@@ -105,7 +90,6 @@ impl ObservationReply {
 
     /// Called only before the physical observation has been started.
     pub(in crate::runtime) fn reject_before_capture(self, error: Failure) -> bool {
-        #[cfg(target_os = "linux")]
         if let Self::Completion(reply) = self {
             let value = if error == Failure::Busy {
                 CompletionObservation::BeforeCaptureBusy
@@ -116,8 +100,6 @@ impl ObservationReply {
         } else {
             return self.send(Err(error));
         }
-        #[cfg(not(target_os = "linux"))]
-        self.send(Err(error))
     }
 }
 impl Job {

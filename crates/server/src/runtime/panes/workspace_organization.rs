@@ -178,7 +178,6 @@ impl State {
     ) -> crate::runtime::Result<Items> {
         use sha2::{Digest, Sha256};
         use sodashitsu_domain::graph_layout::Top;
-        #[cfg(target_os = "linux")]
         let (facts, topology) = {
             use std::time::{Duration, Instant};
             let deadline = Instant::now() + Duration::from_secs(2);
@@ -220,29 +219,6 @@ impl State {
                 .strict_facts(&targets)
                 .ok_or(crate::runtime::Error::Unavailable)?;
             let topology = self.graph_worktrees.strict_topology(document, &targets);
-            (facts, topology)
-        };
-        #[cfg(not(target_os = "linux"))]
-        let (facts, topology) = {
-            let facts = document
-                .snapshot()
-                .workspaces
-                .iter()
-                .map(
-                    |w| sodashitsu_protocol::workspace_organization::WorkspaceFact {
-                        workspace_id: w.id,
-                        repo_key: None,
-                        worktree_key: None,
-                        is_main: None,
-                        representative: true,
-                        branch: None,
-                    },
-                )
-                .collect();
-            let topology: Vec<Top> = sodashitsu_domain::graph_layout::local_members(document)
-                .into_iter()
-                .map(Top::Workspace)
-                .collect();
             (facts, topology)
         };
         let items: Vec<ProjectedItem> = topology

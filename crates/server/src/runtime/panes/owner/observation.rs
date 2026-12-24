@@ -1,13 +1,10 @@
 use crate::runtime::agents::{self, Admission, Failure, Read, Target};
-#[cfg(target_os = "linux")]
 use crate::runtime::lifecycle::RunSendGate;
-#[cfg(target_os = "linux")]
 use sodashitsu_agent_observation::{
     Evidence, Kind, copilot_fork_composer, detect, editable_composer, muse_fork_composer,
 };
 use sodashitsu_agent_observation::{Reply, Screen, Status, Tracker};
 use sodashitsu_persist::operation::Cancellation;
-#[cfg(target_os = "linux")]
 use sodashitsu_pty::ProcessImage;
 use sodashitsu_pty::{ForegroundStamp, ObservationError, ObservationProbe};
 use sodashitsu_terminal::LiveSession;
@@ -25,7 +22,6 @@ use uuid::Uuid;
 
 type Waiting = Pin<Box<dyn Future<Output = agents::Result<Read>> + Send>>;
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::runtime) enum DisplayValue {
     Unknown,
@@ -33,15 +29,12 @@ pub(in crate::runtime) enum DisplayValue {
     Observed(sodashitsu_agent_observation::DisplayState, u64),
 }
 
-#[cfg(target_os = "linux")]
 struct DisplaySignal(watch::Sender<DisplayValue>);
-#[cfg(target_os = "linux")]
 impl Default for DisplaySignal {
     fn default() -> Self {
         Self(watch::channel(DisplayValue::Unknown).0)
     }
 }
-#[cfg(target_os = "linux")]
 impl DisplaySignal {
     fn set(&self, value: DisplayValue) {
         self.0.send_if_modified(|old| {
@@ -54,23 +47,15 @@ impl DisplaySignal {
 /// Stop and IO acceptance share one atomic boundary: after stop, no late worker can start.
 #[derive(Default)]
 pub(super) struct Activity {
-    #[cfg(target_os = "linux")]
     display: DisplaySignal,
     flags: AtomicU8,
     revision: AtomicU64,
-    #[cfg(target_os = "linux")]
     pub(super) manual_input: AtomicU64,
-    #[cfg(target_os = "linux")]
     pub(super) manual_input_gate: std::sync::Mutex<()>,
-    #[cfg(target_os = "linux")]
     graph: AtomicU64,
-    #[cfg(target_os = "linux")]
     resume_epoch: AtomicU64,
-    #[cfg(target_os = "linux")]
     resume: std::sync::Mutex<Option<ResumeCandidate>>,
-    #[cfg(target_os = "linux")]
     graph_run: std::sync::OnceLock<(Uuid, Uuid)>,
-    #[cfg(target_os = "linux")]
     graph_observed:
         std::sync::Mutex<Option<(GraphGeneration, sodashitsu_agent_observation::GraphState)>>,
     #[cfg(all(test, target_os = "linux"))]
@@ -83,7 +68,6 @@ pub(super) struct Activity {
     pub(super) graph_receipt_pause: std::sync::Mutex<Option<super::GraphReceiptPause>>,
 }
 
-#[cfg(target_os = "linux")]
 pub(in crate::runtime::panes) struct ResumeCandidate {
     pub run: Uuid,
     pub epoch: u64,
@@ -91,11 +75,9 @@ pub(in crate::runtime::panes) struct ResumeCandidate {
     pub evidence: agents::ResumeEvidence,
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(super) struct GraphGeneration(u64);
 
-#[cfg(target_os = "linux")]
 impl GraphGeneration {
     pub(super) fn enabled(self) -> bool {
         self.0 != u64::MAX && self.0 & 1 != 0
@@ -103,27 +85,22 @@ impl GraphGeneration {
 }
 
 impl Activity {
-    #[cfg(target_os = "linux")]
     pub(super) fn invalidate_resume(&self) {
         self.resume_epoch.fetch_add(1, Ordering::AcqRel);
         if let Ok(mut slot) = self.resume.lock() {
             *slot = None;
         }
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn take_resume(&self) -> Option<ResumeCandidate> {
         self.resume.lock().ok()?.take()
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn resume_epoch(&self) -> u64 {
         self.resume_epoch.load(Ordering::Acquire)
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn display_watch(&self) -> watch::Receiver<DisplayValue> {
         self.display.0.subscribe()
     }
 
-    #[cfg(target_os = "linux")]
     fn display_observed_at(&self) -> Option<u64> {
         match *self.display.0.borrow() {
             DisplayValue::Observed(_, observed_at) => Some(observed_at),
@@ -142,18 +119,15 @@ impl Activity {
         self.flags.load(Ordering::Acquire) & 2 != 0
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn bind_graph_run(&self, pane: Uuid, run: Uuid) {
         let previous = self.graph_run.set((pane, run));
         debug_assert!(previous.is_ok());
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn matches_graph_run(&self, request: sodashitsu_agent_observation::Request) -> bool {
         self.graph_run.get() == Some(&(request.pane_id(), request.run_id()))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn watch_graph(&self, enabled: bool) {
         let _ = self
             .graph
@@ -166,7 +140,6 @@ impl Activity {
             });
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn graph_generation(&self) -> GraphGeneration {
         if self.flags.load(Ordering::Acquire) & 1 != 0 {
             GraphGeneration(u64::MAX)
@@ -175,7 +148,6 @@ impl Activity {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn graph_observed(
         &self,
         generation: GraphGeneration,
@@ -208,7 +180,6 @@ impl Activity {
         current.then_some(observed)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn graph_exact(
         &self,
         generation: GraphGeneration,
@@ -235,7 +206,6 @@ impl Activity {
             .then_some(observed)
     }
 
-    #[cfg(target_os = "linux")]
     fn set_graph_observed(
         &self,
         observation: Option<(GraphGeneration, sodashitsu_agent_observation::GraphState)>,
@@ -276,20 +246,15 @@ struct Pending {
     target: Target,
     reply: Option<agents::ObservationReply>,
     screen: Option<Screen>,
-    #[cfg(target_os = "linux")]
     fork_input_ready: [bool; 2],
-    #[cfg(target_os = "linux")]
     muse_fork_ready: bool,
-    #[cfg(target_os = "linux")]
     copilot_fork_ready: bool,
     foreground: ForegroundStamp,
     revision: u64,
-    #[cfg(target_os = "linux")]
     resume_epoch: u64,
     captured: Instant,
     observed_at: u64,
     deadline: Instant,
-    #[cfg(target_os = "linux")]
     graph_generation: GraphGeneration,
 }
 /// Owned by the actual terminal task. At most one physical observation per run.
@@ -300,18 +265,13 @@ pub(super) struct Observation {
     run: Option<Uuid>,
     last_start: Option<Instant>,
     pending: Option<Pending>,
-    #[cfg(target_os = "linux")]
     graph_generation: Option<GraphGeneration>,
-    #[cfg(target_os = "linux")]
     graph_input: Option<DeliveryPin>,
-    #[cfg(target_os = "linux")]
     key_actor: Option<(Uuid, Arc<RunSendGate>)>,
-    #[cfg(target_os = "linux")]
     desktop_actor: Option<(Uuid, ProcessImage)>,
 }
 /// A one-attempt graph input-image capture. The owning terminal consumes it;
 /// mixed/remote delivery authorities remain responsible for their own fences.
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) struct GraphDeliveryProof {
     selection: super::GraphSelection,
     agent: Uuid,
@@ -320,7 +280,6 @@ pub(in crate::runtime) struct GraphDeliveryProof {
     deadline: Instant,
     value: std::sync::Mutex<GraphDeliveryProofState>,
 }
-#[cfg(target_os = "linux")]
 enum GraphDeliveryProofState {
     Empty,
     Ready {
@@ -330,7 +289,6 @@ enum GraphDeliveryProofState {
     },
     Consumed,
 }
-#[cfg(target_os = "linux")]
 impl GraphDeliveryProof {
     pub(in crate::runtime) fn new(
         selection: super::GraphSelection,
@@ -356,7 +314,6 @@ impl GraphDeliveryProof {
     }
 }
 
-#[cfg(target_os = "linux")]
 struct DeliveryPin {
     scope: std::sync::Weak<crate::runtime::panes::GraphWrite>,
     actor: PinnedActor,
@@ -364,7 +321,6 @@ struct DeliveryPin {
     endpoint: crate::runtime::panes::GraphEndpoint,
     revision: u64,
 }
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(in crate::runtime) struct PinnedActor {
     probe: ObservationProbe,
@@ -372,7 +328,6 @@ pub(in crate::runtime) struct PinnedActor {
     pub image: ProcessImage,
     pub expires: Instant,
 }
-#[cfg(target_os = "linux")]
 impl PinnedActor {
     pub(in crate::runtime) fn foreground(&self) -> ForegroundStamp {
         self.foreground
@@ -385,7 +340,6 @@ impl PinnedActor {
     }
 }
 impl Observation {
-    #[cfg(target_os = "linux")]
     pub(super) fn mark_display_seen(
         &mut self,
         instance: Uuid,
@@ -403,7 +357,6 @@ impl Observation {
         ))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn publish_display(&self, value: DisplayValue) {
         self.activity.display.set(value);
     }
@@ -427,13 +380,9 @@ impl Observation {
             run: None,
             last_start: None,
             pending: None,
-            #[cfg(target_os = "linux")]
             graph_generation: None,
-            #[cfg(target_os = "linux")]
             graph_input: None,
-            #[cfg(target_os = "linux")]
             key_actor: None,
-            #[cfg(target_os = "linux")]
             desktop_actor: None,
         }
     }
@@ -445,12 +394,10 @@ impl Observation {
         true
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn manual_input_gate(&self) -> &std::sync::Mutex<()> {
         &self.activity.manual_input_gate
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn mark_manual_input(&self) {
         self.activity
             .manual_input
@@ -460,13 +407,11 @@ impl Observation {
     pub(super) fn revision(&self) -> u64 {
         self.activity.revision()
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn is_graph_owner(&self, selection: &super::GraphSelection) -> bool {
         Arc::ptr_eq(&self.activity, &selection.activity)
     }
 
     /// Consume only on the selected owner, once, before tail/prompt admission.
-    #[cfg(target_os = "linux")]
     pub(super) fn take_graph_delivery_proof(
         &self,
         proof: &GraphDeliveryProof,
@@ -498,7 +443,6 @@ impl Observation {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn idle_actor(
         &self,
         id: Uuid,
@@ -510,7 +454,6 @@ impl Observation {
         (detect(kind, &screen) == Evidence::ScreenIdle).then_some(actor)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn input_actor(&self, id: Uuid, kind: Kind) -> Option<PinnedActor> {
         let (foreground, image, expires) =
             self.tracker.as_ref()?.actor_of(id, kind, Instant::now())?;
@@ -525,7 +468,6 @@ impl Observation {
     /// Keep a dedicated identity separate from the short-lived tracker ID.
     /// Both the initial capture and each subsequent proof require the current
     /// foreground observation to identify the exact native launch image.
-    #[cfg(target_os = "linux")]
     pub(super) fn desktop_actor(
         &mut self,
         id: Uuid,
@@ -554,7 +496,6 @@ impl Observation {
             .then_some((*desktop_id, actor))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn key_actor(
         &mut self,
         id: Uuid,
@@ -565,7 +506,6 @@ impl Observation {
     }
 
     /// Only after validating a dedicated owner-bound input proof for this id.
-    #[cfg(target_os = "linux")]
     pub(super) fn key_actor_gate(&mut self, id: Uuid) -> Arc<RunSendGate> {
         self.retire_key_actor(Some(id));
         let (_, gate) = self
@@ -574,7 +514,6 @@ impl Observation {
         Arc::clone(gate)
     }
 
-    #[cfg(target_os = "linux")]
     fn retire_key_actor(&mut self, current: Option<Uuid>) {
         if self
             .key_actor
@@ -586,7 +525,6 @@ impl Observation {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn graph_actor(
         &self,
         scope: &Arc<crate::runtime::panes::GraphWrite>,
@@ -604,7 +542,6 @@ impl Observation {
         .then(|| pin.actor.clone())
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn graph_idle_actor(
         &self,
         scope: &Arc<crate::runtime::panes::GraphWrite>,
@@ -620,7 +557,6 @@ impl Observation {
         (detect(kind, &screen) == Evidence::ScreenIdle).then_some(actor)
     }
 
-    #[cfg(target_os = "linux")]
     fn sync_graph_generation(&mut self, generation: GraphGeneration) -> bool {
         if self.graph_generation == Some(generation) {
             return false;
@@ -630,7 +566,6 @@ impl Observation {
         true
     }
 
-    #[cfg(target_os = "linux")]
     fn retire_graph_generation(&mut self) {
         self.graph_input = None;
         self.activity.set_graph_observed(None);
@@ -650,7 +585,6 @@ impl Observation {
         (generation == self.activity.graph_generation()).then_some(state)
     }
 
-    #[cfg(target_os = "linux")]
     fn abandon_graph_observation(&mut self, scope_lost: bool) {
         if scope_lost {
             self.retire_graph_generation();
@@ -663,7 +597,6 @@ impl Observation {
     }
 
     fn clear(&mut self) {
-        #[cfg(target_os = "linux")]
         {
             self.retire_key_actor(None);
             self.graph_input = None;
@@ -674,7 +607,6 @@ impl Observation {
         if let Some(tracker) = &mut self.tracker {
             tracker.invalidate();
         }
-        #[cfg(target_os = "linux")]
         self.activity.display.set(DisplayValue::Unknown);
     }
     pub(super) fn accept(
@@ -691,7 +623,6 @@ impl Observation {
         let graph = target.is_graph_observation();
         let ordinary =
             !graph && !target.is_graph_input() && !target.is_fork_read() && !target.is_completion();
-        #[cfg(target_os = "linux")]
         if let Some(selection) = target.graph_owner_selection()
             && !self.is_graph_owner(selection)
         {
@@ -705,7 +636,6 @@ impl Observation {
             }
             Ok(Capture::Unavailable(status)) => {
                 let target = job.admission.target();
-                #[cfg(target_os = "linux")]
                 if graph {
                     self.abandon_graph_observation(target.graph_scope_lost());
                 }
@@ -726,7 +656,6 @@ impl Observation {
             }
         };
         let target = job.admission.target().clone();
-        #[cfg(target_os = "linux")]
         let (fork_input_ready, muse_fork_ready, copilot_fork_ready) =
             if let Some(scope) = target.completion() {
                 let flags = screen
@@ -758,15 +687,12 @@ impl Observation {
                 ([false; 2], false, false)
             };
         let mut deadline = captured + agents::IO_TIMEOUT;
-        #[cfg(target_os = "linux")]
         if let Some(scope) = target.completion() {
             deadline = deadline.min(scope.deadline());
         }
-        #[cfg(target_os = "linux")]
         let resume_epoch = self.activity.resume_epoch();
         match job.admission.start(self.probe.clone(), deadline) {
             Err(error) => {
-                #[cfg(target_os = "linux")]
                 if graph {
                     self.abandon_graph_observation(target.graph_scope_lost());
                 }
@@ -793,20 +719,15 @@ impl Observation {
                     target,
                     reply: Some(job.reply),
                     screen,
-                    #[cfg(target_os = "linux")]
                     fork_input_ready,
-                    #[cfg(target_os = "linux")]
                     muse_fork_ready,
-                    #[cfg(target_os = "linux")]
                     copilot_fork_ready,
                     foreground,
                     revision: self.revision(),
-                    #[cfg(target_os = "linux")]
                     resume_epoch,
                     captured,
                     observed_at,
                     deadline,
-                    #[cfg(target_os = "linux")]
                     graph_generation: self.graph_generation.unwrap_or_default(),
                 });
             }
@@ -823,7 +744,6 @@ impl Observation {
             self.clear();
             return Err(Failure::Cancelled);
         }
-        #[cfg(target_os = "linux")]
         let generation = self.activity.graph_generation();
         let now = Instant::now();
         if self.pending.is_some()
@@ -853,7 +773,6 @@ impl Observation {
             }
             Err(_) => return Ok(Capture::Unavailable(Status::Unknown)),
         };
-        #[cfg(target_os = "linux")]
         {
             if !admission.target().is_completion()
                 && self.sync_graph_generation(generation)
@@ -863,14 +782,11 @@ impl Observation {
                 tracker.track_graph_for_new_capture();
             }
         }
-        #[cfg(target_os = "linux")]
         let screen = if admission.target().completion().is_some() {
             Screen::capture_visible(terminal).ok()
         } else {
             Screen::capture_observation(terminal).ok()
         };
-        #[cfg(not(target_os = "linux"))]
-        let screen = Screen::capture_observation(terminal).ok();
         Ok(Capture::Ready(
             active,
             screen,
@@ -880,10 +796,7 @@ impl Observation {
         ))
     }
     pub(super) fn deadline(&self) -> Option<Instant> {
-        #[cfg(target_os = "linux")]
         let graph_pin_deadline = self.graph_input.as_ref().map(|pin| pin.actor.expires);
-        #[cfg(not(target_os = "linux"))]
-        let graph_pin_deadline = None;
         [
             self.pending
                 .as_ref()
@@ -901,11 +814,9 @@ impl Observation {
         }
         if let Some(tracker) = &mut self.tracker {
             if tracker.expire(now) {
-                #[cfg(target_os = "linux")]
                 self.activity.display.set(DisplayValue::Unknown);
             }
         }
-        #[cfg(target_os = "linux")]
         if self.graph_input.as_ref().is_some_and(|pin| {
             stopping || now >= pin.actor.expires || pin.scope.strong_count() == 0
         }) {
@@ -923,7 +834,6 @@ impl Observation {
                 && !target.is_graph_input()
                 && !target.is_fork_read()
                 && !target.is_completion();
-            #[cfg(target_os = "linux")]
             if graph {
                 self.abandon_graph_observation(target.graph_scope_lost());
             }
@@ -958,7 +868,6 @@ impl Observation {
         let Some(mut pending) = self.pending.take() else {
             return;
         };
-        #[cfg(target_os = "linux")]
         if pending.target.graph_scope_lost() {
             self.retire_graph_generation();
             return;
@@ -976,7 +885,6 @@ impl Observation {
             return;
         };
         let mut candidate = None;
-        #[cfg(target_os = "linux")]
         let mut resume_evidence = None;
         let checked = (|| {
             pending.target.check()?;
@@ -998,16 +906,12 @@ impl Observation {
             }
             match read? {
                 Read::Snapshot(sample, evidence) => {
-                    #[cfg(target_os = "linux")]
                     {
                         resume_evidence = evidence;
                     }
-                    #[cfg(not(target_os = "linux"))]
-                    let _ = evidence;
                     if sample.foreground() != pending.foreground {
                         return Ok((Status::Stale, None));
                     }
-                    #[cfg(target_os = "linux")]
                     {
                         let generation = self.activity.graph_generation();
                         if !pending.target.is_completion() && pending.graph_generation != generation
@@ -1036,7 +940,6 @@ impl Observation {
                         )
                         .map_err(|_| Failure::Changed)?;
                     let value = prepared.observation();
-                    #[cfg(target_os = "linux")]
                     if let Some((scope, endpoint)) = pending.target.graph_input_scope()
                         && (value
                             .agent()
@@ -1045,7 +948,6 @@ impl Observation {
                     {
                         return Err(Failure::Changed);
                     }
-                    #[cfg(target_os = "linux")]
                     if let Some(proof) = pending.target.graph_delivery_proof()
                         && (value.agent().is_none_or(|agent| {
                             agent.id() != proof.agent
@@ -1070,13 +972,9 @@ impl Observation {
             Reply::new(pending.target.request(), pending.observed_at, status, agent)
                 .map_err(|_| Failure::Internal)
         });
-        #[cfg(target_os = "linux")]
         let mut previous_pin = None;
-        #[cfg(target_os = "linux")]
         let mut previous_fork_pin = None;
-        #[cfg(target_os = "linux")]
         let mut retired_name = None;
-        #[cfg(target_os = "linux")]
         let start_reservation = pending
             .target
             .names_observation()
@@ -1092,7 +990,6 @@ impl Observation {
                 return Err(Failure::Cancelled);
             }
             if Instant::now() >= pending.deadline {
-                #[cfg(target_os = "linux")]
                 if pending.target.names_observation() {
                     let (_, retired) = pending.target.names().observe(
                         pending.target.request(),
@@ -1112,7 +1009,6 @@ impl Observation {
                 .map_err(|_| Failure::Internal)
             } else {
                 let value = prepared?;
-                #[cfg(target_os = "linux")]
                 let value = if pending.target.names_observation()
                     && (!graph || pending.graph_generation == self.activity.graph_generation())
                 {
@@ -1159,7 +1055,6 @@ impl Observation {
                 } else {
                     value
                 };
-                #[cfg(target_os = "linux")]
                 if !pending.target.is_completion()
                     && !pending.target.is_graph_input()
                     && pending.target.graph_delivery_proof().is_none()
@@ -1207,7 +1102,6 @@ impl Observation {
                         evidence,
                     });
                 }
-                #[cfg(target_os = "linux")]
                 if let Some(scope) = pending.target.completion() {
                     if (match scope.kind() {
                         Kind::Claude => pending.fork_input_ready[0],
@@ -1223,7 +1117,6 @@ impl Observation {
                     }
                     return Ok(value);
                 }
-                #[cfg(target_os = "linux")]
                 if let Some(identity) = pending.target.fork_read_identity() {
                     let Some(candidate) = &mut candidate else {
                         return Ok(value);
@@ -1287,7 +1180,6 @@ impl Observation {
                     )
                     .map_err(|_| Failure::Internal);
                 }
-                #[cfg(target_os = "linux")]
                 if let Some(proof) = pending.target.graph_delivery_proof() {
                     let agent = value.agent().ok_or(Failure::Changed)?;
                     let (foreground, image, expires) = candidate
@@ -1322,11 +1214,7 @@ impl Observation {
                     };
                     return Ok(value);
                 }
-                #[cfg(target_os = "linux")]
                 let graph_current = pending.graph_generation == self.activity.graph_generation();
-                #[cfg(not(target_os = "linux"))]
-                let graph_current = false;
-                #[cfg(target_os = "linux")]
                 if let Some((scope, endpoint)) = pending.target.graph_input_scope() {
                     if let Some(agent) = value.agent()
                         && let Some((foreground, image, expires)) = candidate
@@ -1351,7 +1239,6 @@ impl Observation {
                 if (!graph || graph_current)
                     && let Some(prepared) = &mut candidate
                 {
-                    #[cfg(target_os = "linux")]
                     self.retire_key_actor(value.agent().map(|agent| agent.id()));
                     let Some(tracker) = &mut self.tracker else {
                         return Ok(value);
@@ -1360,7 +1247,6 @@ impl Observation {
                     if let Some(agent) = value.agent() {
                         tracker.adopt_display(agent, pending.captured, pending.observed_at);
                     }
-                    #[cfg(target_os = "linux")]
                     if graph_current
                         && pending.graph_generation.enabled()
                         && !pending.target.is_graph_input()
@@ -1379,11 +1265,8 @@ impl Observation {
         });
         // The scalar DTO is adopted under Source's current guard. Wake the receiver only
         // after releasing it, as required by Source's no-notification-under-lock contract.
-        #[cfg(target_os = "linux")]
         drop(previous_fork_pin);
-        #[cfg(target_os = "linux")]
         drop(retired_name);
-        #[cfg(target_os = "linux")]
         let display_value = if ordinary || graph {
             if let Ok(value) = &result {
                 match value.status() {
@@ -1404,13 +1287,11 @@ impl Observation {
             None
         };
         let observed = matches!(&result, Ok(value) if value.status() == Status::Observed);
-        #[cfg(target_os = "linux")]
         if !pending.target.is_completion()
             && pending.graph_generation != self.activity.graph_generation()
         {
             self.retire_graph_generation();
         }
-        #[cfg(target_os = "linux")]
         let delivered = if graph {
             let observation = result.as_ref().ok().and_then(|value| {
                 let agent = value.agent()?;
@@ -1426,10 +1307,7 @@ impl Observation {
         } else {
             reply.send(result)
         };
-        #[cfg(not(target_os = "linux"))]
-        let delivered = reply.send(result);
         if !observed || !delivered {
-            #[cfg(target_os = "linux")]
             if graph {
                 self.abandon_graph_observation(pending.target.graph_scope_lost());
             }
@@ -1437,7 +1315,6 @@ impl Observation {
                 self.clear();
             }
         }
-        #[cfg(target_os = "linux")]
         if delivered && let Some(value) = display_value {
             self.activity.display.set(value);
         }

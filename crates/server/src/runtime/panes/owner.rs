@@ -4,12 +4,10 @@ use super::{
     render::{Publisher, Receiver},
     snapshot::{TextSnapshot, complete},
 };
-#[cfg(target_os = "linux")]
 use sodashitsu_agent_observation::{
     Evidence, Kind, Screen, copilot_fork_composer, detect, editable_composer, muse_fork_composer,
 };
 use sodashitsu_pty::{ExitObserver, ExitReport, Geometry, InputError, Limits, Pty, SpawnSpec};
-#[cfg(target_os = "linux")]
 use sodashitsu_pty::{InputGate, InputWrite};
 use sodashitsu_terminal::{
     CellPixels, LiveConfig, LiveSession, QueryContext, ResponseRole, render::RenderBudget,
@@ -23,10 +21,8 @@ use tokio::{
     sync::{Semaphore, mpsc, oneshot, watch},
     task::JoinHandle,
 };
-#[cfg(target_os = "linux")]
 mod agent_start;
 pub(in crate::runtime) mod observation;
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) use observation::{GraphDeliveryProof, PinnedActor};
 
 pub(super) struct FinalPane {
@@ -48,7 +44,6 @@ enum Control {
     #[cfg(all(test, target_os = "linux"))]
     PauseReadForTest(bool, oneshot::Sender<()>),
     Agent(crate::runtime::agents::Job),
-    #[cfg(target_os = "linux")]
     DisplaySeen {
         grant: ConnectionGrant,
         source: super::Source,
@@ -58,19 +53,16 @@ enum Control {
         sequence: u64,
         reply: oneshot::Sender<Result<()>>,
     },
-    #[cfg(target_os = "linux")]
     GraphDeliveryTake(
         Arc<crate::runtime::panes::GraphDeliveryProof>,
         uuid::Uuid,
         oneshot::Sender<Option<(Kind, PinnedActor, Arc<RunSendGate>, u64)>>,
     ),
-    #[cfg(target_os = "linux")]
     NoticeActor(
         uuid::Uuid,
         Kind,
         oneshot::Sender<Option<(PinnedActor, Arc<RunSendGate>)>>,
     ),
-    #[cfg(target_os = "linux")]
     DesktopActor(
         uuid::Uuid,
         Kind,
@@ -78,38 +70,26 @@ enum Control {
         Instant,
         oneshot::Sender<Option<(uuid::Uuid, PinnedActor)>>,
     ),
-    #[cfg(target_os = "linux")]
     DesktopCandidate(uuid::Uuid, Kind, oneshot::Sender<Option<PinnedActor>>),
-    #[cfg(target_os = "linux")]
     GraphTail(GraphTail),
-    #[cfg(target_os = "linux")]
     RemoteGraphTail(RemoteGraphTail),
-    #[cfg(target_os = "linux")]
     MixedGraphTail(MixedGraphTail),
-    #[cfg(target_os = "linux")]
     AgentKeys(AgentKeyInput),
-    #[cfg(target_os = "linux")]
     ForkInput(super::hub::fork_child::ForkInput),
-    #[cfg(target_os = "linux")]
     StartInput(agent_start::StartInput),
-    #[cfg(target_os = "linux")]
     ApprovalPin(
         Arc<super::GraphWrite>,
         Kind,
         oneshot::Sender<Option<PinnedActor>>,
     ),
-    #[cfg(target_os = "linux")]
     ApprovalReply(ApprovalInput),
-    #[cfg(target_os = "linux")]
     RemoteApprovalReply(RemoteApprovalInput),
     Info(oneshot::Sender<Result<TextSnapshot>>),
     #[cfg(target_os = "linux")]
     PrepareHandoff(oneshot::Sender<Result<(sodashitsu_pty::HandoffFd, String)>>),
-    #[cfg(target_os = "linux")]
     ResumeHandoff,
     Observe(oneshot::Sender<Result<Receiver>>),
     Input(ConnectionGrant, Vec<u8>, oneshot::Sender<Result<usize>>),
-    #[cfg(target_os = "linux")]
     PromptInput(PromptInput),
     Resize(ConnectionGrant, Geometry, oneshot::Sender<Result<bool>>),
     Grid(
@@ -119,7 +99,6 @@ enum Control {
         oneshot::Sender<Result<(&'static str, u64)>>,
     ),
 }
-#[cfg(target_os = "linux")]
 struct GraphTail {
     scope: Arc<super::GraphWrite>,
     lines: usize,
@@ -127,7 +106,6 @@ struct GraphTail {
     reply: oneshot::Sender<Result<GraphMaterial>>,
 }
 
-#[cfg(target_os = "linux")]
 struct MixedGraphTail {
     proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
     scope: Arc<super::graph_delivery::mixed_authority::MixedWrite>,
@@ -137,7 +115,6 @@ struct MixedGraphTail {
     reply: oneshot::Sender<Result<super::hub::graph_remote_input::RemoteTailMaterial>>,
 }
 
-#[cfg(target_os = "linux")]
 struct RemoteGraphTail {
     proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
     scope: Arc<super::hub::graph_remote_input::RemoteSourceAuthority>,
@@ -147,7 +124,6 @@ struct RemoteGraphTail {
     reply: oneshot::Sender<Result<super::hub::graph_remote_input::RemoteTailMaterial>>,
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct GraphMaterial {
     pub lines: Vec<String>,
     scope: Arc<super::GraphWrite>,
@@ -156,14 +132,12 @@ pub(super) struct GraphMaterial {
     reply_revision: Option<u64>,
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(super) struct ApprovalSource {
     pub stamp: sodashitsu_pty::OutputStamp,
     pub revision: u64,
 }
 
-#[cfg(target_os = "linux")]
 impl GraphMaterial {
     pub(super) fn approval_source(&self) -> Option<ApprovalSource> {
         Some(ApprovalSource {
@@ -173,7 +147,6 @@ impl GraphMaterial {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct ApprovalInput {
     pub scope: Arc<super::GraphWrite>,
     pub authority: ApprovalSource,
@@ -185,7 +158,6 @@ pub(super) struct ApprovalInput {
     pub reply: oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
 }
 
-#[cfg(target_os = "linux")]
 pub(super) enum ApprovalSourceScope {
     Remote(Arc<super::hub::graph_remote_input::RemoteSourceAuthority>),
     Mixed(
@@ -193,7 +165,6 @@ pub(super) enum ApprovalSourceScope {
         Arc<RunSendGate>,
     ),
 }
-#[cfg(target_os = "linux")]
 impl ApprovalSourceScope {
     pub fn with_current<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
         match self {
@@ -227,7 +198,6 @@ impl ApprovalSourceScope {
         }
     }
 }
-#[cfg(target_os = "linux")]
 pub(super) struct RemoteApprovalInput {
     pub scope: ApprovalSourceScope,
     pub authority: super::hub::graph_remote_input::PreparedApprovalSource,
@@ -238,10 +208,8 @@ pub(super) struct RemoteApprovalInput {
     pub reply: oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct ApprovalRecipient(mpsc::WeakSender<Control>);
 
-#[cfg(target_os = "linux")]
 impl ApprovalRecipient {
     pub(super) async fn pin(
         &self,
@@ -261,7 +229,6 @@ impl ApprovalRecipient {
     }
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(super) enum PromptAuthority {
     Operator(Arc<super::PromptScope>),
@@ -317,7 +284,6 @@ pub(super) enum PromptAuthority {
     },
 }
 
-#[cfg(target_os = "linux")]
 impl PromptAuthority {
     pub(super) fn graph(material: GraphMaterial, text: Arc<str>) -> Self {
         Self::Graph {
@@ -578,7 +544,6 @@ impl PromptAuthority {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct PromptInput {
     pub scope: PromptAuthority,
     pub current: Arc<InputGate>,
@@ -589,14 +554,12 @@ pub(super) struct PromptInput {
     pub verify: std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>,
     pub reply: oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
 }
-#[cfg(target_os = "linux")]
 impl PromptInput {
     fn reply_with(self, result: Result<sodashitsu_pty::PendingInput>) {
         let _ = self.reply.send(result);
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct AgentKeyInput {
     pub target: sodashitsu_protocol::agent_keys::Target,
     pub binding: super::BindingScope,
@@ -609,7 +572,6 @@ pub(super) struct AgentKeyInput {
     pub reply: oneshot::Sender<Result<sodashitsu_pty::PendingInput>>,
 }
 
-#[cfg(target_os = "linux")]
 impl AgentKeyInput {
     fn reply_with(self, result: Result<sodashitsu_pty::PendingInput>) {
         let _ = self.reply.send(result);
@@ -669,15 +631,12 @@ pub(in crate::runtime) struct BindingRun {
     pub(in crate::runtime) send_gate: Arc<RunSendGate>,
     stop: watch::Receiver<bool>,
     completed: watch::Receiver<Option<Result<ExitReport>>>,
-    #[cfg(target_os = "linux")]
     control: mpsc::WeakSender<Control>,
-    #[cfg(target_os = "linux")]
     activity: Arc<observation::Activity>,
 }
 impl BindingRun {
     /// Resolve a fresh tracker identity to the stable dedicated identity and
     /// physical proof, inside the owner and the manual-input gate.
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) async fn desktop_actor(
         &self,
         tracker_id: uuid::Uuid,
@@ -713,7 +672,6 @@ impl BindingRun {
             .map(|(id, actor)| (id, actor, verified_at))
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn graph_delivery_take(
         &self,
         proof: Arc<crate::runtime::panes::GraphDeliveryProof>,
@@ -726,7 +684,6 @@ impl BindingRun {
             .ok()?;
         receive.await.ok().flatten()
     }
-    #[cfg(target_os = "linux")]
     pub(super) async fn notice_actor(
         &self,
         id: uuid::Uuid,
@@ -739,19 +696,16 @@ impl BindingRun {
             .ok()?;
         receive.await.ok().flatten()
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn manual_input(&self) -> bool {
         self.manual_input_generation() != 0
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn manual_input_generation(&self) -> u64 {
         self.activity
             .manual_input
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn lock_manual_input_generation(
         &self,
         generation: u64,
@@ -760,7 +714,6 @@ impl BindingRun {
         (self.manual_input_generation() == generation).then_some(guard)
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::runtime) fn with_manual_input_generation<T>(
         &self,
         generation: u64,
@@ -777,7 +730,6 @@ impl BindingRun {
             .swap(false, std::sync::atomic::Ordering::AcqRel)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn fork_input(&self, input: super::hub::fork_child::ForkInput) -> Result<()> {
         self.control
             .upgrade()
@@ -786,7 +738,6 @@ impl BindingRun {
             .map_err(control_error)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn notification_input(&self, input: PromptInput) -> Result<()> {
         self.control
             .upgrade()
@@ -818,7 +769,6 @@ impl BindingRun {
         .await
     }
 
-    #[cfg(target_os = "linux")]
     #[allow(clippy::too_many_arguments)]
     pub(in crate::runtime) async fn fork_notice_with_report(
         &self,
@@ -925,21 +875,15 @@ impl BindingRun {
             && !*self.stop.borrow()
             && self.completed.has_changed().is_ok()
             && self.completed.borrow().is_none();
-        #[cfg(target_os = "linux")]
         {
             base && self
                 .control
                 .upgrade()
                 .is_some_and(|sender| !sender.is_closed())
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            base
-        }
     }
 }
 /// Proof issued by the running owner of a selected local pane.
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(in crate::runtime) struct GraphSelection {
     request: sodashitsu_agent_observation::Request,
@@ -948,7 +892,6 @@ pub(in crate::runtime) struct GraphSelection {
     generation: observation::GraphGeneration,
 }
 
-#[cfg(target_os = "linux")]
 impl GraphSelection {
     pub(in crate::runtime) fn request(&self) -> sodashitsu_agent_observation::Request {
         self.request
@@ -1090,15 +1033,12 @@ impl GraphOwnerProbe {
 }
 
 impl Handle {
-    #[cfg(target_os = "linux")]
     pub(super) fn take_resume_candidate(&self) -> Option<observation::ResumeCandidate> {
         self.activity.take_resume()
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn invalidate_resume_candidate(&self) {
         self.activity.invalidate_resume();
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn resume_epoch(&self) -> u64 {
         self.activity.resume_epoch()
     }
@@ -1126,16 +1066,13 @@ impl Handle {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn watch_graph(&self, enabled: bool) {
         self.activity.watch_graph(enabled);
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn bind_graph_run(&self, pane: uuid::Uuid, run: uuid::Uuid) {
         self.activity.bind_graph_run(pane, run);
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn graph_selection(
         &self,
         request: sodashitsu_agent_observation::Request,
@@ -1173,7 +1110,6 @@ impl Handle {
             job.reject(reason);
         }
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn graph_display_for(
         &self,
         graph: sodashitsu_agent_observation::GraphState,
@@ -1194,12 +1130,10 @@ impl Handle {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn display_watch(&self) -> watch::Receiver<observation::DisplayValue> {
         self.activity.display_watch()
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn display_seen(
         &self,
         grant: ConnectionGrant,
@@ -1222,7 +1156,6 @@ impl Handle {
             .map_err(|_| Error::Busy)?;
         received.await.map_err(|_| Error::Closed)?
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn agent_keys(&self, input: AgentKeyInput) {
         if let Err(error) = self.send.try_send(Control::AgentKeys(input)) {
             let result = if matches!(error, mpsc::error::TrySendError::Full(_)) {
@@ -1249,9 +1182,7 @@ impl Handle {
             send_gate: self.send_gate.clone(),
             stop: self.stop.subscribe(),
             completed: self.completed.clone(),
-            #[cfg(target_os = "linux")]
             control: self.send.downgrade(),
-            #[cfg(target_os = "linux")]
             activity: self.activity.clone(),
         }
     }
@@ -1262,7 +1193,6 @@ impl Handle {
         self.directory_hint.get()?.local_path()
     }
     pub fn stop(&self) {
-        #[cfg(target_os = "linux")]
         self.send_gate.close();
         self.activity.stop();
         self.stop.send_replace(true);
@@ -1298,7 +1228,6 @@ impl Handle {
             .map_err(control_error)?;
         receive.await.map_err(|_| Error::Closed)?
     }
-    #[cfg(target_os = "linux")]
     pub(super) fn request_graph_tail(
         &self,
         scope: Arc<super::GraphWrite>,
@@ -1317,7 +1246,6 @@ impl Handle {
         Ok(receive)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn request_mixed_graph_tail(
         &self,
         scope: Arc<super::graph_delivery::mixed_authority::MixedWrite>,
@@ -1340,7 +1268,6 @@ impl Handle {
         Ok(receive)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn request_remote_graph_tail(
         &self,
         scope: Arc<super::hub::graph_remote_input::RemoteSourceAuthority>,
@@ -1385,31 +1312,26 @@ impl Handle {
             .map_err(control_error)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn approval_recipient(&self) -> ApprovalRecipient {
         ApprovalRecipient(self.send.downgrade())
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn approval_reply(&self, input: ApprovalInput) -> Result<()> {
         self.send
             .try_send(Control::ApprovalReply(input))
             .map_err(control_error)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn remote_approval_reply(&self, input: RemoteApprovalInput) -> Result<()> {
         self.send
             .try_send(Control::RemoteApprovalReply(input))
             .map_err(control_error)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn input_tracked(&self, input: PromptInput) {
         self.try_input_tracked(input);
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn try_input_tracked(&self, input: PromptInput) -> bool {
         if let Err(error) = self.send.try_send(Control::PromptInput(input)) {
             let reason = match &error {
@@ -1663,7 +1585,6 @@ impl PreparedStart {
     }
 
     /// Dedicated desktop launches require evidence captured before reaping starts.
-    #[cfg(target_os = "linux")]
     pub(super) async fn activate_native_checked(
         self,
         spec: SpawnSpec,
@@ -1675,7 +1596,6 @@ impl PreparedStart {
             .await
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn activate_fork(
         self,
         spec: SpawnSpec,
@@ -1851,9 +1771,7 @@ impl PreparedStart {
 }
 enum StartLocation {
     Configured(Option<sodashitsu_tasks::InitialLaunch>),
-    #[cfg(target_os = "linux")]
     Native(sodashitsu_tasks::InitialLaunch),
-    #[cfg(target_os = "linux")]
     Fork(super::ForkSource),
 }
 
@@ -1894,32 +1812,22 @@ fn spawn_inner(
     // Holding it in this closure also pins the directory through Command::spawn.
     let initial = match &location {
         StartLocation::Configured(initial) => initial.as_ref(),
-        #[cfg(target_os = "linux")]
         StartLocation::Native(initial) => Some(initial),
-        #[cfg(target_os = "linux")]
         StartLocation::Fork(_) => None,
     };
     if let Some(initial) = initial {
-        #[cfg(target_os = "linux")]
         {
             initial.verify_before_spawn().map_err(|_| Error::Conflict)?;
             spec.program = initial.program().to_owned();
             spec.args = initial.args().to_vec();
             spec.cwd = initial.cwd().to_owned();
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = initial;
-            return Err(Error::Unsupported);
-        }
     }
-    #[cfg(target_os = "linux")]
     let agy_initial = initial.is_some_and(|initial| {
         initial.is_agent(sodashitsu_protocol::agent_kind::AgentKind::Agy)
             || initial.is_typed_resume(sodashitsu_protocol::agent_kind::AgentKind::Grok)
             || initial.is_typed_resume(sodashitsu_protocol::agent_kind::AgentKind::Cursor)
     });
-    #[cfg(target_os = "linux")]
     let limits = Limits {
         tracked_split_bytes: Some(
             sodashitsu_schedules::MAX_ACTION_BYTES
@@ -1929,7 +1837,6 @@ fn spawn_inner(
         ),
         ..Limits::default()
     };
-    #[cfg(target_os = "linux")]
     let project = match &location {
         StartLocation::Fork(source) => Some(source.child_guard(files.directory())?),
         StartLocation::Configured(initial) => initial
@@ -1958,7 +1865,6 @@ fn spawn_inner(
             .transpose()
             .map_err(|_| Error::Conflict)?,
     };
-    #[cfg(target_os = "linux")]
     let pty = if let Some(project) = project {
         use sodashitsu_pty::StartError;
         let native = matches!(&location, StartLocation::Native(_));
@@ -1973,19 +1879,12 @@ fn spawn_inner(
             _ => Error::SpawnFailed,
         })?
     } else {
-        #[cfg(target_os = "linux")]
         if matches!(&location, StartLocation::Native(_)) {
             return Err(Error::Conflict);
         }
         verify()?;
         Pty::spawn(spec, limits).map_err(|_| Error::SpawnFailed)?
     };
-    #[cfg(not(target_os = "linux"))]
-    let pty = {
-        verify()?;
-        Pty::spawn(spec, Limits::default()).map_err(|_| Error::SpawnFailed)?
-    };
-    #[cfg(target_os = "linux")]
     if agy_initial {
         let _ = pty.observation_probe().resource_root_identity(
             std::time::Instant::now() + std::time::Duration::from_millis(200),
@@ -2039,27 +1938,18 @@ fn geometry_context(geometry: Geometry) -> Result<QueryContext> {
 }
 #[derive(Default)]
 struct PromptVerification {
-    #[cfg(target_os = "linux")]
     pending: Option<PromptInput>,
-    #[cfg(target_os = "linux")]
     active: Option<std::sync::Weak<InputGate>>,
-    #[cfg(target_os = "linux")]
     protected_actor: Option<(Kind, bool)>,
-    #[cfg(target_os = "linux")]
     pending_screen: bool,
 }
 
-#[cfg(target_os = "linux")]
 const PROMPT_SUBMIT_DELAY: Duration = Duration::from_secs(1);
-#[cfg(target_os = "linux")]
 const PASTE_BEGIN: &[u8] = b"\x1b[200~";
-#[cfg(target_os = "linux")]
 const PASTE_END: &[u8] = b"\x1b[201~";
-#[cfg(target_os = "linux")]
 const PROMPT_ENTER: &[u8] = b"\r";
 
 impl PromptVerification {
-    #[cfg(target_os = "linux")]
     fn start_fork_input(
         &mut self,
         input: super::hub::fork_child::ForkInput,
@@ -2117,7 +2007,6 @@ impl PromptVerification {
         queued
     }
 
-    #[cfg(target_os = "linux")]
     fn start_approval_reply(
         &mut self,
         input: ApprovalInput,
@@ -2198,7 +2087,6 @@ impl PromptVerification {
         queued
     }
 
-    #[cfg(target_os = "linux")]
     fn start_remote_approval_reply(
         &mut self,
         input: RemoteApprovalInput,
@@ -2287,7 +2175,6 @@ impl PromptVerification {
         queued
     }
 
-    #[cfg(target_os = "linux")]
     fn start_agent_keys(
         &mut self,
         input: AgentKeyInput,
@@ -2365,7 +2252,6 @@ impl PromptVerification {
         queued
     }
 
-    #[cfg(target_os = "linux")]
     fn start(&mut self, input: PromptInput) {
         if input.reply.is_closed() || Instant::now() >= input.deadline {
             input.reply_with(Err(Error::Conflict));
@@ -2377,7 +2263,6 @@ impl PromptVerification {
     }
 
     async fn completed(&mut self) -> Result<()> {
-        #[cfg(target_os = "linux")]
         if let Some(input) = self.pending.as_mut() {
             return tokio::time::timeout_at(input.deadline.into(), &mut input.verify)
                 .await
@@ -2387,7 +2272,6 @@ impl PromptVerification {
     }
 
     fn reject(&mut self) {
-        #[cfg(target_os = "linux")]
         {
             if let Some(input) = self.pending.take() {
                 input.reply_with(Err(Error::Conflict));
@@ -2401,7 +2285,6 @@ impl PromptVerification {
     }
 
     fn changing_screen(&self, resized: bool) {
-        #[cfg(target_os = "linux")]
         if let Some(active) = self.active.as_ref().and_then(std::sync::Weak::upgrade) {
             if resized && self.protected_actor.is_some() {
                 active.revoke();
@@ -2411,12 +2294,10 @@ impl PromptVerification {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn received_output(&mut self) {
         self.pending_screen |= self.protected_actor.is_some();
     }
 
-    #[cfg(target_os = "linux")]
     fn review_output(&mut self, pty: &Pty, terminal: &LiveSession) {
         if !self.pending_screen || !pty.output_consumed() || terminal.next_deadline().is_some() {
             return;
@@ -2449,7 +2330,6 @@ impl PromptVerification {
     }
 
     fn enqueue_manual(&self, pty: &Pty, bytes: &[u8]) -> std::result::Result<(), InputError> {
-        #[cfg(target_os = "linux")]
         if let Some(active) = self.active.as_ref().and_then(std::sync::Weak::upgrade) {
             return pty.try_write_revoking(bytes, &active);
         }
@@ -2465,7 +2345,6 @@ impl PromptVerification {
         observation: &observation::Observation,
         stop: &watch::Receiver<bool>,
     ) -> bool {
-        #[cfg(target_os = "linux")]
         {
             let input = self.pending.take().expect("completed prompt verification");
             let protected = input.scope.protected_text();
@@ -2762,22 +2641,9 @@ impl PromptVerification {
             input.reply_with(result);
             accepted
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (
-                proof,
-                pty,
-                terminal_responses_empty,
-                terminal,
-                observation,
-                stop,
-            );
-            false
-        }
     }
 }
 
-#[cfg(target_os = "linux")]
 fn read_mixed_graph_tail(
     request: &MixedGraphTail,
     observation: &observation::Observation,
@@ -2870,7 +2736,6 @@ fn read_mixed_graph_tail(
         .ok_or(Error::Conflict)
 }
 
-#[cfg(target_os = "linux")]
 fn read_remote_graph_tail(
     request: &RemoteGraphTail,
     observation: &observation::Observation,
@@ -2958,7 +2823,6 @@ fn read_remote_graph_tail(
         .ok_or(Error::Conflict)
 }
 
-#[cfg(target_os = "linux")]
 fn read_graph_tail(
     request: &GraphTail,
     observation: &observation::Observation,
@@ -3241,7 +3105,6 @@ async fn run(
                     }
                 }
             }
-            #[cfg(target_os = "linux")]
             prompt.review_output(&pty, &terminal);
             if pending.is_empty() {
                 pending_since = None;
@@ -3260,7 +3123,6 @@ async fn run(
                 retry,
                 publisher.deadline(),
                 observation.deadline(),
-                #[cfg(target_os = "linux")]
                 grid.as_ref().map(|lease| lease.expires),
             ]
             .into_iter()
@@ -3304,7 +3166,6 @@ async fn run(
                     }
                 }
                 if !terminal.is_poisoned() && terminal.feed(&chunk).is_err(){error=Some("terminal_resource_limit");closing=true;controls.close();pty.stop();}
-                #[cfg(target_os = "linux")]
                 prompt.received_output();
                 if closing { terminal.take_responses(); }
             },
@@ -3330,7 +3191,6 @@ async fn run(
                         let _ = reply.send(());
                     },
                     Some(Control::Agent(job))=>{observation.accept(job,&terminal,&stop);},
-                    #[cfg(target_os = "linux")]
                     Some(Control::DisplaySeen { grant, source, binding, pane, instance, sequence, reply }) => {
                         if reply.is_closed() { continue; }
                         let result = source.with_current_document(|document| {
@@ -3347,22 +3207,18 @@ async fn run(
                         };
                         let _ = reply.send(result);
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::MixedGraphTail(request)) => {
                         let result = read_mixed_graph_tail(&request, &observation, &terminal, &pty);
                         let _ = request.reply.send(result);
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::RemoteGraphTail(request)) => {
                         let result = read_remote_graph_tail(&request, &observation, &terminal, &pty);
                         let _ = request.reply.send(result);
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::GraphTail(request)) => {
                         let result = read_graph_tail(&request, &observation, &terminal, &pty);
                         let _ = request.reply.send(result);
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::AgentKeys(input)) => {
                         if prompt.start_agent_keys(input, &pty, &terminal, pending.is_empty(), &mut observation) && !observation.changed() {
                             closing = true;
@@ -3370,7 +3226,6 @@ async fn run(
                             pty.stop();
                         }
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::StartInput(input)) => {
                         if prompt.start_shell_input(input, &pty, &terminal, pending.is_empty()) && !observation.changed() {
                             closing = true;
@@ -3378,7 +3233,6 @@ async fn run(
                             pty.stop();
                         }
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::ForkInput(input)) => {
                         if prompt.start_fork_input(input, &pty, pending.is_empty()) && !observation.changed() {
                             closing = true;
@@ -3386,12 +3240,10 @@ async fn run(
                             pty.stop();
                         }
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::ApprovalPin(scope, kind, reply)) => {
                         let endpoint = super::GraphEndpoint::Destination;
                         let _ = reply.send(observation.graph_actor(&scope, endpoint, kind));
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::GraphDeliveryTake(proof, agent, reply)) => {
                         let result = observation.take_graph_delivery_proof(&proof).map(|(kind, pin)| {
                             let gate = observation.key_actor_gate(agent);
@@ -3399,28 +3251,23 @@ async fn run(
                         });
                         let _ = reply.send(result);
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::NoticeActor(id, kind, reply)) => {
                         let _ = reply.send(observation.key_actor(id, kind));
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::DesktopActor(id, kind, image, verified_at, reply)) => {
                         let result = (verified_at.elapsed() < sodashitsu_pty::INPUT_PROOF_FRESHNESS)
                             .then(|| observation.desktop_actor(id, kind, &image))
                             .flatten();
                         let _ = reply.send(result);
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::DesktopCandidate(id, kind, reply)) => {
                         let _ = reply.send(observation.input_actor(id, kind));
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::RemoteApprovalReply(input)) => {
                         if prompt.start_remote_approval_reply(input, &pty, &terminal, pending.is_empty(), &observation) && !observation.changed() {
                             closing = true; controls.close(); pty.stop();
                         }
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::ApprovalReply(input)) => {
                         if prompt.start_approval_reply(input, &pty, &terminal, pending.is_empty(), &observation) && !observation.changed() {
                             closing = true;
@@ -3444,7 +3291,6 @@ async fn run(
                             });
                         let _ = reply.send(result);
                     }
-                    #[cfg(target_os = "linux")]
                     Some(Control::ResumeHandoff) => {
                         pty.resume();
                     }
@@ -3455,10 +3301,8 @@ async fn run(
                     }
                     Some(Control::Input(grant,bytes,reply))=>{
                         let result=if grant.check().is_err(){Err(Error::Unauthorized)}else if bytes.is_empty()||bytes.len()>8192 {Err(Error::InvalidInput)} else if !pending.is_empty(){Err(Error::Busy)}else{
-                            #[cfg(target_os = "linux")]
                             let _manual = observation.manual_input_gate().lock().unwrap_or_else(|error| error.into_inner());
                             let result = prompt.enqueue_manual(&pty,&bytes).map(|_|bytes.len()).map_err(input_error);
-                            #[cfg(target_os = "linux")]
                             if result.is_ok() { observation.mark_manual_input(); }
                             result
                         };
@@ -3472,16 +3316,12 @@ async fn run(
                         }
                         let _ = reply.send(result);
                     },
-                    #[cfg(target_os = "linux")]
                     Some(Control::PromptInput(input)) => prompt.start(input),
                     Some(Control::Resize(grant,geometry,reply))=>{
                         let result = if grant.check().is_err() { Err(Error::Unauthorized) }
                         else if validate_grid(&terminal, geometry).is_err() { Err(Error::InvalidInput) }
                         else {
-                            #[cfg(target_os = "linux")]
                             let deferred = if let Some(lease) = grid.as_mut() { lease.ordinary = Some((grant,geometry)); true } else { false };
-                            #[cfg(not(target_os = "linux"))]
-                            let deferred = false;
                             if deferred { Ok(false) } else {
                                 apply_grid(&mut pty,&mut terminal,&mut context,&mut prompt,&mut publisher,geometry).map(|()| true)
                             }
@@ -3563,57 +3403,43 @@ async fn run(
             #[cfg(all(test, target_os = "linux"))]
             Control::PauseReadForTest(_, _) => {}
             Control::Agent(job) => job.reject(crate::runtime::agents::Failure::Cancelled),
-            #[cfg(target_os = "linux")]
             Control::DisplaySeen { reply, .. } => {
                 let _ = reply.send(Err(Error::Closed));
             }
-            #[cfg(target_os = "linux")]
             Control::MixedGraphTail(request) => {
                 let _ = request.reply.send(Err(Error::Closed));
             }
-            #[cfg(target_os = "linux")]
             Control::RemoteGraphTail(request) => {
                 let _ = request.reply.send(Err(Error::Closed));
             }
-            #[cfg(target_os = "linux")]
             Control::GraphTail(request) => {
                 let _ = request.reply.send(Err(Error::Closed));
             }
-            #[cfg(target_os = "linux")]
             Control::AgentKeys(input) => input.reply_with(Err(Error::Conflict)),
-            #[cfg(target_os = "linux")]
             Control::StartInput(input) => {
                 let _ = input.reply.send(Err(Error::Conflict));
             }
-            #[cfg(target_os = "linux")]
             Control::ForkInput(input) => {
                 let _ = input.reply.send(Err(Error::Conflict));
             }
-            #[cfg(target_os = "linux")]
             Control::ApprovalPin(_, _, reply) => {
                 let _ = reply.send(None);
             }
-            #[cfg(target_os = "linux")]
             Control::GraphDeliveryTake(_, _, reply) => {
                 let _ = reply.send(None);
             }
-            #[cfg(target_os = "linux")]
             Control::NoticeActor(_, _, reply) => {
                 let _ = reply.send(None);
             }
-            #[cfg(target_os = "linux")]
             Control::DesktopActor(_, _, _, _, reply) => {
                 let _ = reply.send(None);
             }
-            #[cfg(target_os = "linux")]
             Control::DesktopCandidate(_, _, reply) => {
                 let _ = reply.send(None);
             }
-            #[cfg(target_os = "linux")]
             Control::ApprovalReply(input) => {
                 let _ = input.reply.send(Err(Error::Conflict));
             }
-            #[cfg(target_os = "linux")]
             Control::RemoteApprovalReply(input) => {
                 let _ = input.reply.send(Err(Error::Conflict));
             }
@@ -3627,7 +3453,6 @@ async fn run(
             Control::Input(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }
-            #[cfg(target_os = "linux")]
             Control::PromptInput(input) => input.reply_with(Err(Error::Conflict)),
             Control::Grid(_, _, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
@@ -3639,7 +3464,6 @@ async fn run(
             Control::PrepareHandoff(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }
-            #[cfg(target_os = "linux")]
             Control::ResumeHandoff => {}
         }
     }

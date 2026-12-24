@@ -12,7 +12,6 @@ pub use detect::{
 };
 pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
-#[cfg(target_os = "linux")]
 pub use tracker::ReadinessIdentity;
 pub use tracker::{DisplayState, GraphState, Observation, Tracker};
 
@@ -30,13 +29,25 @@ pub fn reporting_process(
 }
 
 /// A validated resume identifier from the unique selected foreground provider.
-#[cfg(target_os = "linux")]
 pub enum ResumeSession {
     Muse(Option<sodashitsu_protocol::agent_report::MuseSessionId>),
     Agy(Option<sodashitsu_protocol::agent_report::AgySessionId>),
     Copilot(Option<sodashitsu_protocol::agent_report::CopilotSessionId>),
     Grok(Option<sodashitsu_protocol::agent_report::GrokSessionId>),
     Cursor(Option<sodashitsu_protocol::agent_report::CursorSessionId>),
+}
+#[cfg(not(target_os = "linux"))]
+pub fn resume_candidate(
+    _sample: &sodashitsu_pty::ObservationSample,
+    _deadline: std::time::Instant,
+) -> Option<
+    Option<(
+        ResumeSession,
+        sodashitsu_pty::ProcessObservation,
+        sodashitsu_pty::ProcessImage,
+    )>,
+> {
+    Some(None)
 }
 #[cfg(target_os = "linux")]
 pub fn resume_candidate(
