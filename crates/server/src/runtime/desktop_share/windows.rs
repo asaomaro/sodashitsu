@@ -459,7 +459,7 @@ pub(super) async fn run_windows(
                             format: "image/jpeg".to_owned(),
                             capture_ms: f64::from(capture_ms),
                             encode_ms: f64::from(encode_ms),
-                            timing: Some("native".to_owned()),
+                            timing: Some("measured".to_owned()),
                             source_input_seq: Some(last_input_seq),
                         };
                         if let Ok(packet) = info.packet(&jpeg, options.width)
