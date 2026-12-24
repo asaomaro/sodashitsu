@@ -406,11 +406,8 @@ pub(super) async fn finish_services(
         .map_err(|_| Error::ShutdownIncomplete)?;
     #[cfg(target_os = "linux")]
     let notifications = shared.notifications.drain().await;
-    #[cfg(target_os = "linux")]
     let git_history = shared.git_history.drain().await;
-    #[cfg(target_os = "linux")]
     let agent_usage = shared.agent_usage.drain().await;
-    #[cfg(target_os = "linux")]
     let resource_monitor = shared.resource_monitor.drain().await;
     #[cfg(target_os = "linux")]
     let session_tools = shared.session_tools.drain().await;
@@ -466,11 +463,8 @@ pub(super) async fn finish_services(
     previews.map_err(|_| Error::ShutdownIncomplete)?;
     #[cfg(target_os = "linux")]
     notifications?;
-    #[cfg(target_os = "linux")]
     git_history?;
-    #[cfg(target_os = "linux")]
     agent_usage?;
-    #[cfg(target_os = "linux")]
     resource_monitor?;
     #[cfg(target_os = "linux")]
     work_transfer?;

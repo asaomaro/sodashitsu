@@ -218,8 +218,7 @@ mod tests {
     }
 }
 fn key(path: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    let hash = Sha256::digest(path.as_os_str().as_bytes());
+    let hash = Sha256::digest(&super::os_str_bytes(path.as_os_str()));
     hash[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 fn ms(meta: Metadata) -> i64 {

@@ -68,12 +68,21 @@ fn now_ms() -> Option<u64> {
     .filter(|n| *n <= 9_007_199_254_740_991)
 }
 fn key(home: &Path) -> Option<String> {
-    let mut bytes = Vec::new();
-    File::open("/proc/sys/kernel/hostname")
+    #[cfg(unix)]
+    let mut bytes = {
+        let mut bytes = Vec::new();
+        File::open("/proc/sys/kernel/hostname")
+            .ok()?
+            .take(257)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        bytes
+    };
+    #[cfg(not(unix))]
+    let mut bytes = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
         .ok()?
-        .take(257)
-        .read_to_end(&mut bytes)
-        .ok()?;
+        .into_bytes();
     while matches!(bytes.last(), Some(b'\n' | b'\r')) {
         bytes.pop();
     }

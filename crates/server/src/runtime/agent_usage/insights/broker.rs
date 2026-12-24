@@ -183,15 +183,22 @@ impl Broker {
                 super::index_slice::evict(ctx, &f, &g, &mut opened, &q, &range, &labels, now)
             } else {
                 let mut muse_reader =
-                    |session: &sodashitsu_protocol::agent_report::MuseSessionId,
-                     remaining: Duration| {
-                        crate::runtime::muse_msp::read_insight_tools(
-                            ctx,
-                            &search,
-                            sources.muse_data_home()?,
-                            session,
-                            remaining,
-                        )
+                    |_session: &sodashitsu_protocol::agent_report::MuseSessionId,
+                     _remaining: Duration| {
+                        #[cfg(target_os = "linux")]
+                        {
+                            crate::runtime::muse_msp::read_insight_tools(
+                                ctx,
+                                &search,
+                                sources.muse_data_home()?,
+                                _session,
+                                _remaining,
+                            )
+                        }
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            None
+                        }
                     };
                 super::index_slice::ingest(
                     ctx,

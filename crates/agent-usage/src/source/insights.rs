@@ -11,7 +11,6 @@ use sha2::{Digest, Sha256};
 use sodashitsu_persist::{Result, operation::Context};
 use std::{
     ffi::OsString,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 const WINDOW: usize = 2 * 1024 * 1024;
@@ -80,7 +79,7 @@ fn session(
     parent: Option<&str>,
     project: &str,
 ) -> Session {
-    let account = digest(root.as_os_str().as_bytes());
+    let account = digest(&super::os_str_bytes(root.as_os_str()));
     let prefix = match kind {
         Kind::Claude => "Claude",
         Kind::Codex => "Codex",
@@ -121,9 +120,9 @@ fn candidate(
     else {
         return Ok(());
     };
-    let mut path = parent.path().as_os_str().as_bytes().to_vec();
+    let mut path = super::os_str_bytes(parent.path().as_os_str()).into_owned();
     path.push(b'/');
-    path.extend_from_slice(name.as_os_str().as_bytes());
+    path.extend_from_slice(&super::os_str_bytes(name.as_os_str()));
     out.push(Candidate {
         parent: parent.path().to_owned(),
         directory: parent.identity(),

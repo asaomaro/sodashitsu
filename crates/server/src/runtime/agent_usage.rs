@@ -1,19 +1,26 @@
 //! Own reads from an authenticated current pane's agent record.
 mod account_cost;
 pub(in crate::runtime) mod accounts;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod codex_children;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod codex_control;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod codex_selected;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod cursor_children;
 mod history;
 mod insights;
+#[cfg(target_os = "linux")]
 mod muse_metadata;
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod provider_children;
 
+#[cfg(target_os = "linux")]
+use super::panes::BindingScope;
 use super::{
     agents::{self, Failure, Result},
     lifecycle::{Clients, Status},
-    panes::BindingScope,
 };
 use sodashitsu_agent_usage::Sources;
 use sodashitsu_persist::{
@@ -35,6 +42,7 @@ const CAPACITY: u32 = 2;
 const TIME: Duration = Duration::from_secs(4);
 pub(super) const REQUEST_BYTES: usize = 1024;
 
+#[cfg(target_os = "linux")]
 type RecordRead<T> = Result<(T, BindingScope)>;
 
 pub(super) fn deadline() -> Instant {
@@ -51,7 +59,9 @@ pub(super) struct Broker {
     accounts: accounts::Cache,
     insights: insights::Reader,
     account_cost: account_cost::Cache,
+    #[cfg(target_os = "linux")]
     codex_children: codex_children::Cache,
+    #[cfg(target_os = "linux")]
     pub(in crate::runtime) codex_control: Arc<codex_control::Ledger>,
     #[cfg(test)]
     fixture: std::sync::Mutex<Option<Arc<Sources>>>,
@@ -75,7 +85,9 @@ impl Broker {
             accounts: accounts::Cache::new(),
             insights: insights::Reader::new(),
             account_cost: account_cost::Cache::new(),
+            #[cfg(target_os = "linux")]
             codex_children: codex_children::Cache::new(),
+            #[cfg(target_os = "linux")]
             codex_control: Arc::new(codex_control::Ledger::default()),
             #[cfg(test)]
             fixture: std::sync::Mutex::new(None),
@@ -98,6 +110,7 @@ impl Broker {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) async fn read(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -108,6 +121,7 @@ impl Broker {
             .map(|(reading, _)| reading)
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) async fn read_current(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -161,6 +175,7 @@ impl Broker {
         .await
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) async fn conversation(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -191,6 +206,7 @@ impl Broker {
         Ok((page.ok_or(Failure::NotFound)?, scope))
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) async fn child_transcript(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -211,6 +227,7 @@ impl Broker {
         .await
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) async fn child_usage(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -234,6 +251,7 @@ impl Broker {
         .await
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) async fn todos(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -277,6 +295,7 @@ impl Broker {
         }
     }
 
+    #[cfg(target_os = "linux")]
     async fn read_record<T: Send + 'static>(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -294,6 +313,7 @@ impl Broker {
         receive.await.map_err(|_| Failure::Internal)?
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) async fn read_summary_record<T: Send + 'static>(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -320,6 +340,7 @@ impl Broker {
         result
     }
 
+    #[cfg(target_os = "linux")]
     fn start_record_read<T: Send + 'static>(
         self: &Arc<Self>,
         scope: BindingScope,
@@ -383,6 +404,7 @@ impl Broker {
             .map_err(persist_failure)
     }
 
+    #[cfg(target_os = "linux")]
     async fn run<T: Send + 'static>(
         self: Arc<Self>,
         scope: BindingScope,
@@ -454,6 +476,7 @@ impl Broker {
     }
 }
 
+#[cfg(target_os = "linux")]
 async fn stale(revocations: &mut watch::Receiver<()>, scope: &BindingScope) {
     while scope.check_report().is_ok() {
         if revocations.changed().await.is_err() {
@@ -570,6 +593,7 @@ impl Broker {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Broker {
     /// The operation owns the guard and launcher until process-group cleanup.
     pub(in crate::runtime) async fn muse_fork(
@@ -614,6 +638,7 @@ impl Broker {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Broker {
     /// Copilot uses the same owned IO pool, reservation and physical cleanup
     /// boundary as Muse, with a closed provider-specific RPC sequence.

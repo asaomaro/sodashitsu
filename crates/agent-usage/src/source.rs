@@ -96,12 +96,26 @@ pub struct Sources {
     after_catalogue_open: std::sync::Mutex<Option<AfterOpen>>,
 }
 
+pub(crate) fn os_str_bytes(s: &std::ffi::OsStr) -> std::borrow::Cow<'_, [u8]> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        std::borrow::Cow::Borrowed(s.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        match s.to_string_lossy() {
+            std::borrow::Cow::Borrowed(str_ref) => std::borrow::Cow::Borrowed(str_ref.as_bytes()),
+            std::borrow::Cow::Owned(owned) => std::borrow::Cow::Owned(owned.into_bytes()),
+        }
+    }
+}
+
 impl Sources {
     /// Internal home of the selected Copilot session-state root.
     pub fn copilot_home(&self) -> Option<&Path> {
-        use std::os::unix::ffi::OsStrExt;
         let home = self.copilot.as_deref()?.parent()?;
-        let bytes = home.as_os_str().as_bytes();
+        let bytes = os_str_bytes(home.as_os_str());
         (home.is_absolute()
             && bytes.len() <= 4096
             && !bytes.contains(&0)
@@ -112,9 +126,8 @@ impl Sources {
     }
     /// Configured data home for the internal Muse provider process; never a client-supplied path.
     pub fn muse_data_home(&self) -> Option<&Path> {
-        use std::os::unix::ffi::OsStrExt;
         let data = self.muse.as_deref()?.parent()?.parent()?;
-        let bytes = data.as_os_str().as_bytes();
+        let bytes = os_str_bytes(data.as_os_str());
         (data.is_absolute()
             && bytes.len() <= 4096
             && !bytes.contains(&0)

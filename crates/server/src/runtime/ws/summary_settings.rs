@@ -1,10 +1,16 @@
 //! Per-management-connection interest and bounded in-flight settings save.
+#[cfg(not(target_os = "linux"))]
+use super::{ClientLease, Error, Method, Request, Shared, WebSocket};
+#[cfg(target_os = "linux")]
 use super::{
     ClientLease, Error, Method, Request, Shared, WebSocket, encode, graph, publication, wait_writer,
 };
 use crate::runtime::lifecycle::ConnectionGrant;
 use serde_json::json;
-use sodashitsu_protocol::agent_summary::{ModelOptionsRequest, SetSettings, SettingsSnapshot};
+#[cfg(target_os = "linux")]
+use sodashitsu_protocol::agent_summary::ModelOptionsRequest;
+use sodashitsu_protocol::agent_summary::{SetSettings, SettingsSnapshot};
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 use tokio::sync::{oneshot, watch};
 
@@ -16,6 +22,7 @@ pub(super) struct Screen {
         ConnectionGrant,
         oneshot::Receiver<super::super::Result<SettingsSnapshot>>,
     )>,
+    #[cfg(target_os = "linux")]
     models: Option<(
         u32,
         ConnectionGrant,
@@ -26,33 +33,57 @@ pub(super) struct Screen {
 pub(super) enum Event {
     Changed(Option<SettingsSnapshot>),
     Saved(super::super::Result<SettingsSnapshot>),
+    #[cfg(target_os = "linux")]
     Models(super::super::Result<crate::runtime::agent_summary::catalog::Options>),
 }
 
 impl Screen {
     pub(super) async fn next(&mut self) -> Event {
-        tokio::select! {
-            value = async {
-                match &mut self.watch {
-                    Some((_, watch)) => match watch.changed().await {
-                        Ok(()) => Some(watch.borrow_and_update().clone()),
-                        Err(_) => None,
-                    },
-                    None => std::future::pending().await,
-                }
-            } => Event::Changed(value),
-            value = async {
-                match &mut self.pending {
-                    Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
-                    None => std::future::pending().await,
-                }
-            } => Event::Saved(value),
-            value = async {
-                match &mut self.models {
-                    Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
-                    None => std::future::pending().await,
-                }
-            } => Event::Models(value),
+        #[cfg(target_os = "linux")]
+        {
+            tokio::select! {
+                value = async {
+                    match &mut self.watch {
+                        Some((_, watch)) => match watch.changed().await {
+                            Ok(()) => Some(watch.borrow_and_update().clone()),
+                            Err(_) => None,
+                        },
+                        None => std::future::pending().await,
+                    }
+                } => Event::Changed(value),
+                value = async {
+                    match &mut self.pending {
+                        Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
+                        None => std::future::pending().await,
+                    }
+                } => Event::Saved(value),
+                value = async {
+                    match &mut self.models {
+                        Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
+                        None => std::future::pending().await,
+                    }
+                } => Event::Models(value),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            tokio::select! {
+                value = async {
+                    match &mut self.watch {
+                        Some((_, watch)) => match watch.changed().await {
+                            Ok(()) => Some(watch.borrow_and_update().clone()),
+                            Err(_) => None,
+                        },
+                        None => std::future::pending().await,
+                    }
+                } => Event::Changed(value),
+                value = async {
+                    match &mut self.pending {
+                        Some((_, _, rx)) => rx.await.unwrap_or(Err(Error::Unavailable)),
+                        None => std::future::pending().await,
+                    }
+                } => Event::Saved(value),
+            }
         }
     }
 
@@ -90,6 +121,7 @@ impl Screen {
                     self.pending = Some((id, grant, rx));
                     Ok(None)
                 }
+                #[cfg(target_os = "linux")]
                 Method::AgentSummaryModelOptions => {
                     if self.models.is_some() {
                         return Err(Error::Busy);
@@ -126,6 +158,8 @@ impl Screen {
                     self.models = Some((id, grant, rx));
                     Ok(None)
                 }
+                #[cfg(not(target_os = "linux"))]
+                Method::AgentSummaryModelOptions => Err(Error::Unavailable),
                 _ => Err(Error::InvalidInput),
             }
         })();
@@ -141,7 +175,7 @@ impl Screen {
                 .await
             }
             Ok(None) => Ok(()),
-            Err(error) => graph::reject(id, error, socket, shared, lease).await,
+            Err(error) => reject(id, error, socket, shared, lease).await,
         }
     }
 
@@ -174,9 +208,10 @@ impl Screen {
                         )
                         .await
                     }
-                    Err(error) => graph::reject(id, error, socket, shared, lease).await,
+                    Err(error) => reject(id, error, socket, shared, lease).await,
                 }
             }
+            #[cfg(target_os = "linux")]
             Event::Models(result) => {
                 let (id, grant, _) = self.models.take().ok_or(())?;
                 match result {
@@ -190,10 +225,28 @@ impl Screen {
                         )
                         .await
                     }
-                    Err(error) => graph::reject(id, error, socket, shared, lease).await,
+                    Err(error) => reject(id, error, socket, shared, lease).await,
                 }
             }
         }
+    }
+}
+
+async fn reject(
+    id: u32,
+    error: Error,
+    socket: &mut WebSocket,
+    shared: &Shared,
+    lease: &mut ClientLease,
+) -> Result<(), ()> {
+    #[cfg(target_os = "linux")]
+    {
+        graph::reject(id, error, socket, shared, lease).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let reply = json!({"id": id, "error": {"code": super::category(error)}});
+        super::json_send(socket, shared, lease, &reply, super::FRAME_BYTES).await
     }
 }
 
@@ -204,19 +257,27 @@ async fn send(
     grant: ConnectionGrant,
     value: serde_json::Value,
 ) -> Result<(), ()> {
-    let encoded = encode(&value, super::FRAME_BYTES)?;
-    wait_writer(socket, lease).await?;
-    publication::queue_connection(
-        socket,
-        shared,
-        grant,
-        Instant::now() + Duration::from_secs(3),
-        encoded,
-    )
-    .map_err(|_| ())?
-    .map_err(|_| ())?
-    .flush(socket, lease)
-    .await
+    #[cfg(target_os = "linux")]
+    {
+        let encoded = encode(&value, super::FRAME_BYTES)?;
+        wait_writer(socket, lease).await?;
+        publication::queue_connection(
+            socket,
+            shared,
+            grant,
+            Instant::now() + Duration::from_secs(3),
+            encoded,
+        )
+        .map_err(|_| ())?
+        .map_err(|_| ())?
+        .flush(socket, lease)
+        .await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = grant;
+        super::json_send(socket, shared, lease, &value, super::FRAME_BYTES).await
+    }
 }
 
 #[cfg(test)]

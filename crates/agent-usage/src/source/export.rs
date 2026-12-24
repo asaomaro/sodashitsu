@@ -17,9 +17,37 @@ use std::{
     collections::BTreeSet,
     fs::File,
     io::{self, Write},
-    os::unix::fs::FileExt,
     path::Path,
 };
+
+fn read_exact_at_cross(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.read_exact_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        let mut pos = 0;
+        while pos < buf.len() {
+            let n = file.seek_read(&mut buf[pos..], offset + pos as u64)?;
+            if n == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "failed to fill whole buffer",
+                ));
+            }
+            pos += n;
+        }
+        Ok(())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (file, buf, offset);
+        Err(io::Error::new(io::ErrorKind::Unsupported, "unsupported"))
+    }
+}
 
 const MEMORY_ENTRIES: usize = 1024;
 const MEMORY_NAME_BYTES: usize = 128 * 1024;
@@ -121,7 +149,7 @@ pub fn verify_transfer(context: &Context, file: &File, manifest: &Manifest) -> R
     let mut read = |offset, count| {
         context.ensure_live()?;
         let mut window = vec![0; count];
-        file.read_exact_at(&mut window, offset)
+        read_exact_at_cross(file, &mut window, offset)
             .map_err(|e| Error::from_io(e, Stage::Read))?;
         context.ensure_live()?;
         Ok(window)

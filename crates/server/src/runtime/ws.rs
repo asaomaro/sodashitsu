@@ -63,7 +63,6 @@ pub(super) use preview::remote_channel::serve as serve_managed_preview;
 pub(super) mod publication;
 #[cfg(target_os = "linux")]
 mod questions;
-#[cfg(target_os = "linux")]
 mod summary_settings;
 #[cfg(target_os = "linux")]
 mod transfer;
@@ -1146,7 +1145,6 @@ pub(super) async fn run(
     let mut agent_keys_pending = None;
     #[cfg(target_os = "linux")]
     let mut agent_start_name_lease = None;
-    #[cfg(target_os = "linux")]
     let mut summary_settings = summary_settings::Screen::default();
     #[cfg(target_os = "linux")]
     let mut agent_display = agent_display::Screen::default();
@@ -1235,10 +1233,7 @@ pub(super) async fn run(
     type GraphResultEvent = graph::runs::Event;
     #[cfg(not(target_os = "linux"))]
     type GraphResultEvent = ();
-    #[cfg(target_os = "linux")]
     type SummarySettingsEvent = summary_settings::Event;
-    #[cfg(not(target_os = "linux"))]
-    type SummarySettingsEvent = ();
     type WebPreferencesEvent = web_preferences::Event;
     enum Event {
         AgentDisplay,
@@ -1356,12 +1351,7 @@ pub(super) async fn run(
                 }=>Event::AgentDisplay,
                 value=resource_screen.next()=>Event::Resource(value),
                 value=display_updates.changed()=>Event::Display(value.is_ok()),
-                value=async {
-                    #[cfg(target_os = "linux")]
-                    { summary_settings.next().await }
-                    #[cfg(not(target_os = "linux"))]
-                    { std::future::pending().await }
-                }=>Event::SummarySettings(value),
+                value=summary_settings.next()=>Event::SummarySettings(value),
                 value=web_preferences.next()=>Event::WebPreferences(value),
                 value=async { match &mut custom_watch { Some(watch) => watch.changed().await.is_ok(), None => std::future::pending().await } }=>Event::CustomCommandsChanged(value),
                 value=async {
@@ -1465,10 +1455,9 @@ pub(super) async fn run(
                     break;
                 }
             }
-            Event::SummarySettings(_value) => {
-                #[cfg(target_os = "linux")]
+            Event::SummarySettings(value) => {
                 if summary_settings
-                    .deliver(_value, &mut socket, &shared, &mut lease)
+                    .deliver(value, &mut socket, &shared, &mut lease)
                     .await
                     .is_err()
                 {
@@ -1930,17 +1919,13 @@ pub(super) async fn run(
                     | Method::GraphPaneContinue => sodashitsu_protocol::graph_pane::MAX_BYTES,
                     #[cfg(target_os = "linux")]
                     Method::GraphArrangementMove => graph::ARRANGEMENT_MOVE_BYTES,
-                    #[cfg(target_os = "linux")]
-                    Method::AgentSessions => history::LIST_INPUT_BYTES,
-                    #[cfg(target_os = "linux")]
+                    Method::AgentSessions => 2048,
                     Method::AgentUsageAccountCost => {
                         sodashitsu_protocol::agent_usage_account_cost::REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::AgentUsageInsights => {
                         sodashitsu_protocol::agent_usage_insights::REQUEST_BYTES
                     }
-                    #[cfg(target_os = "linux")]
                     Method::AgentUsageAccounts => {
                         sodashitsu_protocol::agent_usage_accounts::REQUEST_BYTES
                     }
@@ -1956,12 +1941,12 @@ pub(super) async fn run(
                     Method::WebPreferencesGet => 2048,
                     #[cfg(target_os = "linux")]
                     Method::AgentUsageAnalysisGenerate => 4096,
+                    Method::AgentSummarySettingsGet
+                    | Method::AgentSummarySettingsSet
+                    | Method::AgentSummaryModelOptions => 2048,
                     #[cfg(target_os = "linux")]
                     Method::AgentSummary
                     | Method::AgentSummaryCached
-                    | Method::AgentSummarySettingsGet
-                    | Method::AgentSummarySettingsSet
-                    | Method::AgentSummaryModelOptions
                     | Method::NotificationSummary => 2048,
                     #[cfg(target_os = "linux")]
                     Method::NotificationReplyStatus => 2048,
@@ -2362,7 +2347,6 @@ pub(super) async fn run(
                     }
                     continue;
                 }
-                #[cfg(target_os = "linux")]
                 if matches!(
                     request.method,
                     Method::AgentSummarySettingsGet
@@ -2642,6 +2626,122 @@ pub(super) async fn run(
                     {
                         shared.work_transfer.owner_left(lease.id());
                         return;
+                    }
+                    continue;
+                }
+                #[cfg(not(target_os = "linux"))]
+                if matches!(
+                    request.method,
+                    Method::AgentSessions
+                        | Method::AgentUsageAccounts
+                        | Method::AgentUsageInsights
+                        | Method::AgentUsageAccountCost
+                ) {
+                    let id = request.id;
+                    let result: Result<String, &'static str> = match lease.grant(&shared.auth) {
+                        Err(_) => Err("authentication_required"),
+                        Ok(connection) if !connection.is_normal_for(&shared.clients) => {
+                            Err("authentication_required")
+                        }
+                        Ok(connection) => {
+                            let deadline = super::agent_usage::deadline();
+                            match request.method {
+                                Method::AgentUsageAccountCost => {
+                                    if let Some(key) = request.params.as_ref().and_then(
+                                        sodashitsu_protocol::agent_usage_account_cost::request,
+                                    ) {
+                                        shared
+                                            .agent_usage
+                                            .account_cost(connection, key, deadline)
+                                            .await
+                                            .map_err(|_| "unavailable")
+                                            .and_then(|(cost, _)| {
+                                                cost.encode(id).map_err(|_| "internal")
+                                            })
+                                    } else {
+                                        Err("invalid_request")
+                                    }
+                                }
+                                Method::AgentUsageInsights => {
+                                    if let Some(params) = request.params.and_then(
+                                        sodashitsu_protocol::agent_usage_insights::Request::parse,
+                                    ) {
+                                        let labels = std::collections::BTreeMap::new();
+                                        shared
+                                            .agent_usage
+                                            .insights(
+                                                shared.files.clone(),
+                                                connection,
+                                                params,
+                                                labels,
+                                                std::env::var_os("PATH").unwrap_or_default(),
+                                                deadline,
+                                            )
+                                            .await
+                                            .map_err(|_| "unavailable")
+                                            .and_then(|snap| {
+                                                snap.encode(id).map_err(|_| "internal")
+                                            })
+                                    } else {
+                                        Err("invalid_request")
+                                    }
+                                }
+                                Method::AgentUsageAccounts => {
+                                    if request.params.as_ref().is_some_and(
+                                        sodashitsu_protocol::agent_usage_accounts::request,
+                                    ) {
+                                        shared
+                                            .agent_usage
+                                            .accounts(connection, deadline)
+                                            .await
+                                            .map_err(|_| "unavailable")
+                                            .and_then(|snap| {
+                                                snap.encode(id).map_err(|_| "internal")
+                                            })
+                                    } else {
+                                        Err("invalid_request")
+                                    }
+                                }
+                                Method::AgentSessions => {
+                                    if let Ok(params) =
+                                        sodashitsu_protocol::agent_history::ListRequest::parse(
+                                            request.params.unwrap_or_else(|| json!({})),
+                                        )
+                                    {
+                                        shared
+                                            .agent_usage
+                                            .catalogue(connection, None, deadline)
+                                            .await
+                                            .map_err(|_| "unavailable")
+                                            .and_then(|cat| {
+                                                cat.encode(id, &params).map_err(|_| "internal")
+                                            })
+                                    } else {
+                                        Err("invalid_request")
+                                    }
+                                }
+                                _ => Err("invalid_request"),
+                            }
+                        }
+                    };
+                    let send_ok = match result {
+                        Ok(encoded) => send(
+                            &mut socket,
+                            &shared,
+                            &mut lease,
+                            Message::Text(encoded.into()),
+                        )
+                        .await
+                        .is_ok(),
+                        Err(code) => {
+                            let reply = json!({"id": id, "error": {"code": code}});
+                            json_send(&mut socket, &shared, &mut lease, &reply, FRAME_BYTES)
+                                .await
+                                .is_ok()
+                        }
+                    };
+                    if !send_ok {
+                        break;
                     }
                     continue;
                 }

@@ -27,7 +27,6 @@ use std::{
     collections::{HashMap, VecDeque},
     fs::{self, File},
     io::{Read as IoRead, Seek, SeekFrom, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
@@ -253,24 +252,55 @@ fn is_hex32(name: &str) -> bool {
 }
 
 fn fd_metadata(file: &File) -> Option<Metadata> {
-    use std::os::unix::fs::MetadataExt;
     let m = file.metadata().ok()?;
     if !m.is_file() {
         return None;
     }
-    Some(Metadata {
-        identity: sodashitsu_persist::file::Identity {
-            device: m.dev(),
-            inode: m.ino(),
-        },
-        file_type: FileType::Regular,
-        uid: m.uid(),
-        mode: m.mode() & 0o7777,
-        len: m.len(),
-        links: m.nlink(),
-        mtime: (m.mtime(), m.mtime_nsec()),
-        ctime: (m.ctime(), m.ctime_nsec()),
-    })
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(Metadata {
+            identity: sodashitsu_persist::file::Identity {
+                device: m.dev(),
+                inode: m.ino(),
+            },
+            file_type: FileType::Regular,
+            uid: m.uid(),
+            mode: m.mode() & 0o7777,
+            len: m.len(),
+            links: m.nlink(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+            ctime: (m.ctime(), m.ctime_nsec()),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let mtime = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs() as i64, d.subsec_nanos() as i64))
+            .unwrap_or((0, 0));
+        let ctime = m
+            .created()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs() as i64, d.subsec_nanos() as i64))
+            .unwrap_or(mtime);
+        Some(Metadata {
+            identity: sodashitsu_persist::file::Identity {
+                device: 0,
+                inode: 0,
+            },
+            file_type: FileType::Regular,
+            uid: 0,
+            mode: 0o600,
+            len: m.len(),
+            links: 1,
+            mtime,
+            ctime,
+        })
+    }
 }
 
 fn verify_regular(
@@ -284,13 +314,21 @@ fn verify_regular(
         return None;
     }
     let path = dir.path().join(name);
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
-        .open(&path)
-        .ok()?;
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
+    }
+    let file = opts.open(&path).ok()?;
     let fd_meta = fd_metadata(&file)?;
+    #[cfg(unix)]
     if fd_meta != meta {
+        return None;
+    }
+    #[cfg(not(unix))]
+    if fd_meta.len != meta.len || fd_meta.mtime != meta.mtime {
         return None;
     }
     dir.verify_current(ctx).ok()?;
@@ -405,12 +443,14 @@ fn copy_verified(
     dst_path: &Path,
     cutoff: Instant,
 ) -> bool {
-    let Ok(mut out) = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(dst_path)
-    else {
+    let mut out_opts = fs::OpenOptions::new();
+    out_opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        out_opts.mode(0o600);
+    }
+    let Ok(mut out) = out_opts.open(dst_path) else {
         return false;
     };
     if src.seek(SeekFrom::Start(0)).is_err() {
@@ -652,7 +692,11 @@ fn open_child_record(
             .prefix("soda-cursor-child-")
             .tempdir()
             .ok()?;
-        let _ = fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700));
+        }
         let replica = temp.path().join("store.db");
         if !copy_verified(ctx, &mut db_file, db_meta.len, &replica, cutoff) {
             return None;

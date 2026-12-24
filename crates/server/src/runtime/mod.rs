@@ -1,7 +1,6 @@
 //! One native owner of current state, authentication and bounded native transport.
 mod agent_integrations;
 mod agent_summary;
-#[cfg(target_os = "linux")]
 mod agent_usage;
 mod agents;
 mod apps;
@@ -269,7 +268,6 @@ struct Shared {
     desktop_owner: Arc<desktop_share::Owner>,
     cdp: Arc<cdp_share::Service>,
     custom_commands: Arc<custom_commands::Service>,
-    #[cfg(target_os = "linux")]
     agent_usage: Arc<agent_usage::Broker>,
     resource_monitor: Arc<resource_monitor::Broker>,
     #[cfg(target_os = "linux")]
@@ -603,7 +601,6 @@ impl Server {
         clipboard_images.prune_on_start().await;
         let dropped_files = dropped_files::Broker::new(files.clone(), panes.clone());
         dropped_files.prune_on_start().await;
-        #[cfg(target_os = "linux")]
         let agent_usage = agent_usage::Broker::new(clients.clone(), agents.clone());
         let resource_monitor = resource_monitor::Broker::new(clients.clone());
         #[cfg(target_os = "linux")]
@@ -647,7 +644,6 @@ impl Server {
             #[cfg(target_os = "linux")]
             desktop_owner: Arc::new(desktop_share::Owner::default()),
             cdp,
-            #[cfg(target_os = "linux")]
             agent_usage,
             resource_monitor,
             #[cfg(target_os = "linux")]

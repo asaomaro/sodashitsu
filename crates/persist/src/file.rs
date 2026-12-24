@@ -399,6 +399,25 @@ pub fn verify_exact_entry(
     }
     Ok(())
 }
+#[cfg(target_os = "windows")]
+pub fn verify_exact_entry(
+    path: &Path,
+    _directory: Identity,
+    name: &Path,
+    expected: Metadata,
+) -> Result<()> {
+    basename(name)?;
+    let target = path.join(name);
+    let current =
+        from_metadata(std::fs::symlink_metadata(&target).map_err(|e| io(e, Stage::Stat))?)?;
+    if current.file_type != expected.file_type
+        || current.len != expected.len
+        || current.mtime != expected.mtime
+    {
+        return Err(error(Kind::IdentityChanged, Stage::Stat));
+    }
+    Ok(())
+}
 /// The handle borrows its operation and cannot be sent to another worker.
 ///
 /// ```compile_fail
@@ -476,7 +495,7 @@ impl<'op> BoundedFile<'op> {
     }
     /// Read an exact window from this opened version. The caller may use a
     /// smaller window than the file-size limit in its original policy.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn read_window_stable(
         &self,
         context: &Context,
@@ -500,8 +519,16 @@ impl<'op> BoundedFile<'op> {
         }
         impl Read for Window<'_> {
             fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
-                use std::os::unix::fs::FileExt;
-                let read = self.file.read_at(output, self.offset)?;
+                #[cfg(target_os = "linux")]
+                let read = {
+                    use std::os::unix::fs::FileExt;
+                    self.file.read_at(output, self.offset)?
+                };
+                #[cfg(target_os = "windows")]
+                let read = {
+                    use std::os::windows::fs::FileExt;
+                    self.file.seek_read(output, self.offset)?
+                };
                 self.offset += read as u64;
                 Ok(read)
             }

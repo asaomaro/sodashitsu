@@ -11,7 +11,6 @@ use sodashitsu_protocol::{agent_report::Engine, agent_transfer::Manifest};
 use std::{
     ffi::{OsStr, OsString},
     io::ErrorKind,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
@@ -246,7 +245,7 @@ impl NativeHistory {
     }
 
     fn matches(&self, name: &OsStr) -> bool {
-        let value = name.as_bytes();
+        let value = super::os_str_bytes(name);
         let desired = self.match_name.as_bytes();
         match self.engine {
             Engine::Claude => value.eq_ignore_ascii_case(desired),
@@ -349,7 +348,7 @@ fn hash_entry(digest: &mut Sha256, name: &Path, kind: FileType) -> Result<()> {
         }
     };
     digest.update([kind]);
-    digest.update(name.as_os_str().as_bytes());
+    digest.update(&super::os_str_bytes(name.as_os_str()));
     digest.update([0]);
     Ok(())
 }
