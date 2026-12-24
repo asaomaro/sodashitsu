@@ -50,7 +50,7 @@ $readyJson = @{ type = 'ready'; width = $targetW; height = $targetH; screenW = $
 [Console]::Out.WriteLine($readyJson)
 [Console]::Out.Flush()
 
-$stdin = [Console]::In
+$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8)
 $readTask = $stdin.ReadLineAsync()
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $nextCapture = 0L
