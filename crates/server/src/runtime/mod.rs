@@ -264,7 +264,7 @@ struct Shared {
     summary_settings: agent_summary::settings::SummarySettingsStore,
     web_preferences: web_preferences::store::WebPreferencesStore,
     desktop_settings: desktop_share::settings::DesktopSettingsStore,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     desktop_owner: Arc<desktop_share::Owner>,
     cdp: Arc<cdp_share::Service>,
     custom_commands: Arc<custom_commands::Service>,
@@ -641,7 +641,7 @@ impl Server {
             summary_settings,
             web_preferences,
             desktop_settings,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             desktop_owner: Arc::new(desktop_share::Owner::default()),
             cdp,
             agent_usage,

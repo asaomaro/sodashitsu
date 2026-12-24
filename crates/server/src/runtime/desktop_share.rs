@@ -12,12 +12,16 @@ mod session;
 pub(in crate::runtime) mod settings;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) mod slot;
+#[cfg(target_os = "windows")]
+mod windows;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) mod worker;
 
 use crate::runtime::{Shared, http};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use axum::extract::ws::WebSocketUpgrade;
 #[cfg(target_os = "linux")]
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{Message, WebSocket};
 use axum::{
     Json,
     extract::State,
@@ -27,20 +31,22 @@ use axum::{
 #[cfg(target_os = "linux")]
 use futures_util::{Sink, Stream, StreamExt, future::poll_fn};
 use serde::Serialize;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use sodashitsu_protocol::desktop_view;
 #[cfg(target_os = "linux")]
-use sodashitsu_protocol::desktop_view::{self, ViewerMessage};
+use sodashitsu_protocol::desktop_view::ViewerMessage;
 use sodashitsu_protocol::desktop_view::{SetPolicy, SettingsSnapshot};
 use std::sync::Arc;
 #[cfg(target_os = "linux")]
 use std::{pin::Pin, task::Poll, time::Duration};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use tokio::sync::Semaphore;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(super) struct Owner {
     source: Arc<Semaphore>,
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Default for Owner {
     fn default() -> Self {
         Self {
@@ -48,7 +54,7 @@ impl Default for Owner {
         }
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Owner {
     /// A returned permit proves the blocking worker finished child/group/pipe drain.
     pub(super) async fn drained(&self) -> bool {
@@ -150,6 +156,46 @@ pub(super) async fn set_settings(
         // native Client treats this 5xx mutation outcome as unknown.
         _ => fail(StatusCode::SERVICE_UNAVAILABLE),
     }
+}
+#[cfg(target_os = "windows")]
+pub(super) async fn websocket(
+    upgrade: WebSocketUpgrade,
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(secret) = http::session(&headers, &shared) else {
+        return fail(StatusCode::UNAUTHORIZED);
+    };
+    let Ok(lease) = shared.clients.register(&shared.auth, secret) else {
+        return fail(StatusCode::UNAUTHORIZED);
+    };
+    let Ok(grant) = lease.grant(&shared.auth) else {
+        return fail(StatusCode::UNAUTHORIZED);
+    };
+    let endpoint_fingerprint = headers
+        .get("x-soda-desktop-fingerprint")
+        .and_then(|v| v.to_str().ok());
+    if !super::web_extras::desktop_endpoint_allows(shared.files.directory(), endpoint_fingerprint) {
+        return fail(StatusCode::FORBIDDEN);
+    }
+    let Ok(permit) = shared.desktop_owner.source.clone().try_acquire_owned() else {
+        return fail(StatusCode::CONFLICT);
+    };
+    let maximum = desktop_view::JPEG_BYTES + desktop_view::HEADER_BYTES + 2;
+    let upgrade = upgrade
+        .protocols(["soda.v1"])
+        .read_buffer_size(4096)
+        .write_buffer_size(0)
+        .max_message_size(desktop_view::CLIPBOARD_BYTES)
+        .max_frame_size(desktop_view::CLIPBOARD_BYTES)
+        .max_write_buffer_size(maximum + 8192);
+    if upgrade.selected_protocol().map(|p| p.as_bytes()) != Some(b"soda.v1") {
+        return fail(StatusCode::BAD_REQUEST);
+    }
+    upgrade.on_upgrade(move |socket| async move {
+        windows::run_windows(socket, shared, grant, permit).await;
+        drop(lease);
+    })
 }
 #[cfg(target_os = "linux")]
 pub(super) async fn websocket(

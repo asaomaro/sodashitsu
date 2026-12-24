@@ -1227,12 +1227,12 @@ pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
 
 fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
-    let router = router
-        .route(
-            "/api/v1/desktop-share",
-            get(super::desktop_share::websocket),
-        )
-        .merge(machines::routes());
+    let router = router.merge(machines::routes());
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let router = router.route(
+        "/api/v1/desktop-share",
+        get(super::desktop_share::websocket),
+    );
     router
         .merge(terminal_files::routes())
         .route("/api/v1/cdp-view", get(super::cdp_share::viewer))
