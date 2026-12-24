@@ -263,12 +263,20 @@ impl Service {
                     context.ensure_live()?;
                     let deadline = context.deadline();
                     let cwd = probe.working_directory(deadline).ok();
+                    #[cfg(unix)]
                     let home = nix::unistd::User::from_uid(nix::unistd::getuid())
                         .ok()
                         .flatten()
                         .map(|u| u.dir);
+                    #[cfg(not(unix))]
+                    let home = std::env::var_os("USERPROFILE")
+                        .or_else(|| std::env::var_os("HOME"))
+                        .map(PathBuf::from);
+                    #[cfg(unix)]
                     let host =
                         std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+                    #[cfg(not(unix))]
+                    let host = std::env::var("COMPUTERNAME").unwrap_or_default();
                     let mut results = Vec::with_capacity(candidates.len());
                     for candidate in &candidates {
                         context.ensure_live()?;

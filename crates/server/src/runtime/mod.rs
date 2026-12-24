@@ -11,8 +11,69 @@ mod assets;
 mod assistant_settings;
 #[cfg(target_os = "linux")]
 pub(crate) mod bridge;
+#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
+pub(crate) mod bridge {
+    pub(crate) mod realm {
+        use crate::auth::Secret;
+        use tokio::sync::watch;
+        #[derive(Clone)]
+        pub(in crate::runtime) struct Actor(());
+        #[derive(Clone)]
+        pub(in crate::runtime) struct WeakActor(());
+        impl Actor {
+            pub(in crate::runtime) fn current(&self) -> bool {
+                false
+            }
+            pub(in crate::runtime) fn with_attachment<T>(
+                &self,
+                _publish: impl FnOnce() -> T,
+            ) -> Option<T> {
+                None
+            }
+            pub(in crate::runtime) fn secret(&self) -> Option<Secret> {
+                None
+            }
+            pub(in crate::runtime) fn role(&self) -> sodashitsu_machines::control::Role {
+                sodashitsu_machines::control::Role::TerminalClient
+            }
+            pub(in crate::runtime) fn downgrade(&self) -> WeakActor {
+                WeakActor(())
+            }
+            pub(in crate::runtime) fn cancelled(&self) -> watch::Receiver<bool> {
+                watch::channel(true).1
+            }
+        }
+        impl WeakActor {
+            pub(in crate::runtime) fn same_realm(&self, _other: &Self) -> bool {
+                false
+            }
+            pub(in crate::runtime) fn current(&self) -> bool {
+                false
+            }
+            pub(in crate::runtime) fn with_attachment<T>(
+                &self,
+                _publish: impl FnOnce() -> T,
+            ) -> Option<T> {
+                None
+            }
+            pub(in crate::runtime) fn owns_terminal_session(&self, _session: &Secret) -> bool {
+                false
+            }
+            pub(in crate::runtime) fn with_shared_attachments<T>(
+                _actors: &[Self],
+                _publish: impl FnOnce() -> T,
+            ) -> Option<T> {
+                None
+            }
+            pub(in crate::runtime) async fn ended(&self) {}
+            pub(in crate::runtime) fn belongs_to(&self, _actor: &Actor) -> bool {
+                false
+            }
+        }
+    }
+}
 mod caller;
-#[cfg(target_os = "linux")]
 mod cdp_share;
 #[cfg(target_os = "linux")]
 mod child_group;
@@ -29,7 +90,6 @@ mod displays;
 mod dropped_files;
 mod extensions;
 mod files;
-#[cfg(target_os = "linux")]
 mod git_history;
 #[cfg(target_os = "linux")]
 pub mod handoff;
@@ -183,7 +243,6 @@ struct Shared {
     clipboard_images: Arc<clipboard_images::Broker>,
     #[cfg(target_os = "linux")]
     dropped_files: Arc<dropped_files::Broker>,
-    #[cfg(target_os = "linux")]
     git_history: Arc<git_history::Broker>,
     work: Arc<work::Broker>,
     #[cfg(target_os = "linux")]
@@ -207,7 +266,6 @@ struct Shared {
     desktop_settings: desktop_share::settings::DesktopSettingsStore,
     #[cfg(target_os = "linux")]
     desktop_owner: Arc<desktop_share::Owner>,
-    #[cfg(target_os = "linux")]
     cdp: Arc<cdp_share::Service>,
     custom_commands: Arc<custom_commands::Service>,
     #[cfg(target_os = "linux")]
@@ -233,7 +291,6 @@ struct Shared {
     reminders: reminders::Broker,
     access: tls::Access,
     transport_slots: Arc<tokio::sync::Semaphore>,
-    #[cfg(target_os = "linux")]
     actor: Option<bridge::realm::Actor>,
     #[cfg(target_os = "linux")]
     ws_output: Option<Arc<ws::publication::Output>>,
@@ -438,7 +495,6 @@ impl Server {
         let assistant_settings = Arc::new(assistant_settings::Service::load(
             files.directory().to_owned(),
         ));
-        #[cfg(target_os = "linux")]
         let cdp = cdp_share::Service::load(files.clone()).await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
@@ -595,7 +651,6 @@ impl Server {
             desktop_settings,
             #[cfg(target_os = "linux")]
             desktop_owner: Arc::new(desktop_share::Owner::default()),
-            #[cfg(target_os = "linux")]
             cdp,
             #[cfg(target_os = "linux")]
             agent_usage,
@@ -628,7 +683,6 @@ impl Server {
             displays,
             apps,
             artifacts,
-            #[cfg(target_os = "linux")]
             git_history: git_history::Broker::new(clients.clone(), workspace_files.clone()),
             workspace_files,
             #[cfg(target_os = "linux")]
@@ -652,7 +706,6 @@ impl Server {
             operator_requests,
             access,
             transport_slots: Arc::new(tokio::sync::Semaphore::new(transport::CONNECTIONS)),
-            #[cfg(target_os = "linux")]
             actor: None,
             #[cfg(target_os = "linux")]
             ws_output: None,

@@ -6,6 +6,7 @@ use super::{
     repository::Repository,
     with_repository,
 };
+#[cfg(target_os = "linux")]
 use nix::{
     fcntl::{FcntlArg, SealFlag, fcntl},
     sys::memfd::{MFdFlags, memfd_create},
@@ -15,21 +16,24 @@ use sodashitsu_protocol::git_diff::{
     CommitDiff, OBJECT_FORMAT, ObjectEntry, ObjectType, PROBE_BYTES, Patch, object_entry,
 };
 use sodashitsu_workspace_files::{FilePath, GitCommitDiffRequest, GitObjectId};
+#[cfg(target_os = "linux")]
+use std::fs::File;
 use std::{
     ffi::OsString,
-    fs::File,
     io::{Seek, Write},
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::Stdio,
 };
 
 // Compare the parent recorded in the commit, independent of local history
 // rewrites. Git must report failure if the recorded parent is unavailable.
+#[cfg(unix)]
 const ANCESTRY_ENV: [(&str, &str); 2] = [
     ("GIT_SHALLOW_FILE", "/dev/null"),
     ("GIT_GRAFT_FILE", "/dev/null"),
 ];
+#[cfg(windows)]
+const ANCESTRY_ENV: [(&str, &str); 2] = [("GIT_SHALLOW_FILE", "NUL"), ("GIT_GRAFT_FILE", "NUL")];
 
 fn stdin(context: &Context, queries: &[Vec<u8>]) -> Result<Stdio> {
     context.ensure_live().map_err(io_failure)?;
@@ -40,17 +44,23 @@ fn stdin(context: &Context, queries: &[Vec<u8>]) -> Result<Stdio> {
     {
         return Err(Failure::Limit);
     }
-    let descriptor = memfd_create(
-        c"soda-git-object-query",
-        MFdFlags::MFD_CLOEXEC | MFdFlags::MFD_ALLOW_SEALING,
-    )
-    .map_err(|_| Failure::Unsupported)?;
-    let mut input = File::from(descriptor);
+    #[cfg(target_os = "linux")]
+    let mut input = {
+        let descriptor = memfd_create(
+            c"soda-git-object-query",
+            MFdFlags::MFD_CLOEXEC | MFdFlags::MFD_ALLOW_SEALING,
+        )
+        .map_err(|_| Failure::Unsupported)?;
+        File::from(descriptor)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mut input = tempfile::tempfile().map_err(|_| Failure::Failed)?;
     for line in queries {
         input.write_all(line).map_err(|_| Failure::Failed)?;
         input.write_all(b"\n").map_err(|_| Failure::Failed)?;
     }
     input.rewind().map_err(|_| Failure::Failed)?;
+    #[cfg(target_os = "linux")]
     fcntl(
         &input,
         FcntlArg::F_ADD_SEALS(
@@ -144,7 +154,7 @@ fn check_file_kind(
         .position(|byte| *byte == b'\t')
         .ok_or(Failure::Failed)?;
     let (header, path) = record.split_at(separator);
-    if &path[1..] != file.as_os_str().as_bytes() {
+    if &path[1..] != super::git_path_bytes(file).as_slice() {
         return Err(Failure::Failed);
     }
     let mut fields = header.split(|byte| *byte == b' ');

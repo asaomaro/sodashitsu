@@ -404,7 +404,6 @@ impl ConnectionGrant {
             .ok_or(Error::Unauthorized)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn publish_with_attachment<T>(
         &self,
         actor: Option<&super::bridge::realm::WeakActor>,

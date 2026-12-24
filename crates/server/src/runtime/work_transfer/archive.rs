@@ -7,7 +7,38 @@ use sodashitsu_persist::{
     self as persist, Kind, Stage, atomic::PreparedDirectory, operation::Context,
 };
 use sodashitsu_protocol::agent_transfer::{CHUNK_BYTES, Manifest, archive_name};
-use std::{fs::File, io::Write, os::unix::fs::FileExt, path::Path};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
+use std::{fs::File, io::Write, path::Path};
+
+fn read_exact_at_compat(file: &File, mut buf: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        file.read_exact_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        while !buf.is_empty() {
+            match file.seek_read(buf, offset) {
+                Ok(0) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "unexpected eof",
+                    ));
+                }
+                Ok(n) => {
+                    offset += n as u64;
+                    buf = &mut buf[n..];
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+}
 use uuid::Uuid;
 
 pub(super) fn save(
@@ -81,7 +112,7 @@ fn copy_range(
         context.ensure_live()?;
         let count = (end - offset).min(window.len() as u64) as usize;
         let slice = &mut window[..count];
-        file.read_exact_at(slice, offset)
+        read_exact_at_compat(file, slice, offset)
             .map_err(|error| persist::Error::from_io(error, Stage::Read))?;
         context.ensure_live()?;
         output

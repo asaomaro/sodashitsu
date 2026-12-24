@@ -1,27 +1,36 @@
+#[cfg(target_os = "linux")]
 mod confinement;
 
 use super::{Failure, Result, io_failure, repository::Worktree};
+#[cfg(target_os = "linux")]
 use crate::runtime::child_group::ChildGroup;
+#[cfg(target_os = "linux")]
 use nix::{
     errno::Errno,
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
     poll::{PollFd, PollFlags, PollTimeout, poll},
 };
-use sodashitsu_persist::{
-    file::{DirectorySpawn, ParentDir},
-    operation::Context,
-};
+#[cfg(target_os = "linux")]
+use sodashitsu_persist::file::DirectorySpawn;
+use sodashitsu_persist::{file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::{FORMAT, GIT_BYTES, GIT_RECORDS};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
-    io::{self, ErrorKind, Read},
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitStatus, Stdio},
+    time::Duration,
+};
+#[cfg(target_os = "linux")]
+use std::{
+    io::{self, ErrorKind},
     os::{
         fd::{AsFd, AsRawFd},
         unix::process::CommandExt,
     },
-    path::{Path, PathBuf},
-    process::{Child, ChildStdout, Command, ExitStatus, Stdio},
+    process::ChildStdout,
     sync::OnceLock,
-    time::Duration,
 };
 
 const WAIT: Duration = Duration::from_millis(20);
@@ -45,6 +54,7 @@ pub(super) struct ProcessPause {
 
 pub(super) struct SystemTool {
     path: PathBuf,
+    #[cfg(target_os = "linux")]
     files: OnceLock<confinement::RuntimeFiles>,
 }
 
@@ -52,6 +62,7 @@ impl Tool {
     pub(super) fn system(path: PathBuf) -> Self {
         Self::System(SystemTool {
             path,
+            #[cfg(target_os = "linux")]
             files: OnceLock::new(),
         })
     }
@@ -66,6 +77,7 @@ impl Tool {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn check_checkout_support(&self, context: &Context) -> Result<()> {
         match self {
             Self::System(tool) => confinement::check_checkout_support(context, tool),
@@ -74,6 +86,7 @@ impl Tool {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn constrain(
         &self,
         context: &Context,
@@ -102,6 +115,7 @@ impl Tool {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn receive(
     context: &Context,
     group: &mut ChildGroup,
@@ -146,6 +160,7 @@ fn receive(
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn collect_status(
     context: &Context,
     child: Child,
@@ -157,6 +172,53 @@ pub(super) fn collect_status(
     drop(stdout);
     let status = group.finish().map_err(|_| Failure::Cleanup)?;
     let bytes = bytes?;
+    context.ensure_live().map_err(io_failure)?;
+    Ok((status, bytes))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn collect_status(
+    context: &Context,
+    mut child: Child,
+    maximum: usize,
+) -> Result<(ExitStatus, Vec<u8>)> {
+    let stdout = child.stdout.take().ok_or(Failure::Failed)?;
+    let reader = std::thread::spawn(move || -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        let mut buf = [0u8; 8192];
+        let mut stdout = stdout;
+        loop {
+            match stdout.read(&mut buf) {
+                Ok(0) => return Ok(bytes),
+                Ok(n) => {
+                    if bytes.len().saturating_add(n) > maximum {
+                        return Err(Failure::Limit);
+                    }
+                    bytes.extend_from_slice(&buf[..n]);
+                }
+                Err(_) => return Err(Failure::Failed),
+            }
+        }
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if let Err(err) = context.ensure_live() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(io_failure(err));
+                }
+                std::thread::sleep(WAIT);
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Failure::Failed);
+            }
+        }
+    };
+    let bytes = reader.join().map_err(|_| Failure::Failed)??;
     context.ensure_live().map_err(io_failure)?;
     Ok((status, bytes))
 }
@@ -187,11 +249,13 @@ pub(super) fn worktree(
     run_git(context, worktree.metadata, git, Some(worktree), configure)
 }
 
+#[cfg(target_os = "linux")]
 pub(super) struct CheckoutCommand<'a, 'op> {
     command: Command,
     directory: &'a ParentDir<'op>,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(super) enum CheckoutStep<'a> {
     Register { branch: &'a str, head: &'a str },
@@ -199,6 +263,7 @@ pub(super) enum CheckoutStep<'a> {
     Materialize { head: &'a str },
 }
 
+#[cfg(target_os = "linux")]
 impl<'a, 'op> CheckoutCommand<'a, 'op> {
     pub(super) fn prepare(
         context: &Context,
@@ -291,6 +356,7 @@ impl<'a, 'op> CheckoutCommand<'a, 'op> {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn remove_checkout(
     context: &Context,
     git: &Tool,
@@ -373,6 +439,7 @@ pub(super) fn remove_checkout(
     collect_status(context, child, 16 * 1024)
 }
 
+#[cfg(target_os = "linux")]
 fn run_git(
     context: &Context,
     directory: &ParentDir<'_>,
@@ -423,6 +490,78 @@ fn run_git(
     collect_child(context, child)
 }
 
+#[cfg(not(target_os = "linux"))]
+fn run_git(
+    context: &Context,
+    directory: &ParentDir<'_>,
+    git: &Tool,
+    worktree: Option<&Worktree<'_, '_>>,
+    configure: impl FnOnce(&mut Command),
+) -> Result<Vec<u8>> {
+    if !git.path().is_absolute() {
+        return Err(Failure::MissingGit);
+    }
+    let mut command = Command::new(git.path());
+    command
+        .envs([
+            ("LC_ALL", "C"),
+            ("GIT_CONFIG_GLOBAL", "NUL"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_ALLOW_PROTOCOL", ""),
+            ("GIT_NO_LAZY_FETCH", "1"),
+            ("GIT_OPTIONAL_LOCKS", "0"),
+            ("GIT_TERMINAL_PROMPT", "0"),
+        ])
+        .args([
+            "--literal-pathspecs",
+            "--no-pager",
+            "--no-replace-objects",
+            "-c",
+            "core.fsmonitor=false",
+        ])
+        .stdin(Stdio::null());
+    let cwd = if let Some(worktree) = worktree {
+        let meta = worktree.metadata.path();
+        command
+            .env("GIT_COMMON_DIR", meta)
+            .env("GIT_ATTR_NOSYSTEM", "1")
+            .arg("--git-dir")
+            .arg(meta)
+            .args([
+                "--work-tree=.",
+                "-c",
+                "core.bare=false",
+                "-c",
+                "core.preloadIndex=false",
+                "-c",
+                "core.attributesFile=NUL",
+                "-c",
+                "core.excludesFile=NUL",
+                "-c",
+                "core.untrackedCache=false",
+                "-c",
+                "index.threads=1",
+            ]);
+        worktree.root
+    } else {
+        command
+            .env("GIT_COMMON_DIR", ".")
+            .args(["--git-dir=.", "--bare"]);
+        directory
+    };
+    configure(&mut command);
+    command
+        .current_dir(cwd.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(0x0000_0200 | 0x0800_0000);
+    cwd.verify_current(context).map_err(io_failure)?;
+    let child = command.spawn().map_err(|_| Failure::Failed)?;
+    collect_child(context, child)
+}
+
+#[cfg(target_os = "linux")]
 fn configure_worktree(command: &mut Command, worktree: &Worktree<'_, '_>) -> Result<()> {
     let metadata = worktree
         .metadata

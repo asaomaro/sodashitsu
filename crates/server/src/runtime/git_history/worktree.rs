@@ -15,7 +15,6 @@ use sodashitsu_workspace_files::{
 };
 use std::{
     ffi::OsString,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 
@@ -59,8 +58,8 @@ pub(super) fn status_in_repository(
             ])
             .arg(tree.prefix.unwrap_or_else(|| Path::new(".")));
     })?;
-    let prefix = tree.prefix.map(|path| path.as_os_str().as_bytes());
-    Changes::parse(&bytes, prefix).map_err(git_result)
+    let prefix_bytes = tree.prefix.map(super::git_path_bytes);
+    Changes::parse(&bytes, prefix_bytes.as_deref()).map_err(git_result)
 }
 
 fn git_path(prefix: Option<&Path>, path: Option<&FilePath>) -> PathBuf {
@@ -149,7 +148,7 @@ fn untracked(
         return Ok(None);
     }
     let name = bytes.strip_suffix(b"\0").ok_or(Failure::Failed)?;
-    if name != pathspec.as_os_str().as_bytes() {
+    if name != super::git_path_bytes(&pathspec).as_slice() {
         return Err(Failure::NotFile);
     }
     repository.recheck(context)?;

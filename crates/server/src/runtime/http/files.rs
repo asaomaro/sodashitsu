@@ -4,25 +4,22 @@ use crate::runtime::{caller::CallerGrant, files::Failure};
 use axum::{extract::DefaultBodyLimit, http::Method};
 use sodashitsu_workspace_files::{self as core, limits};
 
-#[cfg(target_os = "linux")]
 pub(in crate::runtime) mod git;
 
 pub(super) fn routes() -> Router<Arc<Shared>> {
-    let routes = Router::new()
+    Router::new()
         .route("/api/v1/files/scope", post(scope))
         .route("/api/v1/files/list", post(list))
         .route("/api/v1/files/read", post(read))
         .route("/api/v1/files/search", post(search))
         .route("/api/v1/files/save", post(save))
-        .route("/api/v1/files/status", post(status));
-    #[cfg(target_os = "linux")]
-    let routes = routes
+        .route("/api/v1/files/status", post(status))
         .route(git::PATH, post(git::history))
         .route(git::GRAPH_PATH, post(git::graph))
         .route(git::DIFF_PATH, post(git::commit_diff))
         .route(git::STATUS_PATH, post(git::changes))
-        .route(git::WORKTREE_DIFF_PATH, post(git::worktree_diff));
-    routes.layer(DefaultBodyLimit::max(limits::LARGE_BYTES))
+        .route(git::WORKTREE_DIFF_PATH, post(git::worktree_diff))
+        .layer(DefaultBodyLimit::max(limits::LARGE_BYTES))
 }
 fn known_file(path: &str) -> bool {
     matches!(
@@ -43,7 +40,6 @@ fn caller(headers: &HeaderMap, shared: &Shared) -> Result<CallerGrant, Failure> 
         .workspace_files
         .caller(session(headers, shared).ok_or(Failure::Unauthorized)?)
 }
-#[cfg(target_os = "linux")]
 fn git_history_owner(caller: CallerGrant) -> crate::runtime::git_history::Owner {
     caller.into()
 }
@@ -52,7 +48,6 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
     if !namespace(path) {
         return None;
     }
-    #[cfg(target_os = "linux")]
     let (is_git, owner) = if git::body_limit(path).is_some() {
         (true, git::grant(request.headers(), shared))
     } else {
@@ -61,8 +56,6 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
             caller(request.headers(), shared).map(git_history_owner),
         )
     };
-    #[cfg(not(target_os = "linux"))]
-    let (is_git, owner) = (false, caller(request.headers(), shared));
     if let Err(failure) = owner {
         return Some(error(failure));
     }
@@ -80,7 +73,6 @@ pub(super) fn preflight(request: &Request, shared: &Shared) -> Option<Response> 
 }
 pub(super) fn body_limit(request: &Request) -> Option<usize> {
     let path = request.uri().path();
-    #[cfg(target_os = "linux")]
     if let Some(limit) = git::body_limit(path) {
         return Some(limit);
     }
@@ -113,7 +105,6 @@ fn response(result: Result<Response, Failure>) -> Response {
     result.unwrap_or_else(error)
 }
 pub(super) fn sanitize(response: &Response) -> Option<Response> {
-    #[cfg(target_os = "linux")]
     if let Some(reply) = git::sanitize(response) {
         return Some(reply);
     }

@@ -1,9 +1,10 @@
 //! Resolving terminal names is bounded work, not a grant to open them.
 use sha2::{Digest, Sha256};
 use sodashitsu_protocol::terminal_files::{Candidate, CandidateKind, ResolveResult};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::{
     fs,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -130,36 +131,58 @@ fn inspect(path: PathBuf, deadline: std::time::Instant) -> Result<Resolved, &'st
     if !file && !metadata.is_dir() {
         return Err("unsupported_kind");
     }
-    let access = if file {
-        nix::unistd::AccessFlags::R_OK
-    } else {
-        nix::unistd::AccessFlags::R_OK | nix::unistd::AccessFlags::X_OK
-    };
-    if nix::unistd::faccessat(
-        nix::fcntl::AT_FDCWD,
-        &canonical,
-        access,
-        nix::fcntl::AtFlags::AT_EACCESS,
-    )
-    .is_err()
+    #[cfg(unix)]
     {
-        return Err("unavailable");
+        let access = if file {
+            nix::unistd::AccessFlags::R_OK
+        } else {
+            nix::unistd::AccessFlags::R_OK | nix::unistd::AccessFlags::X_OK
+        };
+        if nix::unistd::faccessat(
+            nix::fcntl::AT_FDCWD,
+            &canonical,
+            access,
+            nix::fcntl::AtFlags::AT_EACCESS,
+        )
+        .is_err()
+        {
+            return Err("unavailable");
+        }
     }
+    #[cfg(unix)]
+    let (dev, ino, mtime, mtime_nsec, ctime, mode) = (
+        metadata.dev(),
+        metadata.ino(),
+        metadata.mtime(),
+        metadata.mtime_nsec(),
+        (metadata.ctime(), metadata.ctime_nsec()),
+        metadata.mode(),
+    );
+    #[cfg(not(unix))]
+    let (dev, ino, mtime, mtime_nsec, ctime, mode) = {
+        let dur = metadata
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .unwrap_or_default();
+        let secs = dur.as_secs() as i64;
+        let nanos = dur.subsec_nanos() as i64;
+        (0u64, 0u64, secs, nanos, (secs, nanos), 0o644u32)
+    };
     let stamp = if file && metadata.len() <= 256 * 1024 * 1024 {
         Some(
             sodashitsu_artifacts::Stamp::new(
                 metadata.len(),
-                metadata.dev(),
-                metadata.ino(),
-                metadata.mtime(),
-                u32::try_from(metadata.mtime_nsec()).map_err(|_| "unavailable")?,
+                dev,
+                ino,
+                mtime,
+                u32::try_from(mtime_nsec).map_err(|_| "unavailable")?,
             )
             .map_err(|_| "unavailable")?,
         )
     } else {
         None
     };
-    let ctime = (metadata.ctime(), metadata.ctime_nsec());
     if std::time::Instant::now() >= deadline {
         return Err("timeout");
     }
@@ -168,11 +191,11 @@ fn inspect(path: PathBuf, deadline: std::time::Instant) -> Result<Resolved, &'st
     hash.update(text.as_bytes());
     hash.update([u8::from(file)]);
     for n in [
-        metadata.dev(),
-        metadata.ino(),
+        dev,
+        ino,
         metadata.len(),
-        metadata.mtime() as u64,
-        metadata.mtime_nsec() as u64,
+        mtime as u64,
+        mtime_nsec as u64,
         ctime.0 as u64,
         ctime.1 as u64,
     ] {
@@ -186,7 +209,7 @@ fn inspect(path: PathBuf, deadline: std::time::Instant) -> Result<Resolved, &'st
         file,
         stamp,
         ctime,
-        mode: metadata.mode(),
+        mode,
     })
 }
 pub(super) fn resolve(

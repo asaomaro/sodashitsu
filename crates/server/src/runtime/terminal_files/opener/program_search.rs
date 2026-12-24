@@ -10,47 +10,59 @@ pub(super) fn search(
     if Instant::now() >= deadline {
         return None;
     }
-    if !desktop {
-        return Some(None);
+    #[cfg(windows)]
+    {
+        let _ = (desktop, path, cwd);
+        let comspec = std::env::var_os("COMSPEC")
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"));
+        return Some(comspec.is_file().then_some(comspec));
     }
-    let Some(path) = path else {
-        return Some(None);
-    };
-    if path.len() > 32 * 1024 {
-        return None;
-    }
-    let mut dirs = std::env::split_paths(&path);
-    for _ in 0..128 {
-        let Some(dir) = dirs.next() else {
+    #[cfg(not(windows))]
+    {
+        if !desktop {
+            return Some(None);
+        }
+        let Some(path) = path else {
             return Some(None);
         };
-        if Instant::now() >= deadline {
+        if path.len() > 32 * 1024 {
             return None;
         }
-        let dir = if dir.is_absolute() {
-            dir
-        } else {
-            cwd.as_ref()?.join(dir)
-        };
-        let candidate = dir.join("xdg-open");
-        if !std::fs::metadata(&candidate).is_ok_and(|m| m.is_file())
-            || nix::unistd::faccessat(
-                nix::fcntl::AT_FDCWD,
-                &candidate,
-                nix::unistd::AccessFlags::X_OK,
-                nix::fcntl::AtFlags::AT_EACCESS,
-            )
-            .is_err()
-        {
-            continue;
+        let mut dirs = std::env::split_paths(&path);
+        for _ in 0..128 {
+            let Some(dir) = dirs.next() else {
+                return Some(None);
+            };
+            if Instant::now() >= deadline {
+                return None;
+            }
+            let dir = if dir.is_absolute() {
+                dir
+            } else {
+                cwd.as_ref()?.join(dir)
+            };
+            let candidate = dir.join("xdg-open");
+            if !std::fs::metadata(&candidate).is_ok_and(|m| m.is_file())
+                || nix::unistd::faccessat(
+                    nix::fcntl::AT_FDCWD,
+                    &candidate,
+                    nix::unistd::AccessFlags::X_OK,
+                    nix::fcntl::AtFlags::AT_EACCESS,
+                )
+                .is_err()
+            {
+                continue;
+            }
+            let resolved = std::fs::canonicalize(candidate).ok()?;
+            return (Instant::now() < deadline).then_some(Some(resolved));
         }
-        let resolved = std::fs::canonicalize(candidate).ok()?;
-        return (Instant::now() < deadline).then_some(Some(resolved));
-    }
-    if Instant::now() >= deadline || dirs.next().is_some() {
-        None
-    } else {
-        Some(None)
+        if Instant::now() >= deadline || dirs.next().is_some() {
+            None
+        } else {
+            Some(None)
+        }
     }
 }
 

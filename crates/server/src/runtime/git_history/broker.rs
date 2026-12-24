@@ -21,9 +21,10 @@ use sodashitsu_workspace_files::{
     Id, ProjectInstance, ScopeRequest,
     git_worktree::{Changes, WorktreeDiff},
 };
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     env, fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -299,12 +300,20 @@ impl ProjectGit {
 }
 
 pub(super) fn find_git(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let name = "git.exe";
+    #[cfg(not(windows))]
+    let name = "git";
     env::split_paths(path?)
         .filter(|dir| dir.is_absolute())
         .find_map(|dir| {
-            let candidate = fs::canonicalize(dir.join("git")).ok()?;
+            let candidate = fs::canonicalize(dir.join(name)).ok()?;
             let info = fs::metadata(&candidate).ok()?;
-            (info.is_file() && info.permissions().mode() & 0o111 != 0).then_some(candidate)
+            #[cfg(unix)]
+            let ok = info.is_file() && info.permissions().mode() & 0o111 != 0;
+            #[cfg(not(unix))]
+            let ok = info.is_file();
+            ok.then_some(candidate)
         })
 }
 

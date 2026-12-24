@@ -1,8 +1,11 @@
 //! One owned reaper for every accepted external-open attempt.
 mod program_search;
 use super::*;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
-    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::AtomicUsize,
@@ -346,12 +349,22 @@ impl Service {
                         }
                         let _permit = permit;
                         let _observation = ObservationGuard(progress.clone());
+                        #[cfg(unix)]
                         let child = Command::new(program)
                             .arg(path)
                             .stdin(Stdio::null())
                             .stdout(Stdio::null())
                             .stderr(Stdio::null())
                             .process_group(0)
+                            .spawn();
+                        #[cfg(windows)]
+                        let child = Command::new(program)
+                            .args(["/C", "start", ""])
+                            .arg(path)
+                            .stdin(Stdio::null())
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .creation_flags(0x0000_0200 | 0x0800_0000)
                             .spawn();
                         let mut child = match child {
                             Ok(child) => child,

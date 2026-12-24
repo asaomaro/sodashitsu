@@ -87,14 +87,17 @@ fn read(ctx: &Context, parent: &ParentDir<'_>) -> persist::Result<Option<Disk>> 
     if file::metadata(ctx, &parent.path().join(FILE))? != metadata {
         return Err(bad());
     }
-    use std::os::unix::fs::MetadataExt;
-    let actual = std::fs::symlink_metadata(parent.path().join(FILE))
-        .map_err(|e| persist::Error::from_io(e, Stage::Stat))?;
-    if actual.nlink() != 1
-        || actual.dev() != metadata.identity.device
-        || actual.ino() != metadata.identity.inode
+    #[cfg(target_os = "linux")]
     {
-        return Err(bad());
+        use std::os::unix::fs::MetadataExt;
+        let actual = std::fs::symlink_metadata(parent.path().join(FILE))
+            .map_err(|e| persist::Error::from_io(e, Stage::Stat))?;
+        if actual.nlink() != 1
+            || actual.dev() != metadata.identity.device
+            || actual.ino() != metadata.identity.inode
+        {
+            return Err(bad());
+        }
     }
     let value = sodashitsu_protocol::json::parse(
         &bytes,

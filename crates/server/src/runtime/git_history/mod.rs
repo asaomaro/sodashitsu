@@ -5,6 +5,7 @@ mod checkout;
 mod diff;
 #[cfg(target_os = "linux")]
 mod fork_preview;
+#[cfg(target_os = "linux")]
 pub(super) mod graph_identity;
 mod process;
 mod repository;
@@ -28,6 +29,18 @@ pub(super) use worktree_management::{
 use sodashitsu_persist::{Kind, file::ParentDir, operation::Context};
 use sodashitsu_protocol::git_history::History;
 use std::{io::ErrorKind, path::Path};
+
+pub(super) fn git_path_bytes(path: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        path.as_os_str().as_bytes().to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        path.to_string_lossy().replace('\\', "/").into_bytes()
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Failure {

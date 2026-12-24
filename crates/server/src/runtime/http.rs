@@ -109,8 +109,7 @@ fn valid_origin(request: &Request, shared: &Shared) -> bool {
         return false;
     }
     if request.uri().query().is_some()
-        && !(cfg!(target_os = "linux")
-            && request.method() == axum::http::Method::GET
+        && !(request.method() == axum::http::Method::GET
             && request.uri().path() == "/desktop-cdp"
             && request.uri().query() == Some("role=bridge"))
     {
@@ -298,8 +297,7 @@ async fn admit(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
     response
 }
 async fn receive_body(request: Request, next: Next) -> Response {
-    let limit = if cfg!(target_os = "linux")
-        && request.method() == axum::http::Method::GET
+    let limit = if request.method() == axum::http::Method::GET
         && matches!(
             request.uri().path(),
             "/api/v1/desktop-share" | "/api/v1/cdp-view" | "/desktop-cdp"
@@ -1260,8 +1258,6 @@ pub(in crate::runtime) fn local_terminal_router(shared: Arc<Shared>) -> Router {
 fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
     #[cfg(target_os = "linux")]
     let router = router
-        .route("/api/v1/cdp-view", get(super::cdp_share::viewer))
-        .route("/desktop-cdp", get(super::cdp_share::bridge))
         .route(
             "/api/v1/desktop-share",
             get(super::desktop_share::websocket),
@@ -1271,6 +1267,8 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .merge(clipboard_image::routes())
         .merge(dropped_file::routes());
     router
+        .route("/api/v1/cdp-view", get(super::cdp_share::viewer))
+        .route("/desktop-cdp", get(super::cdp_share::bridge))
         .route(
             "/api/v1/desktop-settings",
             get(super::desktop_share::get_settings)
