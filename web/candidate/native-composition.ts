@@ -198,7 +198,7 @@ export class NativeComposition {
         console.error('Candidate snapshot projection failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
-      status: pane => { const status=this.client.statuses.get(pane), row=this.displayRows.get(pane); for (const listener of this.paneStatusListeners) listener(pane, status ?? null); if(row && (!status || status.status!=='running' || status.run_id!==row.run_id)){this.displayRows.delete(pane);this.displayDeadlines.delete(pane);} this.publishPane(pane); this.syncReportedPanes(); this.refreshAgentDisplay(); },
+      status: pane => { const status=this.client.statuses.get(pane), row=this.displayRows.get(pane); for (const listener of this.paneStatusListeners) listener(pane, status ?? null); if(row && status && (status.status!=='running' || status.run_id!==row.run_id)){this.displayRows.delete(pane);this.displayDeadlines.delete(pane);} this.publishPane(pane); this.syncReportedPanes(); this.refreshAgentDisplay(); },
       render: (snapshot, current) => this.paintTerminal(snapshot, current),
       notice: code => {
         this.noticeListener?.(code);
@@ -479,9 +479,15 @@ export class NativeComposition {
           const workspace=state.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===pane&&p.content.kind==='terminal')));
           if(!workspace)continue;
           try {
-            const known=this.client.statuses.get(pane);
-            const status=known?.status==='running'&&known.run_id ? known : await this.client.observeArrangementPaneStatus(pane,current);
-            if(status.status==='running'&&status.run_id)targets.push({workspace_id:workspace.id,pane_id:pane,run_id:status.run_id});
+            const known=this.client.statuses.get(pane), prev=this.displayRows.get(pane);
+            if(known?.status==='running'&&known.run_id) {
+              targets.push({workspace_id:workspace.id,pane_id:pane,run_id:known.run_id});
+            } else if(!known && prev && prev.workspace_id===workspace.id) {
+              targets.push({workspace_id:workspace.id,pane_id:pane,run_id:prev.run_id});
+            } else {
+              const status=await this.client.observeArrangementPaneStatus(pane,current);
+              if(status.status==='running'&&status.run_id)targets.push({workspace_id:workspace.id,pane_id:pane,run_id:status.run_id});
+            }
           }catch {
             const prev=this.displayRows.get(pane);
             if(prev && prev.workspace_id===workspace.id) targets.push({workspace_id:workspace.id,pane_id:pane,run_id:prev.run_id});
