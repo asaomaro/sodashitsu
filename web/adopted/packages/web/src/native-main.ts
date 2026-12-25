@@ -396,11 +396,10 @@ onPrefsWritten(patch => {
 connection.onCustomCommandsChanged(catalog => useCommandsStore(pinia).setCatalog(catalog));
 connection.onCustomPopupClosed((launch, exit) => useCommandsStore(pinia).notePopupClosed(launch, exit ?? undefined));
 session.setNativeSizePermission(tabId => {
+  if (view.connectionState !== 'open') return false;
   const selected = view.focusedPaneId, pane = selected ? session.panes.get(selected) : undefined;
-  if (!selected || pane?.tabId !== tabId) return false;
-  const status = connection.client.statuses.get(selected);
-  if (!status) return view.connectionState === 'open' && !session.isAttachedElsewhere(selected);
-  return !!status.run_id && connection.client.canResize(selected, status.run_id);
+  if (selected && pane?.tabId === tabId) return !session.isAttachedElsewhere(selected);
+  return view.tabId === tabId;
 });
 
 /**
@@ -626,6 +625,10 @@ const registry: TerminalRegistry = new TerminalRegistry({
     return pane ? session.hasSizeAuthority(pane.tabId) : false;
   },
   terminalOptions,
+  getInitialSize: (paneId) => {
+    const pane = session.panes.get(paneId);
+    return pane && pane.cols !== null && pane.cols > 0 && pane.rows !== null && pane.rows > 0 ? { cols: pane.cols, rows: pane.rows } : undefined;
+  },
   getScrollbackLines,
   // 作る端末は、いま使っているテーマの配色（20260921-theme-settings）。開いている端末は ThemeController が入れ替える。
   getTheme: () => toXtermTheme(TERMINAL_PALETTES[settings.effectiveTheme]),

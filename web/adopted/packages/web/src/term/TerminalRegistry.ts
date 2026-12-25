@@ -54,6 +54,8 @@ export interface TerminalRegistryOptions {
   hasSizeAuthority?: (paneId: string) => boolean;
   /** `Terminal` の生成オプションの上書き（`host.windowsBuild` からの `windowsPty` 等。T26 が渡す）。 */
   terminalOptions?: Partial<ITerminalOptions>;
+  /** 既知の pane サイズ（初回 SNAPSHOT 到着前に 80×24 で一瞬縮まないようにする）。 */
+  getInitialSize?: (paneId: string) => { cols: number; rows: number } | undefined;
   /**
    * 作る xterm.js の `scrollback`（行数）。**ここで読んだ値を `TermEntry.scrollback` に持ち、`pane.subscribe` で SNAPSHOT に求める
    * 行数（`ViewSync`）もその値を使う**（20260921-herdr-settings-gaps の D6。D107：以前は指定せず、xterm.js の既定の 1,000 行を
@@ -340,10 +342,12 @@ export class TerminalRegistry implements TerminalSinkPort {
 
   private create(paneId: string): TermEntry {
     const scrollback = this.opts.getScrollbackLines?.();
+    const initialSize = this.opts.getInitialSize?.(paneId);
     const term = new Terminal({
       allowProposedApi: true,
       fontFamily: TERMINAL_FONT_FAMILY,
       theme: this.opts.getTheme?.() ?? toXtermTheme(),
+      ...(initialSize ? { cols: Math.max(1, initialSize.cols), rows: Math.max(1, initialSize.rows) } : {}),
       ...(scrollback !== undefined ? { scrollback } : {}),
       ...this.opts.terminalOptions,
     });
