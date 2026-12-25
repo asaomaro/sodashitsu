@@ -22,6 +22,13 @@ export function measure(containerWidth: number, containerHeight: number, cell: C
   return clampTerminalSize(containerWidth / cell.width, containerHeight / cell.height);
 }
 
+let lastMeasuredCellSize: CellSize | null = null;
+
+/** 直近に実測できたセル寸法（未計測の新規ペインで仮 9×18 による一瞬の縮小を防ぐ）。 */
+export function getLastMeasuredCellSize(): CellSize | null {
+  return lastMeasuredCellSize;
+}
+
 /**
  * 実物のセルの寸法を xterm.js から読む（`term/ViewSync`・`mobile/TouchScroll` で共有。T2）。
  * xterm.js は公開 API でこれを出していないため、`@xterm/addon-fit` と同じ内部 API を読む
@@ -30,5 +37,9 @@ export function measure(containerWidth: number, containerHeight: number, cell: C
 export function getCellSize(term: Terminal): CellSize {
   const core = (term as unknown as { _core?: { _renderService?: { dimensions?: { css?: { cell?: CellSize } } } } })._core;
   const cell = core?._renderService?.dimensions?.css?.cell;
-  return cell && cell.width > 0 && cell.height > 0 ? cell : { width: 9, height: 18 };
+  if (cell && cell.width > 0 && cell.height > 0) {
+    lastMeasuredCellSize = { width: cell.width, height: cell.height };
+    return cell;
+  }
+  return lastMeasuredCellSize ?? { width: 9, height: 18 };
 }

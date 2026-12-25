@@ -321,7 +321,7 @@ export class NativeComposition {
       this.frames.set(pane, snapshot); this.publishPane(pane);
       if (firstForEntry) {
         const connection = this.client.connectionId;
-        setTimeout(() => { if (connection && connection === this.client.connectionId && this.client.canResize(pane, run)) this.firstPaint?.(); }, 0);
+        queueMicrotask(() => { if (connection && connection === this.client.connectionId && this.client.canResize(pane, run)) this.firstPaint?.(); });
       }
     }
     return painted;

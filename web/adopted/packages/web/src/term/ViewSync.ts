@@ -1,6 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import type { ConnectionPort } from "@sodashitsu/client-core";
-import { getCellSize as defaultGetCellSize, measure, type CellSize } from "./measure.js";
+import { getCellSize as defaultGetCellSize, getLastMeasuredCellSize, measure, type CellSize } from "./measure.js";
 import type { TerminalRegistry } from "./TerminalRegistry.js";
 
 export interface ViewSyncOptions {
@@ -89,7 +89,7 @@ export class ViewSync {
       this.warnMultiPaneMeasure(view.visible.length);
     const visible = view.visible.map(({ paneId, element }) => {
       const entry = this.opts.registry.get(paneId);
-      const cell = entry ? this.getCellSize(entry.term) : { width: 9, height: 18 };
+      const cell = entry ? this.getCellSize(entry.term) : (getLastMeasuredCellSize() ?? { width: 9, height: 18 });
       // 測り方の口（D108）：表示が 1 つの pane だけで付いていれば、枠の大きさをそれで測る（モバイルは表示領域）。無ければ葉そのもの。
       const rect = measureSingle ? measureSingle(paneId, element) : element.getBoundingClientRect();
       const { cols, rows } = measure(rect.width, rect.height, cell);
