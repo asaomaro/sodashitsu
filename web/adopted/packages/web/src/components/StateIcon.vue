@@ -1,6 +1,55 @@
+<script lang="ts">
+import { ref } from "vue";
+import { WORKING_SPINNER_FRAMES, WORKING_SPINNER_INTERVAL_MS } from "@sodashitsu/client-core";
+
+const spinnerFrame = ref(0);
+let activeSpinners = 0;
+let spinnerTimer: ReturnType<typeof setInterval> | null = null;
+
+function reducedMotion(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function syncSpinnerTimer(): void {
+  const hidden = typeof document !== "undefined" && document.hidden;
+  const shouldRun = activeSpinners > 0 && !hidden && !reducedMotion();
+  if (shouldRun && spinnerTimer === null) {
+    spinnerTimer = setInterval(() => {
+      spinnerFrame.value = (spinnerFrame.value + 1) % WORKING_SPINNER_FRAMES.length;
+    }, WORKING_SPINNER_INTERVAL_MS);
+  } else if (!shouldRun && spinnerTimer !== null) {
+    clearInterval(spinnerTimer);
+    spinnerTimer = null;
+  }
+}
+
+function onVisibilityChange(): void {
+  syncSpinnerTimer();
+}
+
+function acquireSpinner(): void {
+  if (activeSpinners === 0 && typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
+  activeSpinners += 1;
+  syncSpinnerTimer();
+}
+
+function releaseSpinner(): void {
+  if (activeSpinners <= 0) return;
+  activeSpinners -= 1;
+  if (activeSpinners === 0 && typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    spinnerFrame.value = 0;
+  }
+  syncSpinnerTimer();
+}
+</script>
+
 <script setup lang="ts">
 import type { DisplayState } from "@sodashitsu/protocol";
-import { computed } from "vue";
+import { computed, onBeforeUnmount, watch } from "vue";
 import { useSettingsStore } from "../store/settings.js";
 import { stateGlyph, stateLabel } from "@sodashitsu/client-core";
 
@@ -13,7 +62,7 @@ import { stateGlyph, stateLabel } from "@sodashitsu/client-core";
  * **呼ぶ側に状態の点の CSS を残さない**——scoped CSS でも親の規則は子の根要素に効くので、残すと字形の後ろに
  * 塗りの丸が描かれる。
  *
- * - 記号「入」（既定）: herdr の `symbols` の字形を色で描く（色と併記。WCAG 1.4.1）。
+ * - 記号「入」（既定）: 状態記号を色で描く（色と併記。WCAG 1.4.1）。`working` は 6 点点字スピナーで回転する。
  * - 記号「切」: 以前の色の丸。
  * - エージェントが居ない（`null`）: **どちらでも字形を出さず、以前の薄い丸のまま**（AC8。空の箱にすると、
  *   畳んだサイドバーの行は点だけなので、エージェントの居ない workspace の行に何も描かれなくなる）。
@@ -22,8 +71,36 @@ import { stateGlyph, stateLabel } from "@sodashitsu/client-core";
 const props = defineProps<{ state: DisplayState | null; variant?: "subagent" }>();
 const settings = useSettingsStore();
 
+const spinning = computed(() => settings.statusSymbols && props.state === "working");
+let acquired = false;
+watch(
+  spinning,
+  (on) => {
+    if (on && !acquired) {
+      acquired = true;
+      acquireSpinner();
+    } else if (!on && acquired) {
+      acquired = false;
+      releaseSpinner();
+    }
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  if (acquired) {
+    acquired = false;
+    releaseSpinner();
+  }
+});
+
 const label = computed(() => stateLabel(props.state));
-const glyph = computed(() => (settings.statusSymbols ? props.variant === "subagent" && props.state === "unknown" ? "?" : stateGlyph(props.state) : ""));
+const glyph = computed(() =>
+  settings.statusSymbols
+    ? props.variant === "subagent" && props.state === "unknown"
+      ? "?"
+      : stateGlyph(props.state, spinning.value ? spinnerFrame.value : 0)
+    : "",
+);
 </script>
 
 <template>

@@ -18,9 +18,12 @@ export const DISPLAY_STATES: readonly DisplayState[] = (Object.keys(STATE_PRIORI
   (a, b) => STATE_PRIORITY[b] - STATE_PRIORITY[a],
 );
 
+export const WORKING_SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+export const WORKING_SPINNER_INTERVAL_MS = 90;
+
 const GLYPHS: Record<DisplayState, string> = {
-  blocked: "×",
-  working: "◐",
+  blocked: "!",
+  working: WORKING_SPINNER_FRAMES[0],
   done: "✓",
   idle: "○",
   unknown: "·",
@@ -39,8 +42,13 @@ const LABELS: Record<DisplayState, string> = {
 };
 
 /** 字形。**エージェントが居ない（`null`）ときは空**——居ない行に記号を出さない（AC8）。 */
-export function stateGlyph(state: DisplayState | null): string {
-  return state === null ? "" : GLYPHS[state];
+export function stateGlyph(state: DisplayState | null, workingFrame = 0): string {
+  if (state === null) return "";
+  if (state === "working") {
+    const len = WORKING_SPINNER_FRAMES.length;
+    return WORKING_SPINNER_FRAMES[((workingFrame % len) + len) % len]!;
+  }
+  return GLYPHS[state];
 }
 
 /** 読み上げの名前。**エージェントが居ないときは `null`**（名前も出さない。部品の側で `aria-hidden` にする）。 */
