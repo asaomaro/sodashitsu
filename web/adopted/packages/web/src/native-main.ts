@@ -397,8 +397,10 @@ connection.onCustomCommandsChanged(catalog => useCommandsStore(pinia).setCatalog
 connection.onCustomPopupClosed((launch, exit) => useCommandsStore(pinia).notePopupClosed(launch, exit ?? undefined));
 session.setNativeSizePermission(tabId => {
   const selected = view.focusedPaneId, pane = selected ? session.panes.get(selected) : undefined;
-  const status = selected ? connection.client.statuses.get(selected) : undefined;
-  return !!selected && pane?.tabId === tabId && !!status?.run_id && connection.client.canResize(selected, status.run_id);
+  if (!selected || pane?.tabId !== tabId) return false;
+  const status = connection.client.statuses.get(selected);
+  if (!status) return view.connectionState === 'open' && !session.isAttachedElsewhere(selected);
+  return !!status.run_id && connection.client.canResize(selected, status.run_id);
 });
 
 /**
