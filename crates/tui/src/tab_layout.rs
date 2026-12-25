@@ -17,6 +17,29 @@ impl Area {
     pub(crate) fn can_show_content(self) -> bool {
         self.width != 0 && self.height >= 2
     }
+
+    /// True when the pane rectangle is large enough for a full 4-sided TypeScript `frame.ts` border.
+    pub(crate) fn has_full_frame(self) -> bool {
+        self.width >= 4 && self.height >= 4
+    }
+
+    /// Inner terminal body rectangle inside the pane frame.
+    pub(crate) fn pane_body(self) -> Area {
+        if self.has_full_frame() {
+            Area {
+                column: self.column + 1,
+                row: self.row + 1,
+                width: self.width - 2,
+                height: self.height - 2,
+            }
+        } else {
+            Area {
+                row: self.row + 1,
+                height: self.height.saturating_sub(1),
+                ..self
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

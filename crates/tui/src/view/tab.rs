@@ -2292,54 +2292,80 @@ impl Viewer<'_> {
                 && mouse.y >= sb.row
                 && mouse.y < sb.row + sb.height
             {
-                let rel = mouse.y - sb.row;
-                let ws_count = self.connection.selection.workspaces.len();
-                if rel == 0 {
-                    let _ = crate::screen::toggle_sidebar();
-                    let exit = self.redraw().await?;
-                    if exit.is_none() {
-                        self.resume_input()?;
-                    }
-                    return Ok(exit);
-                }
-                if rel >= 1 && rel <= ws_count {
-                    if let Some((ws_id, _)) = self.connection.selection.workspaces.get(rel - 1)
-                        && *ws_id != self.connection.selection.scope.workspace
-                    {
-                        let target_ws = *ws_id;
-                        return self.switch_to(Destination::Workspace(target_ws)).await;
-                    }
-                    return Ok(None);
-                }
-                let tabs_start = ws_count + 3;
-                if rel >= tabs_start {
-                    let tab_idx = rel - tabs_start;
-                    if let Some((tab_id, _)) = self.connection.selection.tabs.get(tab_idx)
-                        && *tab_id != self.connection.selection.scope.tab
-                    {
-                        let target_tab = *tab_id;
-                        self.tab_return = None;
-                        self.suspend_for_switch().await?;
-                        let endpoint = self.endpoint;
-                        let session = self.session;
-                        let mut replacement = None;
-                        let exit = self
-                            .signals
-                            .guard(self.terminal, async {
-                                replacement = Some(endpoint.connect_tab(target_tab, session).await);
-                                Ok(())
-                            })
-                            .await?;
-                        if exit.is_some() {
-                            return Ok(exit);
+                let sidebar_panes: Vec<(Uuid, String)> = self
+                    .boxes
+                    .iter()
+                    .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
+                    .collect();
+                match crate::screen::sidebar_hit_test(
+                    sb,
+                    mouse.x,
+                    mouse.y,
+                    &self.connection.selection.workspaces,
+                    &sidebar_panes,
+                ) {
+                    Some(crate::screen::SidebarHit::Collapse) => {
+                        let _ = crate::screen::toggle_sidebar();
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
                         }
-                        if let Some(Ok(conn)) = replacement {
-                            return self.display_tab(conn, true, false).await;
-                        }
-                        self.resume_input()?;
+                        return Ok(exit);
+                    }
+                    Some(crate::screen::SidebarHit::ScreenGraph) => {
+                        self.signals.graph_keys.push(GraphKey::Open);
                         return Ok(None);
                     }
-                    return Ok(None);
+                    Some(crate::screen::SidebarHit::ScreenMonitor) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Monitor));
+                        return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::ScreenSchedule) => {
+                        self.signals.schedule_keys.push(ScheduleKey::Open);
+                        return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::Settings) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
+                        return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::Notifications) => {
+                        self.signals.tools_panel_keys.push(ToolsPanelKey::Open(
+                            crate::input::ToolsPanelKind::Notifications,
+                        ));
+                        return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::NewWorkspace) => {
+                        if self.tab_management_supported() {
+                            self.signals.tab_management_keys.push(TabManagementKey::Add);
+                        }
+                        return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::Workspace(ws_id)) => {
+                        if ws_id != self.connection.selection.scope.workspace {
+                            return self.switch_to(Destination::Workspace(ws_id)).await;
+                        }
+                        return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::AgentPane(pane_id)) => {
+                        if self.panes.contains_key(&pane_id) && self.active != Some(pane_id) {
+                            self.active = Some(pane_id);
+                            self.require_pane_choice = false;
+                            self.arrangement_stopped_selection = None;
+                            let exit = self.redraw().await?;
+                            if exit.is_none() {
+                                self.resume_input()?;
+                            }
+                            return Ok(exit);
+                        }
+                        return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::ScreenTerminal) | None => {
+                        return Ok(None);
+                    }
                 }
             }
             if let Some(hit_box) = self.boxes.iter().copied().find(|entry| {
@@ -2355,9 +2381,9 @@ impl Viewer<'_> {
                     self.require_pane_choice = false;
                     self.arrangement_stopped_selection = None;
                 }
-                // Check pane top header button clicks: `[│][─][□][×]─┐` near right edge.
-                // Trailing `─┐` occupies 2 columns, so `[×]` is from_right 3..=5, `[□]` 6..=8, `[─]` 9..=11, `[│]` 12..=14.
-                if mouse.y == hit_box.area.row && hit_box.area.width >= 18 {
+                // Check pane top header button clicks: `[⋮][+][│][─][□][×]─┐` near right edge.
+                // Trailing `─┐` occupies 2 columns (`from_right` 1..=2).
+                if mouse.y == hit_box.area.row && hit_box.area.width >= 12 {
                     let right_end = hit_box.area.column + hit_box.area.width;
                     let from_right = right_end.saturating_sub(mouse.x);
                     if (3..=5).contains(&from_right) {
@@ -2375,6 +2401,20 @@ impl Viewer<'_> {
                         return self
                             .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Right))
                             .await;
+                    } else if hit_box.area.width >= 36 && (15..=17).contains(&from_right) {
+                        if self.tab_management_supported() {
+                            self.signals.tab_management_keys.push(TabManagementKey::Add);
+                        }
+                        return Ok(None);
+                    } else if (hit_box.area.width >= 36 && (18..=20).contains(&from_right))
+                        || ((30..36).contains(&hit_box.area.width)
+                            && (15..=17).contains(&from_right))
+                        || ((18..30).contains(&hit_box.area.width) && (9..=11).contains(&from_right))
+                    {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
+                        return Ok(None);
                     }
                 }
                 if focus_changed {
@@ -2855,11 +2895,7 @@ impl Viewer<'_> {
                 session.last_click = None;
                 session.word_drag = false;
             }
-            let body_area = crate::tab_layout::Area {
-                row: entry.area.row + 1,
-                height: entry.area.height - 1,
-                ..entry.area
-            };
+            let body_area = entry.area.pane_body();
             let geometry = visible_body_with_viewport(
                 snapshot,
                 body_area,
@@ -2987,11 +3023,7 @@ impl Viewer<'_> {
         else {
             return Ok(());
         };
-        let area = crate::tab_layout::Area {
-            row: entry.area.row + 1,
-            height: entry.area.height - 1,
-            ..entry.area
-        };
+        let area = entry.area.pane_body();
         let geometry =
             visible_body_with_viewport(snapshot, area, self.viewport_for(entry.pane, snapshot))
                 .geometry();
@@ -3093,13 +3125,19 @@ impl Viewer<'_> {
         };
         let mut output = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
         if let Some(sb) = sidebar_area {
+            let sidebar_panes: Vec<(Uuid, String)> = self
+                .boxes
+                .iter()
+                .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
+                .collect();
             paint_sidebar(
                 &mut output,
                 sb,
                 &self.connection.selection.workspaces,
                 self.connection.selection.scope.workspace,
-                &self.connection.selection.tabs,
-                self.connection.selection.scope.tab,
+                &sidebar_panes,
+                self.active,
+                0,
             );
         }
         if let Some(fr) = footer_row {
@@ -3149,11 +3187,7 @@ impl Viewer<'_> {
                 let mut output = String::new();
                 let body = visible_body_with_viewport(
                     snapshot,
-                    crate::tab_layout::Area {
-                        row: entry.area.row + 1,
-                        height: entry.area.height - 1,
-                        ..entry.area
-                    },
+                    entry.area.pane_body(),
                     self.viewport_for(entry.pane, snapshot),
                 );
                 pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
@@ -3332,11 +3366,7 @@ impl Viewer<'_> {
         }
         let body = visible_body_with_viewport(
             snapshot,
-            crate::tab_layout::Area {
-                row: area.row + 1,
-                height: area.height - 1,
-                ..area
-            },
+            area.pane_body(),
             self.viewport_for(pane, snapshot),
         );
         pane_cursor_visible(output, &body);
@@ -4904,11 +4934,7 @@ impl Viewer<'_> {
                     if eligible {
                         bodies.push(visible_body_with_viewport(
                             snapshot,
-                            crate::tab_layout::Area {
-                                row: entry.area.row + 1,
-                                height: entry.area.height - 1,
-                                ..entry.area
-                            },
+                            entry.area.pane_body(),
                             self.viewport_for(entry.pane, snapshot),
                         ));
                     }
@@ -4948,13 +4974,19 @@ impl Viewer<'_> {
                 let mut out = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
                 let (sidebar_area, _, footer_row) = chrome_regions(size);
                 if let Some(sb) = sidebar_area {
+                    let sidebar_panes: Vec<(Uuid, String)> = self
+                        .boxes
+                        .iter()
+                        .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
+                        .collect();
                     paint_sidebar(
                         &mut out,
                         sb,
                         &self.connection.selection.workspaces,
                         self.connection.selection.scope.workspace,
-                        &self.connection.selection.tabs,
-                        self.connection.selection.scope.tab,
+                        &sidebar_panes,
+                        self.active,
+                        0,
                     );
                 }
                 if let Some(fr) = footer_row {
@@ -5007,11 +5039,7 @@ impl Viewer<'_> {
                         if eligible {
                             let visible = visible_body_with_viewport(
                                 snapshot,
-                                crate::tab_layout::Area {
-                                    row: entry.area.row + 1,
-                                    height: entry.area.height - 1,
-                                    ..entry.area
-                                },
+                                entry.area.pane_body(),
                                 self.viewport_for(entry.pane, snapshot),
                             );
                             pane_body_visible(

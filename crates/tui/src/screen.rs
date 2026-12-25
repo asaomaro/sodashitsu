@@ -538,7 +538,8 @@ pub(crate) fn refresh_tab_bar(size: Size, heading: &str) -> String {
     output
 }
 
-/// Paint a TypeScript `frame.ts`-style top header bar for a pane (`┌─ ● title ─── [□][×] ─┐`).
+/// Paint a TypeScript `frame.ts`-style 4-sided box border and top header bar for a pane
+/// (`┌─ ● title ─── [⋮][+][│][─][□][×]─┐`, `│ ... │`, `└────────┘`).
 #[cfg(target_os = "linux")]
 pub(crate) fn pane_frame_heading(
     output: &mut String,
@@ -558,13 +559,21 @@ pub(crate) fn pane_frame_heading(
     } else {
         pal.border_fg
     };
-    let buttons = if area.width >= 30 {
+    let buttons = if area.width >= 36 {
         if zoomed {
-            "[│][─][↙][×]"
+            "[⋮][+][│][─][↙][×]"
         } else {
-            "[│][─][□][×]"
+            "[⋮][+][│][─][□][×]"
+        }
+    } else if area.width >= 30 {
+        if zoomed {
+            "[⋮][│][─][↙][×]"
+        } else {
+            "[⋮][│][─][□][×]"
         }
     } else if area.width >= 18 {
+        if zoomed { "[⋮][↙][×]" } else { "[⋮][□][×]" }
+    } else if area.width >= 12 {
         if zoomed { "[↙][×]" } else { "[□][×]" }
     } else {
         ""
@@ -591,7 +600,7 @@ pub(crate) fn pane_frame_heading(
     } else {
         output.push_str(pal.idle_fg);
         output.push('○');
-        output.push_str(pal.fg);
+        output.push_str(border_fg);
         output.push(' ');
         used += 2;
     }
@@ -618,10 +627,16 @@ pub(crate) fn pane_frame_heading(
         used += 1;
     }
     if btn_w > 0 && used + btn_w + 1 <= area.width {
-        output.push_str(pal.idle_fg);
+        output.push_str("\x1b[22m");
+        output.push_str(pal.menu_bg);
+        output.push_str(pal.fg);
         output.push_str(buttons);
         used += btn_w;
+        output.push_str(pal.bg);
         output.push_str(border_fg);
+        if focused {
+            output.push_str("\x1b[1m");
+        }
     }
     while used + 1 < area.width {
         output.push('─');
@@ -630,20 +645,139 @@ pub(crate) fn pane_frame_heading(
     if used < area.width {
         output.push('┐');
     }
+    // Paint left, right, and bottom borders when the pane has a full 4-sided frame.
+    if area.has_full_frame() {
+        let right_col = area.column + area.width - 1;
+        let bottom_row = area.row + area.height - 1;
+        for r in (area.row + 1)..bottom_row {
+            position(output, area.column, r);
+            output.push('│');
+            position(output, right_col, r);
+            output.push('│');
+        }
+        position(output, area.column, bottom_row);
+        output.push('└');
+        for _ in 1..(area.width - 1) {
+            output.push('─');
+        }
+        output.push('┘');
+    }
     output.push_str("\x1b[0m");
 }
 
-const SODA_MENU_BG: &str = "\x1b[48;2;40;42;54m"; // --soda-menu-bg #282a36
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SidebarHit {
+    ScreenTerminal,
+    ScreenGraph,
+    ScreenMonitor,
+    ScreenSchedule,
+    NewWorkspace,
+    Workspace(uuid::Uuid),
+    AgentPane(uuid::Uuid),
+    Settings,
+    Notifications,
+    Collapse,
+}
 
-/// Paint TypeScript `sidebar.ts`-style left sidebar (`Workspaces` & `Tabs`) using the active palette.
+/// Hit-test a click at screen coordinates `(x, y)` inside the left sidebar.
+#[cfg(target_os = "linux")]
+pub(crate) fn sidebar_hit_test(
+    area: Area,
+    x: usize,
+    y: usize,
+    workspaces: &[(uuid::Uuid, String)],
+    panes: &[(uuid::Uuid, String)],
+) -> Option<SidebarHit> {
+    if area.width < 6 || area.height == 0 {
+        return None;
+    }
+    if x < area.column || x >= area.column + area.width || y < area.row || y >= area.row + area.height {
+        return None;
+    }
+    let inner_w = area.width.saturating_sub(1);
+    let rx = x - area.column;
+    let ry = y - area.row;
+    if rx >= inner_w {
+        return None;
+    }
+    // Row 0: screen switcher (` 端末 グラフ 状況 その他 ▾`)
+    if ry == 0 {
+        return if rx < 6 {
+            Some(SidebarHit::ScreenTerminal)
+        } else if rx < 13 {
+            Some(SidebarHit::ScreenGraph)
+        } else if rx < 18 {
+            Some(SidebarHit::ScreenMonitor)
+        } else {
+            Some(SidebarHit::ScreenSchedule)
+        };
+    }
+    // Footer controls on last 2 rows when tall enough (`area.height >= 8`)
+    if area.height >= 8 {
+        if ry == area.height - 1 {
+            return if rx >= inner_w.saturating_sub(3) {
+                Some(SidebarHit::Collapse)
+            } else {
+                None
+            };
+        }
+        if ry == area.height - 2 {
+            return if rx < 8 {
+                Some(SidebarHit::NewWorkspace)
+            } else if rx < inner_w.saturating_sub(5) {
+                Some(SidebarHit::Settings)
+            } else {
+                Some(SidebarHit::Notifications)
+            };
+        }
+    }
+    // Row 1: ` ▾ Spaces` + right-aligned `＋`
+    if ry == 1 {
+        return if rx >= inner_w.saturating_sub(3) {
+            Some(SidebarHit::NewWorkspace)
+        } else {
+            None
+        };
+    }
+    let body_end = if area.height >= 8 {
+        area.height - 2
+    } else {
+        area.height
+    };
+    if ry >= body_end {
+        return None;
+    }
+    let spaces_start = 2usize;
+    let spaces_end = (spaces_start + workspaces.len()).min(body_end);
+    if ry >= spaces_start && ry < spaces_end {
+        return workspaces
+            .get(ry - spaces_start)
+            .map(|(id, _)| SidebarHit::Workspace(*id));
+    }
+    let agents_header = spaces_end + 1;
+    let agents_start = agents_header + 1;
+    if !panes.is_empty() && ry >= agents_start && ry < body_end {
+        return panes
+            .get(ry - agents_start)
+            .map(|(id, _)| SidebarHit::AgentPane(*id));
+    }
+    None
+}
+
+/// Paint TypeScript `sidebar.ts`-style left sidebar:
+/// - Row 0: Screen switcher (` 端末 グラフ 状況 その他 ▾`)
+/// - Middle: ` ▾ Spaces` + `＋` and ` ▾ Agents` sections
+/// - Bottom: ` ＋新規  ⋯設定  🔔N` + collapse `«`
 #[cfg(target_os = "linux")]
 pub(crate) fn paint_sidebar(
     output: &mut String,
     area: Area,
     workspaces: &[(uuid::Uuid, String)],
     active_workspace: uuid::Uuid,
-    tabs: &[(uuid::Uuid, String)],
-    active_tab: uuid::Uuid,
+    panes: &[(uuid::Uuid, String)],
+    active_pane: Option<uuid::Uuid>,
+    notification_count: usize,
 ) {
     use unicode_width::UnicodeWidthChar;
     if area.width < 6 || area.height == 0 {
@@ -651,90 +785,215 @@ pub(crate) fn paint_sidebar(
     }
     let pal = current_palette();
     let inner_w = area.width.saturating_sub(1);
-    let mut rows: Vec<(bool, bool, String)> = Vec::new(); // (is_header, is_active, text)
-    rows.push((
-        true,
-        false,
-        format!(" « ▾ Workspaces ({})", workspaces.len()),
-    ));
-    for (idx, (id, label)) in workspaces.iter().enumerate() {
-        let active = *id == active_workspace;
-        let branch_prefix = if label.contains('(') {
-            if idx + 1 == workspaces.len() {
-                "└"
-            } else {
-                "├"
-            }
-        } else if active {
-            "●"
-        } else {
-            "○"
-        };
-        rows.push((false, active, format!("  {branch_prefix} {label}")));
-    }
-    rows.push((false, false, String::new()));
-    rows.push((true, false, format!(" ▾ Tabs ({})", tabs.len())));
-    for (idx, (id, label)) in tabs.iter().enumerate() {
-        let active = *id == active_tab;
-        let mark = if active { "▸" } else { " " };
-        rows.push((false, active, format!(" {mark} {}:{}", idx + 1, label)));
-    }
-    rows.push((false, false, String::new()));
-    rows.push((true, false, " ▾ Machine".to_owned()));
-    rows.push((false, false, "   ● local".to_owned()));
-
-    let overflow = rows.len() > area.height;
-    let thumb_len = if overflow {
-        (area.height * area.height / rows.len()).max(1)
+    let body_end = if area.height >= 8 {
+        area.height - 2
     } else {
-        0
+        area.height
+    };
+
+    let write_padded = |out: &mut String, text: &str, max_w: usize| {
+        let mut used = 0usize;
+        for ch in text.chars().filter(|c| !c.is_control()) {
+            let Some(w) = ch.width() else { continue };
+            if used + w > max_w {
+                break;
+            }
+            out.push(ch);
+            used += w;
+        }
+        while used < max_w {
+            out.push(' ');
+            used += 1;
+        }
     };
 
     for r in 0..area.height {
         position(output, area.column, area.row + r);
-        let (is_header, is_active, text) = rows
-            .get(r)
-            .map(|(h, a, t)| (*h, *a, t.as_str()))
-            .unwrap_or((false, false, ""));
-        if is_active {
-            output.push_str(pal.active_bg);
+        if r == 0 {
+            // Top screen switcher: ` 端末 グラフ 状況 その他 ▾`
+            output.push_str(pal.menu_bg);
             output.push_str(pal.fg);
-            output.push_str("\x1b[1m");
-        } else if is_header {
-            output.push_str(pal.menu_bg);
-            output.push_str(pal.accent_fg);
-            output.push_str("\x1b[1m");
-        } else {
-            output.push_str(pal.menu_bg);
-            output.push_str(pal.idle_fg);
-        }
-        let mut used = 0usize;
-        for ch in text.chars().filter(|c| !c.is_control()) {
-            let Some(w) = ch.width() else { continue };
-            if used + w > inner_w {
-                break;
+            let mut used = 0usize;
+            let segments: [(&str, bool); 4] = [
+                (" 端末", true),
+                (" グラフ", false),
+                (" 状況", false),
+                (" その他 ▾", false),
+            ];
+            for (seg, is_cur) in segments {
+                let seg_w: usize = seg.chars().filter_map(UnicodeWidthChar::width).sum();
+                if used + seg_w > inner_w {
+                    break;
+                }
+                if is_cur {
+                    output.push_str(pal.active_bg);
+                    output.push_str("\x1b[1m");
+                    output.push_str(seg);
+                    output.push_str("\x1b[22m");
+                    output.push_str(pal.menu_bg);
+                } else {
+                    output.push_str(seg);
+                }
+                used += seg_w;
             }
-            output.push(ch);
-            used += w;
-        }
-        while used < inner_w {
-            output.push(' ');
-            used += 1;
-        }
-        output.push_str("\x1b[22m");
-        output.push_str(pal.menu_bg);
-        if overflow && r < thumb_len {
+            while used < inner_w {
+                output.push(' ');
+                used += 1;
+            }
+        } else if area.height >= 8 && r == area.height - 2 {
+            // Footer controls: ` ＋新規  ⋯設定   🔔0`
+            output.push_str(pal.menu_bg);
+            output.push_str(pal.fg);
+            let bell = format!("🔔{notification_count}");
+            let bell_w: usize = bell.chars().filter_map(UnicodeWidthChar::width).sum();
+            let left = if inner_w >= 18 {
+                " ＋新規  ⋯設定"
+            } else {
+                " ＋ ⋯"
+            };
+            let left_w: usize = left.chars().filter_map(UnicodeWidthChar::width).sum();
+            let left_budget = inner_w.saturating_sub(bell_w + 1);
+            let mut used = 0usize;
+            for ch in left.chars() {
+                let Some(w) = ch.width() else { continue };
+                if used + w > left_budget {
+                    break;
+                }
+                output.push(ch);
+                used += w;
+            }
+            let gap = inner_w.saturating_sub(used + bell_w + 1);
+            for _ in 0..gap {
+                output.push(' ');
+                used += 1;
+            }
+            if used + bell_w <= inner_w {
+                if notification_count > 0 {
+                    output.push_str(pal.accent_fg);
+                }
+                output.push_str(&bell);
+                output.push_str(pal.fg);
+                used += bell_w;
+            }
+            let _ = left_w;
+            while used < inner_w {
+                output.push(' ');
+                used += 1;
+            }
+        } else if area.height >= 8 && r == area.height - 1 {
+            // Bottom row: right-aligned `«` collapse button
+            output.push_str(pal.menu_bg);
+            output.push_str(pal.fg);
+            let pad = inner_w.saturating_sub(2);
+            for _ in 0..pad {
+                output.push(' ');
+            }
+            if inner_w >= 2 {
+                output.push_str(pal.active_bg);
+                output.push('«');
+                output.push_str(pal.menu_bg);
+                output.push(' ');
+            } else {
+                for _ in 0..inner_w {
+                    output.push(' ');
+                }
+            }
+        } else if r == 1 {
+            // ` ▾ Spaces` + right-aligned `＋`
+            output.push_str(pal.menu_bg);
             output.push_str(pal.accent_fg);
-            output.push('┃');
+            output.push_str("\x1b[1m");
+            let title = format!(" ▾ Spaces ({})", workspaces.len());
+            let plus = "＋ ";
+            let plus_w = 3usize;
+            let title_budget = inner_w.saturating_sub(plus_w);
+            write_padded(output, &title, title_budget);
+            if inner_w >= plus_w {
+                output.push_str(pal.fg);
+                output.push_str(plus);
+            }
+            output.push_str("\x1b[22m");
         } else {
-            output.push_str(pal.border_fg);
-            output.push('│');
+            let spaces_start = 2usize;
+            let spaces_end = (spaces_start + workspaces.len()).min(body_end);
+            let divider_row = spaces_end;
+            let agents_header = spaces_end + 1;
+            let agents_start = agents_header + 1;
+            if r >= spaces_start && r < spaces_end {
+                let idx = r - spaces_start;
+                let (id, label) = &workspaces[idx];
+                let active = *id == active_workspace;
+                if active {
+                    output.push_str(pal.active_bg);
+                    output.push_str(pal.fg);
+                    output.push_str("\x1b[1m");
+                } else {
+                    output.push_str(pal.menu_bg);
+                    output.push_str(pal.idle_fg);
+                }
+                let prefix = if label.contains('(') {
+                    if idx + 1 == workspaces.len() {
+                        "└ ⎇"
+                    } else {
+                        "├ ⎇"
+                    }
+                } else if active {
+                    "●"
+                } else {
+                    "○"
+                };
+                let text = format!("  {prefix} {label}");
+                write_padded(output, &text, inner_w);
+                output.push_str("\x1b[22m");
+            } else if !panes.is_empty() && r == divider_row && r < body_end {
+                output.push_str(pal.menu_bg);
+                output.push_str(pal.border_fg);
+                for _ in 0..inner_w {
+                    output.push('─');
+                }
+            } else if !panes.is_empty() && r == agents_header && r < body_end {
+                output.push_str(pal.menu_bg);
+                output.push_str(pal.accent_fg);
+                output.push_str("\x1b[1m");
+                let title = format!(" ▾ Agents ({})", panes.len());
+                write_padded(output, &title, inner_w);
+                output.push_str("\x1b[22m");
+            } else if !panes.is_empty() && r >= agents_start && r < body_end {
+                if let Some((pane_id, label)) = panes.get(r - agents_start) {
+                    let active = active_pane == Some(*pane_id);
+                    if active {
+                        output.push_str(pal.active_bg);
+                        output.push_str(pal.fg);
+                        output.push_str("\x1b[1m");
+                    } else {
+                        output.push_str(pal.menu_bg);
+                        output.push_str(pal.idle_fg);
+                    }
+                    let mark = if active { "●" } else { "○" };
+                    let text = format!("  {mark} {label}");
+                    write_padded(output, &text, inner_w);
+                    output.push_str("\x1b[22m");
+                } else {
+                    output.push_str(pal.menu_bg);
+                    for _ in 0..inner_w {
+                        output.push(' ');
+                    }
+                }
+            } else {
+                output.push_str(pal.menu_bg);
+                for _ in 0..inner_w {
+                    output.push(' ');
+                }
+            }
         }
+        output.push_str(pal.menu_bg);
+        output.push_str(pal.border_fg);
+        output.push('│');
         output.push_str("\x1b[0m");
     }
 }
 
-/// Paint vertical/horizontal split border dividers between panes in a multi-pane tab.
+/// Paint vertical split border dividers only for tiny panes that cannot render full 4-sided frames.
 #[cfg(target_os = "linux")]
 pub(crate) fn paint_pane_dividers(
     output: &mut String,
@@ -751,6 +1010,9 @@ pub(crate) fn paint_pane_dividers(
         .max()
         .unwrap_or(0);
     for entry in boxes {
+        if entry.area.has_full_frame() {
+            continue;
+        }
         let right_edge = entry.area.column + entry.area.width;
         if right_edge < max_col && entry.area.width >= 4 {
             let fg = if active == Some(entry.pane) {
@@ -1062,14 +1324,7 @@ pub(crate) fn pane_body(
     if !area.can_show_content() {
         return Err(Error::Invalid);
     }
-    let body = visible_body(
-        snapshot,
-        Area {
-            row: area.row + 1,
-            height: area.height - 1,
-            ..area
-        },
-    );
+    let body = visible_body(snapshot, area.pane_body());
     pane_body_visible(output, &body, highlight_cursor)
 }
 
@@ -1136,16 +1391,9 @@ pub(crate) fn pane_cursor(output: &mut String, snapshot: &Snapshot, area: Area) 
     if !area.can_show_content() {
         return;
     }
-    let body = visible_body(
-        snapshot,
-        Area {
-            row: area.row + 1,
-            height: area.height - 1,
-            ..area
-        },
-    );
+    let body = visible_body(snapshot, area.pane_body());
     if let Some((x, y)) = body.cursor {
-        position(output, area.column + x, area.row + 1 + y);
+        position(output, body.area.column + x, body.area.row + y);
         output.push_str("\x1b[?25h");
     }
 }
