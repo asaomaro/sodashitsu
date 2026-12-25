@@ -9,7 +9,7 @@ fn all_fixed_profiles_compile_in_declared_order() {
     for (id, sources, count) in [
         ("bob", BOB, 2),
         ("copilot", COPILOT, 4),
-        ("agy", AGY, 5),
+        ("agy", AGY, 7),
         ("muse", MUSE, 8),
         ("grok", GROK, 13),
         ("cursor", CURSOR, 5),
