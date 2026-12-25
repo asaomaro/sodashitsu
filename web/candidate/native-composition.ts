@@ -150,6 +150,7 @@ export class NativeComposition {
   private displayDemand: string[] = [];
   private displayGeneration = 0;
   private displayWatchId: string | null = null;
+  private displayWatchTargetsKey = '';
   private displayWatchBusy = false;
   private displayExpiry: ReturnType<typeof setTimeout> | undefined;
   private reports = new Map<string, ConversationSource & { run_id: string; workspace_id: string }>();
@@ -265,7 +266,7 @@ export class NativeComposition {
     this.state=null;this.organization=null;this.appliedConnection=null;
     this.frames.clear();this.subagents.clear();this.reports.clear();this.reportWatches.clear();
     this.displayRows.clear();this.displayDeadlines.clear();this.displayReceipts.clear();
-    this.displayWatchId=null;this.displayGeneration++;clearTimeout(this.displayExpiry);this.bridge?.reset();
+    this.displayWatchId=null;this.displayWatchTargetsKey='';this.displayGeneration++;clearTimeout(this.displayExpiry);this.bridge?.reset();
     this.facts={host:null,serverVersion:null,scrollbackLines:null};this.apps.close();
     return token;
   }
@@ -426,7 +427,7 @@ export class NativeComposition {
     return async()=>{const current=()=>this.client.connectionId===connection&&this.client.state?.snapshot.focus?.pane_id===pane; if(!current())return; await this.client.seenAgentDisplay(target,instance,sequence,current);};
   }
   private applyAgentDisplay(rows: DisplayRow[]): void {
-    const old=this.displayRows;
+    const old=this.displayRows, oldDeadlines=this.displayDeadlines;
     this.displayRows=new Map(); this.displayDeadlines=new Map();
     const now=performance.now(), wall=Date.now();
     for(const row of rows) {
@@ -437,6 +438,13 @@ export class NativeComposition {
         this.displayReceipts.set(row.pane_id,{run:row.run_id,agent:row.agent.id,observed:row.observed_at_ms,deadline});
         if(deadline<=now)continue;
         this.displayDeadlines.set(row.pane_id,deadline);
+      } else if(row.status==='unknown') {
+        const prev=old.get(row.pane_id), prevDeadline=oldDeadlines.get(row.pane_id);
+        if(prev?.status==='observed' && prev.workspace_id===row.workspace_id && prev.run_id===row.run_id && prevDeadline!==undefined && prevDeadline>now) {
+          this.displayRows.set(row.pane_id,prev);
+          this.displayDeadlines.set(row.pane_id,prevDeadline);
+          continue;
+        }
       }
       this.displayRows.set(row.pane_id,row);
     }
@@ -470,13 +478,22 @@ export class NativeComposition {
           if(!current())break;
           const workspace=state.snapshot.workspaces.find(w=>w.tabs.some(t=>t.panes.some(p=>p.id===pane&&p.content.kind==='terminal')));
           if(!workspace)continue;
-          try {const known=this.client.statuses.get(pane), frame=this.frames.get(pane); const status=known?.status==='running'&&known.run_id===frame?.header.run_id ? known : await this.client.observeArrangementPaneStatus(pane,current);if(status.status==='running'&&status.run_id)targets.push({workspace_id:workspace.id,pane_id:pane,run_id:status.run_id});}catch { /* unknown until next demand */ }
+          try {
+            const known=this.client.statuses.get(pane);
+            const status=known?.status==='running'&&known.run_id ? known : await this.client.observeArrangementPaneStatus(pane,current);
+            if(status.status==='running'&&status.run_id)targets.push({workspace_id:workspace.id,pane_id:pane,run_id:status.run_id});
+          }catch {
+            const prev=this.displayRows.get(pane);
+            if(prev && prev.workspace_id===workspace.id) targets.push({workspace_id:workspace.id,pane_id:pane,run_id:prev.run_id});
+          }
         }
         if(!current())continue;
-        const id=crypto.randomUUID();this.displayWatchId=id;
+        const targetsKey=targets.map(t=>`${t.workspace_id}:${t.pane_id}:${t.run_id}`).sort().join(',');
+        if(this.displayWatchId && targetsKey===this.displayWatchTargetsKey){if(current())break; continue;}
+        const id=crypto.randomUUID();this.displayWatchId=id;this.displayWatchTargetsKey=targetsKey;
         const retained=[...this.displayRows.values()].filter(row=>targets.some(target=>target.pane_id===row.pane_id&&target.run_id===row.run_id&&target.workspace_id===row.workspace_id));
         this.applyAgentDisplay(retained);
-        try { const rows=await this.client.watchAgentDisplay(id,targets,current);if(current()&&this.displayWatchId===id)this.applyAgentDisplay(rows); }catch { if(current()&&this.displayWatchId===id)this.applyAgentDisplay([]); }
+        try { const rows=await this.client.watchAgentDisplay(id,targets,current);if(current()&&this.displayWatchId===id)this.applyAgentDisplay(rows); }catch { if(current()&&this.displayWatchId===id)this.displayWatchTargetsKey=''; }
         if(current())break;
       }} finally {this.displayWatchBusy=false;}
     };void run();
@@ -622,7 +639,7 @@ export class NativeComposition {
     if (phase === 'ready' && !this.wasReady) this.workspaceEpoch.value++;
     if (phase !== 'ready' && this.wasReady) {
       this.workspaceEpoch.value++;
-      this.wasReady = false; this.frames.clear(); this.subagents.clear(); this.reports.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
+      this.wasReady = false; this.frames.clear(); this.subagents.clear(); this.reports.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayWatchTargetsKey=''; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
       this.observeWorkspaceEditors(null);for(const observer of this.workspaceObservers)observer(null);
       this.apps.close();this.state = null; this.organization = null; this.appliedConnection = null;
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };

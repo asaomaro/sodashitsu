@@ -38,6 +38,19 @@ fn additional_kind(name: &str) -> Option<Kind> {
         "maki" => Some(Kind::Maki),
         "muse" | "muse-code" | "muse-cli" => Some(Kind::Muse),
         "agy" | "antigravity" | "antigravity-cli" => Some(Kind::Agy),
+        _ if name
+            .strip_prefix("agy.")
+            .or_else(|| name.strip_prefix("antigravity."))
+            .or_else(|| name.strip_prefix("antigravity-cli."))
+            .is_some_and(|rest| {
+                rest == "old"
+                    || rest.strip_suffix(".old").is_some_and(|stamp| {
+                        !stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit())
+                    })
+            }) =>
+        {
+            Some(Kind::Agy)
+        }
         "copilot" | "github-copilot" | "ghcs" => Some(Kind::Copilot),
         "bob" | "bob-shell" | "bobshell" => Some(Kind::Bob),
         "grok" | "grok-build" => Some(Kind::Grok),
@@ -165,5 +178,10 @@ mod tests {
         }
         assert_eq!(literal("node"), None);
         assert_eq!(literal("python3"), None);
+        assert_eq!(literal("agy.1798115637789259290.old"), Some(Kind::Agy));
+        assert_eq!(literal("agy.old"), Some(Kind::Agy));
+        assert_eq!(literal("antigravity.12345.old"), Some(Kind::Agy));
+        assert_eq!(literal("antigravity-cli.999.old"), Some(Kind::Agy));
+        assert_eq!(literal("agy.notanumber.old"), None);
     }
 }

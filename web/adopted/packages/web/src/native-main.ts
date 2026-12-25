@@ -673,8 +673,9 @@ watch(() => [view.workspaceId, view.tabId, view.sidebarCollapsed, view.graphVisi
   [...session.panes.values()].map(p => [p.id,p.tabId,p.status]), graphTerminals.windows.map(w => [w.paneId,w.status])], () => {
   const local=machines.selectedId===LOCAL_MACHINE_ID && view.connectionState==='open';
   const broad=local && (!view.sidebarCollapsed || view.graphVisible || view.dashboardVisible);
+  const allPanes=local ? [...session.panes.values()].map(p=>p.id) : [];
   const visible=local ? [...session.panes.values()].filter(p=>p.tabId===view.tabId).map(p=>p.id) : [];
-  const panes=local && broad ? [...visible,...[...session.panes.values()].filter(p=>p.tabId!==view.tabId).map(p=>p.id)] : visible;
+  const panes=local && broad ? (allPanes.length<=64 ? allPanes : [...visible,...[...session.panes.values()].filter(p=>p.tabId!==view.tabId).map(p=>p.id)]) : visible;
   if(local) for(const window of graphTerminals.windows)if(!panes.includes(window.paneId))panes.push(window.paneId);
   connection.setAgentDisplayDemand(panes);
   for(let i=0;i<3;i++)connection.setConversationDemand(`graph-terminal-${i}`,local&&view.graphVisible?graphTerminals.windows[i]?.paneId ?? null:null);
