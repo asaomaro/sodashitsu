@@ -497,9 +497,10 @@ export class NativeComposition {
         const targetsKey=targets.map(t=>`${t.workspace_id}:${t.pane_id}:${t.run_id}`).sort().join(',');
         if(this.displayWatchId && targetsKey===this.displayWatchTargetsKey){if(current())break; continue;}
         const id=crypto.randomUUID();this.displayWatchId=id;this.displayWatchTargetsKey=targetsKey;
+        const watchAlive=()=>this.client.connectionId===connection&&this.displayWatchId===id;
         const retained=[...this.displayRows.values()].filter(row=>targets.some(target=>target.pane_id===row.pane_id&&target.run_id===row.run_id&&target.workspace_id===row.workspace_id));
         this.applyAgentDisplay(retained);
-        try { const rows=await this.client.watchAgentDisplay(id,targets,current);if(current()&&this.displayWatchId===id)this.applyAgentDisplay(rows); }catch { if(current()&&this.displayWatchId===id)this.displayWatchTargetsKey=''; }
+        try { const rows=await this.client.watchAgentDisplay(id,targets,watchAlive);if(watchAlive())this.applyAgentDisplay(rows); }catch { if(watchAlive())this.displayWatchTargetsKey=''; }
         if(current())break;
       }} finally {this.displayWatchBusy=false;}
     };void run();
