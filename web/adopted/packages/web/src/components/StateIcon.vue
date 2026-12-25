@@ -6,14 +6,9 @@ const spinnerFrame = ref(0);
 let activeSpinners = 0;
 let spinnerTimer: ReturnType<typeof setInterval> | null = null;
 
-function reducedMotion(): boolean {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 function syncSpinnerTimer(): void {
   const hidden = typeof document !== "undefined" && document.hidden;
-  const shouldRun = activeSpinners > 0 && !hidden && !reducedMotion();
+  const shouldRun = activeSpinners > 0 && !hidden;
   if (shouldRun && spinnerTimer === null) {
     spinnerTimer = setInterval(() => {
       spinnerFrame.value = (spinnerFrame.value + 1) % WORKING_SPINNER_FRAMES.length;

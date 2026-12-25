@@ -10,3 +10,18 @@ priority = 310
 region = "bottom_non_empty_lines(12)"
 visible_blocker = true
 contains = ["Do you trust the contents of this project?", "Yes, I trust this folder", "No, exit"]
+
+[[rules]]
+id = "agy_idle_prompt"
+state = "idle"
+priority = 50
+region = "bottom_non_empty_lines(8)"
+visible_idle = true
+line_regex = ['^\s*[❯›>](?:\s|$)']
+not = [
+  { contains = ["esc to interrupt"] },
+  { contains = ["esc to cancel"] },
+  { contains = ["requesting permission for:"] },
+  { contains = ["Do you trust the contents of this project?"] },
+  { regex = ['[\u2800-\u28FF]+\s+\p{Alphabetic}+\w*ing\b'] },
+]
