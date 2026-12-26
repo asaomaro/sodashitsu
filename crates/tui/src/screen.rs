@@ -1208,6 +1208,7 @@ pub(crate) fn clear_and_tab_bar_chrome(
     size: Size,
     chrome: &TabBarChrome<'_>,
     cursor_mode: CursorMode,
+    clear_screen: bool,
 ) -> String {
     let pal = current_palette();
     let mut output = String::new();
@@ -1223,7 +1224,11 @@ pub(crate) fn clear_and_tab_bar_chrome(
             .collect();
         let _ = write!(output, "\x1b]2;Sodashitsu — {clean}\x07");
     }
-    let _ = write!(output, "\x1b[0m{}{}\x1b[2J", pal.bg, pal.fg);
+    if clear_screen {
+        let _ = write!(output, "\x1b[0m{}{}\x1b[2J", pal.bg, pal.fg);
+    } else {
+        let _ = write!(output, "\x1b[0m{}{}\x1b[H", pal.bg, pal.fg);
+    }
     position(&mut output, 0, 0);
     write_styled_tab_bar_chrome(&mut output, size.columns, chrome);
     output

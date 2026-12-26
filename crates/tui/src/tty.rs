@@ -1002,7 +1002,7 @@ impl Terminal {
         if self.paste_owned {
             output.extend_from_slice(b"\x1b[?2004l");
         }
-        output.extend_from_slice(b"\x1b[0m\x1b[?1049l");
+        output.extend_from_slice(b"\x1b[?2026l\x1b[0m\x1b[?1049l");
         if let Some(visible) = self.cursor_visible {
             output.extend_from_slice(if visible { b"\x1b[?25h" } else { b"\x1b[?25l" });
         }

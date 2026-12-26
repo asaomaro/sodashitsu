@@ -3397,7 +3397,17 @@ impl Viewer<'_> {
             tab_scroll: self.tab_scroll,
             status: &heading,
         };
-        let mut output = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
+        let clear_screen = crate::screen::pane_gaps_enabled()
+            || !self.boxes.iter().all(|entry| {
+                self.panes.get(&entry.pane).is_some_and(|pane| {
+                    pane.painted
+                        && pane.projection.current().is_some_and(|snapshot| {
+                            pane.acknowledged == Some(snapshot.sequence())
+                        })
+                })
+            });
+        let mut output =
+            clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode, clear_screen);
         if let Some(sb) = sidebar_area {
             let sidebar_panes: Vec<(Uuid, String)> = self
                 .boxes
@@ -3435,6 +3445,41 @@ impl Viewer<'_> {
                 inner.height,
             );
         }
+        for index in 0..self.boxes.len() {
+            let entry = self.boxes[index];
+            if let Some(snapshot) =
+                self.panes
+                    .get(&entry.pane)
+                    .filter(|pane| {
+                        pane.painted
+                            && pane.projection.current().is_some_and(|snapshot| {
+                                pane.acknowledged == Some(snapshot.sequence())
+                            })
+                    })
+                    .and_then(|pane| pane.projection.current())
+            {
+                let body = visible_body_with_viewport(
+                    snapshot,
+                    entry.area.pane_body_with_statusline(crate::screen::pane_statusline_enabled()),
+                    self.viewport_for(entry.pane, snapshot),
+                );
+                pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
+            }
+        }
+        if let Some(menu) = self.context_menu {
+            crate::screen::paint_context_menu(
+                &mut output,
+                size,
+                menu.x,
+                menu.y,
+                menu.kind.title(),
+                menu.kind.items(),
+                menu.selected,
+            );
+        }
+        if self.native_cursor() {
+            self.place_painted_cursor(&mut output);
+        }
         if let Some(exit) = self.write(&output, None).await? {
             return Ok(Some(exit));
         }
@@ -3450,55 +3495,6 @@ impl Viewer<'_> {
                     == Some(result.as_ref())
         }) {
             self.fork_result_to_display = None;
-        }
-        for index in 0..self.boxes.len() {
-            let entry = self.boxes[index];
-            if let Some(snapshot) =
-                self.panes
-                    .get(&entry.pane)
-                    .filter(|pane| {
-                        pane.painted
-                            && pane.projection.current().is_some_and(|snapshot| {
-                                pane.acknowledged == Some(snapshot.sequence())
-                            })
-                    })
-                    .and_then(|pane| pane.projection.current())
-            {
-                let mut output = String::new();
-                let body = visible_body_with_viewport(
-                    snapshot,
-                    entry.area.pane_body_with_statusline(crate::screen::pane_statusline_enabled()),
-                    self.viewport_for(entry.pane, snapshot),
-                );
-                pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
-                if let Some(exit) = self.write(&output, None).await? {
-                    return Ok(Some(exit));
-                }
-            }
-        }
-        if let Some(menu) = self.context_menu {
-            let mut menu_out = String::new();
-            crate::screen::paint_context_menu(
-                &mut menu_out,
-                size,
-                menu.x,
-                menu.y,
-                menu.kind.title(),
-                menu.kind.items(),
-                menu.selected,
-            );
-            if let Some(exit) = self.write(&menu_out, None).await? {
-                return Ok(Some(exit));
-            }
-        }
-        if self.native_cursor() {
-            let mut output = String::new();
-            self.place_painted_cursor(&mut output);
-            if !output.is_empty() {
-                if let Some(exit) = self.write(&output, None).await? {
-                    return Ok(Some(exit));
-                }
-            }
         }
         self.publish_frame()?;
         self.resume_input()?;
@@ -5268,7 +5264,20 @@ impl Viewer<'_> {
                     tab_scroll: self.tab_scroll,
                     status: &status,
                 };
-                let mut out = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
+                let clear_screen = crate::screen::pane_gaps_enabled()
+                    || !self.boxes.iter().all(|entry| {
+                        self.panes.get(&entry.pane).is_some_and(|pane| {
+                            pane.projection.current().is_some_and(|snapshot| {
+                                pane.acknowledged == Some(snapshot.sequence())
+                                    || pending.is_some_and(|stamp| {
+                                        stamp.target == pane.target
+                                            && stamp.sequence == snapshot.sequence()
+                                    })
+                            })
+                        })
+                    });
+                let mut out =
+                    clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode, clear_screen);
                 let (sidebar_area, _, footer_row) = chrome_regions(size);
                 if let Some(sb) = sidebar_area {
                     let sidebar_panes: Vec<(Uuid, String)> = self
@@ -5321,19 +5330,15 @@ impl Viewer<'_> {
                     inner.height,
                 );
             }
-            heading.insert_str(0, &prefix);
-            if let Some(exit) = self
-                .write_graphics_piece(&guard, &heading, deadline)
-                .await?
-            {
-                return Ok(Some(exit));
-            }
+            let mut frame = String::with_capacity(heading.len() + 4096);
+            frame.push_str("\x1b[?2026h");
+            frame.push_str(&prefix);
+            frame.push_str(&heading);
             for index in 0..self.boxes.len() {
                 let entry = self.boxes[index];
                 if pane_update.is_some_and(|stamp| stamp.target.pane_id != entry.pane) {
                     continue;
                 }
-                let mut body = String::new();
                 if let Some(pane) = self.panes.get(&entry.pane) {
                     if let Some(snapshot) = pane.projection.current() {
                         let eligible = pane.acknowledged == Some(snapshot.sequence())
@@ -5347,23 +5352,17 @@ impl Viewer<'_> {
                                 self.viewport_for(entry.pane, snapshot),
                             );
                             pane_body_visible(
-                                &mut body,
+                                &mut frame,
                                 &visible,
                                 self.highlight_cursor(entry.pane),
                             )?;
                         }
                     }
                 }
-                if !body.is_empty() {
-                    if let Some(exit) = self.write_graphics_piece(&guard, &body, deadline).await? {
-                        return Ok(Some(exit));
-                    }
-                }
             }
-            let mut tail = String::new();
             for mark in &plan.marks {
                 for &(column, row) in &mark.cells {
-                    let _ = write!(tail, "\x1b[0m\x1b[{};{}H*", row + 1, column + 1);
+                    let _ = write!(frame, "\x1b[0m\x1b[{};{}H*", row + 1, column + 1);
                 }
                 if mark.heading {
                     if let Some(entry) = self
@@ -5377,7 +5376,7 @@ impl Viewer<'_> {
                         ) < entry.area.width
                         {
                             let _ = write!(
-                                tail,
+                                frame,
                                 "\x1b[0m\x1b[{};{}H*",
                                 entry.area.row + 1,
                                 entry.area.column + entry.area.width
@@ -5386,10 +5385,10 @@ impl Viewer<'_> {
                     }
                 }
             }
-            tail.push_str(&plan.output);
+            frame.push_str(&plan.output);
             if let Some(menu) = self.context_menu {
                 crate::screen::paint_context_menu(
-                    &mut tail,
+                    &mut frame,
                     size,
                     menu.x,
                     menu.y,
@@ -5410,13 +5409,14 @@ impl Viewer<'_> {
                             .get(&stamp.target.pane_id)
                             .and_then(|pane| pane.projection.current()),
                     ) {
-                        self.place_cursor_for(&mut tail, entry.pane, snapshot, entry.area);
+                        self.place_cursor_for(&mut frame, entry.pane, snapshot, entry.area);
                     }
                 } else {
-                    self.place_painted_cursor(&mut tail);
+                    self.place_painted_cursor(&mut frame);
                 }
             }
-            self.write_graphics_piece(&guard, &tail, deadline).await
+            frame.push_str("\x1b[?2026l");
+            self.write_graphics_piece(&guard, &frame, deadline).await
         }
         .await;
         drop(guard);
@@ -5696,14 +5696,23 @@ impl Viewer<'_> {
         output: &str,
         initial_deadline: Option<Instant>,
     ) -> Result<Option<Exit>, Error> {
+        if output.is_empty() {
+            return Ok(None);
+        }
         let terminal = self.terminal;
         let limit = Instant::now() + SEND_TIME;
         let deadline = initial_deadline.map_or(limit, |initial| initial.min(limit));
         if Instant::now() >= deadline {
             return Err(Error::ProjectionTimeout);
         }
+        // Bracket frame writes with DEC Mode 2026 Synchronized Output so terminals
+        // commit the complete frame atomically without flicker or tearing.
+        let mut synced = Vec::with_capacity(output.len() + 16);
+        synced.extend_from_slice(b"\x1b[?2026h");
+        synced.extend_from_slice(output.as_bytes());
+        synced.extend_from_slice(b"\x1b[?2026l");
         let draw = async {
-            let write = terminal.write(output.as_bytes());
+            let write = terminal.write(&synced);
             tokio::pin!(write);
             tokio::select! {
                 biased;

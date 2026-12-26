@@ -570,8 +570,13 @@ mod console {
 }
 
 fn write_stdout(text: &str) -> io::Result<()> {
+    if text.is_empty() {
+        return Ok(());
+    }
     let mut out = io::stdout().lock();
+    out.write_all(b"\x1b[?2026h")?;
     out.write_all(text.as_bytes())?;
+    out.write_all(b"\x1b[?2026l")?;
     out.flush()
 }
 

@@ -350,7 +350,7 @@ impl PanelState {
         let fg = pal.fg;
         let idle_fg = pal.idle_fg;
 
-        let _ = write!(out, "\x1b[?25l{bg}{fg}\x1b[2J\x1b[H");
+        let _ = write!(out, "\x1b[?25l{bg}{fg}\x1b[H");
 
         // Top tab bar (TS tabBar.ts style, clipped to terminal width)
         let _ = write!(out, "{bg}{fg}{accent_bg}{fg}\x1b[1m 操舵室 \x1b[22m{bg} ");
