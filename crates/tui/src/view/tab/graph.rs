@@ -545,7 +545,10 @@ impl GraphView {
             } else {
                 crate::screen::AgentDisplayState::Unknown
             };
-            let glyph = crate::screen::agent_state_glyph(state, 0);
+            let glyph = crate::screen::agent_state_glyph(
+                state,
+                crate::screen::current_spinner_frame(),
+            );
             let glyph_fg = crate::screen::agent_state_color(&pal, state);
             let mut agent = pane
                 .agent

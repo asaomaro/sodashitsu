@@ -259,6 +259,8 @@ pub struct Model {
     entries: BTreeMap<Id, Entry>,
     script_html: bool,
     last_mono: u64,
+    focus_strikes: BTreeMap<Id, u8>,
+    script_cooldown: BTreeMap<Id, u64>,
 }
 impl std::fmt::Debug for Model {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -276,6 +278,8 @@ impl Model {
             entries: BTreeMap::new(),
             script_html: false,
             last_mono: 0,
+            focus_strikes: BTreeMap::new(),
+            script_cooldown: BTreeMap::new(),
         }
     }
     pub fn epoch(&self) -> Id {
@@ -361,6 +365,14 @@ impl Model {
                     && e.snapshot.metadata.name == input.name
             })
             .map(|(id, e)| (*id, e));
+        if input.format == Format::ScriptHtml
+            && self
+                .script_cooldown
+                .get(&input.pane)
+                .is_some_and(|until| now.mono_ms < *until)
+        {
+            return Err(Error::RateLimited);
+        }
         if old.is_some_and(|(_, e)| e.snapshot.metadata.owner.id() != owner) {
             return Err(Error::Conflict);
         }
@@ -531,6 +543,50 @@ impl Model {
         let closed = self.remove(target.id(), reason, now);
         self.last_mono = now.mono_ms;
         Ok(closed)
+    }
+
+    /// Handles screen-reported close/abuse events:
+    /// - `FocusSteal`: 3-strike counter per pane; strikes 1-2 record without closing,
+    ///   strike 3 closes all `script-html` displays on that pane and starts a 60s cooldown.
+    /// - `Navigated`: closes all `script-html` displays on that pane and starts a 60s cooldown.
+    /// - Other reasons: dismisses the single target display.
+    pub fn report_close(
+        &mut self,
+        target: Target,
+        reason: ClosedReason,
+        now: Now,
+    ) -> Result<Vec<Closed>> {
+        const COOLDOWN_MS: u64 = 60_000;
+        self.time(now)?;
+        let snap = self.observe(target, now)?;
+        let pane = snap.metadata.target.pane();
+        match reason {
+            ClosedReason::FocusSteal => {
+                let strikes = self.focus_strikes.entry(pane).or_insert(0);
+                *strikes = strikes.saturating_add(1);
+                if *strikes < 3 {
+                    self.last_mono = now.mono_ms;
+                    return Ok(Vec::new());
+                }
+                self.focus_strikes.remove(&pane);
+                self.script_cooldown
+                    .insert(pane, now.mono_ms.saturating_add(COOLDOWN_MS));
+                self.remove_where(now, reason, |e| {
+                    e.snapshot.metadata.target.pane() == pane
+                        && e.snapshot.metadata.format == Format::ScriptHtml
+                })
+            }
+            ClosedReason::Navigated => {
+                self.focus_strikes.remove(&pane);
+                self.script_cooldown
+                    .insert(pane, now.mono_ms.saturating_add(COOLDOWN_MS));
+                self.remove_where(now, reason, |e| {
+                    e.snapshot.metadata.target.pane() == pane
+                        && e.snapshot.metadata.format == Format::ScriptHtml
+                })
+            }
+            _ => Ok(vec![self.dismiss(target, reason, now)?]),
+        }
     }
     pub fn expire(&mut self, now: Now) -> Result<Vec<Closed>> {
         self.remove_where(now, ClosedReason::Ttl, |e| !e.live(now))

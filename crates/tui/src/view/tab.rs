@@ -3359,6 +3359,24 @@ impl Viewer<'_> {
             None
         };
         let Some(hit) = rail_drag.or_else(|| w.geometry.hit(mouse.x, mouse.y)) else {
+            // Wheel over an unfocused split pane focuses it and applies the scroll (herdr & TS mouse.ts).
+            if mouse.kind == MouseKind::Wheel
+                && matches!(mouse.button, 64 | 65)
+                && let Some(hit_box) = self.boxes.iter().copied().find(|entry| {
+                    mouse.x >= entry.area.column
+                        && mouse.x < entry.area.column + entry.area.width
+                        && mouse.y >= entry.area.row
+                        && mouse.y < entry.area.row + entry.area.height
+                })
+                && self.panes.contains_key(&hit_box.pane)
+                && Some(hit_box.pane) != self.active
+            {
+                self.active = Some(hit_box.pane);
+                self.require_pane_choice = false;
+                self.arrangement_stopped_selection = None;
+                let _ = self.redraw().await?;
+                return Ok(None);
+            }
             if mouse.kind == MouseKind::Up
                 && let BrowsePhase::Open(session) = &mut self.browse
             {

@@ -115,7 +115,11 @@ impl Screen {
                     shared,
                     lease,
                     grant,
-                    json!({"event":"web_preferences_changed","revision":snapshot.revision}),
+                    json!({
+                        "event": "web_preferences_changed",
+                        "revision": snapshot.revision,
+                        "values": snapshot.values,
+                    }),
                 )
                 .await
             }

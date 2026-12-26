@@ -109,9 +109,9 @@ impl Broker {
         let result = self.with_view_target(&grant, target, false, false, |state, _, now, _, _| {
             let closed = state
                 .model
-                .dismiss(target, reason, now)
+                .report_close(target, reason, now)
                 .map_err(|_| Error::NotFound)?;
-            Ok(state.removed(vec![closed]))
+            Ok(state.removed(closed))
         });
         match result {
             Ok(events) => {

@@ -164,7 +164,21 @@ impl DesktopSettingsStore {
                 return Err(Error::Persistence);
             }
         };
-        let (latest, _) = watch::channel(snapshot(&disk));
+        let mut initial_snapshot = snapshot(&disk);
+        if let Ok(bytes) = std::fs::read(files.directory().join("desktop-cli-flags.json"))
+            && let Ok(flags) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        {
+            if flags.get("desktop").and_then(|v| v.as_bool()) == Some(true) {
+                initial_snapshot.policy.enabled = true;
+            }
+            if flags.get("input").and_then(|v| v.as_bool()) == Some(true) {
+                initial_snapshot.policy.allow_input = true;
+            }
+            if flags.get("clipboard").and_then(|v| v.as_bool()) == Some(true) {
+                initial_snapshot.policy.allow_clipboard = true;
+            }
+        }
+        let (latest, _) = watch::channel(initial_snapshot);
         let (source_generation, _) = watch::channel((Uuid::new_v4(), false));
         let source_retirement = source_generation.clone();
         let (send, mut recv) = mpsc::channel::<Job>(8);

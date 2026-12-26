@@ -1824,22 +1824,13 @@ async fn send_test_notification(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let mut reminders: Vec<Value> =
-        fs::read(shared.files.directory().join(ASSISTANT_REMINDERS_FILE))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-    reminders.push(json!({
-        "id": Uuid::new_v4().to_string(),
+    Json(json!({
+        "ok": true,
         "title": title,
         "message": message,
-        "dueAtMs": now_ms,
-        "acknowledged": false,
-    }));
-    if let Ok(bytes) = serde_json::to_vec(&reminders) {
-        let _ = atomic_write_json(shared.files.directory(), ASSISTANT_REMINDERS_FILE, &bytes);
-    }
-    Json(json!({ "ok": true, "sentAtMs": now_ms })).into_response()
+        "sentAtMs": now_ms,
+    }))
+    .into_response()
 }
 
 static WORK_EXPORTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
