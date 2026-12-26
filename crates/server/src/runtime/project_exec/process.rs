@@ -83,7 +83,7 @@ pub(super) fn run(
     home: &Path,
     spawn: impl FnOnce(&mut Command) -> sodashitsu_persist::Result<Child>,
 ) -> Result<Completion, Failure> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         run_shell(
             context,
@@ -93,7 +93,7 @@ pub(super) fn run(
             spawn,
         )
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let mut command = Command::new("powershell.exe");
         command
@@ -110,11 +110,11 @@ pub(in crate::runtime) fn run_workspace(
     script: &str,
     spawn: impl FnOnce(&mut Command) -> sodashitsu_persist::Result<Child>,
 ) -> Result<Completion, Failure> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         run_shell(context, Command::new("/bin/sh"), "-lc", script, spawn)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let mut command = Command::new("powershell.exe");
         command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
@@ -122,7 +122,7 @@ pub(in crate::runtime) fn run_workspace(
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 fn read_bounded(mut reader: impl Read + Send + 'static) -> std::thread::JoinHandle<Output> {
     std::thread::spawn(move || {
         let mut bytes = Vec::new();

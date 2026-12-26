@@ -82,16 +82,41 @@ pub async fn play_wav(
 ) -> Result<(), PlaybackError> {
     #[cfg(target_os = "macos")]
     {
+        if !wire::valid_wav(wav) {
+            return Err(PlaybackError::InvalidWav);
+        }
         if let Some(device) = device {
             validate_device(device)?;
         }
         let path = std::env::temp_dir().join(format!("soda-voice-{}.wav", uuid::Uuid::new_v4()));
-        std::fs::write(&path, wav).map_err(|_| PlaybackError::PlayerFailed)?;
-        let mut command = Command::new("/usr/bin/afplay");
-        command.arg(&path);
-        let result = play(command, &[], cancel, Instant::now() + PLAY_TIME).await;
+        std::fs::write(&path, wav).map_err(|_| PlaybackError::Launch)?;
+        let mut child = Command::new("/usr/bin/afplay")
+            .arg(&path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|_| {
+                let _ = std::fs::remove_file(&path);
+                PlaybackError::Launch
+            })?;
+        let outcome = tokio::select! {
+            _ = cancel => {
+                let _ = child.kill().await;
+                Err(PlaybackError::Cancelled)
+            }
+            _ = tokio::time::sleep(PLAY_TIME) => {
+                let _ = child.kill().await;
+                Err(PlaybackError::TimedOut)
+            }
+            status = child.wait() => match status {
+                Ok(s) if s.success() => Ok(()),
+                _ => Err(PlaybackError::Exit),
+            }
+        };
         let _ = std::fs::remove_file(&path);
-        return result;
+        return outcome;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     let command = {

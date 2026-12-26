@@ -114,7 +114,6 @@ impl ConPtyHandles {
             }
             if !self.process.is_null() && self.process != INVALID_HANDLE_VALUE {
                 let _ = TerminateProcess(self.process, 1);
-                CloseHandle(self.process);
                 self.process = null_mut();
             }
         }
@@ -287,15 +286,18 @@ impl Pty {
         let env_block: Option<Vec<u16>> = if spec.env.is_empty() {
             None
         } else {
-            let mut merged: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+            let mut merged: std::collections::BTreeMap<String, (String, String)> =
+                std::collections::BTreeMap::new();
+            for (k, v) in std::env::vars() {
+                merged.insert(k.to_ascii_uppercase(), (k, v));
+            }
             for (k, v) in &spec.env {
-                merged.insert(
-                    k.to_string_lossy().into_owned(),
-                    v.to_string_lossy().into_owned(),
-                );
+                let k_str = k.to_string_lossy().into_owned();
+                let v_str = v.to_string_lossy().into_owned();
+                merged.insert(k_str.to_ascii_uppercase(), (k_str, v_str));
             }
             let mut block = Vec::new();
-            for (k, v) in merged {
+            for (_upper, (k, v)) in merged {
                 let entry = format!("{k}={v}");
                 block.extend(OsStr::new(&entry).encode_wide());
                 block.push(0);
@@ -306,7 +308,6 @@ impl Pty {
 
         let mut si: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
         si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
-        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         si.lpAttributeList = attr_list;
 
         let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
@@ -488,6 +489,9 @@ impl Pty {
                 group_signal_error: false,
                 timed_out: false,
             };
+            unsafe {
+                CloseHandle(h);
+            }
             let _ = exit_tx.send(Some(report));
         });
 

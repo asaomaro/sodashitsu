@@ -121,12 +121,18 @@ pub(crate) fn dividers_in(layout: &Layout, zoom: Option<Uuid>, area: Area) -> Ve
 }
 
 pub(crate) fn divider_at(dividers: &[Divider], x: usize, y: usize) -> Option<Divider> {
+    let gaps = crate::screen::pane_gaps_enabled();
     dividers.iter().copied().find(|d| match d.direction {
         Direction::Right => {
             (x == d.x || x == d.x.saturating_sub(1)) && y >= d.y && y < d.y + d.len
         }
         Direction::Down => {
-            (y == d.y || y == d.y.saturating_sub(1)) && x >= d.x && x < d.x + d.len
+            let hit_y = if gaps {
+                y == d.y || y == d.y.saturating_sub(1)
+            } else {
+                y == d.y.saturating_sub(1)
+            };
+            hit_y && x >= d.x && x < d.x + d.len
         }
     })
 }

@@ -98,17 +98,21 @@ export class DesktopMediaReceiver {
     this.frameCallback = this.video.requestVideoFrameCallback(tick);
     this.timer = setInterval(() => {
       const now = performance.now();
+      const watchdogFail = () => {
+        if (this.udp) this.datagramFailure();
+        else this.fail();
+      };
       if (this.barrier?.startedAt !== undefined && now - this.barrier.startedAt >= 3000) {
-        this.fail();
+        watchdogFail();
         return;
       }
       if (this.codecFallbackPending || this.barrier) return;
       if (this.drawnAt > 0 && now - this.drawnAt > 2000) {
-        this.fail();
+        watchdogFail();
         return;
       }
       if (this.drawnAt === 0 && now - this.startedAt > 12000) {
-        this.fail();
+        watchdogFail();
         return;
       }
       // Legacy feedback belongs only to a confirmed legacy stream, never native startup.
@@ -128,7 +132,7 @@ export class DesktopMediaReceiver {
     }, 500);
   }
   get active() {
-    return !this.stopped && !this.codecFallbackPending && this.count > 0;
+    return !this.stopped && !this.codecFallbackPending && this.drawnAt > 0 && performance.now() - this.drawnAt <= 2000;
   }
   async signal(signal: { kind: string; sdp?: string; candidate?: RTCIceCandidateInit }) {
     const pc=this.peer,current=()=>!this.stopped&&this.peer===pc;
@@ -186,7 +190,7 @@ export class DesktopMediaReceiver {
   profilePending(raw:unknown){
     const m=DesktopNativeProfilePending.parse(raw);if(this.stopped)return;
     if(m.id!==this.id||!this.nativeFormat||m.generation!==this.generation+1||this.barrier)throw Error("Unexpected video barrier");
-    this.barrier={generation:m.generation};
+    this.barrier={generation:m.generation,startedAt:performance.now()};
   }
   nativeStream(generation:number,codec:string,width:number,height:number,window?:3,datagrams=false,baseSeq?:number) {
     if(this.stopped||this.codecFallbackPending)return;if(datagrams!==this.udp)throw Error("Native stream route changed");
@@ -202,7 +206,7 @@ export class DesktopMediaReceiver {
   private createNative(ready?:()=>void){
     const format=this.nativeFormat;if(!format||this.stopped||this.codecFallbackPending)return;
     const epoch=++this.formatEpoch,current=()=>!this.stopped&&!this.codecFallbackPending&&epoch===this.formatEpoch;
-    this.native=new DesktopNativeVideoReceiver({id:this.id,...format},value=>{if(current()){if(this.udp)this.nativeAck(value);else this.send(value);}},frame=>{if(!current())return;if(this.barrier?.generation===format.generation)this.barrier=undefined;this.videoTimestamp=frame.timestamp;this.draw(frame,++this.count,format.width,format.height);},()=>{if(current()){if(this.nativeCodecs){this.codecFailure();}else if(this.udp)this.datagramFailure();else this.fail();}},()=>{if(current())ready?.();});
+    this.native=new DesktopNativeVideoReceiver({id:this.id,...format},value=>{if(current()){if(this.udp)this.nativeAck(value);else this.send(value);}},frame=>{if(!current())return;if(this.barrier?.generation===format.generation)this.barrier=undefined;this.drawnAt=performance.now();this.videoTimestamp=frame.timestamp;this.draw(frame,++this.count,format.width,format.height);},()=>{if(current()){if(this.nativeCodecs){this.codecFailure();}else if(this.udp)this.datagramFailure();else this.fail();}},()=>{if(current())ready?.();});
   }
   private codecFailure(){
     if(this.stopped||this.codecFallbackPending)return;

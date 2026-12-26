@@ -134,7 +134,7 @@ fn is_local_settings_peer(
     shared: &Shared,
     peer: Option<&axum::Extension<super::http::preview_origin::AcceptedPeer>>,
 ) -> bool {
-    shared.is_actor() || peer.is_some_and(|axum::Extension(p)| p.is_loopback())
+    !shared.is_actor() && peer.is_some_and(|axum::Extension(p)| p.is_loopback())
 }
 
 fn valid_fingerprint(fp: &str) -> bool {

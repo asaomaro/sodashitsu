@@ -4,7 +4,7 @@ export const WEB_FIELDS = ['theme','themeLight','themeDark','themeAuto','buttonT
   'statusSymbols','keyboardLockInFullscreen','viewTitleVisible','paneAgentNameVisible','paneOuterBorders','paneGaps',
   'tabBarAlways','paneFrameThickness','paneBorders','tabBarPosition','tabBarRight','tabBarRightSeparator','keys',
   'sidebarRows','workspaceSort','agentSort','ungroupedCollapsed','collapsedAutoGroups','scrollback','newCwdPolicy',
-  'newCwdPath','shellCwdTracking','agentActionSettings','agentHeaderActions','statuslineSettings','displayPanelInitial','displayPanelDock','displayBandEdge','notify','notifyHintPending','notifyHintDone','onboarding','viewerTabs'] as const;
+  'newCwdPath','shellCwdTracking','agentActionSettings','agentHeaderActions','statuslineSettings','systemFooterSettings','workViewButtonVisible','connectionViewButtonVisible','tui','displayPanelInitial','displayPanelDock','displayBandEdge','notify','notifyHintPending','notifyHintDone','onboarding','viewerTabs'] as const;
 export type WebField = typeof WEB_FIELDS[number];
 export interface ViewerTabPreference {
   id:string; machineId:string; workspaceId:string; kind:'web-preview'|'desktop'|'vscode'; label:string;
@@ -18,6 +18,8 @@ export interface WebValues {
   workspaceSort?: string; agentSort?: string; ungroupedCollapsed?: boolean; collapsedAutoGroups?: string[];
   scrollback?: 'auto' | number; newCwdPolicy?: string; newCwdPath?: string; shellCwdTracking?: boolean;
   agentActionSettings?: Record<string, unknown>; agentHeaderActions?: string[]; statuslineSettings?: Record<string, unknown>;
+  systemFooterSettings?: Record<string, unknown>; workViewButtonVisible?: boolean; connectionViewButtonVisible?: boolean;
+  tui?: Record<string, unknown>;
   displayPanelInitial?: string;
   displayPanelDock?: string; displayBandEdge?: string; notify?: Record<string, boolean>;
   notifyHintPending?: boolean; notifyHintDone?: boolean; onboarding?: false; viewerTabs?: ViewerTabPreference[];
@@ -26,7 +28,7 @@ export interface WebPreferences { revision: string | null; values: WebValues }
 export interface WebPatch { expected_revision: string | null; set: WebValues; reset: WebField[] }
 const fields = new Set<string>(WEB_FIELDS);
 const booleans = new Set(['themeAuto','statusSymbols','keyboardLockInFullscreen','viewTitleVisible','paneAgentNameVisible',
-  'paneOuterBorders','paneGaps','tabBarAlways','ungroupedCollapsed','shellCwdTracking','notifyHintPending','notifyHintDone']);
+  'paneOuterBorders','paneGaps','tabBarAlways','ungroupedCollapsed','shellCwdTracking','workViewButtonVisible','connectionViewButtonVisible','notifyHintPending','notifyHintDone']);
 const strings = new Set(['theme','themeLight','themeDark','buttonTheme','uiStyle','paneFrameThickness','paneBorders',
   'tabBarPosition','tabBarRightSeparator','workspaceSort','agentSort','newCwdPolicy','newCwdPath','displayPanelInitial',
   'displayPanelDock','displayBandEdge']);
@@ -60,6 +62,7 @@ function validValue(key: string, value: unknown): boolean {
   if (key === 'onboarding') return value === false;
   if (key === 'scrollback') return value === 'auto' || Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 100_000;
   if (key === 'tabBarRight') return Array.isArray(value);
+  if (key === 'agentHeaderActions') return Array.isArray(value) && value.every(item => typeof item === 'string');
   if (key === 'collapsedAutoGroups') return Array.isArray(value) && value.every(item => typeof item === 'string');
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }

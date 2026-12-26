@@ -80,7 +80,7 @@ pub(super) fn spawn(spec: LaunchSpec, limits: Option<ReadLimits>) -> Result<Proc
 #[allow(clippy::too_many_arguments)]
 async fn run(
     mut child: tokio::process::Child,
-    mut stop: watch::Receiver<bool>,
+    mut stop: mpsc::Receiver<()>,
     closed: Arc<AtomicBool>,
     exit: watch::Sender<Option<ExitReport>>,
     cancel_write: watch::Sender<bool>,
@@ -98,7 +98,7 @@ async fn run(
                 status = Some(st);
             }
         }
-        _ = stop.changed() => {
+        _ = stop.recv() => {
             cause = Cause::StopRequested;
         }
         fault = fault_rx.recv() => {

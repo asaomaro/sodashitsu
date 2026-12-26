@@ -168,7 +168,7 @@ impl Begin {
             && (1..=MAX_DIMENSION).contains(&limits.max_rows)
             && (2..=1_000_000).contains(&limits.visible_cells)
             && (2..=48_000_000).contains(&limits.allocated_cells)
-            && limits.scrollback <= 10_000
+            && limits.scrollback <= 100_000
             && (2..=limits.max_columns).contains(&self.cols)
             && (1..=limits.max_rows).contains(&self.rows);
         if !dimensions_valid {

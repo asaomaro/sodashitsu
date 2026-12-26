@@ -362,7 +362,16 @@ impl Browse {
                 }
             }
             BrowseCommand::StartSelection(kind) => {
-                self.select(snapshot, kind, self.cursor.clone(), self.cursor.clone())
+                if let Some(existing) = &self.selection {
+                    if existing.kind == kind {
+                        self.selection = None;
+                    } else {
+                        let anchor = existing.anchor.clone();
+                        self.select(snapshot, kind, anchor, self.cursor.clone());
+                    }
+                } else {
+                    self.select(snapshot, kind, self.cursor.clone(), self.cursor.clone());
+                }
             }
             BrowseCommand::SelectRange { from, to, unit } => {
                 if let (Some(mut a), Some(mut b)) =
@@ -451,60 +460,151 @@ impl Browse {
                     }
                     MoveUnit::Word | MoveUnit::WordEnd | MoveUnit::BigWord | MoveUnit::BigWordEnd => {
                         let big = matches!(unit, MoveUnit::BigWord | MoveUnit::BigWordEnd);
-                        let is_word_ch = |t: &str| -> bool {
+                        let total = snapshot.buffer().lines.len();
+                        let ch_class = |t: &str| -> u8 {
                             let Some(c) = t.chars().next() else {
-                                return false;
+                                return 0;
                             };
-                            if big {
-                                !c.is_whitespace()
+                            if c.is_whitespace() {
+                                0
+                            } else if big || c.is_alphanumeric() || c == '_' {
+                                1
                             } else {
-                                c.is_alphanumeric() || c == '_'
+                                2
                             }
                         };
-                        let cells: Vec<(usize, bool)> = snapshot
-                            .row(&self.cursor.row)
-                            .map(|r| {
-                                r.columns()
-                                    .enumerate()
-                                    .filter(|(_, (w, _))| *w > 0)
-                                    .map(|(i, (_, t))| (i, is_word_ch(t)))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
+                        let row_cells = |r_idx: usize| -> Vec<(usize, u8)> {
+                            snapshot
+                                .row(&snapshot.buffer().lines[r_idx])
+                                .map(|r| {
+                                    r.columns()
+                                        .enumerate()
+                                        .filter(|(_, (w, _))| *w > 0)
+                                        .map(|(i, (_, t))| (i, ch_class(t)))
+                                        .collect()
+                                })
+                                .unwrap_or_default()
+                        };
+                        let cells = row_cells(row);
                         if !cells.is_empty() {
-                            let cur = cells.iter().position(|(i, _)| *i >= col).unwrap_or(0);
-                            let target = if direction == Direction::Forward {
+                            let cur = cells
+                                .iter()
+                                .position(|(i, _)| *i >= col)
+                                .unwrap_or(cells.len() - 1);
+                            if direction == Direction::Forward {
                                 if matches!(unit, MoveUnit::WordEnd | MoveUnit::BigWordEnd) {
-                                    let mut p = (cur + 1).min(cells.len() - 1);
-                                    while p + 1 < cells.len() && !cells[p].1 {
+                                    let mut p = cur + 1;
+                                    while p < cells.len() && cells[p].1 == 0 {
                                         p += 1;
                                     }
-                                    while p + 1 < cells.len() && cells[p + 1].1 {
-                                        p += 1;
+                                    if p < cells.len() {
+                                        let cls = cells[p].1;
+                                        while p + 1 < cells.len() && cells[p + 1].1 == cls {
+                                            p += 1;
+                                        }
+                                        col = cells[p].0;
+                                    } else if row + 1 < total {
+                                        let mut r = row + 1;
+                                        while r < total {
+                                            let next_cells = row_cells(r);
+                                            if let Some(mut np) =
+                                                next_cells.iter().position(|(_, c)| *c != 0)
+                                            {
+                                                let cls = next_cells[np].1;
+                                                while np + 1 < next_cells.len()
+                                                    && next_cells[np + 1].1 == cls
+                                                {
+                                                    np += 1;
+                                                }
+                                                row = r;
+                                                col = next_cells[np].0;
+                                                break;
+                                            }
+                                            r += 1;
+                                        }
                                     }
-                                    p
                                 } else {
                                     let mut p = cur;
-                                    let start_word = cells[p].1;
-                                    while p + 1 < cells.len() && cells[p].1 == start_word {
+                                    let start_cls = cells[p].1;
+                                    while p < cells.len() && cells[p].1 == start_cls {
                                         p += 1;
                                     }
-                                    while p + 1 < cells.len() && !cells[p].1 {
+                                    while p < cells.len() && cells[p].1 == 0 {
                                         p += 1;
                                     }
-                                    p
+                                    if p < cells.len() {
+                                        col = cells[p].0;
+                                    } else if row + 1 < total {
+                                        let mut r = row + 1;
+                                        while r < total {
+                                            let next_cells = row_cells(r);
+                                            if let Some(np) =
+                                                next_cells.iter().position(|(_, c)| *c != 0)
+                                            {
+                                                row = r;
+                                                col = next_cells[np].0;
+                                                break;
+                                            }
+                                            r += 1;
+                                        }
+                                    }
                                 }
                             } else {
-                                let mut p = cur.saturating_sub(1);
-                                while p > 0 && !cells[p].1 {
+                                let mut p = cur;
+                                if p > 0 {
                                     p -= 1;
+                                    while p > 0 && cells[p].1 == 0 {
+                                        p -= 1;
+                                    }
+                                    if cells[p].1 != 0 {
+                                        let cls = cells[p].1;
+                                        while p > 0 && cells[p - 1].1 == cls {
+                                            p -= 1;
+                                        }
+                                        col = cells[p].0;
+                                    } else if row > 0 {
+                                        let mut r = row - 1;
+                                        loop {
+                                            let prev_cells = row_cells(r);
+                                            if let Some(mut np) =
+                                                prev_cells.iter().rposition(|(_, c)| *c != 0)
+                                            {
+                                                let cls = prev_cells[np].1;
+                                                while np > 0 && prev_cells[np - 1].1 == cls {
+                                                    np -= 1;
+                                                }
+                                                row = r;
+                                                col = prev_cells[np].0;
+                                                break;
+                                            }
+                                            if r == 0 {
+                                                break;
+                                            }
+                                            r -= 1;
+                                        }
+                                    }
+                                } else if row > 0 {
+                                    let mut r = row - 1;
+                                    loop {
+                                        let prev_cells = row_cells(r);
+                                        if let Some(mut np) =
+                                            prev_cells.iter().rposition(|(_, c)| *c != 0)
+                                        {
+                                            let cls = prev_cells[np].1;
+                                            while np > 0 && prev_cells[np - 1].1 == cls {
+                                                np -= 1;
+                                            }
+                                            row = r;
+                                            col = prev_cells[np].0;
+                                            break;
+                                        }
+                                        if r == 0 {
+                                            break;
+                                        }
+                                        r -= 1;
+                                    }
                                 }
-                                while p > 0 && cells[p - 1].1 {
-                                    p -= 1;
-                                }
-                                p
-                            };
-                            col = cells[target].0;
+                            }
                         }
                     }
                     MoveUnit::Paragraph => {

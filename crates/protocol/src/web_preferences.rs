@@ -54,6 +54,14 @@ pub enum Field {
     NotifyHintDone,
     Onboarding,
     ViewerTabs,
+    ShellCwdTracking,
+    AgentActionSettings,
+    AgentHeaderActions,
+    StatuslineSettings,
+    SystemFooterSettings,
+    WorkViewButtonVisible,
+    ConnectionViewButtonVisible,
+    Tui,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -513,6 +521,13 @@ fn valid_field(f: Field, v: &Value) -> bool {
         DisplayPanelDock => one(v, &["right", "left", "top", "bottom", "float"]),
         Notify => object(v, &["toast", "desktop", "sound"])
             .is_some_and(|m| m.len() == 3 && m.values().all(Value::is_boolean)),
+        ShellCwdTracking | WorkViewButtonVisible | ConnectionViewButtonVisible => v.is_boolean(),
+        AgentHeaderActions => v.as_array().is_some_and(|a| {
+            a.len() <= 32 && a.iter().all(|item| text(item, 64))
+        }),
+        AgentActionSettings | StatuslineSettings | SystemFooterSettings | Tui => {
+            v.is_object() && serde_json::to_vec(v).is_ok_and(|b| b.len() <= 32 * 1024)
+        }
     }
 }
 

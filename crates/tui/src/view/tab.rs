@@ -2797,12 +2797,14 @@ impl Viewer<'_> {
                         status: &heading,
                     };
                     let before_id = match crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x) {
-                        Some(crate::screen::TabBarHit::Tab(target_tab))
-                            if target_tab != drag.tab_id =>
-                        {
+                        Some(crate::screen::TabBarHit::Tab(target_tab)) => {
+                            if target_tab == drag.tab_id {
+                                return Ok(None);
+                            }
                             Some(target_tab)
                         }
-                        _ => None,
+                        Some(crate::screen::TabBarHit::AddTab | crate::screen::TabBarHit::AddView) => None,
+                        _ => return Ok(None),
                     };
                     let payload = serde_json::json!({
                         "op": "move_tab",
@@ -3435,7 +3437,7 @@ impl Viewer<'_> {
                             .stdout(std::process::Stdio::null())
                             .stderr(std::process::Stdio::null())
                             .spawn();
-                        return Ok(None);
+                        return self.apply_browse_command(BrowseCommand::Cancel).await;
                     }
                 }
                 let Some(key) = snapshot.buffer().lines.get(row).cloned() else {
@@ -3519,6 +3521,9 @@ impl Viewer<'_> {
                         && crate::screen::copy_on_select_enabled()
                     {
                         return self.apply_browse_command(BrowseCommand::Confirm).await;
+                    } else if mouse.kind == MouseKind::Up {
+                        // Single click without drag (or release without copy_on_select) exits transient browse mode.
+                        return self.apply_browse_command(BrowseCommand::Cancel).await;
                     }
                 }
                 Ok(None)
@@ -6387,8 +6392,10 @@ impl Viewer<'_> {
         synced.extend_from_slice(output.as_bytes());
         synced.extend_from_slice(b"\x1b[?2026l");
         // Repeat trailing cursor CUP after closing DEC 2026 so IME candidate windows anchor accurately.
-        if let Some(esc_pos) = output.rfind("\x1b[") {
-            let tail = &output[esc_pos..];
+        // Strip trailing DECTCEM (`\x1b[?25h`) emitted by `pane_cursor_visible` so CUP is found.
+        let trimmed = output.strip_suffix("\x1b[?25h").unwrap_or(output);
+        if let Some(esc_pos) = trimmed.rfind("\x1b[") {
+            let tail = &trimmed[esc_pos..];
             if tail.ends_with('H')
                 && tail.len() <= 20
                 && tail[2..tail.len() - 1]

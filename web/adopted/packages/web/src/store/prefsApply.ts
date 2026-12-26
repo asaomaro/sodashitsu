@@ -86,6 +86,10 @@ export function applyPrefsToStores(pinia: Pinia, raw: Record<string, unknown>): 
   set("sidebarRows", loadSidebarRows(raw["sidebarRows"]));
   set("keyPrefs", loadKeyPrefs(raw["keys"]));
   set("themeOverrides", loadThemeOverrides(raw["themeOverrides"]));
+  set("shellCwdTracking", loadShellCwdTracking(raw["shellCwdTracking"]));
+  set("agentActionSettings", loadAgentActionSettings(raw["agentActionSettings"]));
+  set("agentHeaderActions", loadAgentHeaderActions(raw["agentHeaderActions"]));
+  set("statuslineSettings", loadStatuslineSettings(raw["statuslineSettings"]));
 
   const view = useViewStore(pinia);
   const agentSort = loadAgentSort(raw);
