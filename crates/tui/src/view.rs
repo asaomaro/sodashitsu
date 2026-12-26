@@ -1294,8 +1294,17 @@ impl Controls<'_> {
         resume_by: Option<Instant>,
     ) -> Result<Wait<()>, Error> {
         let terminal = self.terminal;
+        let downgraded;
+        let payload: &[u8] = if crate::screen::use_256_color()
+            && let Ok(text) = std::str::from_utf8(bytes)
+        {
+            downgraded = crate::screen::downgrade_truecolor_sgr(text);
+            downgraded.as_bytes()
+        } else {
+            bytes
+        };
         self.wait(
-            async { terminal.write(bytes).await.map_err(|_| Error::TerminalIo) },
+            async { terminal.write(payload).await.map_err(|_| Error::TerminalIo) },
             during,
             resume_by,
         )

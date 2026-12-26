@@ -88,6 +88,7 @@ struct PanelState {
     selected: usize,
     settings_section: usize,
     filter: String,
+    help_searching: bool,
     lines: Vec<String>,
     goto_entries: Vec<GotoEntry>,
     settings: InteractiveSettings,
@@ -147,6 +148,7 @@ impl PanelState {
             selected: 0,
             settings_section: 0,
             filter: String::new(),
+            help_searching: false,
             lines: Vec::new(),
             goto_entries: Vec::new(),
             settings: InteractiveSettings::default(),
@@ -168,6 +170,7 @@ impl PanelState {
         self.scroll = 0;
         self.selected = 0;
         self.filter.clear();
+        self.help_searching = false;
         self.extension_log_lines.clear();
         self.notice.clear();
         if next == ToolsPanelKind::Help {
@@ -196,7 +199,8 @@ impl PanelState {
     fn handle_key(&mut self, key: ToolsPanelKey) -> bool {
         match key {
             ToolsPanelKey::Cancel => {
-                if self.kind == ToolsPanelKind::Help && !self.filter.is_empty() {
+                if self.kind == ToolsPanelKind::Help && (!self.filter.is_empty() || self.help_searching) {
+                    self.help_searching = false;
                     self.filter.clear();
                     self.lines = help_lines();
                     self.scroll = 0;
@@ -261,18 +265,37 @@ impl PanelState {
                 }
 
                 // Help `/` incremental search filter (TS HelpDialog.ts / Herdr parity)
-                if self.kind == ToolsPanelKind::Help && (!self.filter.is_empty() || bytes == b"/") {
-                    if bytes == b"/" && self.filter.is_empty() {
-                        self.filter.push('/');
-                        self.notice = "検索: / (文字入力で絞込・Escで解除)".into();
+                if self.kind == ToolsPanelKind::Help && (self.help_searching || bytes == b"/") {
+                    if bytes == b"/" && !self.help_searching {
+                        self.help_searching = true;
+                        if self.filter.is_empty() {
+                            self.filter.push('/');
+                        }
+                        self.notice = "検索: / (入力で絞込・Enterで確定・Escで解除)".into();
                         return false;
                     }
                     match bytes.as_slice() {
                         b"\x1b" => {
+                            self.help_searching = false;
                             self.filter.clear();
                             self.lines = help_lines();
                             self.scroll = 0;
                             self.notice.clear();
+                            return false;
+                        }
+                        b"\r" | b"\n" => {
+                            self.help_searching = false;
+                            if self.filter == "/" {
+                                self.filter.clear();
+                                self.lines = help_lines();
+                                self.notice.clear();
+                            } else if !self.filter.is_empty() {
+                                self.notice = format!(
+                                    "検索中: {} ({}件・j/kでスクロール・Escで解除)",
+                                    self.filter,
+                                    self.lines.len()
+                                );
+                            }
                             return false;
                         }
                         b"\x7f" | b"\x08" => {
@@ -287,14 +310,15 @@ impl PanelState {
                                     .collect()
                             };
                             self.scroll = 0;
-                            self.notice = if self.filter.is_empty() {
-                                String::new()
+                            if self.filter.is_empty() {
+                                self.help_searching = false;
+                                self.notice.clear();
                             } else {
-                                format!("検索: {} ({}件)", self.filter, self.lines.len())
-                            };
+                                self.notice =
+                                    format!("検索: {} ({}件)", self.filter, self.lines.len());
+                            }
                             return false;
                         }
-                        b"\r" | b"\n" => return false,
                         _ => {
                             if let Ok(text) = std::str::from_utf8(&bytes)
                                 && text.chars().all(|c| !c.is_control())

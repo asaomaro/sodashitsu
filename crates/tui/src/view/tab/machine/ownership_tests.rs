@@ -1156,8 +1156,7 @@ async fn real_viewer_discards_browse_when_the_same_run_changes_buffer() {
     let position = crate::scrollback::CellPos { row: key, col: 0 };
     if let BrowsePhase::Open(session) = &mut viewer.browse {
         session.anchor = Some(position.clone());
-        session.last_click = Some((position, Instant::now()));
-        session.word_drag = true;
+        session.select_unit = crate::scrollback::SelectUnit::Word;
         session.rail_grab = Some(0);
         session.rail_binding = Some((
             crate::tab_layout::Area {
@@ -1171,6 +1170,7 @@ async fn real_viewer_discards_browse_when_the_same_run_changes_buffer() {
     } else {
         panic!("expected browse");
     }
+    viewer.last_click = Some((target.pane_id, position, Instant::now(), 2));
     // Replace the same normal buffer with new opaque row keys, as after trimming
     // or rewriting. A numeric row zero still exists but must not become anchor.
     viewer.panes.get_mut(&target.pane_id).unwrap().projection =
@@ -1201,7 +1201,8 @@ async fn real_viewer_discards_browse_when_the_same_run_changes_buffer() {
     }
     viewer.reconcile_browse();
     assert!(
-        matches!(&viewer.browse, BrowsePhase::Open(session) if session.anchor.is_none() && session.last_click.is_none() && !session.word_drag && session.rail_grab.is_none())
+        matches!(&viewer.browse, BrowsePhase::Open(session) if session.anchor.is_none() && session.select_unit == crate::scrollback::SelectUnit::Character && session.rail_grab.is_none())
+            && viewer.last_click.is_none()
     );
     viewer.redraw().await.unwrap();
     let epoch = viewer.witness.as_ref().unwrap().epoch;

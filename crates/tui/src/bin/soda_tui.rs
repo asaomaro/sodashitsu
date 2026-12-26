@@ -573,9 +573,16 @@ fn write_stdout(text: &str) -> io::Result<()> {
     if text.is_empty() {
         return Ok(());
     }
+    let downgraded;
+    let payload = if sodashitsu_tui::screen::use_256_color() {
+        downgraded = sodashitsu_tui::screen::downgrade_truecolor_sgr(text);
+        downgraded.as_str()
+    } else {
+        text
+    };
     let mut out = io::stdout().lock();
     out.write_all(b"\x1b[?2026h")?;
-    out.write_all(text.as_bytes())?;
+    out.write_all(payload.as_bytes())?;
     out.write_all(b"\x1b[?2026l")?;
     out.flush()
 }

@@ -280,6 +280,7 @@ fn new_viewer<'a>(
         pane_drag: None,
         tab_drag: None,
         context_menu: None,
+        last_click: None,
     }
 }
 
@@ -390,6 +391,7 @@ struct Viewer<'a> {
     pane_drag: Option<PaneDrag>,
     tab_drag: Option<TabDrag>,
     context_menu: Option<ContextMenuState>,
+    last_click: Option<(Uuid, crate::scrollback::CellPos, Instant, u8)>,
 }
 
 #[derive(Clone, Copy)]
@@ -397,6 +399,7 @@ struct DividerDrag {
     divider: crate::tab_layout::Divider,
     grab: isize,
     start: usize,
+    moved: bool,
     last_ratio: Option<f64>,
     last_sent: Option<Instant>,
 }
@@ -1129,6 +1132,10 @@ impl Viewer<'_> {
         self.browse = BrowsePhase::Off;
         self.witness = None;
         self.forward_gesture = None;
+        self.sidebar_dragging = false;
+        self.divider_drag = None;
+        self.pane_drag = None;
+        self.tab_drag = None;
         self.connection_epoch = Uuid::new_v4();
         self.observe_workspace_owner();
         self.retire_readiness_watch();
@@ -1197,6 +1204,11 @@ impl Viewer<'_> {
         }
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut spinner_tick = interval_at(
+            Instant::now() + Duration::from_millis(120),
+            Duration::from_millis(120),
+        );
+        spinner_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut prefer_socket = false;
         loop {
             let file_heading_before = self.heading();
@@ -1718,6 +1730,7 @@ impl Viewer<'_> {
                 _ = expiry(control) => Event::Control,
                 _ = expiry(waiting_decision) => Event::WaitingDecisionExpired,
                 _ = heartbeat.tick() => Event::Keepalive,
+                _ = spinner_tick.tick(), if !self.panes.is_empty() && !matches!(self.browse, BrowsePhase::Open(_)) && self.context_menu.is_none() => Event::Resize(false),
                 event = async {
                     match self.queued.pop_front() {
                         Some(event) => Ok(event),
@@ -1835,7 +1848,7 @@ impl Viewer<'_> {
                             tabs: &self.connection.selection.tabs,
                             active_tab: self.connection.selection.scope.tab,
                             zoomed: self.connection.selection.zoom.is_some(),
-                            mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+                            mode_badge: self.current_mode_badge(),
                             tab_scroll: self.tab_scroll,
                             status: &status,
                         };
@@ -1920,7 +1933,7 @@ impl Viewer<'_> {
             tabs: &self.connection.selection.tabs,
             active_tab: self.connection.selection.scope.tab,
             zoomed: self.connection.selection.zoom.is_some(),
-            mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+            mode_badge: self.current_mode_badge(),
             tab_scroll: self.tab_scroll,
             status: &current,
         };
@@ -2097,6 +2110,21 @@ impl Viewer<'_> {
         }
     }
 
+    fn current_mode_badge(&self) -> Option<&'static str> {
+        if matches!(self.browse, BrowsePhase::Open(_)) {
+            Some("COPY")
+        } else if self
+            .signals
+            .input
+            .as_ref()
+            .is_some_and(|i| i.decoder.has_local_prefix())
+        {
+            Some("PREFIX")
+        } else {
+            None
+        }
+    }
+
     fn open_browse(&mut self) -> Result<bool, Error> {
         let Some(w) = self.witness.clone() else {
             return Ok(false);
@@ -2132,8 +2160,8 @@ impl Viewer<'_> {
             search: None,
             copy: None,
             anchor: None,
-            word_drag: false,
-            last_click: None,
+            select_unit: crate::scrollback::SelectUnit::Character,
+            transient_click: false,
             gesture_columns: snapshot.header.cols,
             rail_grab: None,
             rail_binding: None,
@@ -2523,9 +2551,26 @@ impl Viewer<'_> {
         use crate::screen::BodyHit;
         use crate::scrollback::{BrowseCommand, SelectUnit};
         let Some(w) = self.witness.clone() else {
+            if mouse.kind == MouseKind::Up {
+                self.sidebar_dragging = false;
+                self.divider_drag = None;
+                self.pane_drag = None;
+                self.tab_drag = None;
+            }
             return Ok(None);
         };
-        if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
+        if mouse.kind == MouseKind::Down {
+            // A fresh mouse-down after an out-of-window release clears any stale drag state.
+            self.sidebar_dragging = false;
+            self.divider_drag = None;
+            self.pane_drag = None;
+            self.tab_drag = None;
+        }
+        let has_active_drag = self.sidebar_dragging
+            || self.divider_drag.is_some()
+            || self.pane_drag.is_some()
+            || self.tab_drag.is_some();
+        if (mouse.epoch != w.epoch || self.owner() != Some(w.owner)) && !(has_active_drag && mouse.kind == MouseKind::Up) {
             return Ok(None);
         }
         // Context menu hover highlight.
@@ -2636,9 +2681,14 @@ impl Viewer<'_> {
                 sodashitsu_domain::Direction::Right => drag.divider.area.width,
                 sodashitsu_domain::Direction::Down => drag.divider.area.height,
             };
-            if at != drag.start && total > 0 {
+            let gap = usize::from(drag.divider.has_gap);
+            let usable = total.saturating_sub(gap);
+            if at != drag.start {
+                drag.moved = true;
+            }
+            if drag.moved && usable > 0 {
                 let pos = (at as isize - drag.grab - origin as isize).max(1) as f64;
-                drag.last_ratio = Some((pos / total as f64).clamp(0.1, 0.9));
+                drag.last_ratio = Some((pos / usable as f64).clamp(0.1, 0.9));
             }
             let done = mouse.kind == MouseKind::Up;
             let should_send = done
@@ -2679,8 +2729,7 @@ impl Viewer<'_> {
                             tabs: &self.connection.selection.tabs,
                             active_tab: self.connection.selection.scope.tab,
                             zoomed: self.connection.selection.zoom.is_some(),
-                            mode_badge: matches!(self.browse, BrowsePhase::Open(_))
-                                .then_some("COPY"),
+                            mode_badge: self.current_mode_badge(),
                             tab_scroll: self.tab_scroll,
                             status: &heading,
                         };
@@ -2792,7 +2841,7 @@ impl Viewer<'_> {
                         tabs: &self.connection.selection.tabs,
                         active_tab: self.connection.selection.scope.tab,
                         zoomed: self.connection.selection.zoom.is_some(),
-                        mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+                        mode_badge: self.current_mode_badge(),
                         tab_scroll: self.tab_scroll,
                         status: &heading,
                     };
@@ -2801,7 +2850,15 @@ impl Viewer<'_> {
                             if target_tab == drag.tab_id {
                                 return Ok(None);
                             }
-                            Some(target_tab)
+                            let tabs = &self.connection.selection.tabs;
+                            let from_idx = tabs.iter().position(|(id, _)| *id == drag.tab_id);
+                            let to_idx = tabs.iter().position(|(id, _)| *id == target_tab);
+                            match (from_idx, to_idx) {
+                                (Some(f), Some(t)) if t > f => {
+                                    tabs.get(t + 1).map(|(id, _)| *id)
+                                }
+                                _ => Some(target_tab),
+                            }
                         }
                         Some(crate::screen::TabBarHit::AddTab | crate::screen::TabBarHit::AddView) => None,
                         _ => return Ok(None),
@@ -2894,7 +2951,7 @@ impl Viewer<'_> {
                     tabs: &self.connection.selection.tabs,
                     active_tab: self.connection.selection.scope.tab,
                     zoomed: self.connection.selection.zoom.is_some(),
-                    mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+                    mode_badge: self.current_mode_badge(),
                     tab_scroll: self.tab_scroll,
                     status: &heading,
                 };
@@ -3132,8 +3189,12 @@ impl Viewer<'_> {
                     }
                 }
             }
+            // Check scrollbar rail BEFORE split-divider grab so borderless rail clicks aren't stolen.
+            let hit_on_rail = matches!(w.geometry.hit(mouse.x, mouse.y), Some(BodyHit::Rail { .. }));
             // Check split-divider grab before pane body/frame (herdr `PaneSplit` / TS `dividerAt`).
-            if let Ok(sz) = self.terminal.size() {
+            if !hit_on_rail
+                && let Ok(sz) = self.terminal.size()
+            {
                 let (_, main_area, _) = chrome_regions(sz);
                 let divs = crate::tab_layout::dividers_in(
                     &self.connection.selection.layout,
@@ -3153,6 +3214,7 @@ impl Viewer<'_> {
                         divider: div,
                         grab: start as isize - edge as isize,
                         start,
+                        moved: false,
                         last_ratio: None,
                         last_sent: None,
                     });
@@ -3175,7 +3237,7 @@ impl Viewer<'_> {
                 // Check pane top header button clicks: `[⋮][+][│][─][□][×]─┐` near right edge.
                 // Trailing `─┐` occupies 2 columns (`from_right` 1..=2).
                 if mouse.y == hit_box.area.row {
-                    if hit_box.area.width >= 12 {
+                    if hit_box.area.width >= 14 {
                         let right_end = hit_box.area.column + hit_box.area.width;
                         let from_right = right_end.saturating_sub(mouse.x);
                         if (3..=5).contains(&from_right) {
@@ -3301,13 +3363,108 @@ impl Viewer<'_> {
                 && let BrowsePhase::Open(session) = &mut self.browse
             {
                 session.anchor = None;
-                session.word_drag = false;
+                session.select_unit = SelectUnit::Character;
+                session.transient_click = false;
             }
             return Ok(None);
         };
         if matches!(&self.browse, BrowsePhase::Open(session) if session.browse.search_editing()) {
             return Ok(None);
         }
+        // Intercept Ctrl+LeftClick BEFORE app mouse-capture forwarding (herdr & TS mouse.ts parity).
+        if mouse.modifiers.ctrl
+            && mouse.kind == MouseKind::Down
+            && mouse.button == 0
+            && let BodyHit::Body { row, col } = hit
+            && let Some(snapshot) = self
+                .panes
+                .get(&w.owner.target.pane_id)
+                .and_then(|p| p.projection.current())
+            && let Some(key) = snapshot.buffer().lines.get(row)
+            && let Some(line_row) = snapshot.row(key)
+        {
+            // 1. Check OSC 8 hyperlink span at clicked column first.
+            let mut found_url: Option<String> = line_row
+                .styles
+                .iter()
+                .rev()
+                .find(|s| s.column <= col)
+                .and_then(|s| s.hyperlink.as_deref())
+                .filter(|uri| uri.starts_with("https://") || uri.starts_with("http://"))
+                .map(str::to_owned);
+            // 2. Otherwise join soft-wrapped logical line and scan for http(s):// URL at cursor.
+            if found_url.is_none() {
+                let lines = &snapshot.buffer().lines;
+                let mut start_row = row;
+                while start_row > 0
+                    && snapshot
+                        .row(&lines[start_row - 1])
+                        .is_some_and(|r| r.wrapped())
+                {
+                    start_row -= 1;
+                }
+                let mut end_row = row;
+                while end_row + 1 < lines.len()
+                    && snapshot.row(&lines[end_row]).is_some_and(|r| r.wrapped())
+                {
+                    end_row += 1;
+                }
+                let mut text = String::new();
+                let mut target_idx = 0usize;
+                for r_idx in start_row..=end_row {
+                    if let Some(lr) = snapshot.row(&lines[r_idx]) {
+                        let mut char_col = 0usize;
+                        for (w_cell, s) in lr.columns() {
+                            if w_cell == 0 {
+                                continue;
+                            }
+                            if r_idx == row && char_col <= col {
+                                target_idx = text.len();
+                            }
+                            text.push_str(s);
+                            char_col += w_cell as usize;
+                        }
+                    }
+                }
+                for scheme in ["https://", "http://"] {
+                    let mut search_from = 0usize;
+                    while let Some(rel) = text[search_from..].find(scheme) {
+                        let start = search_from + rel;
+                        let end = text[start..]
+                            .find(|c: char| {
+                                c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`')
+                            })
+                            .map_or(text.len(), |d| start + d);
+                        let url = text[start..end].trim_end_matches(|c: char| {
+                            matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']')
+                        });
+                        if target_idx >= start && target_idx < start + url.len() {
+                            found_url = Some(url.to_owned());
+                            break;
+                        }
+                        search_from = end;
+                    }
+                    if found_url.is_some() {
+                        break;
+                    }
+                }
+            }
+            if let Some(url) = found_url {
+                let opener = if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                };
+                let _ = std::process::Command::new(opener)
+                    .arg(&url)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+                return Ok(None);
+            }
+        }
+        let mut opened_transiently = false;
         if matches!(self.browse, BrowsePhase::Off) {
             let app = w.modes.mouse_click || w.modes.mouse_drag || w.modes.mouse_motion;
             let alternate_wheel = w.owner.buffer == crate::scrollback::BufferKind::Alternate
@@ -3381,6 +3538,7 @@ impl Viewer<'_> {
             if !self.open_browse()? {
                 return Ok(None);
             }
+            opened_transiently = true;
         }
         match (hit, mouse.kind) {
             (BodyHit::Body { row, col }, MouseKind::Down) if mouse.button == 0 => {
@@ -3391,85 +3549,42 @@ impl Viewer<'_> {
                 else {
                     return Ok(None);
                 };
-                // Ctrl+click opens OSC 8 hyperlink or http(s) URL under cursor (herdr & TS mouse.ts parity).
-                if mouse.modifiers.ctrl
-                    && let Some(key) = snapshot.buffer().lines.get(row)
-                    && let Some(line_row) = snapshot.row(key)
-                {
-                    let mut text = String::new();
-                    let mut char_col = 0usize;
-                    let mut target_idx = 0usize;
-                    for (w_cell, s) in line_row.columns() {
-                        if w_cell == 0 {
-                            continue;
-                        }
-                        if char_col <= col {
-                            target_idx = text.len();
-                        }
-                        text.push_str(s);
-                        char_col += w_cell as usize;
-                    }
-                    let mut found_url: Option<String> = None;
-                    for scheme in ["https://", "http://"] {
-                        let mut search_from = 0usize;
-                        while let Some(rel) = text[search_from..].find(scheme) {
-                            let start = search_from + rel;
-                            let end = text[start..]
-                                .find(|c: char| {
-                                    c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`')
-                                })
-                                .map_or(text.len(), |d| start + d);
-                            let url = text[start..end].trim_end_matches(|c: char| {
-                                matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']')
-                            });
-                            if target_idx >= start && target_idx < start + url.len() {
-                                found_url = Some(url.to_owned());
-                                break;
-                            }
-                            search_from = end;
-                        }
-                        if found_url.is_some() {
-                            break;
-                        }
-                    }
-                    if let Some(url) = found_url {
-                        let opener = if cfg!(target_os = "macos") {
-                            "open"
-                        } else {
-                            "xdg-open"
-                        };
-                        let _ = std::process::Command::new(opener)
-                            .arg(&url)
-                            .stdin(std::process::Stdio::null())
-                            .stdout(std::process::Stdio::null())
-                            .stderr(std::process::Stdio::null())
-                            .spawn();
-                        return self.apply_browse_command(BrowseCommand::Cancel).await;
-                    }
-                }
                 let Some(key) = snapshot.buffer().lines.get(row).cloned() else {
                     return Ok(None);
                 };
                 let position = crate::scrollback::CellPos { row: key, col };
-                let mut word = false;
+                let now = Instant::now();
+                let pane_id = w.owner.target.pane_id;
+                let click_count = match &self.last_click {
+                    Some((prev_pane, prev_pos, prev_time, prev_count))
+                        if *prev_pane == pane_id
+                            && *prev_pos == position
+                            && now.duration_since(*prev_time) <= Duration::from_millis(350) =>
+                    {
+                        (*prev_count % 3) + 1
+                    }
+                    _ => 1,
+                };
+                self.last_click = Some((pane_id, position.clone(), now, click_count));
+                let unit = match click_count {
+                    2 => SelectUnit::Word,
+                    3 => SelectUnit::Line,
+                    _ => SelectUnit::Character,
+                };
                 if let BrowsePhase::Open(session) = &mut self.browse {
-                    let now = Instant::now();
-                    word = session.last_click.as_ref().is_some_and(|(at, time)| {
-                        *at == position && now.duration_since(*time) <= Duration::from_millis(350)
-                    });
-                    session.last_click = Some((position.clone(), now));
                     session.anchor = Some(position);
                     session.gesture_columns = snapshot.header.cols;
-                    session.word_drag = word;
+                    session.select_unit = unit;
+                    session.transient_click = opened_transiently;
                     session.rail_grab = None;
                     session.rail_binding = None;
                 }
-                if word {
+                if unit != SelectUnit::Character {
                     return self
                         .apply_browse_command(BrowseCommand::SelectRange {
                             from: (row, col),
                             to: (row, col),
-                            unit: SelectUnit::Word,
+                            unit,
                         })
                         .await;
                 }
@@ -3479,7 +3594,7 @@ impl Viewer<'_> {
                 if mouse.kind == MouseKind::Move && mouse.button != 0 {
                     return Ok(None);
                 }
-                let (anchor, unit) = match &self.browse {
+                let (anchor, unit, transient_click) = match &self.browse {
                     BrowsePhase::Open(session) => (
                         session.anchor.as_ref().and_then(|anchor| {
                             let snapshot = self
@@ -3494,18 +3609,16 @@ impl Viewer<'_> {
                                 .position(|key| *key == anchor.row)?;
                             Some((row, anchor.col))
                         }),
-                        if session.word_drag {
-                            SelectUnit::Word
-                        } else {
-                            SelectUnit::Character
-                        },
+                        session.select_unit,
+                        session.transient_click,
                     ),
-                    _ => (None, SelectUnit::Character),
+                    _ => (None, SelectUnit::Character, false),
                 };
                 if mouse.kind == MouseKind::Up
                     && let BrowsePhase::Open(session) = &mut self.browse
                 {
                     session.anchor = None;
+                    session.transient_click = false;
                 }
                 if let Some(from) = anchor {
                     if from != (row, col) {
@@ -3524,12 +3637,15 @@ impl Viewer<'_> {
                         }
                         return Ok(None);
                     } else if mouse.kind == MouseKind::Up
-                        && unit == SelectUnit::Word
+                        && unit != SelectUnit::Character
                         && crate::screen::copy_on_select_enabled()
                     {
                         return self.apply_browse_command(BrowseCommand::Confirm).await;
-                    } else if mouse.kind == MouseKind::Up {
-                        // Single click without drag (or release without copy_on_select) exits transient browse mode.
+                    } else if mouse.kind == MouseKind::Up
+                        && transient_click
+                        && unit == SelectUnit::Character
+                    {
+                        // Single click without drag exits only transient browse opened by this click.
                         return self.apply_browse_command(BrowseCommand::Cancel).await;
                     }
                 }
@@ -3565,8 +3681,9 @@ impl Viewer<'_> {
                 let grab = if let BrowsePhase::Open(session) = &mut self.browse {
                     if mouse.kind == MouseKind::Down {
                         session.anchor = None;
-                        session.word_drag = false;
-                        session.last_click = None;
+                        session.select_unit = SelectUnit::Character;
+                        session.transient_click = false;
+                        self.last_click = None;
                         let grab = if row >= w.geometry.thumb_top
                             && row < w.geometry.thumb_top + w.geometry.thumb_len
                         {
@@ -3782,14 +3899,14 @@ impl Viewer<'_> {
             };
             let lost = session.gesture_columns != snapshot.header.cols
                 || session.anchor.as_ref().is_some_and(|pos| !valid(pos))
-                || session
-                    .last_click
-                    .as_ref()
-                    .is_some_and(|(pos, _)| !valid(pos));
+                || self.last_click.as_ref().is_some_and(|(pane, pos, _, _)| {
+                    *pane == session.owner.target.pane_id && !valid(pos)
+                });
             if lost {
                 session.anchor = None;
-                session.last_click = None;
-                session.word_drag = false;
+                self.last_click = None;
+                session.select_unit = crate::scrollback::SelectUnit::Character;
+                session.transient_click = false;
             }
             let body_area = entry.area.pane_body_with_statusline(crate::screen::pane_statusline_enabled());
             let geometry = visible_body_with_viewport(
@@ -4019,7 +4136,7 @@ impl Viewer<'_> {
             tabs: &self.connection.selection.tabs,
             active_tab: self.connection.selection.scope.tab,
             zoomed: self.connection.selection.zoom.is_some(),
-            mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+            mode_badge: self.current_mode_badge(),
             tab_scroll: self.tab_scroll,
             status: &heading,
         };
@@ -4391,6 +4508,10 @@ impl Viewer<'_> {
         self.browse = BrowsePhase::Off;
         self.witness = None;
         self.forward_gesture = None;
+        self.sidebar_dragging = false;
+        self.divider_drag = None;
+        self.pane_drag = None;
+        self.tab_drag = None;
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }
@@ -5360,14 +5481,15 @@ impl Viewer<'_> {
                     .unwrap_or_else(|| pane_id.to_string()[..8].to_owned())
             },
         );
-        if toast_on
-            && !sequences.is_empty()
-            && let Some(input) = self.signals.input.as_mut()
-        {
-            input.set_priority_notice(Some(Cow::Owned(format!(
-                "待機中のエージェント ({} 件) — Ctrl-B o で移動",
-                rows.len().max(1)
-            ))));
+        if toast_on && let Some(input) = self.signals.input.as_mut() {
+            if !sequences.is_empty() {
+                input.set_priority_notice(Some(Cow::Owned(format!(
+                    "待機中のエージェント ({} 件) — Ctrl-B o で移動",
+                    rows.len().max(1)
+                ))));
+            } else if rows.is_empty() {
+                input.set_priority_notice(None);
+            }
         }
         if !desktop_on && !sound_on {
             return Ok(None);
@@ -5925,7 +6047,7 @@ impl Viewer<'_> {
                     tabs: &self.connection.selection.tabs,
                     active_tab: self.connection.selection.scope.tab,
                     zoomed: self.connection.selection.zoom.is_some(),
-                    mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+                    mode_badge: self.current_mode_badge(),
                     tab_scroll: self.tab_scroll,
                     status: &status,
                 };
@@ -6139,8 +6261,15 @@ impl Viewer<'_> {
         deadline: Instant,
     ) -> Result<Option<Exit>, Error> {
         let terminal = self.terminal;
+        let downgraded;
+        let payload = if crate::screen::use_256_color() {
+            downgraded = crate::screen::downgrade_truecolor_sgr(output);
+            downgraded.as_bytes()
+        } else {
+            output.as_bytes()
+        };
         let draw = async {
-            let write = terminal.write_frame_part(guard, output.as_bytes());
+            let write = terminal.write_frame_part(guard, payload);
             tokio::pin!(write);
             tokio::select! {
                 biased;

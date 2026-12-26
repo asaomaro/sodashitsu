@@ -47,7 +47,15 @@ pub(super) fn option_pairs(
     Ok(options)
 }
 pub(super) fn secret(name: &str) -> Result<String, Failure> {
-    let value = std::env::var(name).map_err(|_| Failure::input(format!("{name} is required")))?;
+    let value = std::env::var(name)
+        .or_else(|_| {
+            if name == "SODA_TOKEN" {
+                std::env::var("SODACTL_TOKEN")
+            } else {
+                Err(std::env::VarError::NotPresent)
+            }
+        })
+        .map_err(|_| Failure::input(format!("{name} is required")))?;
     if !valid_secret(&value) {
         return Err(Failure::input(format!(
             "{name} must be a current session or token secret"

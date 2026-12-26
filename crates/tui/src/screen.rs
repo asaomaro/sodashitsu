@@ -1407,7 +1407,7 @@ pub(crate) fn pane_frame_heading(
         }
     } else if area.width >= 18 {
         if zoomed { "[⋮][↙][×]" } else { "[⋮][□][×]" }
-    } else if area.width >= 12 {
+    } else if area.width >= 14 {
         if zoomed { "[↙][×]" } else { "[□][×]" }
     } else {
         ""
@@ -2721,35 +2721,50 @@ fn color(output: &mut String, prefix: u8, rgb_val: [u8; 3]) {
     }
 }
 
-/// Downgrades 24-bit TrueColor SGR sequences (`\x1b[38;2;R;G;Bm` / `\x1b[48;2;R;G;Bm`)
-/// to 256-color SGR sequences (`\x1b[38;5;Nm` / `\x1b[48;5;Nm`) across TUI chrome & overlays.
+/// Downgrades 24-bit TrueColor SGR parameters (`38;2;R;G;B`, `48;2;R;G;B`, `58;2;R;G;B`)
+/// — both standalone and embedded inside combined CSI `...m` sequences — to 256-color SGR.
 pub(crate) fn downgrade_truecolor_sgr(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut i = 0usize;
     while i < bytes.len() {
-        if bytes[i] == 0x1b
-            && i + 7 < bytes.len()
-            && bytes[i + 1] == b'['
-            && (bytes[i + 2] == b'3' || bytes[i + 2] == b'4')
-            && bytes[i + 3] == b'8'
-            && bytes[i + 4] == b';'
-            && bytes[i + 5] == b'2'
-            && bytes[i + 6] == b';'
-            && let Some(m_rel) = bytes[i + 7..].iter().position(|&b| b == b'm')
-            && m_rel <= 12
-        {
-            let body = &input[i + 7..i + 7 + m_rel];
-            let mut parts = body.split(';');
-            if let (Some(rs), Some(gs), Some(bs), None) =
-                (parts.next(), parts.next(), parts.next(), parts.next())
-                && let (Ok(r), Ok(g), Ok(b)) =
-                    (rs.parse::<u8>(), gs.parse::<u8>(), bs.parse::<u8>())
+        if bytes[i] == 0x1b && i + 2 < bytes.len() && bytes[i + 1] == b'[' {
+            let mut end = i + 2;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_digit() || bytes[end] == b';' || bytes[end] == b':')
             {
-                let idx = rgb_to_256([r, g, b]);
-                let _ = write!(out, "\x1b[{}8;5;{idx}m", bytes[i + 2] as char);
-                i += 7 + m_rel + 1;
-                continue;
+                end += 1;
+            }
+            if end < bytes.len() && bytes[end] == b'm' && end > i + 2 {
+                let body = &input[i + 2..end];
+                if body.contains("38;2;") || body.contains("48;2;") || body.contains("58;2;") {
+                    let parts: Vec<&str> = body.split(';').collect();
+                    let mut rewritten = Vec::with_capacity(parts.len());
+                    let mut k = 0usize;
+                    while k < parts.len() {
+                        if k + 4 < parts.len()
+                            && matches!(parts[k], "38" | "48" | "58")
+                            && parts[k + 1] == "2"
+                            && let (Ok(r), Ok(g), Ok(b)) = (
+                                parts[k + 2].parse::<u8>(),
+                                parts[k + 3].parse::<u8>(),
+                                parts[k + 4].parse::<u8>(),
+                            )
+                        {
+                            let idx = rgb_to_256([r, g, b]);
+                            rewritten.push(format!("{};5;{idx}", parts[k]));
+                            k += 5;
+                            continue;
+                        }
+                        rewritten.push(parts[k].to_owned());
+                        k += 1;
+                    }
+                    out.push_str("\x1b[");
+                    out.push_str(&rewritten.join(";"));
+                    out.push('m');
+                    i = end + 1;
+                    continue;
+                }
             }
         }
         let ch = input[i..].chars().next().unwrap();

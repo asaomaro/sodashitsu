@@ -145,26 +145,48 @@ impl Service {
         {
             return;
         }
-        let Ok(home) = std::env::var("HOME") else {
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .ok();
+        let Some(home) = home else {
             return;
         };
         let voice_root = PathBuf::from(home).join(".local/share/sodashitsu/voice-core");
-        let python = voice_root.join("venv/bin/python");
+        let python = if cfg!(windows) {
+            voice_root.join("venv/Scripts/python.exe")
+        } else {
+            voice_root.join("venv/bin/python")
+        };
         let python_path = voice_root.join("python-0.17.0");
         let runtime_dir = voice_root.join("runtime");
         let data_dir = voice_root.join("data");
         if !python.is_file() || !runtime_dir.is_dir() {
             return;
         }
-        let worker_py = std::env::current_exe()
-            .ok()
-            .and_then(|e| {
-                e.parent()
-                    .and_then(|p| p.parent())
-                    .and_then(|p| p.parent())
-                    .map(|root| root.join("crates/server/assets/voice-core/worker.py"))
+        let worker_py = std::env::var_os("SODA_VOICE_ASSETS_DIR")
+            .map(|d| PathBuf::from(d).join("worker.py"))
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|e| e.parent().map(|d| d.join("assets/voice-core/worker.py")))
+                    .filter(|p| p.is_file())
             })
-            .filter(|p| p.is_file());
+            .or_else(|| {
+                let p = voice_root.join("assets/worker.py");
+                p.is_file().then_some(p)
+            })
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|e| {
+                        e.parent()
+                            .and_then(|p| p.parent())
+                            .and_then(|p| p.parent())
+                            .map(|root| root.join("crates/server/assets/voice-core/worker.py"))
+                    })
+                    .filter(|p| p.is_file())
+            });
         let Some(worker_py) = worker_py else {
             return;
         };

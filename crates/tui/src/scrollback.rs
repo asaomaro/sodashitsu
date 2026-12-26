@@ -31,6 +31,7 @@ pub(crate) enum SelectionKind {
 pub(crate) enum SelectUnit {
     Character,
     Word,
+    Line,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Direction {
@@ -377,19 +378,24 @@ impl Browse {
                 if let (Some(mut a), Some(mut b)) =
                     (pos(snapshot, from.0, from.1), pos(snapshot, to.0, to.1))
                 {
-                    if unit == SelectUnit::Word {
-                        let (af, at) = word(snapshot, &a);
-                        let (bf, bt) = word(snapshot, &b);
-                        if from <= to {
-                            a.col = af;
-                            b.col = bt;
-                        } else {
-                            a.col = at;
-                            b.col = bf;
+                    let sel_kind = if unit == SelectUnit::Line {
+                        SelectionKind::Line
+                    } else {
+                        if unit == SelectUnit::Word {
+                            let (af, at) = word(snapshot, &a);
+                            let (bf, bt) = word(snapshot, &b);
+                            if from <= to {
+                                a.col = af;
+                                b.col = bt;
+                            } else {
+                                a.col = at;
+                                b.col = bf;
+                            }
                         }
-                    }
+                        SelectionKind::Character
+                    };
                     self.cursor = b.clone();
-                    self.select(snapshot, SelectionKind::Character, a, b);
+                    self.select(snapshot, sel_kind, a, b);
                 }
             }
             BrowseCommand::ScrollTo { top } => {
@@ -639,7 +645,11 @@ impl Browse {
                 }
                 self.cursor = pos(snapshot, row, col).unwrap();
                 if let Some(sel) = &self.selection {
-                    self.select(snapshot, sel.kind, sel.anchor.clone(), self.cursor.clone());
+                    if matches!(sel.kind, SelectionKind::Character | SelectionKind::Line) {
+                        self.select(snapshot, sel.kind, sel.anchor.clone(), self.cursor.clone());
+                    } else {
+                        self.selection = None;
+                    }
                 }
                 let top = index(snapshot, &self.top).unwrap_or(0);
                 let newtop = if row < top {
@@ -817,8 +827,18 @@ fn word(snapshot: &Snapshot, p: &CellPos) -> (usize, usize) {
         return (p.col, p.col);
     }
     let (mut a, mut b) = (p.col, p.col);
-    while a > 0 && (cells[a - 1].0 == 0 || !sep(a - 1)) {
-        a -= 1;
+    while a > 0 {
+        if cells[a - 1].0 == 0 {
+            if a >= 2 && !sep(a - 2) {
+                a -= 2;
+            } else {
+                break;
+            }
+        } else if !sep(a - 1) {
+            a -= 1;
+        } else {
+            break;
+        }
     }
     while b + 1 < cells.len() && (cells[b + 1].0 == 0 || !sep(b + 1)) {
         b += 1;

@@ -479,8 +479,15 @@ impl Viewer<'_> {
                 return Err(Error::ProjectionTimeout);
             }
         };
+        let downgraded;
+        let payload = if crate::screen::use_256_color() {
+            downgraded = crate::screen::downgrade_truecolor_sgr(&output);
+            downgraded.as_bytes()
+        } else {
+            output.as_bytes()
+        };
         let result = {
-            let write = terminal.write_frame_part(&guard, output.as_bytes());
+            let write = terminal.write_frame_part(&guard, payload);
             tokio::pin!(write);
             let deadline = Instant::now() + Duration::from_millis(2200);
             loop {

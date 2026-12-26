@@ -78,6 +78,7 @@ pub(crate) struct Divider {
     pub(crate) y: usize,
     pub(crate) len: usize,
     pub(crate) area: Area,
+    pub(crate) has_gap: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,13 +122,17 @@ pub(crate) fn dividers_in(layout: &Layout, zoom: Option<Uuid>, area: Area) -> Ve
 }
 
 pub(crate) fn divider_at(dividers: &[Divider], x: usize, y: usize) -> Option<Divider> {
-    let gaps = crate::screen::pane_gaps_enabled();
     dividers.iter().copied().find(|d| match d.direction {
         Direction::Right => {
-            (x == d.x || x == d.x.saturating_sub(1)) && y >= d.y && y < d.y + d.len
+            let hit_x = if d.has_gap {
+                x == d.x || x == d.x.saturating_sub(1)
+            } else {
+                x == d.x.saturating_sub(1)
+            };
+            hit_x && y >= d.y && y < d.y + d.len
         }
         Direction::Down => {
-            let hit_y = if gaps {
+            let hit_y = if d.has_gap {
                 y == d.y || y == d.y.saturating_sub(1)
             } else {
                 y == d.y.saturating_sub(1)
@@ -158,6 +163,7 @@ fn collect_dividers(tree: &Layout, area: Area, out: &mut Vec<Divider>) {
                     y: area.row,
                     len: area.height,
                     area,
+                    has_gap: g > 0,
                 };
                 (
                     Area {
@@ -182,6 +188,7 @@ fn collect_dividers(tree: &Layout, area: Area, out: &mut Vec<Divider>) {
                     y: area.row + first_h,
                     len: area.width,
                     area,
+                    has_gap: g > 0,
                 };
                 (
                     Area {

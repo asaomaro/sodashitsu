@@ -95,7 +95,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
         }
     } else {
         OperationName::parse(values[3]).map_err(|_| invalid())?;
-        let raw = flags.remove("--params").ok_or_else(invalid)?;
+        let raw = flags.remove("--params").unwrap_or("{}");
         let params = native::parse(
             raw.as_bytes(),
             Limits {
