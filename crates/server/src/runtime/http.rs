@@ -378,10 +378,15 @@ async fn logout(State(shared): State<Arc<Shared>>, headers: HeaderMap, body: Byt
     };
     match operation.wait().await {
         Ok(Reply::Unit) if shared.clients.status() == Status::Running => {
+            let secure = shared.access.secure
+                || headers
+                    .get(header::ORIGIN)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|o| o.starts_with("https://"));
             let Ok(cookie) = shared
                 .auth
                 .cookies()
-                .build_clear(shared.access.secure)
+                .build_clear(secure)
                 .and_then(|text| text.parse().map_err(|_| crate::auth::Error::Internal))
             else {
                 return failure(StatusCode::SERVICE_UNAVAILABLE);

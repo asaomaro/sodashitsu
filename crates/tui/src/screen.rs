@@ -310,7 +310,7 @@ pub fn color_mode_label(mode: u8) -> &'static str {
     }
 }
 
-fn use_256_color() -> bool {
+pub(crate) fn use_256_color() -> bool {
     if let Ok(v) = std::env::var("SODA_TRUECOLOR") {
         if v == "1" {
             return false;
@@ -2719,4 +2719,42 @@ fn color(output: &mut String, prefix: u8, rgb_val: [u8; 3]) {
         let [r, g, b] = rgb_val;
         let _ = write!(output, ";{prefix};2;{r};{g};{b}");
     }
+}
+
+/// Downgrades 24-bit TrueColor SGR sequences (`\x1b[38;2;R;G;Bm` / `\x1b[48;2;R;G;Bm`)
+/// to 256-color SGR sequences (`\x1b[38;5;Nm` / `\x1b[48;5;Nm`) across TUI chrome & overlays.
+pub(crate) fn downgrade_truecolor_sgr(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b
+            && i + 7 < bytes.len()
+            && bytes[i + 1] == b'['
+            && (bytes[i + 2] == b'3' || bytes[i + 2] == b'4')
+            && bytes[i + 3] == b'8'
+            && bytes[i + 4] == b';'
+            && bytes[i + 5] == b'2'
+            && bytes[i + 6] == b';'
+            && let Some(m_rel) = bytes[i + 7..].iter().position(|&b| b == b'm')
+            && m_rel <= 12
+        {
+            let body = &input[i + 7..i + 7 + m_rel];
+            let mut parts = body.split(';');
+            if let (Some(rs), Some(gs), Some(bs), None) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+                && let (Ok(r), Ok(g), Ok(b)) =
+                    (rs.parse::<u8>(), gs.parse::<u8>(), bs.parse::<u8>())
+            {
+                let idx = rgb_to_256([r, g, b]);
+                let _ = write!(out, "\x1b[{}8;5;{idx}m", bytes[i + 2] as char);
+                i += 7 + m_rel + 1;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }

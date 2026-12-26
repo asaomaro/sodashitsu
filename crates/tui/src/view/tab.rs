@@ -3174,45 +3174,52 @@ impl Viewer<'_> {
                 }
                 // Check pane top header button clicks: `[⋮][+][│][─][□][×]─┐` near right edge.
                 // Trailing `─┐` occupies 2 columns (`from_right` 1..=2).
-                if mouse.y == hit_box.area.row && hit_box.area.width >= 12 {
-                    let right_end = hit_box.area.column + hit_box.area.width;
-                    let from_right = right_end.saturating_sub(mouse.x);
-                    if (3..=5).contains(&from_right) {
-                        self.signals
-                            .tab_management_keys
-                            .push(TabManagementKey::PaneClose);
-                        return Ok(None);
-                    } else if (6..=8).contains(&from_right) {
-                        return self.edit_displayed_tab(TabEdit::Zoom).await;
-                    } else if hit_box.area.width >= 30 && (9..=11).contains(&from_right) {
-                        return self
-                            .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Down))
-                            .await;
-                    } else if hit_box.area.width >= 30 && (12..=14).contains(&from_right) {
-                        return self
-                            .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Right))
-                            .await;
-                    } else if hit_box.area.width >= 36 && (15..=17).contains(&from_right) {
-                        if self.tab_management_supported() {
-                            self.signals.tab_management_keys.push(TabManagementKey::Add);
+                if mouse.y == hit_box.area.row {
+                    if hit_box.area.width >= 12 {
+                        let right_end = hit_box.area.column + hit_box.area.width;
+                        let from_right = right_end.saturating_sub(mouse.x);
+                        if (3..=5).contains(&from_right) {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::PaneClose);
+                            return Ok(None);
+                        } else if (6..=8).contains(&from_right) {
+                            return self.edit_displayed_tab(TabEdit::Zoom).await;
+                        } else if hit_box.area.width >= 30 && (9..=11).contains(&from_right) {
+                            return self
+                                .edit_displayed_tab(TabEdit::Split(
+                                    sodashitsu_domain::Direction::Down,
+                                ))
+                                .await;
+                        } else if hit_box.area.width >= 30 && (12..=14).contains(&from_right) {
+                            return self
+                                .edit_displayed_tab(TabEdit::Split(
+                                    sodashitsu_domain::Direction::Right,
+                                ))
+                                .await;
+                        } else if hit_box.area.width >= 36 && (15..=17).contains(&from_right) {
+                            if self.tab_management_supported() {
+                                self.signals.tab_management_keys.push(TabManagementKey::Add);
+                            }
+                            return Ok(None);
+                        } else if (hit_box.area.width >= 36 && (18..=20).contains(&from_right))
+                            || ((30..36).contains(&hit_box.area.width)
+                                && (15..=17).contains(&from_right))
+                            || ((18..30).contains(&hit_box.area.width)
+                                && (9..=11).contains(&from_right))
+                        {
+                            self.context_menu = Some(ContextMenuState {
+                                kind: ContextMenuKind::Pane,
+                                x: mouse.x,
+                                y: mouse.y + 1,
+                                selected: 0,
+                            });
+                            let exit = self.redraw().await?;
+                            if exit.is_none() {
+                                self.resume_input()?;
+                            }
+                            return Ok(exit);
                         }
-                        return Ok(None);
-                    } else if (hit_box.area.width >= 36 && (18..=20).contains(&from_right))
-                        || ((30..36).contains(&hit_box.area.width)
-                            && (15..=17).contains(&from_right))
-                        || ((18..30).contains(&hit_box.area.width) && (9..=11).contains(&from_right))
-                    {
-                        self.context_menu = Some(ContextMenuState {
-                            kind: ContextMenuKind::Pane,
-                            x: mouse.x,
-                            y: mouse.y + 1,
-                            selected: 0,
-                        });
-                        let exit = self.redraw().await?;
-                        if exit.is_none() {
-                            self.resume_input()?;
-                        }
-                        return Ok(exit);
                     }
                     // Dragging non-button portion of pane top border initiates pane-header DnD.
                     self.pane_drag = Some(PaneDrag {
@@ -6387,13 +6394,20 @@ impl Viewer<'_> {
         }
         // Bracket frame writes with DEC Mode 2026 Synchronized Output so terminals
         // commit the complete frame atomically without flicker or tearing.
-        let mut synced = Vec::with_capacity(output.len() + 32);
+        let downgraded;
+        let payload = if crate::screen::use_256_color() {
+            downgraded = crate::screen::downgrade_truecolor_sgr(output);
+            downgraded.as_str()
+        } else {
+            output
+        };
+        let mut synced = Vec::with_capacity(payload.len() + 32);
         synced.extend_from_slice(b"\x1b[?2026h");
-        synced.extend_from_slice(output.as_bytes());
+        synced.extend_from_slice(payload.as_bytes());
         synced.extend_from_slice(b"\x1b[?2026l");
         // Repeat trailing cursor CUP after closing DEC 2026 so IME candidate windows anchor accurately.
         // Strip trailing DECTCEM (`\x1b[?25h`) emitted by `pane_cursor_visible` so CUP is found.
-        let trimmed = output.strip_suffix("\x1b[?25h").unwrap_or(output);
+        let trimmed = payload.strip_suffix("\x1b[?25h").unwrap_or(payload);
         if let Some(esc_pos) = trimmed.rfind("\x1b[") {
             let tail = &trimmed[esc_pos..];
             if tail.ends_with('H')

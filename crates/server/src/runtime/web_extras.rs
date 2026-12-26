@@ -130,11 +130,48 @@ fn endpoint_reply(
     }
 }
 
+fn is_loopback_host_str(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    let bare = if let Some(rest) = h.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        h.split(':').next().unwrap_or("")
+    };
+    matches!(bare, "localhost" | "127.0.0.1" | "::1")
+}
+
 fn is_local_settings_peer(
     shared: &Shared,
+    headers: &HeaderMap,
     peer: Option<&axum::Extension<super::http::preview_origin::AcceptedPeer>>,
 ) -> bool {
-    !shared.is_actor() && peer.is_some_and(|axum::Extension(p)| p.is_loopback())
+    if shared.is_actor() || !peer.is_some_and(|axum::Extension(p)| p.is_loopback()) {
+        return false;
+    }
+    if headers.keys().any(|k| {
+        let name = k.as_str();
+        name.eq_ignore_ascii_case("forwarded") || name.to_ascii_lowercase().starts_with("x-forwarded-")
+    }) {
+        return false;
+    }
+    if let Some(host) = headers
+        .get(axum::http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        && !is_loopback_host_str(host)
+    {
+        return false;
+    }
+    if let Some(origin) = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        && let Some((_, rest)) = origin.split_once("://")
+    {
+        let authority = rest.split('/').next().unwrap_or("");
+        if !is_loopback_host_str(authority) {
+            return false;
+        }
+    }
+    true
 }
 
 fn valid_fingerprint(fp: &str) -> bool {
@@ -170,7 +207,7 @@ async fn desktop_endpoint_status(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let can_configure = is_local_settings_peer(&shared, peer.as_ref());
+    let can_configure = is_local_settings_peer(&shared, &headers, peer.as_ref());
     Json(endpoint_reply(
         &load_desktop_endpoint(shared.files.directory()),
         can_configure,
@@ -186,7 +223,7 @@ async fn desktop_endpoint_initialize(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if !is_local_settings_peer(&shared, peer.as_ref()) {
+    if !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let mut data = load_desktop_endpoint(shared.files.directory());
@@ -212,7 +249,7 @@ async fn desktop_endpoint_required(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if !is_local_settings_peer(&shared, peer.as_ref()) {
+    if !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let mut data = load_desktop_endpoint(shared.files.directory());
@@ -232,7 +269,7 @@ async fn desktop_endpoint_trust(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if !is_local_settings_peer(&shared, peer.as_ref()) {
+    if !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let fp = req.fingerprint.trim().to_ascii_lowercase();
@@ -262,7 +299,7 @@ async fn desktop_endpoint_revoke(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if !is_local_settings_peer(&shared, peer.as_ref()) {
+    if !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let fp = req.fingerprint.trim().to_ascii_lowercase();
@@ -382,7 +419,7 @@ async fn get_vscode_settings(
     let permissions = load_vscode_permissions(shared.files.directory());
     Json(VscodeSettingsReply {
         supported: true,
-        can_configure: is_local_settings_peer(&shared, peer.as_ref()),
+        can_configure: is_local_settings_peer(&shared, &headers, peer.as_ref()),
         permissions,
     })
     .into_response()
@@ -397,7 +434,7 @@ async fn set_vscode_settings(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if !is_local_settings_peer(&shared, peer.as_ref()) {
+    if !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     match save_vscode_permissions(shared.files.directory(), req) {
@@ -2522,7 +2559,7 @@ async fn get_public_access(
     if let Some(obj) = val.as_object_mut() {
         obj.insert(
             "canConfigure".into(),
-            json!(is_local_settings_peer(&shared, peer.as_ref())),
+            json!(is_local_settings_peer(&shared, &headers, peer.as_ref())),
         );
     }
     Json(val).into_response()
@@ -2537,7 +2574,7 @@ async fn put_public_access(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if !is_local_settings_peer(&shared, peer.as_ref()) {
+    if !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     if let Ok(bytes) = serde_json::to_vec(&body) {

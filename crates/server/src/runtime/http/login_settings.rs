@@ -78,7 +78,8 @@ pub(super) async fn login(
     let Ok(attempts) = shared.login_attempts.clone().try_lock_owned() else {
         return limited(1);
     };
-    match tokio::spawn(login_owned(shared, peer.0, login, attempts)).await {
+    let https_origin = single(&headers, "origin").is_some_and(|o| o.starts_with("https://"));
+    match tokio::spawn(login_owned(shared, peer.0, login, attempts, https_origin)).await {
         Ok(response) => response,
         Err(_) => failure(StatusCode::SERVICE_UNAVAILABLE),
     }
@@ -88,6 +89,7 @@ async fn login_owned(
     ip: IpAddr,
     login: Login,
     mut attempts: tokio::sync::OwnedMutexGuard<LoginAttempts>,
+    https_origin: bool,
 ) -> Response {
     if let Some(seconds) = attempts.check(ip, Instant::now()) {
         return limited(seconds);
@@ -117,10 +119,11 @@ async fn login_owned(
             let Some(version) = version else {
                 return failure(StatusCode::UNAUTHORIZED);
             };
+            let secure = shared.access.secure || https_origin;
             shared
                 .auth
                 .with_normal_session(&id, version, || {
-                    let Ok(cookie) = shared.auth.cookies().build_set(&id, shared.access.secure)
+                    let Ok(cookie) = shared.auth.cookies().build_set(&id, secure)
                     else {
                         return failure(StatusCode::SERVICE_UNAVAILABLE);
                     };

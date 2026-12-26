@@ -1237,7 +1237,13 @@ const displayHost: DisplayHost = {
         registry.focus(id);
       }
     };
-    if (tab.plugin && tab.perspective !== "terminal") {
+    if (tab.nativeApp && tab.nativeApp.perspective !== "terminal") {
+      void conn
+        .request("tab.set_perspective", { tabId: tab.id, perspective: "terminal" })
+        .then(() => nextTick())
+        .then(focus)
+        .catch(() => undefined);
+    } else if (tab.plugin && tab.perspective !== "terminal") {
       void conn
         .request("tab.set_perspective", { tabId: tab.id, perspective: "terminal" })
         .then(() => nextTick())
