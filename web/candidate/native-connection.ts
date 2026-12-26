@@ -480,7 +480,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       const input=params as ParamsOf<'agent.usage_report'>;
       if(Boolean(input.history)!==Boolean(input.insights))throw new OperationError('unavailable');
       const kind=input.settings.kind;
-      if(kind!=='claude'&&kind!=='codex'&&kind!=='muse'&&kind!=='agy'&&kind!=='copilot')throw new OperationError('unavailable');
+      if(!kind)throw new OperationError('unavailable');
       const insights=input.insights && input.history ? {...input.history,...input.insights} : null;
       return await client.generateUsageReport({kind,model:input.settings.model,accountKey:input.accountKey??null,insights},current,new AbortController().signal) as ResultOf<M>;
     }

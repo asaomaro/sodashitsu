@@ -150,6 +150,8 @@ pub(super) async fn run(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ContextMenuKind {
     Pane,
+    Tab,
+    Workspace,
     Screens,
 }
 
@@ -165,6 +167,8 @@ impl ContextMenuKind {
     fn title(self) -> &'static str {
         match self {
             Self::Pane => "ペイン操作",
+            Self::Tab => "タブ操作",
+            Self::Workspace => "ワークスペース操作",
             Self::Screens => "画面切替",
         }
     }
@@ -179,6 +183,18 @@ impl ContextMenuKind {
                 "ペインを閉じる (×)",
                 "設定を開く",
                 "背景透過 切替",
+            ],
+            Self::Tab => &[
+                "タブ名変更",
+                "新しいタブを追加",
+                "タブを閉じる",
+            ],
+            Self::Workspace => &[
+                "ワークスペース名変更",
+                "新しいタブを追加",
+                "ワークスペースを追加",
+                "ワークスペース整理",
+                "ワークスペースを閉じる",
             ],
             Self::Screens => &[
                 "予約 (Schedule)",
@@ -2379,6 +2395,70 @@ impl Viewer<'_> {
                     (ContextMenuKind::Pane, _) => {
                         let _ = crate::screen::toggle_transparent_bg();
                     }
+                    (ContextMenuKind::Tab, 0) => {
+                        if self.tab_management_supported() {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::Rename);
+                        }
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Tab, 1) => {
+                        if self.tab_management_supported() {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::Add);
+                        }
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Tab, _) => {
+                        if self.tab_management_supported() {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::Close);
+                        }
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Workspace, 0) => {
+                        if self.tab_management_supported() {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::WorkspaceRename);
+                        }
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Workspace, 1) => {
+                        if self.tab_management_supported() {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::Add);
+                        }
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Workspace, 2) => {
+                        if self.tab_management_supported() {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::WorkspaceAdd);
+                        }
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Workspace, 3) => {
+                        if self.tab_management_supported() {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::WorkspaceOrganize);
+                        }
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Workspace, _) => {
+                        if self.tab_management_supported() {
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::WorkspaceClose);
+                        }
+                        return Ok(None);
+                    }
                     (ContextMenuKind::Screens, 0) => {
                         self.signals.schedule_keys.push(ScheduleKey::Open);
                         return Ok(None);
@@ -2425,16 +2505,30 @@ impl Viewer<'_> {
             }
             return Ok(exit);
         }
-        // Right-click opens floating pane context menu unless the pane app captures mouse (Shift bypasses).
+        // Right-click opens context menu (Tab on row 0, Workspace in sidebar, Pane in body; Shift bypasses app capture).
         if mouse.kind == MouseKind::Down
             && mouse.button == 2
-            && (mouse.modifiers.shift
+            && (mouse.y == 0
+                || mouse.modifiers.shift
                 || (!w.modes.mouse_click && !w.modes.mouse_drag && !w.modes.mouse_motion))
         {
+            let kind = if mouse.y == 0 {
+                ContextMenuKind::Tab
+            } else if let Ok(sz) = self.terminal.size()
+                && let (Some(sb), _, _) = chrome_regions(sz)
+                && mouse.x >= sb.column
+                && mouse.x < sb.column + sb.width
+                && mouse.y >= sb.row
+                && mouse.y < sb.row + sb.height
+            {
+                ContextMenuKind::Workspace
+            } else {
+                ContextMenuKind::Pane
+            };
             self.context_menu = Some(ContextMenuState {
-                kind: ContextMenuKind::Pane,
+                kind,
                 x: mouse.x,
-                y: mouse.y,
+                y: if mouse.y == 0 { 1 } else { mouse.y },
                 selected: 0,
             });
             let exit = self.redraw().await?;

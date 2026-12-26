@@ -207,13 +207,14 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.len() >= 3 && args[0] == "--machine" {
-        let machine_val = args[1].clone();
-        args.drain(0..2);
-        // Propagate --machine via env for subcommands that don't accept the flag directly.
-        if let Some(val) = machine_val.to_str() {
-            // SAFETY: single-threaded startup before spawning any threads or tokio runtime.
-            unsafe {
-                env::set_var("SODA_MACHINE", val);
+        if !machines::matches(&args) {
+            let machine_val = args[1].clone();
+            args.drain(0..2);
+            if let Some(val) = machine_val.to_str() {
+                // SAFETY: single-threaded startup before spawning any threads or tokio runtime.
+                unsafe {
+                    env::set_var("SODA_MACHINE", val);
+                }
             }
         }
     }

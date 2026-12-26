@@ -482,7 +482,16 @@ pub(super) async fn change_core_hook(
             ctx.ensure_live()?;
             grant.check().map_err(|_| invalid())?;
             let parent = path.parent().ok_or_else(invalid)?;
+            if std::fs::symlink_metadata(&path)
+                .ok()
+                .is_some_and(|m| m.file_type().is_symlink())
+            {
+                return Err(invalid());
+            }
             let existing = std::fs::read(&path).ok();
+            if !install && existing.is_none() {
+                return Ok(false);
+            }
             let mut root: Value = match existing.as_deref() {
                 None => serde_json::json!({}),
                 Some(bytes) => serde_json::from_slice(bytes).map_err(|_| invalid())?,

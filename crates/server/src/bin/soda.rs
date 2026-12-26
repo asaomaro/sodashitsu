@@ -377,15 +377,15 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if let Some((command, options)) = args.split_first()
-        && command == "session"
+        && (command == "session" || command == "server")
     {
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         let default_dir = std::env::var_os("XDG_STATE_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
             .map(|b| b.join("sodashitsu-rust"))
             .unwrap_or_else(|| PathBuf::from("/tmp/sodashitsu-rust"));
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(unix))]
         let default_dir = std::env::var_os("LOCALAPPDATA")
             .map(|b| PathBuf::from(b).join("sodashitsu-rust"))
             .or_else(|| {
@@ -434,7 +434,7 @@ fn main() -> ExitCode {
                 && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
                 && let Some(pid) = val.get("pid").and_then(serde_json::Value::as_i64)
             {
-                #[cfg(target_os = "linux")]
+                #[cfg(unix)]
                 let _ = nix::sys::signal::kill(
                     nix::unistd::Pid::from_raw(pid as i32),
                     nix::sys::signal::Signal::SIGTERM,

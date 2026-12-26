@@ -3,8 +3,8 @@ import { integer, object, ProtocolError } from './protocol';
 import { insightParams } from './usage-insights';
 import { accountCostKey } from './agent-usage-accounts';
 
-export type ReportRunner = 'claude'|'codex'|'muse'|'agy'|'copilot';
-const reportRunners: readonly ReportRunner[] = ['claude','codex','muse','agy','copilot'];
+export type ReportRunner = 'claude'|'codex'|'muse'|'agy'|'copilot'|'grok'|'cursor';
+const reportRunners: readonly ReportRunner[] = ['claude','codex','muse','agy','copilot','grok','cursor'];
 export interface NativeReportRequest {kind:ReportRunner;model:string;accountKey:string|null;insights:UsageInsightsParams|null}
 export function usageReportParams(input:NativeReportRequest) {
  if(!reportRunners.includes(input.kind))throw new ProtocolError();

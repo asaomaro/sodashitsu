@@ -81,7 +81,7 @@ mod tests {
             }
         }
         for bad in [
-            serde_json::json!({"kind":"claude", "action":"install"}),
+            serde_json::json!({"kind":"unknown", "action":"install"}),
             serde_json::json!({"kind":"agy", "action":"update"}),
             serde_json::json!({"kind":"agy", "action":"install", "path":"/tmp/x"}),
             serde_json::json!({"kind":"agy"}),

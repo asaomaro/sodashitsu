@@ -471,20 +471,25 @@ fn split_leaf(
     direction: Direction,
     ratio: f64,
 ) -> bool {
+    let clamped = if ratio.is_finite() {
+        ratio.clamp(0.1, 0.9)
+    } else {
+        0.5
+    };
     match node {
         Layout::Pane { pane_id } if *pane_id == target => {
             *node = Layout::Split {
                 id: split_id,
                 direction,
-                ratio,
+                ratio: clamped,
                 first: Box::new(Layout::Pane { pane_id: target }),
                 second: Box::new(Layout::Pane { pane_id: added }),
             };
             true
         }
         Layout::Split { first, second, .. } => {
-            split_leaf(first, target, added, split_id, direction, ratio)
-                || split_leaf(second, target, added, split_id, direction, ratio)
+            split_leaf(first, target, added, split_id, direction, clamped)
+                || split_leaf(second, target, added, split_id, direction, clamped)
         }
         _ => false,
     }
