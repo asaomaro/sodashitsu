@@ -35,11 +35,13 @@ interface Section {
  * （別のマシンを見ている間の手元を含む）は軽い接続の要約から。手元の節の見出しは workspace の名前だけ、別のマシンは「マシン / workspace」（04）。
  */
 function sectionsOf(machine: string, machineLabel: string): Section[] {
-  const owner=graph.remoteCatalog?.machines.find(m=>m.machine_id===machine);if(!owner?.available)return [];
+  const owner=graph.remoteCatalog?.machines.find(m=>m.machine_id===machine);if(!owner||!owner.panes.length)return [];
+  const offline=!owner.available;
   const sections=new Map<string,Section>();
   for(const pane of owner.panes){
-    let section=sections.get(pane.workspace_id);if(!section){section={id:`${machine}/${pane.workspace_id}`,label:`${machineLabel} / ${pane.workspace_label}`,rows:[]};sections.set(pane.workspace_id,section);}
-    const key=nodeKey(machine,pane.pane_id);section.rows.push({key,name:pane.label||`pane ${pane.pane_id.slice(0,8)}`,note:null});
+    let section=sections.get(pane.workspace_id);if(!section){section={id:`${machine}/${pane.workspace_id}`,label:`${machineLabel}${offline?" (未接続)":""} / ${pane.workspace_label}`,rows:[]};sections.set(pane.workspace_id,section);}
+    const key=nodeKey(machine,pane.pane_id);const onGraph=graph.nodes.some(n=>n.key===key);
+    section.rows.push({key,name:pane.label||`pane ${pane.pane_id.slice(0,8)}`,note:offline?"未接続":null,disabled:offline&&!onGraph});
   }
   return [...sections.values()];
 }
