@@ -54,6 +54,7 @@ struct InteractiveSettings {
     desktop_allow_clipboard: bool,
     desktop_allow_display_resize: bool,
     desktop_allow_unlock: bool,
+    hooks: [(String, String); 7],
 }
 
 #[derive(Clone, Debug)]
@@ -135,7 +136,7 @@ impl PanelState {
             2 => 5,  // Notify (toast/desktop/sound) + copyOnSelect + confirmClose
             3 => 11, // 10 desktop sharing toggles + endpoint auth
             4 => 3,  // VSCode sharing
-            _ => 2,  // Agent integrations
+            _ => 9,  // Agent integrations (auto-resume + assistant + 7 CLI hooks)
         }
     }
 
@@ -572,17 +573,44 @@ impl PanelState {
                     format!("VS Code 端末共有 入力許可:    [{}]", on_off(self.settings.vscode_allow_input)),
                     format!("VS Code 端末共有 自動fit:     [{}]", on_off(self.settings.vscode_allow_fit)),
                 ],
-                _ => vec![
-                    format!(
-                        "サーバ起動時にセッション自動再開: [{}]",
-                        on_off(self.settings.auto_resume_enabled)
-                    ),
-                    format!(
-                        "デスクトップアシスタント:         [{}] (対応: {})",
-                        on_off(self.settings.assistant_enabled),
-                        if self.settings.assistant_supported { "あり" } else { "なし" }
-                    ),
-                ],
+                _ => {
+                    let mut rows = vec![
+                        format!(
+                            "サーバ起動時にセッション自動再開: [{}]",
+                            on_off(self.settings.auto_resume_enabled)
+                        ),
+                        format!(
+                            "デスクトップアシスタント:         [{}] (対応: {})",
+                            on_off(self.settings.assistant_enabled),
+                            if self.settings.assistant_supported { "あり" } else { "なし" }
+                        ),
+                    ];
+                    const HOOK_LABELS: [(&str, &str); 7] = [
+                        ("claude", "Claude Code フック"),
+                        ("codex", "Codex CLI フック"),
+                        ("copilot", "GitHub Copilot フック"),
+                        ("agy", "Antigravity CLI フック"),
+                        ("muse", "Muse フック"),
+                        ("grok", "Grok フック"),
+                        ("cursor", "Cursor フック"),
+                    ];
+                    for (i, (_, label)) in HOOK_LABELS.iter().enumerate() {
+                        let st = self
+                            .settings
+                            .hooks
+                            .get(i)
+                            .map(|(_, s)| s.as_str())
+                            .unwrap_or("unknown");
+                        let badge = match st {
+                            "installed" => "導入済み",
+                            "needs_update" => "要更新",
+                            "not_installed" => "未導入",
+                            _ => "不明",
+                        };
+                        rows.push(format!("{label:<24}: [{badge}]"));
+                    }
+                    rows
+                }
             };
             let mut v = vec![
                 format!("セクション (←/→・h/l): {section_bar}"),
@@ -1104,6 +1132,24 @@ async fn fetch_panel(
                     val.get("enabled").and_then(Value::as_bool).unwrap_or(false);
             }
             if let Ok(val) = endpoint
+                .api_json(Method::GET, "/api/v1/agents/integrations", &session, None)
+                .await
+                && let Some(agents) = val.get("agents")
+            {
+                for (i, key) in ["claude", "codex", "copilot", "agy", "muse", "grok", "cursor"]
+                    .iter()
+                    .enumerate()
+                {
+                    let st = agents
+                        .get(*key)
+                        .and_then(|a| a.get("hook"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown")
+                        .to_owned();
+                    settings.hooks[i] = ((*key).to_owned(), st);
+                }
+            }
+            if let Ok(val) = endpoint
                 .api_json(Method::GET, "/api/v1/desktop-settings", &session, None)
                 .await
             {
@@ -1579,7 +1625,7 @@ impl Viewer<'_> {
                                         "エージェント自動再開設定を更新しました"
                                     })
                             }
-                            _ => {
+                            (_, 1) => {
                                 let next = !state.settings.assistant_enabled;
                                 let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
                                 endpoint
@@ -1593,6 +1639,42 @@ impl Viewer<'_> {
                                     .map(|_| {
                                         state.settings.assistant_enabled = next;
                                         "デスクトップアシスタント設定を更新しました"
+                                    })
+                            }
+                            (_, hook_row) => {
+                                const HOOK_KINDS: [&str; 7] = [
+                                    "claude", "codex", "copilot", "agy", "muse", "grok", "cursor",
+                                ];
+                                let h_idx = hook_row.saturating_sub(2).min(HOOK_KINDS.len() - 1);
+                                let kind = HOOK_KINDS[h_idx];
+                                let cur = state
+                                    .settings
+                                    .hooks
+                                    .get(h_idx)
+                                    .map(|(_, s)| s.as_str())
+                                    .unwrap_or("not_installed");
+                                let action = if cur == "installed" {
+                                    "uninstall"
+                                } else {
+                                    "install"
+                                };
+                                let body =
+                                    serde_json::to_vec(&json!({ "kind": kind, "action": action }))
+                                        .ok();
+                                endpoint
+                                    .api_json(
+                                        Method::POST,
+                                        "/api/v1/agents/integrations/hook",
+                                        &session,
+                                        body,
+                                    )
+                                    .await
+                                    .map(|_| {
+                                        if action == "install" {
+                                            "CLI エージェントフックを導入しました"
+                                        } else {
+                                            "CLI エージェントフックを解除しました"
+                                        }
                                     })
                             }
                         };

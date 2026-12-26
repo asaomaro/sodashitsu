@@ -287,73 +287,80 @@ impl Viewer<'_> {
         let mut heartbeat = overlay_heartbeat();
         let mut painted = false;
         let mut repaint = true;
-        let action = 'confirm: loop {
-            if repaint {
-                let output = frame(
-                    self.terminal.size().map_err(|_| Error::TerminalIo)?,
-                    self.cursor_mode,
-                    pane,
-                    old_label.as_deref(),
-                    close.as_ref(),
-                    draft.as_ref(),
-                );
-                let exit = if painted {
-                    self.write(&output, None).await?
-                } else {
-                    self.write_overlay(
-                        &output,
-                        if rename {
-                            Overlay::TabManagementRename
-                        } else {
-                            Overlay::TabManagementClose
-                        },
-                    )
-                    .await?
-                };
-                if exit.is_some() {
-                    return Ok(exit);
+        let action = if !rename && !crate::screen::confirm_close_enabled() {
+            Some(Action::Close {
+                digest,
+                origins: origins.clone(),
+            })
+        } else {
+            'confirm: loop {
+                if repaint {
+                    let output = frame(
+                        self.terminal.size().map_err(|_| Error::TerminalIo)?,
+                        self.cursor_mode,
+                        pane,
+                        old_label.as_deref(),
+                        close.as_ref(),
+                        draft.as_ref(),
+                    );
+                    let exit = if painted {
+                        self.write(&output, None).await?
+                    } else {
+                        self.write_overlay(
+                            &output,
+                            if rename {
+                                Overlay::TabManagementRename
+                            } else {
+                                Overlay::TabManagementClose
+                            },
+                        )
+                        .await?
+                    };
+                    if exit.is_some() {
+                        return Ok(exit);
+                    }
+                    painted = true;
+                    repaint = false;
                 }
-                painted = true;
-                repaint = false;
-            }
-            match self.paused_overlay_event(&mut heartbeat).await {
-                Ok(OverlayEvent::Exit(exit)) => return Ok(Some(exit)),
-                Ok(OverlayEvent::Redraw | OverlayEvent::WaitingChanged) => repaint = true,
-                Ok(OverlayEvent::Activity) => (),
-                Err(_) => {
-                    return self
-                        .pane_safe_exit("Pane changed while awaiting confirmation")
-                        .await;
-                }
-            }
-            let keys = std::mem::take(&mut self.signals.tab_management_keys);
-            if keys.iter().any(|k| {
-                matches!(k, TabManagementKey::Cancel)
-                    || matches!(k, TabManagementKey::Key(b) if !rename && b == b"n")
-            }) {
-                break None;
-            }
-            if let Some(draft) = draft.as_mut() {
-                for key in keys {
-                    if let Some(key) = draft::input_key(key) {
-                        if draft.edit(key) == Edit::Confirm && draft.valid() {
-                            let raw = draft.text();
-                            if raw.len() <= sodashitsu_domain::MAX_TEXT_BYTES
-                                && !raw.chars().any(char::is_control)
-                            {
-                                let trimmed = raw.trim();
-                                let label = (!trimmed.is_empty()).then(|| trimmed.to_owned());
-                                break 'confirm Some(Action::Rename { digest, label });
-                            }
-                        }
-                        repaint = true;
+                match self.paused_overlay_event(&mut heartbeat).await {
+                    Ok(OverlayEvent::Exit(exit)) => return Ok(Some(exit)),
+                    Ok(OverlayEvent::Redraw | OverlayEvent::WaitingChanged) => repaint = true,
+                    Ok(OverlayEvent::Activity) => (),
+                    Err(_) => {
+                        return self
+                            .pane_safe_exit("Pane changed while awaiting confirmation")
+                            .await;
                     }
                 }
-            } else if close_confirm(&keys) {
-                break Some(Action::Close {
-                    digest,
-                    origins: origins.clone(),
-                });
+                let keys = std::mem::take(&mut self.signals.tab_management_keys);
+                if keys.iter().any(|k| {
+                    matches!(k, TabManagementKey::Cancel)
+                        || matches!(k, TabManagementKey::Key(b) if !rename && b == b"n")
+                }) {
+                    break None;
+                }
+                if let Some(draft) = draft.as_mut() {
+                    for key in keys {
+                        if let Some(key) = draft::input_key(key) {
+                            if draft.edit(key) == Edit::Confirm && draft.valid() {
+                                let raw = draft.text();
+                                if raw.len() <= sodashitsu_domain::MAX_TEXT_BYTES
+                                    && !raw.chars().any(char::is_control)
+                                {
+                                    let trimmed = raw.trim();
+                                    let label = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+                                    break 'confirm Some(Action::Rename { digest, label });
+                                }
+                            }
+                            repaint = true;
+                        }
+                    }
+                } else if close_confirm(&keys) {
+                    break Some(Action::Close {
+                        digest,
+                        origins: origins.clone(),
+                    });
+                }
             }
         };
         let (witness, label, notice) = match action {

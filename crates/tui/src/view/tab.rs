@@ -1829,7 +1829,8 @@ impl Viewer<'_> {
                     } else {
                         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
                         let status = self.heading();
-                        let chrome = TabBarChrome {
+                        crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
+        let chrome = TabBarChrome {
                             workspace_label: &self.connection.selection.workspace_label,
                             tabs: &self.connection.selection.tabs,
                             active_tab: self.connection.selection.scope.tab,
@@ -1913,6 +1914,7 @@ impl Viewer<'_> {
             return Ok(None);
         }
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
         let chrome = TabBarChrome {
             workspace_label: &self.connection.selection.workspace_label,
             tabs: &self.connection.selection.tabs,
@@ -2589,6 +2591,20 @@ impl Viewer<'_> {
             {
                 ContextMenuKind::Workspace
             } else {
+                if let Some(hit_pane) = self
+                    .boxes
+                    .iter()
+                    .find(|entry| {
+                        mouse.x >= entry.area.column
+                            && mouse.x < entry.area.column + entry.area.width
+                            && mouse.y >= entry.area.row
+                            && mouse.y < entry.area.row + entry.area.height
+                    })
+                    .map(|entry| entry.pane)
+                    && self.active != Some(hit_pane)
+                {
+                    self.active = Some(hit_pane);
+                }
                 ContextMenuKind::Pane
             };
             self.context_menu = Some(ContextMenuState {
@@ -2654,7 +2670,8 @@ impl Viewer<'_> {
                 {
                     if mouse.y == 0 {
                         let heading = self.heading();
-                        let chrome = TabBarChrome {
+                        crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
+        let chrome = TabBarChrome {
                             workspace_label: &self.connection.selection.workspace_label,
                             tabs: &self.connection.selection.tabs,
                             active_tab: self.connection.selection.scope.tab,
@@ -2766,7 +2783,8 @@ impl Viewer<'_> {
                     && let Ok(sz) = self.terminal.size()
                 {
                     let heading = self.heading();
-                    let chrome = TabBarChrome {
+                    crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
+        let chrome = TabBarChrome {
                         workspace_label: &self.connection.selection.workspace_label,
                         tabs: &self.connection.selection.tabs,
                         active_tab: self.connection.selection.scope.tab,
@@ -2865,7 +2883,8 @@ impl Viewer<'_> {
                 && let Ok(sz) = self.terminal.size()
             {
                 let heading = self.heading();
-                let chrome = TabBarChrome {
+                crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
+        let chrome = TabBarChrome {
                     workspace_label: &self.connection.selection.workspace_label,
                     tabs: &self.connection.selection.tabs,
                     active_tab: self.connection.selection.scope.tab,
@@ -3978,6 +3997,7 @@ impl Viewer<'_> {
             }
             return Ok(exit);
         }
+        crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
         let chrome = TabBarChrome {
             workspace_label: &self.connection.selection.workspace_label,
             tabs: &self.connection.selection.tabs,
@@ -5308,6 +5328,7 @@ impl Viewer<'_> {
         if !self.connection.waiting_ready() {
             return Ok(None);
         }
+        let toast_on = crate::screen::notify_toast_enabled();
         let desktop_on = crate::screen::notify_desktop_enabled();
         let sound_on = crate::screen::notify_sound_enabled();
         let rows = self.connection.visible_waiting_rows();
@@ -5323,6 +5344,15 @@ impl Viewer<'_> {
                     .unwrap_or_else(|| pane_id.to_string()[..8].to_owned())
             },
         );
+        if toast_on
+            && !sequences.is_empty()
+            && let Some(input) = self.signals.input.as_mut()
+        {
+            input.set_priority_notice(Some(Cow::Owned(format!(
+                "待機中のエージェント ({} 件) — Ctrl-B o で移動",
+                rows.len().max(1)
+            ))));
+        }
         if !desktop_on && !sound_on {
             return Ok(None);
         }
@@ -5872,7 +5902,8 @@ impl Viewer<'_> {
                 }
             } else {
                 let status = self.heading();
-                let chrome = TabBarChrome {
+                crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
+        let chrome = TabBarChrome {
                     workspace_label: &self.connection.selection.workspace_label,
                     tabs: &self.connection.selection.tabs,
                     active_tab: self.connection.selection.scope.tab,

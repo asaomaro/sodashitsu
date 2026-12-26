@@ -39,7 +39,9 @@ fn report_read_path(path: &str) -> bool {
 fn namespace(path: &str) -> bool {
     if matches!(
         path,
-        "/api/v1/agents/integrations/auto-resume"
+        "/api/v1/agents/integrations"
+            | "/api/v1/agents/integrations/hook"
+            | "/api/v1/agents/integrations/auto-resume"
             | "/api/v1/agents/usage/live"
             | "/api/v1/agents/sessions"
     ) {

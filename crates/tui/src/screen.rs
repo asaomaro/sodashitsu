@@ -70,6 +70,13 @@ static COLOR_MODE: AtomicU8 = AtomicU8::new(0); // 0=auto, 1=truecolor, 2=256
 static SIDEBAR_ENABLED: AtomicBool = AtomicBool::new(true);
 static SIDEBAR_COLS: AtomicUsize = AtomicUsize::new(24);
 static PANE_BORDERS_MODE: AtomicU8 = AtomicU8::new(0); // 0=always, 1=auto, 2=off
+static SINGLE_PANE_TAB: AtomicBool = AtomicBool::new(false);
+pub(crate) fn set_single_pane_tab(single: bool) {
+    SINGLE_PANE_TAB.store(single, AtomicOrdering::Relaxed);
+}
+pub(crate) fn is_single_pane_tab() -> bool {
+    SINGLE_PANE_TAB.load(AtomicOrdering::Relaxed)
+}
 static STATUS_SYMBOLS: AtomicBool = AtomicBool::new(true);
 static PANE_STATUSLINE: AtomicBool = AtomicBool::new(true);
 static SYSTEM_FOOTER: AtomicBool = AtomicBool::new(true);

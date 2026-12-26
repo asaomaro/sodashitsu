@@ -549,6 +549,139 @@ pub(in crate::runtime) fn resume_command_for_pane(
     Some(cmd)
 }
 
+async fn get_agent_integrations(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let sources = shared.agent_integrations.sources();
+    let Ok(op) = shared
+        .agent_integrations
+        .pool
+        .start(std::time::Duration::from_secs(5), move |ctx| {
+            super::agent_integrations::read(ctx, &sources)
+        })
+    else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match op.wait().await {
+        sodashitsu_persist::operation::Outcome::Finished(Ok(status)) => {
+            Json(status).into_response()
+        }
+        _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct AgentHookChangeHttpRequest {
+    kind: sodashitsu_protocol::agent_integrations::HookKind,
+    action: sodashitsu_protocol::agent_integrations::HookAction,
+}
+
+async fn post_agent_integration_hook(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<AgentHookChangeHttpRequest>,
+) -> Response {
+    let Some(secret) = http::session(&headers, &shared) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let Ok(lease) = shared.clients.register(&shared.auth, secret) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let Ok(grant) = lease.grant(&shared.auth) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !grant.normal_session() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let install = matches!(
+        req.action,
+        sodashitsu_protocol::agent_integrations::HookAction::Install
+    );
+    let service = &shared.agent_integrations;
+    let pool = service.pool.clone();
+    let res: Result<&'static str, &'static str> = match req.kind {
+        sodashitsu_protocol::agent_integrations::HookKind::Claude => match service.claude_path() {
+            Some(p) => {
+                super::agent_integrations::change_core_hook(pool, p, req.kind, grant, install)
+                    .await
+                    .map(|_| "updated")
+                    .map_err(|_| "hook_change_failed")
+            }
+            None => Err("unavailable"),
+        },
+        sodashitsu_protocol::agent_integrations::HookKind::Codex => match service.codex_path() {
+            Some(p) => {
+                super::agent_integrations::change_core_hook(pool, p, req.kind, grant, install)
+                    .await
+                    .map(|_| "updated")
+                    .map_err(|_| "hook_change_failed")
+            }
+            None => Err("unavailable"),
+        },
+        sodashitsu_protocol::agent_integrations::HookKind::Copilot => match service.copilot_path() {
+            Some(p) => {
+                super::agent_integrations::change_core_hook(pool, p, req.kind, grant, install)
+                    .await
+                    .map(|_| "updated")
+                    .map_err(|_| "hook_change_failed")
+            }
+            None => Err("unavailable"),
+        },
+        sodashitsu_protocol::agent_integrations::HookKind::Agy => match service.agy_path() {
+            Some(p) => super::agent_integrations::agy_hooks::change(pool, p, grant, install)
+                .await
+                .map(|_| "updated")
+                .map_err(|_| "hook_change_failed"),
+            None => Err("unavailable"),
+        },
+        sodashitsu_protocol::agent_integrations::HookKind::Muse => match service.muse_anchor() {
+            Some(p) => super::agent_integrations::muse_hooks::change(pool, p, grant, install)
+                .await
+                .map(|_| "updated")
+                .map_err(|_| "hook_change_failed"),
+            None => Err("unavailable"),
+        },
+        sodashitsu_protocol::agent_integrations::HookKind::Grok => match service.grok_path() {
+            Some(p) => super::agent_integrations::grok_cursor_hooks::change(
+                pool,
+                p,
+                super::agent_integrations::grok_cursor_hooks::Provider::Grok,
+                grant,
+                install,
+            )
+            .await
+            .map(|_| "updated")
+            .map_err(|_| "hook_change_failed"),
+            None => Err("unavailable"),
+        },
+        sodashitsu_protocol::agent_integrations::HookKind::Cursor => match service.cursor_path() {
+            Some(p) => super::agent_integrations::grok_cursor_hooks::change(
+                pool,
+                p,
+                super::agent_integrations::grok_cursor_hooks::Provider::Cursor,
+                grant,
+                install,
+            )
+            .await
+            .map(|_| "updated")
+            .map_err(|_| "hook_change_failed"),
+            None => Err("unavailable"),
+        },
+    };
+    match res {
+        Ok(outcome) => Json(json!({ "ok": true, "outcome": outcome })).into_response(),
+        Err(code) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": code } })),
+        )
+            .into_response(),
+    }
+}
+
 async fn get_auto_resume(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -3660,6 +3793,11 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             get(get_vscode_settings)
                 .post(set_vscode_settings)
                 .layer(DefaultBodyLimit::max(8192)),
+        )
+        .route("/api/v1/agents/integrations", get(get_agent_integrations))
+        .route(
+            "/api/v1/agents/integrations/hook",
+            post(post_agent_integration_hook).layer(DefaultBodyLimit::max(4096)),
         )
         .route(
             "/api/v1/agents/integrations/auto-resume",

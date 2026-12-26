@@ -67,6 +67,8 @@ fn additional_kind(name: &str) -> Option<Kind> {
         "bob" | "bob-shell" | "bobshell" => Some(Kind::Bob),
         "grok" | "grok-build" => Some(Kind::Grok),
         "cursor" | "cursor-agent" => Some(Kind::Cursor),
+        "omp" => Some(Kind::Omp),
+        "mastracode" | "mastra-code" | "mastra code" => Some(Kind::Mastracode),
         _ if name
             .strip_prefix("muse-bin-")
             .is_some_and(|version| version.as_bytes().first().is_some_and(u8::is_ascii_digit)) =>
@@ -100,6 +102,8 @@ fn kind(process: &ProcessObservation) -> std::result::Result<Option<Kind>, ()> {
         RuntimeWrapper::Hermes => Kind::Hermes,
         RuntimeWrapper::Qwen => Kind::Qwen,
         RuntimeWrapper::Letta => Kind::Letta,
+        RuntimeWrapper::Omp => Kind::Omp,
+        RuntimeWrapper::Mastracode => Kind::Mastracode,
     });
     let found = executable.or(wrapper).or_else(|| {
         (claude_version(exe) && (argv == Some(Kind::Claude) || comm == Some(Kind::Claude)))

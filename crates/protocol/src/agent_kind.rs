@@ -27,10 +27,12 @@ pub enum AgentKind {
     Maki,
     Muse,
     Bob,
+    Omp,
+    Mastracode,
 }
 
 impl AgentKind {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 25] = [
         Self::Pi,
         Self::Claude,
         Self::Codex,
@@ -54,6 +56,8 @@ impl AgentKind {
         Self::Maki,
         Self::Muse,
         Self::Bob,
+        Self::Omp,
+        Self::Mastracode,
     ];
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.as_str() == name)
@@ -83,6 +87,8 @@ impl AgentKind {
             Self::Maki => "maki",
             Self::Muse => "muse",
             Self::Bob => "bob",
+            Self::Omp => "omp",
+            Self::Mastracode => "mastracode",
         }
     }
     pub const fn executable(self) -> &'static str {
@@ -110,6 +116,8 @@ impl AgentKind {
             Self::Maki => "maki",
             Self::Muse => "muse",
             Self::Bob => "bob",
+            Self::Omp => "omp",
+            Self::Mastracode => "mastracode",
         }
     }
     pub const fn label(self) -> &'static str {
@@ -137,7 +145,20 @@ impl AgentKind {
             Self::Maki => "Maki",
             Self::Muse => "Muse Code",
             Self::Bob => "Bob Shell",
+            Self::Omp => "Oh My Pi",
+            Self::Mastracode => "Mastra Code",
         }
+    }
+    pub const fn full_lifecycle_hook_authority(self) -> bool {
+        matches!(
+            self,
+            Self::Pi
+                | Self::Omp
+                | Self::Mastracode
+                | Self::Opencode
+                | Self::Kilo
+                | Self::Kimi
+        )
     }
 }
 

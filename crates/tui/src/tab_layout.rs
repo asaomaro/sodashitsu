@@ -19,9 +19,12 @@ impl Area {
     }
 
     /// True when the pane rectangle is large enough for a full 4-sided TypeScript `frame.ts` border
-    /// and borders are not disabled (`pane_borders_mode() != 2`).
+    /// and borders are enabled (`always`, or `auto` when more than one pane is visible).
     pub(crate) fn has_full_frame(self) -> bool {
-        self.width >= 4 && self.height >= 4 && crate::screen::pane_borders_mode() != 2
+        let mode = crate::screen::pane_borders_mode();
+        self.width >= 4
+            && self.height >= 4
+            && (mode == 0 || (mode == 1 && !crate::screen::is_single_pane_tab()))
     }
 
     /// Inner terminal body rectangle inside the pane frame.

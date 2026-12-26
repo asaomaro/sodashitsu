@@ -141,6 +141,7 @@ fn rules_for(kind: Kind) -> Option<&'static [Rule]> {
         Kind::Muse => (&MUSE_RULES, "muse", MUSE),
         Kind::Grok => (&GROK_RULES, "grok", GROK),
         Kind::Cursor => (&CURSOR_RULES, "cursor", CURSOR),
+        Kind::Omp | Kind::Mastracode => return None,
     };
     cache.get_or_init(|| compile(id, sources)).as_deref()
 }

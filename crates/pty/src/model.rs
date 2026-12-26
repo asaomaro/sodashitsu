@@ -24,6 +24,8 @@ pub enum RuntimeWrapper {
     Hermes,
     Qwen,
     Letta,
+    Omp,
+    Mastracode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -97,6 +97,18 @@ pub(super) fn identify_with_eof(
                 RuntimeWrapper::Pi,
             ),
             (
+                "node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js",
+                RuntimeWrapper::Omp,
+            ),
+            (
+                "node_modules/mastracode/dist/cli.js",
+                RuntimeWrapper::Mastracode,
+            ),
+            (
+                "node_modules/mastracode/dist/cli.mjs",
+                RuntimeWrapper::Mastracode,
+            ),
+            (
                 "node_modules/@google/gemini-cli/dist/index.js",
                 RuntimeWrapper::Gemini,
             ),
