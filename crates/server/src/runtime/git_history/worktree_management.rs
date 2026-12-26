@@ -72,8 +72,12 @@ pub(super) fn inventory(
     .map_err(|_| Failure::Failed)?;
     let revision = URL_SAFE_NO_PAD.encode(Sha256::digest(evidence));
     common.verify_current(context).map_err(super::io_failure)?;
+    let worktree_root = std::env::var_os("SODA_WORKTREE_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| state_root.join("worktrees"));
     Ok(Inventory {
-        worktree_root: state_root.join("worktrees"),
+        worktree_root,
         repo_name: name,
         suggested_branch: fork_preview::suggested_branch(seed),
         entries,

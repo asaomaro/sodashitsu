@@ -577,6 +577,32 @@ pub(super) async fn change_core_hook(
                             hooks.remove(ev);
                         }
                     }
+                    if install {
+                        // Ensure `[features] codex_hooks = true` in sibling `config.toml` (herdr parity).
+                        let cfg_path = parent.join("config.toml");
+                        if !cfg_path.is_symlink() {
+                            let existing_cfg =
+                                std::fs::read_to_string(&cfg_path).unwrap_or_default();
+                            if !existing_cfg.contains("codex_hooks") {
+                                let updated = if existing_cfg.contains("[features]") {
+                                    existing_cfg.replacen(
+                                        "[features]",
+                                        "[features]\ncodex_hooks = true",
+                                        1,
+                                    )
+                                } else if existing_cfg.is_empty() {
+                                    "[features]\ncodex_hooks = true\n".to_owned()
+                                } else {
+                                    format!(
+                                        "{}\n\n[features]\ncodex_hooks = true\n",
+                                        existing_cfg.trim_end()
+                                    )
+                                };
+                                let _ = std::fs::create_dir_all(parent);
+                                let _ = std::fs::write(&cfg_path, updated);
+                            }
+                        }
+                    }
                 }
                 HookKind::Copilot => {
                     if !install {

@@ -132,6 +132,18 @@ pub(super) fn identify_with_eof(
                 return Some(kind);
             }
         }
+        if let Some(base) = script.file_name().and_then(|n| n.to_str()) {
+            match base {
+                "pi" => return Some(RuntimeWrapper::Pi),
+                "omp" => return Some(RuntimeWrapper::Omp),
+                "mastracode" => return Some(RuntimeWrapper::Mastracode),
+                "gemini" => return Some(RuntimeWrapper::Gemini),
+                "kimi" | "kimi-code" => return Some(RuntimeWrapper::Kimi),
+                "qwen" | "qwen-code" => return Some(RuntimeWrapper::Qwen),
+                "letta" | "letta-code" => return Some(RuntimeWrapper::Letta),
+                _ => {}
+            }
+        }
     }
     if !node {
         return None;

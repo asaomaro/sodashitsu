@@ -1,10 +1,24 @@
 import { PreviewHelperProof, PreviewLocalOrigin, PreviewId, type PreviewHelperProbe } from "@sodashitsu/protocol";
 
+async function isLoopbackPermissionDenied(): Promise<boolean> {
+  try {
+    const perms = navigator.permissions;
+    if (!perms?.query) return false;
+    const status = await perms.query({ name: "loopback-network" as PermissionName });
+    return status.state === "denied";
+  } catch {
+    return false;
+  }
+}
+
 /** An API locator is not proof. Tries Chrome LNA CORS JSON fetch first, falling back to loopback iframe. */
 export async function readLocalHelperProof(probe: PreviewHelperProbe, signal: AbortSignal): Promise<{id:string;secret:string}> {
   PreviewId.parse(probe.id);
   PreviewLocalOrigin.parse(probe.origin);
   if (probe.url !== `${probe.origin}/probe`) throw new Error("invalid helper probe");
+  if (await isLoopbackPermissionDenied()) {
+    throw new Error("ブラウザのローカルネットワークアクセス権限が拒否されています。サイト設定で許可してください。");
+  }
 
   // 1. Try Chrome LNA-compliant CORS JSON probe with retry (handles WSL localhost forwarding warm-up).
   const fetchDeadline = Date.now() + 5_000;

@@ -500,48 +500,56 @@ pub(in crate::runtime) fn resume_command_for_pane(
     if !is_safe_session_id(sid) {
         return None;
     }
+    let q = |val: &str| -> String {
+        if cfg!(windows) {
+            val.to_owned()
+        } else {
+            format!("'{val}'")
+        }
+    };
+    let qsid = q(sid);
     let cmd = match entry.engine.as_str() {
-        "claude" => format!("claude --resume '{sid}'"),
-        "codex" => format!("codex resume '{sid}'"),
+        "claude" => format!("claude --resume {qsid}"),
+        "codex" => format!("codex resume {qsid}"),
         "agy" => {
             if Uuid::parse_str(sid).is_ok() {
-                format!("agy --conversation '{sid}'")
+                format!("agy --conversation {qsid}")
             } else {
                 return None;
             }
         }
         "cursor" => format!(
-            "{} --resume '{sid}'",
+            "{} --resume {qsid}",
             if cfg!(windows) {
                 "cursor-agent.cmd"
             } else {
                 "cursor-agent"
             }
         ),
-        "copilot" => format!("copilot --resume='{sid}'"),
-        "muse" => format!("muse --resume '{sid}'"),
-        "grok" => format!("grok --resume '{sid}'"),
-        "gemini" => format!("gemini --resume '{sid}'"),
-        "devin" => format!("devin --resume '{sid}'"),
-        "droid" => format!("droid --resume '{sid}'"),
-        "qwen" => format!("qwen --resume '{sid}'"),
-        "qodercli" => format!("qodercli --resume '{sid}'"),
-        "bob" => format!("bob --resume '{sid}'"),
-        "kimi" => format!("kimi --session '{sid}'"),
-        "mastracode" => format!("mastracode --thread '{sid}'"),
-        "pi" => format!("pi --session '{sid}'"),
-        "omp" => format!("omp --resume='{sid}'"),
-        "hermes" => format!("hermes --resume '{sid}'"),
-        "opencode" => format!("opencode --session '{sid}'"),
-        "kilo" => format!("kilo --session '{sid}'"),
+        "copilot" => format!("copilot --resume={qsid}"),
+        "muse" => format!("muse --resume {qsid}"),
+        "grok" => format!("grok --resume {qsid}"),
+        "gemini" => format!("gemini --resume {qsid}"),
+        "devin" => format!("devin --resume {qsid}"),
+        "droid" => format!("droid --resume {qsid}"),
+        "qwen" => format!("qwen --resume {qsid}"),
+        "qodercli" => format!("qodercli --resume {qsid}"),
+        "bob" => format!("bob --resume {qsid}"),
+        "kimi" => format!("kimi --session {qsid}"),
+        "mastracode" => format!("mastracode --thread {qsid}"),
+        "pi" => format!("pi --session {qsid}"),
+        "omp" => format!("omp --resume={qsid}"),
+        "hermes" => format!("hermes --resume {qsid}"),
+        "opencode" => format!("opencode --session {qsid}"),
+        "kilo" => format!("kilo --session {qsid}"),
         "letta" => {
             if let Some(agent_id) = sid.strip_prefix("default:") {
                 if agent_id.is_empty() {
                     return None;
                 }
-                format!("letta --conversation default --agent '{agent_id}'")
+                format!("letta --conversation default --agent {}", q(agent_id))
             } else {
-                format!("letta --conversation '{sid}'")
+                format!("letta --conversation {qsid}")
             }
         }
         _ => return None,

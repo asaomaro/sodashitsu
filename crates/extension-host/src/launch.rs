@@ -87,7 +87,13 @@ fn project_path(value: &std::ffi::OsStr) -> OsString {
     if safe.is_empty() {
         #[cfg(windows)]
         {
-            r"C:\Windows\System32;C:\Windows".into()
+            let root = std::env::var_os("SystemRoot")
+                .or_else(|| std::env::var_os("windir"))
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+            std::env::join_paths([root.join("System32"), root])
+                .unwrap_or_else(|_| r"C:\Windows\System32;C:\Windows".into())
         }
         #[cfg(not(windows))]
         {
@@ -123,15 +129,20 @@ pub fn build_environment(
         .collect();
     if context.scope == Scope::Project {
         #[cfg(windows)]
-        let path_key = env
-            .keys()
-            .find(|k| k.to_str().is_some_and(|s| s.eq_ignore_ascii_case("PATH")))
-            .cloned();
-        #[cfg(not(windows))]
-        let path_key = Some(OsString::from("PATH"));
-        if let Some(key) = path_key
-            && let Some(path) = env.get_mut(&key)
         {
+            let path_keys: Vec<OsString> = env
+                .keys()
+                .filter(|k| k.to_str().is_some_and(|s| s.eq_ignore_ascii_case("PATH")))
+                .cloned()
+                .collect();
+            for key in path_keys {
+                if let Some(path) = env.get_mut(&key) {
+                    *path = project_path(path);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        if let Some(path) = env.get_mut(std::ffi::OsStr::new("PATH")) {
             *path = project_path(path);
         }
     }
@@ -216,11 +227,11 @@ pub fn resolve_node(
     #[cfg(windows)]
     {
         let own_path = std::env::current_exe()
-            .ok()
-            .and_then(|p| std::fs::canonicalize(p).ok());
+            .and_then(std::fs::canonicalize)
+            .map_err(|_| PrepareError::SelfIdentityUnavailable)?;
         let candidate = |path: &std::path::Path| -> Result<PathBuf, PrepareError> {
             let resolved = std::fs::canonicalize(path).map_err(|_| PrepareError::InvalidNode)?;
-            if own_path.as_ref() == Some(&resolved) {
+            if own_path == resolved {
                 return Err(PrepareError::NodeIsSelf);
             }
             let meta = std::fs::metadata(&resolved).map_err(|_| PrepareError::InvalidNode)?;
@@ -247,7 +258,7 @@ pub fn resolve_node(
         };
         for dir in std::env::split_paths(&path) {
             let dir = if dir.is_absolute() { dir } else { cwd.join(dir) };
-            for name in ["node.exe", "node.cmd", "node"] {
+            for name in ["node.exe", "node.cmd"] {
                 if let Ok(node) = candidate(&dir.join(name)) {
                     return Ok(node);
                 }

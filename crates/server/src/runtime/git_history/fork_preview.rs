@@ -373,7 +373,10 @@ pub(super) fn read(
         } else {
             head.to_owned()
         };
-        let base = state_root.join("worktrees");
+        let base = std::env::var_os("SODA_WORKTREE_DIR")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| state_root.join("worktrees"));
         let target = base.join(&details.repo_name).join(branch_slug(branch));
         let common =
             ParentDir::open_with_policy(context, &identity.common, DirectoryPolicy::project())

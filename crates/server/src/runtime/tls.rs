@@ -118,6 +118,13 @@ impl Access {
             if !auths.iter().any(|v| v == host_port) {
                 auths.push(host_port.to_owned());
             }
+            if !host_port.contains(':') || (host_port.starts_with('[') && host_port.ends_with(']')) {
+                let default_port = if proto == "https" { 443 } else { 80 };
+                let with_port = format!("{host_port}:{default_port}");
+                if !auths.iter().any(|v| v == &with_port) {
+                    auths.push(with_port);
+                }
+            }
         }
         if let Ok(mut g) = self.dynamic.write() {
             *g = (auths, origs);

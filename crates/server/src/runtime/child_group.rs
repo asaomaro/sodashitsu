@@ -59,7 +59,7 @@ impl ChildGroup {
         self.child.as_mut()?.stderr.take()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     pub(super) fn exited(&mut self) -> io::Result<bool> {
         self.require_child()?;
         loop {
@@ -81,14 +81,14 @@ impl ChildGroup {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     pub(super) fn exited(&mut self) -> io::Result<bool> {
         let child = self.require_child()?;
         Ok(child.try_wait()?.is_some())
     }
 
     /// Graceful first signal for Muse; `terminate` still sends SIGKILL later.
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     pub(super) fn terminate_gracefully(&mut self) -> io::Result<()> {
         self.require_child()?;
         match killpg(self.pid, Signal::SIGTERM) {

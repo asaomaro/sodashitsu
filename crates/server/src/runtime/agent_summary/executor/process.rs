@@ -77,8 +77,9 @@ pub(super) fn sealed_input(text: &[u8]) -> Result<Stdio, Failure> {
 }
 
 fn configure_child_process(command: &mut Command) {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
+        use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
     #[cfg(windows)]
