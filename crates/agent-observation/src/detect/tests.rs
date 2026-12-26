@@ -227,7 +227,6 @@ fn other_kinds_never_inherit_claude_or_codex_screen_state() {
     let t = composer(Kind::Codex, None);
     for kind in [
         Kind::Muse,
-        Kind::Agy,
         Kind::Copilot,
         Kind::Bob,
         Kind::Grok,
@@ -373,6 +372,12 @@ fn bounded_foreground_rules_work_with_a_high_cursor_and_physical_wrapping() {
     draw(&mut codex_narrow, &[(21, "›"), (22, "gpt-5.4 · 95% left")], (2, 21));
     let narrow_screen = Screen::capture_observation(&codex_narrow).unwrap();
     assert_eq!(detect(Kind::Codex, &narrow_screen), Evidence::ScreenIdle);
+
+    // Codex idle after handoff replay (cursor parked on footer line instead of prompt col 2).
+    let mut codex_handoff = terminal(80, 24);
+    feed(&mut codex_handoff, "Done.\r\n›\r\ngpt-5.4 · 95% left · ~/project");
+    let handoff_screen = Screen::capture_observation(&codex_handoff).unwrap();
+    assert_eq!(detect(Kind::Codex, &handoff_screen), Evidence::ScreenIdle);
 
     // Claude idle with wrapped output above composer and accept-edits footer.
     let mut claude_wrapped = terminal(80, 24);

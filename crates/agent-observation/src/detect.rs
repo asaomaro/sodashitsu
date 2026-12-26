@@ -489,28 +489,55 @@ fn footer(lines: &[String]) -> Vec<&str> {
 
 fn codex_prompt(s: &Screen) -> Option<usize> {
     let row = s.cursor.1;
-    if s.cursor.0 != 2 {
-        return None;
-    }
-    let prompt = s.lines.get(row)?.as_str();
-    let after = footer(&s.lines[row + 1..]);
-    match (prompt, after.as_slice()) {
-        ("›", ["? for shortcuts"]) => Some(row),
-        (p, ["? for shortcuts"]) if p.starts_with("› ") && s.dim_cursor_suffix => Some(row),
-        ("›", [model]) if codex_model_footer(model) => Some(row),
-        ("›", [model, controls]) if codex_footer(model, controls) => Some(row),
-        (p, [model])
-            if p.starts_with("› ") && s.dim_cursor_suffix && codex_model_footer(model) =>
-        {
-            Some(row)
+    if s.cursor.0 == 2 {
+        if let Some(prompt) = s.lines.get(row).map(String::as_str) {
+            let after = footer(&s.lines[row + 1..]);
+            let matched = match (prompt, after.as_slice()) {
+                ("›", ["? for shortcuts"]) => Some(row),
+                (p, ["? for shortcuts"]) if p.starts_with("› ") && s.dim_cursor_suffix => Some(row),
+                ("›", [model]) if codex_model_footer(model) => Some(row),
+                ("›", [model, controls]) if codex_footer(model, controls) => Some(row),
+                (p, [model])
+                    if p.starts_with("› ") && s.dim_cursor_suffix && codex_model_footer(model) =>
+                {
+                    Some(row)
+                }
+                (p, [model, controls])
+                    if p.starts_with("› ") && s.dim_cursor_suffix && codex_footer(model, controls) =>
+                {
+                    Some(row)
+                }
+                _ => None,
+            };
+            if matched.is_some() {
+                return matched;
+            }
         }
-        (p, [model, controls])
-            if p.starts_with("› ") && s.dim_cursor_suffix && codex_footer(model, controls) =>
-        {
-            Some(row)
-        }
-        _ => None,
     }
+    // Fallback for real Codex CLI when the hardware cursor is hidden/parked
+    // (e.g. after server handoff replay or ratatui cursor parking): require an
+    // empty `›` prompt near the bottom followed by a genuine Codex model footer.
+    for (idx, line) in s
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.is_empty())
+        .rev()
+        .take(6)
+    {
+        if line == "›" {
+            let after = footer(&s.lines[idx + 1..]);
+            let ok = match after.as_slice() {
+                [model] => codex_model_footer(model),
+                [model, controls] => codex_footer(model, controls),
+                _ => false,
+            };
+            if ok {
+                return Some(idx);
+            }
+        }
+    }
+    None
 }
 fn detect_codex_live(screen: &Screen) -> Option<Evidence> {
     if let Some(title) = screen.title.as_deref() {

@@ -39,7 +39,6 @@ region = "bottom_non_empty_lines(10)"
 visible_idle = true
 line_regex = ['^\s*(?:[│┃]\s*)?[❯›>](?:\s|$)']
 not = [
-  { contains = ["? for shortcuts"] },
   { contains = ["esc to interrupt"] },
   { contains = ["esc to cancel"] },
   { contains = ["ctrl+c to cancel"] },
