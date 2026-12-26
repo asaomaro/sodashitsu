@@ -149,6 +149,11 @@ impl Worker {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
+            for key in ["SystemRoot", "windir", "PATH", "TEMP", "TMP"] {
+                if let Some(val) = std::env::var_os(key) {
+                    command.env(key, val);
+                }
+            }
             command.creation_flags(0x0800_0000);
         }
         if let Some(path) = &profile.python_path {

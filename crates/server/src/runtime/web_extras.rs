@@ -145,33 +145,7 @@ fn is_local_settings_peer(
     headers: &HeaderMap,
     peer: Option<&axum::Extension<super::http::preview_origin::AcceptedPeer>>,
 ) -> bool {
-    if shared.is_actor() || !peer.is_some_and(|axum::Extension(p)| p.is_loopback()) {
-        return false;
-    }
-    if headers.keys().any(|k| {
-        let name = k.as_str();
-        name.eq_ignore_ascii_case("forwarded") || name.to_ascii_lowercase().starts_with("x-forwarded-")
-    }) {
-        return false;
-    }
-    if let Some(host) = headers
-        .get(axum::http::header::HOST)
-        .and_then(|v| v.to_str().ok())
-        && !is_loopback_host_str(host)
-    {
-        return false;
-    }
-    if let Some(origin) = headers
-        .get(axum::http::header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-        && let Some((_, rest)) = origin.split_once("://")
-    {
-        let authority = rest.split('/').next().unwrap_or("");
-        if !is_loopback_host_str(authority) {
-            return false;
-        }
-    }
-    true
+    !shared.is_actor() && peer.is_some_and(|axum::Extension(p)| p.is_local_settings(headers))
 }
 
 fn valid_fingerprint(fp: &str) -> bool {
@@ -1949,13 +1923,19 @@ async fn work_import_chunk(
     let chunk = body.get("data").and_then(Value::as_str).unwrap_or("");
     let map = WORK_IMPORTS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut len = None;
+    let mut too_large = false;
     if let Ok(mut g) = map.lock()
         && let Some(buf) = g.get_mut(id)
     {
-        if buf.len() + chunk.len() <= 8 * 1024 * 1024 {
+        if buf.len().saturating_add(chunk.len()) > 8 * 1024 * 1024 {
+            too_large = true;
+        } else {
             buf.push_str(chunk);
+            len = Some(buf.len());
         }
-        len = Some(buf.len());
+    }
+    if too_large {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     }
     let Some(len) = len else {
         return StatusCode::NOT_FOUND.into_response();
@@ -2297,25 +2277,32 @@ async fn file_read_api(
         Ok(p) => p,
         Err(code) => return code.into_response(),
     };
-    let Ok(mut file) = fs::File::open(&p) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
     const LIMIT: usize = 256 * 1024;
     let offset = req.offset.unwrap_or(0);
-    if std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(offset)).is_err() {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let mut buf = Vec::new();
-    if std::io::Read::read_to_end(&mut std::io::Read::take(file, (LIMIT + 1) as u64), &mut buf)
-        .is_err()
-    {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    }
-    let truncated = buf.len() > LIMIT;
-    if truncated {
-        buf.truncate(LIMIT);
-    }
-    let content = String::from_utf8_lossy(&buf).into_owned();
+    let p_clone = p.clone();
+    let read_res = tokio::task::spawn_blocking(move || {
+        let meta = fs::metadata(&p_clone).map_err(|_| StatusCode::NOT_FOUND)?;
+        if !meta.is_file() {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        let mut file = fs::File::open(&p_clone).map_err(|_| StatusCode::NOT_FOUND)?;
+        std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(offset))
+            .map_err(|_| StatusCode::BAD_REQUEST)?;
+        let mut buf = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(file, (LIMIT + 1) as u64), &mut buf)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let truncated = buf.len() > LIMIT;
+        if truncated {
+            buf.truncate(LIMIT);
+        }
+        Ok((String::from_utf8_lossy(&buf).into_owned(), truncated))
+    })
+    .await;
+    let (content, truncated) = match read_res {
+        Ok(Ok(pair)) => pair,
+        Ok(Err(code)) => return code.into_response(),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
     Json(json!({
         "path": p.to_string_lossy(),
         "content": content,
@@ -2824,14 +2811,50 @@ async fn post_desktop_monitor_restore(
     save_json_store(&shared, DESKTOP_MONITOR_RESTORE_FILE, body).await
 }
 
+fn authorize_normal(shared: &Shared, headers: &HeaderMap) -> bool {
+    let Some(secret) = http::session(headers, shared) else {
+        return false;
+    };
+    let Ok(lease) = shared.clients.register(&shared.auth, secret) else {
+        return false;
+    };
+    lease
+        .grant(&shared.auth)
+        .is_ok_and(|g| g.normal_session())
+}
+
 async fn apply_desktop_monitor_restore(
     State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if !authorize(&shared, &headers) {
+    if !authorize_normal(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    if !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let valid_output = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('-')
+            && s.len() <= 64
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    let valid_mode = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('-')
+            && s.len() <= 32
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'x' | b'X' | b'i' | b'.' | b'_'))
+    };
+    let valid_pos = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('-')
+            && s.len() <= 32
+            && s.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'x' | b'X'))
+    };
     let cfg: Value = if body.get("monitors").is_some() {
         body
     } else {
@@ -2851,12 +2874,15 @@ async fn apply_desktop_monitor_restore(
             if let (Some(name), Some(mode)) = (
                 m.get("name").and_then(Value::as_str),
                 m.get("mode").and_then(Value::as_str),
-            ) && !name.is_empty()
-                && !mode.is_empty()
+            ) && valid_output(name)
+                && valid_mode(mode)
             {
                 let mut cmd = Command::new("xrandr");
                 cmd.args(["--output", name, "--mode", mode]);
                 if let Some(pos) = m.get("pos").and_then(Value::as_str) {
+                    if !valid_pos(pos) {
+                        continue;
+                    }
                     cmd.args(["--pos", pos]);
                 }
                 if cmd.output().is_ok_and(|o| o.status.success()) {
@@ -3595,6 +3621,7 @@ async fn create_worktree(
     };
     let managed_root = std::env::var_os("SODA_WORKTREE_DIR")
         .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
         .unwrap_or_else(|| shared.files.directory().join("worktrees"));
     let _ = fs::create_dir_all(&managed_root);
     let safe_dir: String = branch
@@ -3685,6 +3712,7 @@ async fn remove_worktree(
     };
     let managed_root = std::env::var_os("SODA_WORKTREE_DIR")
         .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
         .unwrap_or_else(|| shared.files.directory().join("worktrees"));
     let managed_root = fs::canonicalize(managed_root).ok();
     let in_managed = managed_root
@@ -3701,27 +3729,23 @@ async fn remove_worktree(
     let force = req.force;
     let path_for_git = path.clone();
     let res = tokio::task::spawn_blocking(move || {
-        // Resolve the main repository directory so Windows does not hold an open CWD
-        // handle on the worktree directory being deleted.
-        let repo_cwd = Command::new("git")
+        // Resolve --git-common-dir so Windows does not hold an open CWD handle on
+        // the worktree directory being deleted, and bare repos also work.
+        let common_dir = Command::new("git")
             .arg("-C")
             .arg(&path_for_git)
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
             .output()
             .ok()
             .filter(|o| o.status.success())
-            .and_then(|o| {
-                let s = String::from_utf8_lossy(&o.stdout).trim().to_owned();
-                let p = PathBuf::from(s);
-                p.parent().map(Path::to_path_buf)
-            })
-            .or_else(|| path_for_git.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| path_for_git.clone());
+            .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim().to_owned()));
         let mut cmd = Command::new("git");
-        cmd.arg("-C")
-            .arg(&repo_cwd)
-            .arg("worktree")
-            .arg("remove");
+        if let Some(common) = common_dir.filter(|p| p.is_dir()) {
+            cmd.arg("--git-dir").arg(&common);
+        } else {
+            cmd.arg("-C").arg(&path_for_git);
+        }
+        cmd.arg("worktree").arg("remove");
         if force {
             cmd.arg("--force").arg("--force");
         }

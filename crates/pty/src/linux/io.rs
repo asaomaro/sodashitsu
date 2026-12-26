@@ -211,6 +211,7 @@ async fn write_with<T>(
 
 pub(super) struct ReaderControl {
     pub pause: watch::Receiver<bool>,
+    pub paused_ack: watch::Sender<bool>,
     pub closing: watch::Receiver<bool>,
     pub cancel: watch::Receiver<bool>,
 }
@@ -225,6 +226,7 @@ pub(super) async fn reader(
     let mut pause_open = true;
     loop {
         let paused = pause_open && *control.pause.borrow() && !*control.closing.borrow();
+        let _ = control.paused_ack.send_replace(paused);
         let next = async {
             let permit = output.reserve().await.map_err(|_| Cause::OutputClosed)?;
             let mut bytes = vec![0; chunk_bytes];

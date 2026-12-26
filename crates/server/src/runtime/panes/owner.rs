@@ -3306,9 +3306,13 @@ async fn run(
                     #[cfg(target_os = "linux")]
                     Some(Control::PrepareHandoff(reply)) => {
                         let result = pty
-                            .prepare_handoff()
+                            .prepare_handoff_async()
+                            .await
                             .map_err(|_| Error::Internal)
                             .map(|fd| {
+                                while let Some(chunk) = pty.try_read() {
+                                    let _ = terminal.feed(&chunk);
+                                }
                                 let screen = TextSnapshot::handoff_serialize(&terminal);
                                 (fd, screen)
                             });

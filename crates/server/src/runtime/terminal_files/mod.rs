@@ -273,8 +273,10 @@ impl Service {
                         .or_else(|| std::env::var_os("HOME"))
                         .map(std::path::PathBuf::from);
                     #[cfg(unix)]
-                    let host =
-                        std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+                    let host = nix::unistd::gethostname()
+                        .ok()
+                        .and_then(|h| h.into_string().ok())
+                        .unwrap_or_default();
                     #[cfg(not(unix))]
                     let host = std::env::var("COMPUTERNAME").unwrap_or_default();
                     let mut results = Vec::with_capacity(candidates.len());

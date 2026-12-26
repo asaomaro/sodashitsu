@@ -13,11 +13,12 @@ pub(super) fn search(
     #[cfg(windows)]
     {
         let _ = (desktop, path, cwd);
-        let comspec = std::env::var_os("COMSPEC")
+        let win_dir = std::env::var_os("WINDIR")
+            .or_else(|| std::env::var_os("SystemRoot"))
             .map(PathBuf::from)
-            .filter(|p| p.is_file())
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"));
-        return Some(comspec.is_file().then_some(comspec));
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let explorer = win_dir.join("explorer.exe");
+        return Some(explorer.is_file().then_some(explorer));
     }
     #[cfg(not(windows))]
     {

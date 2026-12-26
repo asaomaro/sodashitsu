@@ -150,11 +150,36 @@ fn refused(file: &Resolved) -> bool {
         return false;
     }
     fn suffix(path: &Path) -> bool {
-        path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
-            ["desktop", "appimage", "run", "jar"]
-                .iter()
-                .any(|v| s.eq_ignore_ascii_case(v))
-        })
+        let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
+            return false;
+        };
+        #[cfg(windows)]
+        const BLOCKED: &[&str] = &[
+            "exe", "bat", "cmd", "com", "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse", "wsf",
+            "wsh", "msi", "msp", "mst", "scr", "lnk", "pif", "hta", "cpl", "msc", "reg", "inf",
+            "jar", "application", "appref-ms", "gadget", "vb", "ws", "scf", "shs", "url",
+        ];
+        #[cfg(target_os = "macos")]
+        const BLOCKED: &[&str] = &[
+            "app", "command", "pkg", "mpkg", "dmg", "scpt", "scptd", "applescript", "workflow",
+            "action", "osax", "tool", "jar", "terminal",
+        ];
+        #[cfg(all(unix, not(target_os = "macos")))]
+        const BLOCKED: &[&str] = &["desktop", "appimage", "run", "jar"];
+        if BLOCKED.iter().any(|v| ext.eq_ignore_ascii_case(v)) {
+            return true;
+        }
+        #[cfg(windows)]
+        if let Ok(pathext) = std::env::var("PATHEXT") {
+            let dot_ext = format!(".{ext}");
+            if pathext
+                .split(';')
+                .any(|e| !e.is_empty() && e.trim().eq_ignore_ascii_case(&dot_ext))
+            {
+                return true;
+            }
+        }
+        false
     }
     file.mode & 0o111 != 0 || suffix(&file.logical) || suffix(&file.canonical)
 }
@@ -361,14 +386,20 @@ impl Service {
                             .process_group(0)
                             .spawn();
                         #[cfg(windows)]
-                        let child = Command::new(program)
-                            .args(["/C", "start", ""])
-                            .arg(path)
-                            .stdin(Stdio::null())
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .creation_flags(0x0000_0200 | 0x0800_0000)
-                            .spawn();
+                        let child = {
+                            let clean_path = path
+                                .to_str()
+                                .and_then(|s| s.strip_prefix(r"\\?\"))
+                                .map(Path::new)
+                                .unwrap_or(path);
+                            Command::new(program)
+                                .arg(clean_path)
+                                .stdin(Stdio::null())
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .creation_flags(0x0000_0200 | 0x0800_0000)
+                                .spawn()
+                        };
                         let mut child = match child {
                             Ok(child) => child,
                             Err(_) => {

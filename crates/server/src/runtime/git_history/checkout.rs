@@ -160,8 +160,17 @@ pub(super) fn create_with_intent(
     if !origin_matches(context, git, cwd, &common, &metadata, &evidence.head)? {
         return Ok(CheckoutRejection::Changed.into());
     }
-    let (worktrees, _) = ParentDir::create_child_private(context, &state, Path::new("worktrees"))
-        .map_err(io_failure)?;
+    let worktrees = if let Some(custom_root) = std::env::var_os("SODA_WORKTREE_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        let _ = std::fs::create_dir_all(&custom_root);
+        ParentDir::open(context, &custom_root).map_err(io_failure)?
+    } else {
+        ParentDir::create_child_private(context, &state, Path::new("worktrees"))
+            .map_err(io_failure)?
+            .0
+    };
     let (repo, _) =
         ParentDir::create_child_private(context, &worktrees, Path::new(&details.repo_name))
             .map_err(io_failure)?;

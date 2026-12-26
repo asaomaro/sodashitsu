@@ -100,7 +100,15 @@ impl TextSnapshot {
             // Keep most recent scrollback + visible rows within budget.
             let max_lines = 2000.min(range.len());
             let start = range.end - max_lines as i32;
-            let limit = out.len().saturating_add(budget);
+            let cell_visible = |cell: sodashitsu_terminal::CellRef<'_>| {
+                let a = cell.attributes();
+                cell.character() != ' '
+                    || a.background != Color::Default
+                    || a.underline
+                    || a.inverse
+                    || a.strikethrough
+                    || a.overline
+            };
             // When scrollback is present (range.start < 0), emit through range.end so
             // visible rows land on their exact viewport coordinates after replay.
             let end_line = if range.start < 0 {
@@ -111,8 +119,7 @@ impl TextSnapshot {
                     let mut has_content = false;
                     for col in 0..cols {
                         if let Some(cell) = buf.cell(line, col)
-                            && (cell.character() != ' '
-                                || cell.attributes().background != Color::Default)
+                            && cell_visible(cell)
                         {
                             has_content = true;
                             break;
@@ -124,33 +131,37 @@ impl TextSnapshot {
                 }
                 last_non_empty
             };
-            let mut prev: Option<Attributes> = None;
-            for line in start..end_line {
-                if out.len() >= limit {
-                    break;
-                }
-                if line > start && buf.wrapped(line - 1) != Some(true) {
-                    if prev.is_some() {
-                        out.push_str("\x1b[0m");
-                        prev = None;
-                    }
-                    out.push_str("\r\n");
-                }
-                let mut end_col = 0usize;
-                for col in (0..cols).rev() {
-                    if let Some(cell) = buf.cell(line, col)
-                        && (cell.character() != ' '
-                            || cell.attributes().background != Color::Default
-                            || cell.attributes().underline)
+            // Serialize from newest line backwards so budget truncation drops oldest
+            // scrollback first and always preserves the visible viewport.
+            let mut rendered_lines: Vec<(i32, String)> = Vec::new();
+            let mut used = 0usize;
+            for line in (start..end_line).rev() {
+                let is_wrapped = buf.wrapped(line) == Some(true);
+                let end_col = if is_wrapped {
+                    if cols > 0
+                        && buf
+                            .cell(line, cols - 1)
+                            .is_some_and(|c| c.is_leading_wide_char_spacer())
                     {
-                        end_col = col + 1;
-                        break;
+                        cols - 1
+                    } else {
+                        cols
                     }
-                }
+                } else {
+                    let mut last = 0usize;
+                    for col in (0..cols).rev() {
+                        if let Some(cell) = buf.cell(line, col)
+                            && cell_visible(cell)
+                        {
+                            last = col + 1;
+                            break;
+                        }
+                    }
+                    last
+                };
+                let mut line_buf = String::new();
+                let mut prev: Option<Attributes> = None;
                 for col in 0..end_col {
-                    if out.len() >= limit {
-                        break;
-                    }
                     let Some(cell) = buf.cell(line, col) else {
                         continue;
                     };
@@ -159,45 +170,73 @@ impl TextSnapshot {
                     }
                     let attr = cell.attributes();
                     if prev != Some(attr) {
-                        out.push_str("\x1b[0");
+                        line_buf.push_str("\x1b[0");
                         if attr.bold {
-                            out.push_str(";1");
+                            line_buf.push_str(";1");
                         }
                         if attr.dim {
-                            out.push_str(";2");
+                            line_buf.push_str(";2");
                         }
                         if attr.italic {
-                            out.push_str(";3");
+                            line_buf.push_str(";3");
                         }
                         if attr.underline {
-                            out.push_str(";4");
+                            line_buf.push_str(";4");
                         }
                         if attr.blink {
-                            out.push_str(";5");
+                            line_buf.push_str(";5");
                         }
                         if attr.inverse {
-                            out.push_str(";7");
+                            line_buf.push_str(";7");
                         }
                         if attr.hidden {
-                            out.push_str(";8");
+                            line_buf.push_str(";8");
                         }
                         if attr.strikethrough {
-                            out.push_str(";9");
+                            line_buf.push_str(";9");
+                        }
+                        if attr.overline {
+                            line_buf.push_str(";53");
                         }
                         if attr.foreground != Color::Default {
-                            write_color(out, true, attr.foreground);
+                            write_color(&mut line_buf, true, attr.foreground);
                         }
                         if attr.background != Color::Default {
-                            write_color(out, false, attr.background);
+                            write_color(&mut line_buf, false, attr.background);
                         }
-                        out.push('m');
+                        if let Some(uc) = attr.underline_color {
+                            match uc {
+                                Color::Standard(n) | Color::Indexed(n) => {
+                                    let _ = write!(line_buf, ";58;5;{n}");
+                                }
+                                Color::Rgb(r, g, b) => {
+                                    let _ = write!(line_buf, ";58;2;{r};{g};{b}");
+                                }
+                                Color::Default | Color::OtherNamed(_) => {}
+                            }
+                        }
+                        line_buf.push('m');
                         prev = Some(attr);
                     }
-                    out.push_str(&cell.text());
+                    line_buf.push_str(&cell.text());
                 }
+                if prev.is_some() {
+                    line_buf.push_str("\x1b[0m");
+                }
+                let cost = line_buf.len() + 2;
+                // Always keep visible lines (line >= 0); enforce budget on scrollback (line < 0).
+                if line < 0 && used.saturating_add(cost) > budget {
+                    break;
+                }
+                used = used.saturating_add(cost);
+                rendered_lines.push((line, line_buf));
             }
-            if prev.is_some() {
-                out.push_str("\x1b[0m");
+            rendered_lines.reverse();
+            for (idx, (line, line_buf)) in rendered_lines.into_iter().enumerate() {
+                if idx > 0 && buf.wrapped(line - 1) != Some(true) {
+                    out.push_str("\r\n");
+                }
+                out.push_str(&line_buf);
             }
         }
 
@@ -260,6 +299,14 @@ impl TextSnapshot {
         }
         if modes.line_feed_new_line {
             out.push_str("\x1b[20h");
+        }
+        let kitty_flags = u8::from(modes.disambiguate_escape_codes)
+            | (u8::from(modes.report_event_types) << 1)
+            | (u8::from(modes.report_alternate_keys) << 2)
+            | (u8::from(modes.report_all_keys_as_escape) << 3)
+            | (u8::from(modes.report_associated_text) << 4);
+        if kitty_flags != 0 {
+            let _ = write!(out, "\x1b[>{kitty_flags}u");
         }
         out
     }

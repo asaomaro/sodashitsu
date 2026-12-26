@@ -56,6 +56,9 @@ impl<'a> CellRef<'a> {
     pub fn zero_width(self) -> impl Iterator<Item = char> + 'a {
         self.0.zerowidth().unwrap_or_default().iter().copied()
     }
+    pub fn is_leading_wide_char_spacer(self) -> bool {
+        self.0.flags().contains(Flags::LEADING_WIDE_CHAR_SPACER)
+    }
     pub fn width(self) -> u8 {
         if self.0.flags().contains(Flags::WIDE_CHAR_SPACER) {
             0

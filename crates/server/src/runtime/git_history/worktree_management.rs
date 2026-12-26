@@ -231,8 +231,16 @@ pub(super) fn remove(
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
     };
     let unlinked = |dir: &ParentDir<'_>| {
-        dir.metadata(context)
-            .is_ok_and(|metadata| metadata.links == 0)
+        #[cfg(windows)]
+        {
+            let _ = dir;
+            true
+        }
+        #[cfg(not(windows))]
+        {
+            dir.metadata(context)
+                .is_ok_and(|metadata| metadata.links == 0)
+        }
     };
     let admin_parent_current = admin_parent.verify_current(context).is_ok();
     let admin_parent_cleaned = absent(admin_parent.path()) && unlinked(&admin_parent);

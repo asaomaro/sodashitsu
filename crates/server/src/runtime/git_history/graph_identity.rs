@@ -168,7 +168,9 @@ pub(super) fn query(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = diagnostic;
+        if diagnostic {
+            command.stderr(Stdio::piped());
+        }
         if let Ok(sys) = std::env::var("SYSTEMROOT") {
             command.env("SYSTEMROOT", sys);
         }

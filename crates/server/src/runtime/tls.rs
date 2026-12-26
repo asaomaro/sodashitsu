@@ -95,36 +95,58 @@ impl Access {
             .is_some_and(|g| g.1.iter().any(|v| v == &origin))
     }
 
+    fn push_origin_and_authorities(
+        raw: &str,
+        origins: &mut Vec<String>,
+        authorities: &mut Vec<String>,
+    ) {
+        let trimmed = raw.trim();
+        let Ok(url) = url::Url::parse(trimmed) else {
+            return;
+        };
+        let proto = url.scheme();
+        if !matches!(proto, "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || (url.path() != "/" && !url.path().is_empty())
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return;
+        }
+        let Some(host_str) = url.host_str() else {
+            return;
+        };
+        let host_low = host_str.to_ascii_lowercase();
+        let default_port = if proto == "https" { 443 } else { 80 };
+        let canonical = url.origin().ascii_serialization().to_ascii_lowercase();
+        if !origins.iter().any(|v| v == &canonical) {
+            origins.push(canonical);
+        }
+        match url.port() {
+            Some(port) if port != default_port => {
+                let auth = format!("{host_low}:{port}");
+                if !authorities.iter().any(|v| v == &auth) {
+                    authorities.push(auth);
+                }
+            }
+            _ => {
+                if !authorities.iter().any(|v| v == &host_low) {
+                    authorities.push(host_low.clone());
+                }
+                let with_port = format!("{host_low}:{default_port}");
+                if !authorities.iter().any(|v| v == &with_port) {
+                    authorities.push(with_port);
+                }
+            }
+        }
+    }
+
     pub fn set_dynamic_origins(&self, list: &[String]) {
         let mut auths = Vec::new();
         let mut origs = Vec::new();
         for raw in list {
-            let trimmed = raw.trim().to_ascii_lowercase();
-            let Some((proto, host_port)) = trimmed.split_once("://") else {
-                continue;
-            };
-            if !matches!(proto, "http" | "https")
-                || host_port.is_empty()
-                || host_port.contains('/')
-                || host_port.contains('?')
-                || host_port.contains('#')
-            {
-                continue;
-            }
-            let origin = format!("{proto}://{host_port}");
-            if !origs.iter().any(|v| v == &origin) {
-                origs.push(origin);
-            }
-            if !auths.iter().any(|v| v == host_port) {
-                auths.push(host_port.to_owned());
-            }
-            if !host_port.contains(':') || (host_port.starts_with('[') && host_port.ends_with(']')) {
-                let default_port = if proto == "https" { 443 } else { 80 };
-                let with_port = format!("{host_port}:{default_port}");
-                if !auths.iter().any(|v| v == &with_port) {
-                    auths.push(with_port);
-                }
-            }
+            Self::push_origin_and_authorities(raw, &mut origs, &mut auths);
         }
         if let Ok(mut g) = self.dynamic.write() {
             *g = (auths, origs);
@@ -182,25 +204,7 @@ impl Access {
             .collect();
         if let Ok(extra) = std::env::var("SODA_ALLOWED_ORIGINS") {
             for raw in extra.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                let low = raw.to_ascii_lowercase();
-                let Some((proto, host_port)) = low.split_once("://") else {
-                    continue;
-                };
-                if !matches!(proto, "http" | "https")
-                    || host_port.is_empty()
-                    || host_port.contains('/')
-                    || host_port.contains('?')
-                    || host_port.contains('#')
-                {
-                    continue;
-                }
-                let origin = format!("{proto}://{host_port}");
-                if !origins.iter().any(|v| v == &origin) {
-                    origins.push(origin);
-                }
-                if !authorities.iter().any(|v| v == host_port) {
-                    authorities.push(host_port.to_owned());
-                }
+                Self::push_origin_and_authorities(raw, &mut origins, &mut authorities);
             }
         }
         // Browsers serialize default ports without :443.
@@ -219,25 +223,7 @@ impl Access {
     }
 
     pub fn allow_origin_str(&mut self, raw: &str) {
-        let trimmed = raw.trim().to_ascii_lowercase();
-        let Some((proto, host_port)) = trimmed.split_once("://") else {
-            return;
-        };
-        if !matches!(proto, "http" | "https")
-            || host_port.is_empty()
-            || host_port.contains('/')
-            || host_port.contains('?')
-            || host_port.contains('#')
-        {
-            return;
-        }
-        let origin = format!("{proto}://{host_port}");
-        if !self.origins.iter().any(|v| v == &origin) {
-            self.origins.push(origin);
-        }
-        if !self.authorities.iter().any(|v| v == host_port) {
-            self.authorities.push(host_port.to_owned());
-        }
+        Self::push_origin_and_authorities(raw, &mut self.origins, &mut self.authorities);
     }
 
     /// Load `allowed-origins.json` (`{"version":1,"origins":[...]}` or `[...]`) from `state_dir`

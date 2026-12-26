@@ -1085,8 +1085,8 @@ async fn websocket(
         .or_else(|| preview_origin::PreviewOrigin::from_public(&headers, &shared));
     let direct_preview = !shared.is_actor()
         && peer.is_some_and(|axum::Extension(peer)| peer.qualifies(&headers, origin.as_ref()));
-    let desktop_local =
-        !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let desktop_local = !shared.is_actor()
+        && peer.is_some_and(|axum::Extension(peer)| peer.is_local_settings(&headers));
     upgrade.on_upgrade(move |socket| async move {
         if let Some(axum::Extension(mode)) = managed {
             ws::serve_managed_preview(socket, shared, lease, origin, mode).await;

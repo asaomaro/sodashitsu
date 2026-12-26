@@ -82,6 +82,12 @@ pub async fn play_wav(
 ) -> Result<(), PlaybackError> {
     #[cfg(target_os = "macos")]
     {
+        struct TempWavGuard(std::path::PathBuf);
+        impl Drop for TempWavGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
         if !wire::valid_wav(wav) {
             return Err(PlaybackError::InvalidWav);
         }
@@ -90,17 +96,15 @@ pub async fn play_wav(
         }
         let path = std::env::temp_dir().join(format!("soda-voice-{}.wav", uuid::Uuid::new_v4()));
         std::fs::write(&path, wav).map_err(|_| PlaybackError::Launch)?;
-        let mut child = Command::new("/usr/bin/afplay")
+        let _guard = TempWavGuard(path.clone());
+        let mut child = tokio::process::Command::new("/usr/bin/afplay")
             .arg(&path)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|_| {
-                let _ = std::fs::remove_file(&path);
-                PlaybackError::Launch
-            })?;
+            .map_err(|_| PlaybackError::Launch)?;
         let outcome = tokio::select! {
             _ = cancel => {
                 let _ = child.kill().await;
@@ -108,14 +112,14 @@ pub async fn play_wav(
             }
             _ = tokio::time::sleep(PLAY_TIME) => {
                 let _ = child.kill().await;
-                Err(PlaybackError::TimedOut)
+                Err(PlaybackError::Timeout)
             }
             status = child.wait() => match status {
                 Ok(s) if s.success() => Ok(()),
-                _ => Err(PlaybackError::Exit),
+                Ok(s) => Err(PlaybackError::PlayerExit(s)),
+                Err(_) => Err(PlaybackError::Reap),
             }
         };
-        let _ = std::fs::remove_file(&path);
         return outcome;
     }
     #[cfg(all(unix, not(target_os = "macos")))]

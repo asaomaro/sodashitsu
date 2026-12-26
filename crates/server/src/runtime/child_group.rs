@@ -1,13 +1,15 @@
 //! Join a noninteractive child without releasing its process-group identity early.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use nix::{
     errno::Errno,
     sys::{
         signal::{Signal, killpg},
         wait::{Id, WaitPidFlag, WaitStatus, waitid},
     },
-    unistd::{Pid, getpgid},
+    unistd::Pid,
 };
+#[cfg(target_os = "linux")]
+use nix::unistd::getpgid;
 #[cfg(target_os = "linux")]
 use std::{
     fs::{self, File},
@@ -18,11 +20,11 @@ use std::{
     process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus},
 };
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod platform {
     pub(super) use super::Pid;
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 mod platform {
     pub(super) type Pid = u32;
 }
@@ -36,9 +38,9 @@ pub(super) struct ChildGroup {
 
 impl ChildGroup {
     pub(super) fn new(child: Child) -> Self {
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         let pid = Pid::from_raw(child.id() as i32);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(unix))]
         let pid = child.id();
         Self {
             pid,
@@ -97,27 +99,12 @@ impl ChildGroup {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     pub(super) fn terminate_gracefully(&mut self) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            if self.child.is_none() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "child already reaped",
-                ));
-            }
-            let pid = nix::unistd::Pid::from_raw(self.pid as i32);
-            return match nix::sys::signal::killpg(pid, nix::sys::signal::Signal::SIGTERM) {
-                Ok(()) | Err(nix::errno::Errno::ESRCH) => Ok(()),
-                Err(error) => Err(io::Error::from(error)),
-            };
-        }
-        #[cfg(not(unix))]
         self.terminate()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     pub(super) fn terminate(&mut self) -> io::Result<()> {
         self.require_child()?;
         if !self.signalled {
@@ -129,7 +116,7 @@ impl ChildGroup {
         Ok(())
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     pub(super) fn terminate(&mut self) -> io::Result<()> {
         let pid = self.pid;
         if self.child.is_none() {
@@ -140,11 +127,6 @@ impl ChildGroup {
         }
         if !self.signalled {
             self.signalled = true;
-            #[cfg(unix)]
-            {
-                let pgid = nix::unistd::Pid::from_raw(pid as i32);
-                let _ = nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGKILL);
-            }
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;

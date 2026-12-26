@@ -20,6 +20,14 @@ pub(super) fn spawn(spec: LaunchSpec, limits: Option<ReadLimits>) -> Result<Proc
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    #[cfg(unix)]
+    {
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000);
+    }
     let mut child = cmd.spawn().map_err(|e| StartError::Io(e.kind()))?;
     let id = child.id().unwrap_or(0);
     let stdin = child
@@ -91,18 +99,31 @@ async fn run(
     let mut cause = Cause::Exited;
     let mut status = None;
     let mut timed_out = false;
+    let mut fault_open = true;
 
-    tokio::select! {
-        res = child.wait() => {
-            if let Ok(st) = res {
-                status = Some(st);
+    loop {
+        tokio::select! {
+            res = child.wait() => {
+                if let Ok(st) = res {
+                    status = Some(st);
+                }
+                break;
             }
-        }
-        _ = stop.recv() => {
-            cause = Cause::StopRequested;
-        }
-        fault = fault_rx.recv() => {
-            cause = fault.unwrap_or(Cause::OutputIo);
+            _ = stop.recv() => {
+                cause = Cause::StopRequested;
+                break;
+            }
+            fault = fault_rx.recv(), if fault_open => {
+                match fault {
+                    Some(c) => {
+                        cause = c;
+                        break;
+                    }
+                    None => {
+                        fault_open = false;
+                    }
+                }
+            }
         }
     }
 
@@ -110,22 +131,54 @@ async fn run(
     let _ = cancel_write.send(true);
 
     if status.is_none() {
-        let _ = child.start_kill();
-        match timeout_at(Instant::now() + STOP_WAIT, child.wait()).await {
-            Ok(Ok(st)) => status = Some(st),
-            _ => timed_out = true,
+        if let Some(pid) = child.id() {
+            #[cfg(unix)]
+            {
+                let pgid = nix::unistd::Pid::from_raw(pid as i32);
+                let _ = nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGTERM);
+                if let Ok(Ok(st)) =
+                    timeout_at(Instant::now() + Duration::from_millis(500), child.wait()).await
+                {
+                    status = Some(st);
+                } else {
+                    let _ = nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGKILL);
+                }
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new("taskkill.exe")
+                    .args(["/F", "/T", "/PID", &pid.to_string()])
+                    .creation_flags(0x0800_0000)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
+        if status.is_none() {
+            let _ = child.start_kill();
+            match timeout_at(Instant::now() + STOP_WAIT, child.wait()).await {
+                Ok(Ok(st)) => status = Some(st),
+                _ => timed_out = true,
+            }
         }
     }
 
-    let _ = cancel_read.send(true);
     let drain_deadline = Instant::now() + Duration::from_secs(1);
     let io_drained = timeout_at(drain_deadline, async {
-        let _ = tasks.writer.await;
-        let _ = tasks.stdout.await;
-        let _ = tasks.stderr.await;
+        let _ = (&mut tasks.writer).await;
+        let _ = (&mut tasks.stdout).await;
+        let _ = (&mut tasks.stderr).await;
     })
     .await
     .is_ok();
+    let _ = cancel_read.send(true);
+    if !io_drained {
+        tasks.writer.abort();
+        tasks.stdout.abort();
+        tasks.stderr.abort();
+    }
 
     let code = status.and_then(|s| s.code());
     #[cfg(unix)]

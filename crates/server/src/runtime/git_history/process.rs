@@ -460,6 +460,7 @@ pub(super) fn remove_checkout(
         if let Ok(sys) = std::env::var("SYSTEMROOT") {
             command.env("SYSTEMROOT", sys);
         }
+        command.stderr(Stdio::piped());
         command.creation_flags(0x0800_0000);
     }
     #[cfg(target_os = "linux")]
@@ -545,11 +546,12 @@ fn run_git(
     if !git.path().is_absolute() {
         return Err(Failure::MissingGit);
     }
+    let null_dev = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let mut command = Command::new(git.path());
     command
         .envs([
             ("LC_ALL", "C"),
-            ("GIT_CONFIG_GLOBAL", "NUL"),
+            ("GIT_CONFIG_GLOBAL", null_dev),
             ("GIT_CONFIG_NOSYSTEM", "1"),
             ("GIT_ALLOW_PROTOCOL", ""),
             ("GIT_NO_LAZY_FETCH", "1"),
@@ -578,9 +580,9 @@ fn run_git(
                 "-c",
                 "core.preloadIndex=false",
                 "-c",
-                "core.attributesFile=NUL",
+                &format!("core.attributesFile={null_dev}"),
                 "-c",
-                "core.excludesFile=NUL",
+                &format!("core.excludesFile={null_dev}"),
                 "-c",
                 "core.untrackedCache=false",
                 "-c",

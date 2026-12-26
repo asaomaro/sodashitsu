@@ -365,7 +365,8 @@ pub(super) async fn get(
     let Ok(grant) = lease.grant(&shared.auth) else {
         return http::failure(StatusCode::UNAUTHORIZED);
     };
-    let local = !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let local = !shared.is_actor()
+        && peer.is_some_and(|axum::Extension(peer)| peer.is_local_settings(&headers));
     let can_configure = local && grant.normal_session();
     Json(shared.assistant_settings.snapshot(can_configure)).into_response()
 }
@@ -386,7 +387,8 @@ pub(super) async fn set(
     let Ok(grant) = lease.grant(&shared.auth) else {
         return http::failure(StatusCode::UNAUTHORIZED);
     };
-    let local = !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let local = !shared.is_actor()
+        && peer.is_some_and(|axum::Extension(peer)| peer.is_local_settings(&headers));
     if !local || !grant.normal_session() {
         return http::failure(StatusCode::FORBIDDEN);
     }

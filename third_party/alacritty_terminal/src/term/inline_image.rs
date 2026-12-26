@@ -96,28 +96,54 @@ impl InlineImages {
             let value = pair.next()?;
             match key {
                 b"inline" if !inline && value == b"1" => inline = true,
-                b"preserveAspectRatio" if !stretch && value == b"0" => stretch = true,
+                b"preserveAspectRatio" if !stretch && (value == b"0" || value == b"1") => {
+                    stretch = true;
+                }
                 b"size" if size.is_none() => size = Some(decimal(value)?),
-                b"width" if cols.is_none() => cols = Some(decimal(value)?),
-                b"height" if rows.is_none() => rows = Some(decimal(value)?),
+                b"width" if cols.is_none() => {
+                    if value == b"auto" {
+                        cols = None;
+                    } else if let Some(px) = value.strip_suffix(b"px") {
+                        cols = Some(decimal(px)?.div_ceil(8).max(1));
+                    } else {
+                        cols = Some(decimal(value)?);
+                    }
+                }
+                b"height" if rows.is_none() => {
+                    if value == b"auto" {
+                        rows = None;
+                    } else if let Some(px) = value.strip_suffix(b"px") {
+                        rows = Some(decimal(px)?.div_ceil(16).max(1));
+                    } else {
+                        rows = Some(decimal(value)?);
+                    }
+                }
+                b"name" => {}
                 _ => return None,
             }
         }
 
-        let (size, cols, rows, encoded) = (size?, cols?, rows?, encoded?);
-        if !inline
-            || !stretch
-            || size > MAX_PNG_BYTES
-            || cols.checked_mul(rows)? > MAX_PLACEMENT_CELLS
-            || encoded.len() != size.div_ceil(3) * 4
-        {
+        let encoded = encoded?;
+        if !inline {
+            return None;
+        }
+        if let Some(expected_size) = size {
+            if expected_size > MAX_PNG_BYTES || encoded.len() != expected_size.div_ceil(3) * 4 {
+                return None;
+            }
+        } else if encoded.len() > MAX_PNG_BYTES.div_ceil(3) * 4 {
             return None;
         }
         let png = STANDARD.decode(encoded).ok()?;
-        if png.len() != size {
+        if png.len() > MAX_PNG_BYTES || size.is_some_and(|s| png.len() != s) {
             return None;
         }
-        let (clean, _, _) = validate_and_strip_png(&png)?;
+        let (clean, px_w, px_h) = validate_and_strip_png(&png)?;
+        let cols = cols.unwrap_or_else(|| (px_w as usize).div_ceil(8).clamp(1, 512));
+        let rows = rows.unwrap_or_else(|| (px_h as usize).div_ceil(16).clamp(1, 512));
+        if cols.checked_mul(rows)? > MAX_PLACEMENT_CELLS {
+            return None;
+        }
         let base64 = STANDARD.encode(clean);
         let image = Arc::new(InlineImage {
             id,

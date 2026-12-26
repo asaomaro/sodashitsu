@@ -26,6 +26,7 @@ pub struct Pty {
     output: mpsc::Receiver<Vec<u8>>,
     consumed_output: u64,
     pause: watch::Sender<bool>,
+    paused_ack: watch::Receiver<bool>,
     stop: watch::Sender<bool>,
     observer: ExitObserver,
     counters: Arc<Counters>,
@@ -191,6 +192,33 @@ impl Pty {
         Ok(Self::from_owned(owned, prepared, limits, None))
     }
 
+    /// Pause PTY output reads, wait for the reader task to quiesce, and create an
+    /// execve-inheritable duplicate of the master FD.
+    /// Dropping the returned `HandoffFd` and calling `resume()` cleanly rolls back.
+    pub async fn prepare_handoff_async(&mut self) -> std::io::Result<HandoffFd> {
+        self.pause();
+        let mut ack = self.paused_ack.clone();
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(200), async move {
+            loop {
+                if *ack.borrow_and_update() {
+                    break;
+                }
+                if ack.changed().await.is_err() {
+                    break;
+                }
+            }
+        })
+        .await;
+        self.prepare_handoff()
+    }
+
+    /// Drain one already-buffered output chunk without blocking.
+    pub fn try_read(&mut self) -> Option<Vec<u8>> {
+        let chunk = self.output.try_recv().ok()?;
+        self.consumed_output = self.consumed_output.saturating_add(1);
+        Some(chunk)
+    }
+
     /// Pause PTY output reads and create an execve-inheritable duplicate of the master FD.
     /// Dropping the returned `HandoffFd` and calling `resume()` cleanly rolls back.
     pub fn prepare_handoff(&self) -> std::io::Result<HandoffFd> {
@@ -228,6 +256,7 @@ impl Pty {
         let (output_tx, output) = mpsc::channel(limits.output_chunks);
         let (pause, pause_rx) = watch::channel(false);
         let (stop, stop_rx) = watch::channel(false);
+        let (paused_ack_tx, paused_ack_rx) = watch::channel(false);
         let (report_tx, report) = watch::channel(None);
         let (cancel_writer, cancel_writer_rx) = watch::channel(false);
         let (closing_reader, closing_reader_rx) = watch::channel(false);
@@ -248,6 +277,7 @@ impl Pty {
                 limits.chunk_bytes,
                 io::ReaderControl {
                     pause: pause_rx,
+                    paused_ack: paused_ack_tx,
                     closing: closing_reader_rx,
                     cancel: cancel_reader_rx,
                 },
@@ -278,6 +308,7 @@ impl Pty {
             output,
             consumed_output: 0,
             pause,
+            paused_ack: paused_ack_rx,
             stop,
             observer: ExitObserver { report },
             counters,

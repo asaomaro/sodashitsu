@@ -84,9 +84,17 @@ fn uri(value: &str, hostname: &str) -> Option<String> {
             out.push(b);
         }
     }
-    let path = String::from_utf8(out).ok()?;
+    #[allow(unused_mut)]
+    let mut path = String::from_utf8(out).ok()?;
     if path.starts_with("//") || path.starts_with("/\\") {
         return None;
+    }
+    #[cfg(windows)]
+    {
+        let b = path.as_bytes();
+        if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+            path.remove(0);
+        }
     }
     safe(&path).then_some(path)
 }

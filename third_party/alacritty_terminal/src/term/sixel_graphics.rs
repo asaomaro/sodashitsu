@@ -105,24 +105,6 @@ const VT340_DEFAULT_PALETTE: [[u8; 3]; 16] = [
 fn scan(data: &[u8], mut output: Option<(&mut [u8], usize)>) -> Option<(usize, usize)> {
     let mut i = 0;
     let (mut width, mut height) = (0usize, 0usize);
-    if data.get(i) == Some(&b'"') {
-        i += 1;
-        let pan = number(data, &mut i)?;
-        separator(data, &mut i)?;
-        let pad = number(data, &mut i)?;
-        if pan == 0 || pad == 0 || pan > 10 || pad > 10 {
-            return None;
-        }
-        if data.get(i) == Some(&b';') {
-            i += 1;
-            width = number(data, &mut i)?;
-            separator(data, &mut i)?;
-            height = number(data, &mut i)?;
-            if width == 0 || height == 0 || width > 1024 || height > 1024 {
-                return None;
-            }
-        }
-    }
     let (mut x, mut y, mut work, mut selected) = (0usize, 0usize, 0usize, 0usize);
     let mut palette: [Option<[u8; 3]>; 256] = [None; 256];
     for (idx, color) in VT340_DEFAULT_PALETTE.iter().enumerate() {
@@ -132,6 +114,26 @@ fn scan(data: &[u8], mut output: Option<(&mut [u8], usize)>) -> Option<(usize, u
         let b = data[i];
         i += 1;
         match b {
+            b'\r' | b'\n' | b' ' => continue,
+            b'"' if work == 0 => {
+                let pan = number(data, &mut i)?;
+                separator(data, &mut i)?;
+                let pad = number(data, &mut i)?;
+                if pan == 0 || pad == 0 || pan > 10 || pad > 10 {
+                    return None;
+                }
+                if data.get(i) == Some(&b';') {
+                    i += 1;
+                    let rw = number(data, &mut i)?;
+                    separator(data, &mut i)?;
+                    let rh = number(data, &mut i)?;
+                    if rw == 0 || rh == 0 || rw > 1024 || rh > 1024 {
+                        return None;
+                    }
+                    width = width.max(rw);
+                    height = height.max(rh);
+                }
+            }
             b'#' => {
                 selected = number(data, &mut i)?;
                 if selected >= 256 {

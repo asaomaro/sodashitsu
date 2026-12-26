@@ -105,7 +105,8 @@ pub(super) async fn get_settings(
     let Ok(grant) = lease.grant(&shared.auth) else {
         return fail(StatusCode::UNAUTHORIZED);
     };
-    let local = !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let local = !shared.is_actor()
+        && peer.is_some_and(|axum::Extension(peer)| peer.is_local_settings(&headers));
     match shared.desktop_settings.get(&grant) {
         Ok(value) => settings_reply(value, local && grant.normal_session()),
         Err(_) => fail(StatusCode::FORBIDDEN),
@@ -128,7 +129,8 @@ pub(super) async fn set_settings(
     peer: Option<axum::Extension<http::preview_origin::AcceptedPeer>>,
     Json(change): Json<SetPolicy>,
 ) -> Response {
-    let local = !shared.is_actor() && peer.is_some_and(|axum::Extension(peer)| peer.is_loopback());
+    let local = !shared.is_actor()
+        && peer.is_some_and(|axum::Extension(peer)| peer.is_local_settings(&headers));
     let Some(secret) = http::session(&headers, &shared) else {
         return fail(StatusCode::UNAUTHORIZED);
     };

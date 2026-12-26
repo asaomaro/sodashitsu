@@ -23,6 +23,51 @@ impl AcceptedPeer {
         self.remote.ip().to_canonical().is_loopback()
             && self.local.ip().to_canonical().is_loopback()
     }
+
+    /// Strict local-only settings check: loopback peer, no reverse-proxy forwarding headers,
+    /// single valid loopback `Host`, and (when present) single `url::Url`-parseable loopback `Origin`.
+    pub(in crate::runtime) fn is_local_settings(self, headers: &HeaderMap) -> bool {
+        if !self.is_loopback() {
+            return false;
+        }
+        if headers.keys().any(|name| {
+            let name = name.as_str();
+            name.eq_ignore_ascii_case("forwarded")
+                || name.to_ascii_lowercase().starts_with("x-forwarded-")
+        }) {
+            return false;
+        }
+        let Some(host) = single(headers, header::HOST.as_str()) else {
+            return false;
+        };
+        let host_url = format!("http://{host}/");
+        let Ok(parsed_host) = url::Url::parse(&host_url) else {
+            return false;
+        };
+        let is_loopback_host = |h: Option<url::Host<&str>>| match h {
+            Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => std::net::IpAddr::V6(ip).to_canonical().is_loopback(),
+            None => false,
+        };
+        if !is_loopback_host(parsed_host.host()) {
+            return false;
+        }
+        if headers.contains_key(header::ORIGIN) {
+            let Some(origin) = single(headers, header::ORIGIN.as_str()) else {
+                return false;
+            };
+            let Ok(parsed_origin) = url::Url::parse(origin) else {
+                return false;
+            };
+            if !matches!(parsed_origin.scheme(), "http" | "https")
+                || !is_loopback_host(parsed_origin.host())
+            {
+                return false;
+            }
+        }
+        true
+    }
     pub(in crate::runtime) fn of(socket: &tokio::net::TcpStream, tls: bool) -> Option<Self> {
         Some(Self {
             remote: socket.peer_addr().ok()?,
@@ -91,12 +136,7 @@ pub(in crate::runtime) struct PreviewOrigin(HeaderValue);
 impl PreviewOrigin {
     pub(in crate::runtime) fn from_public(headers: &HeaderMap, shared: &Shared) -> Option<Self> {
         let origin = single(headers, header::ORIGIN.as_str())?;
-        if shared
-            .access
-            .origins
-            .iter()
-            .any(|allowed| allowed == origin)
-        {
+        if shared.access.allows_origin(origin) {
             Self::parse(headers.get(header::ORIGIN)?.clone())
         } else {
             None

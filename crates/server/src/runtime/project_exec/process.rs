@@ -1,6 +1,6 @@
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use crate::runtime::child_group::ChildGroup;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use nix::{
     errno::Errno,
     fcntl::{FcntlArg, OFlag, fcntl},
@@ -10,11 +10,11 @@ use sodashitsu_persist::{Error, Kind, operation::Context};
 use sodashitsu_tasks::machine_operator::project_exec::{
     CommandText as Script, OUTPUT_BYTES as OUTPUT_LIMIT,
 };
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::io::ErrorKind;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::os::{
     fd::AsFd,
     unix::process::{CommandExt, ExitStatusExt},
@@ -151,7 +151,7 @@ fn read_bounded(mut reader: impl Read + Send + 'static) -> std::thread::JoinHand
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 fn run_shell_windows(
     context: &Context,
     mut command: Command,
@@ -204,7 +204,7 @@ fn run_shell_windows(
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn restricted_shell(shell: &Path, path: &OsStr, home: &Path) -> Command {
     let mut command = Command::new(shell);
     command
@@ -215,7 +215,7 @@ fn restricted_shell(shell: &Path, path: &OsStr, home: &Path) -> Command {
     command
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn run_shell(
     context: &Context,
     mut command: Command,
@@ -240,7 +240,7 @@ fn run_shell(
     collect(context, child)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[derive(Default)]
 struct Capture {
     bytes: Vec<u8>,
@@ -248,7 +248,7 @@ struct Capture {
     truncated: bool,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 impl Capture {
     fn read(&mut self, pipe: &mut impl Read, buffer: &mut [u8]) -> Result<(), Failure> {
         match pipe.read(buffer) {
@@ -277,7 +277,7 @@ impl Capture {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn collect(context: &Context, child: Child) -> Result<Completion, Failure> {
     let mut group = ChildGroup::new(child);
     let mut stdout = Capture::default();
@@ -308,7 +308,7 @@ fn collect(context: &Context, child: Child) -> Result<Completion, Failure> {
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn running(check: sodashitsu_persist::Result<()>, group: &mut ChildGroup) -> Result<bool, Failure> {
     if let Err(error) = check {
         stop_reason(error).map_err(Failure::Context)?;
@@ -318,7 +318,7 @@ fn running(check: sodashitsu_persist::Result<()>, group: &mut ChildGroup) -> Res
     Ok(true)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn receive(
     context: &Context,
     group: &mut ChildGroup,

@@ -442,6 +442,9 @@ impl<T: Timeout> Processor<T> {
             if final_byte != b'h' && final_byte != b'l' {
                 continue;
             }
+            if offset + 3 + end < buffer_len.saturating_sub(new_bytes) {
+                continue;
+            }
             let has_2026 = params_slice[..end].split(|&b| b == b';').any(|p| p == b"2026");
             if !has_2026 {
                 continue;

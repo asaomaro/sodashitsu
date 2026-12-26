@@ -286,7 +286,7 @@ impl Broker {
                 },
                 label,
                 source: "server",
-                platform: "linux",
+                platform: std::env::consts::OS,
                 pane_id: row.pane,
                 cpu_percent: cpu,
                 rss_bytes: row

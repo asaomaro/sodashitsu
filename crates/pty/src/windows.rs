@@ -97,6 +97,8 @@ struct ConPtyHandles {
     hpcon: HPCON,
     process: HANDLE,
     closed: bool,
+    paused: Arc<AtomicBool>,
+    closing: Arc<AtomicBool>,
 }
 
 unsafe impl Send for ConPtyHandles {}
@@ -107,6 +109,10 @@ impl ConPtyHandles {
             return;
         }
         self.closed = true;
+        // Unblock the reader thread before ClosePseudoConsole so the output pipe
+        // drains instead of deadlocking when paused or when output_rx is full.
+        self.closing.store(true, Ordering::Release);
+        self.paused.store(false, Ordering::Release);
         unsafe {
             if self.hpcon != 0 {
                 ClosePseudoConsole(self.hpcon);
@@ -354,30 +360,33 @@ impl Pty {
         }
         let pid = pi.dwProcessId;
         let process_raw = pi.hProcess as usize;
-        let handles = Arc::new(Mutex::new(ConPtyHandles {
-            hpcon,
-            process: pi.hProcess,
-            closed: false,
-        }));
-
         let (output_tx, output_rx) = mpsc::channel::<Vec<u8>>(limits.output_chunks.max(8));
         let (input_tx, mut input_rx) = mpsc::channel::<WriteJob>(limits.input_chunks.max(8));
         let (exit_tx, exit_rx) = watch::channel::<Option<ExitReport>>(None);
         let pending_bytes = Arc::new(AtomicUsize::new(0));
         let pending_chunks = Arc::new(AtomicUsize::new(0));
         let paused = Arc::new(AtomicBool::new(false));
+        let closing = Arc::new(AtomicBool::new(false));
         let output_seq = Arc::new(AtomicU64::new(0));
+        let handles = Arc::new(Mutex::new(ConPtyHandles {
+            hpcon,
+            process: pi.hProcess,
+            closed: false,
+            paused: paused.clone(),
+            closing: closing.clone(),
+        }));
 
         // Reader thread: reads ConPTY output pipe into async channel.
         let out_read_raw = out_read as usize;
         let chunk_cap = limits.chunk_bytes.max(1024);
         let paused_r = paused.clone();
+        let closing_r = closing.clone();
         let output_seq_reader = output_seq.clone();
         std::thread::spawn(move || {
             let h = out_read_raw as HANDLE;
             let mut buf = vec![0u8; chunk_cap];
             loop {
-                while paused_r.load(Ordering::Acquire) {
+                while paused_r.load(Ordering::Acquire) && !closing_r.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 let mut read_n: u32 = 0;
@@ -393,12 +402,17 @@ impl Pty {
                 if !ok || read_n == 0 {
                     break;
                 }
+                if closing_r.load(Ordering::Acquire) {
+                    continue;
+                }
                 output_seq_reader.fetch_add(1, Ordering::AcqRel);
                 if output_tx
                     .blocking_send(buf[..read_n as usize].to_vec())
                     .is_err()
                 {
-                    break;
+                    if !closing_r.load(Ordering::Acquire) {
+                        break;
+                    }
                 }
             }
             unsafe {
@@ -473,6 +487,7 @@ impl Pty {
         });
 
         // Process exit waiter thread.
+        let handles_waiter = handles.clone();
         std::thread::spawn(move || {
             let h = process_raw as HANDLE;
             unsafe {
@@ -489,8 +504,16 @@ impl Pty {
                 group_signal_error: false,
                 timed_out: false,
             };
-            unsafe {
-                CloseHandle(h);
+            {
+                let mut guard = handles_waiter
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if guard.process == h {
+                    guard.process = null_mut();
+                }
+                unsafe {
+                    CloseHandle(h);
+                }
             }
             let _ = exit_tx.send(Some(report));
         });
