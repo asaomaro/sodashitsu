@@ -253,6 +253,12 @@ impl<'a> View<'a> {
     pub fn application_cursor_keys(self) -> bool {
         self.session.term.mode().contains(TermMode::APP_CURSOR)
     }
+    pub fn cursor_visible(self) -> bool {
+        self.session.term.mode().contains(TermMode::SHOW_CURSOR)
+    }
+    pub fn input_modes(self) -> crate::render::InputModes {
+        crate::render::InputModes::read(*self.session.term.mode())
+    }
     /// Native diagnostic flags, not a product wire or persistence format.
     pub fn native_mode_bits(self) -> u32 {
         self.session.term.mode().bits()

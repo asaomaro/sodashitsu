@@ -81,7 +81,12 @@ fn port_suffix(value: &str) -> Result<()> {
 pub struct RemoteDirectory(String);
 impl RemoteDirectory {
     pub fn parse(value: &str) -> Result<Self> {
-        if !value.starts_with('/')
+        let bytes = value.as_bytes();
+        let is_win_abs = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/');
+        if (!value.starts_with('/') && !is_win_abs)
             || value.len() > limits::DIRECTORY_BYTES
             || value.chars().any(char::is_control)
         {

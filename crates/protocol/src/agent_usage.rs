@@ -43,11 +43,27 @@ pub struct Model(String);
 
 impl Model {
     pub fn parse(text: &str) -> Option<Self> {
-        ((1..=128).contains(&text.len())
-            && text.as_bytes()[0].is_ascii_alphanumeric()
-            && text
+        if !(1..=128).contains(&text.len()) || !text.as_bytes()[0].is_ascii_alphanumeric() {
+            return None;
+        }
+        let (base, suffix) = match text.find('[') {
+            Some(idx) => {
+                let rest = &text[idx + 1..];
+                let inner = rest.strip_suffix(']')?;
+                if !(1..=8).contains(&inner.len())
+                    || !inner.bytes().all(|b| b.is_ascii_alphanumeric())
+                {
+                    return None;
+                }
+                (&text[..idx], Some(inner))
+            }
+            None => (text, None),
+        };
+        let _ = suffix;
+        (!base.is_empty()
+            && base
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)))
+                .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b)))
         .then(|| Self(text.to_owned()))
     }
 

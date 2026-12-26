@@ -597,6 +597,8 @@ async function runAgyStatusLine(installed: boolean): Promise<void> {
   try {
     const r = installed ? await actions.uninstallStatusLineWrap("agy") : await actions.installStatusLineWrap("agy");
     agentIntegrationMessage.value = r.message ?? (r.ok ? "変更しました。Antigravity CLI を起動し直すと反映されます。" : "操作に失敗しました");
+  } catch {
+    agentIntegrationMessage.value = "操作に失敗しました。状態を確認してください。";
   } finally { agyStatusLineBusy.value = false; }
 }
 const copilotStatusLineBusy = ref(false);
@@ -606,6 +608,8 @@ async function runCopilotStatusLine(installed: boolean): Promise<void> {
   try {
     const r = installed ? await actions.uninstallStatusLineWrap("copilot") : await actions.installStatusLineWrap("copilot");
     agentIntegrationMessage.value = r.message ?? (r.ok ? "変更しました。GitHub Copilot CLI を起動し直すと反映されます。" : "操作に失敗しました");
+  } catch {
+    agentIntegrationMessage.value = "操作に失敗しました。状態を確認してください。";
   } finally { copilotStatusLineBusy.value = false; }
 }
 

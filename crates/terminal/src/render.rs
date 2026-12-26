@@ -251,7 +251,7 @@ pub struct InputModes {
     pub report_associated_text: bool,
 }
 impl InputModes {
-    fn read(m: TermMode) -> Self {
+    pub(crate) fn read(m: TermMode) -> Self {
         Self {
             application_cursor: m.contains(TermMode::APP_CURSOR),
             application_keypad: m.contains(TermMode::APP_KEYPAD),

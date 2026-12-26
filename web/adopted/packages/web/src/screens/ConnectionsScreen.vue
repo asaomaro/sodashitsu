@@ -158,11 +158,15 @@ const operationState = (state: string) => ({accepted:'受付済み',checking:'�
       </article>
     </fieldset>
     <fieldset :disabled="!ready">
-      <legend>承認待ちの申請</legend>
+      <legend>承認待ちの申請 ({{ pairingRequests.length }})</legend>
+      <p v-if="pairingRequests.length">相手の名前は自己申告です。意図した申請と確認できた場合だけコードを伝えてください。</p>
       <p v-if="!pairingRequests.length">承認待ちの申請はありません。</p>
       <article v-for="item in pairingRequests" :key="item.id">
         <strong>{{ item.label || item.id }}</strong>
+        <code v-if="(item as Record<string, unknown>).code" class="pairing-code">{{ (item as Record<string, unknown>).code }}</code>
+        <span v-if="(item as Record<string, unknown>).address">{{ (item as Record<string, unknown>).address }}</span>
         <small>{{ item.fingerprint }}</small>
+        <small v-if="(item as Record<string, unknown>).expiresAt">有効期限: {{ (item as Record<string, unknown>).expiresAt }}</small>
         <button data-assistant-action type="button" @click="rejectPairing(item.id)">拒否</button>
       </article>
     </fieldset>

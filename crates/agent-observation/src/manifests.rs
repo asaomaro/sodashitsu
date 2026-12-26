@@ -213,12 +213,18 @@ fn default_unknown_state() -> State {
     State::Unknown
 }
 
+fn default_region() -> String {
+    "whole_recent".to_owned()
+}
+
 #[derive(Deserialize)]
 struct RawRule {
     id: String,
     #[serde(default = "default_unknown_state")]
     state: State,
+    #[serde(default)]
     priority: i32,
+    #[serde(default = "default_region")]
     region: String,
     #[serde(default)]
     visible_idle: bool,
@@ -256,8 +262,6 @@ struct Rule {
 }
 
 fn compile(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
-    let mut ids = BTreeSet::new();
-    let mut rules = Vec::new();
     let override_src = std::env::var_os("SODA_AGENT_DETECTION_DIR")
         .map(std::path::PathBuf::from)
         .or_else(|| {
@@ -270,21 +274,29 @@ fn compile(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
                 .map(|c| c.join("sodashitsu/agent-detection"))
         })
         .and_then(|dir| {
-            std::fs::read_to_string(dir.join(format!("{id}.toml"))).ok().or_else(|| {
-                let alt = match id {
-                    "agy" => Some("antigravity.toml"),
-                    "copilot" => Some("github-copilot.toml"),
-                    _ => None,
-                };
-                alt.and_then(|name| std::fs::read_to_string(dir.join(name)).ok())
-            })
+            std::fs::read_to_string(dir.join(format!("{id}.toml")))
+                .ok()
+                .or_else(|| {
+                    let alt = match id {
+                        "agy" => Some("antigravity.toml"),
+                        "copilot" => Some("github-copilot.toml"),
+                        _ => None,
+                    };
+                    alt.and_then(|name| std::fs::read_to_string(dir.join(name)).ok())
+                })
         });
-    let owned_sources: Vec<String> = if let Some(over) = override_src {
-        vec![over]
-    } else {
-        sources.iter().map(|s| (*s).to_owned()).collect()
-    };
-    for source in &owned_sources {
+    if let Some(over) = override_src
+        && let Some(compiled) = compile_sources(id, &[over.as_str()])
+    {
+        return Some(compiled);
+    }
+    compile_sources(id, sources)
+}
+
+fn compile_sources(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
+    let mut ids = BTreeSet::new();
+    let mut rules = Vec::new();
+    for source in sources {
         let manifest = toml::from_str::<Manifest>(source).ok()?;
         if manifest.id != id || manifest.rules.is_empty() {
             return None;

@@ -1666,6 +1666,7 @@ impl PreparedStart {
             for chunk in screen.as_bytes().chunks(4096) {
                 let _ = terminal.feed(chunk);
             }
+            let _ = terminal.take_responses();
         }
         let observer = pty.exit_observer();
         let mut independent = observer.clone();

@@ -590,6 +590,7 @@ pub(super) async fn change_core_hook(
                             "sessionStart": [{
                                 "type": "command",
                                 "bash": "sodactl agent report-hook --engine copilot",
+                                "powershell": "sodactl agent report-hook --engine copilot",
                                 "timeoutSec": 10
                             }]
                         }),

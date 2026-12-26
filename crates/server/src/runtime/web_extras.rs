@@ -1947,6 +1947,13 @@ async fn work_import_finish(
     let workspaces = parsed
         .get("snapshot")
         .and_then(|s| s.get("workspaces"))
+        .or_else(|| parsed.get("state").and_then(|s| s.get("workspaces")))
+        .or_else(|| {
+            parsed
+                .get("state")
+                .and_then(|s| s.get("snapshot"))
+                .and_then(|s| s.get("workspaces"))
+        })
         .or_else(|| parsed.get("workspaces"))
         .and_then(Value::as_array);
     if let Some(ws_list) = workspaces {
@@ -3554,13 +3561,26 @@ async fn create_worktree(
     let base_owned = req.base_branch.filter(|b| !b.trim().is_empty() && !b.starts_with('-'));
     let target_for_git = target.clone();
     let out = tokio::task::spawn_blocking(move || {
-        let mut cmd = Command::new("git");
-        cmd.arg("-C")
+        let branch_exists = Command::new("git")
+            .arg("-C")
             .arg(&repo_path)
-            .args(["worktree", "add", "-b", &branch_owned])
-            .arg(&target_for_git);
-        if let Some(base) = base_owned {
-            cmd.arg(base);
+            .args([
+                "show-ref",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{branch_owned}"),
+            ])
+            .status()
+            .is_ok_and(|s| s.success());
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(&repo_path).args(["worktree", "add"]);
+        if branch_exists {
+            cmd.arg(&target_for_git).arg(&branch_owned);
+        } else {
+            cmd.args(["-b", &branch_owned]).arg(&target_for_git);
+            if let Some(base) = base_owned {
+                cmd.arg(base);
+            }
         }
         cmd.output()
     })
@@ -3658,7 +3678,7 @@ async fn remove_worktree(
             .arg("worktree")
             .arg("remove");
         if force {
-            cmd.arg("--force");
+            cmd.arg("--force").arg("--force");
         }
         cmd.arg(&path_for_git);
         cmd.output()

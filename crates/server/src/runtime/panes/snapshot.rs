@@ -98,30 +98,38 @@ impl TextSnapshot {
             let range = buf.line_range();
             let cols = buf.columns();
             // Keep most recent scrollback + visible rows within budget.
-            let max_lines = 400.min(range.len());
+            let max_lines = 2000.min(range.len());
             let start = range.end - max_lines as i32;
-            let mut last_non_empty = start;
-            for line in start..range.end {
-                let mut has_content = false;
-                for col in 0..cols {
-                    if let Some(cell) = buf.cell(line, col)
-                        && (cell.character() != ' '
-                            || cell.attributes().background != Color::Default)
-                    {
-                        has_content = true;
-                        break;
+            let limit = out.len().saturating_add(budget);
+            // When scrollback is present (range.start < 0), emit through range.end so
+            // visible rows land on their exact viewport coordinates after replay.
+            let end_line = if range.start < 0 {
+                range.end
+            } else {
+                let mut last_non_empty = start;
+                for line in start..range.end {
+                    let mut has_content = false;
+                    for col in 0..cols {
+                        if let Some(cell) = buf.cell(line, col)
+                            && (cell.character() != ' '
+                                || cell.attributes().background != Color::Default)
+                        {
+                            has_content = true;
+                            break;
+                        }
+                    }
+                    if has_content {
+                        last_non_empty = line + 1;
                     }
                 }
-                if has_content {
-                    last_non_empty = line + 1;
-                }
-            }
+                last_non_empty
+            };
             let mut prev: Option<Attributes> = None;
-            for line in start..last_non_empty {
-                if out.len() >= budget {
+            for line in start..end_line {
+                if out.len() >= limit {
                     break;
                 }
-                if line > start {
+                if line > start && buf.wrapped(line - 1) != Some(true) {
                     if prev.is_some() {
                         out.push_str("\x1b[0m");
                         prev = None;
@@ -140,7 +148,7 @@ impl TextSnapshot {
                     }
                 }
                 for col in 0..end_col {
-                    if out.len() >= budget {
+                    if out.len() >= limit {
                         break;
                     }
                     let Some(cell) = buf.cell(line, col) else {
@@ -208,17 +216,50 @@ impl TextSnapshot {
             }
         }
         serialize_buffer(view.normal(), &mut out, MAX_BYTES);
+        let (norm_col, norm_row) = view.normal().cursor();
+        let _ = write!(out, "\x1b[{};{}H", norm_row + 1, norm_col + 1);
         if view.alternate_active() {
             out.push_str("\x1b[?1049h\x1b[H");
-            serialize_buffer(view.alternate(), &mut out, MAX_BYTES);
+            serialize_buffer(view.alternate(), &mut out, 128 * 1024);
+            let (alt_col, alt_row) = view.alternate().cursor();
+            let _ = write!(out, "\x1b[{};{}H", alt_row + 1, alt_col + 1);
         }
-        let (col, row) = view.active().cursor();
-        let _ = write!(out, "\x1b[{};{}H", row + 1, col + 1);
-        if view.bracketed_paste() {
+        if !view.cursor_visible() {
+            out.push_str("\x1b[?25l");
+        }
+        let modes = view.input_modes();
+        if modes.bracketed_paste {
             out.push_str("\x1b[?2004h");
         }
-        if view.application_cursor_keys() {
+        if modes.application_cursor {
             out.push_str("\x1b[?1h");
+        }
+        if modes.application_keypad {
+            out.push_str("\x1b=");
+        }
+        if modes.focus_reporting {
+            out.push_str("\x1b[?1004h");
+        }
+        if modes.mouse_click {
+            out.push_str("\x1b[?1000h");
+        }
+        if modes.mouse_drag {
+            out.push_str("\x1b[?1002h");
+        }
+        if modes.mouse_motion {
+            out.push_str("\x1b[?1003h");
+        }
+        if modes.mouse_utf8 {
+            out.push_str("\x1b[?1005h");
+        }
+        if modes.mouse_sgr {
+            out.push_str("\x1b[?1006h");
+        }
+        if modes.alternate_scroll {
+            out.push_str("\x1b[?1007h");
+        }
+        if modes.line_feed_new_line {
+            out.push_str("\x1b[20h");
         }
         out
     }

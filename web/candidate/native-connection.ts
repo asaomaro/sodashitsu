@@ -398,20 +398,36 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     if (method === 'agent.command') {
       const input = params as { paneId?: string; action?: string; command?: string; text?: string };
       const paneId = input.paneId ?? '';
-      const actionMap: Record<string, string> = {
-        compact: '/compact',
-        clear: '/clear',
-        usage: '/usage',
-        permissions: '/permissions',
-      };
-      const cmd = input.command ?? input.text ?? (input.action ? actionMap[input.action] ?? '' : '');
-      if (paneId && cmd) {
+      let payload: string | null = input.command ?? input.text ?? null;
+      if (payload === null && input.action) {
+        const snap = view?.snapshot?.();
+        const paneAgent = (snap?.panes?.find(p => p.id === paneId) as { agent?: { kind?: string; state?: string } } | undefined)?.agent;
+        if (paneAgent && paneAgent.state && paneAgent.state !== 'idle') {
+          throw new OperationError('agent_pane_busy');
+        }
+        const kind = paneAgent?.kind ?? '';
+        const perKind: Record<string, Record<string, string>> = {
+          claude: { compact: '/compact', clear: '/clear', usage: '/usage', permissions: 'shift+tab' },
+          codex: { compact: '/compact', clear: '/clear', usage: '/status', permissions: '/permissions' },
+        };
+        const fallback: Record<string, string> = {
+          compact: '/compact',
+          clear: '/clear',
+          usage: '/usage',
+          permissions: '/permissions',
+        };
+        payload = (perKind[kind]?.[input.action] ?? fallback[input.action]) ?? null;
+      }
+      if (paneId && payload) {
         const generation = client.appGeneration;
         const run = client.statuses.get(paneId)?.run_id;
         if (run) {
+          const bytes = payload === 'shift+tab'
+            ? new TextEncoder().encode('\x1b[Z')
+            : new TextEncoder().encode(`${payload}\r`);
           client.input(
             paneId,
-            new TextEncoder().encode(`${cmd}\r`),
+            bytes,
             () => generation === client.appGeneration && run === client.statuses.get(paneId)?.run_id,
           );
         }

@@ -79,6 +79,9 @@ impl Opener {
         let program = Arc::new(Mutex::new(None));
         let output = program.clone();
         let path = std::env::var_os("PATH");
+        #[cfg(target_os = "macos")]
+        let desktop = true;
+        #[cfg(not(target_os = "macos"))]
         let desktop = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
             || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
         let cwd = std::env::current_dir().ok();
