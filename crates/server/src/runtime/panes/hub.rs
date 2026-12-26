@@ -371,7 +371,7 @@ impl Slot {
 
     // Called only after an owner observation has completed, before taking
     // source/publication guards. Failed or inconclusive checks never attach.
-    fn poll_resume(&mut self) {
+    fn poll_resume(&mut self, state_dir: &std::path::Path) {
         let retired = self.resume_image.is_some()
             && self.report_origin.as_ref().is_some_and(|origin| {
                 self.handle.as_ref().is_some_and(|handle| {
@@ -542,6 +542,17 @@ impl Slot {
         }
         self.report_origin = Some(origin);
         self.resume_image = Some(image);
+        if let agent_report::State::Reported {
+            engine, session, ..
+        } = self.report.parent()
+        {
+            crate::runtime::web_extras::record_pane_agent_session(
+                state_dir,
+                self.pane.id,
+                engine.as_str(),
+                session.as_str(),
+            );
+        }
     }
 
     fn active_run(&self, run: Uuid) -> bool {
@@ -1703,7 +1714,7 @@ impl State {
                 .get_mut(&pane)
                 .filter(|slot| slot.active_run(result.target.request().run_id()))
             {
-                slot.poll_resume();
+                slot.poll_resume(self.files.directory());
             }
         }
         if self
@@ -5484,7 +5495,7 @@ impl State {
                 .get_mut(&request.pane_id())
                 .filter(|slot| slot.active_run(request.run_id()))
             {
-                slot.poll_resume();
+                slot.poll_resume(self.files.directory());
             }
         }
         let result = job.target.with_current(|| {
@@ -5867,7 +5878,7 @@ pub(super) async fn run(
                         pending.scope.upgrade().is_some() && pending.grant.check().is_ok() && pending.target.check().is_ok()
                     }) {
                         let request = pending.target.request();
-                        if let Some(slot) = state.slots.get_mut(&request.pane_id()).filter(|slot| slot.active_run(request.run_id())) { slot.poll_resume(); }
+                        if let Some(slot) = state.slots.get_mut(&request.pane_id()).filter(|slot| slot.active_run(request.run_id())) { slot.poll_resume(state.files.directory()); }
                     }
                     state.display_pending = None;
                 }

@@ -458,12 +458,23 @@ pub(in crate::runtime) fn resume_command_for_pane(
     let cmd = match entry.engine.as_str() {
         "claude" => format!("claude --resume '{sid}'"),
         "codex" => format!("codex resume '{sid}'"),
-        "agy" => format!("agy --resume '{sid}'"),
-        "cursor" => format!("cursor --resume '{sid}'"),
-        "copilot" => format!("copilot --resume '{sid}'"),
+        "agy" => {
+            if Uuid::parse_str(sid).is_ok() {
+                format!("agy --conversation '{sid}'")
+            } else {
+                return None;
+            }
+        }
+        "cursor" => format!("cursor-agent --resume '{sid}'"),
+        "copilot" => format!("copilot --resume='{sid}'"),
         "muse" => format!("muse --resume '{sid}'"),
         "grok" => format!("grok --resume '{sid}'"),
         "gemini" => format!("gemini --resume '{sid}'"),
+        "devin" => format!("devin --resume '{sid}'"),
+        "droid" => format!("droid --resume '{sid}'"),
+        "qwen" => format!("qwen --resume '{sid}'"),
+        "qodercli" => format!("qoder --resume '{sid}'"),
+        "bob" => format!("bob --resume '{sid}'"),
         _ => return None,
     };
     Some(cmd)
