@@ -2076,6 +2076,7 @@ impl Viewer<'_> {
                         || mouse.kind == crate::input::scrollback::MouseKind::Down
                             && mouse.button == 0)
             }
+            Action::Key(_) if self.context_menu.is_some() => true,
             Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
                 let BrowsePhase::Open(session) = &self.browse else {
                     unreachable!()
@@ -2217,6 +2218,38 @@ impl Viewer<'_> {
             }
             Action::Mouse(_) if self.file_active() => return Ok(None),
             Action::Mouse(mouse) => return self.handle_mouse(mouse).await,
+            Action::Key(bytes) if self.context_menu.is_some() => {
+                if let Some(mut menu) = self.context_menu {
+                    let count = menu.kind.items().len().max(1);
+                    match bytes.as_slice() {
+                        b"\x1b" | b"q" | b"Q" => {
+                            self.context_menu = None;
+                            return self.redraw_after_action().await;
+                        }
+                        b"\x1b[A" | b"\x1bOA" | b"k" => {
+                            menu.selected = if menu.selected == 0 {
+                                count - 1
+                            } else {
+                                menu.selected - 1
+                            };
+                            self.context_menu = Some(menu);
+                            return self.redraw_after_action().await;
+                        }
+                        b"\x1b[B" | b"\x1bOB" | b"j" => {
+                            menu.selected = (menu.selected + 1) % count;
+                            self.context_menu = Some(menu);
+                            return self.redraw_after_action().await;
+                        }
+                        b"\r" | b"\n" => {
+                            self.context_menu = None;
+                            return self
+                                .execute_context_menu_item(menu.kind, menu.selected)
+                                .await;
+                        }
+                        _ => return Ok(None),
+                    }
+                }
+            }
             Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
                 let BrowsePhase::Open(session) = &self.browse else {
                     unreachable!()
@@ -2307,6 +2340,176 @@ impl Viewer<'_> {
         }
     }
 
+    fn sidebar_pane_entries(&self) -> Vec<(Uuid, String)> {
+        let mut entries: Vec<(Uuid, String)> = self
+            .boxes
+            .iter()
+            .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
+            .collect();
+        for row in self.connection.visible_waiting_rows() {
+            let pid = row.target.pane_id;
+            if !entries.iter().any(|(id, _)| *id == pid) {
+                let ws_label = self
+                    .connection
+                    .selection
+                    .workspaces
+                    .iter()
+                    .find(|(id, _)| *id == row.target.workspace_id)
+                    .map(|(_, l)| l.as_str())
+                    .unwrap_or("ws");
+                let short_id: String = pid.to_string().chars().take(6).collect();
+                entries.push((pid, format!("{ws_label} #{short_id}")));
+            }
+        }
+        entries
+    }
+
+    async fn execute_context_menu_item(
+        &mut self,
+        kind: ContextMenuKind,
+        idx: usize,
+    ) -> Result<Option<Exit>, Error> {
+        match (kind, idx) {
+            (ContextMenuKind::Pane, 0) => {
+                return self
+                    .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Right))
+                    .await;
+            }
+            (ContextMenuKind::Pane, 1) => {
+                return self
+                    .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Down))
+                    .await;
+            }
+            (ContextMenuKind::Pane, 2) => {
+                return self.edit_displayed_tab(TabEdit::Zoom).await;
+            }
+            (ContextMenuKind::Pane, 3) => {
+                self.signals
+                    .tab_management_keys
+                    .push(TabManagementKey::PaneRename);
+                return Ok(None);
+            }
+            (ContextMenuKind::Pane, 4) => {
+                self.signals
+                    .tab_management_keys
+                    .push(TabManagementKey::PaneClose);
+                return Ok(None);
+            }
+            (ContextMenuKind::Pane, 5) => {
+                self.signals
+                    .tools_panel_keys
+                    .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
+                return Ok(None);
+            }
+            (ContextMenuKind::Pane, _) => {
+                let _ = crate::screen::toggle_transparent_bg();
+            }
+            (ContextMenuKind::Tab, 0) => {
+                if self.tab_management_supported() {
+                    self.signals
+                        .tab_management_keys
+                        .push(TabManagementKey::Rename);
+                }
+                return Ok(None);
+            }
+            (ContextMenuKind::Tab, 1) => {
+                if self.tab_management_supported() {
+                    self.signals.tab_management_keys.push(TabManagementKey::Add);
+                }
+                return Ok(None);
+            }
+            (ContextMenuKind::Tab, _) => {
+                if self.tab_management_supported() {
+                    self.signals
+                        .tab_management_keys
+                        .push(TabManagementKey::Close);
+                }
+                return Ok(None);
+            }
+            (ContextMenuKind::Workspace, 0) => {
+                if self.tab_management_supported() {
+                    self.signals
+                        .tab_management_keys
+                        .push(TabManagementKey::WorkspaceRename);
+                }
+                return Ok(None);
+            }
+            (ContextMenuKind::Workspace, 1) => {
+                if self.tab_management_supported() {
+                    self.signals.tab_management_keys.push(TabManagementKey::Add);
+                }
+                return Ok(None);
+            }
+            (ContextMenuKind::Workspace, 2) => {
+                if self.tab_management_supported() {
+                    self.signals
+                        .tab_management_keys
+                        .push(TabManagementKey::WorkspaceAdd);
+                }
+                return Ok(None);
+            }
+            (ContextMenuKind::Workspace, 3) => {
+                if self.tab_management_supported() {
+                    self.signals
+                        .tab_management_keys
+                        .push(TabManagementKey::WorkspaceOrganize);
+                }
+                return Ok(None);
+            }
+            (ContextMenuKind::Workspace, _) => {
+                if self.tab_management_supported() {
+                    self.signals
+                        .tab_management_keys
+                        .push(TabManagementKey::WorkspaceClose);
+                }
+                return Ok(None);
+            }
+            (ContextMenuKind::Screens, 0) => {
+                self.signals.schedule_keys.push(ScheduleKey::Open);
+                return Ok(None);
+            }
+            (ContextMenuKind::Screens, 1) => {
+                self.signals.history_key = Some(HistoryKey::Open);
+                return Ok(None);
+            }
+            (ContextMenuKind::Screens, 2) => {
+                self.signals.tools_panel_keys.push(ToolsPanelKey::Open(
+                    crate::input::ToolsPanelKind::Connections,
+                ));
+                return Ok(None);
+            }
+            (ContextMenuKind::Screens, 3) => {
+                self.signals
+                    .tools_panel_keys
+                    .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Usage));
+                return Ok(None);
+            }
+            (ContextMenuKind::Screens, 4) => {
+                self.signals.tools_panel_keys.push(ToolsPanelKey::Open(
+                    crate::input::ToolsPanelKind::Conversation,
+                ));
+                return Ok(None);
+            }
+            (ContextMenuKind::Screens, 5) => {
+                self.signals.tools_panel_keys.push(ToolsPanelKey::Open(
+                    crate::input::ToolsPanelKind::Extensions,
+                ));
+                return Ok(None);
+            }
+            (ContextMenuKind::Screens, _) => {
+                self.signals
+                    .tools_panel_keys
+                    .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
+                return Ok(None);
+            }
+        }
+        let exit = self.redraw().await?;
+        if exit.is_none() {
+            self.resume_input()?;
+        }
+        Ok(exit)
+    }
+
     async fn handle_mouse(
         &mut self,
         mouse: crate::input::scrollback::OuterMouse,
@@ -2360,144 +2563,7 @@ impl Viewer<'_> {
                 )
             });
             if let Some(idx) = hit {
-                match (menu.kind, idx) {
-                    (ContextMenuKind::Pane, 0) => {
-                        return self
-                            .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Right))
-                            .await;
-                    }
-                    (ContextMenuKind::Pane, 1) => {
-                        return self
-                            .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Down))
-                            .await;
-                    }
-                    (ContextMenuKind::Pane, 2) => {
-                        return self.edit_displayed_tab(TabEdit::Zoom).await;
-                    }
-                    (ContextMenuKind::Pane, 3) => {
-                        self.signals
-                            .tab_management_keys
-                            .push(TabManagementKey::PaneRename);
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Pane, 4) => {
-                        self.signals
-                            .tab_management_keys
-                            .push(TabManagementKey::PaneClose);
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Pane, 5) => {
-                        self.signals
-                            .tools_panel_keys
-                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Pane, _) => {
-                        let _ = crate::screen::toggle_transparent_bg();
-                    }
-                    (ContextMenuKind::Tab, 0) => {
-                        if self.tab_management_supported() {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::Rename);
-                        }
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Tab, 1) => {
-                        if self.tab_management_supported() {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::Add);
-                        }
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Tab, _) => {
-                        if self.tab_management_supported() {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::Close);
-                        }
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Workspace, 0) => {
-                        if self.tab_management_supported() {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::WorkspaceRename);
-                        }
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Workspace, 1) => {
-                        if self.tab_management_supported() {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::Add);
-                        }
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Workspace, 2) => {
-                        if self.tab_management_supported() {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::WorkspaceAdd);
-                        }
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Workspace, 3) => {
-                        if self.tab_management_supported() {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::WorkspaceOrganize);
-                        }
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Workspace, _) => {
-                        if self.tab_management_supported() {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::WorkspaceClose);
-                        }
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Screens, 0) => {
-                        self.signals.schedule_keys.push(ScheduleKey::Open);
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Screens, 1) => {
-                        self.signals.history_key = Some(HistoryKey::Open);
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Screens, 2) => {
-                        self.signals
-                            .tools_panel_keys
-                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Connections));
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Screens, 3) => {
-                        self.signals
-                            .tools_panel_keys
-                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Usage));
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Screens, 4) => {
-                        self.signals
-                            .tools_panel_keys
-                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Conversation));
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Screens, 5) => {
-                        self.signals
-                            .tools_panel_keys
-                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Extensions));
-                        return Ok(None);
-                    }
-                    (ContextMenuKind::Screens, _) => {
-                        self.signals
-                            .tools_panel_keys
-                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
-                        return Ok(None);
-                    }
-                }
+                return self.execute_context_menu_item(menu.kind, idx).await;
             }
             let exit = self.redraw().await?;
             if exit.is_none() {
@@ -2894,11 +2960,7 @@ impl Viewer<'_> {
                 && mouse.y >= sb.row
                 && mouse.y < sb.row + sb.height
             {
-                let sidebar_panes: Vec<(Uuid, String)> = self
-                    .boxes
-                    .iter()
-                    .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
-                    .collect();
+                let sidebar_panes = self.sidebar_pane_entries();
                 match crate::screen::sidebar_hit_test(
                     sb,
                     mouse.x,
@@ -3017,15 +3079,27 @@ impl Viewer<'_> {
                         return Ok(None);
                     }
                     Some(crate::screen::SidebarHit::AgentPane(pane_id)) => {
-                        if self.panes.contains_key(&pane_id) && self.active != Some(pane_id) {
-                            self.active = Some(pane_id);
-                            self.require_pane_choice = false;
-                            self.arrangement_stopped_selection = None;
-                            let exit = self.redraw().await?;
-                            if exit.is_none() {
-                                self.resume_input()?;
+                        if self.panes.contains_key(&pane_id) {
+                            if self.active != Some(pane_id) {
+                                self.active = Some(pane_id);
+                                self.require_pane_choice = false;
+                                self.arrangement_stopped_selection = None;
+                                let exit = self.redraw().await?;
+                                if exit.is_none() {
+                                    self.resume_input()?;
+                                }
+                                return Ok(exit);
                             }
-                            return Ok(exit);
+                            return Ok(None);
+                        }
+                        if let Some(target_ws) = self
+                            .connection
+                            .visible_waiting_rows()
+                            .iter()
+                            .find(|r| r.target.pane_id == pane_id)
+                            .map(|r| r.target.workspace_id)
+                        {
+                            return self.switch_to(Destination::Workspace(target_ws)).await;
                         }
                         return Ok(None);
                     }
@@ -3925,11 +3999,7 @@ impl Viewer<'_> {
         let mut output =
             clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode, clear_screen);
         if let Some(sb) = sidebar_area {
-            let sidebar_panes: Vec<(Uuid, String)> = self
-                .boxes
-                .iter()
-                .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
-                .collect();
+            let sidebar_panes = self.sidebar_pane_entries();
             let waiting_panes: Vec<Uuid> = self
                 .connection
                 .visible_waiting_rows()
@@ -5827,11 +5897,7 @@ impl Viewer<'_> {
                     clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode, clear_screen);
                 let (sidebar_area, _, footer_row) = chrome_regions(size);
                 if let Some(sb) = sidebar_area {
-                    let sidebar_panes: Vec<(Uuid, String)> = self
-                        .boxes
-                        .iter()
-                        .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
-                        .collect();
+                    let sidebar_panes = self.sidebar_pane_entries();
                     let waiting_panes: Vec<Uuid> = self
                         .connection
                         .visible_waiting_rows()

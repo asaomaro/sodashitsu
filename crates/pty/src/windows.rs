@@ -8,7 +8,7 @@ use std::{
     ptr::{null, null_mut},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -171,6 +171,7 @@ pub struct Pty {
     pid: u32,
     cwd: PathBuf,
     geometry: Arc<Mutex<Geometry>>,
+    output_seq: Arc<AtomicU64>,
     handles: Arc<Mutex<ConPtyHandles>>,
     output_rx: mpsc::Receiver<Vec<u8>>,
     input_tx: mpsc::Sender<WriteJob>,
@@ -184,7 +185,11 @@ pub struct Pty {
 impl Pty {
     pub fn observation_probe(&self) -> ObservationProbe {
         ObservationProbe {
+            pid: self.pid,
             cwd: self.cwd.clone(),
+            geometry: Some(self.geometry.clone()),
+            output_seq: Some(self.output_seq.clone()),
+            exit_rx: Some(self.exit_rx.clone()),
         }
     }
 
@@ -360,11 +365,13 @@ impl Pty {
         let pending_bytes = Arc::new(AtomicUsize::new(0));
         let pending_chunks = Arc::new(AtomicUsize::new(0));
         let paused = Arc::new(AtomicBool::new(false));
+        let output_seq = Arc::new(AtomicU64::new(0));
 
         // Reader thread: reads ConPTY output pipe into async channel.
         let out_read_raw = out_read as usize;
         let chunk_cap = limits.chunk_bytes.max(1024);
         let paused_r = paused.clone();
+        let output_seq_reader = output_seq.clone();
         std::thread::spawn(move || {
             let h = out_read_raw as HANDLE;
             let mut buf = vec![0u8; chunk_cap];
@@ -385,6 +392,7 @@ impl Pty {
                 if !ok || read_n == 0 {
                     break;
                 }
+                output_seq_reader.fetch_add(1, Ordering::AcqRel);
                 if output_tx
                     .blocking_send(buf[..read_n as usize].to_vec())
                     .is_err()
@@ -487,6 +495,7 @@ impl Pty {
             pid,
             cwd,
             geometry: Arc::new(Mutex::new(spec.geometry)),
+            output_seq,
             handles,
             output_rx,
             input_tx,
@@ -709,7 +718,11 @@ impl Pty {
 
 #[derive(Clone)]
 pub struct ObservationProbe {
+    pid: u32,
     cwd: PathBuf,
+    geometry: Option<Arc<Mutex<Geometry>>>,
+    output_seq: Option<Arc<AtomicU64>>,
+    exit_rx: Option<watch::Receiver<Option<ExitReport>>>,
 }
 
 pub struct ObservationSample {
@@ -808,32 +821,55 @@ pub struct ProcessObservation {
 impl ObservationProbe {
     pub fn empty() -> Self {
         Self {
+            pid: 0,
             cwd: PathBuf::new(),
+            geometry: None,
+            output_seq: None,
+            exit_rx: None,
         }
     }
     pub fn native_launch_image(&self) -> Option<ProcessImage> {
         None
     }
     pub fn geometry(&self) -> Result<Geometry, ObservationError> {
-        Err(ObservationError::Unsupported)
+        self.geometry
+            .as_ref()
+            .and_then(|g| g.lock().ok().map(|v| *v))
+            .ok_or(ObservationError::Unsupported)
     }
     pub fn output_sequence(&self) -> Result<u64, ObservationError> {
-        Ok(0)
+        Ok(self
+            .output_seq
+            .as_ref()
+            .map(|s| s.load(Ordering::Acquire))
+            .unwrap_or(0))
     }
     pub fn resource_root_identity(
         &self,
         _deadline: Instant,
     ) -> Result<(u32, u64), ObservationError> {
-        Err(ObservationError::Unsupported)
+        if self.pid > 0 {
+            Ok((self.pid, self.pid as u64))
+        } else {
+            Err(ObservationError::Unsupported)
+        }
     }
     pub fn has_root_foreground(&self) -> bool {
-        false
+        self.exit_rx
+            .as_ref()
+            .is_some_and(|rx| rx.borrow().is_none())
     }
     pub fn root_shell_directory(
         &self,
         _deadline: Instant,
     ) -> Result<ProcessDirectory, ObservationError> {
-        Err(ObservationError::Unsupported)
+        if self.cwd.as_os_str().is_empty() {
+            return Err(ObservationError::Unsupported);
+        }
+        Ok(ProcessDirectory {
+            path: self.cwd.clone(),
+            identity: (0, 0),
+        })
     }
     pub fn root_shell_evidence(
         &self,
@@ -845,7 +881,11 @@ impl ObservationProbe {
         Ok(self.cwd.clone())
     }
     pub fn foreground(&self) -> Result<ForegroundStamp, ObservationError> {
-        Err(ObservationError::Unsupported)
+        if self.pid > 0 {
+            Ok(ForegroundStamp(self.pid))
+        } else {
+            Err(ObservationError::Unsupported)
+        }
     }
     pub fn sample(&self, _deadline: Instant) -> Result<ObservationSample, ObservationError> {
         Err(ObservationError::Unsupported)

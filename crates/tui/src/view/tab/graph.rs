@@ -776,6 +776,16 @@ impl Viewer<'_> {
                             );
                             if let Some(command) = command {
                                 self.send_graph_form(&mut active, command).await;
+                            } else if key == b'p' {
+                                // 1-key global pause/resume toggle (matches Herdr/TS behavior).
+                                let (close, cmd, _) = active.key(GraphKey::Key(b"\r".to_vec()), true);
+                                if let Some(cmd) = cmd {
+                                    self.send_graph_form(&mut active, cmd).await;
+                                }
+                                if close {
+                                    first = true;
+                                    break;
+                                }
                             }
                             form = Some(active);
                         }

@@ -26,6 +26,7 @@ Usage:
   sodactl notification list|test --url URL [--ca-file ABS]
   sodactl assistant status|enable|disable|ensure|stop --url URL [--ca-file ABS]
   sodactl desktop status|init|audio|checkpoints|monitors|identity|region|native-helper|mcp --url URL [--ca-file ABS]
+  sodactl worktree list|create|remove ... --url URL [--ca-file ABS]
   sodactl attach [--tab UUID | --pane UUID] --url URL
   sodactl exec ...   (alias for `sodactl work exec ...`)";
 
@@ -34,7 +35,7 @@ pub(super) fn matches(args: &[OsString]) -> bool {
         return false;
     };
     match first {
-        "snapshot" | "tab" | "notification" | "assistant" | "desktop" | "attach" => true,
+        "snapshot" | "tab" | "notification" | "assistant" | "desktop" | "worktree" | "attach" => true,
         "session" => args
             .get(1)
             .and_then(|a| a.to_str())
@@ -195,6 +196,24 @@ enum Parsed {
     },
     DesktopExtra {
         route: &'static str,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    WorktreeList {
+        path: String,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    WorktreeCreate {
+        repo_path: String,
+        branch: String,
+        base_branch: Option<String>,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    WorktreeRemove {
+        path: String,
+        force: bool,
         url: String,
         ca: Option<PathBuf>,
     },
@@ -607,6 +626,97 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                 }),
                 "monitors" => Ok(Parsed::DesktopExtra {
                     route: "api/v1/desktop/monitor-restore",
+                    url,
+                    ca,
+                }),
+                _ => Err(Failure::input(USAGE)),
+            }
+        }
+        "worktree" => {
+            let (sub, sub_rest) = rest.split_first().ok_or_else(|| Failure::input(USAGE))?;
+            let sub = sub.to_str().unwrap_or("");
+            if sub == "--help" || sub == "-h" {
+                return Ok(Parsed::Help);
+            }
+            let mut url = default_url_from_env();
+            let mut ca = None;
+            let mut path = None;
+            let mut branch = None;
+            let mut base_branch = None;
+            let mut force = false;
+            let mut iter = sub_rest.iter();
+            while let Some(arg) = iter.next() {
+                match arg.to_str() {
+                    Some("--url") => {
+                        url = iter
+                            .next()
+                            .and_then(|v| v.to_str())
+                            .ok_or_else(|| Failure::input(USAGE))?
+                            .to_owned();
+                    }
+                    Some("--ca-file") => {
+                        ca = Some(PathBuf::from(
+                            iter.next().ok_or_else(|| Failure::input(USAGE))?,
+                        ));
+                    }
+                    Some("--path") | Some("--repo") => {
+                        path = Some(
+                            iter.next()
+                                .and_then(|v| v.to_str())
+                                .ok_or_else(|| Failure::input(USAGE))?
+                                .to_owned(),
+                        );
+                    }
+                    Some("--branch") => {
+                        branch = Some(
+                            iter.next()
+                                .and_then(|v| v.to_str())
+                                .ok_or_else(|| Failure::input(USAGE))?
+                                .to_owned(),
+                        );
+                    }
+                    Some("--base") => {
+                        base_branch = Some(
+                            iter.next()
+                                .and_then(|v| v.to_str())
+                                .ok_or_else(|| Failure::input(USAGE))?
+                                .to_owned(),
+                        );
+                    }
+                    Some("--force") => force = true,
+                    Some(v) if !v.starts_with('-') => {
+                        if path.is_none() {
+                            path = Some(v.to_owned());
+                        } else if branch.is_none() {
+                            branch = Some(v.to_owned());
+                        } else {
+                            return Err(Failure::input(USAGE));
+                        }
+                    }
+                    _ => return Err(Failure::input(USAGE)),
+                }
+            }
+            let cwd_fallback = || {
+                std::env::current_dir()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| ".".to_owned())
+            };
+            match sub {
+                "list" => Ok(Parsed::WorktreeList {
+                    path: path.unwrap_or_else(cwd_fallback),
+                    url,
+                    ca,
+                }),
+                "create" => Ok(Parsed::WorktreeCreate {
+                    repo_path: path.unwrap_or_else(cwd_fallback),
+                    branch: branch.ok_or_else(|| Failure::input("missing --branch"))?,
+                    base_branch,
+                    url,
+                    ca,
+                }),
+                "remove" | "rm" => Ok(Parsed::WorktreeRemove {
+                    path: path.ok_or_else(|| Failure::input("missing worktree path"))?,
+                    force,
                     url,
                     ca,
                 }),
@@ -1301,6 +1411,51 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     reqwest::Method::POST,
                     &format!("api/v1/desktop/native-helper/{action}"),
                     Some(json!({ "viewerId": viewer_id })),
+                )
+                .await
+            }
+            Parsed::WorktreeList { path, url, ca } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/worktree/list",
+                    Some(json!({ "repoPath": path })),
+                )
+                .await
+            }
+            Parsed::WorktreeCreate {
+                repo_path,
+                branch,
+                base_branch,
+                url,
+                ca,
+            } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/worktree/create",
+                    Some(json!({
+                        "repoPath": repo_path,
+                        "branch": branch,
+                        "baseBranch": base_branch,
+                    })),
+                )
+                .await
+            }
+            Parsed::WorktreeRemove {
+                path,
+                force,
+                url,
+                ca,
+            } => {
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/worktree/remove",
+                    Some(json!({ "worktreePath": path, "force": force })),
                 )
                 .await
             }

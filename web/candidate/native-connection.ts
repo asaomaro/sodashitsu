@@ -517,8 +517,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     }
     if(method==='agent.start') {
       const input=params as ParamsOf<'agent.start'>;
-      if(input.args.length)throw new OperationError('invalid_input');
-      await startNativeAgent(client,input.paneId,input.kind,input.name);
+      await startNativeAgent(client,input.paneId,input.kind,input.name,()=>true,input.args);
       return {paneId:input.paneId,name:input.name,kind:input.kind} as ResultOf<M>;
     }
     if(method==='graph.get') return await graph.read() as ResultOf<M>;

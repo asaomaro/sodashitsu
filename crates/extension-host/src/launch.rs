@@ -40,7 +40,7 @@ pub enum PrepareError {
 impl std::fmt::Display for PrepareError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::UnsupportedPlatform => "launch preparation requires Linux",
+            Self::UnsupportedPlatform => "launch preparation is unsupported on this platform",
             Self::AbsolutePathRequired => "an absolute launch path is required",
             Self::InvalidNode => "configured Node candidate is not an executable file",
             Self::NodeIsSelf => "Node candidate is this executable",
@@ -73,7 +73,7 @@ const DROPPED: &[&str] = &[
 ];
 
 fn supported() -> Result<(), PrepareError> {
-    if cfg!(target_os = "linux") {
+    if cfg!(any(unix, windows)) {
         Ok(())
     } else {
         Err(PrepareError::UnsupportedPlatform)
@@ -85,7 +85,14 @@ fn project_path(value: &std::ffi::OsStr) -> OsString {
     // split_paths cannot introduce a separator into an entry on Linux.
     let safe = std::env::join_paths(absolute).expect("split PATH entries can be rejoined");
     if safe.is_empty() {
-        "/usr/local/bin:/usr/bin:/bin".into()
+        #[cfg(windows)]
+        {
+            r"C:\Windows\System32;C:\Windows".into()
+        }
+        #[cfg(not(windows))]
+        {
+            "/usr/local/bin:/usr/bin:/bin".into()
+        }
     } else {
         safe
     }
@@ -144,10 +151,12 @@ pub fn resolve_node(
     if !cwd.is_absolute() {
         return Err(PrepareError::AbsolutePathRequired);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let own = std::fs::metadata("/proc/self/exe")
+        let own_path = std::env::current_exe()
+            .map_err(|_| PrepareError::SelfIdentityUnavailable)?;
+        let own = std::fs::metadata(&own_path)
             .map_err(|_| PrepareError::SelfIdentityUnavailable)?;
         let candidate = |path: &std::path::Path| -> Result<PathBuf, PrepareError> {
             let resolved = std::fs::canonicalize(path).map_err(|_| PrepareError::InvalidNode)?;
@@ -188,7 +197,42 @@ pub fn resolve_node(
         }
         Err(PrepareError::NodeNotFound)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let own_path = std::env::current_exe()
+            .ok()
+            .and_then(|p| std::fs::canonicalize(p).ok());
+        let candidate = |path: &std::path::Path| -> Result<PathBuf, PrepareError> {
+            let resolved = std::fs::canonicalize(path).map_err(|_| PrepareError::InvalidNode)?;
+            if own_path.as_ref() == Some(&resolved) {
+                return Err(PrepareError::NodeIsSelf);
+            }
+            let meta = std::fs::metadata(&resolved).map_err(|_| PrepareError::InvalidNode)?;
+            if !meta.is_file() {
+                return Err(PrepareError::InvalidNode);
+            }
+            Ok(resolved)
+        };
+        if let Some(path) = configured {
+            if !path.is_absolute() {
+                return Err(PrepareError::AbsolutePathRequired);
+            }
+            return candidate(path);
+        }
+        let path = env
+            .get(std::ffi::OsStr::new("PATH"))
+            .ok_or(PrepareError::NodeNotFound)?;
+        for dir in std::env::split_paths(path) {
+            let dir = if dir.is_absolute() { dir } else { cwd.join(dir) };
+            for name in ["node.exe", "node.cmd", "node"] {
+                if let Ok(node) = candidate(&dir.join(name)) {
+                    return Ok(node);
+                }
+            }
+        }
+        Err(PrepareError::NodeNotFound)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (configured, env, scope);
         Err(PrepareError::UnsupportedPlatform)

@@ -12,9 +12,20 @@ use std::{
 };
 use tokio::time::Instant;
 
-const USAGE: &str = "Usage: sodactl agent integrations --url URL [--ca-file ABS] [--json]";
+const USAGE: &str = "\
+Usage: sodactl agent integrations --url URL [--ca-file ABS] [--json]
+       sodactl agent integrations install|uninstall claude|codex|copilot|agy|muse|grok|cursor --url URL [--ca-file ABS] [--json]";
+
+#[derive(Clone, Copy)]
+enum Action {
+    Status,
+    Install,
+    Uninstall,
+}
 
 struct Options {
+    action: Action,
+    kind: Option<String>,
     url: reqwest::Url,
     ca: Option<PathBuf>,
     json: bool,
@@ -22,22 +33,54 @@ struct Options {
 impl Options {
     fn parse(args: &[OsString]) -> Result<Self, Failure> {
         let invalid = || Failure::input(USAGE);
+        let (mut action, mut kind) = (Action::Status, None);
+        let mut iter = args.iter().peekable();
+        if let Some(first) = iter.peek().and_then(|v| v.to_str()) {
+            match first {
+                "install" => {
+                    iter.next();
+                    action = Action::Install;
+                    kind = Some(
+                        iter.next()
+                            .and_then(|v| v.to_str())
+                            .ok_or_else(invalid)?
+                            .to_owned(),
+                    );
+                }
+                "uninstall" => {
+                    iter.next();
+                    action = Action::Uninstall;
+                    kind = Some(
+                        iter.next()
+                            .and_then(|v| v.to_str())
+                            .ok_or_else(invalid)?
+                            .to_owned(),
+                    );
+                }
+                _ => {}
+            }
+        }
         let (mut url, mut ca, mut json) = (None, None, false);
-        let mut args = args.iter();
-        while let Some(arg) = args.next() {
+        while let Some(arg) = iter.next() {
             match arg.to_str() {
                 Some("--url") if url.is_none() => {
-                    url = Some(args.next().and_then(|v| v.to_str()).ok_or_else(invalid)?)
+                    url = Some(iter.next().and_then(|v| v.to_str()).ok_or_else(invalid)?)
                 }
                 Some("--ca-file") if ca.is_none() => {
-                    ca = Some(Path::new(args.next().ok_or_else(invalid)?))
+                    ca = Some(Path::new(iter.next().ok_or_else(invalid)?))
                 }
                 Some("--json") if !json => json = true,
                 _ => return Err(invalid()),
             }
         }
         let (url, ca) = client::server(url.ok_or_else(invalid)?, ca)?;
-        Ok(Self { url, ca, json })
+        Ok(Self {
+            action,
+            kind,
+            url,
+            ca,
+            json,
+        })
     }
 }
 fn table(status: &Status) -> String {
@@ -70,19 +113,39 @@ async fn fetch(options: Options) -> Result<String, Failure> {
     let server = Server::connect(options.url, options.ca).await?;
     let request = server.request(reqwest::Method::GET, "api/v1/ws")?;
     let mut socket = Socket::connect(request, &server.origin()).await?;
+    let (method, params) = match options.action {
+        Action::Status => (Method::AgentIntegrationsStatus, serde_json::json!({})),
+        Action::Install => (
+            Method::AgentHookChange,
+            serde_json::json!({
+                "kind": options.kind.as_deref().unwrap_or(""),
+                "action": "install",
+            }),
+        ),
+        Action::Uninstall => (
+            Method::AgentHookChange,
+            serde_json::json!({
+                "kind": options.kind.as_deref().unwrap_or(""),
+                "action": "uninstall",
+            }),
+        ),
+    };
     let reply = socket
-        .call(
-            Method::AgentIntegrationsStatus,
-            serde_json::json!({}),
-            Instant::now() + Duration::from_secs(10),
-        )
+        .call(method, params, Instant::now() + Duration::from_secs(10))
         .await
         .map_err(|error| match error {
             CallError::Rejected(code) if code == "authentication_required" => {
                 client::unauthorized()
             }
+            CallError::Rejected(code) => Failure::input(format!("rejected: {code}")),
             _ => client::network(),
         })?;
+    if !matches!(options.action, Action::Status) {
+        return Ok(format!(
+            "{}\n",
+            serde_json::to_string(&reply).map_err(|_| client::network())?
+        ));
+    }
     let status: Status = serde_json::from_value(reply).map_err(|_| client::network())?;
     if options.json {
         Ok(format!(

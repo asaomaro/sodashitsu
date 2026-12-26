@@ -13,9 +13,9 @@ function stage(value:unknown,interrupt:boolean):Stage {
   if(expected===null || (outcome==='written'?bytes!==expected:bytes>=expected))throw new ProtocolError();
   return {expected_bytes:expected,write:{outcome,bytes}};
 }
-export function startParams(target:AgentTarget,engine:string,name:string) {
+export function startParams(target:AgentTarget,engine:string,name:string,args:readonly string[]=[]) {
   if(!agentKinds.includes(engine as AgentKind))throw new ProtocolError();
-  return {...agentTarget(target),engine:engine as AgentKind,argv:[],name:agentName(name),name_wait_ms:30000};
+  return {...agentTarget(target),engine:engine as AgentKind,argv:[...args],name:agentName(name),name_wait_ms:30000};
 }
 export function startReceipt(value:unknown,target:AgentTarget,engine:AgentKind):StartReceipt {
   const v=object(value,['target','engine','interrupt','command','operation_id']), found=agentTarget(v.target), expected=agentTarget(target);

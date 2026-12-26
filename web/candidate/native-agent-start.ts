@@ -2,7 +2,7 @@ import {Client,OperationError} from '../src/client';
 import {agentKinds,type AgentTarget} from '../src/agent-observation';
 
 /** Starts once; a written command is not considered an observed agent. */
-export async function startNativeAgent(client:Client,pane:string,engine:string,name:string,owner:()=>boolean=()=>true):Promise<void> {
+export async function startNativeAgent(client:Client,pane:string,engine:string,name:string,owner:()=>boolean=()=>true,args:readonly string[]=[]):Promise<void> {
   const connection=client.connectionId, epoch=client.agentGeneration;
   const locate=()=>client.state?.snapshot.workspaces.find(workspace=>workspace.tabs.some(tab=>tab.panes.some(item=>item.id===pane&&item.content.kind==='terminal')));
   const workspace=locate();
@@ -11,7 +11,7 @@ export async function startNativeAgent(client:Client,pane:string,engine:string,n
   const status=await client.observeArrangementPaneStatus(pane,current);
   if(!current()||status.status!=='running'||!status.run_id)throw new OperationError('target_changed');
   const target:AgentTarget={workspace_id:workspace.id,pane_id:pane,run_id:status.run_id};
-  const receipt=await client.startAgent(target,engine,name,current);
+  const receipt=await client.startAgent(target,engine,name,current,args);
   if(receipt.interrupt.expected_bytes===null && receipt.interrupt.write.outcome==='unwritten' &&
       receipt.command.expected_bytes===null && receipt.command.write.outcome==='unwritten')throw new OperationError('agent_pane_busy');
   if(receipt.command.write.outcome==='partial'||receipt.command.write.outcome==='unknown'||receipt.interrupt.write.outcome==='partial'||receipt.interrupt.write.outcome==='unknown')throw new OperationError('outcome_unknown');

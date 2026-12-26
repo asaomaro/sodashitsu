@@ -19,6 +19,8 @@ mod limits;
 pub use limits::{ReadLimits, SharedInput};
 #[cfg(all(target_os = "linux", not(target_env = "uclibc")))]
 mod linux;
+#[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
+mod portable;
 
 pub const INPUT_LINES: usize = crate::flow::OUT_QUEUE_LINES;
 pub const INPUT_BYTES: usize = crate::flow::OUT_QUEUE_BYTES;
@@ -342,8 +344,7 @@ pub async fn spawn(spec: LaunchSpec) -> Result<Process, StartError> {
     }
     #[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
     {
-        let _ = spec;
-        Err(StartError::UnsupportedPlatform)
+        portable::spawn(spec, None)
     }
 }
 
@@ -356,8 +357,7 @@ pub async fn spawn_limited(spec: LaunchSpec, limits: ReadLimits) -> Result<Proce
     }
     #[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
     {
-        let _ = (spec, limits);
-        Err(StartError::UnsupportedPlatform)
+        portable::spawn(spec, Some(limits))
     }
 }
 
@@ -374,7 +374,6 @@ pub(crate) fn spawn_limited_now(
     }
     #[cfg(not(all(target_os = "linux", not(target_env = "uclibc"))))]
     {
-        let _ = (spec, limits);
-        Err(StartError::UnsupportedPlatform)
+        portable::spawn(spec, Some(limits))
     }
 }

@@ -69,6 +69,7 @@ pub enum Method {
     AgentSessionNoteDelete,
     AgentConversationSourceUnwatch,
     AgentIntegrationsStatus,
+    AgentHookChange,
     StateRead,
     GraphLinksGet,
     GraphLinksUpdate,
@@ -111,6 +112,11 @@ impl Method {
             }
             Self::AgentIntegrationsStatus => (
                 sodashitsu_protocol::agent_integrations::METHOD,
+                SMALL_REQUEST_BYTES,
+                SMALL_REQUEST_BYTES,
+            ),
+            Self::AgentHookChange => (
+                sodashitsu_protocol::agent_integrations::CHANGE_METHOD,
                 SMALL_REQUEST_BYTES,
                 SMALL_REQUEST_BYTES,
             ),

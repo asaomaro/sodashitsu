@@ -574,6 +574,12 @@ fn main() -> ExitCode {
             return voice::run(options);
         }
     }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    if let Some((command, options)) = args.split_first() {
+        if command == "voice" {
+            return voice::run(options);
+        }
+    }
     #[cfg(windows)]
     if let Some((command, options)) = args.split_first() {
         if command == "tui" {

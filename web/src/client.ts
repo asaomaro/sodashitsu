@@ -3136,8 +3136,8 @@ export class Client {
     if (aborted) throw new OperationError('agent_cancelled');
     return correlatedAgent(value, target);
   }
-  async startAgent(target:AgentTarget,engine:string,name:string,current:()=>boolean):Promise<StartReceipt> {
-    const params=startParams(target,engine,name),connection=this.localManagementConnection(),valid=()=>connection()&&current();
+  async startAgent(target:AgentTarget,engine:string,name:string,current:()=>boolean,args:readonly string[]=[]):Promise<StartReceipt> {
+    const params=startParams(target,engine,name,args),connection=this.localManagementConnection(),valid=()=>connection()&&current();
     if(!valid())throw new OperationError('stale_connection');
     let sent=false,result!:StartReceipt;
     try {

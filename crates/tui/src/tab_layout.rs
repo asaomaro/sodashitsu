@@ -275,31 +275,34 @@ fn divide(tree: &Layout, area: Area, panes: &mut Vec<PaneBox>) {
             second,
             ..
         } => {
+            let gap = usize::from(crate::screen::pane_gaps_enabled());
             let (a, b) = match direction {
                 Direction::Right => {
-                    let first = split_size(area.width, *ratio);
+                    let g = if area.width > MIN_SIDE * 2 + gap { gap } else { 0 };
+                    let first = split_size(area.width - g, *ratio);
                     (
                         Area {
                             width: first,
                             ..area
                         },
                         Area {
-                            column: area.column + first,
-                            width: area.width - first,
+                            column: area.column + first + g,
+                            width: area.width - first - g,
                             ..area
                         },
                     )
                 }
                 Direction::Down => {
-                    let first = split_size(area.height, *ratio);
+                    let g = if area.height > MIN_SIDE * 2 + gap { gap } else { 0 };
+                    let first = split_size(area.height - g, *ratio);
                     (
                         Area {
                             height: first,
                             ..area
                         },
                         Area {
-                            row: area.row + first,
-                            height: area.height - first,
+                            row: area.row + first + g,
+                            height: area.height - first - g,
                             ..area
                         },
                     )
