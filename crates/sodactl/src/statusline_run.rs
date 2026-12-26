@@ -153,8 +153,8 @@ mod linux {
     }
     fn reset(value: Option<&serde_json::Value>) -> Option<u64> {
         let sec = num(value, 100_000_000_000.0)?;
-        let ms = sec * 1000.0;
-        (ms.fract() == 0.0 && ms <= 100_000_000_000_000.0).then_some(ms as u64)
+        let ms = (sec * 1000.0).round();
+        (ms.is_finite() && (0.0..=100_000_000_000_000.0).contains(&ms)).then_some(ms as u64)
     }
     fn window(value: Option<&serde_json::Value>) -> Option<Window> {
         let obj = value?.as_object()?;

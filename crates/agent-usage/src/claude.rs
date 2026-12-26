@@ -1,4 +1,4 @@
-use crate::{READ_BYTES, lines, model, number, optional_number, timestamp};
+use crate::{READ_BYTES, lines, model, optional_number, timestamp};
 use serde_json::Value;
 use sodashitsu_protocol::agent_usage::{MAX_TOKENS, Model, Reading, State, Tokens, Usage};
 use std::collections::HashSet;
@@ -42,8 +42,8 @@ fn add_tokens(a: Tokens, b: Tokens) -> Option<Tokens> {
 }
 
 fn counts(value: &Value) -> Option<Tokens> {
-    let input = number(value, "input_tokens")?;
-    let output = number(value, "output_tokens")?;
+    let input = optional_number(value, "input_tokens")?;
+    let output = optional_number(value, "output_tokens")?;
     let cache_read = optional_number(value, "cache_read_input_tokens")?;
     let cache_write = optional_number(value, "cache_creation_input_tokens")?;
     let total = input
@@ -117,8 +117,10 @@ impl Claude {
         }
         *group = updated;
         self.seen.insert(id.to_owned());
-        self.updated_at = self.updated_at.max(timestamp(&event["timestamp"]));
-        if !subagent && let Some(model) = model(message.get("model")) {
+        let ts = timestamp(&event["timestamp"]);
+        let is_latest = ts.is_none() || ts >= self.updated_at;
+        self.updated_at = self.updated_at.max(ts);
+        if !subagent && is_latest && let Some(model) = model(message.get("model")) {
             self.model = Some(model);
         }
     }

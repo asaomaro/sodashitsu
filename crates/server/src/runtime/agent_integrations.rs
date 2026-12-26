@@ -229,7 +229,11 @@ fn trace(v: &Value) -> bool {
     {
         return true;
     }
-    [command, v.get("bash").and_then(Value::as_str)]
+    [
+        command,
+        v.get("bash").and_then(Value::as_str),
+        v.get("powershell").and_then(Value::as_str),
+    ]
         .into_iter()
         .flatten()
         .any(|s| {
@@ -260,6 +264,8 @@ fn exact(v: &Value, kind: usize, event: &str) -> bool {
         _ => {
             v.get("bash").and_then(Value::as_str)
                 == Some("sodactl agent report-hook --engine copilot")
+                && v.get("powershell").and_then(Value::as_str)
+                    == Some("sodactl agent report-hook --engine copilot")
         }
     }
 }
@@ -306,6 +312,8 @@ fn classify(root: &Value, kind: usize) -> HookStatus {
                 &["startup", "resume", "clear", "compact", "fork"],
             ),
             ("Notification", &["idle_prompt"]),
+            ("Stop", &[]),
+            ("PreToolUse", &["Agent", "Task"]),
             ("SessionEnd", &[]),
             ("UserPromptSubmit", &[]),
             ("SubagentStart", &[]),
@@ -446,8 +454,122 @@ fn hook(ctx: &Context, path: &Option<PathBuf>, kind: usize) -> HookStatus {
     } else if kind == 6 {
         grok_cursor_hooks::classify(&value, grok_cursor_hooks::Provider::Cursor)
     } else {
-        classify(&value, kind)
+        let status = classify(&value, kind);
+        if kind == 1 && status == HookStatus::Installed {
+            let cfg_ok = path
+                .parent()
+                .map(|p| p.join("config.toml"))
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .is_some_and(|s| codex_config_hooks_enabled(&s));
+            if !cfg_ok {
+                return HookStatus::NeedsUpdate;
+            }
+        }
+        status
     }
+}
+
+fn toml_table_header(line: &str) -> Option<&str> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('[') || trimmed.starts_with("[[") {
+        return None;
+    }
+    let without_comment = trimmed.split('#').next().unwrap_or(trimmed).trim();
+    if without_comment.starts_with('[') && without_comment.ends_with(']') {
+        Some(without_comment[1..without_comment.len() - 1].trim())
+    } else {
+        None
+    }
+}
+
+fn toml_key_val(line: &str) -> Option<(&str, &str)> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('[') {
+        return None;
+    }
+    let (key, rest) = trimmed.split_once('=')?;
+    let val = rest.split('#').next().unwrap_or(rest).trim();
+    Some((key.trim(), val))
+}
+
+fn codex_config_hooks_enabled(content: &str) -> bool {
+    let mut in_features = false;
+    let mut hooks_val: Option<bool> = None;
+    let mut legacy_val: Option<bool> = None;
+    for line in content.lines() {
+        if let Some(table) = toml_table_header(line) {
+            in_features = table == "features";
+            continue;
+        }
+        if !in_features {
+            continue;
+        }
+        if let Some((key, val)) = toml_key_val(line) {
+            if key == "hooks" {
+                hooks_val = Some(val == "true");
+            } else if key == "codex_hooks" {
+                legacy_val = Some(val == "true");
+            }
+        }
+    }
+    hooks_val.or(legacy_val).unwrap_or(false)
+}
+
+fn build_codex_config_with_hooks(content: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_features = false;
+    let mut saw_features = false;
+    let mut wrote_hooks = false;
+    for line in content.lines() {
+        if let Some(table) = toml_table_header(line) {
+            if in_features && !wrote_hooks {
+                out.push("hooks = true".to_owned());
+                wrote_hooks = true;
+            }
+            in_features = table == "features";
+            if in_features {
+                saw_features = true;
+            }
+            out.push(line.to_owned());
+            continue;
+        }
+        if in_features {
+            if let Some((key, _)) = toml_key_val(line) {
+                if key == "codex_hooks" {
+                    // Replace deprecated key with `hooks = true` once.
+                    if !wrote_hooks {
+                        out.push("hooks = true".to_owned());
+                        wrote_hooks = true;
+                    }
+                    continue;
+                }
+                if key == "hooks" {
+                    if !wrote_hooks {
+                        out.push("hooks = true".to_owned());
+                        wrote_hooks = true;
+                    }
+                    continue;
+                }
+            }
+        }
+        out.push(line.to_owned());
+    }
+    if in_features && !wrote_hooks {
+        out.push("hooks = true".to_owned());
+        wrote_hooks = true;
+    }
+    if !saw_features {
+        if !out.is_empty() && !out.last().is_some_and(|l| l.trim().is_empty()) {
+            out.push(String::new());
+        }
+        out.push("[features]".to_owned());
+        out.push("hooks = true".to_owned());
+    }
+    let mut joined = out.join("\n");
+    if !joined.ends_with('\n') {
+        joined.push('\n');
+    }
+    joined
 }
 fn paths_for(sources: &RootSources) -> Option<statusline_workflow::Paths> {
     let settings = sources.files[0].clone()?;
@@ -508,13 +630,15 @@ pub(super) async fn change_core_hook(
                         .or_insert_with(|| serde_json::json!({}))
                         .as_object_mut()
                         .ok_or_else(invalid)?;
-                    for ev in [
-                        "SessionStart",
-                        "Notification",
-                        "SessionEnd",
-                        "UserPromptSubmit",
-                        "SubagentStart",
-                        "SubagentStop",
+                    for (ev, matcher_val) in [
+                        ("SessionStart", None),
+                        ("Notification", None),
+                        ("Stop", None),
+                        ("PreToolUse", Some("Agent|Task")),
+                        ("SessionEnd", None),
+                        ("UserPromptSubmit", None),
+                        ("SubagentStart", None),
+                        ("SubagentStop", None),
                     ] {
                         if !install && !hooks.contains_key(ev) {
                             continue;
@@ -531,7 +655,12 @@ pub(super) async fn change_core_hook(
                                 .is_some_and(|h| h.iter().any(trace))
                         });
                         if install {
-                            arr.push(serde_json::json!({ "hooks": [cmd.clone()] }));
+                            let entry = if let Some(m) = matcher_val {
+                                serde_json::json!({ "matcher": m, "hooks": [cmd.clone()] })
+                            } else {
+                                serde_json::json!({ "hooks": [cmd.clone()] })
+                            };
+                            arr.push(entry);
                         } else if arr.is_empty() {
                             hooks.remove(ev);
                         }
@@ -578,29 +707,23 @@ pub(super) async fn change_core_hook(
                         }
                     }
                     if install {
-                        // Ensure `[features] codex_hooks = true` in sibling `config.toml` (herdr parity).
+                        // Ensure `[features] hooks = true` in sibling `config.toml` (herdr parity).
                         let cfg_path = parent.join("config.toml");
-                        if !cfg_path.is_symlink() {
-                            let existing_cfg =
-                                std::fs::read_to_string(&cfg_path).unwrap_or_default();
-                            if !existing_cfg.contains("codex_hooks") {
-                                let updated = if existing_cfg.contains("[features]") {
-                                    existing_cfg.replacen(
-                                        "[features]",
-                                        "[features]\ncodex_hooks = true",
-                                        1,
-                                    )
-                                } else if existing_cfg.is_empty() {
-                                    "[features]\ncodex_hooks = true\n".to_owned()
-                                } else {
-                                    format!(
-                                        "{}\n\n[features]\ncodex_hooks = true\n",
-                                        existing_cfg.trim_end()
-                                    )
-                                };
-                                let _ = std::fs::create_dir_all(parent);
-                                let _ = std::fs::write(&cfg_path, updated);
-                            }
+                        if cfg_path.is_symlink() {
+                            return Err(invalid());
+                        }
+                        let existing_cfg = match std::fs::read_to_string(&cfg_path) {
+                            Ok(s) => s,
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                            Err(_) => return Err(invalid()),
+                        };
+                        let updated = build_codex_config_with_hooks(&existing_cfg);
+                        std::fs::create_dir_all(parent).map_err(|_| invalid())?;
+                        let tmp = parent.join(format!(".config.toml.{}.tmp", uuid::Uuid::new_v4()));
+                        std::fs::write(&tmp, updated.as_bytes()).map_err(|_| invalid())?;
+                        if std::fs::rename(&tmp, &cfg_path).is_err() {
+                            let _ = std::fs::remove_file(&tmp);
+                            return Err(invalid());
                         }
                     }
                 }

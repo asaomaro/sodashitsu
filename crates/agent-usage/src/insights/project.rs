@@ -402,7 +402,9 @@ pub(crate) fn muse_events(
     events: &mut Vec<Event>,
 ) {
     let mut cursor = cursor.clone();
-    cursor.model = "不明".into();
+    if cursor.model.is_empty() {
+        cursor.model = "不明".into();
+    }
     for tool in projection.tools {
         let payload = match tool.payload {
             super::MuseToolPayload::Tool {
@@ -499,9 +501,9 @@ pub(crate) fn provider_line(
             }
         }
         Kind::Agy => {
-            cursor.model = crate::model(row.get("model"))
-                .map(|m| m.as_str().to_owned())
-                .unwrap_or_else(|| "不明".into());
+            if let Some(m) = crate::model(row.get("model")) {
+                cursor.model = m.as_str().to_owned();
+            }
             if let Some(cwd) = row["cwd"].as_str() {
                 safe_project(session, cwd);
             }
@@ -524,10 +526,9 @@ pub(crate) fn provider_line(
                 }
             }
             if let Some(v) = crate::agy::numeric_row(row) {
-                cursor.model = v
-                    .model
-                    .map(|m| m.as_str().to_owned())
-                    .unwrap_or_else(|| "不明".into());
+                if let Some(m) = v.model {
+                    cursor.model = m.as_str().to_owned();
+                }
                 session.first_observed_ms = Some(
                     session
                         .first_observed_ms
@@ -639,6 +640,9 @@ pub(crate) fn line(
         Kind::Claude => {
             let m = &row["message"];
             if row["type"] == "assistant" {
+                if m["model"] == "<synthetic>" {
+                    return;
+                }
                 if let Some(m) = model(&m["model"]) {
                     cursor.model = m;
                 }
@@ -831,6 +835,9 @@ fn codex(session: &Session, cursor: &mut Cursor, row: &Value, events: &mut Vec<E
         }
     }
     if row["type"] == "event_msg" && p["type"] == "token_count" {
+        if p["info"].is_null() || p["info"]["total_token_usage"].is_null() {
+            return;
+        }
         let u = &p["info"]["total_token_usage"];
         if let (Some(input), Some(output), Some(cache_read)) = (
             number(u.get("input_tokens")),

@@ -294,11 +294,18 @@ fn compile(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
 }
 
 fn compile_sources(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
+    const MAX_RULES_PER_MANIFEST: usize = 128;
     let mut ids = BTreeSet::new();
     let mut rules = Vec::new();
     for source in sources {
         let manifest = toml::from_str::<Manifest>(source).ok()?;
-        if manifest.id != id || manifest.rules.is_empty() {
+        let id_matches = manifest.id == id
+            || (id == "agy" && manifest.id == "antigravity")
+            || (id == "copilot" && manifest.id == "github-copilot");
+        if !id_matches
+            || manifest.rules.is_empty()
+            || manifest.rules.len() > MAX_RULES_PER_MANIFEST
+        {
             return None;
         }
         for raw in manifest.rules {

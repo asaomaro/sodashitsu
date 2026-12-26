@@ -4,9 +4,9 @@ use sodashitsu_persist::{Result, operation::Context};
 use sodashitsu_protocol::agent_usage::Reading;
 use std::path::{Path, PathBuf};
 
-const PARENT_BYTES: usize = 2 * 1024 * 1024;
+const PARENT_BYTES: usize = 4 * 1024 * 1024;
 const CHILD_BYTES: usize = 512 * 1024;
-const MAX_CHILDREN: usize = 16;
+const MAX_CHILDREN: usize = 64;
 
 pub(super) fn latest<'op>(
     context: &'op Context,
@@ -73,8 +73,20 @@ fn prefix(
     let wanted = (metadata.len as usize)
         .min(limit)
         .min(READ_BYTES - search.bytes);
-    search.partial |= metadata.len > wanted as u64;
-    let data = search.window(context, &file, 0, wanted)?;
+    let truncated = metadata.len > wanted as u64;
+    search.partial |= truncated;
+    let offset = if truncated {
+        metadata.len - wanted as u64
+    } else {
+        0
+    };
+    let mut data = search.window(context, &file, offset, wanted)?;
+    if truncated
+        && let Some(ref mut bytes) = data
+        && let Some(nl) = bytes.iter().position(|&b| b == b'\n')
+    {
+        bytes.drain(..=nl);
+    }
     if !still_named(context, search, parent, name, metadata)? {
         return Ok(None);
     }

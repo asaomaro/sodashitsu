@@ -17,6 +17,8 @@ pub struct Window {
     pub window_minutes: Option<f64>,
     pub used_usd: Option<f64>,
     pub limit_usd: Option<f64>,
+    #[serde(default)]
+    pub stale: bool,
 }
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Account {
@@ -75,6 +77,7 @@ mod tests {
                     window_minutes: Some(300.0),
                     used_usd: None,
                     limit_usd: None,
+                    stale: false,
                 }],
             }],
             partial: false,

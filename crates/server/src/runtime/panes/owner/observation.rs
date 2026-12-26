@@ -52,6 +52,7 @@ pub(super) struct Activity {
     revision: AtomicU64,
     pub(super) manual_input: AtomicU64,
     pub(super) manual_input_gate: std::sync::Mutex<()>,
+    pub(super) fast_recheck: std::sync::atomic::AtomicBool,
     graph: AtomicU64,
     resume_epoch: AtomicU64,
     resume: std::sync::Mutex<Option<ResumeCandidate>>,
@@ -405,6 +406,10 @@ impl Observation {
             .store(self.revision().saturating_add(1), Ordering::Release);
     }
 
+    pub(super) fn manual_input_generation(&self) -> u64 {
+        self.activity.manual_input.load(Ordering::Acquire)
+    }
+
     pub(super) fn revision(&self) -> u64 {
         self.activity.revision()
     }
@@ -753,10 +758,19 @@ impl Observation {
         }
         let generation = self.activity.graph_generation();
         let now = Instant::now();
+        let min_interval = if self
+            .tracker
+            .as_ref()
+            .is_some_and(|t| t.needs_fast_recheck(now))
+        {
+            std::time::Duration::from_millis(100)
+        } else {
+            agents::RUN_INTERVAL
+        };
         if self.pending.is_some()
             || self
                 .last_start
-                .is_some_and(|last| now.duration_since(last) < agents::RUN_INTERVAL)
+                .is_some_and(|last| now.duration_since(last) < min_interval)
         {
             return Err(Failure::Busy);
         }
@@ -1270,13 +1284,25 @@ impl Observation {
                             agent.kind(),
                             &pending.display_screen,
                         );
-                        tracker.adopt_display_judgment(
-                            agent,
+                        let is_unknown = matches!(
                             judgment,
-                            pending.captured,
-                            pending.observed_at,
+                            sodashitsu_agent_observation::DisplayJudgment::State {
+                                state: sodashitsu_agent_observation::State::Unknown,
+                                ..
+                            }
                         );
+                        if !agent.kind().full_lifecycle_hook_authority() || !is_unknown {
+                            tracker.adopt_display_judgment(
+                                agent,
+                                judgment,
+                                pending.captured,
+                                pending.observed_at,
+                            );
+                        }
                     }
+                    self.activity
+                        .fast_recheck
+                        .store(tracker.needs_fast_recheck(Instant::now()), Ordering::Release);
                     if graph_current
                         && pending.graph_generation.enabled()
                         && !pending.target.is_graph_input()

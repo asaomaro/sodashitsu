@@ -34,7 +34,7 @@ pub(super) struct FinalPane {
 }
 enum Control {
     BindTheme(ThemeBinding),
-    AutoResumeInput(Vec<u8>),
+    AutoResumeInput(Option<u64>, Vec<u8>),
     #[cfg(all(test, target_os = "linux"))]
     InternalStop(oneshot::Sender<()>),
     #[cfg(all(test, target_os = "linux"))]
@@ -706,6 +706,12 @@ impl BindingRun {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
+    pub(in crate::runtime::panes) fn needs_fast_recheck(&self) -> bool {
+        self.activity
+            .fast_recheck
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
     pub(in crate::runtime) fn lock_manual_input_generation(
         &self,
         generation: u64,
@@ -1299,16 +1305,25 @@ impl Handle {
     }
 
     pub(super) fn send_auto_resume(&self, bytes: Vec<u8>) {
+        use std::sync::atomic::Ordering;
         let send = self.send.clone();
         let probe = self.directory_probe.clone();
+        let activity = self.activity.clone();
+        let input_epoch = self.activity.manual_input.load(Ordering::Acquire);
         tokio::spawn(async move {
             // Wait for the spawned shell to settle and hold foreground (herdr `pane_shell_is_idle` parity).
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            if activity.manual_input.load(Ordering::Acquire) != input_epoch {
+                return;
+            }
             #[cfg(target_os = "linux")]
             {
                 let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(2600);
                 let mut ready = false;
                 while tokio::time::Instant::now() < deadline {
+                    if activity.manual_input.load(Ordering::Acquire) != input_epoch {
+                        return;
+                    }
                     if probe.has_root_foreground() {
                         ready = true;
                         break;
@@ -1324,14 +1339,23 @@ impl Handle {
                 let _ = probe;
                 tokio::time::sleep(std::time::Duration::from_millis(600)).await;
             }
-            let _ = send.try_send(Control::AutoResumeInput(bytes));
+            if activity.manual_input.load(Ordering::Acquire) != input_epoch {
+                return;
+            }
+            let _ = send.try_send(Control::AutoResumeInput(Some(input_epoch), bytes));
         });
     }
 
     pub(super) fn send_input_now(&self, bytes: Vec<u8>) -> Result<()> {
         self.send
-            .try_send(Control::AutoResumeInput(bytes))
+            .try_send(Control::AutoResumeInput(None, bytes))
             .map_err(control_error)
+    }
+
+    pub(super) fn needs_fast_recheck(&self) -> bool {
+        self.activity
+            .fast_recheck
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub(super) fn approval_recipient(&self) -> ApprovalRecipient {
@@ -3321,8 +3345,11 @@ async fn run(
                     Some(Control::ResumeHandoff) => {
                         pty.resume();
                     }
-                    Some(Control::AutoResumeInput(bytes)) => {
-                        if !bytes.is_empty() && bytes.len() <= 4096 {
+                    Some(Control::AutoResumeInput(expected_epoch, bytes)) => {
+                        let cancelled = expected_epoch.is_some_and(|e| {
+                            observation.manual_input_generation() != e
+                        });
+                        if !cancelled && !bytes.is_empty() && bytes.len() <= 4096 {
                             let _ = prompt.enqueue_manual(&pty, &bytes);
                         }
                     }
@@ -3476,7 +3503,7 @@ async fn run(
             Control::Info(reply) => {
                 let _ = reply.send(Err(Error::Closed));
             }
-            Control::AutoResumeInput(_) => {}
+            Control::AutoResumeInput(_, _) => {}
             Control::Input(_, _, reply) => {
                 let _ = reply.send(Err(Error::Conflict));
             }

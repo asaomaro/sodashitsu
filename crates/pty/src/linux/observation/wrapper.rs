@@ -56,21 +56,20 @@ pub(super) fn identify_with_eof(
         return (script.file_name() == Some(OsStr::new("hermes")))
             .then_some(RuntimeWrapper::Hermes);
     }
-    let mut system_ca = false;
     let mut candidate = first;
-    for _ in 0..8 {
-        if candidate == b"--use-system-ca" {
-            system_ca = true;
+    for _ in 0..16 {
+        if candidate == b"--" {
             candidate = args.next()?;
-        } else if matches!(candidate, b"-r" | b"--require" | b"--import" | b"--loader") {
+            break;
+        } else if matches!(candidate, b"-e" | b"--eval" | b"-p" | b"--print") {
+            return None;
+        } else if matches!(
+            candidate,
+            b"-r" | b"--require" | b"--import" | b"--loader" | b"--conditions" | b"-C"
+        ) {
             let _flag_val = args.next()?;
             candidate = args.next()?;
-        } else if candidate.starts_with(b"--no-warnings")
-            || candidate.starts_with(b"--experimental-")
-            || candidate.starts_with(b"--require=")
-            || candidate.starts_with(b"--import=")
-            || candidate.starts_with(b"--loader=")
-        {
+        } else if candidate.starts_with(b"-") {
             candidate = args.next()?;
         } else {
             break;
@@ -80,13 +79,12 @@ pub(super) fn identify_with_eof(
 
     if node
         && launcher == b"node"
-        && !system_ca
         && (script.ends_with("bin/bob") || script.ends_with("bobshell/dist/bob.js"))
     {
         return Some(RuntimeWrapper::Bob);
     }
 
-    if !system_ca {
+    {
         let known = [
             (
                 "node_modules/@earendil-works/pi-coding-agent/dist/cli.js",
@@ -133,7 +131,13 @@ pub(super) fn identify_with_eof(
             }
         }
         if let Some(base) = script.file_name().and_then(|n| n.to_str()) {
-            match base {
+            let low = base.to_ascii_lowercase();
+            let stem = low
+                .strip_suffix(".mjs")
+                .or_else(|| low.strip_suffix(".cjs"))
+                .or_else(|| low.strip_suffix(".js"))
+                .unwrap_or(&low);
+            match stem {
                 "pi" => return Some(RuntimeWrapper::Pi),
                 "omp" => return Some(RuntimeWrapper::Omp),
                 "mastracode" => return Some(RuntimeWrapper::Mastracode),

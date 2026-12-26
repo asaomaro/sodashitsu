@@ -20,7 +20,7 @@ fn counts(value: &Value) -> Option<Tokens> {
         Some(_) => Some(number(value, "reasoning_output_tokens")?),
     };
     Some(Tokens {
-        input: input.checked_sub(cache_read)?.checked_sub(cache_write)?,
+        input: input.saturating_sub(cache_read).saturating_sub(cache_write),
         output: number(value, "output_tokens")?,
         cache_read,
         cache_write,

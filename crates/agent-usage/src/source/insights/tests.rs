@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use crate::{
     insights::{Payload, Positions},
     source::tests::{Temporary, run},

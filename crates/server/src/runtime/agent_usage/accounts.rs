@@ -102,7 +102,7 @@ fn key(home: &Path) -> Option<String> {
     }
     Some(out)
 }
-fn window(raw: CodexLimitWindow, primary: bool) -> Window {
+fn window(raw: CodexLimitWindow, primary: bool, now: u64) -> Window {
     let label = match raw.window_minutes {
         Some(value) if value == 300.0 => "5 時間".into(),
         Some(value) if value == 10080.0 => "週".into(),
@@ -112,13 +112,16 @@ fn window(raw: CodexLimitWindow, primary: bool) -> Window {
         None if primary => "主の枠".into(),
         None => "副の枠".into(),
     };
+    let resets_at_ms = raw.resets_at_ms.filter(|v| *v <= 9_007_199_254_740_991.0);
+    let stale = resets_at_ms.is_some_and(|r| r <= now as f64);
     Window {
         label,
         used_percent: raw.used_percent,
-        resets_at_ms: raw.resets_at_ms.filter(|v| *v <= 9_007_199_254_740_991.0),
+        resets_at_ms,
         window_minutes: raw.window_minutes.filter(|v| *v <= 9_007_199_254_740_991.0),
         used_usd: None,
         limit_usd: None,
+        stale,
     }
 }
 fn project(
@@ -143,10 +146,10 @@ fn project(
         if let Some(key) = identity {
             let mut windows = Vec::new();
             if let Some(primary) = limits.primary {
-                windows.push(window(primary, true));
+                windows.push(window(primary, true, now));
             }
             if let Some(secondary) = limits.secondary {
-                windows.push(window(secondary, false));
+                windows.push(window(secondary, false, now));
             }
             accounts.push(Account {
                 key,
@@ -243,13 +246,15 @@ impl ClaudeStore {
         let mut windows = Vec::new();
         let basic =
             |label: &str, minutes: f64, value: &sodashitsu_protocol::agent_usage_report::Window| {
+                let resets_at_ms = value.resets_at_ms.map(|n| n as f64);
                 Window {
                     label: label.into(),
                     used_percent: value.used_percent,
-                    resets_at_ms: value.resets_at_ms.map(|n| n as f64),
+                    resets_at_ms,
                     window_minutes: Some(minutes),
                     used_usd: None,
                     limit_usd: None,
+                    stale: resets_at_ms.is_some_and(|r| r <= now as f64),
                 }
             };
         if let Some(value) = &report.five_hour {
@@ -259,13 +264,15 @@ impl ClaudeStore {
             windows.push(basic("週", 10080.0, value));
         }
         if let Some(value) = &report.spend_limit {
+            let resets_at_ms = value.resets_at_ms.map(|n| n as f64);
             windows.push(Window {
                 label: "組織の枠".into(),
                 used_percent: value.used_percent,
-                resets_at_ms: value.resets_at_ms.map(|n| n as f64),
+                resets_at_ms,
                 window_minutes: None,
                 used_usd: value.used_usd,
                 limit_usd: value.limit_usd,
+                stale: resets_at_ms.is_some_and(|r| r <= now as f64),
             });
         }
         let Ok(mut state) = self.state.lock() else {
@@ -477,6 +484,12 @@ impl ClaudeStore {
             result.partial = true;
             return result;
         };
+        let now = now_ms().unwrap_or(result.observed_at_ms);
+        for account in &mut result.accounts {
+            for w in &mut account.windows {
+                w.stale = w.resets_at_ms.is_some_and(|r| r <= now as f64);
+            }
+        }
         let multiple = state.accounts.len() > 1;
         for entry in &state.accounts {
             if result.accounts.len() >= sodashitsu_protocol::agent_usage_accounts::MAX_ACCOUNTS {
@@ -484,6 +497,9 @@ impl ClaudeStore {
                 break;
             }
             let mut account = entry.account.clone();
+            for w in &mut account.windows {
+                w.stale = w.resets_at_ms.is_some_and(|r| r <= now as f64);
+            }
             if multiple {
                 account.label = format!(
                     "Claude Code ({})",

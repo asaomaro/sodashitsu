@@ -561,6 +561,10 @@ impl Slot {
             && self.handle.as_ref().is_some_and(Handle::accepts_invocation)
     }
 
+    fn needs_fast_recheck(&self) -> bool {
+        !self.stop_pending && self.handle.as_ref().is_some_and(Handle::needs_fast_recheck)
+    }
+
     fn quota_verdict(
         &self,
         run: Uuid,
@@ -1872,7 +1876,15 @@ impl State {
                 }
             }
         }
-        if candidates.len() == 1 {
+        let any_fast = candidates.keys().any(|pane_id| {
+            self.slots
+                .get(pane_id)
+                .is_some_and(Slot::needs_fast_recheck)
+        });
+        if any_fast {
+            self.display_due =
+                Some(tokio::time::Instant::now() + std::time::Duration::from_millis(100));
+        } else if candidates.len() == 1 {
             self.display_due =
                 Some(tokio::time::Instant::now() + crate::runtime::agents::RUN_INTERVAL * 2);
         } else if candidates.len() > 16 {
@@ -1882,14 +1894,22 @@ impl State {
             self.display_due =
                 Some(tokio::time::Instant::now() + std::time::Duration::from_millis(135));
         }
-        let selected = self
-            .display_last
-            .and_then(|last| {
-                candidates
-                    .range((std::ops::Bound::Excluded(last), std::ops::Bound::Unbounded))
-                    .next()
+        let selected = candidates
+            .iter()
+            .find(|(pane_id, _)| {
+                self.slots
+                    .get(pane_id)
+                    .is_some_and(Slot::needs_fast_recheck)
             })
-            .or_else(|| candidates.first_key_value());
+            .or_else(|| {
+                self.display_last
+                    .and_then(|last| {
+                        candidates
+                            .range((std::ops::Bound::Excluded(last), std::ops::Bound::Unbounded))
+                            .next()
+                    })
+                    .or_else(|| candidates.first_key_value())
+            });
         let Some((pane_id, (pane, caller, grant, scope))) = selected else {
             return;
         };

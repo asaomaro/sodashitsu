@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use crate::source::tests::{Temporary, run};
 use serde_json::json;
 use std::{fs, os::unix::fs::symlink};
