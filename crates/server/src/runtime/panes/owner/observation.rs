@@ -1245,7 +1245,20 @@ impl Observation {
                     };
                     tracker.adopt_process(prepared);
                     if let Some(agent) = value.agent() {
-                        tracker.adopt_display(agent, pending.captured, pending.observed_at);
+                        if let Some(screen) = pending.screen.as_ref() {
+                            let judgment = sodashitsu_agent_observation::detect_display(
+                                agent.kind(),
+                                screen,
+                            );
+                            tracker.adopt_display_judgment(
+                                agent,
+                                judgment,
+                                pending.captured,
+                                pending.observed_at,
+                            );
+                        } else {
+                            tracker.adopt_display(agent, pending.captured, pending.observed_at);
+                        }
                     }
                     if graph_current
                         && pending.graph_generation.enabled()

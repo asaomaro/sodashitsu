@@ -330,3 +330,77 @@ fn added_profiles_recognize_explicit_idle_evidence() {
         );
     }
 }
+
+#[test]
+fn herdr_display_engine_compiles_claude_and_codex_and_uses_idle_fallback() {
+    assert!(compile("claude", CLAUDE).is_some());
+    assert!(compile("codex", CODEX).is_some());
+
+    // DEFAULT_KNOWN_AGENT_IDLE_FALLBACK: no rule matched -> idle (plain, visible_idle = false)
+    for kind in [Kind::Claude, Kind::Codex, Kind::Agy] {
+        assert_eq!(
+            detect_display_manifest(kind, &lines(&["ordinary output"]), "", ""),
+            DisplayJudgment::State {
+                state: State::Idle,
+                visible_idle: false,
+                visible_working: false,
+                visible_blocker: false,
+            },
+            "{kind:?}"
+        );
+    }
+
+    // Codex working via screen fallback & OSC title spinner
+    assert_eq!(
+        detect_display_manifest(
+            Kind::Codex,
+            &lines(&["• Working (12s • esc to interrupt)"]),
+            "",
+            ""
+        ),
+        DisplayJudgment::State {
+            state: State::Working,
+            visible_idle: false,
+            visible_working: true,
+            visible_blocker: false,
+        }
+    );
+    assert_eq!(
+        detect_display_manifest(Kind::Codex, &[], "⠋ codex", ""),
+        DisplayJudgment::State {
+            state: State::Working,
+            visible_idle: false,
+            visible_working: true,
+            visible_blocker: false,
+        }
+    );
+    // Codex OSC title idle
+    assert_eq!(
+        detect_display_manifest(Kind::Codex, &[], "codex", ""),
+        DisplayJudgment::State {
+            state: State::Idle,
+            visible_idle: true,
+            visible_working: false,
+            visible_blocker: false,
+        }
+    );
+    // Claude working via OSC title & skip_state_update on transcript viewer
+    assert_eq!(
+        detect_display_manifest(Kind::Claude, &[], "⠋ claude", ""),
+        DisplayJudgment::State {
+            state: State::Working,
+            visible_idle: false,
+            visible_working: true,
+            visible_blocker: false,
+        }
+    );
+    assert_eq!(
+        detect_display_manifest(
+            Kind::Claude,
+            &lines(&["Showing detailed transcript", "? for shortcuts"]),
+            "",
+            ""
+        ),
+        DisplayJudgment::Skip
+    );
+}

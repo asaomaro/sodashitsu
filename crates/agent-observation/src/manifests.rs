@@ -6,6 +6,12 @@ use regex::Regex;
 use serde::Deserialize;
 use std::{borrow::Cow, collections::BTreeSet, sync::OnceLock};
 
+const CLAUDE: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/claude.toml"
+)];
+const CODEX: &[&str] = &[include_str!(
+    "../../../third_party/herdr/agent-detection/codex.toml"
+)];
 const PI: &[&str] = &[include_str!(
     "../../../third_party/herdr/agent-detection/pi.toml"
 )];
@@ -75,13 +81,21 @@ const CURSOR: &[&str] = &[include_str!(
 fn detect(kind: Kind, lines: &[String], title: &str, progress: &str) -> Evidence {
     detect_extended(kind, lines, title, progress, true)
 }
-pub(crate) fn detect_extended(
-    kind: Kind,
-    lines: &[String],
-    title: &str,
-    progress: &str,
-    extended_available: bool,
-) -> Evidence {
+/// Canonical herdr display-state evaluation result (`da6bcd5` `src/detect/manifest.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayJudgment {
+    Skip,
+    State {
+        state: State,
+        visible_idle: bool,
+        visible_working: bool,
+        visible_blocker: bool,
+    },
+}
+
+fn rules_for(kind: Kind) -> Option<&'static [Rule]> {
+    static CLAUDE_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
+    static CODEX_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static BOB_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static COPILOT_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static AGY_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
@@ -104,6 +118,8 @@ pub(crate) fn detect_extended(
     static LETTA_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     static MAKI_RULES: OnceLock<Option<Vec<Rule>>> = OnceLock::new();
     let (cache, id, sources) = match kind {
+        Kind::Claude => (&CLAUDE_RULES, "claude", CLAUDE),
+        Kind::Codex => (&CODEX_RULES, "codex", CODEX),
         Kind::Pi => (&PI_RULES, "pi", PI),
         Kind::Gemini => (&GEMINI_RULES, "gemini", GEMINI),
         Kind::Devin => (&DEVIN_RULES, "devin", DEVIN),
@@ -125,14 +141,68 @@ pub(crate) fn detect_extended(
         Kind::Muse => (&MUSE_RULES, "muse", MUSE),
         Kind::Grok => (&GROK_RULES, "grok", GROK),
         Kind::Cursor => (&CURSOR_RULES, "cursor", CURSOR),
-        _ => return Evidence::None,
     };
-    cache
-        .get_or_init(|| compile(id, sources))
-        .as_ref()
-        .map_or(Evidence::None, |rules| {
-            evaluate_extended(rules, lines, title, progress, extended_available)
-        })
+    cache.get_or_init(|| compile(id, sources)).as_deref()
+}
+
+pub(crate) fn detect_extended(
+    kind: Kind,
+    lines: &[String],
+    title: &str,
+    progress: &str,
+    extended_available: bool,
+) -> Evidence {
+    if matches!(kind, Kind::Claude | Kind::Codex) {
+        return Evidence::None;
+    }
+    rules_for(kind).map_or(Evidence::None, |rules| {
+        evaluate_extended(rules, lines, title, progress, extended_available)
+    })
+}
+
+/// Canonical herdr display evaluation (`DEFAULT_KNOWN_AGENT_IDLE_FALLBACK` on no match).
+pub(crate) fn detect_display_manifest(
+    kind: Kind,
+    lines: &[String],
+    title: &str,
+    progress: &str,
+) -> DisplayJudgment {
+    let Some(rules) = rules_for(kind) else {
+        return DisplayJudgment::State {
+            state: State::Unknown,
+            visible_idle: false,
+            visible_working: false,
+            visible_blocker: false,
+        };
+    };
+    let mut selected: Option<&Rule> = None;
+    for rule in rules {
+        if selected.is_some_and(|current| current.priority >= rule.priority) {
+            continue;
+        }
+        let content = rule.region.text(lines, title, progress);
+        if content.trim().is_empty() {
+            continue;
+        }
+        if rule.gate.matches(&content, &content.to_lowercase()) {
+            selected = Some(rule);
+        }
+    }
+    match selected {
+        None => DisplayJudgment::State {
+            state: State::Idle,
+            visible_idle: false,
+            visible_working: false,
+            visible_blocker: false,
+        },
+        Some(rule) if rule.skip_state_update => DisplayJudgment::Skip,
+        Some(rule) => DisplayJudgment::State {
+            state: rule.state,
+            visible_idle: rule.visible_idle && rule.state == State::Idle,
+            visible_working: rule.visible_working && rule.state == State::Working,
+            visible_blocker: rule.visible_blocker && rule.state == State::Blocked,
+        },
+    }
 }
 
 #[derive(Deserialize)]
@@ -175,6 +245,11 @@ struct Rule {
     region: Region,
     gate: Gate,
     evidence: Evidence,
+    state: State,
+    visible_idle: bool,
+    visible_working: bool,
+    visible_blocker: bool,
+    skip_state_update: bool,
 }
 
 fn compile(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
@@ -214,6 +289,11 @@ fn compile(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
                 region: Region::parse(&raw.region)?,
                 gate: Gate::compile(raw.gate, false)?,
                 evidence,
+                state: raw.state,
+                visible_idle: raw.visible_idle,
+                visible_working: raw.visible_working,
+                visible_blocker: raw.visible_blocker,
+                skip_state_update: raw.skip_state_update,
             });
         }
     }
@@ -287,7 +367,17 @@ impl Gate {
 enum Region {
     Recent,
     Bottom(usize),
+    BottomLines(usize),
+    Top(usize),
     AbovePrompt,
+    AbovePromptBox,
+    PromptBoxBody,
+    AfterLastHorizontalRule,
+    AfterLastPromptMarker,
+    BeforeCurrentPromptMarker,
+    WholeRecentWithoutCurrentPromptMarker,
+    CurrentPromptBlockMarker,
+    AfterCurrentPromptBlockMarker,
     Title,
     Progress,
 }
@@ -296,18 +386,41 @@ impl Region {
         Some(match spec {
             "whole_recent" => Self::Recent,
             "last_non_empty_above_prompt_box" => Self::AbovePrompt,
+            "above_prompt_box" => Self::AbovePromptBox,
+            "prompt_box_body" => Self::PromptBoxBody,
+            "after_last_horizontal_rule" => Self::AfterLastHorizontalRule,
+            "after_last_prompt_marker" => Self::AfterLastPromptMarker,
+            "before_current_prompt_marker" => Self::BeforeCurrentPromptMarker,
+            "whole_recent_without_current_prompt_marker" => {
+                Self::WholeRecentWithoutCurrentPromptMarker
+            }
+            "current_prompt_block_marker" => Self::CurrentPromptBlockMarker,
+            "after_current_prompt_block_marker" => Self::AfterCurrentPromptBlockMarker,
             "osc_title" => Self::Title,
             "osc_progress" => Self::Progress,
             _ => {
-                let count = spec
-                    .strip_prefix("bottom_non_empty_lines(")?
-                    .strip_suffix(')')?
-                    .parse()
-                    .ok()?;
-                if !(1..=crate::limits::OBSERVATION_ROWS).contains(&count) {
-                    return None;
+                if let Some(rest) = spec.strip_prefix("bottom_non_empty_lines(") {
+                    let count = rest.strip_suffix(')')?.parse().ok()?;
+                    if !(1..=crate::limits::OBSERVATION_ROWS).contains(&count) {
+                        return None;
+                    }
+                    return Some(Self::Bottom(count));
                 }
-                Self::Bottom(count)
+                if let Some(rest) = spec.strip_prefix("bottom_lines(") {
+                    let count = rest.strip_suffix(')')?.parse().ok()?;
+                    if !(1..=crate::limits::OBSERVATION_ROWS).contains(&count) {
+                        return None;
+                    }
+                    return Some(Self::BottomLines(count));
+                }
+                if let Some(rest) = spec.strip_prefix("top_non_empty_lines(") {
+                    let count = rest.strip_suffix(')')?.parse().ok()?;
+                    if !(1..=crate::limits::OBSERVATION_ROWS).contains(&count) {
+                        return None;
+                    }
+                    return Some(Self::Top(count));
+                }
+                return None;
             }
         })
     }
@@ -328,14 +441,22 @@ impl Region {
                 Some((start, _)) => lines[start..].join("\n").into(),
                 None => "".into(),
             },
+            Self::BottomLines(count) => {
+                let start = lines.len().saturating_sub(*count);
+                lines[start..].join("\n").into()
+            }
+            Self::Top(count) => match lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| !line.trim().is_empty())
+                .take(*count)
+                .last()
+            {
+                Some((end, _)) => lines[..=end].join("\n").into(),
+                None => "".into(),
+            },
             Self::AbovePrompt => {
-                let top = lines
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .filter(|(_, line)| horizontal_rule(line))
-                    .nth(1)
-                    .map_or(lines.len(), |(index, _)| index);
+                let top = prompt_box_top(lines).unwrap_or(lines.len());
                 lines[..top]
                     .iter()
                     .rev()
@@ -343,8 +464,85 @@ impl Region {
                     .map_or("", String::as_str)
                     .into()
             }
+            Self::AbovePromptBox => match prompt_box_top(lines) {
+                Some(top) => lines[..top].join("\n").into(),
+                None => lines.join("\n").into(),
+            },
+            Self::PromptBoxBody => match prompt_box_top(lines) {
+                Some(top) => {
+                    let end = (top + 1..lines.len())
+                        .find(|&i| horizontal_rule(&lines[i]))
+                        .unwrap_or(lines.len());
+                    lines[top + 1..end].join("\n").into()
+                }
+                None => "".into(),
+            },
+            Self::AfterLastHorizontalRule => match lines.iter().rposition(|l| horizontal_rule(l)) {
+                Some(idx) => lines[idx + 1..].join("\n").into(),
+                None => lines.join("\n").into(),
+            },
+            Self::AfterLastPromptMarker => match lines.iter().rposition(|l| is_codex_prompt(l)) {
+                Some(idx) => lines[idx + 1..].join("\n").into(),
+                None => lines.join("\n").into(),
+            },
+            Self::BeforeCurrentPromptMarker => match current_codex_prompt_index(lines) {
+                Some(idx) => lines[..idx].join("\n").into(),
+                None => lines.join("\n").into(),
+            },
+            Self::WholeRecentWithoutCurrentPromptMarker => {
+                if current_codex_prompt_index(lines).is_some() {
+                    "".into()
+                } else {
+                    lines.join("\n").into()
+                }
+            }
+            Self::CurrentPromptBlockMarker => match current_codex_prompt_index(lines) {
+                Some(idx) => lines[..idx]
+                    .iter()
+                    .rev()
+                    .find(|l| is_codex_block_marker(l))
+                    .map_or("", String::as_str)
+                    .into(),
+                None => "".into(),
+            },
+            Self::AfterCurrentPromptBlockMarker => match current_codex_prompt_index(lines) {
+                Some(idx) => match lines[..idx].iter().rposition(|l| is_codex_block_marker(l)) {
+                    Some(block) => lines[block..].join("\n").into(),
+                    None => "".into(),
+                },
+                None => "".into(),
+            },
         }
     }
+}
+
+fn prompt_box_top(lines: &[String]) -> Option<usize> {
+    lines
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, line)| horizontal_rule(line))
+        .nth(1)
+        .map(|(index, _)| index)
+}
+
+fn is_codex_prompt(line: &str) -> bool {
+    line == "›" || line.starts_with("› ")
+}
+
+fn is_codex_block_marker(line: &str) -> bool {
+    line.starts_with('•')
+        || line.starts_with('■')
+        || line.starts_with('✗')
+        || line.starts_with('✓')
+}
+
+fn current_codex_prompt_index(lines: &[String]) -> Option<usize> {
+    let prompt = lines.iter().rposition(|l| is_codex_prompt(l))?;
+    if lines[prompt + 1..].iter().any(|l| is_codex_block_marker(l)) {
+        return None;
+    }
+    Some(prompt)
 }
 
 fn horizontal_rule(line: &str) -> bool {

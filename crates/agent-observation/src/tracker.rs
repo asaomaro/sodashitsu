@@ -1,5 +1,5 @@
 use crate::{
-    Agent, Error, Evidence, Kind, Result, Screen, Status, detect, limits,
+    Agent, DisplayJudgment, Error, Evidence, Kind, Result, Screen, State, Status, detect, limits,
     process::{self, Selection},
 };
 use sodashitsu_pty::{
@@ -22,9 +22,15 @@ pub struct DisplayState {
     pub captured_at: Instant,
 }
 
+/// herdr `AGENT_PENDING_IDLE_CAP` (700ms) and `AGENT_PENDING_IDLE_CONFIRMATIONS` (3).
+const PENDING_IDLE_CAP: Duration = Duration::from_millis(700);
+const PENDING_IDLE_CONFIRMATIONS: u8 = 3;
+
 struct DisplayTimeline {
     timeline: Timeline,
     state: DisplayState,
+    first_observed: Instant,
+    pending_idle: Option<(Instant, u8)>,
 }
 
 impl DisplayTimeline {
@@ -38,6 +44,8 @@ impl DisplayTimeline {
                 seen_seq: 0,
                 captured_at: captured,
             },
+            first_observed: captured,
+            pending_idle: None,
         }
     }
 
@@ -54,6 +62,70 @@ impl DisplayTimeline {
             self.state.completion_seq = snapshot.completed.min(limits::SAFE_INTEGER);
             self.state.captured_at = captured;
         }
+    }
+
+    /// Canonical herdr display transition (`da6bcd5` `src/pane/agent_detection.rs`):
+    /// 3s startup grace, `Skip` preserves current state, and `working -> plain idle`
+    /// is held for 3 confirmations or 700ms before committing.
+    fn record_judgment(
+        &mut self,
+        run: Uuid,
+        agent: Agent,
+        judgment: DisplayJudgment,
+        captured: Instant,
+        observed_at: u64,
+    ) {
+        let prev_evidence = self.state.agent.evidence();
+        let next_evidence = match judgment {
+            DisplayJudgment::Skip => prev_evidence,
+            DisplayJudgment::State {
+                state,
+                visible_idle,
+                visible_blocker,
+                ..
+            } => {
+                let candidate = match state {
+                    State::Idle => Evidence::ScreenIdle,
+                    State::Working => Evidence::ScreenWorking,
+                    State::Blocked => Evidence::ScreenBlocked,
+                    State::Unknown => Evidence::None,
+                };
+                if captured.saturating_duration_since(self.first_observed) < Duration::from_secs(3) {
+                    self.pending_idle = None;
+                    Evidence::None
+                } else if prev_evidence == Evidence::ScreenWorking
+                    && candidate == Evidence::ScreenIdle
+                    && !visible_idle
+                    && !visible_blocker
+                {
+                    match self.pending_idle {
+                        None => {
+                            self.pending_idle = Some((captured, 0));
+                            Evidence::ScreenWorking
+                        }
+                        Some((started, count)) => {
+                            let next_count = count.saturating_add(1);
+                            if captured.saturating_duration_since(started) >= PENDING_IDLE_CAP
+                                || next_count >= PENDING_IDLE_CONFIRMATIONS
+                            {
+                                self.pending_idle = None;
+                                Evidence::ScreenIdle
+                            } else {
+                                self.pending_idle = Some((started, next_count));
+                                Evidence::ScreenWorking
+                            }
+                        }
+                    }
+                } else {
+                    self.pending_idle = None;
+                    candidate
+                }
+            }
+        };
+        let resolved = Agent::new(agent.id(), agent.kind(), next_evidence)
+            .expect("valid agent")
+            .with_name(agent.name());
+        self.record(run, resolved, captured, observed_at);
     }
 }
 
@@ -245,6 +317,42 @@ impl Tracker {
             captured,
             observed_at,
         );
+    }
+
+    /// Record a validated display observation using herdr's canonical manifest judgment.
+    pub fn adopt_display_judgment(
+        &mut self,
+        agent: Agent,
+        judgment: DisplayJudgment,
+        captured: Instant,
+        observed_at: u64,
+    ) {
+        if observed_at == 0
+            || observed_at > limits::SAFE_INTEGER - limits::FRESH_MS
+            || !self
+                .current
+                .as_ref()
+                .is_some_and(|current| current.id == agent.id())
+        {
+            return;
+        }
+        if self
+            .display
+            .as_ref()
+            .is_none_or(|display| display.state.agent.id() != agent.id())
+        {
+            self.display = Some(DisplayTimeline::new(agent, captured, observed_at));
+        } else if self
+            .display
+            .as_ref()
+            .is_some_and(|display| captured <= display.state.captured_at)
+        {
+            return;
+        }
+        self.display
+            .as_mut()
+            .expect("display initialized")
+            .record_judgment(self.run, agent, judgment, captured, observed_at);
     }
 
     pub fn display_state(&self, now: Instant) -> Option<DisplayState> {

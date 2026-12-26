@@ -8,8 +8,10 @@ mod process;
 mod screen;
 mod tracker;
 pub use detect::{
-    copilot_fork_composer, detect, editable_composer, explicit_approval_choice, muse_fork_composer,
+    copilot_fork_composer, detect, detect_display, editable_composer, explicit_approval_choice,
+    muse_fork_composer,
 };
+pub use manifests::DisplayJudgment;
 pub use model::{Agent, Evidence, Kind, Reply, Request, State, Status};
 pub use screen::Screen;
 pub use tracker::ReadinessIdentity;

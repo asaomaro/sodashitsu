@@ -1,6 +1,29 @@
 use crate::{Evidence, Kind, Screen};
 use sodashitsu_terminal::ProgressHint;
 
+/// Canonical herdr display-state detection for UI status indicators (sidebar/graph/notifications).
+/// Uses herdr TOML manifests for all known agents with `DEFAULT_KNOWN_AGENT_IDLE_FALLBACK`.
+/// Never used for write/input authorization (`editable_composer` / `explicit_approval_choice`).
+pub fn detect_display(kind: Kind, screen: &Screen) -> crate::manifests::DisplayJudgment {
+    let progress = match screen.progress {
+        Some(ProgressHint::Active) => "4;1;-1",
+        Some(ProgressHint::Cleared) => "4;0;0",
+        None => "",
+    };
+    let combined: Vec<String> = screen
+        .prior_lines
+        .iter()
+        .chain(&screen.lines)
+        .cloned()
+        .collect();
+    crate::manifests::detect_display_manifest(
+        kind,
+        &combined,
+        screen.title.as_deref().unwrap_or_default(),
+        progress,
+    )
+}
+
 /// The visible choice has Yes selected, with Enter to confirm and Escape to cancel.
 pub fn explicit_approval_choice(kind: Kind, screen: &Screen) -> bool {
     matches!(kind, Kind::Claude | Kind::Codex)
