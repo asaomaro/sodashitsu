@@ -140,6 +140,9 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
         }
     }
     let mut directory = directory.filter(|path| path.is_absolute()).ok_or(())?;
+    let default_session = session_name
+        .as_deref()
+        .is_none_or(|name| name == "default");
     if let Some(name) = session_name
         && name != "default"
     {
@@ -158,7 +161,13 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
         }
         _ => return Err(()),
     };
-    let listen = listen.unwrap_or_else(|| "127.0.0.1:0".parse().unwrap());
+    let listen = listen.unwrap_or_else(|| {
+        if default_session {
+            "127.0.0.1:7780".parse().unwrap()
+        } else {
+            "127.0.0.1:0".parse().unwrap()
+        }
+    });
     if tls.is_none() && !listen.ip().is_loopback() {
         return Err(());
     }
