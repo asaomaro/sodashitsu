@@ -250,6 +250,62 @@ impl PanelState {
                     }
                 }
 
+                // Help `/` incremental search filter (TS HelpDialog.ts / Herdr parity)
+                if self.kind == ToolsPanelKind::Help && (!self.filter.is_empty() || bytes == b"/") {
+                    if bytes == b"/" && self.filter.is_empty() {
+                        self.filter.push('/');
+                        self.notice = "検索: / (文字入力で絞込・Escで解除)".into();
+                        return false;
+                    }
+                    match bytes.as_slice() {
+                        b"\x1b" => {
+                            self.filter.clear();
+                            self.lines = help_lines();
+                            self.scroll = 0;
+                            self.notice.clear();
+                            return false;
+                        }
+                        b"\x7f" | b"\x08" => {
+                            self.filter.pop();
+                            let query = self.filter.trim_start_matches('/').to_ascii_lowercase();
+                            self.lines = if query.is_empty() {
+                                help_lines()
+                            } else {
+                                help_lines()
+                                    .into_iter()
+                                    .filter(|l| l.to_ascii_lowercase().contains(&query))
+                                    .collect()
+                            };
+                            self.scroll = 0;
+                            self.notice = if self.filter.is_empty() {
+                                String::new()
+                            } else {
+                                format!("検索: {} ({}件)", self.filter, self.lines.len())
+                            };
+                            return false;
+                        }
+                        b"\r" | b"\n" => return false,
+                        _ => {
+                            if let Ok(text) = std::str::from_utf8(&bytes)
+                                && text.chars().all(|c| !c.is_control())
+                                && self.filter.len() < 80
+                            {
+                                self.filter.push_str(text);
+                                let query =
+                                    self.filter.trim_start_matches('/').to_ascii_lowercase();
+                                self.lines = help_lines()
+                                    .into_iter()
+                                    .filter(|l| l.to_ascii_lowercase().contains(&query))
+                                    .collect();
+                                self.scroll = 0;
+                                self.notice =
+                                    format!("検索: {} ({}件)", self.filter, self.lines.len());
+                                return false;
+                            }
+                        }
+                    }
+                }
+
                 // General navigation across Help / Monitor / Usage / Settings / Conversation / Extensions
                 match bytes.as_slice() {
                     b"q" | b"Q" => return true,

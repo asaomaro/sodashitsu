@@ -336,7 +336,7 @@ fn atomic_write_json(state_dir: &Path, filename: &str, bytes: &[u8]) -> std::io:
     Ok(())
 }
 
-fn load_vscode_permissions(state_dir: &Path) -> VscodePermissions {
+pub(super) fn load_vscode_permissions(state_dir: &Path) -> VscodePermissions {
     fs::read(state_dir.join(VSCODE_SETTINGS_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice::<PersistedVscode>(&b).ok())

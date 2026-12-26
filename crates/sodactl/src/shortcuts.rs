@@ -117,6 +117,8 @@ enum Parsed {
     },
     PaneRead {
         pane: Uuid,
+        raw: bool,
+        lines: Option<usize>,
         url: String,
         ca: Option<PathBuf>,
     },
@@ -350,7 +352,48 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let (url, ca) = parse_url_and_ca(&rest[1..])?;
                     Ok(Parsed::PaneCurrent { url, ca })
                 }
-                "status" | "start" | "close" | "read" | "observe" => {
+                "read" => {
+                    let raw_id = rest
+                        .get(1)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("PANE_UUID is required"))?;
+                    let pane =
+                        Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
+                    let mut raw = false;
+                    let mut lines: Option<usize> = None;
+                    let mut filtered = Vec::new();
+                    let mut i = 2usize;
+                    while i < rest.len() {
+                        match rest[i].to_str() {
+                            Some("--raw") => {
+                                raw = true;
+                                i += 1;
+                            }
+                            Some("--lines") => {
+                                let n = rest
+                                    .get(i + 1)
+                                    .and_then(|s| s.to_str())
+                                    .and_then(|s| s.parse::<usize>().ok())
+                                    .ok_or_else(|| Failure::input("--lines requires integer"))?;
+                                lines = Some(n);
+                                i += 2;
+                            }
+                            _ => {
+                                filtered.push(rest[i].clone());
+                                i += 1;
+                            }
+                        }
+                    }
+                    let (url, ca) = parse_url_and_ca(&filtered)?;
+                    Ok(Parsed::PaneRead {
+                        pane,
+                        raw,
+                        lines,
+                        url,
+                        ca,
+                    })
+                }
+                "status" | "start" | "close" | "observe" => {
                     let raw_id = rest
                         .get(1)
                         .and_then(|a| a.to_str())
@@ -361,7 +404,6 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     match sub {
                         "start" => Ok(Parsed::PaneStart { pane, url, ca }),
                         "close" => Ok(Parsed::PaneClose { pane, url, ca }),
-                        "read" => Ok(Parsed::PaneRead { pane, url, ca }),
                         "observe" => Ok(Parsed::PaneObserve { pane, url, ca }),
                         _ => Ok(Parsed::PaneStatus { pane, url, ca }),
                     }
@@ -978,8 +1020,14 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 )
                 .await
             }
-            Parsed::PaneRead { pane, url, ca } => {
-                match api_request(
+            Parsed::PaneRead {
+                pane,
+                raw,
+                lines,
+                url,
+                ca,
+            } => {
+                let mut val = match api_request(
                     &url,
                     ca.as_deref(),
                     reqwest::Method::GET,
@@ -988,7 +1036,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 )
                 .await
                 {
-                    Ok(val) => Ok(val),
+                    Ok(val) => val,
                     Err(_) => {
                         api_request(
                             &url,
@@ -997,9 +1045,32 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                             &format!("api/v1/panes/{pane}/history"),
                             None,
                         )
-                        .await
+                        .await?
                     }
+                };
+                if let Some(n) = lines
+                    && let Some(arr) = val
+                        .get_mut("terminal")
+                        .and_then(|t| t.get_mut("screen"))
+                        .and_then(Value::as_array_mut)
+                {
+                    let keep = arr.len().saturating_sub(n);
+                    arr.drain(0..keep);
                 }
+                if raw
+                    && let Some(arr) = val
+                        .get("terminal")
+                        .and_then(|t| t.get("screen"))
+                        .and_then(Value::as_array)
+                {
+                    let text: String = arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    return Ok(json!({ "raw": text }));
+                }
+                Ok(val)
             }
             Parsed::PaneObserve { pane, url, ca } => {
                 api_request(

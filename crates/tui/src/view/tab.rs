@@ -3286,6 +3286,62 @@ impl Viewer<'_> {
                 else {
                     return Ok(None);
                 };
+                // Ctrl+click opens OSC 8 hyperlink or http(s) URL under cursor (herdr & TS mouse.ts parity).
+                if mouse.modifiers.ctrl
+                    && let Some(key) = snapshot.buffer().lines.get(row)
+                    && let Some(line_row) = snapshot.row(key)
+                {
+                    let mut text = String::new();
+                    let mut char_col = 0usize;
+                    let mut target_idx = 0usize;
+                    for (w_cell, s) in line_row.columns() {
+                        if w_cell == 0 {
+                            continue;
+                        }
+                        if char_col <= col {
+                            target_idx = text.len();
+                        }
+                        text.push_str(s);
+                        char_col += w_cell as usize;
+                    }
+                    let mut found_url: Option<String> = None;
+                    for scheme in ["https://", "http://"] {
+                        let mut search_from = 0usize;
+                        while let Some(rel) = text[search_from..].find(scheme) {
+                            let start = search_from + rel;
+                            let end = text[start..]
+                                .find(|c: char| {
+                                    c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`')
+                                })
+                                .map_or(text.len(), |d| start + d);
+                            let url = text[start..end].trim_end_matches(|c: char| {
+                                matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']')
+                            });
+                            if target_idx >= start && target_idx < start + url.len() {
+                                found_url = Some(url.to_owned());
+                                break;
+                            }
+                            search_from = end;
+                        }
+                        if found_url.is_some() {
+                            break;
+                        }
+                    }
+                    if let Some(url) = found_url {
+                        let opener = if cfg!(target_os = "macos") {
+                            "open"
+                        } else {
+                            "xdg-open"
+                        };
+                        let _ = std::process::Command::new(opener)
+                            .arg(&url)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .spawn();
+                        return Ok(None);
+                    }
+                }
                 let Some(key) = snapshot.buffer().lines.get(row).cloned() else {
                     return Ok(None);
                 };

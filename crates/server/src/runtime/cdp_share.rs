@@ -69,6 +69,9 @@ pub(super) async fn viewer(
     if bridged != slot.is_some() {
         return fail(StatusCode::FORBIDDEN);
     }
+    if !super::web_extras::load_vscode_permissions(shared.files.directory()).enabled {
+        return fail(StatusCode::FORBIDDEN);
+    }
     let Ok(permit) = shared.cdp.owner.peers.clone().try_acquire_owned() else {
         return fail(StatusCode::SERVICE_UNAVAILABLE);
     };

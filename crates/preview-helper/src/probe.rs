@@ -270,14 +270,27 @@ impl Access {
     }
 
     fn page(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
-        let valid = request.method() == hyper::Method::GET
-            && request.uri().scheme().is_none()
+        let valid_path = request.uri().scheme().is_none()
             && request.uri().authority().is_none()
             && request
                 .uri()
                 .path_and_query()
                 .is_some_and(|path| path.as_str() == PATH)
             && unique(request.headers(), header::HOST) == Some(Some(self.host.as_str()));
+        let req_origin = unique(request.headers(), header::ORIGIN).flatten();
+        let origin_matches = req_origin == Some(self.binding.parent.as_str());
+        if valid_path && request.method() == hyper::Method::OPTIONS && origin_matches {
+            return Response::builder()
+                .status(StatusCode::NO_CONTENT)
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, &self.binding.parent)
+                .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, OPTIONS")
+                .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Accept")
+                .header("access-control-allow-private-network", "true")
+                .header(header::VARY, "Origin, Accept")
+                .body(Full::new(Bytes::new()))
+                .expect("validated cors preflight");
+        }
+        let valid = valid_path && request.method() == hyper::Method::GET;
         if !valid {
             let mut response = Response::new(Full::new(Bytes::new()));
             *response.status_mut() = StatusCode::FORBIDDEN;
@@ -286,6 +299,22 @@ impl Access {
         let payload = serde_json::json!({
             "type": MESSAGE_TYPE, "id": self.locator.id(), "secret": URL_SAFE_NO_PAD.encode(self.secret),
         });
+        let wants_json = request
+            .headers()
+            .get(header::ACCEPT)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("application/json"));
+        if wants_json && origin_matches {
+            return Response::builder()
+                .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+                .header(header::CACHE_CONTROL, "no-store")
+                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, &self.binding.parent)
+                .header("access-control-allow-private-network", "true")
+                .header(header::VARY, "Origin, Accept")
+                .body(Full::new(Bytes::from(payload.to_string())))
+                .expect("validated json probe response");
+        }
         let parent = serde_json::json!(self.binding.parent);
         let nonce = &self.nonce;
         let body = format!(
