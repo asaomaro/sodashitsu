@@ -712,11 +712,17 @@ fn start_statusline_mutation(
     }
     let service = &shared.agent_integrations;
     let paths = service.statusline_paths();
+    let claude_path = service.claude_path();
+    let codex_path = service.codex_path();
+    let copilot_path = service.copilot_path();
     let agy_path = service.agy_path();
     let muse_anchor = service.muse_anchor();
     let grok_path = service.grok_path();
     let cursor_path = service.cursor_path();
     if hook.as_ref().is_some_and(|h| match h.kind {
+        sodashitsu_protocol::agent_integrations::HookKind::Claude => claude_path.is_none(),
+        sodashitsu_protocol::agent_integrations::HookKind::Codex => codex_path.is_none(),
+        sodashitsu_protocol::agent_integrations::HookKind::Copilot => copilot_path.is_none(),
         sodashitsu_protocol::agent_integrations::HookKind::Agy => agy_path.is_none(),
         sodashitsu_protocol::agent_integrations::HookKind::Muse => muse_anchor.is_none(),
         sodashitsu_protocol::agent_integrations::HookKind::Grok => grok_path.is_none(),
@@ -737,6 +743,36 @@ fn start_statusline_mutation(
                     sodashitsu_protocol::agent_integrations::HookAction::Install
                 );
                 match hook.kind {
+                    sodashitsu_protocol::agent_integrations::HookKind::Claude => {
+                        super::super::agent_integrations::change_core_hook(
+                            pool,
+                            claude_path.unwrap(),
+                            hook.kind,
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                    sodashitsu_protocol::agent_integrations::HookKind::Codex => {
+                        super::super::agent_integrations::change_core_hook(
+                            pool,
+                            codex_path.unwrap(),
+                            hook.kind,
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
+                    sodashitsu_protocol::agent_integrations::HookKind::Copilot => {
+                        super::super::agent_integrations::change_core_hook(
+                            pool,
+                            copilot_path.unwrap(),
+                            hook.kind,
+                            operation_grant,
+                            install,
+                        )
+                        .await
+                    }
                     sodashitsu_protocol::agent_integrations::HookKind::Agy => {
                         super::super::agent_integrations::agy_hooks::change(
                             pool,

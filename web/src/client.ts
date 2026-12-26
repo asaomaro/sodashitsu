@@ -1229,7 +1229,7 @@ export class Client {
       throw error;
     }
   }
-  async changeAgentHook(kind: 'agy' | 'muse' | 'grok' | 'cursor', action: 'install' | 'uninstall', current: () => boolean) {
+  async changeAgentHook(kind: 'claude' | 'codex' | 'copilot' | 'agy' | 'muse' | 'grok' | 'cursor', action: 'install' | 'uninstall', current: () => boolean) {
     if (!current()) throw new OperationError('stale_connection');
     let sent = false;
     try {

@@ -15,7 +15,9 @@ export class DesktopMediaReceiver {
   private nativeControl:RTCDataChannel|undefined;
   private nativeVideo:RTCDataChannel|undefined;
   private codecFallbackPending=false;
-  private formatEpoch=0;private barrier:{generation:number}|undefined;
+  private formatEpoch=0;private barrier:{generation:number;startedAt?:number}|undefined;
+  private drawnAt = 0;
+  private startedAt = performance.now();
   private nativeFormat:{generation:number;codec:string;width:number;height:number;window?:3}|undefined;
   private lastKey=-Infinity;
   private datagramTimer:ReturnType<typeof setInterval>|undefined;
@@ -88,6 +90,7 @@ export class DesktopMediaReceiver {
     const tick = () => {
       if (this.stopped||this.codecFallbackPending) return;
       if (this.video.readyState >= 2) {
+        this.drawnAt = performance.now();
         this.draw(this.video, ++this.count,this.video.videoWidth,this.video.videoHeight);
       }
       this.frameCallback = this.video.requestVideoFrameCallback(tick);
@@ -95,7 +98,19 @@ export class DesktopMediaReceiver {
     this.frameCallback = this.video.requestVideoFrameCallback(tick);
     this.timer = setInterval(() => {
       const now = performance.now();
-      if(this.codecFallbackPending||this.barrier)return;
+      if (this.barrier?.startedAt !== undefined && now - this.barrier.startedAt >= 3000) {
+        this.fail();
+        return;
+      }
+      if (this.codecFallbackPending || this.barrier) return;
+      if (this.drawnAt > 0 && now - this.drawnAt > 2000) {
+        this.fail();
+        return;
+      }
+      if (this.drawnAt === 0 && now - this.startedAt > 12000) {
+        this.fail();
+        return;
+      }
       // Legacy feedback belongs only to a confirmed legacy stream, never native startup.
       if(this.native||this.nativeFormat||this.udp||(!this.source&&!this.video.srcObject))return;
       if (now - this.feedbackAt < 2000) return;

@@ -128,6 +128,15 @@ impl Service {
             override_sources: Default::default(),
         }
     }
+    pub(super) fn claude_path(&self) -> Option<PathBuf> {
+        self.sources().files[0].clone()
+    }
+    pub(super) fn codex_path(&self) -> Option<PathBuf> {
+        self.sources().files[1].clone()
+    }
+    pub(super) fn copilot_path(&self) -> Option<PathBuf> {
+        self.sources().files[2].clone()
+    }
     pub(super) fn agy_path(&self) -> Option<PathBuf> {
         self.sources().files[3].clone()
     }
@@ -455,6 +464,143 @@ fn paths_for(sources: &RootSources) -> Option<statusline_workflow::Paths> {
     RootSources::valid(&sidecar).then_some(())?;
     Some(statusline_workflow::Paths { settings, sidecar })
 }
+pub(super) async fn change_core_hook(
+    pool: OperationPool,
+    path: PathBuf,
+    kind: sodashitsu_protocol::agent_integrations::HookKind,
+    grant: crate::runtime::lifecycle::ConnectionGrant,
+    install: bool,
+) -> std::result::Result<statusline_workflow::ResultValue, statusline_workflow::Failure> {
+    use self::statusline_owner::{Phase, settle};
+    use self::statusline_workflow::{Failure, ResultValue};
+    use sodashitsu_persist::{Error, Kind, Stage};
+    use sodashitsu_protocol::agent_integrations::HookKind;
+
+    let op = pool
+        .start(std::time::Duration::from_secs(10), move |ctx| {
+            let invalid = || Error::new(Kind::ConditionChanged, Stage::Operation);
+            ctx.ensure_live()?;
+            grant.check().map_err(|_| invalid())?;
+            let parent = path.parent().ok_or_else(invalid)?;
+            let existing = std::fs::read(&path).ok();
+            let mut root: Value = match existing.as_deref() {
+                None => serde_json::json!({}),
+                Some(bytes) => serde_json::from_slice(bytes).map_err(|_| invalid())?,
+            };
+            let Some(obj) = root.as_object_mut() else {
+                return Err(invalid());
+            };
+            match kind {
+                HookKind::Claude => {
+                    let cmd = serde_json::json!({
+                        "type": "command",
+                        "command": "sodactl",
+                        "args": ["agent", "report-hook", "--engine", "claude"]
+                    });
+                    let hooks = obj
+                        .entry("hooks")
+                        .or_insert_with(|| serde_json::json!({}))
+                        .as_object_mut()
+                        .ok_or_else(invalid)?;
+                    for ev in [
+                        "SessionStart",
+                        "Notification",
+                        "SessionEnd",
+                        "UserPromptSubmit",
+                        "SubagentStart",
+                        "SubagentStop",
+                    ] {
+                        let arr = hooks
+                            .entry(ev)
+                            .or_insert_with(|| serde_json::json!([]))
+                            .as_array_mut()
+                            .ok_or_else(invalid)?;
+                        arr.retain(|entry| {
+                            !entry
+                                .get("hooks")
+                                .and_then(Value::as_array)
+                                .is_some_and(|h| h.iter().any(trace))
+                        });
+                        if install {
+                            arr.push(serde_json::json!({ "hooks": [cmd.clone()] }));
+                        }
+                    }
+                }
+                HookKind::Codex => {
+                    let hooks = obj
+                        .entry("hooks")
+                        .or_insert_with(|| serde_json::json!({}))
+                        .as_object_mut()
+                        .ok_or_else(invalid)?;
+                    for (ev, cmd_str) in [
+                        ("SessionStart", "sodactl agent report-hook --engine codex"),
+                        ("UserPromptSubmit", "sodactl agent report-hook --engine codex"),
+                        (
+                            "Stop",
+                            "sodactl agent report-hook --engine codex; printf '{}\\n'",
+                        ),
+                        ("SessionEnd", "sodactl agent report-hook --engine codex"),
+                    ] {
+                        let arr = hooks
+                            .entry(ev)
+                            .or_insert_with(|| serde_json::json!([]))
+                            .as_array_mut()
+                            .ok_or_else(invalid)?;
+                        arr.retain(|entry| {
+                            !entry
+                                .get("hooks")
+                                .and_then(Value::as_array)
+                                .is_some_and(|h| h.iter().any(trace))
+                        });
+                        if install {
+                            arr.push(serde_json::json!({
+                                "hooks": [{ "type": "command", "command": cmd_str }]
+                            }));
+                        }
+                    }
+                }
+                HookKind::Copilot => {
+                    if !install {
+                        let _ = std::fs::remove_file(&path);
+                        return Ok(true);
+                    }
+                    obj.insert("version".into(), serde_json::json!(1));
+                    obj.insert(
+                        "hooks".into(),
+                        serde_json::json!({
+                            "sessionStart": [{
+                                "type": "command",
+                                "bash": "sodactl agent report-hook --engine copilot",
+                                "timeoutSec": 10
+                            }]
+                        }),
+                    );
+                }
+                _ => return Ok(false),
+            }
+            if install {
+                std::fs::create_dir_all(parent).map_err(|_| invalid())?;
+            }
+            let bytes = serde_json::to_vec_pretty(&root).map_err(|_| invalid())?;
+            let tmp = path.with_extension("json.tmp");
+            std::fs::write(&tmp, &bytes).map_err(|_| invalid())?;
+            std::fs::rename(&tmp, &path).map_err(|_| {
+                Error::new(Kind::Io(std::io::ErrorKind::Other), Stage::Commit)
+            })?;
+            Ok(true)
+        })
+        .map_err(|_| Failure::Busy)?;
+    match settle(op).await {
+        Phase::Done(Ok(true)) => Ok(ResultValue::Committed),
+        Phase::Done(Ok(false)) => Ok(ResultValue::Unchanged),
+        Phase::Done(Err(e)) if e.effect == sodashitsu_persist::TargetEffect::None => {
+            Err(Failure::Changed)
+        }
+        Phase::Rejected => Err(Failure::Changed),
+        _ => Err(Failure::Unknown),
+    }
+}
+
 pub(super) fn read(ctx: &Context, sources: &RootSources) -> sodashitsu_persist::Result<Status> {
     ctx.ensure_live()?;
     let one = |i, name| AgentStatus {

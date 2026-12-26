@@ -7,6 +7,9 @@ pub const CHANGE_METHOD: &str = "agent_hook_change";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HookKind {
+    Claude,
+    Codex,
+    Copilot,
     Agy,
     Muse,
     Grok,
@@ -71,7 +74,7 @@ mod tests {
     use super::*;
     #[test]
     fn strict_hook_change() {
-        for kind in ["agy", "muse", "grok", "cursor"] {
+        for kind in ["claude", "codex", "copilot", "agy", "muse", "grok", "cursor"] {
             for action in ["install", "uninstall"] {
                 let good = serde_json::json!({"kind":kind, "action":action});
                 assert!(serde_json::from_value::<HookChange>(good).is_ok());

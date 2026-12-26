@@ -309,6 +309,16 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     if (method === 'assistant.voice_core') {
       return (await client.getAssistantSettings()) as ResultOf<M>;
     }
+    if (method === ('network.settings.get' as string)) {
+      const pub = (await client.apiJson('GET', '/api/v1/public-access')) as { enabled?: boolean; allowLanHttp?: boolean };
+      return { allowLanHttp: Boolean(pub?.allowLanHttp ?? pub?.enabled), canConfigure: true } as ResultOf<M>;
+    }
+    if (method === ('network.settings.set' as string)) {
+      const input = params as { allowLanHttp?: boolean };
+      const cur = (await client.apiJson('GET', '/api/v1/public-access')) as Record<string, unknown>;
+      await client.apiJson('PUT', '/api/v1/public-access', { ...cur, allowLanHttp: Boolean(input?.allowLanHttp) });
+      return { allowLanHttp: Boolean(input?.allowLanHttp), canConfigure: true } as ResultOf<M>;
+    }
     if (method === 'notification.test') {
       return (await client.apiJson('POST', '/api/v1/notifications/test', params ?? {})) as ResultOf<M>;
     }
@@ -450,10 +460,11 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       }
       const hooks = method === 'agent_integration.install' || method === 'agent_integration.uninstall';
       const input = params as { kind?: string };
-      if (hooks ? input.kind !== 'agy' && input.kind !== 'muse' && input.kind !== 'grok' && input.kind !== 'cursor' : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
+      const supportedHookKinds = ['claude', 'codex', 'copilot', 'agy', 'muse', 'grok', 'cursor'];
+      if (hooks ? !input.kind || !supportedHookKinds.includes(input.kind) : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
       try {
         const action = method === 'agent_integration.statusline_install' || method === 'agent_integration.install' ? 'install' : 'uninstall';
-        const result = hooks ? await client.changeAgentHook(input.kind as 'agy'|'muse'|'grok'|'cursor', action, current) : await client.changeStatusline(action, current);
+        const result = hooks ? await client.changeAgentHook(input.kind as 'claude'|'codex'|'copilot'|'agy'|'muse'|'grok'|'cursor', action, current) : await client.changeStatusline(action, current);
         if (result === 'outcome_unknown') return {ok:false, message:'変更結果は不明です。状態を確認してください。'} as ResultOf<M>;
         if (result === 'partial') return {ok:false, message:'一部の操作が完了しました。状態を確認してください。'} as ResultOf<M>;
         return {ok:true, message:result === 'unchanged' ? '変更はありませんでした。' : null} as ResultOf<M>;
