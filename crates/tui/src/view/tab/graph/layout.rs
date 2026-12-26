@@ -121,11 +121,12 @@ impl Layout {
         });
     }
     /// Recomputes from the original press, including on release if motion was lost.
+    /// Uses a 2-cell Manhattan threshold (matching TS `GraphView.ts:199`) so 1-cell jitter doesn't block clicks.
     pub fn drag(&mut self, point: Point, release: bool) -> Option<Uuid> {
         let drag = self.drag.as_mut()?;
         let dx = point.x.saturating_sub(drag.start.x);
         let dy = point.y.saturating_sub(drag.start.y);
-        drag.moved |= dx != 0 || dy != 0;
+        drag.moved |= dx.saturating_abs().saturating_add(dy.saturating_abs()) >= 2;
         if drag.moved {
             let next = drag.origin.add(dx, dy);
             if let Some(id) = drag.target {

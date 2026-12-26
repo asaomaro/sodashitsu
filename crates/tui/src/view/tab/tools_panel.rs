@@ -44,6 +44,16 @@ struct InteractiveSettings {
     vscode_allow_fit: bool,
     auto_resume_enabled: bool,
     endpoint_required: bool,
+    desktop_enabled: bool,
+    desktop_allow_input: bool,
+    desktop_allow_elevated: bool,
+    desktop_allow_monitors: bool,
+    desktop_allow_virtual_display: bool,
+    desktop_allow_microphone: bool,
+    desktop_allow_system_audio: bool,
+    desktop_allow_clipboard: bool,
+    desktop_allow_display_resize: bool,
+    desktop_allow_unlock: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -55,7 +65,7 @@ struct ExtensionEntry {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PendingAction {
-    ToggleSetting(usize),
+    ToggleSetting(usize, usize),
     RestartExtension,
     ReloadExtensions,
     ShowExtensionLog,
@@ -75,6 +85,7 @@ struct PanelState {
     kind: ToolsPanelKind,
     scroll: usize,
     selected: usize,
+    settings_section: usize,
     filter: String,
     lines: Vec<String>,
     goto_entries: Vec<GotoEntry>,
@@ -87,14 +98,51 @@ struct PanelState {
     jump_target: Option<(Uuid, Uuid)>,
 }
 
-const SETTINGS_ROW_COUNT: usize = 12;
+const SETTINGS_SECTIONS: [&str; 5] = [
+    "端末版・表示",
+    "テーマ(17種)",
+    "デスクトップ共有",
+    "VSCode共有",
+    "エージェント連携",
+];
+
+const THEME_IDS: [(&str, &str); 17] = [
+    ("dracula", "Dracula (暗)"),
+    ("tokyo-night", "Tokyo Night (暗)"),
+    ("catppuccin", "Catppuccin Mocha (暗)"),
+    ("nord", "Nord (暗)"),
+    ("gruvbox", "Gruvbox Dark (暗)"),
+    ("one-dark", "One Dark (暗)"),
+    ("solarized", "Solarized Dark (暗)"),
+    ("kanagawa", "Kanagawa (暗)"),
+    ("rose-pine", "Rosé Pine (暗)"),
+    ("vesper", "Vesper (暗)"),
+    ("catppuccin-latte", "Catppuccin Latte (明)"),
+    ("tokyo-night-day", "Tokyo Night Day (明)"),
+    ("gruvbox-light", "Gruvbox Light (明)"),
+    ("one-light", "One Light (明)"),
+    ("solarized-light", "Solarized Light (明)"),
+    ("kanagawa-lotus", "Kanagawa Lotus (明)"),
+    ("rose-pine-dawn", "Rosé Pine Dawn (明)"),
+];
 
 impl PanelState {
+    fn settings_row_count(&self) -> usize {
+        match self.settings_section % SETTINGS_SECTIONS.len() {
+            0 => 8,  // TUI/Display
+            1 => 18, // transparentBg + 17 themes
+            2 => 11, // 10 desktop sharing toggles + endpoint auth
+            3 => 3,  // VSCode sharing
+            _ => 2,  // Agent integrations
+        }
+    }
+
     fn new(kind: ToolsPanelKind) -> Self {
         let mut s = Self {
             kind,
             scroll: 0,
             selected: 0,
+            settings_section: 0,
             filter: String::new(),
             lines: Vec::new(),
             goto_entries: Vec::new(),
@@ -231,9 +279,21 @@ impl PanelState {
                             self.scroll = self.scroll.saturating_sub(1);
                         }
                     }
+                    b"\x1b[D" | b"\x1bOD" | b"h" if self.kind == ToolsPanelKind::Settings => {
+                        self.settings_section = (self.settings_section + SETTINGS_SECTIONS.len() - 1)
+                            % SETTINGS_SECTIONS.len();
+                        self.selected = 0;
+                        self.scroll = 0;
+                    }
+                    b"\x1b[C" | b"\x1bOC" | b"l" if self.kind == ToolsPanelKind::Settings => {
+                        self.settings_section = (self.settings_section + 1) % SETTINGS_SECTIONS.len();
+                        self.selected = 0;
+                        self.scroll = 0;
+                    }
                     b"\x1b[B" | b"\x1bOB" | b"j" => {
                         if self.kind == ToolsPanelKind::Settings {
-                            self.selected = (self.selected + 1).min(SETTINGS_ROW_COUNT - 1);
+                            let max = self.settings_row_count().saturating_sub(1);
+                            self.selected = (self.selected + 1).min(max);
                         } else if self.kind == ToolsPanelKind::Extensions {
                             let max = self.extensions.len().saturating_sub(1);
                             self.selected = (self.selected + 1).min(max);
@@ -248,7 +308,8 @@ impl PanelState {
                         self.scroll = self.scroll.saturating_add(10);
                     }
                     b"\r" | b"\n" | b" " if self.kind == ToolsPanelKind::Settings => {
-                        self.pending_action = Some(PendingAction::ToggleSetting(self.selected));
+                        self.pending_action =
+                            Some(PendingAction::ToggleSetting(self.settings_section, self.selected));
                         self.notice = "設定を更新中...".into();
                     }
                     b"\r" | b"\n" | b" " if self.kind == ToolsPanelKind::Extensions => {
@@ -277,10 +338,10 @@ impl PanelState {
         let cols = size.columns.max(24);
         let rows = size.rows.max(10);
         let mut out = String::with_capacity(cols * rows * 2);
-        // Canonical Sodashitsu palette (follows active TUI theme)
+        // Canonical Sodashitsu palette (overlays always stay SOLID for legibility even when transparentBg is ON)
         let pal = crate::screen::current_palette();
-        let bg = pal.bg;
-        let menu_bg = pal.menu_bg;
+        let bg = pal.solid_bg;
+        let menu_bg = pal.solid_menu_bg;
         let active_bg = pal.active_bg;
         let accent_bg = pal.accent_bg;
         let accent_fg = pal.accent_fg;
@@ -359,78 +420,100 @@ impl PanelState {
             v
         } else if self.kind == ToolsPanelKind::Settings {
             let on_off = |b: bool| if b { "ON " } else { "OFF" };
-            let rows_spec = [
-                format!(
-                    "デスクトップアシスタント: [{}] (対応: {})",
-                    on_off(self.settings.assistant_enabled),
-                    if self.settings.assistant_supported {
-                        "あり"
+            let cur_pal = crate::screen::current_palette();
+            let section_bar: String = SETTINGS_SECTIONS
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    if i == self.settings_section {
+                        format!("[{s}]")
                     } else {
-                        "なし"
+                        format!(" {s} ")
                     }
-                ),
-                format!(
-                    "VS Code 端末共有 有効:     [{}]",
-                    on_off(self.settings.vscode_enabled)
-                ),
-                format!(
-                    "VS Code 端末共有 入力許可: [{}]",
-                    on_off(self.settings.vscode_allow_input)
-                ),
-                format!(
-                    "VS Code 端末共有 自動fit:  [{}]",
-                    on_off(self.settings.vscode_allow_fit)
-                ),
-                format!(
-                    "エージェント自動再開:      [{}]",
-                    on_off(self.settings.auto_resume_enabled)
-                ),
-                format!(
-                    "リモートデスクトップ認証必須: [{}]",
-                    on_off(self.settings.endpoint_required)
-                ),
-                format!(
-                    "TUI テーマ配色 (Enterで切替): [{}]",
-                    crate::screen::current_palette().name
-                ),
-                format!(
-                    "TUI 左サイドバー表示:         [{}]",
-                    on_off(crate::screen::sidebar_enabled())
-                ),
-                format!(
-                    "TUI ペイン枠表示 (Enter切替): [{}]",
-                    crate::screen::pane_borders_label(crate::screen::pane_borders_mode())
-                ),
-                format!(
-                    "TUI 状態記号表示 (!/⠋/✓/○):   [{}]",
-                    on_off(crate::screen::status_symbols_enabled())
-                ),
-                format!(
-                    "TUI ペインステータスライン:   [{}]",
-                    on_off(crate::screen::pane_statusline_enabled())
-                ),
-                format!(
-                    "TUI システムフッター表示:     [{}]",
-                    on_off(crate::screen::system_footer_enabled())
-                ),
-            ];
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let rows_spec: Vec<String> = match self.settings_section % SETTINGS_SECTIONS.len() {
+                0 => vec![
+                    format!(
+                        "背景を透過する (この端末だけ): [{}]",
+                        on_off(crate::screen::transparent_bg_enabled())
+                    ),
+                    format!("テーマ配色 (Enterで次へ):     [{}]", cur_pal.name),
+                    format!(
+                        "色の出し方 (この端末だけ):    [{}]",
+                        crate::screen::color_mode_label(crate::screen::color_mode())
+                    ),
+                    format!(
+                        "左サイドバー展開表示:         [{}]",
+                        on_off(crate::screen::sidebar_enabled())
+                    ),
+                    format!(
+                        "ペイン枠表示 (always/auto/off):[{}]",
+                        crate::screen::pane_borders_label(crate::screen::pane_borders_mode())
+                    ),
+                    format!(
+                        "状態記号表示 (!/⠋/✓/○):       [{}]",
+                        on_off(crate::screen::status_symbols_enabled())
+                    ),
+                    format!(
+                        "ペインステータスライン:       [{}]",
+                        on_off(crate::screen::pane_statusline_enabled())
+                    ),
+                    format!(
+                        "システムフッター表示:         [{}]",
+                        on_off(crate::screen::system_footer_enabled())
+                    ),
+                ],
+                1 => {
+                    let mut v = vec![format!(
+                        "背景を透過する (全テーマ共通): [{}]",
+                        on_off(crate::screen::transparent_bg_enabled())
+                    )];
+                    for (id, label) in THEME_IDS {
+                        let mark = if cur_pal.id == id { "●" } else { "○" };
+                        v.push(format!("{mark} {label}"));
+                    }
+                    v
+                }
+                2 => vec![
+                    format!("デスクトップ共有 有効:        [{}]", on_off(self.settings.desktop_enabled)),
+                    format!("マウス・キーボード入力許可:   [{}]", on_off(self.settings.desktop_allow_input)),
+                    format!("管理者権限ウィンドウ操作:     [{}]", on_off(self.settings.desktop_allow_elevated)),
+                    format!("マルチモニター切替:           [{}]", on_off(self.settings.desktop_allow_monitors)),
+                    format!("仮想ディスプレイ:             [{}]", on_off(self.settings.desktop_allow_virtual_display)),
+                    format!("マイク音声転送:               [{}]", on_off(self.settings.desktop_allow_microphone)),
+                    format!("システム音声転送:             [{}]", on_off(self.settings.desktop_allow_system_audio)),
+                    format!("クリップボード同期:           [{}]", on_off(self.settings.desktop_allow_clipboard)),
+                    format!("解像度リサイズ許可:           [{}]", on_off(self.settings.desktop_allow_display_resize)),
+                    format!("ロック解除許可:               [{}]", on_off(self.settings.desktop_allow_unlock)),
+                    format!("リモートデスクトップ認証必須: [{}]", on_off(self.settings.endpoint_required)),
+                ],
+                3 => vec![
+                    format!("VS Code 端末共有 有効:        [{}]", on_off(self.settings.vscode_enabled)),
+                    format!("VS Code 端末共有 入力許可:    [{}]", on_off(self.settings.vscode_allow_input)),
+                    format!("VS Code 端末共有 自動fit:     [{}]", on_off(self.settings.vscode_allow_fit)),
+                ],
+                _ => vec![
+                    format!(
+                        "サーバ起動時にセッション自動再開: [{}]",
+                        on_off(self.settings.auto_resume_enabled)
+                    ),
+                    format!(
+                        "デスクトップアシスタント:         [{}] (対応: {})",
+                        on_off(self.settings.assistant_enabled),
+                        if self.settings.assistant_supported { "あり" } else { "なし" }
+                    ),
+                ],
+            };
             let mut v = vec![
-                "=== 操舵室 TUI 設定 (↑↓選択 / Enter・Space切替) ===".into(),
+                format!("セクション (←/→・h/l): {section_bar}"),
                 String::new(),
             ];
             for (i, text) in rows_spec.iter().enumerate() {
                 let marker = if i == self.selected { ">" } else { " " };
                 v.push(format!("{marker} {text}"));
             }
-            v.push(String::new());
-            v.push("--- キーバインド & マウス操作 ---".into());
-            v.push("  Ctrl-B ? : ヘルプ       Ctrl-B g : 移動 (Goto)".into());
-            v.push("  Ctrl-B r : リソース監視 Ctrl-B $ : 利用状況".into());
-            v.push("  Ctrl-B s : 設定         Ctrl-B C : 会話ログ".into());
-            v.push("  Ctrl-B E : 拡張機能     Ctrl-B z : ズーム切替".into());
-            v.push(
-                "  左クリック: サイドバー開閉(«)・WS/タブ切替・ペイン切替・[│][─][□]操作".into(),
-            );
             if !self.lines.is_empty() {
                 v.push(String::new());
                 v.extend(self.lines.iter().cloned());
@@ -934,12 +1017,18 @@ async fn fetch_panel(
                 .api_json(Method::GET, "/api/v1/desktop-settings", &session, None)
                 .await
             {
-                lines.push("リモートデスクトップ共有設定:".into());
-                if let Ok(pretty) = serde_json::to_string_pretty(&val) {
-                    for l in pretty.lines().take(24) {
-                        lines.push(format!("  {l}"));
-                    }
-                }
+                let ds = val.get("settings").unwrap_or(&val);
+                let b = |k: &str| ds.get(k).and_then(Value::as_bool).unwrap_or(false);
+                settings.desktop_enabled = b("enabled");
+                settings.desktop_allow_input = b("allowInput");
+                settings.desktop_allow_elevated = b("allowElevated");
+                settings.desktop_allow_monitors = b("allowMonitors");
+                settings.desktop_allow_virtual_display = b("allowVirtualDisplay");
+                settings.desktop_allow_microphone = b("allowMicrophone");
+                settings.desktop_allow_system_audio = b("allowSystemAudio");
+                settings.desktop_allow_clipboard = b("allowClipboard");
+                settings.desktop_allow_display_resize = b("allowDisplayResize");
+                settings.desktop_allow_unlock = b("allowUnlock");
             }
             lines.push(format!("接続先サーバー: {}", endpoint.address()));
             PanelPayload {
@@ -1226,29 +1315,121 @@ impl Viewer<'_> {
                 let endpoint = self.endpoint;
                 let session = self.session.to_owned();
                 match action {
-                    PendingAction::ToggleSetting(row) => {
-                        let res = match row {
-                            0 => {
-                                let next = !state.settings.assistant_enabled;
-                                let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
+                    PendingAction::ToggleSetting(section, idx) => {
+                        let res: Result<&str, String> = match (section % SETTINGS_SECTIONS.len(), idx) {
+                            (0, 0) | (1, 0) => {
+                                let on = crate::screen::toggle_transparent_bg();
+                                state.notice = if on {
+                                    "背景透過を ON にしました".into()
+                                } else {
+                                    "背景透過を OFF にしました".into()
+                                };
+                                Ok("")
+                            }
+                            (0, 1) => {
+                                let name = crate::screen::cycle_theme();
+                                state.notice = format!("TUI テーマを {name} へ切り替えました");
+                                Ok("")
+                            }
+                            (0, 2) => {
+                                let mode = crate::screen::cycle_color_mode();
+                                state.notice = format!("色の出し方を {mode} へ切り替えました");
+                                Ok("")
+                            }
+                            (0, 3) => {
+                                let on = crate::screen::toggle_sidebar();
+                                state.notice = if on {
+                                    "左サイドバーを展開表示にしました".into()
+                                } else {
+                                    "左サイドバーを折りたたみ表示にしました".into()
+                                };
+                                Ok("")
+                            }
+                            (0, 4) => {
+                                let mode = crate::screen::cycle_pane_borders_mode();
+                                state.notice = format!(
+                                    "ペイン枠表示を {} へ切り替えました",
+                                    crate::screen::pane_borders_label(mode)
+                                );
+                                Ok("")
+                            }
+                            (0, 5) => {
+                                let on = crate::screen::toggle_status_symbols();
+                                state.notice = format!(
+                                    "状態記号表示を {} にしました",
+                                    if on { "ON" } else { "OFF" }
+                                );
+                                Ok("")
+                            }
+                            (0, 6) => {
+                                let on = crate::screen::toggle_pane_statusline();
+                                state.notice = format!(
+                                    "ペインステータスラインを {} にしました",
+                                    if on { "ON" } else { "OFF" }
+                                );
+                                Ok("")
+                            }
+                            (0, _) => {
+                                let on = crate::screen::toggle_system_footer();
+                                state.notice = format!(
+                                    "システムフッターを {} にしました",
+                                    if on { "ON" } else { "OFF" }
+                                );
+                                Ok("")
+                            }
+                            (1, theme_row) => {
+                                if let Some((id, _)) = THEME_IDS.get(theme_row.saturating_sub(1))
+                                    && let Some(name) = crate::screen::set_theme_by_name(id)
+                                {
+                                    state.notice = format!("テーマを {name} に変更しました");
+                                }
+                                Ok("")
+                            }
+                            (2, 10) => {
+                                let next = !state.settings.endpoint_required;
+                                let body = serde_json::to_vec(&json!({ "required": next })).ok();
                                 endpoint
                                     .api_json(
                                         Method::POST,
-                                        "/api/v1/assistant/settings",
+                                        "/api/v1/desktop/endpoint/required",
                                         &session,
                                         body,
                                     )
                                     .await
                                     .map(|_| {
-                                        state.settings.assistant_enabled = next;
-                                        "デスクトップアシスタント設定を更新しました"
+                                        state.settings.endpoint_required = next;
+                                        "リモートデスクトップ認証必須設定を更新しました"
                                     })
                             }
-                            1 | 2 | 3 => {
+                            (2, field_idx) => {
+                                let (key, next) = match field_idx {
+                                    0 => ("enabled", !state.settings.desktop_enabled),
+                                    1 => ("allowInput", !state.settings.desktop_allow_input),
+                                    2 => ("allowElevated", !state.settings.desktop_allow_elevated),
+                                    3 => ("allowMonitors", !state.settings.desktop_allow_monitors),
+                                    4 => ("allowVirtualDisplay", !state.settings.desktop_allow_virtual_display),
+                                    5 => ("allowMicrophone", !state.settings.desktop_allow_microphone),
+                                    6 => ("allowSystemAudio", !state.settings.desktop_allow_system_audio),
+                                    7 => ("allowClipboard", !state.settings.desktop_allow_clipboard),
+                                    8 => ("allowDisplayResize", !state.settings.desktop_allow_display_resize),
+                                    _ => ("allowUnlock", !state.settings.desktop_allow_unlock),
+                                };
+                                let body = serde_json::to_vec(&json!({ key: next })).ok();
+                                endpoint
+                                    .api_json(Method::POST, "/api/v1/desktop-settings", &session, body)
+                                    .await
+                                    .map(|_| "デスクトップ共有設定を更新しました")
+                            }
+                            (3, field_idx) => {
                                 let mut next = state.settings.clone();
-                                match row {
-                                    1 => next.vscode_enabled = !next.vscode_enabled,
-                                    2 => next.vscode_allow_input = !next.vscode_allow_input,
+                                match field_idx {
+                                    0 => next.vscode_enabled = !next.vscode_enabled,
+                                    1 => {
+                                        next.vscode_allow_input = !next.vscode_allow_input;
+                                        if !next.vscode_allow_input {
+                                            next.vscode_allow_fit = false;
+                                        }
+                                    }
                                     _ => next.vscode_allow_fit = !next.vscode_allow_fit,
                                 }
                                 let body = serde_json::to_vec(&json!({
@@ -1270,7 +1451,7 @@ impl Viewer<'_> {
                                         "VS Code 共有設定を更新しました"
                                     })
                             }
-                            4 => {
+                            (_, 0) => {
                                 let next = !state.settings.auto_resume_enabled;
                                 let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
                                 endpoint
@@ -1286,70 +1467,21 @@ impl Viewer<'_> {
                                         "エージェント自動再開設定を更新しました"
                                     })
                             }
-                            5 => {
-                                let next = !state.settings.endpoint_required;
-                                let body = serde_json::to_vec(&json!({ "required": next })).ok();
+                            _ => {
+                                let next = !state.settings.assistant_enabled;
+                                let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
                                 endpoint
                                     .api_json(
                                         Method::POST,
-                                        "/api/v1/desktop/endpoint/required",
+                                        "/api/v1/assistant/settings",
                                         &session,
                                         body,
                                     )
                                     .await
                                     .map(|_| {
-                                        state.settings.endpoint_required = next;
-                                        "リモートデスクトップ認証必須設定を更新しました"
+                                        state.settings.assistant_enabled = next;
+                                        "デスクトップアシスタント設定を更新しました"
                                     })
-                            }
-                            6 => {
-                                let name = crate::screen::cycle_theme();
-                                state.notice = format!("TUI テーマを {name} へ切り替えました");
-                                Ok("")
-                            }
-                            7 => {
-                                let on = crate::screen::toggle_sidebar();
-                                state.notice = if on {
-                                    "TUI 左サイドバーを展開表示にしました".into()
-                                } else {
-                                    "TUI 左サイドバーを折りたたみ表示にしました".into()
-                                };
-                                Ok("")
-                            }
-                            8 => {
-                                let mode = crate::screen::cycle_pane_borders_mode();
-                                state.notice = format!(
-                                    "ペイン枠表示を {} へ切り替えました",
-                                    crate::screen::pane_borders_label(mode)
-                                );
-                                Ok("")
-                            }
-                            9 => {
-                                let on = crate::screen::toggle_status_symbols();
-                                state.notice = if on {
-                                    "状態記号表示 (!/⠋/✓/○) を ON にしました".into()
-                                } else {
-                                    "状態記号表示を OFF (丸点) にしました".into()
-                                };
-                                Ok("")
-                            }
-                            10 => {
-                                let on = crate::screen::toggle_pane_statusline();
-                                state.notice = if on {
-                                    "ペインステータスラインを ON にしました".into()
-                                } else {
-                                    "ペインステータスラインを OFF にしました".into()
-                                };
-                                Ok("")
-                            }
-                            _ => {
-                                let on = crate::screen::toggle_system_footer();
-                                state.notice = if on {
-                                    "システムフッターを ON にしました".into()
-                                } else {
-                                    "システムフッターを OFF にしました".into()
-                                };
-                                Ok("")
                             }
                         };
                         match res {
@@ -1565,6 +1697,6 @@ mod tests {
         assert!(!state.handle_key(ToolsPanelKey::Key(b"j".to_vec())));
         assert_eq!(state.selected, 1);
         assert!(!state.handle_key(ToolsPanelKey::Key(b"\r".to_vec())));
-        assert_eq!(state.pending_action, Some(PendingAction::ToggleSetting(1)));
+        assert_eq!(state.pending_action, Some(PendingAction::ToggleSetting(0, 1)));
     }
 }

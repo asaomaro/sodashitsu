@@ -24,11 +24,12 @@ pub fn reconnecting(size: Size, cursor_mode: CursorMode) -> String {
 }
 
 pub(crate) fn clear_and_heading(size: Size, heading: &str, cursor_mode: CursorMode) -> String {
+    let pal = current_palette();
     let mut output = String::new();
     if matches!(cursor_mode, CursorMode::Terminal) {
         output.push_str("\x1b[?25l");
     }
-    output.push_str("\x1b[0m\x1b[2J");
+    let _ = write!(output, "\x1b[0m{}{}\x1b[2J", pal.bg, pal.fg);
     position(&mut output, 0, 0);
     safe_heading(&mut output, heading, size.columns);
     output
@@ -61,39 +62,68 @@ pub(crate) fn refresh_heading(size: Size, heading: &str) -> String {
 // persisted in `~/.local/state/sodashitsu-rust/tui-state.json`.
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering as AtomicOrdering};
 
-#[cfg(target_os = "linux")]
+pub const THEME_COUNT: u8 = 17;
+
 static ACTIVE_THEME: AtomicU8 = AtomicU8::new(0);
-#[cfg(target_os = "linux")]
+static TRANSPARENT_BG: AtomicBool = AtomicBool::new(false);
+static COLOR_MODE: AtomicU8 = AtomicU8::new(0); // 0=auto, 1=truecolor, 2=256
 static SIDEBAR_ENABLED: AtomicBool = AtomicBool::new(true);
-#[cfg(target_os = "linux")]
 static SIDEBAR_COLS: AtomicUsize = AtomicUsize::new(24);
-#[cfg(target_os = "linux")]
 static PANE_BORDERS_MODE: AtomicU8 = AtomicU8::new(0); // 0=always, 1=auto, 2=off
-#[cfg(target_os = "linux")]
 static STATUS_SYMBOLS: AtomicBool = AtomicBool::new(true);
-#[cfg(target_os = "linux")]
 static PANE_STATUSLINE: AtomicBool = AtomicBool::new(true);
-#[cfg(target_os = "linux")]
 static SYSTEM_FOOTER: AtomicBool = AtomicBool::new(true);
-#[cfg(target_os = "linux")]
 static SPACES_COLLAPSED: AtomicBool = AtomicBool::new(false);
-#[cfg(target_os = "linux")]
 static AGENTS_COLLAPSED: AtomicBool = AtomicBool::new(false);
-#[cfg(target_os = "linux")]
 static TUI_STATE_LOADED: AtomicBool = AtomicBool::new(false);
 
-#[cfg(target_os = "linux")]
 fn tui_state_path() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state"))
-        })?;
-    Some(base.join("sodashitsu-rust").join("tui-state.json"))
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(|h| std::path::PathBuf::from(h).join(".local").join("state"))
+            })?;
+        return Some(base.join("sodashitsu-rust").join("tui-state.json"));
+    }
+    #[cfg(not(windows))]
+    {
+        let base = std::env::var_os("XDG_STATE_HOME")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state"))
+            })?;
+        Some(base.join("sodashitsu-rust").join("tui-state.json"))
+    }
 }
 
-#[cfg(target_os = "linux")]
+pub fn theme_index_by_name(name: &str) -> Option<u8> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "dracula" => Some(0),
+        "tokyo-night" | "tokyonight" => Some(1),
+        "catppuccin" | "catppuccin-mocha" => Some(2),
+        "nord" => Some(3),
+        "gruvbox" => Some(4),
+        "one-dark" | "onedark" => Some(5),
+        "solarized" | "solarized-dark" => Some(6),
+        "kanagawa" => Some(7),
+        "rose-pine" | "rosepine" => Some(8),
+        "vesper" => Some(9),
+        "catppuccin-latte" => Some(10),
+        "tokyo-night-day" => Some(11),
+        "gruvbox-light" => Some(12),
+        "one-light" => Some(13),
+        "solarized-light" => Some(14),
+        "kanagawa-lotus" => Some(15),
+        "rose-pine-dawn" => Some(16),
+        _ => None,
+    }
+}
+
 fn ensure_tui_state_loaded() {
     if TUI_STATE_LOADED.swap(true, AtomicOrdering::AcqRel) {
         return;
@@ -104,8 +134,27 @@ fn ensure_tui_state_loaded() {
     if let Ok(bytes) = std::fs::read(&path)
         && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
     {
-        if let Some(t) = val.get("theme").and_then(serde_json::Value::as_u64) {
-            ACTIVE_THEME.store((t % 4) as u8, AtomicOrdering::Relaxed);
+        if let Some(name) = val.get("themeName").and_then(serde_json::Value::as_str)
+            && let Some(idx) = theme_index_by_name(name)
+        {
+            ACTIVE_THEME.store(idx, AtomicOrdering::Relaxed);
+        } else if let Some(t) = val.get("theme").and_then(serde_json::Value::as_u64) {
+            ACTIVE_THEME.store((t as u8) % THEME_COUNT, AtomicOrdering::Relaxed);
+        }
+        if let Some(tr) = val
+            .get("transparentBg")
+            .or_else(|| val.get("transparent_bg"))
+            .and_then(serde_json::Value::as_bool)
+        {
+            TRANSPARENT_BG.store(tr, AtomicOrdering::Relaxed);
+        }
+        if let Some(cm) = val.get("colorMode").and_then(serde_json::Value::as_str) {
+            let mode = match cm {
+                "truecolor" => 1,
+                "256" => 2,
+                _ => 0,
+            };
+            COLOR_MODE.store(mode, AtomicOrdering::Relaxed);
         }
         if let Some(sb) = val.get("sidebar").and_then(serde_json::Value::as_bool) {
             SIDEBAR_ENABLED.store(sb, AtomicOrdering::Relaxed);
@@ -137,31 +186,33 @@ fn ensure_tui_state_loaded() {
         && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
         && let Some(name) = val.get("theme").and_then(serde_json::Value::as_str)
     {
-        let idx = match name.to_ascii_lowercase().as_str() {
-            "tokyonight" | "tokyo-night" => Some(1),
-            "catppuccin" => Some(2),
-            "transparent" => Some(3),
-            "dracula" => Some(0),
-            _ => None,
-        };
-        if let Some(i) = idx {
-            ACTIVE_THEME.store(i, AtomicOrdering::Relaxed);
+        if name.eq_ignore_ascii_case("transparent") {
+            TRANSPARENT_BG.store(true, AtomicOrdering::Relaxed);
+        } else if let Some(idx) = theme_index_by_name(name) {
+            ACTIVE_THEME.store(idx, AtomicOrdering::Relaxed);
         }
     }
 }
 
-#[cfg(target_os = "linux")]
 fn save_tui_state() {
     use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt;
     let Some(path) = tui_state_path() else {
         return;
     };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    let idx = ACTIVE_THEME.load(AtomicOrdering::Relaxed) % THEME_COUNT;
+    let color_mode = match COLOR_MODE.load(AtomicOrdering::Relaxed) % 3 {
+        1 => "truecolor",
+        2 => "256",
+        _ => "auto",
+    };
     let body = serde_json::json!({
-        "theme": ACTIVE_THEME.load(AtomicOrdering::Relaxed) % 4,
+        "theme": idx,
+        "themeName": theme_palette_spec(idx).id,
+        "transparentBg": TRANSPARENT_BG.load(AtomicOrdering::Relaxed),
+        "colorMode": color_mode,
         "sidebar": SIDEBAR_ENABLED.load(AtomicOrdering::Relaxed),
         "sidebar_cols": SIDEBAR_COLS.load(AtomicOrdering::Relaxed),
         "pane_borders": PANE_BORDERS_MODE.load(AtomicOrdering::Relaxed) % 3,
@@ -173,17 +224,108 @@ fn save_tui_state() {
     });
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let tmp = path.with_extension("json.tmp");
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create(true).write(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        if let Ok(mut f) = opts.open(&tmp)
             && f.write_all(&bytes).is_ok()
         {
             let _ = std::fs::rename(&tmp, &path);
         }
     }
+}
+
+pub fn transparent_bg_enabled() -> bool {
+    ensure_tui_state_loaded();
+    TRANSPARENT_BG.load(AtomicOrdering::Relaxed)
+}
+
+pub fn toggle_transparent_bg() -> bool {
+    ensure_tui_state_loaded();
+    let next = !TRANSPARENT_BG.load(AtomicOrdering::Relaxed);
+    TRANSPARENT_BG.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    next
+}
+
+pub fn color_mode() -> u8 {
+    ensure_tui_state_loaded();
+    COLOR_MODE.load(AtomicOrdering::Relaxed) % 3
+}
+
+pub fn cycle_color_mode() -> &'static str {
+    ensure_tui_state_loaded();
+    let next = (COLOR_MODE.load(AtomicOrdering::Relaxed) + 1) % 3;
+    COLOR_MODE.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    color_mode_label(next)
+}
+
+pub fn color_mode_label(mode: u8) -> &'static str {
+    match mode % 3 {
+        1 => "truecolor",
+        2 => "256",
+        _ => "auto",
+    }
+}
+
+fn use_256_color() -> bool {
+    if let Ok(v) = std::env::var("SODA_TRUECOLOR") {
+        if v == "1" {
+            return false;
+        }
+        if v == "0" {
+            return true;
+        }
+    }
+    match color_mode() {
+        1 => false,
+        2 => true,
+        _ => false,
+    }
+}
+
+fn rgb_to_256([r, g, b]: [u8; 3]) -> u8 {
+    const CUBE: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let near = |v: u8| -> usize {
+        if v < 48 {
+            0
+        } else if v < 115 {
+            1
+        } else {
+            ((usize::from(v) - 35) / 40).min(5)
+        }
+    };
+    let (ri, gi, bi) = (near(r), near(g), near(b));
+    let cube = 16 + 36 * ri + 6 * gi + bi;
+    let avg = (u16::from(r) + u16::from(g) + u16::from(b)) / 3;
+    let gray_idx = if avg > 238 {
+        23
+    } else {
+        usize::from(avg.saturating_sub(8) / 10)
+    };
+    let gv = (8 + gray_idx * 10) as i32;
+    let dist = |x: i32, y: i32, z: i32| {
+        let (dr, dg, db) = (i32::from(r) - x, i32::from(g) - y, i32::from(b) - z);
+        dr * dr + dg * dg + db * db
+    };
+    if dist(gv, gv, gv) < dist(i32::from(CUBE[ri]), i32::from(CUBE[gi]), i32::from(CUBE[bi])) {
+        (232 + gray_idx) as u8
+    } else {
+        cube as u8
+    }
+}
+
+pub fn set_theme_by_name(name: &str) -> Option<&'static str> {
+    ensure_tui_state_loaded();
+    let idx = theme_index_by_name(name)?;
+    ACTIVE_THEME.store(idx, AtomicOrdering::Relaxed);
+    save_tui_state();
+    Some(theme_palette_spec(idx).name)
 }
 
 #[cfg(target_os = "linux")]
@@ -352,11 +494,13 @@ pub(crate) fn agent_state_color(pal: &TuiPalette, state: AgentDisplayState) -> &
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) struct TuiPalette {
+pub struct TuiPalette {
+    pub id: &'static str,
     pub name: &'static str,
     pub bg: &'static str,
     pub menu_bg: &'static str,
+    pub solid_bg: &'static str,
+    pub solid_menu_bg: &'static str,
     pub active_bg: &'static str,
     pub accent_bg: &'static str,
     pub accent_fg: &'static str,
@@ -366,75 +510,198 @@ pub(crate) struct TuiPalette {
     pub done_fg: &'static str,
     pub blocked_fg: &'static str,
     pub working_fg: &'static str,
+    pub pane_bg_rgb: [u8; 3],
+    pub pane_fg_rgb: [u8; 3],
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) fn current_palette() -> TuiPalette {
-    ensure_tui_state_loaded();
-    match ACTIVE_THEME.load(AtomicOrdering::Relaxed) % 4 {
+fn theme_palette_spec(index: u8) -> TuiPalette {
+    match index % THEME_COUNT {
         1 => TuiPalette {
-            name: "TokyoNight",
-            bg: "\x1b[48;2;26;27;38m",
-            menu_bg: "\x1b[48;2;36;40;59m",
-            active_bg: "\x1b[48;2;65;72;104m",
-            accent_bg: "\x1b[48;2;122;162;247m",
-            accent_fg: "\x1b[38;2;122;162;247m",
-            border_fg: "\x1b[38;2;65;72;104m",
-            fg: "\x1b[38;2;192;202;245m",
-            idle_fg: "\x1b[38;2;120;134;180m",
-            done_fg: "\x1b[38;2;158;206;106m",
-            blocked_fg: "\x1b[38;2;247;118;142m",
-            working_fg: "\x1b[38;2;224;175;104m",
+            id: "tokyo-night", name: "Tokyo Night",
+            bg: "\x1b[48;2;26;27;38m", menu_bg: "\x1b[48;2;36;40;59m",
+            solid_bg: "\x1b[48;2;26;27;38m", solid_menu_bg: "\x1b[48;2;36;40;59m",
+            active_bg: "\x1b[48;2;65;72;104m", accent_bg: "\x1b[48;2;122;162;247m",
+            accent_fg: "\x1b[38;2;122;162;247m", border_fg: "\x1b[38;2;65;72;104m",
+            fg: "\x1b[38;2;192;202;245m", idle_fg: "\x1b[38;2;120;134;180m",
+            done_fg: "\x1b[38;2;158;206;106m", blocked_fg: "\x1b[38;2;247;118;142m",
+            working_fg: "\x1b[38;2;224;175;104m", pane_bg_rgb: [26, 27, 38], pane_fg_rgb: [192, 202, 245],
         },
         2 => TuiPalette {
-            name: "Catppuccin",
-            bg: "\x1b[48;2;30;30;46m",
-            menu_bg: "\x1b[48;2;49;50;68m",
-            active_bg: "\x1b[48;2;69;71;90m",
-            accent_bg: "\x1b[48;2;137;180;250m",
-            accent_fg: "\x1b[38;2;137;180;250m",
-            border_fg: "\x1b[38;2;88;91;112m",
-            fg: "\x1b[38;2;205;214;244m",
-            idle_fg: "\x1b[38;2;147;153;178m",
-            done_fg: "\x1b[38;2;166;227;161m",
-            blocked_fg: "\x1b[38;2;243;139;168m",
-            working_fg: "\x1b[38;2;249;226;175m",
+            id: "catppuccin", name: "Catppuccin Mocha",
+            bg: "\x1b[48;2;30;30;46m", menu_bg: "\x1b[48;2;49;50;68m",
+            solid_bg: "\x1b[48;2;30;30;46m", solid_menu_bg: "\x1b[48;2;49;50;68m",
+            active_bg: "\x1b[48;2;69;71;90m", accent_bg: "\x1b[48;2;137;180;250m",
+            accent_fg: "\x1b[38;2;137;180;250m", border_fg: "\x1b[38;2;88;91;112m",
+            fg: "\x1b[38;2;205;214;244m", idle_fg: "\x1b[38;2;147;153;178m",
+            done_fg: "\x1b[38;2;166;227;161m", blocked_fg: "\x1b[38;2;243;139;168m",
+            working_fg: "\x1b[38;2;249;226;175m", pane_bg_rgb: [30, 30, 46], pane_fg_rgb: [205, 214, 244],
         },
         3 => TuiPalette {
-            name: "Transparent",
-            bg: "\x1b[49m",
-            menu_bg: "\x1b[49m",
-            active_bg: "\x1b[48;2;68;71;90m",
-            accent_bg: "\x1b[48;2;96;112;161m",
-            accent_fg: "\x1b[38;2;138;154;208m",
-            border_fg: "\x1b[38;2;96;112;161m",
-            fg: "\x1b[38;2;248;248;242m",
-            idle_fg: "\x1b[38;2;138;154;208m",
-            done_fg: "\x1b[38;2;80;250;123m",
-            blocked_fg: "\x1b[38;2;255;110;110m",
-            working_fg: "\x1b[38;2;241;250;140m",
+            id: "nord", name: "Nord",
+            bg: "\x1b[48;2;46;52;64m", menu_bg: "\x1b[48;2;59;66;82m",
+            solid_bg: "\x1b[48;2;46;52;64m", solid_menu_bg: "\x1b[48;2;59;66;82m",
+            active_bg: "\x1b[48;2;67;76;94m", accent_bg: "\x1b[48;2;136;192;208m",
+            accent_fg: "\x1b[38;2;136;192;208m", border_fg: "\x1b[38;2;76;86;106m",
+            fg: "\x1b[38;2;236;239;244m", idle_fg: "\x1b[38;2;143;155;179m",
+            done_fg: "\x1b[38;2;163;190;140m", blocked_fg: "\x1b[38;2;191;97;106m",
+            working_fg: "\x1b[38;2;235;203;139m", pane_bg_rgb: [46, 52, 64], pane_fg_rgb: [236, 239, 244],
+        },
+        4 => TuiPalette {
+            id: "gruvbox", name: "Gruvbox Dark",
+            bg: "\x1b[48;2;40;40;40m", menu_bg: "\x1b[48;2;60;56;54m",
+            solid_bg: "\x1b[48;2;40;40;40m", solid_menu_bg: "\x1b[48;2;60;56;54m",
+            active_bg: "\x1b[48;2;80;73;69m", accent_bg: "\x1b[48;2;215;153;33m",
+            accent_fg: "\x1b[38;2;250;189;47m", border_fg: "\x1b[38;2;102;92;84m",
+            fg: "\x1b[38;2;235;219;178m", idle_fg: "\x1b[38;2;168;153;132m",
+            done_fg: "\x1b[38;2;184;187;38m", blocked_fg: "\x1b[38;2;251;73;52m",
+            working_fg: "\x1b[38;2;250;189;47m", pane_bg_rgb: [40, 40, 40], pane_fg_rgb: [235, 219, 178],
+        },
+        5 => TuiPalette {
+            id: "one-dark", name: "One Dark",
+            bg: "\x1b[48;2;40;44;52m", menu_bg: "\x1b[48;2;33;37;43m",
+            solid_bg: "\x1b[48;2;40;44;52m", solid_menu_bg: "\x1b[48;2;33;37;43m",
+            active_bg: "\x1b[48;2;62;68;81m", accent_bg: "\x1b[48;2;97;175;239m",
+            accent_fg: "\x1b[38;2;97;175;239m", border_fg: "\x1b[38;2;75;82;99m",
+            fg: "\x1b[38;2;171;178;191m", idle_fg: "\x1b[38;2;127;132;142m",
+            done_fg: "\x1b[38;2;152;195;121m", blocked_fg: "\x1b[38;2;224;108;117m",
+            working_fg: "\x1b[38;2;229;192;123m", pane_bg_rgb: [40, 44, 52], pane_fg_rgb: [171, 178, 191],
+        },
+        6 => TuiPalette {
+            id: "solarized", name: "Solarized Dark",
+            bg: "\x1b[48;2;0;43;54m", menu_bg: "\x1b[48;2;7;54;66m",
+            solid_bg: "\x1b[48;2;0;43;54m", solid_menu_bg: "\x1b[48;2;7;54;66m",
+            active_bg: "\x1b[48;2;17;72;87m", accent_bg: "\x1b[48;2;38;139;210m",
+            accent_fg: "\x1b[38;2;38;139;210m", border_fg: "\x1b[38;2;88;110;117m",
+            fg: "\x1b[38;2;147;161;161m", idle_fg: "\x1b[38;2;101;123;131m",
+            done_fg: "\x1b[38;2;133;153;0m", blocked_fg: "\x1b[38;2;220;50;47m",
+            working_fg: "\x1b[38;2;181;137;0m", pane_bg_rgb: [0, 43, 54], pane_fg_rgb: [147, 161, 161],
+        },
+        7 => TuiPalette {
+            id: "kanagawa", name: "Kanagawa",
+            bg: "\x1b[48;2;31;31;40m", menu_bg: "\x1b[48;2;42;42;55m",
+            solid_bg: "\x1b[48;2;31;31;40m", solid_menu_bg: "\x1b[48;2;42;42;55m",
+            active_bg: "\x1b[48;2;54;54;70m", accent_bg: "\x1b[48;2;126;156;216m",
+            accent_fg: "\x1b[38;2;126;156;216m", border_fg: "\x1b[38;2;84;84;109m",
+            fg: "\x1b[38;2;220;215;186m", idle_fg: "\x1b[38;2;147;138;169m",
+            done_fg: "\x1b[38;2;152;187;108m", blocked_fg: "\x1b[38;2;232;36;36m",
+            working_fg: "\x1b[38;2;230;195;132m", pane_bg_rgb: [31, 31, 40], pane_fg_rgb: [220, 215, 186],
+        },
+        8 => TuiPalette {
+            id: "rose-pine", name: "Rosé Pine",
+            bg: "\x1b[48;2;25;23;36m", menu_bg: "\x1b[48;2;31;29;46m",
+            solid_bg: "\x1b[48;2;25;23;36m", solid_menu_bg: "\x1b[48;2;31;29;46m",
+            active_bg: "\x1b[48;2;64;61;82m", accent_bg: "\x1b[48;2;196;167;231m",
+            accent_fg: "\x1b[38;2;196;167;231m", border_fg: "\x1b[38;2;82;79;103m",
+            fg: "\x1b[38;2;224;222;244m", idle_fg: "\x1b[38;2;144;140;170m",
+            done_fg: "\x1b[38;2;156;207;216m", blocked_fg: "\x1b[38;2;235;111;146m",
+            working_fg: "\x1b[38;2;246;193;119m", pane_bg_rgb: [25, 23, 36], pane_fg_rgb: [224, 222, 244],
+        },
+        9 => TuiPalette {
+            id: "vesper", name: "Vesper",
+            bg: "\x1b[48;2;16;16;16m", menu_bg: "\x1b[48;2;28;28;28m",
+            solid_bg: "\x1b[48;2;16;16;16m", solid_menu_bg: "\x1b[48;2;28;28;28m",
+            active_bg: "\x1b[48;2;52;52;52m", accent_bg: "\x1b[48;2;255;199;153m",
+            accent_fg: "\x1b[38;2;255;199;153m", border_fg: "\x1b[38;2;68;68;68m",
+            fg: "\x1b[38;2;255;255;255m", idle_fg: "\x1b[38;2;160;160;160m",
+            done_fg: "\x1b[38;2;153;255;228m", blocked_fg: "\x1b[38;2;255;128;128m",
+            working_fg: "\x1b[38;2;255;199;153m", pane_bg_rgb: [16, 16, 16], pane_fg_rgb: [255, 255, 255],
+        },
+        10 => TuiPalette {
+            id: "catppuccin-latte", name: "Catppuccin Latte",
+            bg: "\x1b[48;2;239;241;245m", menu_bg: "\x1b[48;2;230;233;239m",
+            solid_bg: "\x1b[48;2;239;241;245m", solid_menu_bg: "\x1b[48;2;230;233;239m",
+            active_bg: "\x1b[48;2;204;208;218m", accent_bg: "\x1b[48;2;30;102;245m",
+            accent_fg: "\x1b[38;2;30;102;245m", border_fg: "\x1b[38;2;172;176;190m",
+            fg: "\x1b[38;2;76;79;105m", idle_fg: "\x1b[38;2;108;111;133m",
+            done_fg: "\x1b[38;2;64;160;43m", blocked_fg: "\x1b[38;2;210;15;57m",
+            working_fg: "\x1b[38;2;223;142;29m", pane_bg_rgb: [239, 241, 245], pane_fg_rgb: [76, 79, 105],
+        },
+        11 => TuiPalette {
+            id: "tokyo-night-day", name: "Tokyo Night Day",
+            bg: "\x1b[48;2;225;226;231m", menu_bg: "\x1b[48;2;213;214;219m",
+            solid_bg: "\x1b[48;2;225;226;231m", solid_menu_bg: "\x1b[48;2;213;214;219m",
+            active_bg: "\x1b[48;2;180;184;204m", accent_bg: "\x1b[48;2;46;125;233m",
+            accent_fg: "\x1b[38;2;46;125;233m", border_fg: "\x1b[38;2;150;153;163m",
+            fg: "\x1b[38;2;55;96;191m", idle_fg: "\x1b[38;2;97;114;176m",
+            done_fg: "\x1b[38;2;88;117;57m", blocked_fg: "\x1b[38;2;245;42;101m",
+            working_fg: "\x1b[38;2;140;108;62m", pane_bg_rgb: [225, 226, 231], pane_fg_rgb: [55, 96, 191],
+        },
+        12 => TuiPalette {
+            id: "gruvbox-light", name: "Gruvbox Light",
+            bg: "\x1b[48;2;251;241;199m", menu_bg: "\x1b[48;2;235;219;178m",
+            solid_bg: "\x1b[48;2;251;241;199m", solid_menu_bg: "\x1b[48;2;235;219;178m",
+            active_bg: "\x1b[48;2;213;196;161m", accent_bg: "\x1b[48;2;181;118;20m",
+            accent_fg: "\x1b[38;2;181;118;20m", border_fg: "\x1b[38;2;189;174;147m",
+            fg: "\x1b[38;2;60;56;54m", idle_fg: "\x1b[38;2;124;111;100m",
+            done_fg: "\x1b[38;2;121;116;14m", blocked_fg: "\x1b[38;2;157;0;6m",
+            working_fg: "\x1b[38;2;181;118;20m", pane_bg_rgb: [251, 241, 199], pane_fg_rgb: [60, 56, 54],
+        },
+        13 => TuiPalette {
+            id: "one-light", name: "One Light",
+            bg: "\x1b[48;2;250;250;250m", menu_bg: "\x1b[48;2;240;240;241m",
+            solid_bg: "\x1b[48;2;250;250;250m", solid_menu_bg: "\x1b[48;2;240;240;241m",
+            active_bg: "\x1b[48;2;219;219;220m", accent_bg: "\x1b[48;2;64;120;242m",
+            accent_fg: "\x1b[38;2;64;120;242m", border_fg: "\x1b[38;2;160;161;167m",
+            fg: "\x1b[38;2;56;58;66m", idle_fg: "\x1b[38;2;105;108;119m",
+            done_fg: "\x1b[38;2;80;161;79m", blocked_fg: "\x1b[38;2;228;86;73m",
+            working_fg: "\x1b[38;2;193;132;1m", pane_bg_rgb: [250, 250, 250], pane_fg_rgb: [56, 58, 66],
+        },
+        14 => TuiPalette {
+            id: "solarized-light", name: "Solarized Light",
+            bg: "\x1b[48;2;253;246;227m", menu_bg: "\x1b[48;2;238;232;213m",
+            solid_bg: "\x1b[48;2;253;246;227m", solid_menu_bg: "\x1b[48;2;238;232;213m",
+            active_bg: "\x1b[48;2;211;203;183m", accent_bg: "\x1b[48;2;38;139;210m",
+            accent_fg: "\x1b[38;2;38;139;210m", border_fg: "\x1b[38;2;147;161;161m",
+            fg: "\x1b[38;2;101;123;131m", idle_fg: "\x1b[38;2;131;148;150m",
+            done_fg: "\x1b[38;2;133;153;0m", blocked_fg: "\x1b[38;2;220;50;47m",
+            working_fg: "\x1b[38;2;181;137;0m", pane_bg_rgb: [253, 246, 227], pane_fg_rgb: [101, 123, 131],
+        },
+        15 => TuiPalette {
+            id: "kanagawa-lotus", name: "Kanagawa Lotus",
+            bg: "\x1b[48;2;242;236;188m", menu_bg: "\x1b[48;2;231;219;160m",
+            solid_bg: "\x1b[48;2;242;236;188m", solid_menu_bg: "\x1b[48;2;231;219;160m",
+            active_bg: "\x1b[48;2;213;206;163m", accent_bg: "\x1b[48;2;77;105;155m",
+            accent_fg: "\x1b[38;2;77;105;155m", border_fg: "\x1b[38;2;138;137;128m",
+            fg: "\x1b[38;2;84;84;100m", idle_fg: "\x1b[38;2;113;110;97m",
+            done_fg: "\x1b[38;2;111;137;78m", blocked_fg: "\x1b[38;2;200;64;83m",
+            working_fg: "\x1b[38;2;119;113;63m", pane_bg_rgb: [242, 236, 188], pane_fg_rgb: [84, 84, 100],
+        },
+        16 => TuiPalette {
+            id: "rose-pine-dawn", name: "Rosé Pine Dawn",
+            bg: "\x1b[48;2;250;244;237m", menu_bg: "\x1b[48;2;242;233;225m",
+            solid_bg: "\x1b[48;2;250;244;237m", solid_menu_bg: "\x1b[48;2;242;233;225m",
+            active_bg: "\x1b[48;2;223;218;217m", accent_bg: "\x1b[48;2;144;122;169m",
+            accent_fg: "\x1b[38;2;144;122;169m", border_fg: "\x1b[38;2;152;147;165m",
+            fg: "\x1b[38;2;87;82;121m", idle_fg: "\x1b[38;2;121;117;147m",
+            done_fg: "\x1b[38;2;40;105;131m", blocked_fg: "\x1b[38;2;180;99;122m",
+            working_fg: "\x1b[38;2;234;157;52m", pane_bg_rgb: [250, 244, 237], pane_fg_rgb: [87, 82, 121],
         },
         _ => TuiPalette {
-            name: "Dracula",
-            bg: "\x1b[48;2;30;31;41m",
-            menu_bg: "\x1b[48;2;40;42;54m",
-            active_bg: "\x1b[48;2;68;71;90m",
-            accent_bg: "\x1b[48;2;96;112;161m",
-            accent_fg: "\x1b[38;2;96;112;161m",
-            border_fg: "\x1b[38;2;68;71;90m",
-            fg: "\x1b[38;2;248;248;242m",
-            idle_fg: "\x1b[38;2;138;154;208m",
-            done_fg: "\x1b[38;2;80;250;123m",
-            blocked_fg: "\x1b[38;2;255;110;110m",
-            working_fg: "\x1b[38;2;241;250;140m",
+            id: "dracula", name: "Dracula",
+            bg: "\x1b[48;2;30;31;41m", menu_bg: "\x1b[48;2;40;42;54m",
+            solid_bg: "\x1b[48;2;30;31;41m", solid_menu_bg: "\x1b[48;2;40;42;54m",
+            active_bg: "\x1b[48;2;68;71;90m", accent_bg: "\x1b[48;2;96;112;161m",
+            accent_fg: "\x1b[38;2;96;112;161m", border_fg: "\x1b[38;2;68;71;90m",
+            fg: "\x1b[38;2;248;248;242m", idle_fg: "\x1b[38;2;138;154;208m",
+            done_fg: "\x1b[38;2;80;250;123m", blocked_fg: "\x1b[38;2;255;110;110m",
+            working_fg: "\x1b[38;2;241;250;140m", pane_bg_rgb: [30, 31, 41], pane_fg_rgb: [248, 248, 242],
         },
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) fn cycle_theme() -> &'static str {
+pub fn current_palette() -> TuiPalette {
     ensure_tui_state_loaded();
-    let next = (ACTIVE_THEME.load(AtomicOrdering::Relaxed) + 1) % 4;
+    let mut pal = theme_palette_spec(ACTIVE_THEME.load(AtomicOrdering::Relaxed));
+    if TRANSPARENT_BG.load(AtomicOrdering::Relaxed) {
+        pal.bg = "\x1b[49m";
+        pal.menu_bg = "\x1b[49m";
+    }
+    pal
+}
+
+pub fn cycle_theme() -> &'static str {
+    ensure_tui_state_loaded();
+    let next = (ACTIVE_THEME.load(AtomicOrdering::Relaxed) + 1) % THEME_COUNT;
     ACTIVE_THEME.store(next, AtomicOrdering::Relaxed);
     save_tui_state();
     current_palette().name
@@ -777,11 +1044,21 @@ pub(crate) fn clear_and_tab_bar_chrome(
     chrome: &TabBarChrome<'_>,
     cursor_mode: CursorMode,
 ) -> String {
+    let pal = current_palette();
     let mut output = String::new();
     if matches!(cursor_mode, CursorMode::Terminal) {
         output.push_str("\x1b[?25l");
     }
-    output.push_str("\x1b[0m\x1b[2J");
+    if !chrome.workspace_label.is_empty() {
+        let clean: String = chrome
+            .workspace_label
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(64)
+            .collect();
+        let _ = write!(output, "\x1b]2;Sodashitsu — {clean}\x07");
+    }
+    let _ = write!(output, "\x1b[0m{}{}\x1b[2J", pal.bg, pal.fg);
     position(&mut output, 0, 0);
     write_styled_tab_bar_chrome(&mut output, size.columns, chrome);
     output
@@ -1787,8 +2064,10 @@ pub(crate) fn pane_body_visible(
     body: &VisibleBody<'_>,
     highlight_cursor: bool,
 ) -> Result<(), Error> {
+    let pal = current_palette();
     for index in 0..body.area.height {
         output.push_str("\x1b[0m");
+        output.push_str(pal.bg);
         position(output, body.area.column, body.area.row + index);
         let _ = write!(output, "\x1b[{}X", body.area.width);
         if let Some(key) = body.rows.get(index) {
@@ -2048,14 +2327,34 @@ fn sgr(output: &mut String, header: &Begin, style: Style) {
         Underline::Dotted => output.push_str(";4:4"),
         Underline::Dashed => output.push_str(";4:5"),
     }
-    color(output, 38, rgb(header, style.foreground));
-    color(output, 48, rgb(header, style.background));
+    let pal = current_palette();
+    let fg_rgb = if style.foreground == RenderColor::Foreground {
+        pal.pane_fg_rgb
+    } else {
+        rgb(header, style.foreground)
+    };
+    color(output, 38, fg_rgb);
+    if style.background == RenderColor::Background {
+        // In transparent mode, omit the background SGR so the outer terminal's
+        // transparent background shows through every cell (TS `color.ts:127-133`).
+        if !transparent_bg_enabled() {
+            color(output, 48, pal.pane_bg_rgb);
+        }
+    } else {
+        color(output, 48, rgb(header, style.background));
+    }
     if let Some(underline) = style.underline_color {
         color(output, 58, rgb(header, underline));
     }
     output.push('m');
 }
 
-fn color(output: &mut String, prefix: u8, [r, g, b]: [u8; 3]) {
-    let _ = write!(output, ";{prefix};2;{r};{g};{b}");
+fn color(output: &mut String, prefix: u8, rgb_val: [u8; 3]) {
+    if use_256_color() {
+        let idx = rgb_to_256(rgb_val);
+        let _ = write!(output, ";{prefix};5;{idx}");
+    } else {
+        let [r, g, b] = rgb_val;
+        let _ = write!(output, ";{prefix};2;{r};{g};{b}");
+    }
 }

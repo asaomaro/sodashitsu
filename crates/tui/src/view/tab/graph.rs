@@ -1,4 +1,5 @@
 //! Local graph screen. The management socket remains the only owner of reads.
+use std::fmt::Write as _;
 mod forms;
 mod layout;
 mod window;
@@ -224,7 +225,11 @@ impl GraphView {
                     .iter()
                     .find(|(_, x, w)| mouse.y == 2 && mouse.x >= *x && mouse.x < *x + *w)
                 {
-                    self.tag = Some(*id);
+                    self.tag = if self.tag == Some(*id) {
+                        None
+                    } else {
+                        Some(*id)
+                    };
                     self.layout.selected = None;
                     return;
                 }
@@ -269,7 +274,18 @@ impl GraphView {
     ) -> String {
         let columns = size.columns.min(240);
         let rows = size.rows.min(83);
-        let mut out = clear_and_heading(size, "Agent graph", cursor);
+        let pal = crate::screen::current_palette();
+        let mut out = String::with_capacity(columns * rows * 2);
+        if matches!(cursor, CursorMode::Terminal) {
+            out.push_str("\x1b[?25l");
+        }
+        let _ = write!(out, "\x1b[0m{}{}\x1b[2J", pal.bg, pal.fg);
+        position(&mut out, 0, 0);
+        let _ = write!(
+            out,
+            "{}{}\x1b[1m 操舵室 \x1b[22m{}{} グラフ\x1b[K",
+            pal.accent_bg, pal.fg, pal.bg, pal.fg
+        );
         self.nodes.clear();
         self.tags.clear();
         if columns < 27 || rows < 11 {
@@ -282,20 +298,26 @@ impl GraphView {
             return out;
         }
         position(&mut out, columns.saturating_sub(18), 0);
-        out.push_str("[p] [l] [a]");
+        let _ = write!(out, "{}{}[p] [l] [a]{}", pal.menu_bg, pal.accent_fg, pal.bg);
         let status = if graph.is_none() {
-            "Loading"
+            "読み込み中..."
         } else if fresh {
-            "Current"
+            "同期済み"
         } else {
-            "Stale - actions disabled"
+            "再同期中 (操作無効)"
         };
-        let paused = graph.map_or("", |g| if g.paused { " paused" } else { " active" });
+        let paused = graph.map_or("", |g| if g.paused { " · 一時停止" } else { " · 稼働中" });
+        let counts = graph
+            .map(|g| format!(" · {}ノード / {}線", g.panes.len(), g.links.len()))
+            .unwrap_or_default();
         position(&mut out, 0, 1);
-        out.push_str(&safe_label(
-            &format!("{status}{paused}  {}", self.notice),
-            columns,
-        ));
+        let _ = write!(
+            out,
+            "{}{}{}\x1b[K",
+            pal.bg,
+            pal.idle_fg,
+            safe_label(&format!(" {status}{paused}{counts}  {}", self.notice), columns)
+        );
         let Some(graph) = graph else {
             return out;
         };
@@ -325,17 +347,48 @@ impl GraphView {
                 break;
             }
             position(&mut out, x, 2);
-            out.push_str(&text);
+            if self.tag == Some(pane.tab_id) {
+                let _ = write!(out, "{}{}\x1b[1m{text}\x1b[22m{}", pal.accent_bg, pal.fg, pal.bg);
+            } else {
+                let _ = write!(out, "{}{}{text}{}", pal.menu_bg, pal.idle_fg, pal.bg);
+            }
             self.tags.push((pane.tab_id, x, width));
             x += width + 1;
         }
         let canvas_h = rows - 4;
-        let mut cells = vec![vec![' '; columns]; canvas_h];
+        // Bitmask orthogonal edge grid (1=N, 2=S, 4=W, 8=E) for clean Unicode box junctions.
+        let mut edge_mask = vec![vec![0u8; columns]; canvas_h];
+        let mut overlay_ch = vec![vec![' '; columns]; canvas_h];
         let node_pos = |id: Uuid| {
             self.layout.positions.get(&id).map(|p| Point {
                 x: p.x.saturating_add(self.layout.pan.x),
                 y: p.y.saturating_add(self.layout.pan.y),
             })
+        };
+        let mask_char = |m: u8| -> char {
+            match m {
+                0 => ' ',
+                1 | 2 | 3 => '│',
+                4 | 8 | 12 => '─',
+                9 => '└',
+                10 => '┌',
+                5 => '┘',
+                6 => '┐',
+                11 => '├',
+                13 => '┴',
+                7 => '┤',
+                14 => '┬',
+                _ => '┼',
+            }
+        };
+        let unicode_arrow = |a: char| -> char {
+            match a {
+                '>' => '▶',
+                '<' => '◀',
+                '^' => '▲',
+                'v' => '▼',
+                other => other,
+            }
         };
         for link in &graph.links {
             let (Some(a), Some(b)) = (node_pos(link.from), node_pos(link.to)) else {
@@ -343,12 +396,17 @@ impl GraphView {
             };
             let (a, b, arrow) = connection_ports(a, b, 2);
             for (p, q) in connection_segments(a, b, arrow) {
-                for c in clipped_segment(p, q, columns, canvas_h) {
-                    cells[c.y as usize][c.x as usize] = if p.x == q.x { '|' } else { '-' };
+                if p == q {
+                    continue;
+                }
+                let seg = clipped_segment(p, q, columns, canvas_h);
+                let vertical = p.x == q.x;
+                for c in seg {
+                    edge_mask[c.y as usize][c.x as usize] |= if vertical { 3 } else { 12 };
                 }
             }
             if b.x >= 0 && b.x < columns as i32 && b.y >= 0 && b.y < canvas_h as i32 {
-                cells[b.y as usize][b.x as usize] = arrow;
+                overlay_ch[b.y as usize][b.x as usize] = unicode_arrow(arrow);
             }
         }
         for origin in &graph.origins {
@@ -361,39 +419,29 @@ impl GraphView {
             let (a, b, arrow) = connection_ports(a, b, 3);
             for (p, q) in connection_segments(a, b, arrow) {
                 for c in clipped_segment(p, q, columns, canvas_h) {
-                    cells[c.y as usize][c.x as usize] = ':';
+                    if edge_mask[c.y as usize][c.x as usize] == 0
+                        && overlay_ch[c.y as usize][c.x as usize] == ' '
+                    {
+                        overlay_ch[c.y as usize][c.x as usize] = '·';
+                    }
                 }
             }
             if b.x >= 0 && b.x < columns as i32 && b.y >= 0 && b.y < canvas_h as i32 {
-                cells[b.y as usize][b.x as usize] = arrow;
+                overlay_ch[b.y as usize][b.x as usize] = unicode_arrow(arrow);
             }
         }
-        for pane in &graph.panes {
-            let Some(p) = node_pos(pane.pane_id) else {
-                continue;
-            };
-            if p.x < 0 || p.y < 0 || p.x + NODE_W > columns as i32 || p.y + NODE_H > canvas_h as i32
-            {
-                continue;
-            }
-            let (x, y) = (p.x as usize, p.y as usize);
-            for dx in 0..NODE_W as usize {
-                cells[y][x + dx] = '-';
-                cells[y + 4][x + dx] = '-';
-            }
-            for dy in 0..NODE_H as usize {
-                cells[y + dy][x] = '|';
-                cells[y + dy][x + 23] = '|';
-            }
-            for (dx, dy) in [(0, 0), (23, 0), (0, 4), (23, 4)] {
-                cells[y + dy][x + dx] = '+';
-            }
-            self.nodes
-                .push((pane.pane_id, Point { x: p.x, y: p.y + 3 }));
-        }
-        for (y, row) in cells.iter().enumerate() {
+        // Paint edges in accent color
+        let _ = write!(out, "{}{}", pal.bg, pal.accent_fg);
+        for y in 0..canvas_h {
             position(&mut out, 0, y + 3);
-            out.extend(row.iter());
+            for x in 0..columns {
+                let ch = if overlay_ch[y][x] != ' ' {
+                    overlay_ch[y][x]
+                } else {
+                    mask_char(edge_mask[y][x])
+                };
+                out.push(ch);
+            }
         }
         for link in &graph.links {
             if let Some(p) = node_pos(link.from) {
@@ -401,10 +449,21 @@ impl GraphView {
                 let y = p.y + 1;
                 if x >= 0 && x < columns as i32 && y >= 0 && y < canvas_h as i32 {
                     position(&mut out, x as usize, y as usize + 3);
-                    out.push_str(&safe_label(
-                        &format!("{:?} {}/{}", link.kind, link.used, link.limit),
-                        columns - x as usize,
-                    ));
+                    let kind_jp = match link.kind {
+                        sodashitsu_protocol::graph::LinkKind::Trigger => "指示",
+                        sodashitsu_protocol::graph::LinkKind::Supervise => "監督",
+                        sodashitsu_protocol::graph::LinkKind::Approval => "承認",
+                    };
+                    let _ = write!(
+                        out,
+                        "{}{}{}",
+                        pal.bg,
+                        pal.idle_fg,
+                        safe_label(
+                            &format!("{kind_jp} {}/{}", link.used, link.limit),
+                            columns - x as usize,
+                        )
+                    );
                 }
             }
         }
@@ -414,9 +473,45 @@ impl GraphView {
                 let y = p.y;
                 if x >= 0 && x < columns as i32 && y >= 0 && y < canvas_h as i32 {
                     position(&mut out, x as usize, y as usize + 3);
-                    out.push_str(&safe_label("fork", columns - x as usize));
+                    let _ = write!(
+                        out,
+                        "{}{}{}",
+                        pal.bg,
+                        pal.idle_fg,
+                        safe_label("fork", columns - x as usize)
+                    );
                 }
             }
+        }
+        // Paint themed Unicode node boxes (`┌─┐│└┘`) + state glyphs
+        for pane in &graph.panes {
+            let Some(p) = node_pos(pane.pane_id) else {
+                continue;
+            };
+            if p.x < 0 || p.y < 0 || p.x + NODE_W > columns as i32 || p.y + NODE_H > canvas_h as i32
+            {
+                continue;
+            }
+            let (nx, ny) = (p.x as usize, p.y as usize + 3);
+            let selected =
+                self.layout.selected == Some(pane.pane_id) || self.tag == Some(pane.tab_id);
+            let border_fg = if selected {
+                pal.working_fg
+            } else {
+                pal.border_fg
+            };
+            let bold_on = if selected { "\x1b[1m" } else { "" };
+            let bold_off = if selected { "\x1b[22m" } else { "" };
+            position(&mut out, nx, ny);
+            let _ = write!(out, "{}{}{bold_on}┌{}┐{bold_off}", pal.menu_bg, border_fg, "─".repeat(22));
+            for dy in 1..4 {
+                position(&mut out, nx, ny + dy);
+                let _ = write!(out, "{}{}{bold_on}│{}│{bold_off}", pal.menu_bg, border_fg, " ".repeat(22));
+            }
+            position(&mut out, nx, ny + 4);
+            let _ = write!(out, "{}{}{bold_on}└{}┘{bold_off}", pal.menu_bg, border_fg, "─".repeat(22));
+            self.nodes
+                .push((pane.pane_id, Point { x: p.x, y: p.y + 3 }));
         }
         for pane in &graph.panes {
             let Some((_, p)) = self.nodes.iter().find(|(id, _)| *id == pane.pane_id) else {
@@ -443,69 +538,116 @@ impl GraphView {
             };
             let selected =
                 self.layout.selected == Some(pane.pane_id) || self.tag == Some(pane.tab_id);
-            let mut agent = pane.agent.map(|a| format!("{:?}", a)).unwrap_or_else(|| {
-                if pane.kind == PaneKind::App {
-                    "app".into()
-                } else if pane.run_id.is_some() {
-                    "running".into()
-                } else {
-                    "stopped".into()
-                }
-            });
+            let state = if pane.agent.is_some() {
+                crate::screen::AgentDisplayState::Working
+            } else if pane.run_id.is_some() {
+                crate::screen::AgentDisplayState::Idle
+            } else {
+                crate::screen::AgentDisplayState::Unknown
+            };
+            let glyph = crate::screen::agent_state_glyph(state, 0);
+            let glyph_fg = crate::screen::agent_state_color(&pal, state);
+            let mut agent = pane
+                .agent
+                .map(|a| match a {
+                    sodashitsu_protocol::graph::Agent::Claude => "Claude".to_owned(),
+                    sodashitsu_protocol::graph::Agent::Codex => "Codex".to_owned(),
+                    sodashitsu_protocol::graph::Agent::Copilot => "Copilot".to_owned(),
+                    sodashitsu_protocol::graph::Agent::Agy => "Antigravity".to_owned(),
+                    sodashitsu_protocol::graph::Agent::Muse => "Muse".to_owned(),
+                })
+                .unwrap_or_else(|| {
+                    if pane.kind == PaneKind::App {
+                        "app".into()
+                    } else if pane.run_id.is_some() {
+                        "terminal".into()
+                    } else {
+                        "stopped".into()
+                    }
+                });
             if let Some(children) = &pane.subagents {
                 agent.push_str(&format!(
-                    " c:{}{}",
+                    " ⤷{}{}",
                     children.count,
                     if children.count_incomplete { "+" } else { "" }
                 ));
             }
-            for (offset, text) in [
-                format!("{} {}", if selected { ">" } else { " " }, label),
-                format!("{} {}", &pane.pane_id.to_string()[..8], agent),
-                {
-                    let context = joined
-                        .map(|(w, t, _)| format!("{w} / {t}"))
-                        .unwrap_or_else(|| "syncing".into());
-                    match pane.named_agent {
-                        Some(named) => {
-                            format!("{} {} {context}", named.kind.as_str(), named.name.as_str())
-                        }
-                        None => context,
-                    }
-                },
-            ]
-            .iter()
-            .enumerate()
-            {
-                position(&mut out, p.x as usize + 1, p.y as usize + 1 + offset);
-                out.push_str(&safe_label(text, 22));
-            }
+            // Row 1 inside node: state glyph + pane name
+            position(&mut out, p.x as usize + 1, p.y as usize + 1);
+            let _ = write!(
+                out,
+                "{}{}{glyph} {}{}{}",
+                pal.menu_bg,
+                glyph_fg,
+                if selected { pal.fg } else { pal.fg },
+                if selected { "\x1b[1m" } else { "" },
+                safe_label(label, 20),
+            );
+            out.push_str("\x1b[22m");
+            // Row 2 inside node: agent kind + subagent count
+            position(&mut out, p.x as usize + 1, p.y as usize + 2);
+            let _ = write!(
+                out,
+                "{}{}{}",
+                pal.menu_bg,
+                pal.idle_fg,
+                safe_label(&format!("{} {}", &pane.pane_id.to_string()[..8], agent), 22)
+            );
+            // Row 3 inside node: workspace / tab context
+            let context = joined
+                .map(|(w, t, _)| format!("{w} / {t}"))
+                .unwrap_or_else(|| "syncing".into());
+            let row3 = match pane.named_agent {
+                Some(named) => format!("{} {} {context}", named.kind.as_str(), named.name.as_str()),
+                None => context,
+            };
+            position(&mut out, p.x as usize + 1, p.y as usize + 3);
+            let _ = write!(
+                out,
+                "{}{}{}",
+                pal.menu_bg,
+                pal.idle_fg,
+                safe_label(&row3, 22)
+            );
         }
         let detail = self
             .layout
             .selected
             .and_then(|id| graph.links.iter().find(|l| l.from == id || l.to == id))
             .map(|l| {
+                let kind_jp = match l.kind {
+                    sodashitsu_protocol::graph::LinkKind::Trigger => "指示",
+                    sodashitsu_protocol::graph::LinkKind::Supervise => "監督",
+                    sodashitsu_protocol::graph::LinkKind::Approval => "承認",
+                };
                 format!(
-                    "{:?} {}>{} {}/{}{}",
-                    l.kind,
+                    "{kind_jp} {}▶{} {}/{}{}",
                     &l.from.to_string()[..8],
                     &l.to.to_string()[..8],
                     l.used,
                     l.limit,
-                    if l.paused { " paused" } else { "" }
+                    if l.paused { " 停止" } else { "" }
                 )
             })
             .unwrap_or_else(|| {
                 format!(
-                    "{} nodes {} links / fork {}",
+                    "{}ノード {}線 / fork {}",
                     graph.panes.len(),
                     graph.links.len(),
                     graph.origins.len()
                 )
             });
         position(&mut out, 0, rows - 1);
-        out.push_str(&safe_label(&format!("{detail} | Enter window Tab select t tag arrows move r refresh 0 reset Esc close | p pause l links a add pane"), columns));
+        let _ = write!(
+            out,
+            "{}{}{}\x1b[K\x1b[0m",
+            pal.menu_bg,
+            pal.idle_fg,
+            safe_label(
+                &format!(" {detail} │ Enter:端末 Tab:選択 t:タグ 矢印:移動 r:更新 0:リセット p:停止 l:連携 a:追加 Esc:閉じる"),
+                columns
+            )
+        );
         if out.len() > 256 * 1024 {
             self.nodes.clear();
             self.tags.clear();
@@ -908,10 +1050,10 @@ mod connection_render_tests {
             80,
             24,
         );
-        assert_eq!(rendered[7][25], '|');
-        assert_eq!(&rendered[7][26..32], &['<', '-', '-', '-', '-', '-']);
-        assert_eq!(rendered[7][32], '|');
-        assert_eq!(&rendered[8][26..32], &['<', ':', ':', ':', ':', ':']);
+        assert_eq!(rendered[7][25], '│');
+        assert_eq!(&rendered[7][26..32], &['◀', '─', '─', '─', '─', '─']);
+        assert_eq!(rendered[7][32], '│');
+        assert_eq!(&rendered[8][26..32], &['◀', '·', '·', '·', '·', '·']);
         graph.links[0].from = left_pane;
         graph.links[0].to = right_pane;
         graph.origins[0].source_pane_id = left_pane;
@@ -921,9 +1063,9 @@ mod connection_render_tests {
             80,
             24,
         );
-        assert_eq!(&rendered[7][26..32], &['-', '-', '-', '-', '-', '>']);
-        assert_eq!(rendered[7][32], '|');
-        assert_eq!(&rendered[8][26..32], &[':', ':', ':', ':', ':', '>']);
+        assert_eq!(&rendered[7][26..32], &['─', '─', '─', '─', '─', '▶']);
+        assert_eq!(rendered[7][32], '│');
+        assert_eq!(&rendered[8][26..32], &['·', '·', '·', '·', '·', '▶']);
     }
 
     #[test]
@@ -951,10 +1093,10 @@ mod connection_render_tests {
             rows: 28,
         };
         for (source, destination, arrow) in [
-            (Point { x: 2, y: 2 }, Point { x: 2, y: 10 }, 'v'),
-            (Point { x: 2, y: 10 }, Point { x: 2, y: 2 }, '^'),
-            (Point { x: 2, y: 2 }, Point { x: 20, y: 10 }, 'v'),
-            (Point { x: 2, y: 2 }, Point { x: 25, y: 10 }, 'v'),
+            (Point { x: 2, y: 2 }, Point { x: 2, y: 10 }, '▼'),
+            (Point { x: 2, y: 10 }, Point { x: 2, y: 2 }, '▲'),
+            (Point { x: 2, y: 2 }, Point { x: 20, y: 10 }, '▼'),
+            (Point { x: 2, y: 2 }, Point { x: 25, y: 10 }, '▼'),
         ] {
             let mut view = GraphView::new();
             view.layout.positions.insert(from, source);
@@ -983,8 +1125,8 @@ mod connection_render_tests {
                     }
                 }
             }
-            for (row, stroke) in [(2, '|'), (3, ':')] {
-                let (start_y, end_y) = if arrow == 'v' {
+            for (row, stroke) in [(2, '│'), (3, '·')] {
+                let (start_y, end_y) = if arrow == '▼' {
                     (source.y + NODE_H, destination.y - 1)
                 } else {
                     (source.y - 1, destination.y + NODE_H)
@@ -1030,7 +1172,7 @@ mod connection_render_tests {
         };
         let short = &pane.to_string()[..8];
         let frame = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);
-        assert!(frame.contains(&format!("{short} Claude c:0")));
+        assert!(frame.contains(&format!("{short} Claude ⤷0")));
         let mut named_value = value.clone();
         named_value["panes"][0]["named_agent"] = json!({
             "id": Uuid::from_u128(901), "kind": "qwen", "name": "zed",
@@ -1044,12 +1186,12 @@ mod connection_render_tests {
             true,
             CursorMode::Terminal,
         );
-        assert!(frame.contains(&format!("{short} Claude c:0")));
+        assert!(frame.contains(&format!("{short} Claude ⤷0")));
         assert!(frame.contains("qwen zed"));
         graph.panes[0].subagents.as_mut().unwrap().count = 256;
         graph.panes[0].subagents.as_mut().unwrap().count_incomplete = true;
         let frame = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);
-        assert!(frame.contains(&format!("{short} Claude c:256+")));
+        assert!(frame.contains(&format!("{short} Claude ⤷256+")));
         graph.panes[0].kind = PaneKind::App;
         graph.panes[0].run_id = None;
         graph.panes[0].agent = None;
