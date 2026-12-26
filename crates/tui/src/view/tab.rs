@@ -147,6 +147,52 @@ pub(super) async fn run(
     viewer.drive().await
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ContextMenuKind {
+    Pane,
+    Screens,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ContextMenuState {
+    kind: ContextMenuKind,
+    x: usize,
+    y: usize,
+    selected: usize,
+}
+
+impl ContextMenuKind {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Pane => "ペイン操作",
+            Self::Screens => "画面切替",
+        }
+    }
+
+    fn items(self) -> &'static [&'static str] {
+        match self {
+            Self::Pane => &[
+                "右に分割 (│)",
+                "下に分割 (─)",
+                "ズーム切替 (□)",
+                "ペイン名変更",
+                "ペインを閉じる (×)",
+                "設定を開く",
+                "背景透過 切替",
+            ],
+            Self::Screens => &[
+                "予約 (Schedule)",
+                "履歴 (History)",
+                "接続 (Connections)",
+                "利用状況 (Usage)",
+                "会話 (Conversation)",
+                "拡張機能 (Extensions)",
+                "設定 (Settings)",
+            ],
+        }
+    }
+}
+
 fn new_viewer<'a>(
     terminal: &'a Terminal,
     connection: TabConnection,
@@ -213,6 +259,7 @@ fn new_viewer<'a>(
         outer_notify: crate::notify::Tracker::from_env(),
         tab_scroll: 0,
         sidebar_dragging: false,
+        context_menu: None,
     }
 }
 
@@ -318,6 +365,7 @@ struct Viewer<'a> {
     outer_notify: crate::notify::Tracker,
     tab_scroll: usize,
     sidebar_dragging: bool,
+    context_menu: Option<ContextMenuState>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2225,17 +2273,121 @@ impl Viewer<'_> {
         if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
             return Ok(None);
         }
-        // Right-click opens Settings/Context overlay directly unless the pane app captures mouse.
+        // Floating context menu interaction (click item to run, click outside to dismiss).
+        if let Some(menu) = self.context_menu
+            && mouse.kind == MouseKind::Down
+        {
+            self.context_menu = None;
+            let hit = self.terminal.size().ok().and_then(|sz| {
+                crate::screen::context_menu_hit_test(
+                    sz,
+                    menu.x,
+                    menu.y,
+                    menu.kind.items(),
+                    mouse.x,
+                    mouse.y,
+                )
+            });
+            if let Some(idx) = hit {
+                match (menu.kind, idx) {
+                    (ContextMenuKind::Pane, 0) => {
+                        return self
+                            .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Right))
+                            .await;
+                    }
+                    (ContextMenuKind::Pane, 1) => {
+                        return self
+                            .edit_displayed_tab(TabEdit::Split(sodashitsu_domain::Direction::Down))
+                            .await;
+                    }
+                    (ContextMenuKind::Pane, 2) => {
+                        return self.edit_displayed_tab(TabEdit::Zoom).await;
+                    }
+                    (ContextMenuKind::Pane, 3) => {
+                        self.signals
+                            .tab_management_keys
+                            .push(TabManagementKey::PaneRename);
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Pane, 4) => {
+                        self.signals
+                            .tab_management_keys
+                            .push(TabManagementKey::PaneClose);
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Pane, 5) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Pane, _) => {
+                        let _ = crate::screen::toggle_transparent_bg();
+                    }
+                    (ContextMenuKind::Screens, 0) => {
+                        self.signals.schedule_keys.push(ScheduleKey::Open);
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Screens, 1) => {
+                        self.signals.history_key = Some(HistoryKey::Open);
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Screens, 2) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Connections));
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Screens, 3) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Usage));
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Screens, 4) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Conversation));
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Screens, 5) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Extensions));
+                        return Ok(None);
+                    }
+                    (ContextMenuKind::Screens, _) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
+                        return Ok(None);
+                    }
+                }
+            }
+            let exit = self.redraw().await?;
+            if exit.is_none() {
+                self.resume_input()?;
+            }
+            return Ok(exit);
+        }
+        // Right-click opens floating pane context menu unless the pane app captures mouse.
         if mouse.kind == MouseKind::Down
             && mouse.button == 2
             && !w.modes.mouse_click
             && !w.modes.mouse_drag
             && !w.modes.mouse_motion
         {
-            self.signals
-                .tools_panel_keys
-                .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
-            return Ok(None);
+            self.context_menu = Some(ContextMenuState {
+                kind: ContextMenuKind::Pane,
+                x: mouse.x,
+                y: mouse.y,
+                selected: 0,
+            });
+            let exit = self.redraw().await?;
+            if exit.is_none() {
+                self.resume_input()?;
+            }
+            return Ok(exit);
         }
         // Left-click handling for top tab bar, sidebar (collapse, workspace switch, tab switch),
         // Sidebar right-border drag to resize sidebar width (TS `sidebar.ts` parity).
@@ -2385,8 +2537,17 @@ impl Viewer<'_> {
                         return Ok(None);
                     }
                     Some(crate::screen::SidebarHit::ScreenSchedule) => {
-                        self.signals.schedule_keys.push(ScheduleKey::Open);
-                        return Ok(None);
+                        self.context_menu = Some(ContextMenuState {
+                            kind: ContextMenuKind::Screens,
+                            x: mouse.x,
+                            y: mouse.y + 1,
+                            selected: 0,
+                        });
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
                     }
                     Some(crate::screen::SidebarHit::Settings) => {
                         self.signals
@@ -2495,10 +2656,17 @@ impl Viewer<'_> {
                             && (15..=17).contains(&from_right))
                         || ((18..30).contains(&hit_box.area.width) && (9..=11).contains(&from_right))
                     {
-                        self.signals
-                            .tools_panel_keys
-                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
-                        return Ok(None);
+                        self.context_menu = Some(ContextMenuState {
+                            kind: ContextMenuKind::Pane,
+                            x: mouse.x,
+                            y: mouse.y + 1,
+                            selected: 0,
+                        });
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
                     }
                 }
                 if focus_changed {
@@ -3286,6 +3454,21 @@ impl Viewer<'_> {
                 if let Some(exit) = self.write(&output, None).await? {
                     return Ok(Some(exit));
                 }
+            }
+        }
+        if let Some(menu) = self.context_menu {
+            let mut menu_out = String::new();
+            crate::screen::paint_context_menu(
+                &mut menu_out,
+                size,
+                menu.x,
+                menu.y,
+                menu.kind.title(),
+                menu.kind.items(),
+                menu.selected,
+            );
+            if let Some(exit) = self.write(&menu_out, None).await? {
+                return Ok(Some(exit));
             }
         }
         if self.native_cursor() {
@@ -5184,6 +5367,17 @@ impl Viewer<'_> {
                 }
             }
             tail.push_str(&plan.output);
+            if let Some(menu) = self.context_menu {
+                crate::screen::paint_context_menu(
+                    &mut tail,
+                    size,
+                    menu.x,
+                    menu.y,
+                    menu.kind.title(),
+                    menu.kind.items(),
+                    menu.selected,
+                );
+            }
             if self.native_cursor() {
                 if let Some(stamp) =
                     pending.filter(|stamp| self.active == Some(stamp.target.pane_id))

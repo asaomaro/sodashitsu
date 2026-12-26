@@ -98,9 +98,10 @@ struct PanelState {
     jump_target: Option<(Uuid, Uuid)>,
 }
 
-const SETTINGS_SECTIONS: [&str; 5] = [
+const SETTINGS_SECTIONS: [&str; 6] = [
     "端末版・表示",
     "テーマ(17種)",
+    "通知・操作",
     "デスクトップ共有",
     "VSCode共有",
     "エージェント連携",
@@ -129,10 +130,11 @@ const THEME_IDS: [(&str, &str); 17] = [
 impl PanelState {
     fn settings_row_count(&self) -> usize {
         match self.settings_section % SETTINGS_SECTIONS.len() {
-            0 => 8,  // TUI/Display
+            0 => 9,  // TUI/Display (+paneGaps)
             1 => 18, // transparentBg + 17 themes
-            2 => 11, // 10 desktop sharing toggles + endpoint auth
-            3 => 3,  // VSCode sharing
+            2 => 5,  // Notify (toast/desktop/sound) + copyOnSelect + confirmClose
+            3 => 11, // 10 desktop sharing toggles + endpoint auth
+            4 => 3,  // VSCode sharing
             _ => 2,  // Agent integrations
         }
     }
@@ -453,6 +455,10 @@ impl PanelState {
                         crate::screen::pane_borders_label(crate::screen::pane_borders_mode())
                     ),
                     format!(
+                        "ペイン間の隙間 (paneGaps):    [{}]",
+                        on_off(crate::screen::pane_gaps_enabled())
+                    ),
+                    format!(
                         "状態記号表示 (!/⠋/✓/○):       [{}]",
                         on_off(crate::screen::status_symbols_enabled())
                     ),
@@ -477,6 +483,13 @@ impl PanelState {
                     v
                 }
                 2 => vec![
+                    format!("画面内トースト通知:           [{}]", on_off(crate::screen::notify_toast_enabled())),
+                    format!("デスクトップ通知:             [{}]", on_off(crate::screen::notify_desktop_enabled())),
+                    format!("通知サウンド:                 [{}]", on_off(crate::screen::notify_sound_enabled())),
+                    format!("マウス選択時に自動コピー:     [{}]", on_off(crate::screen::copy_on_select_enabled())),
+                    format!("閉じる前に確認する:           [{}]", on_off(crate::screen::confirm_close_enabled())),
+                ],
+                3 => vec![
                     format!("デスクトップ共有 有効:        [{}]", on_off(self.settings.desktop_enabled)),
                     format!("マウス・キーボード入力許可:   [{}]", on_off(self.settings.desktop_allow_input)),
                     format!("管理者権限ウィンドウ操作:     [{}]", on_off(self.settings.desktop_allow_elevated)),
@@ -489,7 +502,7 @@ impl PanelState {
                     format!("ロック解除許可:               [{}]", on_off(self.settings.desktop_allow_unlock)),
                     format!("リモートデスクトップ認証必須: [{}]", on_off(self.settings.endpoint_required)),
                 ],
-                3 => vec![
+                4 => vec![
                     format!("VS Code 端末共有 有効:        [{}]", on_off(self.settings.vscode_enabled)),
                     format!("VS Code 端末共有 入力許可:    [{}]", on_off(self.settings.vscode_allow_input)),
                     format!("VS Code 端末共有 自動fit:     [{}]", on_off(self.settings.vscode_allow_fit)),
@@ -583,7 +596,7 @@ impl PanelState {
             ToolsPanelKind::Help => "Tab:切替  j/k/↑↓:スクロール  Esc/q:閉じる",
             ToolsPanelKind::Goto => "文字入力:絞込  ↑↓:選択  Enter:移動  Tab:切替  Esc:閉じる",
             ToolsPanelKind::Settings => {
-                "↑↓:項目選択  Enter/Space:ON/OFF切替  r:再読込  Tab:切替  Esc/q:閉じる"
+                "←/→・h/l:セクション  ↑↓:選択  Enter/Space:切替  r:再読込  Tab:パネル切替  Esc/q:閉じる"
             }
             ToolsPanelKind::Extensions => {
                 "↑↓:選択  Enter:再起動  l:ログ  R:全再読込  r:更新  Tab:切替  Esc/q:閉じる"
@@ -1354,6 +1367,14 @@ impl Viewer<'_> {
                                 Ok("")
                             }
                             (0, 5) => {
+                                let on = crate::screen::toggle_pane_gaps();
+                                state.notice = format!(
+                                    "ペイン間の隙間を {} にしました",
+                                    if on { "ON" } else { "OFF" }
+                                );
+                                Ok("")
+                            }
+                            (0, 6) => {
                                 let on = crate::screen::toggle_status_symbols();
                                 state.notice = format!(
                                     "状態記号表示を {} にしました",
@@ -1361,7 +1382,7 @@ impl Viewer<'_> {
                                 );
                                 Ok("")
                             }
-                            (0, 6) => {
+                            (0, 7) => {
                                 let on = crate::screen::toggle_pane_statusline();
                                 state.notice = format!(
                                     "ペインステータスラインを {} にしました",
@@ -1385,7 +1406,21 @@ impl Viewer<'_> {
                                 }
                                 Ok("")
                             }
-                            (2, 10) => {
+                            (2, n_idx) => {
+                                let (label, on) = match n_idx {
+                                    0 => ("画面内トースト通知", crate::screen::toggle_notify_toast()),
+                                    1 => ("デスクトップ通知", crate::screen::toggle_notify_desktop()),
+                                    2 => ("通知サウンド", crate::screen::toggle_notify_sound()),
+                                    3 => ("マウス選択時自動コピー", crate::screen::toggle_copy_on_select()),
+                                    _ => ("閉じる前の確認", crate::screen::toggle_confirm_close()),
+                                };
+                                state.notice = format!(
+                                    "{label}を {} にしました",
+                                    if on { "ON" } else { "OFF" }
+                                );
+                                Ok("")
+                            }
+                            (3, 10) => {
                                 let next = !state.settings.endpoint_required;
                                 let body = serde_json::to_vec(&json!({ "required": next })).ok();
                                 endpoint
@@ -1401,7 +1436,7 @@ impl Viewer<'_> {
                                         "リモートデスクトップ認証必須設定を更新しました"
                                     })
                             }
-                            (2, field_idx) => {
+                            (3, field_idx) => {
                                 let (key, next) = match field_idx {
                                     0 => ("enabled", !state.settings.desktop_enabled),
                                     1 => ("allowInput", !state.settings.desktop_allow_input),
@@ -1420,7 +1455,7 @@ impl Viewer<'_> {
                                     .await
                                     .map(|_| "デスクトップ共有設定を更新しました")
                             }
-                            (3, field_idx) => {
+                            (4, field_idx) => {
                                 let mut next = state.settings.clone();
                                 match field_idx {
                                     0 => next.vscode_enabled = !next.vscode_enabled,

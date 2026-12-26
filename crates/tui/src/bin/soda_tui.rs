@@ -360,11 +360,15 @@ struct PrefixDecoder {
 struct DecodedInput {
     bytes: Vec<u8>,
     detach: bool,
+    cycle_theme: bool,
+    toggle_transparent: bool,
 }
 
 impl PrefixDecoder {
     fn feed(&mut self, incoming: &[u8]) -> DecodedInput {
         let mut out = Vec::with_capacity(incoming.len());
+        let mut cycle_theme = false;
+        let mut toggle_transparent = false;
         for &b in incoming {
             if self.prefix {
                 self.prefix = false;
@@ -373,8 +377,12 @@ impl PrefixDecoder {
                         return DecodedInput {
                             bytes: out,
                             detach: true,
+                            cycle_theme,
+                            toggle_transparent,
                         };
                     }
+                    b't' => cycle_theme = true,
+                    b'T' => toggle_transparent = true,
                     0x02 => out.push(0x02),
                     other => {
                         out.push(0x02);
@@ -390,6 +398,8 @@ impl PrefixDecoder {
         DecodedInput {
             bytes: out,
             detach: false,
+            cycle_theme,
+            toggle_transparent,
         }
     }
 }
@@ -706,6 +716,22 @@ async fn run_connected(
                         for b in decoded.bytes {
                             if queued_input.len() < MAX_QUEUED_BYTES {
                                 queued_input.push_back(b);
+                            }
+                        }
+                        if decoded.cycle_theme {
+                            let _ = sodashitsu_tui::screen::cycle_theme();
+                            if let Some(snapshot) = projection.current()
+                                && let Ok(rendered) = paint(snapshot, *size, heading, CursorMode::Terminal)
+                            {
+                                let _ = write_stdout(&rendered);
+                            }
+                        }
+                        if decoded.toggle_transparent {
+                            let _ = sodashitsu_tui::screen::toggle_transparent_bg();
+                            if let Some(snapshot) = projection.current()
+                                && let Ok(rendered) = paint(snapshot, *size, heading, CursorMode::Terminal)
+                            {
+                                let _ = write_stdout(&rendered);
                             }
                         }
                         if decoded.detach {
@@ -1307,7 +1333,7 @@ where
 
                 let run_id = initial.target.run_id;
                 let scope = initial.tab_scope();
-                let heading = "Sodashitsu TUI · Ctrl+B q で離脱".to_owned();
+                let heading = "Sodashitsu TUI · Ctrl+B q:離脱 t:テーマ T:背景透過".to_owned();
                 let guard = console::ConsoleGuard::enter();
                 let mut size = guard.size(cols, rows);
                 let mut input_rx = spawn_stdin_reader();

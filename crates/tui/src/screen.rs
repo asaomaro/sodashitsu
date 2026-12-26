@@ -7,7 +7,7 @@ use std::fmt::Write;
 
 const DRAW_BYTES: usize = 16 * 1024 * 1024;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
     pub columns: usize,
     pub rows: usize,
@@ -75,6 +75,12 @@ static PANE_STATUSLINE: AtomicBool = AtomicBool::new(true);
 static SYSTEM_FOOTER: AtomicBool = AtomicBool::new(true);
 static SPACES_COLLAPSED: AtomicBool = AtomicBool::new(false);
 static AGENTS_COLLAPSED: AtomicBool = AtomicBool::new(false);
+static NOTIFY_TOAST: AtomicBool = AtomicBool::new(true);
+static NOTIFY_DESKTOP: AtomicBool = AtomicBool::new(true);
+static NOTIFY_SOUND: AtomicBool = AtomicBool::new(false);
+static PANE_GAPS: AtomicBool = AtomicBool::new(false);
+static COPY_ON_SELECT: AtomicBool = AtomicBool::new(true);
+static CONFIRM_CLOSE: AtomicBool = AtomicBool::new(true);
 static TUI_STATE_LOADED: AtomicBool = AtomicBool::new(false);
 
 fn tui_state_path() -> Option<std::path::PathBuf> {
@@ -180,6 +186,24 @@ fn ensure_tui_state_loaded() {
         if let Some(ac) = val.get("agents_collapsed").and_then(serde_json::Value::as_bool) {
             AGENTS_COLLAPSED.store(ac, AtomicOrdering::Relaxed);
         }
+        if let Some(v) = val.get("notify_toast").and_then(serde_json::Value::as_bool) {
+            NOTIFY_TOAST.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("notify_desktop").and_then(serde_json::Value::as_bool) {
+            NOTIFY_DESKTOP.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("notify_sound").and_then(serde_json::Value::as_bool) {
+            NOTIFY_SOUND.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("pane_gaps").and_then(serde_json::Value::as_bool) {
+            PANE_GAPS.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("copy_on_select").and_then(serde_json::Value::as_bool) {
+            COPY_ON_SELECT.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("confirm_close").and_then(serde_json::Value::as_bool) {
+            CONFIRM_CLOSE.store(v, AtomicOrdering::Relaxed);
+        }
     }
     if let Some(ov_path) = path.parent().map(|p| p.join("tui-theme-overrides.json"))
         && let Ok(bytes) = std::fs::read(ov_path)
@@ -221,6 +245,12 @@ fn save_tui_state() {
         "system_footer": SYSTEM_FOOTER.load(AtomicOrdering::Relaxed),
         "spaces_collapsed": SPACES_COLLAPSED.load(AtomicOrdering::Relaxed),
         "agents_collapsed": AGENTS_COLLAPSED.load(AtomicOrdering::Relaxed),
+        "notify_toast": NOTIFY_TOAST.load(AtomicOrdering::Relaxed),
+        "notify_desktop": NOTIFY_DESKTOP.load(AtomicOrdering::Relaxed),
+        "notify_sound": NOTIFY_SOUND.load(AtomicOrdering::Relaxed),
+        "pane_gaps": PANE_GAPS.load(AtomicOrdering::Relaxed),
+        "copy_on_select": COPY_ON_SELECT.load(AtomicOrdering::Relaxed),
+        "confirm_close": CONFIRM_CLOSE.load(AtomicOrdering::Relaxed),
     });
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let tmp = path.with_extension("json.tmp");
@@ -453,6 +483,141 @@ pub(crate) fn toggle_agents_collapsed() -> bool {
     AGENTS_COLLAPSED.store(next, AtomicOrdering::Relaxed);
     save_tui_state();
     next
+}
+
+pub fn notify_toast_enabled() -> bool { ensure_tui_state_loaded(); NOTIFY_TOAST.load(AtomicOrdering::Relaxed) }
+pub fn toggle_notify_toast() -> bool { ensure_tui_state_loaded(); let n = !NOTIFY_TOAST.load(AtomicOrdering::Relaxed); NOTIFY_TOAST.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn notify_desktop_enabled() -> bool { ensure_tui_state_loaded(); NOTIFY_DESKTOP.load(AtomicOrdering::Relaxed) }
+pub fn toggle_notify_desktop() -> bool { ensure_tui_state_loaded(); let n = !NOTIFY_DESKTOP.load(AtomicOrdering::Relaxed); NOTIFY_DESKTOP.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn notify_sound_enabled() -> bool { ensure_tui_state_loaded(); NOTIFY_SOUND.load(AtomicOrdering::Relaxed) }
+pub fn toggle_notify_sound() -> bool { ensure_tui_state_loaded(); let n = !NOTIFY_SOUND.load(AtomicOrdering::Relaxed); NOTIFY_SOUND.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn pane_gaps_enabled() -> bool { ensure_tui_state_loaded(); PANE_GAPS.load(AtomicOrdering::Relaxed) }
+pub fn toggle_pane_gaps() -> bool { ensure_tui_state_loaded(); let n = !PANE_GAPS.load(AtomicOrdering::Relaxed); PANE_GAPS.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn copy_on_select_enabled() -> bool { ensure_tui_state_loaded(); COPY_ON_SELECT.load(AtomicOrdering::Relaxed) }
+pub fn toggle_copy_on_select() -> bool { ensure_tui_state_loaded(); let n = !COPY_ON_SELECT.load(AtomicOrdering::Relaxed); COPY_ON_SELECT.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn confirm_close_enabled() -> bool { ensure_tui_state_loaded(); CONFIRM_CLOSE.load(AtomicOrdering::Relaxed) }
+pub fn toggle_confirm_close() -> bool { ensure_tui_state_loaded(); let n = !CONFIRM_CLOSE.load(AtomicOrdering::Relaxed); CONFIRM_CLOSE.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+
+/// Compute bounded top-left `(col, row, width, height)` for a floating context menu.
+#[cfg(target_os = "linux")]
+pub(crate) fn context_menu_rect(
+    size: Size,
+    anchor_x: usize,
+    anchor_y: usize,
+    items: &[&str],
+) -> (usize, usize, usize, usize) {
+    use unicode_width::UnicodeWidthStr;
+    let max_item = items.iter().map(|s| s.width()).max().unwrap_or(10);
+    let w = (max_item + 4).clamp(16, size.columns.max(4));
+    let h = (items.len() + 2).min(size.rows.max(3));
+    let x = anchor_x.min(size.columns.saturating_sub(w));
+    let y = anchor_y.min(size.rows.saturating_sub(h));
+    (x, y, w, h)
+}
+
+/// Hit-test a click against a floating context menu; returns item index if inside.
+#[cfg(target_os = "linux")]
+pub(crate) fn context_menu_hit_test(
+    size: Size,
+    anchor_x: usize,
+    anchor_y: usize,
+    items: &[&str],
+    click_x: usize,
+    click_y: usize,
+) -> Option<usize> {
+    let (x, y, w, h) = context_menu_rect(size, anchor_x, anchor_y, items);
+    if click_x > x && click_x + 1 < x + w && click_y > y && click_y + 1 < y + h {
+        let idx = click_y - y - 1;
+        if idx < items.len() {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+/// Paint a solid floating Unicode-bordered context menu (`TS ContextMenu.ts` style).
+#[cfg(target_os = "linux")]
+pub(crate) fn paint_context_menu(
+    output: &mut String,
+    size: Size,
+    anchor_x: usize,
+    anchor_y: usize,
+    title: &str,
+    items: &[&str],
+    selected: usize,
+) {
+    use unicode_width::UnicodeWidthChar;
+    let (x, y, w, h) = context_menu_rect(size, anchor_x, anchor_y, items);
+    if w < 6 || h < 3 {
+        return;
+    }
+    let pal = current_palette();
+    let inner = w - 2;
+    position(output, x, y);
+    output.push_str(pal.solid_menu_bg);
+    output.push_str(pal.accent_fg);
+    output.push('╭');
+    let mut used = 0usize;
+    if !title.is_empty() && inner >= 4 {
+        output.push_str("─ ");
+        used += 2;
+        for ch in title.chars().filter(|c| !c.is_control()) {
+            let Some(cw) = ch.width() else { continue };
+            if used + cw + 1 >= inner {
+                break;
+            }
+            output.push(ch);
+            used += cw;
+        }
+        output.push(' ');
+        used += 1;
+    }
+    while used < inner {
+        output.push('─');
+        used += 1;
+    }
+    output.push('╮');
+    for (idx, item) in items.iter().take(h - 2).enumerate() {
+        position(output, x, y + 1 + idx);
+        output.push_str(pal.solid_menu_bg);
+        output.push_str(pal.accent_fg);
+        output.push('│');
+        if idx == selected {
+            output.push_str(pal.active_bg);
+            output.push_str(pal.fg);
+            output.push_str("\x1b[1m");
+        } else {
+            output.push_str(pal.solid_menu_bg);
+            output.push_str(pal.fg);
+        }
+        output.push(' ');
+        let mut iw = 1usize;
+        for ch in item.chars().filter(|c| !c.is_control()) {
+            let Some(cw) = ch.width() else { continue };
+            if iw + cw + 1 > inner {
+                break;
+            }
+            output.push(ch);
+            iw += cw;
+        }
+        while iw < inner {
+            output.push(' ');
+            iw += 1;
+        }
+        output.push_str("\x1b[22m");
+        output.push_str(pal.solid_menu_bg);
+        output.push_str(pal.accent_fg);
+        output.push('│');
+    }
+    position(output, x, y + h - 1);
+    output.push_str(pal.solid_menu_bg);
+    output.push_str(pal.accent_fg);
+    output.push('╰');
+    for _ in 0..inner {
+        output.push('─');
+    }
+    output.push('╯');
+    output.push_str("\x1b[0m");
 }
 
 #[cfg(target_os = "linux")]

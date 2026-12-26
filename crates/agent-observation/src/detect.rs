@@ -85,6 +85,20 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
         };
     }
     if prompt.is_none() {
+        if kind == Kind::Codex
+            && !meaningful
+                .iter()
+                .rev()
+                .take(5)
+                .any(|(_, l)| l.trim_start().starts_with('›'))
+            && meaningful
+                .iter()
+                .rev()
+                .take(8)
+                .any(|(_, l)| busy_line(kind, l))
+        {
+            return Evidence::ScreenWorking;
+        }
         return Evidence::None;
     }
     if busy {
@@ -477,8 +491,9 @@ fn codex_prompt(s: &Screen) -> Option<usize> {
     let after = footer(&s.lines[row + 1..]);
     match (prompt, after.as_slice()) {
         ("›", ["? for shortcuts"]) => Some(row),
-        ("› Ask Codex to do anything", [model, controls])
-            if s.dim_cursor_suffix && codex_footer(model, controls) =>
+        ("›", [model, controls]) if codex_footer(model, controls) => Some(row),
+        (p, [model, controls])
+            if p.starts_with("› ") && s.dim_cursor_suffix && codex_footer(model, controls) =>
         {
             Some(row)
         }
@@ -496,7 +511,11 @@ fn codex_footer(model: &str, controls: &str) -> bool {
 }
 
 fn codex_model_footer(model: &str) -> bool {
-    let Some((profile, cwd)) = model.split_once(" · ") else {
+    let mut parts = model.split(" · ");
+    let Some(profile) = parts.next() else {
+        return false;
+    };
+    let Some(cwd) = parts.last() else {
         return false;
     };
     let Some((model, effort)) = profile.split_once(' ') else {
@@ -550,7 +569,14 @@ fn busy_line(kind: Kind, line: &str) -> bool {
         return false;
     };
     let valid = match kind {
-        Kind::Codex => ["•", "◦"].contains(&mark),
+        Kind::Codex => {
+            ["•", "◦", "●"].contains(&mark)
+                || (mark.chars().count() == 1
+                    && mark
+                        .chars()
+                        .next()
+                        .is_some_and(|c| ('\u{2800}'..='\u{28FF}').contains(&c)))
+        }
         Kind::Claude => ["*", "·", "✢", "✳", "✶", "✻", "✽"].contains(&mark),
         _ => false,
     };
@@ -563,7 +589,13 @@ fn busy_line(kind: Kind, line: &str) -> bool {
     if label.is_empty() || !label.chars().next().is_some_and(char::is_alphabetic) {
         return false;
     }
-    let Some(elapsed) = timer.strip_suffix(" • esc to interrupt)") else {
+    let timer = timer
+        .split_once(')')
+        .map_or(timer, |(head, _)| head);
+    let Some(elapsed) = timer
+        .strip_suffix(" • esc to interrupt")
+        .or_else(|| timer.strip_suffix(" · esc to interrupt"))
+    else {
         return false;
     };
     let parts: Vec<_> = elapsed.split(' ').collect();
