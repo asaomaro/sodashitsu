@@ -43,6 +43,9 @@ pub(super) fn search(
             } else {
                 cwd.as_ref()?.join(dir)
             };
+            #[cfg(target_os = "macos")]
+            let candidate = dir.join("open");
+            #[cfg(not(target_os = "macos"))]
             let candidate = dir.join("xdg-open");
             if !std::fs::metadata(&candidate).is_ok_and(|m| m.is_file())
                 || nix::unistd::faccessat(

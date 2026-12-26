@@ -99,6 +99,21 @@ impl ChildGroup {
 
     #[cfg(not(target_os = "linux"))]
     pub(super) fn terminate_gracefully(&mut self) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            if self.child.is_none() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "child already reaped",
+                ));
+            }
+            let pid = nix::unistd::Pid::from_raw(self.pid as i32);
+            return match nix::sys::signal::killpg(pid, nix::sys::signal::Signal::SIGTERM) {
+                Ok(()) | Err(nix::errno::Errno::ESRCH) => Ok(()),
+                Err(error) => Err(io::Error::from(error)),
+            };
+        }
+        #[cfg(not(unix))]
         self.terminate()
     }
 
@@ -125,6 +140,11 @@ impl ChildGroup {
         }
         if !self.signalled {
             self.signalled = true;
+            #[cfg(unix)]
+            {
+                let pgid = nix::unistd::Pid::from_raw(pid as i32);
+                let _ = nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGKILL);
+            }
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;

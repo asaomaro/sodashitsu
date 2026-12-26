@@ -30,7 +30,7 @@ pub(super) enum NotificationGuard {
 struct ServerLease {
     directory: PathBuf,
     identity: Identity,
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     lock: nix::fcntl::Flock<std::fs::File>,
     #[cfg(target_os = "windows")]
     _lock: std::fs::File,
@@ -47,7 +47,7 @@ enum GraphLinksSave {
     LoseResult,
 }
 impl ServerLease {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn acquire(ctx: &Context, path: &Path) -> Result<Self> {
         use nix::fcntl::{Flock, FlockArg, OFlag};
         use std::{
@@ -133,7 +133,7 @@ impl ServerLease {
         lease.parent(ctx)?;
         Ok(lease)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(unix, target_os = "windows")))]
     fn acquire(_: &Context, _: &Path) -> Result<Self> {
         Err(Error::Unsupported)
     }
@@ -143,7 +143,7 @@ impl ServerLease {
         if parent.identity() != self.identity || meta.mode & 0o077 != 0 {
             return Err(Error::InvalidState);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
             let held = self.lock.metadata().map_err(|_| Error::Persistence)?;

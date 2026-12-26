@@ -14,10 +14,15 @@ pub struct LiveConfig {
 }
 impl Default for LiveConfig {
     fn default() -> Self {
+        let scrollback = std::env::var("SODA_SCROLLBACK")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .map(|n| n.clamp(100, 100_000))
+            .unwrap_or(5000);
         Self {
             cols: 132,
             rows: 43,
-            scrollback: 5000,
+            scrollback,
             allocated_cells: 2_000_000,
             max_chunk_bytes: 8192,
         }

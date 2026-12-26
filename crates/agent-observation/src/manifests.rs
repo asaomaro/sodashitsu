@@ -208,9 +208,14 @@ struct Manifest {
     rules: Vec<RawRule>,
 }
 
+fn default_unknown_state() -> State {
+    State::Unknown
+}
+
 #[derive(Deserialize)]
 struct RawRule {
     id: String,
+    #[serde(default = "default_unknown_state")]
     state: State,
     priority: i32,
     region: String,
@@ -252,7 +257,24 @@ struct Rule {
 fn compile(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
     let mut ids = BTreeSet::new();
     let mut rules = Vec::new();
-    for source in sources {
+    let override_src = std::env::var_os("SODA_AGENT_DETECTION_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(|h| std::path::PathBuf::from(h).join(".config"))
+                })
+                .map(|c| c.join("sodashitsu/agent-detection"))
+        })
+        .and_then(|dir| std::fs::read_to_string(dir.join(format!("{id}.toml"))).ok());
+    let owned_sources: Vec<String> = if let Some(over) = override_src {
+        vec![over]
+    } else {
+        sources.iter().map(|s| (*s).to_owned()).collect()
+    };
+    for source in &owned_sources {
         let manifest = toml::from_str::<Manifest>(source).ok()?;
         if manifest.id != id || manifest.rules.is_empty() {
             return None;
@@ -398,22 +420,22 @@ impl Region {
             "osc_progress" => Self::Progress,
             _ => {
                 if let Some(rest) = spec.strip_prefix("bottom_non_empty_lines(") {
-                    let count = rest.strip_suffix(')')?.parse().ok()?;
-                    if !(1..=crate::limits::MUSE_OBSERVATION_ROWS).contains(&count) {
+                    let count: usize = rest.strip_suffix(')')?.parse().ok()?;
+                    if !(1..=u16::MAX as usize).contains(&count) {
                         return None;
                     }
                     return Some(Self::Bottom(count));
                 }
                 if let Some(rest) = spec.strip_prefix("bottom_lines(") {
-                    let count = rest.strip_suffix(')')?.parse().ok()?;
-                    if !(1..=crate::limits::MUSE_OBSERVATION_ROWS).contains(&count) {
+                    let count: usize = rest.strip_suffix(')')?.parse().ok()?;
+                    if !(1..=u16::MAX as usize).contains(&count) {
                         return None;
                     }
                     return Some(Self::BottomLines(count));
                 }
                 if let Some(rest) = spec.strip_prefix("top_non_empty_lines(") {
-                    let count = rest.strip_suffix(')')?.parse().ok()?;
-                    if !(1..=crate::limits::MUSE_OBSERVATION_ROWS).contains(&count) {
+                    let count: usize = rest.strip_suffix(')')?.parse().ok()?;
+                    if !(1..=u16::MAX as usize).contains(&count) {
                         return None;
                     }
                     return Some(Self::Top(count));

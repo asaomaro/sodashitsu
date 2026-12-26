@@ -1300,8 +1300,25 @@ impl Handle {
 
     pub(super) fn send_auto_resume(&self, bytes: Vec<u8>) {
         let send = self.send.clone();
+        let probe = self.directory_probe.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+            // Wait for the spawned shell to settle and hold foreground (herdr `pane_shell_is_idle` parity).
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            #[cfg(target_os = "linux")]
+            {
+                let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(2600);
+                while tokio::time::Instant::now() < deadline {
+                    if probe.has_root_foreground() {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = probe;
+                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            }
             let _ = send.try_send(Control::AutoResumeInput(bytes));
         });
     }
@@ -1641,7 +1658,9 @@ impl PreparedStart {
         }
         drop(permit);
         if !screen.is_empty() {
-            let _ = terminal.feed(screen.as_bytes());
+            for chunk in screen.as_bytes().chunks(4096) {
+                let _ = terminal.feed(chunk);
+            }
         }
         let observer = pty.exit_observer();
         let mut independent = observer.clone();
@@ -3284,9 +3303,7 @@ async fn run(
                             .prepare_handoff()
                             .map_err(|_| Error::Internal)
                             .map(|fd| {
-                                let screen = TextSnapshot::read(&terminal)
-                                    .map(|snap| snap.handoff_text())
-                                    .unwrap_or_default();
+                                let screen = TextSnapshot::handoff_serialize(&terminal);
                                 (fd, screen)
                             });
                         let _ = reply.send(result);

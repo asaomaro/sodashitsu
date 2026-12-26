@@ -113,18 +113,28 @@ fn save_desktop_endpoint(
     data.schema_version = 1;
     let bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
     atomic_write_json(state_dir, DESKTOP_ENDPOINT_FILE, &bytes).map_err(|e| e.to_string())?;
-    Ok(endpoint_reply(&data))
+    Ok(endpoint_reply(&data, true))
 }
 
-fn endpoint_reply(data: &PersistedDesktopEndpoint) -> DesktopEndpointStatusReply {
+fn endpoint_reply(
+    data: &PersistedDesktopEndpoint,
+    can_configure: bool,
+) -> DesktopEndpointStatusReply {
     DesktopEndpointStatusReply {
         available: true,
         initialized: data.fingerprint.is_some(),
         required: data.required,
-        can_configure: true,
+        can_configure,
         fingerprint: data.fingerprint.clone(),
         peers: data.peers.clone(),
     }
+}
+
+fn is_local_settings_peer(
+    shared: &Shared,
+    peer: Option<&axum::Extension<super::http::preview_origin::AcceptedPeer>>,
+) -> bool {
+    shared.is_actor() || peer.is_some_and(|axum::Extension(p)| p.is_loopback())
 }
 
 fn valid_fingerprint(fp: &str) -> bool {
@@ -154,23 +164,30 @@ pub(super) fn desktop_endpoint_allows(state_dir: &Path, fingerprint: Option<&str
 
 async fn desktop_endpoint_status(
     State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    Json(endpoint_reply(&load_desktop_endpoint(
-        shared.files.directory(),
-    )))
+    let can_configure = is_local_settings_peer(&shared, peer.as_ref());
+    Json(endpoint_reply(
+        &load_desktop_endpoint(shared.files.directory()),
+        can_configure,
+    ))
     .into_response()
 }
 
 async fn desktop_endpoint_initialize(
     State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !is_local_settings_peer(&shared, peer.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     let mut data = load_desktop_endpoint(shared.files.directory());
     if data.fingerprint.is_none() {
@@ -188,11 +205,15 @@ async fn desktop_endpoint_initialize(
 
 async fn desktop_endpoint_required(
     State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
     Json(req): Json<EndpointRequiredReq>,
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !is_local_settings_peer(&shared, peer.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     let mut data = load_desktop_endpoint(shared.files.directory());
     data.required = req.required;
@@ -204,11 +225,15 @@ async fn desktop_endpoint_required(
 
 async fn desktop_endpoint_trust(
     State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
     Json(req): Json<EndpointTrustReq>,
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !is_local_settings_peer(&shared, peer.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     let fp = req.fingerprint.trim().to_ascii_lowercase();
     if !valid_fingerprint(&fp) || !matches!(req.role.as_str(), "viewer" | "host") {
@@ -230,11 +255,15 @@ async fn desktop_endpoint_trust(
 
 async fn desktop_endpoint_revoke(
     State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
     Json(req): Json<EndpointRevokeReq>,
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !is_local_settings_peer(&shared, peer.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     let fp = req.fingerprint.trim().to_ascii_lowercase();
     let mut data = load_desktop_endpoint(shared.files.directory());
@@ -342,14 +371,18 @@ fn authorize(shared: &Shared, headers: &HeaderMap) -> bool {
     lease.grant(&shared.auth).is_ok()
 }
 
-async fn get_vscode_settings(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+async fn get_vscode_settings(
+    State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
+    headers: HeaderMap,
+) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let permissions = load_vscode_permissions(shared.files.directory());
     Json(VscodeSettingsReply {
         supported: true,
-        can_configure: true,
+        can_configure: is_local_settings_peer(&shared, peer.as_ref()),
         permissions,
     })
     .into_response()
@@ -357,11 +390,15 @@ async fn get_vscode_settings(State(shared): State<Arc<Shared>>, headers: HeaderM
 
 async fn set_vscode_settings(
     State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
     Json(req): Json<VscodePermissions>,
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !is_local_settings_peer(&shared, peer.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     match save_vscode_permissions(shared.files.directory(), req) {
         Ok(permissions) => Json(VscodeSettingsReply {
@@ -394,10 +431,10 @@ pub(in crate::runtime) fn auto_resume_enabled(state_dir: &Path) -> bool {
 
 fn is_safe_session_id(sid: &str) -> bool {
     !sid.is_empty()
-        && sid.len() <= 256
-        && sid
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+        && sid.len() <= 512
+        && sid.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-' | b':')
+        })
 }
 
 pub(in crate::runtime) fn record_pane_agent_session(
@@ -473,7 +510,14 @@ pub(in crate::runtime) fn resume_command_for_pane(
                 return None;
             }
         }
-        "cursor" => format!("cursor-agent --resume '{sid}'"),
+        "cursor" => format!(
+            "{} --resume '{sid}'",
+            if cfg!(windows) {
+                "cursor-agent.cmd"
+            } else {
+                "cursor-agent"
+            }
+        ),
         "copilot" => format!("copilot --resume='{sid}'"),
         "muse" => format!("muse --resume '{sid}'"),
         "grok" => format!("grok --resume '{sid}'"),
@@ -481,8 +525,25 @@ pub(in crate::runtime) fn resume_command_for_pane(
         "devin" => format!("devin --resume '{sid}'"),
         "droid" => format!("droid --resume '{sid}'"),
         "qwen" => format!("qwen --resume '{sid}'"),
-        "qodercli" => format!("qoder --resume '{sid}'"),
+        "qodercli" => format!("qodercli --resume '{sid}'"),
         "bob" => format!("bob --resume '{sid}'"),
+        "kimi" => format!("kimi --session '{sid}'"),
+        "mastracode" => format!("mastracode --thread '{sid}'"),
+        "pi" => format!("pi --session '{sid}'"),
+        "omp" => format!("omp --resume='{sid}'"),
+        "hermes" => format!("hermes --resume '{sid}'"),
+        "opencode" => format!("opencode --session '{sid}'"),
+        "kilo" => format!("kilo --session '{sid}'"),
+        "letta" => {
+            if let Some(agent_id) = sid.strip_prefix("default:") {
+                if agent_id.is_empty() {
+                    return None;
+                }
+                format!("letta --conversation default --agent '{agent_id}'")
+            } else {
+                format!("letta --conversation '{sid}'")
+            }
+        }
         _ => return None,
     };
     Some(cmd)
@@ -633,12 +694,14 @@ async fn desktop_native_helper_start(
     };
     let expected_id = id;
     let downloads_dir = shared.files.directory().join("desktop-downloads");
+    let access = shared.access.clone();
     let task = tokio::spawn(async move {
         use base64::Engine as _;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         while let Ok((mut stream, _)) = listener.accept().await {
             let expected = expected_id.clone();
             let dl_dir = downloads_dir.clone();
+            let access = access.clone();
             tokio::spawn(async move {
                 let mut raw = Vec::new();
                 let mut tmp = [0u8; 8192];
@@ -677,18 +740,27 @@ async fn desktop_native_helper_start(
                 }
                 let hend = header_end.unwrap_or(raw.len());
                 let head = String::from_utf8_lossy(&raw[..hend]);
-                let req_origin = head
-                    .lines()
-                    .find_map(|line| {
-                        let (k, v) = line.split_once(':')?;
-                        k.trim()
-                            .eq_ignore_ascii_case("origin")
-                            .then(|| v.trim().to_owned())
-                    })
-                    .unwrap_or_else(|| "*".to_owned());
-                let cors_headers = format!(
-                    "Access-Control-Allow-Origin: {req_origin}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nVary: Origin\r\n"
-                );
+                let req_origin = head.lines().find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    k.trim()
+                        .eq_ignore_ascii_case("origin")
+                        .then(|| v.trim().to_owned())
+                });
+                let allowed_origin = req_origin
+                    .as_deref()
+                    .filter(|o| access.allows_origin(o))
+                    .map(str::to_owned);
+                if req_origin.is_some() && allowed_origin.is_none() {
+                    let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    return;
+                }
+                let cors_headers = match allowed_origin {
+                    Some(origin) => format!(
+                        "Access-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nVary: Origin\r\n"
+                    ),
+                    None => "Vary: Origin\r\n".to_owned(),
+                };
                 if head.starts_with("OPTIONS ") {
                     let resp = format!(
                         "HTTP/1.1 204 No Content\r\n{cors_headers}Content-Length: 0\r\nConnection: close\r\n\r\n"
@@ -2040,19 +2112,25 @@ async fn file_read_api(
         Ok(p) => p,
         Err(code) => return code.into_response(),
     };
-    let Ok(bytes) = fs::read(&p) else {
+    let Ok(mut file) = fs::File::open(&p) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let offset = usize::try_from(req.offset.unwrap_or(0)).unwrap_or(bytes.len());
-    let rest = if offset < bytes.len() {
-        &bytes[offset..]
-    } else {
-        &[]
-    };
     const LIMIT: usize = 256 * 1024;
-    let truncated = rest.len() > LIMIT;
-    let slice = &rest[..rest.len().min(LIMIT)];
-    let content = String::from_utf8_lossy(slice).into_owned();
+    let offset = req.offset.unwrap_or(0);
+    if std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(offset)).is_err() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mut buf = Vec::new();
+    if std::io::Read::read_to_end(&mut std::io::Read::take(file, (LIMIT + 1) as u64), &mut buf)
+        .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    let truncated = buf.len() > LIMIT;
+    if truncated {
+        buf.truncate(LIMIT);
+    }
+    let content = String::from_utf8_lossy(&buf).into_owned();
     Json(json!({
         "path": p.to_string_lossy(),
         "content": content,
@@ -2294,11 +2372,15 @@ async fn get_public_access(State(shared): State<Arc<Shared>>, headers: HeaderMap
 
 async fn put_public_access(
     State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !is_local_settings_peer(&shared, peer.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let _ = atomic_write_json(shared.files.directory(), PUBLIC_ACCESS_FILE, &bytes);
@@ -2732,6 +2814,44 @@ async fn get_machine_reverse_connections(
     get_json_store(&shared, MACHINE_REVERSE_FILE, json!({ "connections": [] })).await
 }
 
+async fn post_machine_request_delegation(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut root: Value = fs::read(shared.files.directory().join(MACHINE_REVERSE_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({ "connections": [], "delegations": [] }));
+    let id = Uuid::new_v4().to_string();
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let expires_at = now_ms.saturating_add(5 * 60 * 1000);
+    let entry = json!({
+        "id": id,
+        "status": "pending",
+        "expiresAt": expires_at,
+        "request": body,
+    });
+    if let Some(obj) = root.as_object_mut() {
+        let list = obj
+            .entry("delegations")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(arr) = list.as_array_mut() {
+            arr.push(entry.clone());
+        }
+    }
+    if let Ok(bytes) = serde_json::to_vec(&root) {
+        let _ = atomic_write_json(shared.files.directory(), MACHINE_REVERSE_FILE, &bytes);
+    }
+    Json(json!({ "id": id, "expiresAt": expires_at, "delegation": entry })).into_response()
+}
+
 async fn post_machine_reverse_connections(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -3116,6 +3236,28 @@ async fn remove_worktree(
                 .into_response();
         }
     };
+    let canonical = match fs::canonicalize(&path) {
+        Ok(c) => c,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": { "code": "invalid_input", "message": "worktree path not found" } })),
+            )
+                .into_response();
+        }
+    };
+    let managed_root = fs::canonicalize(shared.files.directory().join("worktrees")).ok();
+    let in_managed = managed_root
+        .as_ref()
+        .is_some_and(|root| canonical.starts_with(root));
+    let in_workspace = resolve_confined_path(&shared, &req.path, None).is_ok();
+    if !in_managed && !in_workspace {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": { "code": "forbidden", "message": "worktree path outside managed workspaces" } })),
+        )
+            .into_response();
+    }
     let force = req.force;
     let path_for_git = path.clone();
     let res = tokio::task::spawn_blocking(move || {
@@ -3467,6 +3609,10 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             get(get_machine_reverse_connections)
                 .post(post_machine_reverse_connections)
                 .layer(DefaultBodyLimit::max(16384)),
+        )
+        .route(
+            "/api/v1/machines/delegations/request",
+            post(post_machine_request_delegation).layer(DefaultBodyLimit::max(8192)),
         )
         .route(
             "/api/v1/machines/delegations/confirm",

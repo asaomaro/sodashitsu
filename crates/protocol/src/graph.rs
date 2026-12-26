@@ -3,10 +3,10 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-pub const MAX_PANES: usize = 64;
+pub const MAX_PANES: usize = 512;
 pub const MAX_LINKS: usize = 512;
 pub const MAX_ORIGINS: usize = 512;
-pub const MAX_BYTES: usize = 256 * 1024;
+pub const MAX_BYTES: usize = 1024 * 1024;
 
 fn id<'de, D: Deserializer<'de>>(d: D) -> Result<Uuid, D::Error> {
     let s = String::deserialize(d)?;

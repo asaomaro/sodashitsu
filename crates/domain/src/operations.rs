@@ -490,6 +490,11 @@ fn split_leaf(
     }
 }
 fn resize(node: &mut Layout, target: Uuid, value: f64) -> bool {
+    let clamped = if value.is_finite() {
+        value.clamp(0.1, 0.9)
+    } else {
+        0.5
+    };
     match node {
         Layout::Split {
             id,
@@ -499,10 +504,10 @@ fn resize(node: &mut Layout, target: Uuid, value: f64) -> bool {
             ..
         } => {
             if *id == target {
-                *ratio = value;
+                *ratio = clamped;
                 true
             } else {
-                resize(first, target, value) || resize(second, target, value)
+                resize(first, target, clamped) || resize(second, target, clamped)
             }
         }
         _ => false,
@@ -812,10 +817,9 @@ impl SessionDocument {
                 if (w, t) != (tw, tt) {
                     return Err(EditError::InvalidInput);
                 }
-                let zoom = s.workspaces[w].tabs[t].zoomed_pane_id;
                 swap_leaves(&mut s.workspaces[w].tabs[t].layout, source, target);
                 set_focus(&mut s, w, t, source);
-                s.workspaces[w].tabs[t].zoomed_pane_id = zoom;
+                s.workspaces[w].tabs[t].zoomed_pane_id = None;
             }
             Edit::MovePaneToEdge {
                 source,
@@ -829,11 +833,10 @@ impl SessionDocument {
                     return Err(EditError::InvalidInput);
                 }
                 let tab = &mut s.workspaces[w].tabs[t];
-                let zoom = tab.zoomed_pane_id;
                 tab.layout = remove_leaf(tab.layout.clone(), source).expect("target remains");
                 assert!(insert_edge(&mut tab.layout, target, source, split_id, edge));
                 set_focus(&mut s, w, t, source);
-                s.workspaces[w].tabs[t].zoomed_pane_id = zoom;
+                s.workspaces[w].tabs[t].zoomed_pane_id = None;
             }
             Edit::MoveTerminalPane {
                 source,

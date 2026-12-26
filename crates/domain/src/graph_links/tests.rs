@@ -482,7 +482,7 @@ fn strict_shape_budget_and_safe_revision_apply_to_disk_and_edits() {
         Err(Error::Limit)
     );
     assert_eq!(
-        original.apply(patch(0, &vec![pause.clone(); 65]), &terminals()),
+        original.apply(patch(0, &vec![pause.clone(); MAX_OPERATIONS + 1]), &terminals()),
         Err(Error::Limit)
     );
     let last = Document {
@@ -1789,7 +1789,9 @@ fn movement_rejects_invalid_targets_and_cannot_commit_for_an_old_revision() {
         (1, vec![(1, 300.5, 1.0), (1, 310.5, 1.0)], Error::Invalid),
         (
             1,
-            (0..65).map(|pane| (pane + 1, 20.0, 20.0)).collect(),
+            (0..=(MAX_OPERATIONS as u128))
+                .map(|pane| (pane + 1, 20.0, 20.0))
+                .collect(),
             Error::Limit,
         ),
     ] {

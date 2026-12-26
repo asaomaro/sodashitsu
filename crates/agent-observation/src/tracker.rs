@@ -30,6 +30,7 @@ struct DisplayTimeline {
     timeline: Timeline,
     state: DisplayState,
     first_observed: Instant,
+    startup_grace: bool,
     pending_idle: Option<(Instant, u8)>,
     herdr_mode: bool,
 }
@@ -46,6 +47,7 @@ impl DisplayTimeline {
                 captured_at: captured,
             },
             first_observed: captured,
+            startup_grace: true,
             pending_idle: None,
             herdr_mode: false,
         }
@@ -97,32 +99,35 @@ impl DisplayTimeline {
                 if captured.saturating_duration_since(self.first_observed) < Duration::from_secs(3) {
                     self.pending_idle = None;
                     Evidence::None
-                } else if prev_evidence == Evidence::ScreenWorking
-                    && candidate == Evidence::ScreenIdle
-                    && !visible_idle
-                    && !visible_blocker
-                {
-                    match self.pending_idle {
-                        None => {
-                            self.pending_idle = Some((captured, 0));
-                            Evidence::ScreenWorking
-                        }
-                        Some((started, count)) => {
-                            let next_count = count.saturating_add(1);
-                            if captured.saturating_duration_since(started) >= PENDING_IDLE_CAP
-                                || next_count >= PENDING_IDLE_CONFIRMATIONS
-                            {
-                                self.pending_idle = None;
-                                Evidence::ScreenIdle
-                            } else {
-                                self.pending_idle = Some((started, next_count));
+                } else {
+                    self.startup_grace = false;
+                    if prev_evidence == Evidence::ScreenWorking
+                        && candidate == Evidence::ScreenIdle
+                        && !visible_idle
+                        && !visible_blocker
+                    {
+                        match self.pending_idle {
+                            None => {
+                                self.pending_idle = Some((captured, 0));
                                 Evidence::ScreenWorking
                             }
+                            Some((started, count)) => {
+                                let next_count = count.saturating_add(1);
+                                if captured.saturating_duration_since(started) >= PENDING_IDLE_CAP
+                                    || next_count >= PENDING_IDLE_CONFIRMATIONS
+                                {
+                                    self.pending_idle = None;
+                                    Evidence::ScreenIdle
+                                } else {
+                                    self.pending_idle = Some((started, next_count));
+                                    Evidence::ScreenWorking
+                                }
+                            }
                         }
+                    } else {
+                        self.pending_idle = None;
+                        candidate
                     }
-                } else {
-                    self.pending_idle = None;
-                    candidate
                 }
             }
         };
@@ -378,12 +383,12 @@ impl Tracker {
             .then_some(display.state)
     }
 
-    /// True while inside herdr's 3s startup grace or `working -> plain idle` hold window.
-    pub fn needs_fast_recheck(&self, now: Instant) -> bool {
-        self.display.as_ref().is_some_and(|display| {
-            display.pending_idle.is_some()
-                || now.saturating_duration_since(display.first_observed) < Duration::from_secs(3)
-        })
+    /// True while inside herdr's 3s startup grace (until the first post-grace evaluation clears it)
+    /// or `working -> plain idle` hold window.
+    pub fn needs_fast_recheck(&self, _now: Instant) -> bool {
+        self.display
+            .as_ref()
+            .is_some_and(|display| display.pending_idle.is_some() || display.startup_grace)
     }
 
     pub fn mark_display_seen(&mut self, instance: Uuid, sequence: u64, now: Instant) -> bool {

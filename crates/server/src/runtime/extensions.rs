@@ -193,14 +193,40 @@ impl Host {
         let directory = files.directory().to_owned();
         let mut options = Options::new(directory.clone(), directory.clone(), directory.clone());
         options.resolver = Arc::new(package::Checked::new(directory.clone()));
-        for key in ["PATH", "LANG", "LC_ALL", "TZ"] {
+        for key in [
+            "PATH",
+            "HOME",
+            "USER",
+            "LOGNAME",
+            "SHELL",
+            "LANG",
+            "LC_ALL",
+            "TZ",
+            "TERM",
+            "COLORTERM",
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "XDG_RUNTIME_DIR",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_CACHE_HOME",
+            "SSH_AUTH_SOCK",
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "SystemRoot",
+            "COMSPEC",
+        ] {
             if let Some(value) = std::env::var_os(key) {
                 options.base_env.insert(key.into(), value);
             }
         }
         options
             .base_env
-            .insert("HOME".into(), directory.into_os_string());
+            .entry("HOME".into())
+            .or_insert_with(|| directory.into_os_string());
         options.server_url = Some(url.into());
         let displays = Broker::new(source.clone(), clients.clone(), options.clock.clone())?;
         displays.start_preferences(files.clone(), preferences)?;

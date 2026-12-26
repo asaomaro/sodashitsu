@@ -22,7 +22,7 @@ pub mod trigger;
 const SCHEMA: u16 = 1;
 const MAX_LINKS: usize = 512;
 const MAX_REMOTE_NODES: usize = 64;
-const MAX_OPERATIONS: usize = 64;
+const MAX_OPERATIONS: usize = 1024;
 const MAX_PROMPT_BYTES: usize = 8 * 1024;
 const MAX_EXECUTIONS: u16 = 100;
 const MAX_REVISION: u64 = (1 << 53) - 1;

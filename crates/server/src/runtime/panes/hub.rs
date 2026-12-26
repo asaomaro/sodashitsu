@@ -2575,12 +2575,33 @@ impl State {
     }
     fn interactive_spawn(&self, pane: &Pane, run: &PaneRun) -> Result<SpawnSpec> {
         let (cwd, shell) = pane.content.terminal().ok_or(Error::InvalidInput)?;
+        let filtered_env = std::env::vars_os().filter(|(k, _)| {
+            !matches!(
+                k.to_str(),
+                Some(
+                    "TMUX"
+                        | "TMUX_PANE"
+                        | "STY"
+                        | "ZELLIJ"
+                        | "ZELLIJ_SESSION_NAME"
+                        | "ITERM_SESSION_ID"
+                        | "KITTY_WINDOW_ID"
+                        | "WEZTERM_PANE"
+                        | "WT_SESSION"
+                )
+            )
+        });
         Ok(SpawnSpec {
             program: shell.into(),
             args: vec![],
             cwd: cwd.into(),
             env: self.run_environment(
-                std::env::vars_os().chain([("TERM".into(), "xterm-256color".into())]),
+                filtered_env.chain([
+                    ("TERM".into(), "xterm-256color".into()),
+                    ("COLORTERM".into(), "truecolor".into()),
+                    ("TERM_PROGRAM".into(), "sodashitsu".into()),
+                    ("fish_handle_reflow".into(), "0".into()),
+                ]),
                 pane.id,
                 run,
             ),
@@ -2594,8 +2615,18 @@ impl State {
             .as_ref()
             .filter(|command| command.pane == pane.id);
         if let Some(command) = command {
-            spec.program = "/bin/sh".into();
-            spec.args = vec!["-c".into(), command.definition.command.clone().into()];
+            #[cfg(windows)]
+            {
+                spec.program = std::env::var_os("COMSPEC")
+                    .unwrap_or_else(|| "cmd.exe".into())
+                    .into();
+                spec.args = vec!["/C".into(), command.definition.command.clone().into()];
+            }
+            #[cfg(not(windows))]
+            {
+                spec.program = "/bin/sh".into();
+                spec.args = vec!["-c".into(), command.definition.command.clone().into()];
+            }
             spec.env.extend(command.environment.clone());
             spec.geometry = command.geometry;
         }

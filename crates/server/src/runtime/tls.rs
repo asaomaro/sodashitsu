@@ -74,30 +74,32 @@ pub(super) struct Access {
 }
 impl Access {
     pub fn allows_authority(&self, host: &str) -> bool {
-        if self.authorities.iter().any(|v| v == host) {
+        let host = host.trim().to_ascii_lowercase();
+        if self.authorities.iter().any(|v| v == &host) {
             return true;
         }
         self.dynamic
             .read()
             .ok()
-            .is_some_and(|g| g.0.iter().any(|v| v == host))
+            .is_some_and(|g| g.0.iter().any(|v| v == &host))
     }
 
     pub fn allows_origin(&self, origin: &str) -> bool {
-        if self.origins.iter().any(|v| v == origin) {
+        let origin = origin.trim().to_ascii_lowercase();
+        if self.origins.iter().any(|v| v == &origin) {
             return true;
         }
         self.dynamic
             .read()
             .ok()
-            .is_some_and(|g| g.1.iter().any(|v| v == origin))
+            .is_some_and(|g| g.1.iter().any(|v| v == &origin))
     }
 
     pub fn set_dynamic_origins(&self, list: &[String]) {
         let mut auths = Vec::new();
         let mut origs = Vec::new();
         for raw in list {
-            let trimmed = raw.trim();
+            let trimmed = raw.trim().to_ascii_lowercase();
             let Some((proto, host_port)) = trimmed.split_once("://") else {
                 continue;
             };
@@ -128,6 +130,12 @@ impl Access {
         let secure = tls.is_some();
         let scheme = if secure { "https" } else { "http" };
         let mut authorities = Vec::new();
+        let mut push_auth = |a: String| {
+            let low = a.to_ascii_lowercase();
+            if !authorities.iter().any(|v| v == &low) {
+                authorities.push(low);
+            }
+        };
         if let Some(tls) = tls {
             for host in &tls.hosts {
                 let host = if host.parse::<std::net::Ipv6Addr>().is_ok() {
@@ -135,24 +143,40 @@ impl Access {
                 } else {
                     host.clone()
                 };
-                authorities.push(format!("{host}:{}", address.port()));
+                push_auth(format!("{host}:{}", address.port()));
                 if address.port() == 443 {
-                    authorities.push(host);
+                    push_auth(host);
                 }
             }
         } else {
-            authorities.push(address.to_string());
+            let port = address.port();
+            push_auth(address.to_string());
+            if port == 80 {
+                let ip = address.ip();
+                let bare = if ip.is_ipv6() {
+                    format!("[{ip}]")
+                } else {
+                    ip.to_string()
+                };
+                push_auth(bare);
+            }
+            if address.ip().is_loopback() || address.ip().is_unspecified() {
+                for host in ["localhost", "127.0.0.1", "[::1]"] {
+                    push_auth(format!("{host}:{port}"));
+                    if port == 80 {
+                        push_auth(host.to_owned());
+                    }
+                }
+            }
         }
         let mut origins: Vec<_> = authorities
             .iter()
             .map(|v| format!("{scheme}://{v}"))
             .collect();
-        if !secure
-            && address.ip().is_loopback()
-            && let Ok(extra) = std::env::var("SODA_ALLOWED_ORIGINS")
-        {
+        if let Ok(extra) = std::env::var("SODA_ALLOWED_ORIGINS") {
             for raw in extra.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                let Some((proto, host_port)) = raw.split_once("://") else {
+                let low = raw.to_ascii_lowercase();
+                let Some((proto, host_port)) = low.split_once("://") else {
                     continue;
                 };
                 if !matches!(proto, "http" | "https")
@@ -188,7 +212,7 @@ impl Access {
     }
 
     pub fn allow_origin_str(&mut self, raw: &str) {
-        let trimmed = raw.trim();
+        let trimmed = raw.trim().to_ascii_lowercase();
         let Some((proto, host_port)) = trimmed.split_once("://") else {
             return;
         };

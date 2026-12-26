@@ -319,12 +319,12 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return (await client.apiJson('GET', '/api/v1/machines/reverse-connections')) as ResultOf<M>;
     }
     if (method === 'machine.request_delegation') {
-      return (await client.apiJson('POST', '/api/v1/machines/reverse-connections', params ?? {})) as ResultOf<M>;
+      return (await client.apiJson('POST', '/api/v1/machines/delegations/request', params ?? {})) as ResultOf<M>;
     }
     if (method === ('machine.confirm_delegation' as string)) {
       return (await client.apiJson('POST', '/api/v1/machines/delegations/confirm', params ?? {})) as ResultOf<M>;
     }
-    if (method === ('machine.revoke_delegation' as string)) {
+    if (method === ('machine.revoke_delegation' as string) || method === ('machine.stop_delegation' as string)) {
       return (await client.apiJson('POST', '/api/v1/machines/delegations/revoke', params ?? {})) as ResultOf<M>;
     }
     if (method === 'desktop.capabilities') {

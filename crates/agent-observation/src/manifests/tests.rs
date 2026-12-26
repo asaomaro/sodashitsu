@@ -8,8 +8,8 @@ fn lines(input: &[&str]) -> Vec<String> {
 fn all_fixed_profiles_compile_in_declared_order() {
     for (id, sources, count) in [
         ("bob", BOB, 2),
-        ("copilot", COPILOT, 4),
-        ("agy", AGY, 7),
+        ("copilot", COPILOT, 5),
+        ("agy", AGY, 10),
         ("muse", MUSE, 8),
         ("grok", GROK, 13),
         ("cursor", CURSOR, 5),
@@ -305,7 +305,8 @@ fn all_added_profiles_compile_and_have_no_implicit_idle() {
     }
     assert!(Region::parse("bottom_non_empty_lines(30)").is_some());
     assert!(Region::parse("bottom_non_empty_lines(60)").is_some());
-    assert!(Region::parse("bottom_non_empty_lines(61)").is_none());
+    assert!(Region::parse("bottom_non_empty_lines(61)").is_some());
+    assert!(Region::parse("bottom_non_empty_lines(0)").is_none());
 }
 
 #[test]
@@ -315,7 +316,7 @@ fn added_profiles_recognize_explicit_idle_evidence() {
         (Kind::Cline, &["❯", "─ (Tab) Shift+Tab"][..], ""),
         (
             Kind::Kiro,
-            &["ask a question or describe a task /copy to clipboard"][..],
+            &["> Ask a question or describe a task"][..],
             "",
         ),
         (Kind::Amp, &[][..], " - amp - "),

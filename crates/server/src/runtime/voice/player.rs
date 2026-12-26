@@ -80,7 +80,20 @@ pub async fn play_wav(
     device: Option<&str>,
     cancel: impl Future<Output = ()>,
 ) -> Result<(), PlaybackError> {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(device) = device {
+            validate_device(device)?;
+        }
+        let path = std::env::temp_dir().join(format!("soda-voice-{}.wav", uuid::Uuid::new_v4()));
+        std::fs::write(&path, wav).map_err(|_| PlaybackError::PlayerFailed)?;
+        let mut command = Command::new("/usr/bin/afplay");
+        command.arg(&path);
+        let result = play(command, &[], cancel, Instant::now() + PLAY_TIME).await;
+        let _ = std::fs::remove_file(&path);
+        return result;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     let command = {
         let mut command = Command::new("aplay");
         command.arg("-q").env_clear().envs(
@@ -113,6 +126,7 @@ pub async fn play_wav(
         let _ = device;
         Command::new("aplay")
     };
+    #[cfg(not(target_os = "macos"))]
     play(command, wav, cancel, Instant::now() + PLAY_TIME).await
 }
 

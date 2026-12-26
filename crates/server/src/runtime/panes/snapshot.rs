@@ -61,6 +61,168 @@ impl TextSnapshot {
         lines.join("\r\n")
     }
 
+    /// Serialize scrollback + active screen with ANSI SGR styles, cursor position, and key DEC
+    /// modes for zero-data-loss handoff across server restarts.
+    #[cfg(target_os = "linux")]
+    pub fn handoff_serialize(terminal: &LiveSession) -> String {
+        use sodashitsu_terminal::{Attributes, BufferView, Color};
+        use std::fmt::Write as _;
+
+        const MAX_BYTES: usize = 512 * 1024;
+        fn write_color(out: &mut String, fg: bool, c: Color) {
+            let base = if fg { 30 } else { 40 };
+            let bright = if fg { 90 } else { 100 };
+            let ext = if fg { 38 } else { 48 };
+            match c {
+                Color::Default => {
+                    let _ = write!(out, ";{}", if fg { 39 } else { 49 });
+                }
+                Color::Standard(n) if n < 8 => {
+                    let _ = write!(out, ";{}", base + n);
+                }
+                Color::Standard(n) if n < 16 => {
+                    let _ = write!(out, ";{}", bright + (n - 8));
+                }
+                Color::Standard(n) | Color::Indexed(n) => {
+                    let _ = write!(out, ";{ext};5;{n}");
+                }
+                Color::Rgb(r, g, b) => {
+                    let _ = write!(out, ";{ext};2;{r};{g};{b}");
+                }
+                Color::OtherNamed(_) => {
+                    let _ = write!(out, ";{}", if fg { 39 } else { 49 });
+                }
+            }
+        }
+        fn serialize_buffer(buf: BufferView<'_>, out: &mut String, budget: usize) {
+            let range = buf.line_range();
+            let cols = buf.columns();
+            // Keep most recent scrollback + visible rows within budget.
+            let max_lines = 400.min(range.len());
+            let start = range.end - max_lines as i32;
+            let mut last_non_empty = start;
+            for line in start..range.end {
+                let mut has_content = false;
+                for col in 0..cols {
+                    if let Some(cell) = buf.cell(line, col)
+                        && (cell.character() != ' '
+                            || cell.attributes().background != Color::Default)
+                    {
+                        has_content = true;
+                        break;
+                    }
+                }
+                if has_content {
+                    last_non_empty = line + 1;
+                }
+            }
+            let mut prev: Option<Attributes> = None;
+            for line in start..last_non_empty {
+                if out.len() >= budget {
+                    break;
+                }
+                if line > start {
+                    if prev.is_some() {
+                        out.push_str("\x1b[0m");
+                        prev = None;
+                    }
+                    out.push_str("\r\n");
+                }
+                let mut end_col = 0usize;
+                for col in (0..cols).rev() {
+                    if let Some(cell) = buf.cell(line, col)
+                        && (cell.character() != ' '
+                            || cell.attributes().background != Color::Default
+                            || cell.attributes().underline)
+                    {
+                        end_col = col + 1;
+                        break;
+                    }
+                }
+                for col in 0..end_col {
+                    if out.len() >= budget {
+                        break;
+                    }
+                    let Some(cell) = buf.cell(line, col) else {
+                        continue;
+                    };
+                    if cell.width() == 0 {
+                        continue;
+                    }
+                    let attr = cell.attributes();
+                    if prev != Some(attr) {
+                        out.push_str("\x1b[0");
+                        if attr.bold {
+                            out.push_str(";1");
+                        }
+                        if attr.dim {
+                            out.push_str(";2");
+                        }
+                        if attr.italic {
+                            out.push_str(";3");
+                        }
+                        if attr.underline {
+                            out.push_str(";4");
+                        }
+                        if attr.blink {
+                            out.push_str(";5");
+                        }
+                        if attr.inverse {
+                            out.push_str(";7");
+                        }
+                        if attr.hidden {
+                            out.push_str(";8");
+                        }
+                        if attr.strikethrough {
+                            out.push_str(";9");
+                        }
+                        if attr.foreground != Color::Default {
+                            write_color(out, true, attr.foreground);
+                        }
+                        if attr.background != Color::Default {
+                            write_color(out, false, attr.background);
+                        }
+                        out.push('m');
+                        prev = Some(attr);
+                    }
+                    out.push_str(&cell.text());
+                }
+            }
+            if prev.is_some() {
+                out.push_str("\x1b[0m");
+            }
+        }
+
+        let view = terminal.view();
+        let mut out = String::new();
+        let meta = terminal.metadata();
+        let title = meta.title();
+        if !title.is_empty() {
+            let clean: String = title
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(256)
+                .collect();
+            if !clean.is_empty() {
+                let _ = write!(out, "\x1b]2;{clean}\x07");
+            }
+        }
+        serialize_buffer(view.normal(), &mut out, MAX_BYTES);
+        if view.alternate_active() {
+            out.push_str("\x1b[?1049h\x1b[H");
+            serialize_buffer(view.alternate(), &mut out, MAX_BYTES);
+        }
+        let (col, row) = view.active().cursor();
+        let _ = write!(out, "\x1b[{};{}H", row + 1, col + 1);
+        if view.bracketed_paste() {
+            out.push_str("\x1b[?2004h");
+        }
+        if view.application_cursor_keys() {
+            out.push_str("\x1b[?1h");
+        }
+        out
+    }
+
     pub fn plain_text(&self) -> String {
         let mut lines: Vec<&str> = self.screen.iter().map(|s| s.trim_end()).collect();
         while lines.last().is_some_and(|line| line.is_empty()) {

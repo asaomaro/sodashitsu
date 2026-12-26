@@ -169,7 +169,12 @@ pub(super) fn take_handoff(state_dir: &Path, expected_nonce: Option<&str>) -> Ta
             dropped += 1;
             continue;
         };
-        if !rustix::termios::isatty(&fd) {
+        let fd_target = std::fs::read_link(format!("/proc/self/fd/{}", entry.fd)).ok();
+        let is_ptmx = fd_target
+            .as_deref()
+            .and_then(|p| p.to_str())
+            .is_some_and(|s| s == "/dev/ptmx" || s.starts_with("/dev/pts/"));
+        if !rustix::termios::isatty(&fd) || !is_ptmx {
             reject_raw_pane(Some(fd), entry.pid);
             dropped += 1;
             continue;

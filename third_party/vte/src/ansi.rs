@@ -1452,7 +1452,15 @@ where
         match params[0] {
             b"1337" => {
                 if !ignored_control {
-                    self.handler.inline_image(&params[1..]);
+                    if let Some(rest) = params.get(1).and_then(|p| p.strip_prefix(b"CurrentDir=")) {
+                        if let Ok(path) = str::from_utf8(rest) {
+                            if !path.is_empty() {
+                                self.handler.set_cwd_path(path.to_owned());
+                            }
+                        }
+                    } else {
+                        self.handler.inline_image(&params[1..]);
+                    }
                 }
             },
             // Text fields are complete UTF8 values; never drop invalid segments or trim paths.

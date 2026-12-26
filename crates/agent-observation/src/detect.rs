@@ -38,11 +38,15 @@ pub fn explicit_approval_choice(kind: Kind, screen: &Screen) -> bool {
 /// Deliberately narrow English screen inference. Missing/contradictory markers are unknown.
 pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
     if !matches!(kind, Kind::Claude | Kind::Codex) {
-        let progress = match screen.progress {
+        let fallback_progress = match screen.progress {
             Some(ProgressHint::Active) => "4;1;-1",
             Some(ProgressHint::Cleared) => "4;0;0",
             None => "",
         };
+        let progress = screen
+            .progress_raw
+            .as_deref()
+            .unwrap_or(fallback_progress);
         let qwen_lines;
         let muse_lines;
         let lines = if kind == Kind::Muse {

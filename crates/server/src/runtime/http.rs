@@ -110,11 +110,7 @@ fn valid_origin(request: &Request, shared: &Shared) -> bool {
         return false;
     }
     if let Some(authority) = request.uri().authority()
-        && (!shared
-            .access
-            .authorities
-            .iter()
-            .any(|v| v == authority.as_str())
+        && (!shared.access.allows_authority(authority.as_str())
             || request.uri().scheme_str() != Some(shared.access.scheme()))
     {
         return false;
