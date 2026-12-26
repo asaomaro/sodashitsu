@@ -67,8 +67,10 @@ describe('native candidate connection', () => {
     expect(changeAgentHook).toHaveBeenCalledTimes(1);
     expect((await port.request('agent_integration.install', {kind:'muse'})).ok).toBe(true);
     expect(changeAgentHook).toHaveBeenLastCalledWith('muse','install',expect.any(Function));
-    await expect(port.request('agent_integration.install', {kind:'claude'})).rejects.toThrow();
-    expect(changeAgentHook).toHaveBeenCalledTimes(2);
+    expect((await port.request('agent_integration.install', {kind:'claude'})).ok).toBe(true);
+    expect(changeAgentHook).toHaveBeenLastCalledWith('claude','install',expect.any(Function));
+    await expect(port.request('agent_integration.install', {kind:'bob'})).rejects.toThrow();
+    expect(changeAgentHook).toHaveBeenCalledTimes(3);
     for (const kind of ['grok','cursor'] as const) {
       expect((await port.request('agent_integration.install', {kind})).ok).toBe(true);
       expect(changeAgentHook).toHaveBeenLastCalledWith(kind,'install',expect.any(Function));

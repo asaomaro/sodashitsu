@@ -5,7 +5,7 @@ import {agentSnapshotFixture as snapshot,agentTargetFixture as target,OTHER} fro
 import {P,R,W,T} from './fixtures';
 import {A} from './agent-fixtures';
 import {localGraph} from '../src/agent-graph';
-const expected=['pi','claude','codex','gemini','cursor','devin','agy','cline','opencode','copilot','kimi','kiro','droid','amp','grok','hermes','kilo','qodercli','qwen','letta','maki','muse','bob'];
+const expected=['pi','claude','codex','gemini','cursor','devin','agy','cline','opencode','copilot','kimi','kiro','droid','amp','grok','hermes','kilo','qodercli','qwen','letta','maki','muse','bob','omp','mastracode'];
 describe('readonly agent snapshot contract',()=>{
  it('accepts only the current target and freezes a correlated bounded snapshot',()=>{
   const input=target(),value=correlatedAgent(agentJSON(JSON.stringify(snapshot())),input);

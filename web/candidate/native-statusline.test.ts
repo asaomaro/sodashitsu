@@ -9,7 +9,7 @@ describe('native integration status', () => {
     expect(result.agents.codex.installed).toBeNull();
     expect(result.agents.codex.cliDetected).toBeNull();
     expect(result.agents.agy.installed).toBe(true);
-    expect(result.mutableHooks).toEqual(['agy','muse','grok','cursor']);
+    expect(result.mutableHooks).toEqual(['claude','codex','copilot','agy','muse','grok','cursor']);
     expect(result.agents.muse.installed).toBe(false);
     expect(result.agents.grok.installed).toBe(false);
     expect(result.agents.cursor.cliDetected).toBeNull();

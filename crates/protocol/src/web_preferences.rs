@@ -504,7 +504,7 @@ fn valid_field(f: Field, v: &Value) -> bool {
                     .len()
                     == a.len()
         }),
-        Scrollback => v.as_str() == Some("auto") || v.as_u64().is_some_and(|n| n <= 10000),
+        Scrollback => v.as_str() == Some("auto") || v.as_u64().is_some_and(|n| n <= 100_000),
         NewCwdPolicy => one(v, &["follow", "home", "current", "path"]),
         NewCwdPath => v
             .as_str()

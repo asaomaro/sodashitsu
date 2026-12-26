@@ -58,7 +58,7 @@ function validValue(key: string, value: unknown): boolean {
   if (strings.has(key)) return typeof value === 'string';
   if (key === 'viewerTabs') return validViewerTabs(value);
   if (key === 'onboarding') return value === false;
-  if (key === 'scrollback') return value === 'auto' || Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 10000;
+  if (key === 'scrollback') return value === 'auto' || Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 100_000;
   if (key === 'tabBarRight') return Array.isArray(value);
   if (key === 'collapsedAutoGroups') return Array.isArray(value) && value.every(item => typeof item === 'string');
   return !!value && typeof value === 'object' && !Array.isArray(value);
