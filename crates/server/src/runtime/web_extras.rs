@@ -3332,7 +3332,10 @@ async fn remove_worktree(
                 .into_response();
         }
     };
-    let managed_root = fs::canonicalize(shared.files.directory().join("worktrees")).ok();
+    let managed_root = std::env::var_os("SODA_WORKTREE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| shared.files.directory().join("worktrees"));
+    let managed_root = fs::canonicalize(managed_root).ok();
     let in_managed = managed_root
         .as_ref()
         .is_some_and(|root| canonical.starts_with(root));

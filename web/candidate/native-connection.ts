@@ -311,13 +311,14 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     }
     if (method === ('network.settings.get' as string)) {
       const pub = (await client.apiJson('GET', '/api/v1/public-access')) as { enabled?: boolean; allowLanHttp?: boolean };
-      return { allowLanHttp: Boolean(pub?.allowLanHttp ?? pub?.enabled), canConfigure: true } as ResultOf<M>;
+      return { permissions: { allowLanHttp: Boolean(pub?.allowLanHttp ?? pub?.enabled) }, canConfigure: true } as ResultOf<M>;
     }
     if (method === ('network.settings.set' as string)) {
       const input = params as { allowLanHttp?: boolean };
       const cur = (await client.apiJson('GET', '/api/v1/public-access')) as Record<string, unknown>;
-      await client.apiJson('PUT', '/api/v1/public-access', { ...cur, allowLanHttp: Boolean(input?.allowLanHttp) });
-      return { allowLanHttp: Boolean(input?.allowLanHttp), canConfigure: true } as ResultOf<M>;
+      const allowLanHttp = Boolean(input?.allowLanHttp);
+      await client.apiJson('PUT', '/api/v1/public-access', { ...cur, allowLanHttp });
+      return { permissions: { allowLanHttp }, canConfigure: true } as ResultOf<M>;
     }
     if (method === 'notification.test') {
       return (await client.apiJson('POST', '/api/v1/notifications/test', params ?? {})) as ResultOf<M>;

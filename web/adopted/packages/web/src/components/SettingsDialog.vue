@@ -44,6 +44,7 @@ import {
 import ExtensionSettings from "./ExtensionSettings.vue";
 import VscodeSharingSettings from "./VscodeSharingSettings.vue";
 import DesktopSettings from "./DesktopSettings.vue";
+import NetworkSettings from "./NetworkSettings.vue";
 import AssistantSettings from "./AssistantSettings.vue";
 import LoginSettings from "./LoginSettings.vue";
 import { useMachinesStore } from "../store/machines.js";
@@ -1885,6 +1886,7 @@ function onNativeCancel(ev: Event): void {
       <VscodeSharingSettings :active="view.dialogContext?.kind === 'settings' && view.connectionState === 'open'" />
       <AssistantSettings :active="view.dialogContext?.kind === 'settings' && view.connectionState === 'open'" />
       <DesktopSettings :active="view.dialogContext?.kind === 'settings' && view.connectionState === 'open'" />
+      <NetworkSettings v-if="machines.selectedId === LOCAL_MACHINE_ID" :active="view.dialogContext?.kind === 'settings' && view.connectionState === 'open'" />
       <LoginSettings v-if="view.dialogContext?.kind === 'settings' && view.connectionState === 'open' && machines.selectedId === LOCAL_MACHINE_ID && session.clientId" :key="session.clientId" />
       <KeySettings v-model:capturing="keysCapturing" :kind="kind" />
       <!-- はじめの案内を開き直す（20260926-settings-onboarding の AC6）。設定画面は自分の watch で閉じる（kind が変わるので）。 -->

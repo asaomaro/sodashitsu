@@ -1715,8 +1715,9 @@ pub(crate) fn paint_sidebar(
     active_workspace: uuid::Uuid,
     panes: &[(uuid::Uuid, String)],
     active_pane: Option<uuid::Uuid>,
-    notification_count: usize,
+    waiting_panes: &[uuid::Uuid],
 ) {
+    let notification_count = waiting_panes.len();
     use unicode_width::UnicodeWidthChar;
     if area.width == 0 || area.height == 0 {
         return;
@@ -1757,19 +1758,23 @@ pub(crate) fn paint_sidebar(
                         (pal.menu_bg, pal.idle_fg, '○')
                     }
                 } else if let Some((pane_id, _)) = panes.get(slot.saturating_sub(workspaces.len())) {
-                    if active_pane == Some(*pane_id) {
-                        (
-                            pal.active_bg,
-                            pal.working_fg,
-                            agent_state_glyph(AgentDisplayState::Working, current_spinner_frame()),
-                        )
+                    let state = if waiting_panes.contains(pane_id) {
+                        AgentDisplayState::Blocked
+                    } else if active_pane == Some(*pane_id) {
+                        AgentDisplayState::Working
                     } else {
-                        (
-                            pal.menu_bg,
-                            pal.idle_fg,
-                            agent_state_glyph(AgentDisplayState::Idle, 0),
-                        )
-                    }
+                        AgentDisplayState::Idle
+                    };
+                    let bg = if active_pane == Some(*pane_id) {
+                        pal.active_bg
+                    } else {
+                        pal.menu_bg
+                    };
+                    (
+                        bg,
+                        agent_state_color(&pal, state),
+                        agent_state_glyph(state, current_spinner_frame()),
+                    )
                 } else {
                     (pal.menu_bg, pal.idle_fg, ' ')
                 }
@@ -1977,17 +1982,28 @@ pub(crate) fn paint_sidebar(
             } else if !panes.is_empty() && !agents_folded && r >= agents_start && r < body_end {
                 if let Some((pane_id, label)) = panes.get(r - agents_start) {
                     let active = active_pane == Some(*pane_id);
+                    let state = if waiting_panes.contains(pane_id) {
+                        AgentDisplayState::Blocked
+                    } else if active {
+                        AgentDisplayState::Working
+                    } else {
+                        AgentDisplayState::Idle
+                    };
+                    let bg = if active { pal.active_bg } else { pal.menu_bg };
+                    let glyph = agent_state_glyph(state, current_spinner_frame());
+                    let glyph_fg = agent_state_color(&pal, state);
+                    output.push_str(bg);
+                    output.push_str("  ");
+                    output.push_str(glyph_fg);
+                    output.push(glyph);
+                    output.push(' ');
                     if active {
-                        output.push_str(pal.active_bg);
                         output.push_str(pal.fg);
                         output.push_str("\x1b[1m");
                     } else {
-                        output.push_str(pal.menu_bg);
                         output.push_str(pal.idle_fg);
                     }
-                    let mark = if active { "●" } else { "○" };
-                    let text = format!("  {mark} {label}");
-                    write_padded(output, &text, inner_w);
+                    write_padded(output, label, inner_w.saturating_sub(4));
                     output.push_str("\x1b[22m");
                 } else {
                     output.push_str(pal.menu_bg);

@@ -3930,6 +3930,12 @@ impl Viewer<'_> {
                 .iter()
                 .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
                 .collect();
+            let waiting_panes: Vec<Uuid> = self
+                .connection
+                .visible_waiting_rows()
+                .iter()
+                .map(|r| r.target.pane_id)
+                .collect();
             paint_sidebar(
                 &mut output,
                 sb,
@@ -3937,7 +3943,7 @@ impl Viewer<'_> {
                 self.connection.selection.scope.workspace,
                 &sidebar_panes,
                 self.active,
-                self.connection.visible_waiting_rows().len(),
+                &waiting_panes,
             );
         }
         if let Some(fr) = footer_row {
@@ -5826,6 +5832,12 @@ impl Viewer<'_> {
                         .iter()
                         .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
                         .collect();
+                    let waiting_panes: Vec<Uuid> = self
+                        .connection
+                        .visible_waiting_rows()
+                        .iter()
+                        .map(|r| r.target.pane_id)
+                        .collect();
                     paint_sidebar(
                         &mut out,
                         sb,
@@ -5833,7 +5845,7 @@ impl Viewer<'_> {
                         self.connection.selection.scope.workspace,
                         &sidebar_panes,
                         self.active,
-                        self.connection.visible_waiting_rows().len(),
+                        &waiting_panes,
                     );
                 }
                 if let Some(fr) = footer_row {

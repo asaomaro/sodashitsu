@@ -1,14 +1,42 @@
 import { PreviewHelperProof, PreviewLocalOrigin, PreviewId, type PreviewHelperProbe } from "@sodashitsu/protocol";
 
-/** An API locator is not proof. Only a message from the actual loopback iframe is accepted. */
-export function readLocalHelperProof(probe: PreviewHelperProbe, signal: AbortSignal): Promise<{id:string;secret:string}> {
+/** An API locator is not proof. Tries Chrome LNA CORS JSON fetch first, falling back to loopback iframe. */
+export async function readLocalHelperProof(probe: PreviewHelperProbe, signal: AbortSignal): Promise<{id:string;secret:string}> {
   PreviewId.parse(probe.id);
   PreviewLocalOrigin.parse(probe.origin);
   if (probe.url !== `${probe.origin}/probe`) throw new Error("invalid helper probe");
+
+  // 1. Try Chrome LNA-compliant CORS JSON probe with retry (handles WSL localhost forwarding warm-up).
+  const fetchDeadline = Date.now() + 5_000;
+  while (!signal.aborted && Date.now() < fetchDeadline) {
+    try {
+      const init: RequestInit & { targetAddressSpace?: string } = {
+        method: "GET",
+        mode: "cors",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+        signal,
+        targetAddressSpace: "loopback",
+      };
+      const res = await fetch(probe.url, init);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.type === "soda-preview-helper-probe") {
+          const parsed = PreviewHelperProof.safeParse({ id: data.id, secret: data.secret });
+          if (parsed.success && parsed.data.id === probe.id) return parsed.data;
+        }
+      }
+      break;
+    } catch {
+      if (signal.aborted) throw new Error("helper probe cancelled");
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+
+  // 2. Fallback to hidden loopback iframe postMessage.
   return new Promise((resolve, reject) => {
     const frame = document.createElement("iframe");
     frame.hidden = true;
-    // Delegate only to this validated, short-lived loopback origin; never bypass browser permission.
     frame.allow = `local-network-access ${probe.origin}; local-network ${probe.origin}; loopback-network ${probe.origin}`;
     frame.setAttribute("data-preview-helper-probe", "");
     frame.sandbox.add("allow-scripts", "allow-same-origin");
