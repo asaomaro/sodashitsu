@@ -841,7 +841,7 @@ fn route_key(
                 b"i" if tab_action_allowed => {
                     Some(Action::LocalInspection(LocalWorkspaceKey::Open))
                 }
-                b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
+                b"o" | b"O" if tab_action_allowed => Some(Action::Waiting(WaitingKey::Open)),
                 b"F" if tab_action_allowed => Some(Action::Fork(ForkKey::Open)),
                 b"S" if tab_action_allowed => Some(Action::Schedule(ScheduleKey::Open)),
                 b"H" if tab_action_allowed => Some(Action::History(HistoryKey::Open)),

@@ -1472,8 +1472,8 @@ pub(crate) fn pane_frame_heading(
     if used < area.width {
         output.push('┐');
     }
-    // Paint left, right, and bottom borders when the pane has a full 4-sided frame.
-    if area.has_full_frame() {
+    // Paint left, right, and bottom borders when the pane has a full 4-sided frame and borders are not off.
+    if area.has_full_frame() && pane_borders_mode() != 2 {
         let right_col = area.column + area.width - 1;
         let bottom_row = area.row + area.height - 1;
         for r in (area.row + 1)..bottom_row {
@@ -1489,6 +1489,64 @@ pub(crate) fn pane_frame_heading(
         }
         output.push('┘');
     }
+    output.push_str("\x1b[0m");
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn paint_drop_zone(
+    output: &mut String,
+    area: crate::tab_layout::Area,
+    zone: crate::tab_layout::DropZone,
+) {
+    let pal = current_palette();
+    let edge_w = ((area.width as f64 * 0.30).round() as usize).max(2).min(area.width);
+    let edge_h = ((area.height as f64 * 0.30).round() as usize).max(2).min(area.height);
+    let rect = match zone {
+        crate::tab_layout::DropZone::Left => crate::tab_layout::Area {
+            width: edge_w,
+            ..area
+        },
+        crate::tab_layout::DropZone::Right => crate::tab_layout::Area {
+            column: area.column + area.width.saturating_sub(edge_w),
+            width: edge_w,
+            ..area
+        },
+        crate::tab_layout::DropZone::Up => crate::tab_layout::Area {
+            height: edge_h,
+            ..area
+        },
+        crate::tab_layout::DropZone::Down => crate::tab_layout::Area {
+            row: area.row + area.height.saturating_sub(edge_h),
+            height: edge_h,
+            ..area
+        },
+        crate::tab_layout::DropZone::Center => area,
+    };
+    if rect.width < 2 || rect.height < 2 {
+        return;
+    }
+    output.push_str(pal.accent_fg);
+    output.push_str("\x1b[1m");
+    position(output, rect.column, rect.row);
+    output.push('┏');
+    for _ in 1..(rect.width - 1) {
+        output.push('━');
+    }
+    output.push('┓');
+    let bottom = rect.row + rect.height - 1;
+    let right = rect.column + rect.width - 1;
+    for r in (rect.row + 1)..bottom {
+        position(output, rect.column, r);
+        output.push('┃');
+        position(output, right, r);
+        output.push('┃');
+    }
+    position(output, rect.column, bottom);
+    output.push('┗');
+    for _ in 1..(rect.width - 1) {
+        output.push('━');
+    }
+    output.push('┛');
     output.push_str("\x1b[0m");
 }
 

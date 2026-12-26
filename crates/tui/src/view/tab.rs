@@ -390,6 +390,8 @@ struct PaneDrag {
     pane_id: Uuid,
     start_x: usize,
     start_y: usize,
+    last_x: usize,
+    last_y: usize,
     moved: bool,
 }
 
@@ -2480,6 +2482,8 @@ impl Viewer<'_> {
         }
         // Active pane-header drag-to-reposition / swap / cross-tab / cross-workspace (TS `paneName` drag).
         if let Some(mut drag) = self.pane_drag {
+            drag.last_x = mouse.x;
+            drag.last_y = mouse.y;
             if mouse.x.abs_diff(drag.start_x) > 1 || mouse.y != drag.start_y {
                 drag.moved = true;
             }
@@ -2573,8 +2577,20 @@ impl Viewer<'_> {
                         let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
                     }
                 }
+                let exit = self.redraw().await?;
+                if exit.is_none() {
+                    self.resume_input()?;
+                }
+                return Ok(exit);
             } else {
                 self.pane_drag = Some(drag);
+                if drag.moved {
+                    let exit = self.redraw().await?;
+                    if exit.is_none() {
+                        self.resume_input()?;
+                    }
+                    return Ok(exit);
+                }
             }
             return Ok(None);
         }
@@ -3011,6 +3027,8 @@ impl Viewer<'_> {
                         pane_id: hit_box.pane,
                         start_x: mouse.x,
                         start_y: mouse.y,
+                        last_x: mouse.x,
+                        last_y: mouse.y,
                         moved: false,
                     });
                     if focus_changed {
@@ -3813,6 +3831,19 @@ impl Viewer<'_> {
                 );
                 pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
             }
+        }
+        if let Some(drag) = self.pane_drag
+            && drag.moved
+            && let Some(target_box) = self.boxes.iter().copied().find(|entry| {
+                entry.pane != drag.pane_id
+                    && drag.last_x >= entry.area.column
+                    && drag.last_x < entry.area.column + entry.area.width
+                    && drag.last_y >= entry.area.row
+                    && drag.last_y < entry.area.row + entry.area.height
+            })
+        {
+            let zone = crate::tab_layout::drop_zone_at(target_box.area, drag.last_x, drag.last_y);
+            crate::screen::paint_drop_zone(&mut output, target_box.area, zone);
         }
         if let Some(menu) = self.context_menu {
             crate::screen::paint_context_menu(
@@ -5746,6 +5777,20 @@ impl Viewer<'_> {
                 }
             }
             frame.push_str(&plan.output);
+            if let Some(drag) = self.pane_drag
+                && drag.moved
+                && let Some(target_box) = self.boxes.iter().copied().find(|entry| {
+                    entry.pane != drag.pane_id
+                        && drag.last_x >= entry.area.column
+                        && drag.last_x < entry.area.column + entry.area.width
+                        && drag.last_y >= entry.area.row
+                        && drag.last_y < entry.area.row + entry.area.height
+                })
+            {
+                let zone =
+                    crate::tab_layout::drop_zone_at(target_box.area, drag.last_x, drag.last_y);
+                crate::screen::paint_drop_zone(&mut frame, target_box.area, zone);
+            }
             if let Some(menu) = self.context_menu {
                 crate::screen::paint_context_menu(
                     &mut frame,

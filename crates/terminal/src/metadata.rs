@@ -8,6 +8,7 @@ use std::{
 pub const TITLE_BYTES: usize = 4096;
 pub const CWD_URI_BYTES: usize = 16 * 1024;
 pub const CWD_PATH_BYTES: usize = 4096;
+pub const CLIPBOARD_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvalidMetadata {
@@ -174,6 +175,7 @@ pub struct Metadata {
     progress_hint: Option<ProgressHint>,
     progress_raw: Option<Arc<str>>,
     cwd: Option<CwdHint>,
+    clipboard: Option<Arc<str>>,
 }
 impl Default for Metadata {
     fn default() -> Self {
@@ -184,6 +186,7 @@ impl Default for Metadata {
             progress_hint: None,
             progress_raw: None,
             cwd: None,
+            clipboard: None,
         }
     }
 }
@@ -205,6 +208,14 @@ impl Metadata {
     }
     pub fn cwd(&self) -> Option<&CwdHint> {
         self.cwd.as_ref()
+    }
+    pub fn clipboard(&self) -> Option<&str> {
+        self.clipboard.as_deref()
+    }
+    pub(crate) fn set_clipboard(&mut self, text: String) {
+        if !text.is_empty() && text.len() <= CLIPBOARD_BYTES {
+            self.clipboard = Some(Arc::from(text));
+        }
     }
     pub fn into_observation_hints(self) -> (Option<Arc<str>>, Option<ProgressHint>) {
         (

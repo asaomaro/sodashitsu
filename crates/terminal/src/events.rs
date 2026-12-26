@@ -73,6 +73,7 @@ impl State {
             Event::CwdPath(path) => self.metadata.set_cwd_path(&path),
             Event::Progress { state, percent } => self.metadata.set_progress(state, percent),
             Event::ProgressHint(active) => self.metadata.set_progress_hint(active),
+            Event::ClipboardStore(_, text) => self.metadata.set_clipboard(text),
             Event::TerminalReset => self.metadata = Metadata::default(),
             Event::ResourceLimit => self.responses.overflow = true,
             // No OS clipboard/window/process service is invoked by this state library.
