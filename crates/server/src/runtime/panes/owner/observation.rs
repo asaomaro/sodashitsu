@@ -235,7 +235,7 @@ impl Drop for Active {
     }
 }
 enum Capture {
-    Ready(Active, Option<Screen>, ForegroundStamp, Instant, u64),
+    Ready(Active, Option<Screen>, Screen, ForegroundStamp, Instant, u64),
     Unavailable(Status),
 }
 struct Pending {
@@ -246,6 +246,7 @@ struct Pending {
     target: Target,
     reply: Option<agents::ObservationReply>,
     screen: Option<Screen>,
+    display_screen: Screen,
     fork_input_ready: [bool; 2],
     muse_fork_ready: bool,
     copilot_fork_ready: bool,
@@ -630,10 +631,15 @@ impl Observation {
             return;
         }
         let result = self.begin(&job.admission, terminal, stop);
-        let (active, screen, foreground, captured, observed_at) = match result {
-            Ok(Capture::Ready(active, screen, foreground, captured, observed_at)) => {
-                (active, screen, foreground, captured, observed_at)
-            }
+        let (active, screen, display_screen, foreground, captured, observed_at) = match result {
+            Ok(Capture::Ready(
+                active,
+                screen,
+                display_screen,
+                foreground,
+                captured,
+                observed_at,
+            )) => (active, screen, display_screen, foreground, captured, observed_at),
             Ok(Capture::Unavailable(status)) => {
                 let target = job.admission.target();
                 if graph {
@@ -719,6 +725,7 @@ impl Observation {
                     target,
                     reply: Some(job.reply),
                     screen,
+                    display_screen,
                     fork_input_ready,
                     muse_fork_ready,
                     copilot_fork_ready,
@@ -787,9 +794,11 @@ impl Observation {
         } else {
             Screen::capture_observation(terminal).ok()
         };
+        let display_screen = Screen::capture_display(terminal);
         Ok(Capture::Ready(
             active,
             screen,
+            display_screen,
             foreground,
             now,
             agents::now()?,
@@ -1245,20 +1254,16 @@ impl Observation {
                     };
                     tracker.adopt_process(prepared);
                     if let Some(agent) = value.agent() {
-                        if let Some(screen) = pending.screen.as_ref() {
-                            let judgment = sodashitsu_agent_observation::detect_display(
-                                agent.kind(),
-                                screen,
-                            );
-                            tracker.adopt_display_judgment(
-                                agent,
-                                judgment,
-                                pending.captured,
-                                pending.observed_at,
-                            );
-                        } else {
-                            tracker.adopt_display(agent, pending.captured, pending.observed_at);
-                        }
+                        let judgment = sodashitsu_agent_observation::detect_display(
+                            agent.kind(),
+                            &pending.display_screen,
+                        );
+                        tracker.adopt_display_judgment(
+                            agent,
+                            judgment,
+                            pending.captured,
+                            pending.observed_at,
+                        );
                     }
                     if graph_current
                         && pending.graph_generation.enabled()

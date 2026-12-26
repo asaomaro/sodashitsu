@@ -596,4 +596,58 @@ mod display_tests {
         );
         assert_eq!(display.state.completion_seq, 1);
     }
+
+    #[test]
+    fn herdr_display_judgment_transitions_grace_working_hysteresis_and_skip() {
+        let run = Uuid::from_u128(1);
+        let id = Uuid::from_u128(2);
+        let start = Instant::now();
+        let agent = Agent::new(id, Kind::Codex, Evidence::None).unwrap();
+        let mut display = DisplayTimeline::new(agent, start, 1000);
+
+        let idle_plain = DisplayJudgment::State {
+            state: State::Idle,
+            visible_idle: false,
+            visible_working: false,
+            visible_blocker: false,
+        };
+        let working = DisplayJudgment::State {
+            state: State::Working,
+            visible_idle: false,
+            visible_working: true,
+            visible_blocker: false,
+        };
+
+        display.record_judgment(run, agent, idle_plain, start, 1000);
+        assert_eq!(display.state.agent.state(), State::Unknown);
+        display.record_judgment(run, agent, idle_plain, start + Duration::from_secs(2), 3000);
+        assert_eq!(display.state.agent.state(), State::Unknown);
+
+        let t3 = start + Duration::from_secs(3);
+        display.record_judgment(run, agent, idle_plain, t3, 4000);
+        assert_eq!(display.state.agent.state(), State::Idle);
+
+        let t4 = t3 + Duration::from_millis(500);
+        display.record_judgment(run, agent, working, t4, 4500);
+        assert_eq!(display.state.agent.state(), State::Working);
+
+        display.record_judgment(run, agent, idle_plain, t4 + Duration::from_millis(100), 4600);
+        assert_eq!(display.state.agent.state(), State::Working);
+        display.record_judgment(run, agent, idle_plain, t4 + Duration::from_millis(200), 4700);
+        assert_eq!(display.state.agent.state(), State::Working);
+        display.record_judgment(run, agent, idle_plain, t4 + Duration::from_millis(300), 4800);
+        assert_eq!(display.state.agent.state(), State::Working);
+        display.record_judgment(run, agent, idle_plain, t4 + Duration::from_millis(400), 4900);
+        assert_eq!(display.state.agent.state(), State::Idle);
+        assert_eq!(display.state.completion_seq, 1);
+
+        display.record_judgment(
+            run,
+            agent,
+            DisplayJudgment::Skip,
+            t4 + Duration::from_millis(500),
+            5000,
+        );
+        assert_eq!(display.state.agent.state(), State::Idle);
+    }
 }

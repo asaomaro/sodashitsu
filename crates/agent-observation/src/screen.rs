@@ -32,6 +32,55 @@ impl Screen {
         Self::capture_screen(terminal, limits::SCREEN_ROWS, false)
     }
 
+    /// Infallible display-only snapshot matching herdr (`DETECTION_LINES = 60`).
+    /// Never fails on DEC 2026 sync updates, wide terminals, or UTF-8 byte caps,
+    /// and never grants write/input authority (`composer_geometry = false`).
+    pub fn capture_display(terminal: &LiveSession) -> Self {
+        let view = terminal.view().active();
+        let rows = view.rows();
+        let cols = view.columns().min(512);
+        let start = rows.saturating_sub(limits::MUSE_OBSERVATION_ROWS);
+        let mut lines = Vec::with_capacity(rows - start);
+        let mut bytes = 0usize;
+        const DISPLAY_MAX_BYTES: usize = 128 * 1024;
+        for row in start..rows {
+            let mut line = String::new();
+            for col in 0..cols {
+                let Some(cell) = view.cell(row as i32, col) else {
+                    break;
+                };
+                if cell.width() == 0 {
+                    continue;
+                }
+                for ch in std::iter::once(cell.character()).chain(cell.zero_width()) {
+                    if ch.is_control() {
+                        continue;
+                    }
+                    let len = ch.len_utf8();
+                    if bytes + len > DISPLAY_MAX_BYTES {
+                        break;
+                    }
+                    bytes += len;
+                    line.push(ch);
+                }
+            }
+            lines.push(line.trim_end_matches(' ').to_owned());
+        }
+        let (title, progress) = terminal.metadata().into_observation_hints();
+        Self {
+            lines,
+            prior_lines: Vec::new(),
+            extended_available: true,
+            muse_window: MuseWindow::NotApplicable,
+            cursor: (0, 0),
+            dim_cursor_suffix: false,
+            composer_geometry: false,
+            cursor_row_wrapped: true,
+            title,
+            progress,
+        }
+    }
+
     /// Scheduled input requires a view of the entire visible terminal.
     /// The existing cell, column and byte limits still apply.
     pub fn capture_visible(terminal: &LiveSession) -> Result<Self> {
