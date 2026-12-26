@@ -90,6 +90,13 @@ fn fixed_regions_and_rules_show_evidence_for_the_six_kinds() {
             "",
             Evidence::ScreenIdle,
         ),
+        (
+            Kind::Agy,
+            &["Done.", "› "],
+            "",
+            "",
+            Evidence::ScreenIdle,
+        ),
         (Kind::Muse, &["❯ "], "", "", Evidence::ScreenIdle),
         (
             Kind::Grok,
