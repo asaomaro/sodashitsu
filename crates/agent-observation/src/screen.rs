@@ -18,6 +18,7 @@ pub struct Screen {
     pub(crate) cursor: (usize, usize),
     pub(crate) dim_cursor_suffix: bool,
     pub(crate) composer_geometry: bool,
+    pub(crate) cursor_row_wrapped: bool,
     pub(crate) title: Option<Arc<str>>,
     pub(crate) progress: Option<ProgressHint>,
 }
@@ -56,6 +57,7 @@ impl Screen {
         }
         let (x, y) = view.cursor();
         let mut composer_geometry = y >= start && x < view.columns();
+        let mut cursor_row_wrapped = !composer_geometry;
         if require_composer && !composer_geometry {
             return Err(Error::Unavailable);
         }
@@ -66,6 +68,9 @@ impl Screen {
         for row in start..view.rows() {
             if view.wrapped(row as i32).ok_or(Error::Unavailable)? {
                 composer_geometry = false;
+                if row >= y {
+                    cursor_row_wrapped = true;
+                }
             }
             if require_composer && !composer_geometry {
                 return Err(Error::Unavailable);
@@ -190,6 +195,7 @@ impl Screen {
             cursor: (x, y.saturating_sub(start)),
             dim_cursor_suffix: has_cursor_suffix && dim_cursor_suffix,
             composer_geometry,
+            cursor_row_wrapped,
             title,
             progress,
         })

@@ -2527,10 +2527,24 @@ impl Viewer<'_> {
                         return Ok(exit);
                     }
                     Some(crate::screen::SidebarHit::ScreenGraph) => {
+                        if self.signals.remote {
+                            if let Some(input) = self.signals.input.as_mut() {
+                                input.set_priority_notice(Some(Cow::Borrowed(
+                                    "Graph unavailable on remote machine",
+                                )));
+                            }
+                            return Ok(None);
+                        }
+                        if let Some(input) = self.signals.input.as_mut() {
+                            input.suspend_input();
+                        }
                         self.signals.graph_keys.push(GraphKey::Open);
                         return Ok(None);
                     }
                     Some(crate::screen::SidebarHit::ScreenMonitor) => {
+                        if let Some(input) = self.signals.input.as_mut() {
+                            input.suspend_input();
+                        }
                         self.signals
                             .tools_panel_keys
                             .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Monitor));
@@ -2550,12 +2564,18 @@ impl Viewer<'_> {
                         return Ok(exit);
                     }
                     Some(crate::screen::SidebarHit::Settings) => {
+                        if let Some(input) = self.signals.input.as_mut() {
+                            input.suspend_input();
+                        }
                         self.signals
                             .tools_panel_keys
                             .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
                         return Ok(None);
                     }
                     Some(crate::screen::SidebarHit::Notifications) => {
+                        if let Some(input) = self.signals.input.as_mut() {
+                            input.suspend_input();
+                        }
                         self.signals.tools_panel_keys.push(ToolsPanelKey::Open(
                             crate::input::ToolsPanelKind::Notifications,
                         ));
@@ -3391,7 +3411,7 @@ impl Viewer<'_> {
                 self.connection.selection.scope.workspace,
                 &sidebar_panes,
                 self.active,
-                0,
+                self.connection.visible_waiting_rows().len(),
             );
         }
         if let Some(fr) = footer_row {
@@ -5263,7 +5283,7 @@ impl Viewer<'_> {
                         self.connection.selection.scope.workspace,
                         &sidebar_panes,
                         self.active,
-                        0,
+                        self.connection.visible_waiting_rows().len(),
                     );
                 }
                 if let Some(fr) = footer_row {

@@ -10,7 +10,18 @@ fn literal(name: &str) -> Option<Kind> {
     match name {
         "claude" => Some(Kind::Claude),
         "codex" => Some(Kind::Codex),
-        _ => additional_kind(name),
+        _ => {
+            let lower = name.trim().to_ascii_lowercase();
+            let stripped = [".exe", ".cmd", ".bat", ".ps1", ".js"]
+                .into_iter()
+                .find_map(|suffix| lower.strip_suffix(suffix))
+                .unwrap_or(&lower);
+            match stripped {
+                "claude" if name != stripped => Some(Kind::Claude),
+                "codex" if name != stripped => Some(Kind::Codex),
+                _ => additional_kind(name),
+            }
+        }
     }
 }
 

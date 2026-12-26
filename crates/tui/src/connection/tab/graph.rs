@@ -345,6 +345,23 @@ impl Channel {
         }
         self.state(&value["state"])
     }
+    pub(super) fn catalog_changed(&mut self, text: &str) -> bool {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+            return false;
+        };
+        let Some(watch) = self.watch else {
+            return false;
+        };
+        if value["subscription_id"]
+            .as_str()
+            .and_then(sodashitsu_protocol::pane_invocation::parse_id)
+            != Some(watch)
+        {
+            return false;
+        }
+        self.queued = true;
+        true
+    }
     fn expire_names(&mut self, now: Instant) {
         if let (Some(started), Some(screen)) = (self.screen_started, self.screen.as_mut()) {
             for pane in &mut screen.panes {
@@ -368,6 +385,28 @@ impl Channel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_changed_accepts_matching_watch_and_ignores_stale_watch() {
+        let mut channel = Channel::default();
+        let watch = Uuid::from_u128(42);
+        let msg = json!({
+            "event": "graph_remote_catalog_changed",
+            "subscription_id": watch,
+            "scope": "observations",
+        })
+        .to_string();
+        assert!(!channel.catalog_changed(&msg));
+        channel.watch = Some(watch);
+        assert!(channel.catalog_changed(&msg));
+        assert!(channel.queued);
+        let other = json!({
+            "event": "graph_remote_catalog_changed",
+            "subscription_id": Uuid::from_u128(99),
+            "scope": "observations",
+        })
+        .to_string();
+        assert!(!channel.catalog_changed(&other));
+    }
     #[test]
     fn watch_coalesces_and_discards_a_read_older_than_the_notification() {
         let id = Uuid::from_u128(1);

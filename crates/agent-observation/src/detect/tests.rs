@@ -333,12 +333,41 @@ fn bounded_foreground_rules_work_with_a_high_cursor_and_physical_wrapping() {
     let wrapped = Screen::capture_observation(&t).unwrap();
     assert!(!wrapped.composer_geometry);
     assert_eq!(detect(Kind::Grok, &wrapped), Evidence::ScreenWorking);
-    assert_eq!(detect(Kind::Codex, &wrapped), Evidence::None);
+    assert_eq!(detect(Kind::Codex, &wrapped), Evidence::ScreenIdle);
     assert!(!editable_composer(Kind::Codex, &wrapped));
     assert!(matches!(
         Screen::capture_visible(&t),
         Err(Error::Unavailable)
     ));
+
+    // Codex working with wrapped output, code block, and bullet-less busy line.
+    let mut codex_busy = terminal(80, 40);
+    feed(
+        &mut codex_busy,
+        &format!(
+            "\x1b[20;1H```rust\r\nerror: sample\r\n{}\x1b[37;1HWorking (12s • esc to interrupt)\x1b[39;1H›\x1b[40;1Hgpt-5.4 · 95% left · ~/project\x1b[39;3H",
+            "x".repeat(81)
+        ),
+    );
+    let busy_screen = Screen::capture_observation(&codex_busy).unwrap();
+    assert!(!busy_screen.composer_geometry);
+    assert_eq!(detect(Kind::Codex, &busy_screen), Evidence::ScreenWorking);
+
+    // Codex OSC title Braille spinner.
+    let mut codex_osc = terminal(80, 24);
+    feed(&mut codex_osc, "\x1b]0;⠋ codex\x07");
+    let osc_screen = Screen::capture_observation(&codex_osc).unwrap();
+    assert_eq!(detect(Kind::Codex, &osc_screen), Evidence::ScreenWorking);
+
+    // Codex single-line modern footer (including Windows path).
+    let mut codex_win = terminal(100, 24);
+    draw(
+        &mut codex_win,
+        &[(21, "›"), (22, "gpt-5.4 · 92% left · C:\\Users\\dev\\repo")],
+        (2, 21),
+    );
+    let win_screen = Screen::capture_observation(&codex_win).unwrap();
+    assert_eq!(detect(Kind::Codex, &win_screen), Evidence::ScreenIdle);
 
     feed(&mut t, "\x1b[40;1H\x1b[2K◎ Working esc edit prompt");
     let wrapped = Screen::capture_observation(&t).unwrap();

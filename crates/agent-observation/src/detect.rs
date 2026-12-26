@@ -51,7 +51,15 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
             screen.extended_available,
         );
     }
-    if !screen.composer_geometry {
+    if kind == Kind::Codex {
+        if let Some(evidence) = detect_codex_live(screen) {
+            return evidence;
+        }
+    }
+    if kind == Kind::Claude && !screen.composer_geometry {
+        return Evidence::None;
+    }
+    if kind == Kind::Codex && screen.cursor_row_wrapped {
         return Evidence::None;
     }
     let lines = &screen.lines;
@@ -491,7 +499,13 @@ fn codex_prompt(s: &Screen) -> Option<usize> {
     let after = footer(&s.lines[row + 1..]);
     match (prompt, after.as_slice()) {
         ("›", ["? for shortcuts"]) => Some(row),
+        ("›", [model]) if codex_model_footer(model) => Some(row),
         ("›", [model, controls]) if codex_footer(model, controls) => Some(row),
+        (p, [model])
+            if p.starts_with("› ") && s.dim_cursor_suffix && codex_model_footer(model) =>
+        {
+            Some(row)
+        }
         (p, [model, controls])
             if p.starts_with("› ") && s.dim_cursor_suffix && codex_footer(model, controls) =>
         {
@@ -499,6 +513,48 @@ fn codex_prompt(s: &Screen) -> Option<usize> {
         }
         _ => None,
     }
+}
+fn detect_codex_live(screen: &Screen) -> Option<Evidence> {
+    if let Some(title) = screen.title.as_deref() {
+        if title.contains("Action Required") {
+            return Some(Evidence::ScreenBlocked);
+        }
+        if title
+            .chars()
+            .any(|c| matches!(c, '⠋' | '⠙' | '⠹' | '⠸' | '⠼' | '⠴' | '⠦' | '⠧' | '⠇' | '⠏'))
+        {
+            return Some(Evidence::ScreenWorking);
+        }
+    }
+    let meaningful: Vec<_> = screen
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.is_empty())
+        .collect();
+    if blocker(Kind::Codex, screen) {
+        return if meaningful.iter().any(|(_, l)| busy_line(Kind::Codex, l)) {
+            Some(Evidence::None)
+        } else {
+            Some(Evidence::ScreenBlocked)
+        };
+    }
+    // Check recent lines for a live Codex busy indicator even when earlier output
+    // wrapped or contains code blocks / error messages. Stop if a later interruption
+    // marker or indented/quoted prompt appears below the busy line.
+    for &(_, line) in meaningful.iter().rev().take(10) {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("■ turn interrupted")
+            || lower.contains("■ model interrupted")
+            || (line.starts_with(' ') && line.trim_start().starts_with('›'))
+        {
+            return None;
+        }
+        if busy_line(Kind::Codex, line) {
+            return Some(Evidence::ScreenWorking);
+        }
+    }
+    None
 }
 fn codex_footer(model: &str, controls: &str) -> bool {
     let controls = controls.strip_prefix("← for agents · ").unwrap_or(controls);
@@ -511,25 +567,38 @@ fn codex_footer(model: &str, controls: &str) -> bool {
 }
 
 fn codex_model_footer(model: &str) -> bool {
-    let mut parts = model.split(" · ");
-    let Some(profile) = parts.next() else {
+    let parts: Vec<_> = model.split(" · ").collect();
+    if parts.len() < 2 {
         return false;
+    }
+    let profile = parts[0];
+    let profile_ok = if let Some((name, effort)) = profile.split_once(' ') {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-:".contains(&c))
+            && [
+                "default", "minimal", "none", "low", "medium", "high", "xhigh", "max",
+            ]
+            .contains(&effort)
+    } else {
+        !profile.is_empty()
+            && profile
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-:".contains(&c))
+            && profile.bytes().any(|c| c.is_ascii_digit())
     };
-    let Some(cwd) = parts.last() else {
+    if !profile_ok {
         return false;
-    };
-    let Some((model, effort)) = profile.split_once(' ') else {
-        return false;
-    };
-    !model.is_empty()
-        && model
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._-:".contains(&c))
-        && [
-            "default", "minimal", "none", "low", "medium", "high", "xhigh", "max",
-        ]
-        .contains(&effort)
-        && (cwd.starts_with('/') || cwd.starts_with("~/"))
+    }
+    parts[1..].iter().any(|part| {
+        part.starts_with('/')
+            || part.starts_with("~/")
+            || (part.len() >= 3
+                && part.as_bytes()[0].is_ascii_alphabetic()
+                && part.as_bytes()[1] == b':'
+                && matches!(part.as_bytes()[2], b'\\' | b'/'))
+    })
 }
 
 fn codex_warning(controls: &str) -> bool {
@@ -565,24 +634,36 @@ fn claude_prompt(s: &Screen) -> Option<usize> {
 }
 fn busy_line(kind: Kind, line: &str) -> bool {
     let line = line.trim_start_matches(' ');
-    let Some((mark, rest)) = line.split_once(' ') else {
-        return false;
-    };
-    let valid = match kind {
+    let rest = match kind {
         Kind::Codex => {
-            ["•", "◦", "●"].contains(&mark)
-                || (mark.chars().count() == 1
-                    && mark
-                        .chars()
-                        .next()
-                        .is_some_and(|c| ('\u{2800}'..='\u{28FF}').contains(&c)))
+            if let Some((mark, after)) = line.split_once(' ') {
+                let is_bullet = ["•", "◦", "●"].contains(&mark)
+                    || (mark.chars().count() == 1
+                        && mark
+                            .chars()
+                            .next()
+                            .is_some_and(|c| ('\u{2800}'..='\u{28FF}').contains(&c)));
+                if is_bullet {
+                    after
+                } else {
+                    // Codex animations can hide the leading bullet.
+                    line
+                }
+            } else {
+                return false;
+            }
         }
-        Kind::Claude => ["*", "·", "✢", "✳", "✶", "✻", "✽"].contains(&mark),
-        _ => false,
+        Kind::Claude => {
+            let Some((mark, after)) = line.split_once(' ') else {
+                return false;
+            };
+            if !["*", "·", "✢", "✳", "✶", "✻", "✽"].contains(&mark) {
+                return false;
+            }
+            after
+        }
+        _ => return false,
     };
-    if !valid {
-        return false;
-    }
     let Some((label, timer)) = rest.rsplit_once(" (") else {
         return false;
     };
@@ -592,9 +673,10 @@ fn busy_line(kind: Kind, line: &str) -> bool {
     let timer = timer
         .split_once(')')
         .map_or(timer, |(head, _)| head);
-    let Some(elapsed) = timer
+    let timer_lower = timer.to_ascii_lowercase();
+    let Some(elapsed) = timer_lower
         .strip_suffix(" • esc to interrupt")
-        .or_else(|| timer.strip_suffix(" · esc to interrupt"))
+        .or_else(|| timer_lower.strip_suffix(" · esc to interrupt"))
     else {
         return false;
     };

@@ -1683,6 +1683,11 @@ impl TabConnection {
                         return Ok(TabEvent::MetadataChanged);
                     }
                 }
+                "graph_remote_catalog_changed" => {
+                    if self.graph.catalog_changed(&text) {
+                        return Ok(TabEvent::MetadataChanged);
+                    }
+                }
                 "state_changed" => {
                     let document = load_state(&text)?;
                     // The graph joins names by all three IDs and must observe the
