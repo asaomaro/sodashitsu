@@ -40,6 +40,24 @@ impl Area {
             }
         }
     }
+
+    /// Inner terminal body rectangle reserving 1 bottom row for the per-pane statusline when active.
+    pub(crate) fn pane_body_with_statusline(self, statusline: bool) -> Area {
+        let mut inner = self.pane_body();
+        if statusline && self.has_full_frame() && inner.height >= 3 {
+            inner.height -= 1;
+        }
+        inner
+    }
+
+    /// Row index for the per-pane statusline (just above the bottom frame border), if enabled and space permits.
+    pub(crate) fn statusline_row(self, statusline: bool) -> Option<usize> {
+        if statusline && self.has_full_frame() && self.height >= 5 {
+            Some(self.row + self.height - 2)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,9 +86,10 @@ pub(crate) fn arrange_in(layout: &Layout, zoom: Option<Uuid>, area: Area) -> Vec
 }
 
 pub(crate) const SIDEBAR_WIDTH: usize = 24;
+pub(crate) const COLLAPSED_SIDEBAR_WIDTH: usize = 3;
 
 pub(crate) fn chrome_regions(size: Size) -> (Option<Area>, Area, Option<usize>) {
-    let footer_row = if size.rows >= 12 {
+    let footer_row = if size.rows >= 12 && crate::screen::system_footer_enabled() {
         Some(size.rows - 1)
     } else {
         None
@@ -78,17 +97,34 @@ pub(crate) fn chrome_regions(size: Size) -> (Option<Area>, Area, Option<usize>) 
     let body_height = size
         .rows
         .saturating_sub(1 + usize::from(footer_row.is_some()));
-    if size.columns >= 100 && crate::screen::sidebar_enabled() {
+    if size.columns >= 80 && crate::screen::sidebar_enabled() {
+        let width = crate::screen::sidebar_width()
+            .min(size.columns.saturating_sub(40))
+            .max(14);
         let sidebar = Area {
             column: 0,
             row: 1,
-            width: SIDEBAR_WIDTH,
+            width,
             height: body_height,
         };
         let main = Area {
-            column: SIDEBAR_WIDTH,
+            column: width,
             row: 1,
-            width: size.columns.saturating_sub(SIDEBAR_WIDTH),
+            width: size.columns.saturating_sub(width),
+            height: body_height,
+        };
+        (Some(sidebar), main, footer_row)
+    } else if size.columns >= 60 && !crate::screen::sidebar_enabled() {
+        let sidebar = Area {
+            column: 0,
+            row: 1,
+            width: COLLAPSED_SIDEBAR_WIDTH,
+            height: body_height,
+        };
+        let main = Area {
+            column: COLLAPSED_SIDEBAR_WIDTH,
+            row: 1,
+            width: size.columns.saturating_sub(COLLAPSED_SIDEBAR_WIDTH),
             height: body_height,
         };
         (Some(sidebar), main, footer_row)

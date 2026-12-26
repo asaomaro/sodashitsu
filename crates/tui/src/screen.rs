@@ -59,12 +59,26 @@ pub(crate) fn refresh_heading(size: Size, heading: &str) -> String {
 
 // Canonical Sodashitsu palettes (Dracula, TokyoNight, Catppuccin, Transparent),
 // persisted in `~/.local/state/sodashitsu-rust/tui-state.json`.
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering as AtomicOrdering};
 
 #[cfg(target_os = "linux")]
 static ACTIVE_THEME: AtomicU8 = AtomicU8::new(0);
 #[cfg(target_os = "linux")]
 static SIDEBAR_ENABLED: AtomicBool = AtomicBool::new(true);
+#[cfg(target_os = "linux")]
+static SIDEBAR_COLS: AtomicUsize = AtomicUsize::new(24);
+#[cfg(target_os = "linux")]
+static PANE_BORDERS_MODE: AtomicU8 = AtomicU8::new(0); // 0=always, 1=auto, 2=off
+#[cfg(target_os = "linux")]
+static STATUS_SYMBOLS: AtomicBool = AtomicBool::new(true);
+#[cfg(target_os = "linux")]
+static PANE_STATUSLINE: AtomicBool = AtomicBool::new(true);
+#[cfg(target_os = "linux")]
+static SYSTEM_FOOTER: AtomicBool = AtomicBool::new(true);
+#[cfg(target_os = "linux")]
+static SPACES_COLLAPSED: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "linux")]
+static AGENTS_COLLAPSED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "linux")]
 static TUI_STATE_LOADED: AtomicBool = AtomicBool::new(false);
 
@@ -95,6 +109,27 @@ fn ensure_tui_state_loaded() {
         }
         if let Some(sb) = val.get("sidebar").and_then(serde_json::Value::as_bool) {
             SIDEBAR_ENABLED.store(sb, AtomicOrdering::Relaxed);
+        }
+        if let Some(cols) = val.get("sidebar_cols").and_then(serde_json::Value::as_u64) {
+            SIDEBAR_COLS.store((cols as usize).clamp(14, 48), AtomicOrdering::Relaxed);
+        }
+        if let Some(pb) = val.get("pane_borders").and_then(serde_json::Value::as_u64) {
+            PANE_BORDERS_MODE.store((pb % 3) as u8, AtomicOrdering::Relaxed);
+        }
+        if let Some(sym) = val.get("status_symbols").and_then(serde_json::Value::as_bool) {
+            STATUS_SYMBOLS.store(sym, AtomicOrdering::Relaxed);
+        }
+        if let Some(ps) = val.get("pane_statusline").and_then(serde_json::Value::as_bool) {
+            PANE_STATUSLINE.store(ps, AtomicOrdering::Relaxed);
+        }
+        if let Some(sf) = val.get("system_footer").and_then(serde_json::Value::as_bool) {
+            SYSTEM_FOOTER.store(sf, AtomicOrdering::Relaxed);
+        }
+        if let Some(sc) = val.get("spaces_collapsed").and_then(serde_json::Value::as_bool) {
+            SPACES_COLLAPSED.store(sc, AtomicOrdering::Relaxed);
+        }
+        if let Some(ac) = val.get("agents_collapsed").and_then(serde_json::Value::as_bool) {
+            AGENTS_COLLAPSED.store(ac, AtomicOrdering::Relaxed);
         }
     }
     if let Some(ov_path) = path.parent().map(|p| p.join("tui-theme-overrides.json"))
@@ -128,6 +163,13 @@ fn save_tui_state() {
     let body = serde_json::json!({
         "theme": ACTIVE_THEME.load(AtomicOrdering::Relaxed) % 4,
         "sidebar": SIDEBAR_ENABLED.load(AtomicOrdering::Relaxed),
+        "sidebar_cols": SIDEBAR_COLS.load(AtomicOrdering::Relaxed),
+        "pane_borders": PANE_BORDERS_MODE.load(AtomicOrdering::Relaxed) % 3,
+        "status_symbols": STATUS_SYMBOLS.load(AtomicOrdering::Relaxed),
+        "pane_statusline": PANE_STATUSLINE.load(AtomicOrdering::Relaxed),
+        "system_footer": SYSTEM_FOOTER.load(AtomicOrdering::Relaxed),
+        "spaces_collapsed": SPACES_COLLAPSED.load(AtomicOrdering::Relaxed),
+        "agents_collapsed": AGENTS_COLLAPSED.load(AtomicOrdering::Relaxed),
     });
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let tmp = path.with_extension("json.tmp");
@@ -160,6 +202,157 @@ pub(crate) fn toggle_sidebar() -> bool {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn sidebar_width() -> usize {
+    ensure_tui_state_loaded();
+    SIDEBAR_COLS.load(AtomicOrdering::Relaxed).clamp(14, 48)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn set_sidebar_width(cols: usize) {
+    ensure_tui_state_loaded();
+    SIDEBAR_COLS.store(cols.clamp(14, 48), AtomicOrdering::Relaxed);
+    save_tui_state();
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_borders_mode() -> u8 {
+    ensure_tui_state_loaded();
+    PANE_BORDERS_MODE.load(AtomicOrdering::Relaxed) % 3
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn cycle_pane_borders_mode() -> u8 {
+    ensure_tui_state_loaded();
+    let next = (PANE_BORDERS_MODE.load(AtomicOrdering::Relaxed) + 1) % 3;
+    PANE_BORDERS_MODE.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    next
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_borders_label(mode: u8) -> &'static str {
+    match mode % 3 {
+        1 => "auto",
+        2 => "off",
+        _ => "always",
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn status_symbols_enabled() -> bool {
+    ensure_tui_state_loaded();
+    STATUS_SYMBOLS.load(AtomicOrdering::Relaxed)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn toggle_status_symbols() -> bool {
+    ensure_tui_state_loaded();
+    let next = !STATUS_SYMBOLS.load(AtomicOrdering::Relaxed);
+    STATUS_SYMBOLS.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    next
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn pane_statusline_enabled() -> bool {
+    ensure_tui_state_loaded();
+    PANE_STATUSLINE.load(AtomicOrdering::Relaxed)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn toggle_pane_statusline() -> bool {
+    ensure_tui_state_loaded();
+    let next = !PANE_STATUSLINE.load(AtomicOrdering::Relaxed);
+    PANE_STATUSLINE.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    next
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn system_footer_enabled() -> bool {
+    ensure_tui_state_loaded();
+    SYSTEM_FOOTER.load(AtomicOrdering::Relaxed)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn toggle_system_footer() -> bool {
+    ensure_tui_state_loaded();
+    let next = !SYSTEM_FOOTER.load(AtomicOrdering::Relaxed);
+    SYSTEM_FOOTER.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    next
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn spaces_collapsed() -> bool {
+    ensure_tui_state_loaded();
+    SPACES_COLLAPSED.load(AtomicOrdering::Relaxed)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn toggle_spaces_collapsed() -> bool {
+    ensure_tui_state_loaded();
+    let next = !SPACES_COLLAPSED.load(AtomicOrdering::Relaxed);
+    SPACES_COLLAPSED.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    next
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn agents_collapsed() -> bool {
+    ensure_tui_state_loaded();
+    AGENTS_COLLAPSED.load(AtomicOrdering::Relaxed)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn toggle_agents_collapsed() -> bool {
+    ensure_tui_state_loaded();
+    let next = !AGENTS_COLLAPSED.load(AtomicOrdering::Relaxed);
+    AGENTS_COLLAPSED.store(next, AtomicOrdering::Relaxed);
+    save_tui_state();
+    next
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) const WORKING_SPINNER_FRAMES: [char; 10] =
+    ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AgentDisplayState {
+    Blocked,
+    Working,
+    Done,
+    Idle,
+    Unknown,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn agent_state_glyph(state: AgentDisplayState, frame: usize) -> char {
+    if !status_symbols_enabled() {
+        return '●';
+    }
+    match state {
+        AgentDisplayState::Blocked => '!',
+        AgentDisplayState::Working => WORKING_SPINNER_FRAMES[frame % WORKING_SPINNER_FRAMES.len()],
+        AgentDisplayState::Done => '✓',
+        AgentDisplayState::Idle => '○',
+        AgentDisplayState::Unknown => '·',
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn agent_state_color(pal: &TuiPalette, state: AgentDisplayState) -> &'static str {
+    match state {
+        AgentDisplayState::Blocked => pal.blocked_fg,
+        AgentDisplayState::Working => pal.working_fg,
+        AgentDisplayState::Done => pal.done_fg,
+        AgentDisplayState::Idle => pal.idle_fg,
+        AgentDisplayState::Unknown => pal.idle_fg,
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) struct TuiPalette {
     pub name: &'static str,
     pub bg: &'static str,
@@ -171,6 +364,8 @@ pub(crate) struct TuiPalette {
     pub fg: &'static str,
     pub idle_fg: &'static str,
     pub done_fg: &'static str,
+    pub blocked_fg: &'static str,
+    pub working_fg: &'static str,
 }
 
 #[cfg(target_os = "linux")]
@@ -188,6 +383,8 @@ pub(crate) fn current_palette() -> TuiPalette {
             fg: "\x1b[38;2;192;202;245m",
             idle_fg: "\x1b[38;2;120;134;180m",
             done_fg: "\x1b[38;2;158;206;106m",
+            blocked_fg: "\x1b[38;2;247;118;142m",
+            working_fg: "\x1b[38;2;224;175;104m",
         },
         2 => TuiPalette {
             name: "Catppuccin",
@@ -200,6 +397,8 @@ pub(crate) fn current_palette() -> TuiPalette {
             fg: "\x1b[38;2;205;214;244m",
             idle_fg: "\x1b[38;2;147;153;178m",
             done_fg: "\x1b[38;2;166;227;161m",
+            blocked_fg: "\x1b[38;2;243;139;168m",
+            working_fg: "\x1b[38;2;249;226;175m",
         },
         3 => TuiPalette {
             name: "Transparent",
@@ -212,6 +411,8 @@ pub(crate) fn current_palette() -> TuiPalette {
             fg: "\x1b[38;2;248;248;242m",
             idle_fg: "\x1b[38;2;138;154;208m",
             done_fg: "\x1b[38;2;80;250;123m",
+            blocked_fg: "\x1b[38;2;255;110;110m",
+            working_fg: "\x1b[38;2;241;250;140m",
         },
         _ => TuiPalette {
             name: "Dracula",
@@ -224,6 +425,8 @@ pub(crate) fn current_palette() -> TuiPalette {
             fg: "\x1b[38;2;248;248;242m",
             idle_fg: "\x1b[38;2;138;154;208m",
             done_fg: "\x1b[38;2;80;250;123m",
+            blocked_fg: "\x1b[38;2;255;110;110m",
+            working_fg: "\x1b[38;2;241;250;140m",
         },
     }
 }
@@ -321,6 +524,8 @@ pub(crate) struct TabBarChrome<'a> {
     pub tabs: &'a [(uuid::Uuid, String)],
     pub active_tab: uuid::Uuid,
     pub zoomed: bool,
+    pub mode_badge: Option<&'a str>,
+    pub tab_scroll: usize,
     pub status: &'a str,
 }
 
@@ -328,6 +533,9 @@ pub(crate) struct TabBarChrome<'a> {
 pub(crate) enum TabBarHit {
     Tab(uuid::Uuid),
     AddTab,
+    AddView,
+    ScrollLeft,
+    ScrollRight,
     ExpandSidebar,
 }
 
@@ -340,20 +548,20 @@ pub(crate) fn tab_bar_hit(
     use unicode_width::UnicodeWidthChar;
     let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
     let mut used = 0usize;
-    if columns >= 100 && !sidebar_enabled() {
-        if x < 3 {
-            return Some(TabBarHit::ExpandSidebar);
-        }
-        used += 3;
+    if columns >= 60 && columns < 80 && !sidebar_enabled() {
+        // Collapsed 3-col strip has its own `»` button; only narrow screens put `»` in tab bar.
     }
-    let badge = if chrome.zoomed {
-        " ZOOM "
-    } else {
-        " 操舵室 "
-    };
-    let badge_w = width_of(badge);
-    if columns >= badge_w + 6 {
-        used += badge_w + 1;
+    if let Some(mode) = chrome.mode_badge {
+        let badge = format!(" {mode} ");
+        let badge_w = width_of(&badge);
+        if columns >= badge_w + 6 {
+            used += badge_w + 1;
+        }
+    } else if chrome.zoomed {
+        let badge_w = width_of(" ZOOM ");
+        if columns >= badge_w + 6 {
+            used += badge_w + 1;
+        }
     }
     if !chrome.workspace_label.is_empty() && used + 6 < columns {
         let ws_text = format!("[{}] ", chrome.workspace_label);
@@ -368,11 +576,30 @@ pub(crate) fn tab_bar_hit(
         format!(" {} ", chrome.status)
     };
     let right_budget = (columns / 3).min(width_of(&right_text));
-    let tab_limit = columns.saturating_sub(right_budget + 1);
-    for (idx, (tab_id, label)) in chrome.tabs.iter().enumerate() {
+    let mut right_start = columns.saturating_sub(right_budget + 1);
+    let add_view_label = "[ ＋作業ビュー ]";
+    let add_view_w = width_of(add_view_label);
+    if right_start.saturating_sub(used) >= add_view_w + 20 {
+        let vx = right_start.saturating_sub(add_view_w + 1);
+        if x >= vx && x < vx + add_view_w {
+            return Some(TabBarHit::AddView);
+        }
+        right_start = vx;
+    }
+    let first = chrome.tab_scroll.min(chrome.tabs.len().saturating_sub(1));
+    if first > 0 {
+        if x >= used && x < used + 2 {
+            return Some(TabBarHit::ScrollLeft);
+        }
+        used += 2;
+    }
+    let tab_limit = right_start.saturating_sub(5);
+    let mut overflow_right = false;
+    for (idx, (tab_id, label)) in chrome.tabs.iter().enumerate().skip(first) {
         let item = format!(" {}:{} ", idx + 1, label);
         let w = width_of(&item);
         if used + w > tab_limit {
+            overflow_right = true;
             break;
         }
         if x >= used && x < used + w {
@@ -380,7 +607,13 @@ pub(crate) fn tab_bar_hit(
         }
         used += w;
     }
-    if used + 3 <= tab_limit && x >= used && x < used + 3 {
+    if overflow_right {
+        if x >= used && x < used + 2 {
+            return Some(TabBarHit::ScrollRight);
+        }
+        used += 2;
+    }
+    if used + 3 <= right_start && x >= used && x < used + 3 {
         return Some(TabBarHit::AddTab);
     }
     None
@@ -395,30 +628,34 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
     output.push_str(pal.bg);
     output.push_str(pal.fg);
     let mut used = 0usize;
-    if columns >= 100 && !sidebar_enabled() {
-        output.push_str(pal.menu_bg);
-        output.push_str(pal.accent_fg);
-        output.push_str(" » ");
-        output.push_str(pal.bg);
-        output.push_str(pal.fg);
-        used += 3;
-    }
 
-    let badge = if chrome.zoomed {
-        " ZOOM "
-    } else {
-        " 操舵室 "
-    };
-    let badge_w = width_of(badge);
-    if columns >= badge_w + 6 {
-        output.push_str(pal.accent_bg);
-        output.push_str(pal.fg);
-        output.push_str("\x1b[1m");
-        output.push_str(badge);
-        output.push_str("\x1b[22m");
-        output.push_str(pal.bg);
-        output.push(' ');
-        used += badge_w + 1;
+    // Mode badge (`PREFIX` / `NAVIGATE` / `COPY` / `RESIZE`) or `ZOOM`
+    if let Some(mode) = chrome.mode_badge {
+        let badge = format!(" {mode} ");
+        let badge_w = width_of(&badge);
+        if columns >= badge_w + 6 {
+            output.push_str(pal.accent_bg);
+            output.push_str(pal.fg);
+            output.push_str("\x1b[1m");
+            output.push_str(&badge);
+            output.push_str("\x1b[22m");
+            output.push_str(pal.bg);
+            output.push(' ');
+            used += badge_w + 1;
+        }
+    } else if chrome.zoomed {
+        let badge = " ZOOM ";
+        let badge_w = width_of(badge);
+        if columns >= badge_w + 6 {
+            output.push_str(pal.accent_bg);
+            output.push_str(pal.fg);
+            output.push_str("\x1b[1m");
+            output.push_str(badge);
+            output.push_str("\x1b[22m");
+            output.push_str(pal.bg);
+            output.push(' ');
+            used += badge_w + 1;
+        }
     }
 
     // Workspace pill
@@ -439,13 +676,32 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
         format!(" {} ", chrome.status)
     };
     let right_budget = (columns / 3).min(width_of(&right_text));
-    let tab_limit = columns.saturating_sub(right_budget + 1);
+    let mut right_start = columns.saturating_sub(right_budget + 1);
+    let add_view_label = "[ ＋作業ビュー ]";
+    let add_view_w = width_of(add_view_label);
+    let show_add_view = right_start.saturating_sub(used) >= add_view_w + 20;
+    if show_add_view {
+        right_start = right_start.saturating_sub(add_view_w + 1);
+    }
 
+    let first = chrome.tab_scroll.min(chrome.tabs.len().saturating_sub(1));
+    if first > 0 && used + 2 < right_start {
+        output.push_str(pal.active_bg);
+        output.push_str(pal.fg);
+        output.push_str("‹");
+        output.push_str(pal.bg);
+        output.push(' ');
+        used += 2;
+    }
+
+    let tab_limit = right_start.saturating_sub(5);
+    let mut overflow_right = false;
     // Horizontal tab strip (matching TS `tabBar.ts`)
-    for (idx, (tab_id, label)) in chrome.tabs.iter().enumerate() {
+    for (idx, (tab_id, label)) in chrome.tabs.iter().enumerate().skip(first) {
         let item = format!(" {}:{} ", idx + 1, label);
         let w = width_of(&item);
         if used + w > tab_limit {
+            overflow_right = true;
             break;
         }
         if *tab_id == chrome.active_tab {
@@ -461,10 +717,31 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
         }
         used += w;
     }
-    if used + 3 <= tab_limit {
+    if overflow_right && used + 2 <= right_start {
+        output.push_str(pal.active_bg);
+        output.push_str(pal.fg);
+        output.push_str("›");
+        output.push_str(pal.bg);
+        output.push(' ');
+        used += 2;
+    }
+    if used + 3 <= right_start {
         output.push_str(pal.idle_fg);
         output.push_str(" ＋");
         used += 3;
+    }
+
+    if show_add_view && used < right_start {
+        let gap = right_start.saturating_sub(used);
+        output.push_str(pal.bg);
+        for _ in 0..gap {
+            output.push(' ');
+        }
+        output.push_str(pal.active_bg);
+        output.push_str(pal.fg);
+        output.push_str(add_view_label);
+        output.push_str(pal.bg);
+        used = right_start + add_view_w;
     }
 
     // Right-aligned status
@@ -673,14 +950,17 @@ pub(crate) enum SidebarHit {
     ScreenMonitor,
     ScreenSchedule,
     NewWorkspace,
+    ToggleSpaces,
+    ToggleAgents,
     Workspace(uuid::Uuid),
     AgentPane(uuid::Uuid),
     Settings,
     Notifications,
     Collapse,
+    ResizeBorder,
 }
 
-/// Hit-test a click at screen coordinates `(x, y)` inside the left sidebar.
+/// Hit-test a click at screen coordinates `(x, y)` inside the left sidebar (expanded or 3-col collapsed strip).
 #[cfg(target_os = "linux")]
 pub(crate) fn sidebar_hit_test(
     area: Area,
@@ -689,7 +969,7 @@ pub(crate) fn sidebar_hit_test(
     workspaces: &[(uuid::Uuid, String)],
     panes: &[(uuid::Uuid, String)],
 ) -> Option<SidebarHit> {
-    if area.width < 6 || area.height == 0 {
+    if area.width == 0 || area.height == 0 {
         return None;
     }
     if x < area.column || x >= area.column + area.width || y < area.row || y >= area.row + area.height {
@@ -699,6 +979,52 @@ pub(crate) fn sidebar_hit_test(
     let rx = x - area.column;
     let ry = y - area.row;
     if rx >= inner_w {
+        return if area.width > crate::tab_layout::COLLAPSED_SIDEBAR_WIDTH {
+            Some(SidebarHit::ResizeBorder)
+        } else {
+            None
+        };
+    }
+    // 3-column collapsed strip (`sidebar.ts:249-304`)
+    if area.width <= crate::tab_layout::COLLAPSED_SIDEBAR_WIDTH {
+        if ry == 0 {
+            return Some(SidebarHit::ScreenTerminal);
+        }
+        if ry == 1 {
+            return Some(SidebarHit::ScreenGraph);
+        }
+        if ry == 2 {
+            return Some(SidebarHit::ScreenMonitor);
+        }
+        if ry == 3 {
+            return Some(SidebarHit::ScreenSchedule);
+        }
+        if ry + 1 == area.height {
+            return Some(SidebarHit::Collapse);
+        }
+        if area.height >= 7 && ry + 2 == area.height {
+            return Some(SidebarHit::Notifications);
+        }
+        if area.height >= 7 && ry + 3 == area.height {
+            return Some(SidebarHit::Settings);
+        }
+        if area.height >= 7 && ry + 4 == area.height {
+            return Some(SidebarHit::NewWorkspace);
+        }
+        let body_start = 4usize;
+        let body_end = area.height.saturating_sub(if area.height >= 7 { 4 } else { 1 });
+        if ry >= body_start && ry < body_end {
+            let slot = ry - body_start;
+            if let Some((ws_id, _)) = workspaces.get(slot) {
+                return Some(SidebarHit::Workspace(*ws_id));
+            }
+            if let Some((pane_id, _)) = panes.get(slot.saturating_sub(workspaces.len())) {
+                return Some(SidebarHit::AgentPane(*pane_id));
+            }
+        }
+        return None;
+    }
+    if area.width < 6 {
         return None;
     }
     // Row 0: screen switcher (` 端末 グラフ 状況 その他 ▾`)
@@ -737,7 +1063,7 @@ pub(crate) fn sidebar_hit_test(
         return if rx >= inner_w.saturating_sub(3) {
             Some(SidebarHit::NewWorkspace)
         } else {
-            None
+            Some(SidebarHit::ToggleSpaces)
         };
     }
     let body_end = if area.height >= 8 {
@@ -749,15 +1075,20 @@ pub(crate) fn sidebar_hit_test(
         return None;
     }
     let spaces_start = 2usize;
-    let spaces_end = (spaces_start + workspaces.len()).min(body_end);
+    let spaces_len = if spaces_collapsed() { 0 } else { workspaces.len() };
+    let spaces_end = (spaces_start + spaces_len).min(body_end);
     if ry >= spaces_start && ry < spaces_end {
         return workspaces
             .get(ry - spaces_start)
             .map(|(id, _)| SidebarHit::Workspace(*id));
     }
+    let divider_row = spaces_end;
     let agents_header = spaces_end + 1;
     let agents_start = agents_header + 1;
-    if !panes.is_empty() && ry >= agents_start && ry < body_end {
+    if !panes.is_empty() && (ry == divider_row || ry == agents_header) && ry < body_end {
+        return Some(SidebarHit::ToggleAgents);
+    }
+    if !panes.is_empty() && !agents_collapsed() && ry >= agents_start && ry < body_end {
         return panes
             .get(ry - agents_start)
             .map(|(id, _)| SidebarHit::AgentPane(*id));
@@ -765,10 +1096,9 @@ pub(crate) fn sidebar_hit_test(
     None
 }
 
-/// Paint TypeScript `sidebar.ts`-style left sidebar:
-/// - Row 0: Screen switcher (` 端末 グラフ 状況 その他 ▾`)
-/// - Middle: ` ▾ Spaces` + `＋` and ` ▾ Agents` sections
-/// - Bottom: ` ＋新規  ⋯設定  🔔N` + collapse `«`
+/// Paint TypeScript `sidebar.ts`-style left sidebar (both 3-col collapsed strip and expanded view):
+/// - Collapsed (width <= 3): `▣` `◇` `%` `▾` + state glyphs + `＋` `⋯` `🔔` `»`
+/// - Expanded: Row 0 switcher, `▾ Spaces` + `＋`, `▾ Agents`, footer `＋新規 ⋯設定 🔔N`, bottom `«`
 #[cfg(target_os = "linux")]
 pub(crate) fn paint_sidebar(
     output: &mut String,
@@ -780,16 +1110,83 @@ pub(crate) fn paint_sidebar(
     notification_count: usize,
 ) {
     use unicode_width::UnicodeWidthChar;
-    if area.width < 6 || area.height == 0 {
+    if area.width == 0 || area.height == 0 {
         return;
     }
     let pal = current_palette();
     let inner_w = area.width.saturating_sub(1);
+
+    // 3-column collapsed strip (`sidebar.ts:249-304`)
+    if area.width <= crate::tab_layout::COLLAPSED_SIDEBAR_WIDTH {
+        for r in 0..area.height {
+            position(output, area.column, area.row + r);
+            let (bg, fg, ch) = if r == 0 {
+                (pal.active_bg, pal.fg, '▣')
+            } else if r == 1 {
+                (pal.menu_bg, pal.fg, '◇')
+            } else if r == 2 {
+                (pal.menu_bg, pal.fg, '%')
+            } else if r == 3 {
+                (pal.menu_bg, pal.fg, '▾')
+            } else if r + 1 == area.height {
+                (pal.active_bg, pal.fg, '»')
+            } else if area.height >= 7 && r + 2 == area.height {
+                (
+                    pal.menu_bg,
+                    if notification_count > 0 { pal.accent_fg } else { pal.fg },
+                    '!',
+                )
+            } else if area.height >= 7 && r + 3 == area.height {
+                (pal.menu_bg, pal.fg, '⋯')
+            } else if area.height >= 7 && r + 4 == area.height {
+                (pal.menu_bg, pal.fg, '+')
+            } else {
+                let slot = r.saturating_sub(4);
+                if let Some((ws_id, _)) = workspaces.get(slot) {
+                    if *ws_id == active_workspace {
+                        (pal.active_bg, pal.done_fg, '●')
+                    } else {
+                        (pal.menu_bg, pal.idle_fg, '○')
+                    }
+                } else if let Some((pane_id, _)) = panes.get(slot.saturating_sub(workspaces.len())) {
+                    if active_pane == Some(*pane_id) {
+                        (pal.active_bg, pal.working_fg, '⠋')
+                    } else {
+                        (pal.menu_bg, pal.idle_fg, '○')
+                    }
+                } else {
+                    (pal.menu_bg, pal.idle_fg, ' ')
+                }
+            };
+            output.push_str(bg);
+            output.push_str(fg);
+            if inner_w >= 2 {
+                output.push(' ');
+                output.push(ch);
+                for _ in 2..inner_w {
+                    output.push(' ');
+                }
+            } else if inner_w == 1 {
+                output.push(ch);
+            }
+            output.push_str(pal.menu_bg);
+            output.push_str(pal.border_fg);
+            output.push('│');
+            output.push_str("\x1b[0m");
+        }
+        return;
+    }
+
+    if area.width < 6 {
+        return;
+    }
     let body_end = if area.height >= 8 {
         area.height - 2
     } else {
         area.height
     };
+    let spaces_folded = spaces_collapsed();
+    let agents_folded = agents_collapsed();
 
     let write_padded = |out: &mut String, text: &str, max_w: usize| {
         let mut used = 0usize;
@@ -899,11 +1296,12 @@ pub(crate) fn paint_sidebar(
                 }
             }
         } else if r == 1 {
-            // ` ▾ Spaces` + right-aligned `＋`
+            // ` ▾ Spaces` / ` ▸ Spaces` + right-aligned `＋`
             output.push_str(pal.menu_bg);
             output.push_str(pal.accent_fg);
             output.push_str("\x1b[1m");
-            let title = format!(" ▾ Spaces ({})", workspaces.len());
+            let arrow = if spaces_folded { "▸" } else { "▾" };
+            let title = format!(" {arrow} Spaces ({})", workspaces.len());
             let plus = "＋ ";
             let plus_w = 3usize;
             let title_budget = inner_w.saturating_sub(plus_w);
@@ -915,7 +1313,8 @@ pub(crate) fn paint_sidebar(
             output.push_str("\x1b[22m");
         } else {
             let spaces_start = 2usize;
-            let spaces_end = (spaces_start + workspaces.len()).min(body_end);
+            let spaces_len = if spaces_folded { 0 } else { workspaces.len() };
+            let spaces_end = (spaces_start + spaces_len).min(body_end);
             let divider_row = spaces_end;
             let agents_header = spaces_end + 1;
             let agents_start = agents_header + 1;
@@ -955,10 +1354,11 @@ pub(crate) fn paint_sidebar(
                 output.push_str(pal.menu_bg);
                 output.push_str(pal.accent_fg);
                 output.push_str("\x1b[1m");
-                let title = format!(" ▾ Agents ({})", panes.len());
+                let arrow = if agents_folded { "▸" } else { "▾" };
+                let title = format!(" {arrow} Agents ({})", panes.len());
                 write_padded(output, &title, inner_w);
                 output.push_str("\x1b[22m");
-            } else if !panes.is_empty() && r >= agents_start && r < body_end {
+            } else if !panes.is_empty() && !agents_folded && r >= agents_start && r < body_end {
                 if let Some((pane_id, label)) = panes.get(r - agents_start) {
                     let active = active_pane == Some(*pane_id);
                     if active {
@@ -1031,7 +1431,60 @@ pub(crate) fn paint_pane_dividers(
     }
 }
 
-/// Paint TypeScript `systemFooter`-style bottom bar (CPU load, RAM, theme, key hints).
+/// Paint TypeScript `PaneStatuslines`-style per-pane bottom statusline (inside the pane frame).
+#[cfg(target_os = "linux")]
+pub(crate) fn paint_pane_statusline(
+    output: &mut String,
+    area: Area,
+    heading: &str,
+    focused: bool,
+    cols: usize,
+    rows: usize,
+) {
+    use unicode_width::UnicodeWidthChar;
+    let Some(row) = area.statusline_row(pane_statusline_enabled()) else {
+        return;
+    };
+    let inner_w = area.width.saturating_sub(2);
+    if inner_w < 6 {
+        return;
+    }
+    let pal = current_palette();
+    position(output, area.column + 1, row);
+    output.push_str(pal.menu_bg);
+    output.push_str(if focused { pal.fg } else { pal.idle_fg });
+    let state_ch = if focused { '●' } else { '○' };
+    let left = format!(" {state_ch} {heading}");
+    let right = format!("{cols}×{rows} ⋮ ");
+    let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
+    let rw = width_of(&right);
+    let left_budget = inner_w.saturating_sub(rw + 1);
+    let mut used = 0usize;
+    for ch in left.chars().filter(|c| !c.is_control()) {
+        let Some(w) = ch.width() else { continue };
+        if used + w > left_budget {
+            break;
+        }
+        output.push(ch);
+        used += w;
+    }
+    if inner_w > used + rw {
+        for _ in 0..inner_w.saturating_sub(used + rw) {
+            output.push(' ');
+            used += 1;
+        }
+        output.push_str(pal.idle_fg);
+        output.push_str(&right);
+        used += rw;
+    }
+    while used < inner_w {
+        output.push(' ');
+        used += 1;
+    }
+    output.push_str("\x1b[0m");
+}
+
+/// Paint TypeScript `systemFooter`-style bottom bar (clickable `⋮`, CPU load, RAM, theme, key hints).
 #[cfg(target_os = "linux")]
 pub(crate) fn paint_system_footer(
     output: &mut String,
@@ -1064,7 +1517,7 @@ pub(crate) fn paint_system_footer(
         .unwrap_or_else(|| "-".to_owned());
 
     let left = format!(
-        " LOAD {load} │ MEM {mem_pct} │ PANES {panes} │ {}",
+        " ⋮ LOAD {load} │ MEM {mem_pct} │ PANES {panes} │ {}",
         pal.name
     );
     let right = "Ctrl-B g:移動  Ctrl-B s:設定  Ctrl-B E:拡張  Ctrl-B ?:ヘルプ ";

@@ -211,6 +211,8 @@ fn new_viewer<'a>(
         layout_pending: None,
         arrangement_stopped_selection: None,
         outer_notify: crate::notify::Tracker::from_env(),
+        tab_scroll: 0,
+        sidebar_dragging: false,
     }
 }
 
@@ -314,6 +316,8 @@ struct Viewer<'a> {
     layout_pending: Option<layout_restore::Pending>,
     arrangement_stopped_selection: Option<Uuid>,
     outer_notify: crate::notify::Tracker,
+    tab_scroll: usize,
+    sidebar_dragging: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1732,6 +1736,8 @@ impl Viewer<'_> {
                             tabs: &self.connection.selection.tabs,
                             active_tab: self.connection.selection.scope.tab,
                             zoomed: self.connection.selection.zoom.is_some(),
+                            mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+                            tab_scroll: self.tab_scroll,
                             status: &status,
                         };
                         let heading = refresh_tab_bar_chrome(size, &chrome);
@@ -1814,6 +1820,8 @@ impl Viewer<'_> {
             tabs: &self.connection.selection.tabs,
             active_tab: self.connection.selection.scope.tab,
             zoomed: self.connection.selection.zoom.is_some(),
+            mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+            tab_scroll: self.tab_scroll,
             status: &current,
         };
         self.write(&refresh_tab_bar_chrome(size, &chrome), None)
@@ -2230,8 +2238,35 @@ impl Viewer<'_> {
             return Ok(None);
         }
         // Left-click handling for top tab bar, sidebar (collapse, workspace switch, tab switch),
-        // pane header action buttons ([│][─][□]), and pane focus.
+        // Sidebar right-border drag to resize sidebar width (TS `sidebar.ts` parity).
+        if mouse.kind == MouseKind::Up && self.sidebar_dragging {
+            self.sidebar_dragging = false;
+            return Ok(None);
+        }
+        if mouse.kind == MouseKind::Move && self.sidebar_dragging {
+            let next_w = (mouse.x + 1).clamp(14, 48);
+            if next_w != crate::screen::sidebar_width() {
+                crate::screen::set_sidebar_width(next_w);
+                let exit = self.redraw().await?;
+                if exit.is_none() {
+                    self.resume_input()?;
+                }
+                return Ok(exit);
+            }
+            return Ok(None);
+        }
+        // pane header action buttons ([⋮][+][│][─][□][×]), and pane focus.
         if mouse.kind == MouseKind::Down && mouse.button == 0 {
+            if let Ok(sz) = self.terminal.size()
+                && let (_, _, Some(fr)) = chrome_regions(sz)
+                && mouse.y == fr
+                && mouse.x <= 3
+            {
+                self.signals
+                    .tools_panel_keys
+                    .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Settings));
+                return Ok(None);
+            }
             if mouse.y == 0
                 && let Ok(sz) = self.terminal.size()
             {
@@ -2241,6 +2276,8 @@ impl Viewer<'_> {
                     tabs: &self.connection.selection.tabs,
                     active_tab: self.connection.selection.scope.tab,
                     zoomed: self.connection.selection.zoom.is_some(),
+                    mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+                    tab_scroll: self.tab_scroll,
                     status: &heading,
                 };
                 match crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x) {
@@ -2271,6 +2308,31 @@ impl Viewer<'_> {
                     Some(crate::screen::TabBarHit::AddTab) => {
                         if self.tab_management_supported() {
                             self.signals.tab_management_keys.push(TabManagementKey::Add);
+                        }
+                        return Ok(None);
+                    }
+                    Some(crate::screen::TabBarHit::AddView) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Extensions));
+                        return Ok(None);
+                    }
+                    Some(crate::screen::TabBarHit::ScrollLeft) => {
+                        self.tab_scroll = self.tab_scroll.saturating_sub(1);
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
+                    }
+                    Some(crate::screen::TabBarHit::ScrollRight) => {
+                        if self.tab_scroll + 1 < self.connection.selection.tabs.len() {
+                            self.tab_scroll += 1;
+                            let exit = self.redraw().await?;
+                            if exit.is_none() {
+                                self.resume_input()?;
+                            }
+                            return Ok(exit);
                         }
                         return Ok(None);
                     }
@@ -2340,8 +2402,30 @@ impl Viewer<'_> {
                     }
                     Some(crate::screen::SidebarHit::NewWorkspace) => {
                         if self.tab_management_supported() {
-                            self.signals.tab_management_keys.push(TabManagementKey::Add);
+                            self.signals
+                                .tab_management_keys
+                                .push(TabManagementKey::WorkspaceAdd);
                         }
+                        return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::ToggleSpaces) => {
+                        let _ = crate::screen::toggle_spaces_collapsed();
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
+                    }
+                    Some(crate::screen::SidebarHit::ToggleAgents) => {
+                        let _ = crate::screen::toggle_agents_collapsed();
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
+                    }
+                    Some(crate::screen::SidebarHit::ResizeBorder) => {
+                        self.sidebar_dragging = true;
                         return Ok(None);
                     }
                     Some(crate::screen::SidebarHit::Workspace(ws_id)) => {
@@ -2895,7 +2979,7 @@ impl Viewer<'_> {
                 session.last_click = None;
                 session.word_drag = false;
             }
-            let body_area = entry.area.pane_body();
+            let body_area = entry.area.pane_body_with_statusline(crate::screen::pane_statusline_enabled());
             let geometry = visible_body_with_viewport(
                 snapshot,
                 body_area,
@@ -3023,7 +3107,7 @@ impl Viewer<'_> {
         else {
             return Ok(());
         };
-        let area = entry.area.pane_body();
+        let area = entry.area.pane_body_with_statusline(crate::screen::pane_statusline_enabled());
         let geometry =
             visible_body_with_viewport(snapshot, area, self.viewport_for(entry.pane, snapshot))
                 .geometry();
@@ -3121,6 +3205,8 @@ impl Viewer<'_> {
             tabs: &self.connection.selection.tabs,
             active_tab: self.connection.selection.scope.tab,
             zoomed: self.connection.selection.zoom.is_some(),
+            mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+            tab_scroll: self.tab_scroll,
             status: &heading,
         };
         let mut output = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
@@ -3147,12 +3233,18 @@ impl Viewer<'_> {
         let zoomed = self.connection.selection.zoom.is_some();
         for entry in &self.boxes {
             let focused = self.active == Some(entry.pane);
-            pane_frame_heading(
+            let title = self.pane_heading_text(entry.pane);
+            pane_frame_heading(&mut output, entry.area, &title, focused, zoomed);
+            let inner = entry
+                .area
+                .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+            crate::screen::paint_pane_statusline(
                 &mut output,
                 entry.area,
-                &self.pane_heading_text(entry.pane),
+                &title,
                 focused,
-                zoomed,
+                inner.width,
+                inner.height,
             );
         }
         if let Some(exit) = self.write(&output, None).await? {
@@ -3187,7 +3279,7 @@ impl Viewer<'_> {
                 let mut output = String::new();
                 let body = visible_body_with_viewport(
                     snapshot,
-                    entry.area.pane_body(),
+                    entry.area.pane_body_with_statusline(crate::screen::pane_statusline_enabled()),
                     self.viewport_for(entry.pane, snapshot),
                 );
                 pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
@@ -3366,7 +3458,7 @@ impl Viewer<'_> {
         }
         let body = visible_body_with_viewport(
             snapshot,
-            area.pane_body(),
+            area.pane_body_with_statusline(crate::screen::pane_statusline_enabled()),
             self.viewport_for(pane, snapshot),
         );
         pane_cursor_visible(output, &body);
@@ -4934,7 +5026,7 @@ impl Viewer<'_> {
                     if eligible {
                         bodies.push(visible_body_with_viewport(
                             snapshot,
-                            entry.area.pane_body(),
+                            entry.area.pane_body_with_statusline(crate::screen::pane_statusline_enabled()),
                             self.viewport_for(entry.pane, snapshot),
                         ));
                     }
@@ -4969,6 +5061,8 @@ impl Viewer<'_> {
                     tabs: &self.connection.selection.tabs,
                     active_tab: self.connection.selection.scope.tab,
                     zoomed: self.connection.selection.zoom.is_some(),
+                    mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+                    tab_scroll: self.tab_scroll,
                     status: &status,
                 };
                 let mut out = clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode);
@@ -5009,12 +5103,19 @@ impl Viewer<'_> {
                         entry.area.width
                     );
                 }
-                pane_frame_heading(
+                let title = self.pane_heading_text(entry.pane);
+                let focused = self.active == Some(entry.pane);
+                pane_frame_heading(&mut heading, entry.area, &title, focused, zoomed);
+                let inner = entry
+                    .area
+                    .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+                crate::screen::paint_pane_statusline(
                     &mut heading,
                     entry.area,
-                    &self.pane_heading_text(entry.pane),
-                    self.active == Some(entry.pane),
-                    zoomed,
+                    &title,
+                    focused,
+                    inner.width,
+                    inner.height,
                 );
             }
             heading.insert_str(0, &prefix);
@@ -5039,7 +5140,7 @@ impl Viewer<'_> {
                         if eligible {
                             let visible = visible_body_with_viewport(
                                 snapshot,
-                                entry.area.pane_body(),
+                                entry.area.pane_body_with_statusline(crate::screen::pane_statusline_enabled()),
                                 self.viewport_for(entry.pane, snapshot),
                             );
                             pane_body_visible(

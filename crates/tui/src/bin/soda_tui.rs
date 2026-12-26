@@ -592,7 +592,10 @@ enum SessionOutcome {
 
 async fn run_connected(
     conn: Connection,
-    size: Size,
+    guard: &console::ConsoleGuard,
+    cols_override: Option<usize>,
+    rows_override: Option<usize>,
+    size: &mut Size,
     heading: &str,
     input_rx: &mut mpsc::Receiver<Vec<u8>>,
     decoder: &mut PrefixDecoder,
@@ -606,6 +609,11 @@ async fn run_connected(
 
     let mut keepalive = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
     keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut resize_poll = interval_at(
+        Instant::now() + Duration::from_millis(200),
+        Duration::from_millis(200),
+    );
+    resize_poll.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     loop {
         if acknowledged && in_flight.is_none() && !queued_input.is_empty() {
@@ -648,7 +656,7 @@ async fn run_connected(
                                     };
                                 }
                                 acknowledged = true;
-                                if let Ok(rendered) = paint(snapshot, size, heading, CursorMode::Terminal) {
+                                if let Ok(rendered) = paint(snapshot, *size, heading, CursorMode::Terminal) {
                                     let _ = write_stdout(&rendered);
                                 }
                                 if snapshot.failed() {
@@ -705,6 +713,17 @@ async fn run_connected(
                         }
                     }
                     None => return SessionOutcome::Detached,
+                }
+            }
+            _ = resize_poll.tick() => {
+                let next_size = guard.size(cols_override, rows_override);
+                if next_size != *size {
+                    *size = next_size;
+                    if let Some(snapshot) = projection.current()
+                        && let Ok(rendered) = paint(snapshot, *size, heading, CursorMode::Terminal)
+                    {
+                        let _ = write_stdout(&rendered);
+                    }
                 }
             }
             _ = keepalive.tick() => {
@@ -1290,7 +1309,7 @@ where
                 let scope = initial.tab_scope();
                 let heading = "Sodashitsu TUI · Ctrl+B q で離脱".to_owned();
                 let guard = console::ConsoleGuard::enter();
-                let size = guard.size(cols, rows);
+                let mut size = guard.size(cols, rows);
                 let mut input_rx = spawn_stdin_reader();
                 let mut decoder = PrefixDecoder::default();
                 let mut queued_input = VecDeque::new();
@@ -1299,7 +1318,10 @@ where
                 loop {
                     match run_connected(
                         current,
-                        size,
+                        &guard,
+                        cols,
+                        rows,
+                        &mut size,
                         &heading,
                         &mut input_rx,
                         &mut decoder,

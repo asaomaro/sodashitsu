@@ -87,7 +87,7 @@ struct PanelState {
     jump_target: Option<(Uuid, Uuid)>,
 }
 
-const SETTINGS_ROW_COUNT: usize = 8;
+const SETTINGS_ROW_COUNT: usize = 12;
 
 impl PanelState {
     fn new(kind: ToolsPanelKind) -> Self {
@@ -396,6 +396,22 @@ impl PanelState {
                 format!(
                     "TUI 左サイドバー表示:         [{}]",
                     on_off(crate::screen::sidebar_enabled())
+                ),
+                format!(
+                    "TUI ペイン枠表示 (Enter切替): [{}]",
+                    crate::screen::pane_borders_label(crate::screen::pane_borders_mode())
+                ),
+                format!(
+                    "TUI 状態記号表示 (!/⠋/✓/○):   [{}]",
+                    on_off(crate::screen::status_symbols_enabled())
+                ),
+                format!(
+                    "TUI ペインステータスライン:   [{}]",
+                    on_off(crate::screen::pane_statusline_enabled())
+                ),
+                format!(
+                    "TUI システムフッター表示:     [{}]",
+                    on_off(crate::screen::system_footer_enabled())
                 ),
             ];
             let mut v = vec![
@@ -792,9 +808,50 @@ async fn fetch_panel(
                 .await
             {
                 Ok(val) => {
-                    let pretty = serde_json::to_string_pretty(&val).unwrap_or_default();
-                    for l in pretty.lines().take(200) {
-                        lines.push(l.to_owned());
+                    let bar = |pct: f64| -> String {
+                        let clamped = pct.clamp(0.0, 100.0);
+                        let filled = ((clamped / 10.0).round() as usize).min(10);
+                        format!("[{}{}] {:>5.1}%", "█".repeat(filled), "░".repeat(10 - filled), clamped)
+                    };
+                    if let Some(entries) = val
+                        .get("panes")
+                        .or_else(|| val.get("items"))
+                        .or_else(|| val.get("sessions"))
+                        .and_then(Value::as_array)
+                    {
+                        if entries.is_empty() {
+                            lines.push("稼働中のエージェント利用状況はまだありません。".into());
+                        }
+                        for entry in entries {
+                            let kind_str = entry.get("kind").and_then(Value::as_str).unwrap_or("agent");
+                            let model = entry.get("model").and_then(Value::as_str).unwrap_or("-");
+                            let in_tok = entry.get("inputTokens").or_else(|| entry.get("input_tokens")).and_then(Value::as_u64).unwrap_or(0);
+                            let out_tok = entry.get("outputTokens").or_else(|| entry.get("output_tokens")).and_then(Value::as_u64).unwrap_or(0);
+                            let cost = entry.get("costUsd").or_else(|| entry.get("cost_usd")).and_then(Value::as_f64);
+                            lines.push(format!("● {kind_str}  model: {model}"));
+                            if let Some(pct) = entry.get("contextPercent").or_else(|| entry.get("context_percent")).and_then(Value::as_f64) {
+                                lines.push(format!("    context: {}", bar(pct)));
+                            }
+                            let cost_str = cost.map(|c| format!("  cost: ${c:.4}")).unwrap_or_default();
+                            lines.push(format!("    tokens: in={in_tok} / out={out_tok}{cost_str}"));
+                            lines.push(String::new());
+                        }
+                    } else if let Some(obj) = val.as_object() {
+                        for (k, v) in obj {
+                            if let Some(s) = v.as_str() {
+                                lines.push(format!("  {k}: {s}"));
+                            } else if let Some(n) = v.as_f64() {
+                                lines.push(format!("  {k}: {n}"));
+                            } else if let Some(b) = v.as_bool() {
+                                lines.push(format!("  {k}: {}", if b { "ON" } else { "OFF" }));
+                            }
+                        }
+                    }
+                    if lines.len() <= 2 {
+                        let pretty = serde_json::to_string_pretty(&val).unwrap_or_default();
+                        for l in pretty.lines().take(120) {
+                            lines.push(l.to_owned());
+                        }
                     }
                     Some("利用状況を取得しました".into())
                 }
@@ -905,8 +962,45 @@ async fn fetch_panel(
                 .await
             {
                 Ok(val) => {
-                    lines.push("[検出されたエージェントセッション]".into());
-                    if let Ok(pretty) = serde_json::to_string_pretty(&val) {
+                    let sessions = val
+                        .get("sessions")
+                        .or_else(|| val.get("items"))
+                        .and_then(Value::as_array)
+                        .or_else(|| val.as_array());
+                    if let Some(arr) = sessions {
+                        lines.push(format!("[検出されたエージェントセッション: {} 件]", arr.len()));
+                        if arr.is_empty() {
+                            lines.push("  (アクティブなエージェントセッションはありません)".into());
+                        }
+                        for item in arr {
+                            let kind_str = item.get("kind").and_then(Value::as_str).unwrap_or("agent");
+                            let st = item.get("state").and_then(Value::as_str).unwrap_or("unknown");
+                            let glyph = match st {
+                                "blocked" => "!",
+                                "working" => "⠋",
+                                "done" => "✓",
+                                "idle" => "○",
+                                _ => "·",
+                            };
+                            let sid = item
+                                .get("session_id")
+                                .or_else(|| item.get("sessionId"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("-");
+                            let model = item.get("model").and_then(Value::as_str).unwrap_or("");
+                            let model_part = if model.is_empty() {
+                                String::new()
+                            } else {
+                                format!("  [{model}]")
+                            };
+                            lines.push(format!("  {glyph} {kind_str} ({st}){model_part}  id: {sid}"));
+                            if let Some(summary) = item.get("summary").and_then(Value::as_str)
+                                && !summary.is_empty()
+                            {
+                                lines.push(format!("      {summary}"));
+                            }
+                        }
+                    } else if let Ok(pretty) = serde_json::to_string_pretty(&val) {
                         for l in pretty.lines().take(120) {
                             lines.push(format!("  {l}"));
                         }
@@ -1213,12 +1307,47 @@ impl Viewer<'_> {
                                 state.notice = format!("TUI テーマを {name} へ切り替えました");
                                 Ok("")
                             }
-                            _ => {
+                            7 => {
                                 let on = crate::screen::toggle_sidebar();
                                 state.notice = if on {
-                                    "TUI 左サイドバーを表示にしました".into()
+                                    "TUI 左サイドバーを展開表示にしました".into()
                                 } else {
-                                    "TUI 左サイドバーを非表示にしました".into()
+                                    "TUI 左サイドバーを折りたたみ表示にしました".into()
+                                };
+                                Ok("")
+                            }
+                            8 => {
+                                let mode = crate::screen::cycle_pane_borders_mode();
+                                state.notice = format!(
+                                    "ペイン枠表示を {} へ切り替えました",
+                                    crate::screen::pane_borders_label(mode)
+                                );
+                                Ok("")
+                            }
+                            9 => {
+                                let on = crate::screen::toggle_status_symbols();
+                                state.notice = if on {
+                                    "状態記号表示 (!/⠋/✓/○) を ON にしました".into()
+                                } else {
+                                    "状態記号表示を OFF (丸点) にしました".into()
+                                };
+                                Ok("")
+                            }
+                            10 => {
+                                let on = crate::screen::toggle_pane_statusline();
+                                state.notice = if on {
+                                    "ペインステータスラインを ON にしました".into()
+                                } else {
+                                    "ペインステータスラインを OFF にしました".into()
+                                };
+                                Ok("")
+                            }
+                            _ => {
+                                let on = crate::screen::toggle_system_footer();
+                                state.notice = if on {
+                                    "システムフッターを ON にしました".into()
+                                } else {
+                                    "システムフッターを OFF にしました".into()
                                 };
                                 Ok("")
                             }
