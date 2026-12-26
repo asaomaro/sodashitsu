@@ -359,7 +359,7 @@ fn bounded_foreground_rules_work_with_a_high_cursor_and_physical_wrapping() {
     let osc_screen = Screen::capture_observation(&codex_osc).unwrap();
     assert_eq!(detect(Kind::Codex, &osc_screen), Evidence::ScreenWorking);
 
-    // Codex single-line modern footer (including Windows path).
+    // Codex single-line modern footer (including Windows path and narrow % left).
     let mut codex_win = terminal(100, 24);
     draw(
         &mut codex_win,
@@ -368,6 +368,25 @@ fn bounded_foreground_rules_work_with_a_high_cursor_and_physical_wrapping() {
     );
     let win_screen = Screen::capture_observation(&codex_win).unwrap();
     assert_eq!(detect(Kind::Codex, &win_screen), Evidence::ScreenIdle);
+
+    let mut codex_narrow = terminal(80, 24);
+    draw(&mut codex_narrow, &[(21, "›"), (22, "gpt-5.4 · 95% left")], (2, 21));
+    let narrow_screen = Screen::capture_observation(&codex_narrow).unwrap();
+    assert_eq!(detect(Kind::Codex, &narrow_screen), Evidence::ScreenIdle);
+
+    // Claude idle with wrapped output above composer and accept-edits footer.
+    let mut claude_wrapped = terminal(80, 24);
+    feed(
+        &mut claude_wrapped,
+        &format!(
+            "\x1b[1;1H{}\x1b[21;1H──────────\x1b[22;1H❯ \x1b[23;1H──────────\x1b[24;1H⏵⏵ accept edits on (shift+tab to cycle)\x1b[22;3H",
+            "x".repeat(81)
+        ),
+    );
+    let claude_screen = Screen::capture_observation(&claude_wrapped).unwrap();
+    assert!(!claude_screen.composer_geometry);
+    assert_eq!(detect(Kind::Claude, &claude_screen), Evidence::ScreenIdle);
+    assert!(!editable_composer(Kind::Claude, &claude_screen));
 
     feed(&mut t, "\x1b[40;1H\x1b[2K◎ Working esc edit prompt");
     let wrapped = Screen::capture_observation(&t).unwrap();

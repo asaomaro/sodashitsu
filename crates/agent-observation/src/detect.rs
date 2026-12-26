@@ -56,10 +56,7 @@ pub fn detect(kind: Kind, screen: &Screen) -> Evidence {
             return evidence;
         }
     }
-    if kind == Kind::Claude && !screen.composer_geometry {
-        return Evidence::None;
-    }
-    if kind == Kind::Codex && screen.cursor_row_wrapped {
+    if screen.cursor_row_wrapped {
         return Evidence::None;
     }
     let lines = &screen.lines;
@@ -499,6 +496,7 @@ fn codex_prompt(s: &Screen) -> Option<usize> {
     let after = footer(&s.lines[row + 1..]);
     match (prompt, after.as_slice()) {
         ("›", ["? for shortcuts"]) => Some(row),
+        (p, ["? for shortcuts"]) if p.starts_with("› ") && s.dim_cursor_suffix => Some(row),
         ("›", [model]) if codex_model_footer(model) => Some(row),
         ("›", [model, controls]) if codex_footer(model, controls) => Some(row),
         (p, [model])
@@ -598,6 +596,8 @@ fn codex_model_footer(model: &str) -> bool {
                 && part.as_bytes()[0].is_ascii_alphabetic()
                 && part.as_bytes()[1] == b':'
                 && matches!(part.as_bytes()[2], b'\\' | b'/'))
+            || part.ends_with("% left")
+            || part.ends_with("% context left")
     })
 }
 
@@ -623,10 +623,27 @@ fn claude_prompt(s: &Screen) -> Option<usize> {
         return None;
     }
     let after = footer(&s.lines[row + 2..]);
-    match (prompt, after.as_slice()) {
-        ("❯", ["? for shortcuts"])
-        | ("❯\u{a0}", ["⏵⏵ auto mode on (shift+tab to cycle)"])
-        | ("❯\u{a0}", ["⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"]) => {
+    let [status] = after.as_slice() else {
+        return None;
+    };
+    let status = status.strip_suffix(" · ← for agents").unwrap_or(status);
+    match (prompt, status) {
+        ("❯", "? for shortcuts") => Some(row - 1),
+        (p, "? for shortcuts") if p.starts_with("❯ ") && s.dim_cursor_suffix => Some(row - 1),
+        ("❯\u{a0}", "⏵⏵ auto mode on (shift+tab to cycle)") => Some(row - 1),
+        (
+            "❯\u{a0}" | "❯",
+            "⏵⏵ accept edits on (shift+tab to cycle)"
+            | "⏸ plan mode on (shift+tab to cycle)"
+            | "⏵⏵ bypass permissions on (shift+tab to cycle)",
+        ) => Some(row - 1),
+        (
+            p,
+            "⏵⏵ auto mode on (shift+tab to cycle)"
+            | "⏵⏵ accept edits on (shift+tab to cycle)"
+            | "⏸ plan mode on (shift+tab to cycle)"
+            | "⏵⏵ bypass permissions on (shift+tab to cycle)",
+        ) if (p.starts_with("❯ ") || p.starts_with("❯\u{a0}")) && s.dim_cursor_suffix => {
             Some(row - 1)
         }
         _ => None,

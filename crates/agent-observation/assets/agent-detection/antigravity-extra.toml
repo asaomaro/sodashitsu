@@ -27,22 +27,22 @@ any = [
 id = "agy_braille_working"
 state = "working"
 priority = 95
-region = "whole_recent"
+region = "bottom_non_empty_lines(8)"
 visible_working = true
-line_regex = ['^\s*[\u2800-\u28FF]+\s+\S']
+line_regex = ['^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+\S']
 
 [[rules]]
 id = "agy_idle_prompt"
 state = "idle"
 priority = 50
-region = "bottom_non_empty_lines(8)"
+region = "bottom_non_empty_lines(10)"
 visible_idle = true
-line_regex = ['^\s*[❯>](?:\s|$)']
+line_regex = ['^\s*(?:[│┃]\s*)?[❯>](?:\s|$)']
 not = [
   { contains = ["esc to interrupt"] },
   { contains = ["esc to cancel"] },
   { contains = ["ctrl+c to cancel"] },
   { contains = ["requesting permission for:"] },
   { contains = ["Do you trust the contents of this project?"] },
-  { regex = ['[\u2800-\u28FF]+\s+\S'] },
+  { regex = ['(?m)^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+\S'] },
 ]

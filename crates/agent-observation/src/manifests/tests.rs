@@ -76,6 +76,20 @@ fn fixed_regions_and_rules_show_evidence_for_the_six_kinds() {
             "",
             Evidence::ScreenBlocked,
         ),
+        (
+            Kind::Agy,
+            &["Done. Spinner chars: ⠋⠙⠹", "│ > "],
+            "",
+            "",
+            Evidence::ScreenIdle,
+        ),
+        (
+            Kind::Agy,
+            &["Done.", "❯ "],
+            "",
+            "",
+            Evidence::ScreenIdle,
+        ),
         (Kind::Muse, &["❯ "], "", "", Evidence::ScreenIdle),
         (
             Kind::Grok,
