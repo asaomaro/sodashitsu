@@ -31,6 +31,7 @@ struct DisplayTimeline {
     state: DisplayState,
     first_observed: Instant,
     pending_idle: Option<(Instant, u8)>,
+    herdr_mode: bool,
 }
 
 impl DisplayTimeline {
@@ -46,6 +47,7 @@ impl DisplayTimeline {
             },
             first_observed: captured,
             pending_idle: None,
+            herdr_mode: false,
         }
     }
 
@@ -65,16 +67,18 @@ impl DisplayTimeline {
     }
 
     /// Canonical herdr display transition (`da6bcd5` `src/pane/agent_detection.rs`):
-    /// 3s startup grace, `Skip` preserves current state, and `working -> plain idle`
-    /// is held for 3 confirmations or 700ms before committing.
+    /// 3s startup grace runs once per agent instance, `Skip` preserves current state,
+    /// `working -> plain idle` is held for 3 confirmations or 700ms before committing,
+    /// and gaps never reset `first_observed`, `completion_seq`, or `seen_seq`.
     fn record_judgment(
         &mut self,
-        run: Uuid,
+        _run: Uuid,
         agent: Agent,
         judgment: DisplayJudgment,
         captured: Instant,
         observed_at: u64,
     ) {
+        self.herdr_mode = true;
         let prev_evidence = self.state.agent.evidence();
         let next_evidence = match judgment {
             DisplayJudgment::Skip => prev_evidence,
@@ -122,10 +126,21 @@ impl DisplayTimeline {
                 }
             }
         };
-        let resolved = Agent::new(agent.id(), agent.kind(), next_evidence)
+        if prev_evidence == Evidence::ScreenWorking && next_evidence == Evidence::ScreenIdle {
+            self.state.completion_seq = self
+                .state
+                .completion_seq
+                .saturating_add(1)
+                .min(limits::SAFE_INTEGER);
+        }
+        let next = Agent::new(agent.id(), agent.kind(), next_evidence)
             .expect("valid agent")
             .with_name(agent.name());
-        self.record(run, resolved, captured, observed_at);
+        if self.state.agent.state() != next.state() {
+            self.state.since_ms = observed_at;
+        }
+        self.state.agent = next;
+        self.state.captured_at = captured;
     }
 }
 
@@ -358,10 +373,17 @@ impl Tracker {
     pub fn display_state(&self, now: Instant) -> Option<DisplayState> {
         let display = self.display.as_ref()?;
         let current = self.current.as_ref()?;
-        (current.id == display.state.agent.id()
-            && now < current.expires
-            && display.timeline.snapshot(now).is_some())
-        .then_some(display.state)
+        let timeline_ok = display.herdr_mode || display.timeline.snapshot(now).is_some();
+        (current.id == display.state.agent.id() && now < current.expires && timeline_ok)
+            .then_some(display.state)
+    }
+
+    /// True while inside herdr's 3s startup grace or `working -> plain idle` hold window.
+    pub fn needs_fast_recheck(&self, now: Instant) -> bool {
+        self.display.as_ref().is_some_and(|display| {
+            display.pending_idle.is_some()
+                || now.saturating_duration_since(display.first_observed) < Duration::from_secs(3)
+        })
     }
 
     pub fn mark_display_seen(&mut self, instance: Uuid, sequence: u64, now: Instant) -> bool {

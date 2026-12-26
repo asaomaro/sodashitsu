@@ -893,6 +893,7 @@ impl Observation {
             }
             return;
         };
+        let is_display = matches!(reply, agents::ObservationReply::Display(..));
         let mut candidate = None;
         let mut resume_evidence = None;
         let checked = (|| {
@@ -903,7 +904,9 @@ impl Observation {
             if Instant::now() >= pending.deadline {
                 return Ok((Status::Stale, None));
             }
-            if self.revision() != pending.revision {
+            // In herdr, PTY output during an async foreground-process read never
+            // invalidates display observation or restarts startup grace.
+            if !is_display && self.revision() != pending.revision {
                 return Ok((Status::Stale, None));
             }
             match self.probe.foreground() {
@@ -974,8 +977,17 @@ impl Observation {
             }
         })();
         // Tracker may drop process pins. Do it outside Source's publication guard.
+        // For background display polls, preserve DisplayTimeline across transient
+        // Stale/Unknown samples and only clear when the agent has actually exited.
         if ordinary && !matches!(&checked, Ok((Status::Observed, _))) {
-            self.clear();
+            if !is_display
+                || matches!(
+                    &checked,
+                    Ok((Status::Unrecognized | Status::NotRunning, _))
+                )
+            {
+                self.clear();
+            }
         }
         let prepared = checked.and_then(|(status, agent)| {
             Reply::new(pending.target.request(), pending.observed_at, status, agent)
@@ -1329,7 +1341,13 @@ impl Observation {
             if graph {
                 self.abandon_graph_observation(pending.target.graph_scope_lost());
             }
-            if ordinary {
+            if ordinary
+                && (!is_display
+                    || matches!(
+                        &result,
+                        Ok(value) if matches!(value.status(), Status::Unrecognized | Status::NotRunning)
+                    ))
+            {
                 self.clear();
             }
         }

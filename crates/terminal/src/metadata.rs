@@ -172,6 +172,7 @@ pub struct Metadata {
     title_ignored_control: bool,
     progress: Option<Progress>,
     progress_hint: Option<ProgressHint>,
+    progress_raw: Option<Arc<str>>,
     cwd: Option<CwdHint>,
 }
 impl Default for Metadata {
@@ -181,6 +182,7 @@ impl Default for Metadata {
             title_ignored_control: false,
             progress: None,
             progress_hint: None,
+            progress_raw: None,
             cwd: None,
         }
     }
@@ -210,6 +212,17 @@ impl Metadata {
             self.progress_hint,
         )
     }
+    /// Display-only hints matching herdr: sanitized title and raw OSC 9;4 payload (`4;...`).
+    pub fn into_display_hints(self) -> (Option<Arc<str>>, Option<Arc<str>>) {
+        let title = (!self.title.is_empty()).then_some(self.title);
+        let progress = self.progress_raw.or_else(|| {
+            self.progress_hint.map(|hint| match hint {
+                ProgressHint::Active => Arc::from("4;1;-1"),
+                ProgressHint::Cleared => Arc::from("4;0;0"),
+            })
+        });
+        (title, progress)
+    }
     pub(crate) fn set_title(&mut self, title: String, ignored_control: bool) {
         if title.len() <= TITLE_BYTES && !title.chars().any(char::is_control) {
             self.title = Arc::from(title);
@@ -220,6 +233,10 @@ impl Metadata {
         if let Ok(progress) = Progress::new(state, percent) {
             self.progress_hint = None;
             self.progress = progress;
+            self.progress_raw = Some(Arc::from(match percent {
+                Some(pct) => format!("4;{state};{pct}"),
+                None => format!("4;{state}"),
+            }));
         }
     }
     pub(crate) fn set_progress_hint(&mut self, active: bool) {
@@ -228,6 +245,7 @@ impl Metadata {
         } else {
             ProgressHint::Cleared
         });
+        self.progress_raw = Some(Arc::from(if active { "4;1;-1" } else { "4;0;0" }));
     }
     pub(crate) fn set_cwd_uri(&mut self, uri: &str) {
         if let Ok(cwd) = CwdHint::from_uri(uri) {

@@ -56,8 +56,27 @@ pub(super) fn identify_with_eof(
         return (script.file_name() == Some(OsStr::new("hermes")))
             .then_some(RuntimeWrapper::Hermes);
     }
-    let system_ca = first == b"--use-system-ca";
-    let script = absolute(if system_ca { args.next()? } else { first })?;
+    let mut system_ca = false;
+    let mut candidate = first;
+    for _ in 0..8 {
+        if candidate == b"--use-system-ca" {
+            system_ca = true;
+            candidate = args.next()?;
+        } else if matches!(candidate, b"-r" | b"--require" | b"--import" | b"--loader") {
+            let _flag_val = args.next()?;
+            candidate = args.next()?;
+        } else if candidate.starts_with(b"--no-warnings")
+            || candidate.starts_with(b"--experimental-")
+            || candidate.starts_with(b"--require=")
+            || candidate.starts_with(b"--import=")
+            || candidate.starts_with(b"--loader=")
+        {
+            candidate = args.next()?;
+        } else {
+            break;
+        }
+    }
+    let script = absolute(candidate)?;
 
     if node
         && launcher == b"node"

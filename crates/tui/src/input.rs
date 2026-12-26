@@ -291,18 +291,37 @@ impl Action {
                 Self::Key(key)
             }
             Self::Paste(body) if modes.bracketed_paste => {
-                if body.len() > REQUEST_BYTES - PASTE_OVERHEAD {
+                // Strip embedded END_PASTE (\x1b[201~) to prevent bracketed-paste breakout (herdr encode.ts).
+                let sanitized = strip_subslice(&body, END_PASTE);
+                if sanitized.len() > REQUEST_BYTES - PASTE_OVERHEAD {
                     return Self::PasteLimit;
                 }
-                let mut paste = Vec::with_capacity(body.len() + PASTE_OVERHEAD);
+                let mut paste = Vec::with_capacity(sanitized.len() + PASTE_OVERHEAD);
                 paste.extend_from_slice(BEGIN_PASTE);
-                paste.extend(body);
+                paste.extend_from_slice(&sanitized);
                 paste.extend_from_slice(END_PASTE);
                 Self::Paste(paste)
             }
             other => other,
         }
     }
+}
+
+fn strip_subslice(haystack: &[u8], needle: &[u8]) -> Vec<u8> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return haystack.to_vec();
+    }
+    let mut out = Vec::with_capacity(haystack.len());
+    let mut i = 0;
+    while i < haystack.len() {
+        if haystack[i..].starts_with(needle) {
+            i += needle.len();
+        } else {
+            out.push(haystack[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 fn keypad(code: u8) -> Option<u8> {

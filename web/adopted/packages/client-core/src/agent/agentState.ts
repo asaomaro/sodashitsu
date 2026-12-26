@@ -1,10 +1,10 @@
 import type { AgentInfo, DisplayState, Pane } from "@sodashitsu/protocol";
 
-/** D19：利用者の対応が要る順。数値が大きいほど優先。 */
+/** herdr 準拠の優先順: blocked > working > done > idle > unknown。数値が大きいほど優先。 */
 export const STATE_PRIORITY: Record<DisplayState, number> = {
   blocked: 4,
-  done: 3,
-  working: 2,
+  working: 3,
+  done: 2,
   idle: 1,
   unknown: 0,
 };

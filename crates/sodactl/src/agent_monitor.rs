@@ -20,14 +20,15 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 const USAGE: &str =
-    "expected agent list|read PANE|@NAME|wait PANE|@NAME --until idle|working|blocked --url URL";
+    "expected agent list|read PANE|@NAME|explain PANE|@NAME|wait PANE|@NAME [--until idle,done,blocked] --url URL";
 const PANE_BYTES: usize = 2 * 1024 * 1024;
 const OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 enum Action {
     List,
     Read(AgentSelector, Option<usize>),
-    Wait(AgentSelector, State, u64),
+    Explain(AgentSelector),
+    Wait(AgentSelector, Vec<State>, u64),
 }
 struct Command {
     action: Action,
@@ -94,19 +95,36 @@ impl Command {
                     .map(|v| number(v, 500).map(|n| n as usize))
                     .transpose()?,
             ),
+            "explain" => Action::Explain(selector.ok_or_else(invalid)?),
             "wait" => {
-                let state = match options.remove("--until").and_then(|v| v.to_str()) {
-                    Some("idle") => State::Idle,
-                    Some("working") => State::Working,
-                    Some("blocked") => State::Blocked,
-                    _ => return Err(invalid()),
+                let states = match options.remove("--until").and_then(|v| v.to_str()) {
+                    Some(raw) => {
+                        let mut parsed = Vec::new();
+                        for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                            let st = match part {
+                                "idle" | "done" => State::Idle,
+                                "working" => State::Working,
+                                "blocked" => State::Blocked,
+                                "unknown" => State::Unknown,
+                                _ => return Err(invalid()),
+                            };
+                            if !parsed.contains(&st) {
+                                parsed.push(st);
+                            }
+                        }
+                        if parsed.is_empty() {
+                            return Err(invalid());
+                        }
+                        parsed
+                    }
+                    None => vec![State::Idle, State::Blocked],
                 };
                 let timeout = options
                     .remove("--timeout")
                     .map(|v| number(v, 600_000))
                     .transpose()?
                     .unwrap_or(60_000);
-                Action::Wait(selector.ok_or_else(invalid)?, state, timeout)
+                Action::Wait(selector.ok_or_else(invalid)?, states, timeout)
             }
             _ => return Err(invalid()),
         };
@@ -295,6 +313,23 @@ async fn execute(command: Command, deadline: Instant) -> Result<Vec<u8>, Failure
             agent(observe(&server, target).await?, Some(first.id()))?;
             json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),"run_id":target.run_id(),"agent_id":first.id(),"screen":screen})
         }
+        Action::Explain(selector) => {
+            let (target, fixed) = agent_names::resolve(&mut socket, &selector, deadline).await?;
+            let reply = observe(&server, target).await?;
+            let found = agent(reply, fixed)?;
+            let screen = get_screen(&server, target, Some(60)).await.ok();
+            json!({
+                "version": 1,
+                "workspace_id": target.workspace_id(),
+                "pane_id": target.pane_id(),
+                "run_id": target.run_id(),
+                "agent_id": found.id(),
+                "kind": found.kind(),
+                "state": found.state(),
+                "evidence": found.evidence(),
+                "screen": screen,
+            })
+        }
         Action::Wait(selector, until, _) => {
             let (target, mut fixed) =
                 agent_names::resolve(&mut socket, &selector, deadline).await?;
@@ -303,7 +338,7 @@ async fn execute(command: Command, deadline: Instant) -> Result<Vec<u8>, Failure
                 let reply = observe(&server, target).await?;
                 let found = agent(reply, fixed)?;
                 fixed = Some(found.id());
-                if found.state() == until {
+                if until.contains(&found.state()) {
                     break serde_json::to_value(reply).map_err(|_| client::network())?;
                 }
                 tokio::time::sleep_until(started + Duration::from_millis(500)).await;
@@ -313,7 +348,7 @@ async fn execute(command: Command, deadline: Instant) -> Result<Vec<u8>, Failure
     encode(&value)
 }
 pub(super) fn matches(args: &[OsString]) -> bool {
-    matches!(args, [group, op, ..] if group == "agent" && (op == "list" || op == "read" || op == "wait"))
+    matches!(args, [group, op, ..] if group == "agent" && (op == "list" || op == "read" || op == "explain" || op == "wait"))
 }
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     let command = Command::parse(args)?;
@@ -323,7 +358,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
             error("AgentWaitTimeout", "agent wait timed out"),
         ),
         Action::List => (Duration::from_secs(30), unavailable()),
-        Action::Read(_, _) => (Duration::from_secs(10), unavailable()),
+        Action::Read(_, _) | Action::Explain(_) => (Duration::from_secs(10), unavailable()),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

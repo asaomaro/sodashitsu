@@ -5,11 +5,15 @@ use sodashitsu_terminal::ProgressHint;
 /// Uses herdr TOML manifests for all known agents with `DEFAULT_KNOWN_AGENT_IDLE_FALLBACK`.
 /// Never used for write/input authorization (`editable_composer` / `explicit_approval_choice`).
 pub fn detect_display(kind: Kind, screen: &Screen) -> crate::manifests::DisplayJudgment {
-    let progress = match screen.progress {
+    let fallback_progress = match screen.progress {
         Some(ProgressHint::Active) => "4;1;-1",
         Some(ProgressHint::Cleared) => "4;0;0",
         None => "",
     };
+    let progress = screen
+        .progress_raw
+        .as_deref()
+        .unwrap_or(fallback_progress);
     let combined: Vec<String> = screen
         .prior_lines
         .iter()

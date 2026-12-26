@@ -2936,12 +2936,11 @@ impl Viewer<'_> {
                     .lines
                     .len()
                     .saturating_sub(w.geometry.body.height);
-                let height = w
+                let max_top = w
                     .geometry
                     .rail
-                    .map_or(1, |r| r.height)
-                    .saturating_sub(w.geometry.thumb_len)
-                    .max(1);
+                    .map_or(0, |r| r.height)
+                    .saturating_sub(w.geometry.thumb_len);
                 let grab = if let BrowsePhase::Open(session) = &mut self.browse {
                     if mouse.kind == MouseKind::Down {
                         session.anchor = None;
@@ -2965,11 +2964,15 @@ impl Viewer<'_> {
                     };
                     grab
                 } else {
-                    0
+                    w.geometry.thumb_len / 2
                 };
-                self.apply_browse_command(BrowseCommand::ScrollTo {
-                    top: row.saturating_sub(grab).min(height).saturating_mul(max) / height,
-                })
+                let top = if max_top == 0 {
+                    0
+                } else {
+                    let desired = row.saturating_sub(grab).min(max_top);
+                    (desired.saturating_mul(max) + max_top / 2) / max_top
+                };
+                self.apply_browse_command(BrowseCommand::ScrollTo { top })
                 .await
             }
             _ => Ok(None),
@@ -4703,6 +4706,8 @@ impl Viewer<'_> {
         if !self.connection.waiting_ready() {
             return Ok(None);
         }
+        let desktop_on = crate::screen::notify_desktop_enabled();
+        let sound_on = crate::screen::notify_sound_enabled();
         let rows = self.connection.visible_waiting_rows();
         let active = self.active;
         let sequences = self.outer_notify.observe(
@@ -4716,9 +4721,18 @@ impl Viewer<'_> {
                     .unwrap_or_else(|| pane_id.to_string()[..8].to_owned())
             },
         );
+        if !desktop_on && !sound_on {
+            return Ok(None);
+        }
         for seq in sequences {
-            if let Some(exit) = self.write(&seq, None).await? {
-                return Ok(Some(exit));
+            if desktop_on {
+                if let Some(exit) = self.write(&seq, None).await? {
+                    return Ok(Some(exit));
+                }
+            } else if sound_on {
+                if let Some(exit) = self.write("\x07", None).await? {
+                    return Ok(Some(exit));
+                }
             }
         }
         Ok(None)
@@ -5397,6 +5411,7 @@ impl Viewer<'_> {
                     menu.selected,
                 );
             }
+            let mut ime_anchor = String::new();
             if self.native_cursor() {
                 if let Some(stamp) =
                     pending.filter(|stamp| self.active == Some(stamp.target.pane_id))
@@ -5409,13 +5424,18 @@ impl Viewer<'_> {
                             .get(&stamp.target.pane_id)
                             .and_then(|pane| pane.projection.current()),
                     ) {
-                        self.place_cursor_for(&mut frame, entry.pane, snapshot, entry.area);
+                        self.place_cursor_for(&mut ime_anchor, entry.pane, snapshot, entry.area);
                     }
                 } else {
-                    self.place_painted_cursor(&mut frame);
+                    self.place_painted_cursor(&mut ime_anchor);
                 }
             }
+            frame.push_str(&ime_anchor);
             frame.push_str("\x1b[?2026l");
+            // Repeat cursor CUP after closing DEC 2026 so IME candidate windows anchor accurately (herdr Screen.ts).
+            if !ime_anchor.is_empty() {
+                frame.push_str(&ime_anchor);
+            }
             self.write_graphics_piece(&guard, &frame, deadline).await
         }
         .await;

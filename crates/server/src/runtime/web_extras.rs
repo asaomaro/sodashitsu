@@ -392,6 +392,14 @@ pub(in crate::runtime) fn auto_resume_enabled(state_dir: &Path) -> bool {
         .unwrap_or(true)
 }
 
+fn is_safe_session_id(sid: &str) -> bool {
+    !sid.is_empty()
+        && sid.len() <= 256
+        && sid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+}
+
 pub(in crate::runtime) fn record_pane_agent_session(
     state_dir: &Path,
     pane_id: Uuid,
@@ -399,7 +407,7 @@ pub(in crate::runtime) fn record_pane_agent_session(
     session_id: &str,
 ) {
     let sid = session_id.trim();
-    if sid.is_empty() || sid.contains('\0') || sid.contains('\'') || sid.len() > 256 {
+    if !is_safe_session_id(sid) {
         return;
     }
     let mut map: HashMap<String, SavedPaneAgentSession> =
@@ -452,7 +460,7 @@ pub(in crate::runtime) fn resume_command_for_pane(
             .and_then(|b| serde_json::from_slice(&b).ok())?;
     let entry = map.get(&pane_id.to_string())?;
     let sid = entry.session_id.trim();
-    if sid.is_empty() || sid.contains('\'') || sid.contains('\0') {
+    if !is_safe_session_id(sid) {
         return None;
     }
     let cmd = match entry.engine.as_str() {

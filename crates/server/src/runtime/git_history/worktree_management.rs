@@ -318,10 +318,11 @@ fn parse(bytes: &[u8]) -> Result<Vec<Entry>> {
             if field == b"bare" || field == b"prunable" || field.starts_with(b"prunable ") {
                 exclude = true;
             }
-            if let Some(value) = field.strip_prefix(b"branch refs/heads/") {
+            if let Some(raw_branch) = field.strip_prefix(b"branch ") {
                 if branch.is_some() {
                     return Err(Failure::Failed);
                 }
+                let value = raw_branch.strip_prefix(b"refs/heads/").unwrap_or(raw_branch);
                 let value = std::str::from_utf8(value).map_err(|_| Failure::Failed)?;
                 if value.is_empty() || value.len() > 1024 {
                     return Err(Failure::Failed);

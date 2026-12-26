@@ -181,9 +181,6 @@ pub(crate) fn detect_display_manifest(
             continue;
         }
         let content = rule.region.text(lines, title, progress);
-        if content.trim().is_empty() {
-            continue;
-        }
         if rule.gate.matches(&content, &content.to_lowercase()) {
             selected = Some(rule);
         }
@@ -383,6 +380,7 @@ enum Region {
 }
 impl Region {
     fn parse(spec: &str) -> Option<Self> {
+        let spec = spec.trim();
         Some(match spec {
             "whole_recent" => Self::Recent,
             "last_non_empty_above_prompt_box" => Self::AbovePrompt,
@@ -401,21 +399,21 @@ impl Region {
             _ => {
                 if let Some(rest) = spec.strip_prefix("bottom_non_empty_lines(") {
                     let count = rest.strip_suffix(')')?.parse().ok()?;
-                    if !(1..=crate::limits::OBSERVATION_ROWS).contains(&count) {
+                    if !(1..=crate::limits::MUSE_OBSERVATION_ROWS).contains(&count) {
                         return None;
                     }
                     return Some(Self::Bottom(count));
                 }
                 if let Some(rest) = spec.strip_prefix("bottom_lines(") {
                     let count = rest.strip_suffix(')')?.parse().ok()?;
-                    if !(1..=crate::limits::OBSERVATION_ROWS).contains(&count) {
+                    if !(1..=crate::limits::MUSE_OBSERVATION_ROWS).contains(&count) {
                         return None;
                     }
                     return Some(Self::BottomLines(count));
                 }
                 if let Some(rest) = spec.strip_prefix("top_non_empty_lines(") {
                     let count = rest.strip_suffix(')')?.parse().ok()?;
-                    if !(1..=crate::limits::OBSERVATION_ROWS).contains(&count) {
+                    if !(1..=crate::limits::MUSE_OBSERVATION_ROWS).contains(&count) {
                         return None;
                     }
                     return Some(Self::Top(count));

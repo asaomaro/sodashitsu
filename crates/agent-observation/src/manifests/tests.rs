@@ -304,7 +304,8 @@ fn all_added_profiles_compile_and_have_no_implicit_idle() {
         assert_eq!(detect(kind, &[], "", ""), Evidence::None, "{id}");
     }
     assert!(Region::parse("bottom_non_empty_lines(30)").is_some());
-    assert!(Region::parse("bottom_non_empty_lines(31)").is_none());
+    assert!(Region::parse("bottom_non_empty_lines(60)").is_some());
+    assert!(Region::parse("bottom_non_empty_lines(61)").is_none());
 }
 
 #[test]

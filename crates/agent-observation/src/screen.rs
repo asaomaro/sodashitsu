@@ -21,6 +21,7 @@ pub struct Screen {
     pub(crate) cursor_row_wrapped: bool,
     pub(crate) title: Option<Arc<str>>,
     pub(crate) progress: Option<ProgressHint>,
+    pub(crate) progress_raw: Option<Arc<str>>,
 }
 impl Screen {
     pub fn capture(terminal: &LiveSession) -> Result<Self> {
@@ -32,21 +33,25 @@ impl Screen {
         Self::capture_screen(terminal, limits::SCREEN_ROWS, false)
     }
 
-    /// Infallible display-only snapshot matching herdr (`DETECTION_LINES = 60`).
+    /// Infallible display-only snapshot matching herdr (`DETECTION_LINES = 60`),
+    /// including scrollback lines above the active viewport when `rows < 60`.
     /// Never fails on DEC 2026 sync updates, wide terminals, or UTF-8 byte caps,
     /// and never grants write/input authority (`composer_geometry = false`).
     pub fn capture_display(terminal: &LiveSession) -> Self {
         let view = terminal.view().active();
         let rows = view.rows();
+        let history = view.history_lines();
         let cols = view.columns().min(512);
-        let start = rows.saturating_sub(limits::MUSE_OBSERVATION_ROWS);
-        let mut lines = Vec::with_capacity(rows - start);
+        let total = history.saturating_add(rows);
+        let want = limits::MUSE_OBSERVATION_ROWS.min(total);
+        let start_row = (rows as i32) - (want as i32);
+        let mut lines = Vec::with_capacity(want);
         let mut bytes = 0usize;
         const DISPLAY_MAX_BYTES: usize = 128 * 1024;
-        for row in start..rows {
+        for row in start_row..(rows as i32) {
             let mut line = String::new();
             for col in 0..cols {
-                let Some(cell) = view.cell(row as i32, col) else {
+                let Some(cell) = view.cell(row, col) else {
                     break;
                 };
                 if cell.width() == 0 {
@@ -66,7 +71,7 @@ impl Screen {
             }
             lines.push(line.trim_end_matches(' ').to_owned());
         }
-        let (title, progress) = terminal.metadata().into_observation_hints();
+        let (title, progress_raw) = terminal.metadata().into_display_hints();
         Self {
             lines,
             prior_lines: Vec::new(),
@@ -77,7 +82,8 @@ impl Screen {
             composer_geometry: false,
             cursor_row_wrapped: true,
             title,
-            progress,
+            progress: None,
+            progress_raw,
         }
     }
 
@@ -247,6 +253,7 @@ impl Screen {
             cursor_row_wrapped,
             title,
             progress,
+            progress_raw: None,
         })
     }
 }

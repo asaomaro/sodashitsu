@@ -1061,6 +1061,54 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
     output.push_str(pal.fg);
     let mut used = 0usize;
 
+    // Narrow / mobile single-row header below 80 cols (herdr narrowHeader.ts)
+    if columns < 80 {
+        let active_idx = chrome
+            .tabs
+            .iter()
+            .position(|(id, _)| *id == chrome.active_tab)
+            .unwrap_or(0);
+        let tab_label = chrome
+            .tabs
+            .get(active_idx)
+            .map(|(_, l)| l.as_str())
+            .unwrap_or("tab");
+        let ws = if chrome.workspace_label.is_empty() {
+            "no workspace"
+        } else {
+            chrome.workspace_label
+        };
+        let switch_btn = " switch ";
+        let switch_w = width_of(switch_btn);
+        let left_budget = columns.saturating_sub(switch_w + 1);
+        let summary = if let Some(mode) = chrome.mode_badge {
+            format!(" [{mode}] {ws} · {}/{} {tab_label}", active_idx + 1, chrome.tabs.len().max(1))
+        } else {
+            format!(" {ws} · {}/{} {tab_label}", active_idx + 1, chrome.tabs.len().max(1))
+        };
+        for ch in summary.chars().filter(|c| !c.is_control()) {
+            let Some(w) = ch.width() else { continue };
+            if used + w > left_budget {
+                break;
+            }
+            output.push(ch);
+            used += w;
+        }
+        while used < left_budget {
+            output.push(' ');
+            used += 1;
+        }
+        if columns > switch_w {
+            output.push(' ');
+            output.push_str(pal.active_bg);
+            output.push_str(pal.fg);
+            output.push_str(switch_btn);
+            output.push_str(pal.bg);
+        }
+        output.push_str("\x1b[0m");
+        return;
+    }
+
     // Mode badge (`PREFIX` / `NAVIGATE` / `COPY` / `RESIZE`) or `ZOOM`
     if let Some(mode) = chrome.mode_badge {
         let badge = format!(" {mode} ");
@@ -1203,6 +1251,28 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
     output.push_str("\x1b[0m");
 }
 
+fn stripped_window_title(raw: &str) -> String {
+    // Strip leading Braille spinner (U+2800..U+28FF) and Claude activity glyphs (herdr windowTitle.ts).
+    let trimmed = raw.trim_start_matches(|c: char| {
+        c.is_whitespace()
+            || ('\u{2800}'..='\u{28FF}').contains(&c)
+            || matches!(
+                c,
+                '·' | '✢' | '✳' | '✶' | '✻' | '✽' | '◐' | '◓' | '◑' | '◒'
+            )
+    });
+    let clean: String = trimmed
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    if clean.is_empty() {
+        "soda".to_owned()
+    } else {
+        clean
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn clear_and_tab_bar_chrome(
     size: Size,
@@ -1216,12 +1286,7 @@ pub(crate) fn clear_and_tab_bar_chrome(
         output.push_str("\x1b[?25l");
     }
     if !chrome.workspace_label.is_empty() {
-        let clean: String = chrome
-            .workspace_label
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(64)
-            .collect();
+        let clean = stripped_window_title(chrome.workspace_label);
         let _ = write!(output, "\x1b]2;Sodashitsu — {clean}\x07");
     }
     if clear_screen {

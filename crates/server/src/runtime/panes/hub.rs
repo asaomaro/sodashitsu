@@ -4446,6 +4446,7 @@ impl State {
             _ => None,
         };
         let state_dir_for_report = self.files.directory().to_path_buf();
+        let server_running = self.clients.status() == crate::runtime::lifecycle::Status::Running;
         let slot = match self.invocation_slot(&request) {
             Ok(slot) => slot,
             Err(error) => return Reply::Rejected(error),
@@ -4760,10 +4761,12 @@ impl State {
                             );
                         }
                         agent_report::State::Ended => {
-                            crate::runtime::web_extras::clear_pane_agent_session(
-                                &state_dir_for_report,
-                                slot.pane.id,
-                            );
+                            if server_running {
+                                crate::runtime::web_extras::clear_pane_agent_session(
+                                    &state_dir_for_report,
+                                    slot.pane.id,
+                                );
+                            }
                         }
                         agent_report::State::Unreported => {}
                     }

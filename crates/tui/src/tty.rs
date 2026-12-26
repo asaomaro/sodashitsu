@@ -77,8 +77,8 @@ const MODE_QUERY_TIME: Duration = Duration::from_millis(200);
 const WRITE_TIME: Duration = Duration::from_millis(2200);
 const RESTORE_TIME: Duration = Duration::from_millis(250);
 const KITTY_PROBE_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
-const ALTERNATE: &[u8] = b"\x1b[?1049h";
-const ALTERNATE_AND_PASTE: &[u8] = b"\x1b[?1049h\x1b[?2004h";
+const ALTERNATE: &[u8] = b"\x1b[22;0t\x1b[?1049h";
+const ALTERNATE_AND_PASTE: &[u8] = b"\x1b[22;0t\x1b[?1049h\x1b[?2004h";
 
 pub(crate) struct Terminal {
     fd: ReadyFd,
@@ -1002,7 +1002,7 @@ impl Terminal {
         if self.paste_owned {
             output.extend_from_slice(b"\x1b[?2004l");
         }
-        output.extend_from_slice(b"\x1b[?2026l\x1b[0m\x1b[?1049l");
+        output.extend_from_slice(b"\x1b[?2026l\x1b[0m\x1b[?1049l\x1b[23;0t");
         if let Some(visible) = self.cursor_visible {
             output.extend_from_slice(if visible { b"\x1b[?25h" } else { b"\x1b[?25l" });
         }
