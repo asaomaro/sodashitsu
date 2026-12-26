@@ -217,40 +217,61 @@ impl Viewer<'_> {
         let mut heartbeat = overlay_heartbeat();
         let mut painted = false;
         let mut repaint = true;
-        let action = 'confirm: loop {
-            if repaint {
-                let output = frame(
-                    self.terminal.size().map_err(|_| Error::TerminalIo)?,
-                    self.cursor_mode,
-                    workspace,
-                    &kind,
-                    &context,
-                    draft.as_ref(),
-                );
-                let exit = if painted {
-                    self.write(&output, None).await?
-                } else {
-                    self.write_overlay(
-                        &output,
-                        if rename {
-                            Overlay::TabManagementRename
-                        } else {
-                            Overlay::TabManagementClose
-                        },
-                    )
-                    .await?
-                };
-                if exit.is_some() {
-                    return Ok(exit);
-                }
-                painted = true;
-                repaint = false;
+        let action = if !rename && !create && !crate::screen::confirm_close_enabled() {
+            Action::Close {
+                digest: context.digest,
             }
-            match self.paused_overlay_event(&mut heartbeat).await {
-                Ok(OverlayEvent::Exit(exit)) => return Ok(Some(exit)),
-                Ok(OverlayEvent::Redraw | OverlayEvent::WaitingChanged) => repaint = true,
-                Ok(OverlayEvent::Activity) => (),
-                Err(_) => {
+        } else {
+            'confirm: loop {
+                if repaint {
+                    let output = frame(
+                        self.terminal.size().map_err(|_| Error::TerminalIo)?,
+                        self.cursor_mode,
+                        workspace,
+                        &kind,
+                        &context,
+                        draft.as_ref(),
+                    );
+                    let exit = if painted {
+                        self.write(&output, None).await?
+                    } else {
+                        self.write_overlay(
+                            &output,
+                            if rename {
+                                Overlay::TabManagementRename
+                            } else {
+                                Overlay::TabManagementClose
+                            },
+                        )
+                        .await?
+                    };
+                    if exit.is_some() {
+                        return Ok(exit);
+                    }
+                    painted = true;
+                    repaint = false;
+                }
+                match self.paused_overlay_event(&mut heartbeat).await {
+                    Ok(OverlayEvent::Exit(exit)) => return Ok(Some(exit)),
+                    Ok(OverlayEvent::Redraw | OverlayEvent::WaitingChanged) => repaint = true,
+                    Ok(OverlayEvent::Activity) => (),
+                    Err(_) => {
+                        return self
+                            .recover_workspace_management(
+                                &restore,
+                                "Workspace changed; operation cancelled",
+                            )
+                            .await;
+                    }
+                }
+                if self.connection_epoch != epoch
+                    || self.signals.machine_key.is_some()
+                    || self.connection.verify_restore(&restore).is_err()
+                    || self
+                        .connection
+                        .verify_management_focus(original_focus)
+                        .is_err()
+                {
                     return self
                         .recover_workspace_management(
                             &restore,
@@ -258,53 +279,38 @@ impl Viewer<'_> {
                         )
                         .await;
                 }
-            }
-            if self.connection_epoch != epoch
-                || self.signals.machine_key.is_some()
-                || self.connection.verify_restore(&restore).is_err()
-                || self
-                    .connection
-                    .verify_management_focus(original_focus)
-                    .is_err()
-            {
-                return self
-                    .recover_workspace_management(
-                        &restore,
-                        "Workspace changed; operation cancelled",
-                    )
-                    .await;
-            }
-            let keys = std::mem::take(&mut self.signals.tab_management_keys);
-            for key in keys {
-                if matches!(key, TabManagementKey::Cancel)
-                    || (!rename && matches!(&key, TabManagementKey::Key(b) if b == b"n"))
-                {
-                    return self.resume_paused_tab().await;
-                }
-                if let Some(draft) = draft.as_mut() {
-                    let edit = super::tab_management::draft::input_key(key);
-                    if let Some(edit) = edit {
-                        if draft.edit(edit) == Edit::Confirm && draft.valid() {
-                            break 'confirm Action::Rename {
-                                digest: context.digest,
-                                label: draft.text().to_owned(),
-                            };
-                        }
-                        repaint = true;
+                let keys = std::mem::take(&mut self.signals.tab_management_keys);
+                for key in keys {
+                    if matches!(key, TabManagementKey::Cancel)
+                        || (!rename && matches!(&key, TabManagementKey::Key(b) if b == b"n"))
+                    {
+                        return self.resume_paused_tab().await;
                     }
-                } else if create
-                    && context.cwd.is_some()
-                    && matches!(&key, TabManagementKey::Key(b) if b == b"\r" || b == b"\n")
-                {
-                    break 'confirm Action::Add {
-                        digest: context.digest,
-                    };
-                } else if !create && matches!(&key, TabManagementKey::Key(b) if b == b"y") {
-                    break 'confirm Action::Close {
-                        digest: context.digest,
-                    };
+                    if let Some(draft) = draft.as_mut() {
+                        let edit = super::tab_management::draft::input_key(key);
+                        if let Some(edit) = edit {
+                            if draft.edit(edit) == Edit::Confirm && draft.valid() {
+                                break 'confirm Action::Rename {
+                                    digest: context.digest,
+                                    label: draft.text().to_owned(),
+                                };
+                            }
+                            repaint = true;
+                        }
+                    } else if create
+                        && context.cwd.is_some()
+                        && matches!(&key, TabManagementKey::Key(b) if b == b"\r" || b == b"\n")
+                    {
+                        break 'confirm Action::Add {
+                            digest: context.digest,
+                        };
+                    } else if !create && matches!(&key, TabManagementKey::Key(b) if b == b"y") {
+                        break 'confirm Action::Close {
+                            digest: context.digest,
+                        };
+                    }
+                    continue;
                 }
-                continue;
             }
         };
         self.overlay_restore_by = None;

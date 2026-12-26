@@ -145,85 +145,91 @@ impl Viewer<'_> {
                 return Ok(Some(exit));
             }
             let rename = matches!(key, TabManagementKey::Rename);
-            let mut draft = rename.then(|| Draft::new(self.connection.label.clone()));
-            let mut heartbeat = overlay_heartbeat();
-            let mut painted = false;
-            let mut repaint = true;
-            loop {
-                if repaint {
-                    let output = frame(
-                        self.terminal.size().map_err(|_| Error::TerminalIo)?,
-                        self.cursor_mode,
-                        &self.connection.label,
-                        tab,
-                        pane_ids.len(),
-                        last,
-                        draft.as_ref(),
-                    );
-                    let exit = if painted {
-                        self.write(&output, None).await?
-                    } else {
-                        self.write_overlay(
-                            &output,
-                            if rename {
-                                Overlay::TabManagementRename
-                            } else {
-                                Overlay::TabManagementClose
-                            },
-                        )
-                        .await?
-                    };
-                    if exit.is_some() {
-                        return Ok(exit);
-                    }
-                    painted = true;
-                    repaint = false;
+            if !rename && !crate::screen::confirm_close_enabled() {
+                ManagementAction::Close {
+                    expected_pane_ids: pane_ids,
                 }
-                match self.paused_overlay_event(&mut heartbeat).await {
-                    Ok(OverlayEvent::Exit(exit)) => return Ok(Some(exit)),
-                    Ok(OverlayEvent::Redraw | OverlayEvent::WaitingChanged) => repaint = true,
-                    Ok(OverlayEvent::Activity) => (),
-                    Err(_) => {
-                        return self
-                            .recover_tab_management(
-                                &restore,
-                                "Tab changed; operation cancelled; inspect current tabs",
+            } else {
+                let mut draft = rename.then(|| Draft::new(self.connection.label.clone()));
+                let mut heartbeat = overlay_heartbeat();
+                let mut painted = false;
+                let mut repaint = true;
+                loop {
+                    if repaint {
+                        let output = frame(
+                            self.terminal.size().map_err(|_| Error::TerminalIo)?,
+                            self.cursor_mode,
+                            &self.connection.label,
+                            tab,
+                            pane_ids.len(),
+                            last,
+                            draft.as_ref(),
+                        );
+                        let exit = if painted {
+                            self.write(&output, None).await?
+                        } else {
+                            self.write_overlay(
+                                &output,
+                                if rename {
+                                    Overlay::TabManagementRename
+                                } else {
+                                    Overlay::TabManagementClose
+                                },
                             )
-                            .await;
-                    }
-                }
-                let keys = std::mem::take(&mut self.signals.tab_management_keys);
-                let mut confirmed = false;
-                for key in keys {
-                    if matches!(key, TabManagementKey::Cancel)
-                        || (!rename
-                            && matches!(&key, TabManagementKey::Key(bytes) if bytes == b"n"))
-                    {
-                        return self.resume_paused_tab().await;
-                    }
-                    if let Some(draft) = draft.as_mut() {
-                        let key = draft::input_key(key);
-                        if let Some(key) = key {
-                            if draft.edit(key) == Edit::Confirm && draft.valid() {
-                                confirmed = true;
-                                break;
-                            }
-                            repaint = true;
+                            .await?
+                        };
+                        if exit.is_some() {
+                            return Ok(exit);
                         }
-                    } else if matches!(&key, TabManagementKey::Key(bytes) if bytes == b"y") {
-                        confirmed = true;
-                        break;
+                        painted = true;
+                        repaint = false;
                     }
-                }
-                if confirmed {
-                    break match draft {
-                        Some(draft) => ManagementAction::Rename {
-                            label: draft.text().to_owned(),
-                        },
-                        None => ManagementAction::Close {
-                            expected_pane_ids: pane_ids,
-                        },
-                    };
+                    match self.paused_overlay_event(&mut heartbeat).await {
+                        Ok(OverlayEvent::Exit(exit)) => return Ok(Some(exit)),
+                        Ok(OverlayEvent::Redraw | OverlayEvent::WaitingChanged) => repaint = true,
+                        Ok(OverlayEvent::Activity) => (),
+                        Err(_) => {
+                            return self
+                                .recover_tab_management(
+                                    &restore,
+                                    "Tab changed; operation cancelled; inspect current tabs",
+                                )
+                                .await;
+                        }
+                    }
+                    let keys = std::mem::take(&mut self.signals.tab_management_keys);
+                    let mut confirmed = false;
+                    for key in keys {
+                        if matches!(key, TabManagementKey::Cancel)
+                            || (!rename
+                                && matches!(&key, TabManagementKey::Key(bytes) if bytes == b"n"))
+                        {
+                            return self.resume_paused_tab().await;
+                        }
+                        if let Some(draft) = draft.as_mut() {
+                            let key = draft::input_key(key);
+                            if let Some(key) = key {
+                                if draft.edit(key) == Edit::Confirm && draft.valid() {
+                                    confirmed = true;
+                                    break;
+                                }
+                                repaint = true;
+                            }
+                        } else if matches!(&key, TabManagementKey::Key(bytes) if bytes == b"y") {
+                            confirmed = true;
+                            break;
+                        }
+                    }
+                    if confirmed {
+                        break match draft {
+                            Some(draft) => ManagementAction::Rename {
+                                label: draft.text().to_owned(),
+                            },
+                            None => ManagementAction::Close {
+                                expected_pane_ids: pane_ids,
+                            },
+                        };
+                    }
                 }
             }
         };
