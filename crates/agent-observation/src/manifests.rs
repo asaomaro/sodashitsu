@@ -268,7 +268,16 @@ fn compile(id: &str, sources: &[&str]) -> Option<Vec<Rule>> {
                 })
                 .map(|c| c.join("sodashitsu/agent-detection"))
         })
-        .and_then(|dir| std::fs::read_to_string(dir.join(format!("{id}.toml"))).ok());
+        .and_then(|dir| {
+            std::fs::read_to_string(dir.join(format!("{id}.toml"))).ok().or_else(|| {
+                let alt = match id {
+                    "agy" => Some("antigravity.toml"),
+                    "copilot" => Some("github-copilot.toml"),
+                    _ => None,
+                };
+                alt.and_then(|name| std::fs::read_to_string(dir.join(name)).ok())
+            })
+        });
     let owned_sources: Vec<String> = if let Some(over) = override_src {
         vec![over]
     } else {

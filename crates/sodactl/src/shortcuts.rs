@@ -1098,7 +1098,13 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     None,
                 )
                 .await?;
-                Ok(json!({ "focus": state.get("focus") }))
+                let focus = state
+                    .get("snapshot")
+                    .and_then(|s| s.get("focus"))
+                    .or_else(|| state.get("focus"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                Ok(json!({ "focus": focus }))
             }
             Parsed::PaneStatus { pane, url, ca } => {
                 api_request(
@@ -1226,8 +1232,8 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 .unwrap_or(Value::Null);
                 let (cwd, shell, tab_id) = resolve_pane_cwd_shell_tab(&state, &pane.to_string());
                 let dir = match direction.as_str() {
-                    "horizontal" | "right" | "left" => "horizontal",
-                    "vertical" | "down" | "bottom" | "up" => "vertical",
+                    "horizontal" | "right" | "left" => "right",
+                    "vertical" | "down" | "bottom" | "up" => "down",
                     other => other,
                 };
                 let mut res = api_request(
@@ -1419,7 +1425,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     &url,
                     ca.as_deref(),
                     reqwest::Method::POST,
-                    "api/v1/worktree/list",
+                    "api/v1/worktrees/list",
                     Some(json!({ "repoPath": path })),
                 )
                 .await
@@ -1435,7 +1441,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     &url,
                     ca.as_deref(),
                     reqwest::Method::POST,
-                    "api/v1/worktree/create",
+                    "api/v1/worktrees/create",
                     Some(json!({
                         "repoPath": repo_path,
                         "branch": branch,
@@ -1454,8 +1460,8 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     &url,
                     ca.as_deref(),
                     reqwest::Method::POST,
-                    "api/v1/worktree/remove",
-                    Some(json!({ "worktreePath": path, "force": force })),
+                    "api/v1/worktrees/remove",
+                    Some(json!({ "path": path, "force": force })),
                 )
                 .await
             }

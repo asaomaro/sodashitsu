@@ -120,7 +120,7 @@ impl Config {
         {
             return Err(Error::InvalidLimits);
         }
-        if self.scrollback > 10_000 {
+        if self.scrollback > 100_000 {
             return Err(Error::HistoryLimit);
         }
         self.size(self.cols, self.rows)

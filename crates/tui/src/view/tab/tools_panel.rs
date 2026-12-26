@@ -194,7 +194,16 @@ impl PanelState {
     /// Returns `true` when the overlay should close.
     fn handle_key(&mut self, key: ToolsPanelKey) -> bool {
         match key {
-            ToolsPanelKey::Cancel => return true,
+            ToolsPanelKey::Cancel => {
+                if self.kind == ToolsPanelKind::Help && !self.filter.is_empty() {
+                    self.filter.clear();
+                    self.lines = help_lines();
+                    self.scroll = 0;
+                    self.notice.clear();
+                    return false;
+                }
+                return true;
+            }
             ToolsPanelKey::Open(kind) => {
                 self.switch_kind(kind);
                 return false;

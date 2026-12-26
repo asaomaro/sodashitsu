@@ -207,15 +207,17 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.len() >= 3 && args[0] == "--machine" {
-        if !machines::matches(&args) {
-            let machine_val = args[1].clone();
-            args.drain(0..2);
-            if let Some(val) = machine_val.to_str() {
-                // SAFETY: single-threaded startup before spawning any threads or tokio runtime.
-                unsafe {
-                    env::set_var("SODA_MACHINE", val);
-                }
-            }
+        let machine_flag = args[0].clone();
+        let machine_val = args[1].clone();
+        let mut reordered = args[2..].to_vec();
+        reordered.push(machine_flag);
+        reordered.push(machine_val);
+        if machines::matches(&reordered) {
+            args = reordered;
+        } else {
+            return handle_result(Err(Failure::input(
+                "--machine is only supported for state, pane info, and pane status",
+            )));
         }
     }
     if args.first().is_some_and(|arg| arg == "statusline-run") {

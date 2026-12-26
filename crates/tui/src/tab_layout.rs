@@ -122,7 +122,9 @@ pub(crate) fn divider_at(dividers: &[Divider], x: usize, y: usize) -> Option<Div
         Direction::Right => {
             (x == d.x || x == d.x.saturating_sub(1)) && y >= d.y && y < d.y + d.len
         }
-        Direction::Down => y == d.y.saturating_sub(1) && x >= d.x && x < d.x + d.len,
+        Direction::Down => {
+            (y == d.y || y == d.y.saturating_sub(1)) && x >= d.x && x < d.x + d.len
+        }
     })
 }
 
@@ -135,9 +137,11 @@ fn collect_dividers(tree: &Layout, area: Area, out: &mut Vec<Divider>) {
         second,
     } = tree
     {
+        let gap = usize::from(crate::screen::pane_gaps_enabled());
         let (a, b, div) = match direction {
             Direction::Right => {
-                let first_w = split_size(area.width, *ratio);
+                let g = if area.width > MIN_SIDE * 2 + gap { gap } else { 0 };
+                let first_w = split_size(area.width - g, *ratio);
                 let div = Divider {
                     split_id: *id,
                     direction: *direction,
@@ -152,15 +156,16 @@ fn collect_dividers(tree: &Layout, area: Area, out: &mut Vec<Divider>) {
                         ..area
                     },
                     Area {
-                        column: area.column + first_w,
-                        width: area.width - first_w,
+                        column: area.column + first_w + g,
+                        width: area.width - first_w - g,
                         ..area
                     },
                     div,
                 )
             }
             Direction::Down => {
-                let first_h = split_size(area.height, *ratio);
+                let g = if area.height > MIN_SIDE * 2 + gap { gap } else { 0 };
+                let first_h = split_size(area.height - g, *ratio);
                 let div = Divider {
                     split_id: *id,
                     direction: *direction,
@@ -175,8 +180,8 @@ fn collect_dividers(tree: &Layout, area: Area, out: &mut Vec<Divider>) {
                         ..area
                     },
                     Area {
-                        row: area.row + first_h,
-                        height: area.height - first_h,
+                        row: area.row + first_h + g,
+                        height: area.height - first_h - g,
                         ..area
                     },
                     div,

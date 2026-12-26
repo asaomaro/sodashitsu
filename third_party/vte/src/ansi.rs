@@ -416,20 +416,37 @@ impl<T: Timeout> Processor<T> {
         let end_offset = buffer_len.saturating_sub(SYNC_ESCAPE_LEN - 1);
         let search_buffer = &self.state.sync_state.buffer[start_offset..end_offset];
 
-        // Search for termination/extension escapes in the added bytes.
-        //
-        // NOTE: It is technically legal to specify multiple private modes in the same
-        // escape, but we only allow EXACTLY `\e[?2026h`/`\e[?2026l` to keep the parser
-        // more simple.
+        // Search for termination/extension escapes in the added bytes, including combined
+        // DEC private-mode CSI sequences such as `\x1b[?25;2026l` or `\x1b[?2026;25h`.
         let mut bsu_offset = None;
         for index in memchr::memchr_iter(0x1B, search_buffer).rev() {
             let offset = start_offset + index;
-            let escape = &self.state.sync_state.buffer[offset..offset + SYNC_ESCAPE_LEN];
-
-            if escape == BSU_CSI {
+            let tail = &self.state.sync_state.buffer[offset..];
+            if !tail.starts_with(b"\x1b[?") {
+                continue;
+            }
+            let params_slice = &tail[3..];
+            let mut end = 0usize;
+            while end < params_slice.len()
+                && (params_slice[end].is_ascii_digit() || params_slice[end] == b';')
+            {
+                end += 1;
+            }
+            if end == 0 || end >= params_slice.len() {
+                continue;
+            }
+            let final_byte = params_slice[end];
+            if final_byte != b'h' && final_byte != b'l' {
+                continue;
+            }
+            let has_2026 = params_slice[..end].split(|&b| b == b';').any(|p| p == b"2026");
+            if !has_2026 {
+                continue;
+            }
+            if final_byte == b'h' {
                 self.state.sync_state.timeout.set_timeout(SYNC_UPDATE_TIMEOUT);
                 bsu_offset = Some(offset);
-            } else if escape == ESU_CSI {
+            } else {
                 self.stop_sync_internal(handler, bsu_offset);
                 break;
             }

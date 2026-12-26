@@ -2359,14 +2359,24 @@ async fn assistant_chat_send(
     }
 }
 
-async fn get_public_access(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+async fn get_public_access(
+    State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
+    headers: HeaderMap,
+) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let val: Value = fs::read(shared.files.directory().join(PUBLIC_ACCESS_FILE))
+    let mut val: Value = fs::read(shared.files.directory().join(PUBLIC_ACCESS_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_else(|| json!({ "enabled": false, "allowedOrigins": [] }));
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert(
+            "canConfigure".into(),
+            json!(is_local_settings_peer(&shared, peer.as_ref())),
+        );
+    }
     Json(val).into_response()
 }
 
@@ -3304,6 +3314,149 @@ fn validate_linked_worktree_path(raw: &str) -> Result<PathBuf, &'static str> {
     Ok(path)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorktreeListRequest {
+    repo_path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorktreeCreateRequest {
+    repo_path: String,
+    branch: String,
+    #[serde(default)]
+    base_branch: Option<String>,
+}
+
+async fn list_worktrees(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<WorktreeListRequest>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let repo_path = match resolve_confined_path(&shared, &req.repo_path, None) {
+        Ok(p) => p,
+        Err(status) => return status.into_response(),
+    };
+    let out = tokio::task::spawn_blocking(move || {
+        Command::new("git")
+            .arg("-C")
+            .arg(&repo_path)
+            .args(["worktree", "list", "--porcelain"])
+            .output()
+    })
+    .await;
+    match out {
+        Ok(Ok(o)) if o.status.success() => {
+            let text = String::from_utf8_lossy(&o.stdout);
+            let mut worktrees = Vec::new();
+            let mut cur_path: Option<String> = None;
+            let mut cur_head: Option<String> = None;
+            let mut cur_branch: Option<String> = None;
+            for line in text.lines().chain(std::iter::once("")) {
+                if line.is_empty() {
+                    if let Some(p) = cur_path.take() {
+                        worktrees.push(json!({
+                            "path": p,
+                            "head": cur_head.take(),
+                            "branch": cur_branch.take(),
+                        }));
+                    }
+                } else if let Some(p) = line.strip_prefix("worktree ") {
+                    cur_path = Some(p.to_owned());
+                } else if let Some(h) = line.strip_prefix("HEAD ") {
+                    cur_head = Some(h.to_owned());
+                } else if let Some(b) = line.strip_prefix("branch ") {
+                    cur_branch = Some(b.trim_start_matches("refs/heads/").to_owned());
+                }
+            }
+            Json(json!({ "worktrees": worktrees })).into_response()
+        }
+        _ => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": "git_error", "message": "failed to list worktrees" } })),
+        )
+            .into_response(),
+    }
+}
+
+async fn create_worktree(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<WorktreeCreateRequest>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let branch = req.branch.trim();
+    if branch.is_empty()
+        || branch.len() > 128
+        || branch.starts_with('-')
+        || branch.contains("..")
+        || branch.contains('\0')
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": "invalid_input", "message": "invalid branch name" } })),
+        )
+            .into_response();
+    }
+    let repo_path = match resolve_confined_path(&shared, &req.repo_path, None) {
+        Ok(p) => p,
+        Err(status) => return status.into_response(),
+    };
+    let managed_root = std::env::var_os("SODA_WORKTREE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| shared.files.directory().join("worktrees"));
+    let _ = fs::create_dir_all(&managed_root);
+    let safe_dir: String = branch
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    let target = managed_root.join(format!("{}-{}", safe_dir, Uuid::new_v4().simple()));
+    let branch_owned = branch.to_owned();
+    let base_owned = req.base_branch.filter(|b| !b.trim().is_empty() && !b.starts_with('-'));
+    let target_for_git = target.clone();
+    let out = tokio::task::spawn_blocking(move || {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C")
+            .arg(&repo_path)
+            .args(["worktree", "add", "-b", &branch_owned])
+            .arg(&target_for_git);
+        if let Some(base) = base_owned {
+            cmd.arg(base);
+        }
+        cmd.output()
+    })
+    .await;
+    match out {
+        Ok(Ok(o)) if o.status.success() => Json(json!({
+            "ok": true,
+            "path": target.to_string_lossy(),
+            "branch": branch,
+        }))
+        .into_response(),
+        Ok(Ok(o)) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": {
+                    "code": "git_error",
+                    "message": String::from_utf8_lossy(&o.stderr).trim()
+                }
+            })),
+        )
+            .into_response(),
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": { "code": "git_error", "message": "failed to create worktree" } })),
+        )
+            .into_response(),
+    }
+}
+
 async fn remove_worktree(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -3521,6 +3674,14 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
                 .layer(DefaultBodyLimit::max(4096)),
         )
         .route("/api/v1/server/stop", post(stop_server))
+        .route(
+            "/api/v1/worktrees/list",
+            post(list_worktrees).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/worktrees/create",
+            post(create_worktree).layer(DefaultBodyLimit::max(8192)),
+        )
         .route(
             "/api/v1/worktrees/remove",
             post(remove_worktree).layer(DefaultBodyLimit::max(8192)),

@@ -310,15 +310,15 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return (await client.getAssistantSettings()) as ResultOf<M>;
     }
     if (method === ('network.settings.get' as string)) {
-      const pub = (await client.apiJson('GET', '/api/v1/public-access')) as { enabled?: boolean; allowLanHttp?: boolean };
-      return { permissions: { allowLanHttp: Boolean(pub?.allowLanHttp ?? pub?.enabled) }, canConfigure: true } as ResultOf<M>;
+      const pub = (await client.apiJson('GET', '/api/v1/public-access')) as { enabled?: boolean; allowLanHttp?: boolean; canConfigure?: boolean };
+      return { permissions: { allowLanHttp: Boolean(pub?.allowLanHttp ?? pub?.enabled) }, canConfigure: Boolean(pub?.canConfigure) } as ResultOf<M>;
     }
     if (method === ('network.settings.set' as string)) {
       const input = params as { allowLanHttp?: boolean };
       const cur = (await client.apiJson('GET', '/api/v1/public-access')) as Record<string, unknown>;
       const allowLanHttp = Boolean(input?.allowLanHttp);
       await client.apiJson('PUT', '/api/v1/public-access', { ...cur, allowLanHttp });
-      return { permissions: { allowLanHttp }, canConfigure: true } as ResultOf<M>;
+      return { permissions: { allowLanHttp }, canConfigure: Boolean(cur?.canConfigure ?? true) } as ResultOf<M>;
     }
     if (method === 'notification.test') {
       return (await client.apiJson('POST', '/api/v1/notifications/test', params ?? {})) as ResultOf<M>;
@@ -396,9 +396,15 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return (await client.assistantChatSend(input.text ?? input.prompt ?? '', input.paneId)) as ResultOf<M>;
     }
     if (method === 'agent.command') {
-      const input = params as { paneId?: string; command?: string; text?: string };
+      const input = params as { paneId?: string; action?: string; command?: string; text?: string };
       const paneId = input.paneId ?? '';
-      const cmd = input.command ?? input.text ?? '';
+      const actionMap: Record<string, string> = {
+        compact: '/compact',
+        clear: '/clear',
+        usage: '/usage',
+        permissions: '/permissions',
+      };
+      const cmd = input.command ?? input.text ?? (input.action ? actionMap[input.action] ?? '' : '');
       if (paneId && cmd) {
         const generation = client.appGeneration;
         const run = client.statuses.get(paneId)?.run_id;

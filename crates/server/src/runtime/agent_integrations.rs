@@ -245,14 +245,9 @@ fn exact(v: &Value, kind: usize, event: &str) -> bool {
     }
     match kind {
         0 => {
-            v.get("command").and_then(Value::as_str) == Some("sodactl")
-                && v.get("args")
-                    == Some(&serde_json::json!([
-                        "agent",
-                        "report-hook",
-                        "--engine",
-                        "claude"
-                    ]))
+            v.get("command").and_then(Value::as_str)
+                == Some("sodactl agent report-hook --engine claude")
+                && v.get("args").is_none()
         }
         1 => {
             v.get("command").and_then(Value::as_str)
@@ -503,9 +498,11 @@ pub(super) async fn change_core_hook(
                 HookKind::Claude => {
                     let cmd = serde_json::json!({
                         "type": "command",
-                        "command": "sodactl",
-                        "args": ["agent", "report-hook", "--engine", "claude"]
+                        "command": "sodactl agent report-hook --engine claude"
                     });
+                    if !install && !obj.contains_key("hooks") {
+                        return Ok(false);
+                    }
                     let hooks = obj
                         .entry("hooks")
                         .or_insert_with(|| serde_json::json!({}))
@@ -519,6 +516,9 @@ pub(super) async fn change_core_hook(
                         "SubagentStart",
                         "SubagentStop",
                     ] {
+                        if !install && !hooks.contains_key(ev) {
+                            continue;
+                        }
                         let arr = hooks
                             .entry(ev)
                             .or_insert_with(|| serde_json::json!([]))
@@ -532,10 +532,15 @@ pub(super) async fn change_core_hook(
                         });
                         if install {
                             arr.push(serde_json::json!({ "hooks": [cmd.clone()] }));
+                        } else if arr.is_empty() {
+                            hooks.remove(ev);
                         }
                     }
                 }
                 HookKind::Codex => {
+                    if !install && !obj.contains_key("hooks") {
+                        return Ok(false);
+                    }
                     let hooks = obj
                         .entry("hooks")
                         .or_insert_with(|| serde_json::json!({}))
@@ -550,6 +555,9 @@ pub(super) async fn change_core_hook(
                         ),
                         ("SessionEnd", "sodactl agent report-hook --engine codex"),
                     ] {
+                        if !install && !hooks.contains_key(ev) {
+                            continue;
+                        }
                         let arr = hooks
                             .entry(ev)
                             .or_insert_with(|| serde_json::json!([]))
@@ -565,6 +573,8 @@ pub(super) async fn change_core_hook(
                             arr.push(serde_json::json!({
                                 "hooks": [{ "type": "command", "command": cmd_str }]
                             }));
+                        } else if arr.is_empty() {
+                            hooks.remove(ev);
                         }
                     }
                 }

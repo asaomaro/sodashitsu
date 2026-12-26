@@ -108,16 +108,32 @@ pub fn build_environment(
     let mut env: Environment = base
         .iter()
         .filter(|(key, _)| {
-            !DROPPED
-                .iter()
-                .any(|k| key.as_os_str() == std::ffi::OsStr::new(k))
+            !DROPPED.iter().any(|k| {
+                #[cfg(windows)]
+                {
+                    key.to_str().is_some_and(|s| s.eq_ignore_ascii_case(k))
+                }
+                #[cfg(not(windows))]
+                {
+                    key.as_os_str() == std::ffi::OsStr::new(k)
+                }
+            })
         })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    if context.scope == Scope::Project
-        && let Some(path) = env.get_mut(std::ffi::OsStr::new("PATH"))
-    {
-        *path = project_path(path);
+    if context.scope == Scope::Project {
+        #[cfg(windows)]
+        let path_key = env
+            .keys()
+            .find(|k| k.to_str().is_some_and(|s| s.eq_ignore_ascii_case("PATH")))
+            .cloned();
+        #[cfg(not(windows))]
+        let path_key = Some(OsString::from("PATH"));
+        if let Some(key) = path_key
+            && let Some(path) = env.get_mut(&key)
+        {
+            *path = project_path(path);
+        }
     }
     env.insert("SODA_EXTENSION_ID".into(), context.id.clone().into());
     env.insert("SODA_EXTENSION_SCOPE".into(), context.scope.as_str().into());
@@ -220,9 +236,16 @@ pub fn resolve_node(
             return candidate(path);
         }
         let path = env
-            .get(std::ffi::OsStr::new("PATH"))
+            .iter()
+            .find(|(k, _)| k.to_str().is_some_and(|s| s.eq_ignore_ascii_case("PATH")))
+            .map(|(_, v)| v.clone())
             .ok_or(PrepareError::NodeNotFound)?;
-        for dir in std::env::split_paths(path) {
+        let path = if scope == Scope::Project {
+            project_path(&path)
+        } else {
+            path
+        };
+        for dir in std::env::split_paths(&path) {
             let dir = if dir.is_absolute() { dir } else { cwd.join(dir) };
             for name in ["node.exe", "node.cmd", "node"] {
                 if let Ok(node) = candidate(&dir.join(name)) {

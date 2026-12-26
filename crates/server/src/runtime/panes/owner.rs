@@ -1307,11 +1307,16 @@ impl Handle {
             #[cfg(target_os = "linux")]
             {
                 let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(2600);
+                let mut ready = false;
                 while tokio::time::Instant::now() < deadline {
                     if probe.has_root_foreground() {
+                        ready = true;
                         break;
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+                if !ready {
+                    return;
                 }
             }
             #[cfg(not(target_os = "linux"))]

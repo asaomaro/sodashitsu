@@ -19,11 +19,15 @@ impl Default for LiveConfig {
             .and_then(|v| v.trim().parse::<usize>().ok())
             .map(|n| n.clamp(100, 100_000))
             .unwrap_or(5000);
+        let allocated_cells = scrollback
+            .saturating_add(1000)
+            .saturating_mul(512)
+            .clamp(2_000_000, 48_000_000);
         Self {
             cols: 132,
             rows: 43,
             scrollback,
-            allocated_cells: 2_000_000,
+            allocated_cells,
             max_chunk_bytes: 8192,
         }
     }

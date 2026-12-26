@@ -45,12 +45,12 @@ impl LaunchDefaults {
             .or_else(|| std::env::var_os("HOME"))
             .map(PathBuf::from)
             .and_then(absolute);
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         let shell = std::env::var("SHELL")
             .ok()
             .filter(|s| Path::new(s).is_absolute() && !s.contains('\0'))
             .or_else(|| Some("/bin/sh".into()));
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(unix))]
         let shell = std::env::var("COMSPEC")
             .ok()
             .filter(|s| !s.is_empty() && !s.contains('\0'))
