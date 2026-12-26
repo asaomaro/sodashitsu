@@ -4,7 +4,7 @@ export const WEB_FIELDS = ['theme','themeLight','themeDark','themeAuto','buttonT
   'statusSymbols','keyboardLockInFullscreen','viewTitleVisible','paneAgentNameVisible','paneOuterBorders','paneGaps',
   'tabBarAlways','paneFrameThickness','paneBorders','tabBarPosition','tabBarRight','tabBarRightSeparator','keys',
   'sidebarRows','workspaceSort','agentSort','ungroupedCollapsed','collapsedAutoGroups','scrollback','newCwdPolicy',
-  'newCwdPath','displayPanelInitial','displayPanelDock','displayBandEdge','notify','notifyHintPending','notifyHintDone','onboarding','viewerTabs'] as const;
+  'newCwdPath','shellCwdTracking','agentActionSettings','agentHeaderActions','statuslineSettings','displayPanelInitial','displayPanelDock','displayBandEdge','notify','notifyHintPending','notifyHintDone','onboarding','viewerTabs'] as const;
 export type WebField = typeof WEB_FIELDS[number];
 export interface ViewerTabPreference {
   id:string; machineId:string; workspaceId:string; kind:'web-preview'|'desktop'|'vscode'; label:string;
@@ -16,7 +16,9 @@ export interface WebValues {
   tabBarAlways?: boolean; paneFrameThickness?: string; paneBorders?: string; tabBarPosition?: string;
   tabBarRight?: unknown[]; tabBarRightSeparator?: string; keys?: Record<string, unknown>; sidebarRows?: Record<string, unknown>;
   workspaceSort?: string; agentSort?: string; ungroupedCollapsed?: boolean; collapsedAutoGroups?: string[];
-  scrollback?: 'auto' | number; newCwdPolicy?: string; newCwdPath?: string; displayPanelInitial?: string;
+  scrollback?: 'auto' | number; newCwdPolicy?: string; newCwdPath?: string; shellCwdTracking?: boolean;
+  agentActionSettings?: Record<string, unknown>; agentHeaderActions?: string[]; statuslineSettings?: Record<string, unknown>;
+  displayPanelInitial?: string;
   displayPanelDock?: string; displayBandEdge?: string; notify?: Record<string, boolean>;
   notifyHintPending?: boolean; notifyHintDone?: boolean; onboarding?: false; viewerTabs?: ViewerTabPreference[];
 }
@@ -24,7 +26,7 @@ export interface WebPreferences { revision: string | null; values: WebValues }
 export interface WebPatch { expected_revision: string | null; set: WebValues; reset: WebField[] }
 const fields = new Set<string>(WEB_FIELDS);
 const booleans = new Set(['themeAuto','statusSymbols','keyboardLockInFullscreen','viewTitleVisible','paneAgentNameVisible',
-  'paneOuterBorders','paneGaps','tabBarAlways','ungroupedCollapsed','notifyHintPending','notifyHintDone']);
+  'paneOuterBorders','paneGaps','tabBarAlways','ungroupedCollapsed','shellCwdTracking','notifyHintPending','notifyHintDone']);
 const strings = new Set(['theme','themeLight','themeDark','buttonTheme','uiStyle','paneFrameThickness','paneBorders',
   'tabBarPosition','tabBarRightSeparator','workspaceSort','agentSort','newCwdPolicy','newCwdPath','displayPanelInitial',
   'displayPanelDock','displayBandEdge']);

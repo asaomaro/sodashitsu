@@ -66,6 +66,128 @@ pub(crate) struct PaneBox {
     pub(crate) area: Area,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Divider {
+    pub(crate) split_id: Uuid,
+    pub(crate) direction: Direction,
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) len: usize,
+    pub(crate) area: Area,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DropZone {
+    Left,
+    Right,
+    Up,
+    Down,
+    Center,
+}
+
+pub(crate) fn drop_zone_at(area: Area, x: usize, y: usize) -> DropZone {
+    let rx = x.saturating_sub(area.column) as f64 / area.width.max(1) as f64;
+    let ry = y.saturating_sub(area.row) as f64 / area.height.max(1) as f64;
+    let edge = 0.30;
+    let dl = rx;
+    let dr = 1.0 - rx;
+    let dt = ry;
+    let db = 1.0 - ry;
+    let min = dl.min(dr).min(dt).min(db);
+    if min > edge {
+        DropZone::Center
+    } else if (min - dl).abs() < f64::EPSILON {
+        DropZone::Left
+    } else if (min - dr).abs() < f64::EPSILON {
+        DropZone::Right
+    } else if (min - dt).abs() < f64::EPSILON {
+        DropZone::Up
+    } else {
+        DropZone::Down
+    }
+}
+
+pub(crate) fn dividers_in(layout: &Layout, zoom: Option<Uuid>, area: Area) -> Vec<Divider> {
+    if zoom.is_some() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    collect_dividers(layout, area, &mut out);
+    out
+}
+
+pub(crate) fn divider_at(dividers: &[Divider], x: usize, y: usize) -> Option<Divider> {
+    dividers.iter().copied().find(|d| match d.direction {
+        Direction::Right => {
+            (x == d.x || x == d.x.saturating_sub(1)) && y >= d.y && y < d.y + d.len
+        }
+        Direction::Down => y == d.y.saturating_sub(1) && x >= d.x && x < d.x + d.len,
+    })
+}
+
+fn collect_dividers(tree: &Layout, area: Area, out: &mut Vec<Divider>) {
+    if let Layout::Split {
+        id,
+        direction,
+        ratio,
+        first,
+        second,
+    } = tree
+    {
+        let (a, b, div) = match direction {
+            Direction::Right => {
+                let first_w = split_size(area.width, *ratio);
+                let div = Divider {
+                    split_id: *id,
+                    direction: *direction,
+                    x: area.column + first_w,
+                    y: area.row,
+                    len: area.height,
+                    area,
+                };
+                (
+                    Area {
+                        width: first_w,
+                        ..area
+                    },
+                    Area {
+                        column: area.column + first_w,
+                        width: area.width - first_w,
+                        ..area
+                    },
+                    div,
+                )
+            }
+            Direction::Down => {
+                let first_h = split_size(area.height, *ratio);
+                let div = Divider {
+                    split_id: *id,
+                    direction: *direction,
+                    x: area.column,
+                    y: area.row + first_h,
+                    len: area.width,
+                    area,
+                };
+                (
+                    Area {
+                        height: first_h,
+                        ..area
+                    },
+                    Area {
+                        row: area.row + first_h,
+                        height: area.height - first_h,
+                        ..area
+                    },
+                    div,
+                )
+            }
+        };
+        out.push(div);
+        collect_dividers(first, a, out);
+        collect_dividers(second, b, out);
+    }
+}
+
 pub(crate) fn arrange(layout: &Layout, zoom: Option<Uuid>, size: Size) -> Vec<PaneBox> {
     let area = Area {
         column: 0,

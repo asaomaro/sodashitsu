@@ -315,7 +315,27 @@ fn use_256_color() -> bool {
     match color_mode() {
         1 => false,
         2 => true,
-        _ => false,
+        _ => {
+            let colorterm = std::env::var("COLORTERM")
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let term = std::env::var("TERM")
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let term_program = std::env::var("TERM_PROGRAM")
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let truecolor = colorterm.contains("truecolor")
+                || colorterm.contains("24bit")
+                || term.contains("-direct")
+                || std::env::var_os("WT_SESSION").is_some()
+                || std::env::var_os("KITTY_WINDOW_ID").is_some()
+                || matches!(
+                    term_program.as_str(),
+                    "wezterm" | "iterm.app" | "ghostty" | "vscode" | "alacritty" | "rio"
+                );
+            !truecolor
+        }
     }
 }
 
@@ -618,6 +638,15 @@ pub(crate) fn paint_context_menu(
     }
     output.push('╯');
     output.push_str("\x1b[0m");
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn current_spinner_frame() -> usize {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    ((ms / 120) as usize) % WORKING_SPINNER_FRAMES.len()
 }
 
 #[cfg(target_os = "linux")]
@@ -969,6 +998,7 @@ pub(crate) enum TabBarHit {
     ScrollLeft,
     ScrollRight,
     ExpandSidebar,
+    Switch,
 }
 
 #[cfg(target_os = "linux")]
@@ -979,6 +1009,14 @@ pub(crate) fn tab_bar_hit(
 ) -> Option<TabBarHit> {
     use unicode_width::UnicodeWidthChar;
     let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
+    if columns < 80 {
+        let sw_w = width_of(" switch ");
+        let sw_start = columns.saturating_sub(sw_w);
+        if x >= sw_start && x < columns {
+            return Some(TabBarHit::Switch);
+        }
+        return None;
+    }
     let mut used = 0usize;
     if columns >= 60 && columns < 80 && !sidebar_enabled() {
         // Collapsed 3-col strip has its own `»` button; only narrow screens put `»` in tab bar.
@@ -1662,9 +1700,17 @@ pub(crate) fn paint_sidebar(
                     }
                 } else if let Some((pane_id, _)) = panes.get(slot.saturating_sub(workspaces.len())) {
                     if active_pane == Some(*pane_id) {
-                        (pal.active_bg, pal.working_fg, '⠋')
+                        (
+                            pal.active_bg,
+                            pal.working_fg,
+                            agent_state_glyph(AgentDisplayState::Working, current_spinner_frame()),
+                        )
                     } else {
-                        (pal.menu_bg, pal.idle_fg, '○')
+                        (
+                            pal.menu_bg,
+                            pal.idle_fg,
+                            agent_state_glyph(AgentDisplayState::Idle, 0),
+                        )
                     }
                 } else {
                     (pal.menu_bg, pal.idle_fg, ' ')

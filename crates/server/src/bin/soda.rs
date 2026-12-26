@@ -40,14 +40,18 @@ enum Action {
     },
     Reset(PathBuf),
     Help,
+    Version,
     Bridge,
 }
 fn parse(args: &[OsString]) -> Result<Action, ()> {
     if args == [OsString::from("bridge")] {
         return Ok(Action::Bridge);
     }
-    if args == [OsString::from("--help")] {
+    if args == [OsString::from("--help")] || args == [OsString::from("-h")] {
         return Ok(Action::Help);
+    }
+    if args == [OsString::from("--version")] || args == [OsString::from("-V")] {
+        return Ok(Action::Version);
     }
     let (serve, detached, rest) = match args {
         [command, rest @ ..] if command == "serve" => (true, false, rest),
@@ -350,7 +354,7 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
             writeln!(io::stdout().lock(), "{}", token.expose()).map_err(|_| Error::Internal)?;
             io::stdout().flush().map_err(|_| Error::Internal)
         }
-        Action::Help => Ok(()),
+        Action::Help | Action::Version => Ok(()),
     }
 }
 fn main() -> ExitCode {
@@ -610,6 +614,10 @@ fn main() -> ExitCode {
     let action = match parse(&args) {
         Ok(Action::Help) => {
             println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(Action::Version) => {
+            println!("soda {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         Ok(action) => action,

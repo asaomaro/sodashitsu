@@ -1005,9 +1005,9 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 api_request(
                     &url,
                     ca.as_deref(),
-                    reqwest::Method::POST,
-                    "api/v1/desktop/agent/observe",
-                    Some(json!({ "paneId": pane.to_string() })),
+                    reqwest::Method::GET,
+                    &format!("api/v1/panes/{pane}"),
+                    None,
                 )
                 .await
             }

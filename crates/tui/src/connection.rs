@@ -332,6 +332,25 @@ impl Endpoint {
     }
 
     #[cfg(target_os = "linux")]
+    pub(crate) async fn tui_layout_drag(
+        &self,
+        session: &str,
+        payload: &serde_json::Value,
+    ) -> Result<(), Error> {
+        let request = self.local_json_post("/api/v1/tui/layout-drag", session, payload)?;
+        let response = timeout(OPEN_DEADLINE, self.send(request))
+            .await
+            .map_err(|_| Error::Transport)??;
+        let status = response.status();
+        let _ = bounded_body(response).await;
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(Error::Protocol)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn local_json_post(
         &self,
         path: &str,

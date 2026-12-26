@@ -202,11 +202,20 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 
 fn main() -> ExitCode {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
+        println!("sodactl {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     if args.len() >= 3 && args[0] == "--machine" {
         let machine_val = args[1].clone();
         args.drain(0..2);
-        args.push(OsString::from("--machine"));
-        args.push(machine_val);
+        // Propagate --machine via env for subcommands that don't accept the flag directly.
+        if let Some(val) = machine_val.to_str() {
+            // SAFETY: single-threaded startup before spawning any threads or tokio runtime.
+            unsafe {
+                env::set_var("SODA_MACHINE", val);
+            }
+        }
     }
     if args.first().is_some_and(|arg| arg == "statusline-run") {
         return statusline_run::run(&args[1..]);

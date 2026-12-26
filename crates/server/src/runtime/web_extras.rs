@@ -3159,6 +3159,92 @@ async fn close_workspace_with_worktrees(
     .into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum TuiLayoutDragReq {
+    ResizeSplit {
+        split_id: Uuid,
+        ratio: f64,
+    },
+    SwapPanes {
+        source: Uuid,
+        target: Uuid,
+    },
+    MovePaneToEdge {
+        source: Uuid,
+        target: Uuid,
+        edge: String,
+    },
+    MoveTerminalPane {
+        source: Uuid,
+        workspace_id: Uuid,
+        tab_id: Option<Uuid>,
+    },
+    MoveTab {
+        tab_id: Uuid,
+        before_id: Option<Uuid>,
+    },
+}
+
+async fn tui_layout_drag(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<TuiLayoutDragReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let edit = match req {
+        TuiLayoutDragReq::ResizeSplit { split_id, ratio } => {
+            sodashitsu_domain::Edit::ResizeSplit { split_id, ratio }
+        }
+        TuiLayoutDragReq::SwapPanes { source, target } => {
+            sodashitsu_domain::Edit::SwapPanes { source, target }
+        }
+        TuiLayoutDragReq::MovePaneToEdge {
+            source,
+            target,
+            edge,
+        } => {
+            let parsed = match edge.as_str() {
+                "left" => sodashitsu_domain::Edge::Left,
+                "right" => sodashitsu_domain::Edge::Right,
+                "up" | "top" => sodashitsu_domain::Edge::Up,
+                "down" | "bottom" => sodashitsu_domain::Edge::Down,
+                _ => return StatusCode::BAD_REQUEST.into_response(),
+            };
+            sodashitsu_domain::Edit::MovePaneToEdge {
+                source,
+                target,
+                split_id: Uuid::new_v4(),
+                edge: parsed,
+            }
+        }
+        TuiLayoutDragReq::MoveTerminalPane {
+            source,
+            workspace_id,
+            tab_id,
+        } => sodashitsu_domain::Edit::MoveTerminalPane {
+            source,
+            workspace_id,
+            tab_id,
+            reserved_id: Uuid::new_v4(),
+        },
+        TuiLayoutDragReq::MoveTab { tab_id, before_id } => {
+            sodashitsu_domain::Edit::MoveTab { tab_id, before_id }
+        }
+    };
+    match shared.panes.apply_edit_internal(edit).await {
+        Ok(val) => Json(val).into_response(),
+        Err(err) => match format!("{err:?}").as_str() {
+            "NotFound" => StatusCode::NOT_FOUND.into_response(),
+            "Conflict" => StatusCode::CONFLICT.into_response(),
+            "Closed" => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            _ => StatusCode::BAD_REQUEST.into_response(),
+        },
+    }
+}
+
 async fn apply_state_edit(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -3575,6 +3661,10 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             "/api/v1/workspaces/{id}/close-with-worktrees",
             post(close_workspace_with_worktrees).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/tui/layout-drag",
+            post(tui_layout_drag).layer(DefaultBodyLimit::max(16384)),
         )
         .route(
             "/api/v1/state/edit",

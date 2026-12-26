@@ -24,7 +24,7 @@ export const THEME_LABELS: Readonly<Record<ThemeName, string>> = {
   "rose-pine": "Rosé Pine",
   "rose-pine-dawn": "Rosé Pine Dawn",
   vesper: "Vesper",
-  "sodashitsu-assistant": "sodashitu light",
+  "sodashitsu-assistant": "sodashitsu light",
   "sodashitsu-assistant-dark": "sodashitsu dark",
 };
 

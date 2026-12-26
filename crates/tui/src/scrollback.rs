@@ -45,7 +45,13 @@ pub(crate) enum MoveUnit {
     Page,
     Buffer,
     LineStart,
+    LineNonBlank,
     LineEnd,
+    Word,
+    WordEnd,
+    BigWord,
+    BigWordEnd,
+    Paragraph,
 }
 #[derive(Debug)]
 pub(crate) enum BrowseCommand {
@@ -420,6 +426,17 @@ impl Browse {
                         col = 0;
                     }
                     MoveUnit::LineStart => col = 0,
+                    MoveUnit::LineNonBlank => {
+                        col = snapshot
+                            .row(&self.cursor.row)
+                            .and_then(|r| {
+                                r.columns()
+                                    .enumerate()
+                                    .find(|(_, (w, t))| *w > 0 && !trailing_blank(t))
+                                    .map(|(i, _)| i)
+                            })
+                            .unwrap_or(0);
+                    }
                     MoveUnit::LineEnd => {
                         col = snapshot
                             .row(&self.cursor.row)
@@ -431,6 +448,92 @@ impl Browse {
                                     .last()
                             })
                             .unwrap_or(0);
+                    }
+                    MoveUnit::Word | MoveUnit::WordEnd | MoveUnit::BigWord | MoveUnit::BigWordEnd => {
+                        let big = matches!(unit, MoveUnit::BigWord | MoveUnit::BigWordEnd);
+                        let is_word_ch = |t: &str| -> bool {
+                            let Some(c) = t.chars().next() else {
+                                return false;
+                            };
+                            if big {
+                                !c.is_whitespace()
+                            } else {
+                                c.is_alphanumeric() || c == '_'
+                            }
+                        };
+                        let cells: Vec<(usize, bool)> = snapshot
+                            .row(&self.cursor.row)
+                            .map(|r| {
+                                r.columns()
+                                    .enumerate()
+                                    .filter(|(_, (w, _))| *w > 0)
+                                    .map(|(i, (_, t))| (i, is_word_ch(t)))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        if !cells.is_empty() {
+                            let cur = cells.iter().position(|(i, _)| *i >= col).unwrap_or(0);
+                            let target = if direction == Direction::Forward {
+                                if matches!(unit, MoveUnit::WordEnd | MoveUnit::BigWordEnd) {
+                                    let mut p = (cur + 1).min(cells.len() - 1);
+                                    while p + 1 < cells.len() && !cells[p].1 {
+                                        p += 1;
+                                    }
+                                    while p + 1 < cells.len() && cells[p + 1].1 {
+                                        p += 1;
+                                    }
+                                    p
+                                } else {
+                                    let mut p = cur;
+                                    let start_word = cells[p].1;
+                                    while p + 1 < cells.len() && cells[p].1 == start_word {
+                                        p += 1;
+                                    }
+                                    while p + 1 < cells.len() && !cells[p].1 {
+                                        p += 1;
+                                    }
+                                    p
+                                }
+                            } else {
+                                let mut p = cur.saturating_sub(1);
+                                while p > 0 && !cells[p].1 {
+                                    p -= 1;
+                                }
+                                while p > 0 && cells[p - 1].1 {
+                                    p -= 1;
+                                }
+                                p
+                            };
+                            col = cells[target].0;
+                        }
+                    }
+                    MoveUnit::Paragraph => {
+                        let total = snapshot.buffer().lines.len();
+                        let is_blank = |idx: usize| -> bool {
+                            snapshot
+                                .row(&snapshot.buffer().lines[idx])
+                                .is_none_or(|r| r.columns().all(|(w, t)| w == 0 || trailing_blank(t)))
+                        };
+                        if direction == Direction::Forward {
+                            let mut r = (row + 1).min(total.saturating_sub(1));
+                            while r + 1 < total && is_blank(r) {
+                                r += 1;
+                            }
+                            while r + 1 < total && !is_blank(r) {
+                                r += 1;
+                            }
+                            row = r;
+                        } else {
+                            let mut r = row.saturating_sub(1);
+                            while r > 0 && is_blank(r) {
+                                r -= 1;
+                            }
+                            while r > 0 && !is_blank(r) {
+                                r -= 1;
+                            }
+                            row = r;
+                        }
+                        col = 0;
                     }
                     _ => {}
                 }

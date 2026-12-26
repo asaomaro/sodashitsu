@@ -259,6 +259,10 @@ fn new_viewer<'a>(
         outer_notify: crate::notify::Tracker::from_env(),
         tab_scroll: 0,
         sidebar_dragging: false,
+        last_sidebar_border_click: None,
+        divider_drag: None,
+        pane_drag: None,
+        tab_drag: None,
         context_menu: None,
     }
 }
@@ -365,7 +369,35 @@ struct Viewer<'a> {
     outer_notify: crate::notify::Tracker,
     tab_scroll: usize,
     sidebar_dragging: bool,
+    last_sidebar_border_click: Option<Instant>,
+    divider_drag: Option<DividerDrag>,
+    pane_drag: Option<PaneDrag>,
+    tab_drag: Option<TabDrag>,
     context_menu: Option<ContextMenuState>,
+}
+
+#[derive(Clone, Copy)]
+struct DividerDrag {
+    divider: crate::tab_layout::Divider,
+    grab: isize,
+    start: usize,
+    last_ratio: Option<f64>,
+    last_sent: Option<Instant>,
+}
+
+#[derive(Clone, Copy)]
+struct PaneDrag {
+    pane_id: Uuid,
+    start_x: usize,
+    start_y: usize,
+    moved: bool,
+}
+
+#[derive(Clone, Copy)]
+struct TabDrag {
+    tab_id: Uuid,
+    start_x: usize,
+    moved: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2273,6 +2305,27 @@ impl Viewer<'_> {
         if mouse.epoch != w.epoch || self.owner() != Some(w.owner) {
             return Ok(None);
         }
+        // Context menu hover highlight.
+        if let Some(menu) = &mut self.context_menu
+            && mouse.kind == MouseKind::Move
+            && let Ok(sz) = self.terminal.size()
+            && let Some(idx) = crate::screen::context_menu_hit_test(
+                sz,
+                menu.x,
+                menu.y,
+                menu.kind.items(),
+                mouse.x,
+                mouse.y,
+            )
+            && menu.selected != idx
+        {
+            menu.selected = idx;
+            let exit = self.redraw().await?;
+            if exit.is_none() {
+                self.resume_input()?;
+            }
+            return Ok(exit);
+        }
         // Floating context menu interaction (click item to run, click outside to dismiss).
         if let Some(menu) = self.context_menu
             && mouse.kind == MouseKind::Down
@@ -2370,12 +2423,11 @@ impl Viewer<'_> {
             }
             return Ok(exit);
         }
-        // Right-click opens floating pane context menu unless the pane app captures mouse.
+        // Right-click opens floating pane context menu unless the pane app captures mouse (Shift bypasses).
         if mouse.kind == MouseKind::Down
             && mouse.button == 2
-            && !w.modes.mouse_click
-            && !w.modes.mouse_drag
-            && !w.modes.mouse_motion
+            && (mouse.modifiers.shift
+                || (!w.modes.mouse_click && !w.modes.mouse_drag && !w.modes.mouse_motion))
         {
             self.context_menu = Some(ContextMenuState {
                 kind: ContextMenuKind::Pane,
@@ -2388,6 +2440,220 @@ impl Viewer<'_> {
                 self.resume_input()?;
             }
             return Ok(exit);
+        }
+        // Active split-divider drag-to-resize (herdr `PaneSplit` / TS `mouse.ts` 50ms throttle).
+        if let Some(mut drag) = self.divider_drag {
+            let at = match drag.divider.direction {
+                sodashitsu_domain::Direction::Right => mouse.x,
+                sodashitsu_domain::Direction::Down => mouse.y,
+            };
+            let origin = match drag.divider.direction {
+                sodashitsu_domain::Direction::Right => drag.divider.area.column,
+                sodashitsu_domain::Direction::Down => drag.divider.area.row,
+            };
+            let total = match drag.divider.direction {
+                sodashitsu_domain::Direction::Right => drag.divider.area.width,
+                sodashitsu_domain::Direction::Down => drag.divider.area.height,
+            };
+            if at != drag.start && total > 0 {
+                let pos = (at as isize - drag.grab - origin as isize).max(1) as f64;
+                drag.last_ratio = Some((pos / total as f64).clamp(0.1, 0.9));
+            }
+            let done = mouse.kind == MouseKind::Up;
+            let should_send = done
+                || drag
+                    .last_sent
+                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(50));
+            if should_send
+                && let Some(ratio) = drag.last_ratio
+            {
+                drag.last_sent = Some(Instant::now());
+                let payload = serde_json::json!({
+                    "op": "resize_split",
+                    "split_id": drag.divider.split_id,
+                    "ratio": ratio,
+                });
+                let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
+            }
+            self.divider_drag = if done { None } else { Some(drag) };
+            return Ok(None);
+        }
+        // Active pane-header drag-to-reposition / swap / cross-tab / cross-workspace (TS `paneName` drag).
+        if let Some(mut drag) = self.pane_drag {
+            if mouse.x.abs_diff(drag.start_x) > 1 || mouse.y != drag.start_y {
+                drag.moved = true;
+            }
+            if mouse.kind == MouseKind::Up {
+                self.pane_drag = None;
+                if drag.moved
+                    && let Ok(sz) = self.terminal.size()
+                {
+                    if mouse.y == 0 {
+                        let heading = self.heading();
+                        let chrome = TabBarChrome {
+                            workspace_label: &self.connection.selection.workspace_label,
+                            tabs: &self.connection.selection.tabs,
+                            active_tab: self.connection.selection.scope.tab,
+                            zoomed: self.connection.selection.zoom.is_some(),
+                            mode_badge: matches!(self.browse, BrowsePhase::Open(_))
+                                .then_some("COPY"),
+                            tab_scroll: self.tab_scroll,
+                            status: &heading,
+                        };
+                        if let Some(crate::screen::TabBarHit::Tab(target_tab)) =
+                            crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x)
+                            && target_tab != self.connection.selection.scope.tab
+                        {
+                            let payload = serde_json::json!({
+                                "op": "move_terminal_pane",
+                                "source": drag.pane_id,
+                                "workspace_id": self.connection.selection.scope.workspace,
+                                "tab_id": target_tab,
+                            });
+                            let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
+                        }
+                    } else if let (Some(sb), _, _) = chrome_regions(sz)
+                        && mouse.x >= sb.column
+                        && mouse.x < sb.column + sb.width
+                        && mouse.y >= sb.row
+                        && mouse.y < sb.row + sb.height
+                    {
+                        let sidebar_panes: Vec<(Uuid, String)> = self
+                            .boxes
+                            .iter()
+                            .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
+                            .collect();
+                        if let Some(crate::screen::SidebarHit::Workspace(ws_id)) =
+                            crate::screen::sidebar_hit_test(
+                                sb,
+                                mouse.x,
+                                mouse.y,
+                                &self.connection.selection.workspaces,
+                                &sidebar_panes,
+                            )
+                        {
+                            let payload = serde_json::json!({
+                                "op": "move_terminal_pane",
+                                "source": drag.pane_id,
+                                "workspace_id": ws_id,
+                                "tab_id": serde_json::Value::Null,
+                            });
+                            let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
+                        }
+                    } else if let Some(target_box) = self.boxes.iter().copied().find(|entry| {
+                        entry.pane != drag.pane_id
+                            && mouse.x >= entry.area.column
+                            && mouse.x < entry.area.column + entry.area.width
+                            && mouse.y >= entry.area.row
+                            && mouse.y < entry.area.row + entry.area.height
+                    }) {
+                        let zone = crate::tab_layout::drop_zone_at(target_box.area, mouse.x, mouse.y);
+                        let payload = match zone {
+                            crate::tab_layout::DropZone::Center => serde_json::json!({
+                                "op": "swap_panes",
+                                "source": drag.pane_id,
+                                "target": target_box.pane,
+                            }),
+                            edge => {
+                                let edge_str = match edge {
+                                    crate::tab_layout::DropZone::Left => "left",
+                                    crate::tab_layout::DropZone::Right => "right",
+                                    crate::tab_layout::DropZone::Up => "up",
+                                    crate::tab_layout::DropZone::Down => "down",
+                                    crate::tab_layout::DropZone::Center => "right",
+                                };
+                                serde_json::json!({
+                                    "op": "move_pane_to_edge",
+                                    "source": drag.pane_id,
+                                    "target": target_box.pane,
+                                    "edge": edge_str,
+                                })
+                            }
+                        };
+                        let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
+                    }
+                }
+            } else {
+                self.pane_drag = Some(drag);
+            }
+            return Ok(None);
+        }
+        // Active tab-bar drag-to-reorder (herdr `ClientChromeDrag::Tab` / TS `dropTab`).
+        if let Some(mut drag) = self.tab_drag {
+            if mouse.x.abs_diff(drag.start_x) > 1 {
+                drag.moved = true;
+            }
+            if mouse.kind == MouseKind::Up {
+                self.tab_drag = None;
+                if drag.moved
+                    && mouse.y == 0
+                    && let Ok(sz) = self.terminal.size()
+                {
+                    let heading = self.heading();
+                    let chrome = TabBarChrome {
+                        workspace_label: &self.connection.selection.workspace_label,
+                        tabs: &self.connection.selection.tabs,
+                        active_tab: self.connection.selection.scope.tab,
+                        zoomed: self.connection.selection.zoom.is_some(),
+                        mode_badge: matches!(self.browse, BrowsePhase::Open(_)).then_some("COPY"),
+                        tab_scroll: self.tab_scroll,
+                        status: &heading,
+                    };
+                    let before_id = match crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x) {
+                        Some(crate::screen::TabBarHit::Tab(target_tab))
+                            if target_tab != drag.tab_id =>
+                        {
+                            Some(target_tab)
+                        }
+                        _ => None,
+                    };
+                    let payload = serde_json::json!({
+                        "op": "move_tab",
+                        "tab_id": drag.tab_id,
+                        "before_id": before_id,
+                    });
+                    let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
+                }
+            } else {
+                self.tab_drag = Some(drag);
+            }
+            return Ok(None);
+        }
+        // Wheel on tab bar switches previous/next tab (herdr & TS `mouse.ts:801`).
+        if mouse.kind == MouseKind::Wheel && mouse.y == 0 && matches!(mouse.button, 64 | 65) {
+            let tabs = &self.connection.selection.tabs;
+            if tabs.len() > 1
+                && let Some(cur) = tabs
+                    .iter()
+                    .position(|(id, _)| *id == self.connection.selection.scope.tab)
+            {
+                let next_idx = if mouse.button == 65 {
+                    (cur + 1) % tabs.len()
+                } else {
+                    (cur + tabs.len() - 1) % tabs.len()
+                };
+                let target_tab = tabs[next_idx].0;
+                self.tab_return = None;
+                self.suspend_for_switch().await?;
+                let endpoint = self.endpoint;
+                let session = self.session;
+                let mut replacement = None;
+                let exit = self
+                    .signals
+                    .guard(self.terminal, async {
+                        replacement = Some(endpoint.connect_tab(target_tab, session).await);
+                        Ok(())
+                    })
+                    .await?;
+                if exit.is_some() {
+                    return Ok(exit);
+                }
+                if let Some(Ok(conn)) = replacement {
+                    return self.display_tab(conn, true, false).await;
+                }
+                self.resume_input()?;
+            }
+            return Ok(None);
         }
         // Left-click handling for top tab bar, sidebar (collapse, workspace switch, tab switch),
         // Sidebar right-border drag to resize sidebar width (TS `sidebar.ts` parity).
@@ -2433,28 +2699,40 @@ impl Viewer<'_> {
                     status: &heading,
                 };
                 match crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x) {
-                    Some(crate::screen::TabBarHit::Tab(target_tab))
-                        if target_tab != self.connection.selection.scope.tab =>
-                    {
-                        self.tab_return = None;
-                        self.suspend_for_switch().await?;
-                        let endpoint = self.endpoint;
-                        let session = self.session;
-                        let mut replacement = None;
-                        let exit = self
-                            .signals
-                            .guard(self.terminal, async {
-                                replacement = Some(endpoint.connect_tab(target_tab, session).await);
-                                Ok(())
-                            })
-                            .await?;
-                        if exit.is_some() {
-                            return Ok(exit);
+                    Some(crate::screen::TabBarHit::Tab(target_tab)) => {
+                        self.tab_drag = Some(TabDrag {
+                            tab_id: target_tab,
+                            start_x: mouse.x,
+                            moved: false,
+                        });
+                        if target_tab != self.connection.selection.scope.tab {
+                            self.tab_return = None;
+                            self.suspend_for_switch().await?;
+                            let endpoint = self.endpoint;
+                            let session = self.session;
+                            let mut replacement = None;
+                            let exit = self
+                                .signals
+                                .guard(self.terminal, async {
+                                    replacement =
+                                        Some(endpoint.connect_tab(target_tab, session).await);
+                                    Ok(())
+                                })
+                                .await?;
+                            if exit.is_some() {
+                                return Ok(exit);
+                            }
+                            if let Some(Ok(conn)) = replacement {
+                                return self.display_tab(conn, true, false).await;
+                            }
+                            self.resume_input()?;
                         }
-                        if let Some(Ok(conn)) = replacement {
-                            return self.display_tab(conn, true, false).await;
-                        }
-                        self.resume_input()?;
+                        return Ok(None);
+                    }
+                    Some(crate::screen::TabBarHit::Switch) => {
+                        self.signals
+                            .tools_panel_keys
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Goto));
                         return Ok(None);
                     }
                     Some(crate::screen::TabBarHit::AddTab) => {
@@ -2606,6 +2884,19 @@ impl Viewer<'_> {
                         return Ok(exit);
                     }
                     Some(crate::screen::SidebarHit::ResizeBorder) => {
+                        let now = Instant::now();
+                        let dbl = self
+                            .last_sidebar_border_click
+                            .is_some_and(|t| now.duration_since(t) <= Duration::from_millis(350));
+                        self.last_sidebar_border_click = Some(now);
+                        if dbl {
+                            crate::screen::set_sidebar_width(crate::tab_layout::SIDEBAR_WIDTH);
+                            let exit = self.redraw().await?;
+                            if exit.is_none() {
+                                self.resume_input()?;
+                            }
+                            return Ok(exit);
+                        }
                         self.sidebar_dragging = true;
                         return Ok(None);
                     }
@@ -2631,6 +2922,33 @@ impl Viewer<'_> {
                     Some(crate::screen::SidebarHit::ScreenTerminal) | None => {
                         return Ok(None);
                     }
+                }
+            }
+            // Check split-divider grab before pane body/frame (herdr `PaneSplit` / TS `dividerAt`).
+            if let Ok(sz) = self.terminal.size() {
+                let (_, main_area, _) = chrome_regions(sz);
+                let divs = crate::tab_layout::dividers_in(
+                    &self.connection.selection.layout,
+                    self.connection.selection.zoom,
+                    main_area,
+                );
+                if let Some(div) = crate::tab_layout::divider_at(&divs, mouse.x, mouse.y) {
+                    let start = match div.direction {
+                        sodashitsu_domain::Direction::Right => mouse.x,
+                        sodashitsu_domain::Direction::Down => mouse.y,
+                    };
+                    let edge = match div.direction {
+                        sodashitsu_domain::Direction::Right => div.x,
+                        sodashitsu_domain::Direction::Down => div.y,
+                    };
+                    self.divider_drag = Some(DividerDrag {
+                        divider: div,
+                        grab: start as isize - edge as isize,
+                        start,
+                        last_ratio: None,
+                        last_sent: None,
+                    });
+                    return Ok(None);
                 }
             }
             if let Some(hit_box) = self.boxes.iter().copied().find(|entry| {
@@ -2688,6 +3006,21 @@ impl Viewer<'_> {
                         }
                         return Ok(exit);
                     }
+                    // Dragging non-button portion of pane top border initiates pane-header DnD.
+                    self.pane_drag = Some(PaneDrag {
+                        pane_id: hit_box.pane,
+                        start_x: mouse.x,
+                        start_y: mouse.y,
+                        moved: false,
+                    });
+                    if focus_changed {
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
+                    }
+                    return Ok(None);
                 }
                 if focus_changed {
                     let exit = self.redraw().await?;
@@ -2903,13 +3236,25 @@ impl Viewer<'_> {
                 }
                 if let Some(from) = anchor {
                     if from != (row, col) {
-                        return self
+                        let exit = self
                             .apply_browse_command(BrowseCommand::SelectRange {
                                 from,
                                 to: (row, col),
                                 unit,
                             })
-                            .await;
+                            .await?;
+                        if exit.is_some() {
+                            return Ok(exit);
+                        }
+                        if mouse.kind == MouseKind::Up && crate::screen::copy_on_select_enabled() {
+                            return self.apply_browse_command(BrowseCommand::Confirm).await;
+                        }
+                        return Ok(None);
+                    } else if mouse.kind == MouseKind::Up
+                        && unit == SelectUnit::Word
+                        && crate::screen::copy_on_select_enabled()
+                    {
+                        return self.apply_browse_command(BrowseCommand::Confirm).await;
                     }
                 }
                 Ok(None)
@@ -4729,7 +5074,8 @@ impl Viewer<'_> {
                 if let Some(exit) = self.write(&seq, None).await? {
                     return Ok(Some(exit));
                 }
-            } else if sound_on {
+            }
+            if sound_on {
                 if let Some(exit) = self.write("\x07", None).await? {
                     return Ok(Some(exit));
                 }
@@ -5727,10 +6073,22 @@ impl Viewer<'_> {
         }
         // Bracket frame writes with DEC Mode 2026 Synchronized Output so terminals
         // commit the complete frame atomically without flicker or tearing.
-        let mut synced = Vec::with_capacity(output.len() + 16);
+        let mut synced = Vec::with_capacity(output.len() + 32);
         synced.extend_from_slice(b"\x1b[?2026h");
         synced.extend_from_slice(output.as_bytes());
         synced.extend_from_slice(b"\x1b[?2026l");
+        // Repeat trailing cursor CUP after closing DEC 2026 so IME candidate windows anchor accurately.
+        if let Some(esc_pos) = output.rfind("\x1b[") {
+            let tail = &output[esc_pos..];
+            if tail.ends_with('H')
+                && tail.len() <= 20
+                && tail[2..tail.len() - 1]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b == b';')
+            {
+                synced.extend_from_slice(tail.as_bytes());
+            }
+        }
         let draw = async {
             let write = terminal.write(&synced);
             tokio::pin!(write);

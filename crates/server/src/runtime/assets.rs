@@ -130,7 +130,7 @@ pub(super) async fn serve(
 }
 fn disk_override_rel(path: &str) -> Option<&'static str> {
     Some(match path {
-        "/" | "/desktop-view" => "index.html",
+        "/" | "/desktop-view" | "/desktop-host" => "index.html",
         "/assets/app.js" => "assets/app.js",
         "/assets/app.css" => "assets/app.css",
         "/assets/microphoneWorklet.js" => "assets/microphoneWorklet.js",
