@@ -206,6 +206,16 @@ export const useSettingsStore = defineStore("settings", () => {
   const paneFrameThickness = ref(loadPaneFrameThickness(initial["paneFrameThickness"]));
   /** pane にエージェント名を可視で出すか（`PaneFrame.vue` が読む）。 */
   const viewTitleVisible = ref(initial["viewTitleVisible"] !== false);
+  const workViewButtonVisible = ref(initial["workViewButtonVisible"] !== false);
+  const connectionViewButtonVisible = ref(initial["connectionViewButtonVisible"] !== false);
+  function setWorkViewButtonVisible(v: boolean): void {
+    workViewButtonVisible.value = v;
+    writePrefs({ workViewButtonVisible: v });
+  }
+  function setConnectionViewButtonVisible(v: boolean): void {
+    connectionViewButtonVisible.value = v;
+    writePrefs({ connectionViewButtonVisible: v });
+  }
   const paneAgentNameVisible = ref(loadPaneAgentNameVisible(initial["paneAgentNameVisible"]));
   /**
    * tab バーの位置・右端のエントリ・pane 領域の外周の枠（20260922-tabbar-pane-appearance。herdr の
@@ -603,6 +613,8 @@ export const useSettingsStore = defineStore("settings", () => {
   window.addEventListener("storage", () => {
     const prefs = readPrefs();
     viewTitleVisible.value = prefs["viewTitleVisible"] !== false;
+    workViewButtonVisible.value = prefs["workViewButtonVisible"] !== false;
+    connectionViewButtonVisible.value = prefs["connectionViewButtonVisible"] !== false;
     agentHeaderActions.value = loadAgentHeaderActions(prefs["agentHeaderActions"]);
     agentActionSettings.value = loadAgentActionSettings(prefs["agentActionSettings"], prefs["agentHeaderActions"]);
     systemFooterSettings.value = loadSystemFooterSettings(prefs["systemFooterSettings"]);
@@ -717,6 +729,10 @@ export const useSettingsStore = defineStore("settings", () => {
     paneFrameThickness,
     viewTitleVisible,
     setViewTitleVisible,
+    workViewButtonVisible,
+    setWorkViewButtonVisible,
+    connectionViewButtonVisible,
+    setConnectionViewButtonVisible,
     paneAgentNameVisible,
     tabBarPosition,
     tabBarAlways,

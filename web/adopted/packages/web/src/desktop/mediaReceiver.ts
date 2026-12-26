@@ -102,11 +102,12 @@ export class DesktopMediaReceiver {
         if (this.udp) this.datagramFailure();
         else this.fail();
       };
+      if (this.codecFallbackPending) return;
       if (this.barrier?.startedAt !== undefined && now - this.barrier.startedAt >= 3000) {
         watchdogFail();
         return;
       }
-      if (this.codecFallbackPending || this.barrier) return;
+      if (this.barrier) return;
       if (this.drawnAt > 0 && now - this.drawnAt > 2000) {
         watchdogFail();
         return;
@@ -188,14 +189,14 @@ export class DesktopMediaReceiver {
     );
   }
   profilePending(raw:unknown){
-    const m=DesktopNativeProfilePending.parse(raw);if(this.stopped)return;
+    const m=DesktopNativeProfilePending.parse(raw);if(this.stopped||this.codecFallbackPending)return;
     if(m.id!==this.id||!this.nativeFormat||m.generation!==this.generation+1||this.barrier)throw Error("Unexpected video barrier");
     this.barrier={generation:m.generation,startedAt:performance.now()};
   }
   nativeStream(generation:number,codec:string,width:number,height:number,window?:3,datagrams=false,baseSeq?:number) {
     if(this.stopped||this.codecFallbackPending)return;if(datagrams!==this.udp)throw Error("Native stream route changed");
     if(!datagrams){this.peer?.close();this.peer=undefined;}
-    if(baseSeq!==undefined&&(!this.barrier||generation!==this.barrier.generation))throw Error("Unexpected native format");
+    if(baseSeq!==undefined&&(!this.barrier||generation!==this.barrier.generation||(this.barrier.startedAt!==undefined&&performance.now()-this.barrier.startedAt>=3000)))throw Error("Unexpected native format");
     this.native?.stop();this.native=undefined;this.releaseSource();this.video.srcObject=null;
     this.generation=generation;this.sequence=baseSeq??0;
     this.nativeFormat={generation,codec,width,height,...(window===3?{window}:{})};
@@ -211,6 +212,7 @@ export class DesktopMediaReceiver {
   private codecFailure(){
     if(this.stopped||this.codecFallbackPending)return;
     this.codecFallbackPending=true;
+    this.barrier=undefined;
     // Keep the authenticated transport until B acknowledges the codec reset.
     // Closing the peer here races the ordered fallback request and can make B
     // start the same rejected codec again over WSS before receiving it.

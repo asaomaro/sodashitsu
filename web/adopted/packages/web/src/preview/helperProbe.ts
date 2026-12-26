@@ -27,6 +27,8 @@ export async function readLocalHelperProof(probe: PreviewHelperProbe, signal: Ab
       const init: RequestInit & { targetAddressSpace?: string } = {
         method: "GET",
         mode: "cors",
+        credentials: "omit",
+        redirect: "error",
         cache: "no-store",
         headers: { Accept: "application/json" },
         signal,
@@ -43,7 +45,20 @@ export async function readLocalHelperProof(probe: PreviewHelperProbe, signal: Ab
       break;
     } catch {
       if (signal.aborted) throw new Error("helper probe cancelled");
-      await new Promise((r) => setTimeout(r, 400));
+      if (await isLoopbackPermissionDenied()) {
+        throw new Error("ブラウザのローカルネットワークアクセス権限が拒否されています。サイト設定で許可してください。");
+      }
+      await new Promise<void>((resolve) => {
+        const onAbort = () => {
+          clearTimeout(t);
+          resolve();
+        };
+        const t = setTimeout(() => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, 400);
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
     }
   }
 

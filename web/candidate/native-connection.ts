@@ -17,7 +17,7 @@ import { NativeSchedules } from './native-schedules';
 import { NativeGraph } from './native-graph';
 import { startNativeAgent } from './native-agent-start';
 import type { ServerEvent } from '@sodashitsu/protocol';
-import { agentStartLabel } from '@sodashitsu/protocol';
+import { AGENT_COMMANDS, agentStartLabel } from '@sodashitsu/protocol';
 
 export interface NativeViewFacts {
   active(): string | null;
@@ -402,36 +402,35 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       if (payload === null && input.action) {
         const snap = view?.snapshot?.();
         const paneAgent = (snap?.panes?.find(p => p.id === paneId) as { agent?: { kind?: string; state?: string } } | undefined)?.agent;
-        if (paneAgent && paneAgent.state && paneAgent.state !== 'idle') {
+        if (!paneAgent?.kind) {
+          throw new OperationError('invalid_input');
+        }
+        const cmdMap = (AGENT_COMMANDS as Record<string, Partial<Record<string, string>>>)[paneAgent.kind];
+        const mapped = cmdMap?.[input.action];
+        if (!mapped) {
+          throw new OperationError('invalid_input');
+        }
+        if (paneAgent.state && paneAgent.state !== 'idle') {
           throw new OperationError('agent_pane_busy');
         }
-        const kind = paneAgent?.kind ?? '';
-        const perKind: Record<string, Record<string, string>> = {
-          claude: { compact: '/compact', clear: '/clear', usage: '/usage', permissions: 'shift+tab' },
-          codex: { compact: '/compact', clear: '/clear', usage: '/status', permissions: '/permissions' },
-        };
-        const fallback: Record<string, string> = {
-          compact: '/compact',
-          clear: '/clear',
-          usage: '/usage',
-          permissions: '/permissions',
-        };
-        payload = (perKind[kind]?.[input.action] ?? fallback[input.action]) ?? null;
+        payload = mapped;
       }
-      if (paneId && payload) {
-        const generation = client.appGeneration;
-        const run = client.statuses.get(paneId)?.run_id;
-        if (run) {
-          const bytes = payload === 'shift+tab'
-            ? new TextEncoder().encode('\x1b[Z')
-            : new TextEncoder().encode(`${payload}\r`);
-          client.input(
-            paneId,
-            bytes,
-            () => generation === client.appGeneration && run === client.statuses.get(paneId)?.run_id,
-          );
-        }
+      if (!paneId || !payload) {
+        throw new OperationError('invalid_input');
       }
+      const generation = client.appGeneration;
+      const run = client.statuses.get(paneId)?.run_id;
+      if (!run) {
+        throw new OperationError('unavailable');
+      }
+      const bytes = payload === 'shift+tab'
+        ? new TextEncoder().encode('\x1b[Z')
+        : new TextEncoder().encode(`${payload}\r`);
+      client.input(
+        paneId,
+        bytes,
+        () => generation === client.appGeneration && run === client.statuses.get(paneId)?.run_id,
+      );
       return { ok: true } as ResultOf<M>;
     }
     if (method === 'pane.edit_scrollback') {

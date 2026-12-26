@@ -1369,6 +1369,30 @@ function onNativeCancel(ev: Event): void {
             </button>
           </li>
           <li class="settings-row">
+            <button
+              type="button"
+              role="switch"
+              class="settings-switch"
+              :aria-checked="settings.workViewButtonVisible"
+              @click="settings.setWorkViewButtonVisible(!settings.workViewButtonVisible)"
+            >
+              <span class="settings-mark">{{ settings.workViewButtonVisible ? "入" : "切" }}</span
+              ><span>タブバーに「＋作業ビュー」ボタンを表示する</span>
+            </button>
+          </li>
+          <li class="settings-row">
+            <button
+              type="button"
+              role="switch"
+              class="settings-switch"
+              :aria-checked="settings.connectionViewButtonVisible"
+              @click="settings.setConnectionViewButtonVisible(!settings.connectionViewButtonVisible)"
+            >
+              <span class="settings-mark">{{ settings.connectionViewButtonVisible ? "入" : "切" }}</span
+              ><span>タブバーに「＋接続ビュー」ボタンを表示する</span>
+            </button>
+          </li>
+          <li class="settings-row">
             <fieldset class="settings-fieldset">
               <legend class="settings-legend">pane の枠・隙間の太さ</legend>
               <label v-for="c in paneFrameChoices" :key="c.value" class="settings-radio">

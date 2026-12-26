@@ -400,7 +400,7 @@ function onWheel(ev: WheelEvent): void {
     <span v-if="rightText" class="tab-bar-right" aria-hidden="true">{{ rightText }}</span>
     <ViewerTabBar>
       <template #actions>
-        <button data-assistant-action v-if="viewActions" type="button" class="tab-bar-action tab-bar-add-view" :disabled="!currentTab || !!viewers.active" @click="currentTab && view.openDialogWithContext({ kind: 'addView', tabId: currentTab.id })" @keydown="onButtonKeydown">＋作業ビュー</button>
+        <button data-assistant-action v-if="viewActions && settings.workViewButtonVisible" type="button" class="tab-bar-action tab-bar-add-view" :disabled="!currentTab || !!viewers.active" @click="currentTab && view.openDialogWithContext({ kind: 'addView', tabId: currentTab.id })" @keydown="onButtonKeydown">＋作業ビュー</button>
       </template>
     </ViewerTabBar>
   </div>

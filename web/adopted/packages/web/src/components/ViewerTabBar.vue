@@ -4,6 +4,7 @@ import { VIEWER_LABELS, type ViewerTab } from "@sodashitsu/protocol";
 import { useViewerTabsStore } from "../store/viewerTabs.js";
 import { useMachinesStore } from "../store/machines.js";
 import { useViewStore } from "../store/view.js";
+import { useSettingsStore } from "../store/settings.js";
 import { NativeCdpKey, NativeDesktopKey, TerminalRegistryKey } from "../injection.js";
 const registry = inject(TerminalRegistryKey, undefined);
 const desktop = inject(NativeDesktopKey, undefined);
@@ -11,7 +12,8 @@ const cdp = inject(NativeCdpKey, undefined);
 function supported(kind:ViewerTab["kind"]) { void desktop?.stamp.value; void cdp?.stamp.value; return kind === "web-preview" || kind === "desktop" && desktop?.available(machines.selectedId) === true || kind === "vscode" && cdp?.available(machines.selectedId) === true; }
 const tabs = useViewerTabsStore(),
   machines = useMachinesStore(),
-  view = useViewStore();
+  view = useViewStore(),
+  settings = useSettingsStore();
 const menu = ref(false),
   dragged = ref<string>();
 const machineLabel = computed(
@@ -104,7 +106,7 @@ async function close(id: string) {
     </div>
     <div class="viewer-actions">
     <slot name="actions" />
-    <div class="viewer-menu-anchor">
+    <div class="viewer-menu-anchor" v-if="settings.connectionViewButtonVisible">
       <button data-assistant-action
         type="button"
         class="viewer-menu-button"

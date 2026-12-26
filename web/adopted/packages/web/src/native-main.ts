@@ -1238,8 +1238,13 @@ const displayHost: DisplayHost = {
       }
     };
     if (tab.nativeApp && tab.nativeApp.perspective !== "terminal") {
-      void conn
-        .request("tab.set_perspective", { tabId: tab.id, perspective: "terminal" })
+      const expectedTabId = tab.id;
+      const reqId = connection.apps.submit(
+        { kind: "set_perspective", tab_id: expectedTabId, perspective: "terminal" },
+        () => view.tabId === expectedTabId,
+      );
+      void connection.apps
+        .wait(reqId, () => view.tabId === expectedTabId)
         .then(() => nextTick())
         .then(focus)
         .catch(() => undefined);

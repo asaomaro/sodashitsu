@@ -5,6 +5,7 @@ import {
   loadSummarySettings,
   SummarySettingsSchema,
   loadStatuslineSettings,
+  loadSystemFooterSettings,
 } from "@sodashitsu/protocol";
 import {
   loadKeyPrefs,
@@ -62,6 +63,8 @@ export function applyPrefsToStores(pinia: Pinia, raw: Record<string, unknown>): 
   set("keyboardLockInFullscreen", loadKeyboardLockInFullscreen(raw["keyboardLockInFullscreen"]));
   set("paneFrameThickness", loadPaneFrameThickness(raw["paneFrameThickness"]));
   set("viewTitleVisible", raw["viewTitleVisible"] !== false);
+  set("workViewButtonVisible", raw["workViewButtonVisible"] !== false);
+  set("connectionViewButtonVisible", raw["connectionViewButtonVisible"] !== false);
   set("paneAgentNameVisible", loadPaneAgentNameVisible(raw["paneAgentNameVisible"]));
   set("tabBarPosition", loadTabBarPosition(raw["tabBarPosition"]));
   set("tabBarAlways", loadTabBarAlways(raw["tabBarAlways"]));
@@ -87,9 +90,10 @@ export function applyPrefsToStores(pinia: Pinia, raw: Record<string, unknown>): 
   set("keyPrefs", loadKeyPrefs(raw["keys"]));
   set("themeOverrides", loadThemeOverrides(raw["themeOverrides"]));
   set("shellCwdTracking", loadShellCwdTracking(raw["shellCwdTracking"]));
-  set("agentActionSettings", loadAgentActionSettings(raw["agentActionSettings"]));
+  set("agentActionSettings", loadAgentActionSettings(raw["agentActionSettings"], raw["agentHeaderActions"]));
   set("agentHeaderActions", loadAgentHeaderActions(raw["agentHeaderActions"]));
   set("statuslineSettings", loadStatuslineSettings(raw["statuslineSettings"]));
+  set("systemFooterSettings", loadSystemFooterSettings(raw["systemFooterSettings"]));
 
   const view = useViewStore(pinia);
   const agentSort = loadAgentSort(raw);
