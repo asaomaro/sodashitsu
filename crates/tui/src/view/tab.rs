@@ -2601,9 +2601,12 @@ impl Viewer<'_> {
                             && mouse.y < entry.area.row + entry.area.height
                     })
                     .map(|entry| entry.pane)
+                    && self.panes.contains_key(&hit_pane)
                     && self.active != Some(hit_pane)
                 {
                     self.active = Some(hit_pane);
+                    self.require_pane_choice = false;
+                    self.arrangement_stopped_selection = None;
                 }
                 ContextMenuKind::Pane
             };
@@ -3953,6 +3956,7 @@ impl Viewer<'_> {
             self.connection.selection.zoom,
             main_area,
         );
+        crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
         if self
             .boxes
             .iter()
@@ -5754,6 +5758,7 @@ impl Viewer<'_> {
                 self.connection.selection.zoom,
                 main_area,
             );
+            crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
             if self
                 .boxes
                 .iter()

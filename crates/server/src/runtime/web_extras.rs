@@ -594,7 +594,7 @@ async fn post_agent_integration_hook(
     let Ok(grant) = lease.grant(&shared.auth) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    if !grant.normal_session() {
+    if grant.check().is_err() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let install = matches!(
@@ -3636,9 +3636,25 @@ async fn remove_worktree(
     let force = req.force;
     let path_for_git = path.clone();
     let res = tokio::task::spawn_blocking(move || {
+        // Resolve the main repository directory so Windows does not hold an open CWD
+        // handle on the worktree directory being deleted.
+        let repo_cwd = Command::new("git")
+            .arg("-C")
+            .arg(&path_for_git)
+            .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| {
+                let s = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+                let p = PathBuf::from(s);
+                p.parent().map(Path::to_path_buf)
+            })
+            .or_else(|| path_for_git.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| path_for_git.clone());
         let mut cmd = Command::new("git");
         cmd.arg("-C")
-            .arg(&path_for_git)
+            .arg(&repo_cwd)
             .arg("worktree")
             .arg("remove");
         if force {

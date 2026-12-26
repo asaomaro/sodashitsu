@@ -651,7 +651,7 @@ mod tests {
     use serde_json::json;
     #[test]
     fn limited_matchers_and_hook_shapes() {
-        let command = json!({"type":"command","command":"sodactl","args":["agent","report-hook","--engine","claude"]});
+        let command = json!({"type":"command","command":"sodactl agent report-hook --engine claude"});
         let mut hooks = serde_json::Map::new();
         for name in [
             "SessionStart",

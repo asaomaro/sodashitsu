@@ -506,6 +506,8 @@ pub(super) fn output(engine: RunnerKind, bytes: &[u8]) -> Result<Output, Failure
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
     #[tokio::test]
     async fn credential_projection_filters_settings_and_preserves_opaque_auth() {
         use sodashitsu_persist::operation::{OperationPool, Outcome};

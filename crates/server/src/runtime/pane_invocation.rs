@@ -407,7 +407,7 @@ mod linux_endpoint {
         }
     }
 
-    fn peer_is_owner(socket: &UnixStream, expected_uid: u32) -> bool {
+    pub(super) fn peer_is_owner(socket: &UnixStream, expected_uid: u32) -> bool {
         socket
             .peer_cred()
             .is_ok_and(|peer| peer.uid() == expected_uid)

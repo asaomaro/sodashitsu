@@ -120,7 +120,7 @@ function limits(value: unknown): Limits {
   const o = object(value, ['min_columns','max_columns','max_rows','visible_cells','allocated_cells','scrollback']);
   if (integer(o.min_columns, 2, 2) > integer(o.max_columns, 2, 4096)) fail();
   integer(o.max_rows, 1, 4096); integer(o.visible_cells, 2, 1_000_000);
-  integer(o.allocated_cells, 2, 48_000_000); integer(o.scrollback, 0, 10_000);
+  integer(o.allocated_cells, 2, 48_000_000); integer(o.scrollback, 0, 100_000);
   return o as unknown as Limits;
 }
 function hostPalette(value: unknown): HostPalette {

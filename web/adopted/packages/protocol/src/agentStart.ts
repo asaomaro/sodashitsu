@@ -29,6 +29,8 @@ export const AGENT_START_EXECUTABLES: Readonly<Record<string, string>> = Object.
   muse: "muse",
   // 本製品独自（herdr に無い。20261016-bob-shell）。
   bob: "bob",
+  omp: "omp",
+  mastracode: "mastracode",
 });
 
 /**
@@ -46,6 +48,8 @@ export const AGENT_START_LABELS: Readonly<Record<string, string>> = Object.freez
   bob: "Bob Shell",
   agy: "Antigravity CLI",
   muse: "Muse Code",
+  omp: "Oh My Pi",
+  mastracode: "Mastra Code",
 });
 
 export function agentStartLabel(kind: string): string {

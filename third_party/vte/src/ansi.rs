@@ -411,8 +411,11 @@ impl<T: Timeout> Processor<T> {
         H: Handler,
     {
         // Get constraints within which a new escape character might be relevant.
+        // Look back up to 64 bytes so combined DEC private-mode sequences such as
+        // `\x1b[?25;2026l` split across read chunks are never missed.
+        const MAX_SYNC_CSI_LOOKBACK: usize = 64;
         let buffer_len = self.state.sync_state.buffer.len();
-        let start_offset = (buffer_len - new_bytes).saturating_sub(SYNC_ESCAPE_LEN - 1);
+        let start_offset = (buffer_len - new_bytes).saturating_sub(MAX_SYNC_CSI_LOOKBACK - 1);
         let end_offset = buffer_len.saturating_sub(SYNC_ESCAPE_LEN - 1);
         let search_buffer = &self.state.sync_state.buffer[start_offset..end_offset];
 

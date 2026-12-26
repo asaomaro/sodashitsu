@@ -3781,6 +3781,7 @@ mod tests {
             Arc::new(Semaphore::new(2)),
             RenderBudget::default(),
             None,
+            None,
         )
         .await
         .unwrap();
@@ -3824,6 +3825,7 @@ mod tests {
             files,
             Arc::new(Semaphore::new(2)),
             RenderBudget::default(),
+            None,
             None,
         )
         .await

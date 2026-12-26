@@ -470,7 +470,7 @@ export class Client {
     if (host.os !== 'linux' && host.os !== 'windows' && host.os !== 'darwin' && host.os !== 'other') throw new ProtocolError();
     const hostname = host.hostname === null ? null : text(host.hostname, 4096);
     return { server_version: text(value.server_version, 4096), host: { os: host.os, hostname },
-      terminal: { default_scrollback_lines: integer(terminal.default_scrollback_lines, 0, 10000) } };
+      terminal: { default_scrollback_lines: integer(terminal.default_scrollback_lines, 0, 100_000) } };
   }
   async getDesktopSettings():Promise<DesktopSettings> {
     const generation=this.machineOperatorGeneration;
