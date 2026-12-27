@@ -2093,11 +2093,16 @@ impl Viewer<'_> {
                     && hit.is_some()
                     && !app_forward
                     && (mouse.kind == crate::input::scrollback::MouseKind::Wheel
-                        && matches!(mouse.button, 64 | 65)
+                        && mouse.button == 64
                         || mouse.kind == crate::input::scrollback::MouseKind::Down
                             && mouse.button == 0)
             }
             Action::Key(_) if self.context_menu.is_some() => true,
+            Action::Key(_) | Action::Paste(_) | Action::Clipboard
+                if matches!(&self.browse, BrowsePhase::Open(session) if session.wheel_view) =>
+            {
+                false
+            }
             Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
                 let BrowsePhase::Open(session) = &self.browse else {
                     unreachable!()
@@ -2135,7 +2140,7 @@ impl Viewer<'_> {
     }
 
     fn current_mode_badge(&self) -> Option<&'static str> {
-        if matches!(self.browse, BrowsePhase::Open(_)) {
+        if matches!(&self.browse, BrowsePhase::Open(session) if !session.wheel_view) {
             Some("COPY")
         } else if self
             .signals
@@ -2189,6 +2194,7 @@ impl Viewer<'_> {
             gesture_columns: snapshot.header.cols,
             rail_grab: None,
             rail_binding: None,
+            wheel_view: false,
         });
         Ok(true)
     }
@@ -2337,6 +2343,29 @@ impl Viewer<'_> {
                     }
                 }
             }
+            Action::Key(_) | Action::Paste(_) | Action::Clipboard
+                if matches!(&self.browse, BrowsePhase::Open(session) if session.wheel_view) =>
+            {
+                // TS Sodashitsu / herdr: typing while scrolled back returns to the live
+                // view and the input reaches the pane (no copy mode is involved).
+                self.browse = BrowsePhase::Off;
+                self.invalidate_frame();
+                if let Some(exit) = self.redraw().await? {
+                    return Ok(Some(exit));
+                }
+                self.resume_input()?;
+                let pending = self
+                    .signals
+                    .input
+                    .as_ref()
+                    .is_some_and(|input| input.reply_by().is_some());
+                let local = self
+                    .signals
+                    .input
+                    .as_mut()
+                    .and_then(|input| input.route_batch_action(action));
+                return Ok(self.signals.handle_action(local, pending));
+            }
             Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
                 let BrowsePhase::Open(session) = &self.browse else {
                     unreachable!()
@@ -2428,25 +2457,43 @@ impl Viewer<'_> {
     }
 
     fn sidebar_pane_entries(&self) -> Vec<(Uuid, String)> {
-        let mut entries: Vec<(Uuid, String)> = self
-            .boxes
-            .iter()
-            .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
-            .collect();
-        for row in self.connection.visible_waiting_rows() {
-            let pid = row.target.pane_id;
-            if !entries.iter().any(|(id, _)| *id == pid) {
-                let ws_label = self
-                    .connection
-                    .selection
-                    .workspaces
-                    .iter()
-                    .find(|(id, _)| *id == row.target.workspace_id)
-                    .map(|(_, l)| l.as_str())
-                    .unwrap_or("ws");
-                let short_id: String = pid.to_string().chars().take(6).collect();
-                entries.push((pid, format!("{ws_label} #{short_id}")));
+        let mut entries: Vec<(Uuid, String)> = Vec::new();
+        for ws in &self.connection.graph_metadata().snapshot().workspaces {
+            let ws_label = if ws.label.trim().is_empty() {
+                sodashitsu_domain::default_workspace_label(&ws.cwd)
+            } else {
+                ws.label.clone()
+            };
+            for (tab_idx, tab) in ws.tabs.iter().enumerate() {
+                let tab_label = if tab.label.trim().is_empty() {
+                    (tab_idx + 1).to_string()
+                } else {
+                    tab.label.clone()
+                };
+                for pane in &tab.panes {
+                    if pane.content.terminal().is_none() {
+                        continue;
+                    }
+                    let label = if let Some(explicit) = pane
+                        .label
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        format!("{ws_label} {explicit}")
+                    } else {
+                        format!("{ws_label} {tab_label}")
+                    };
+                    entries.push((pane.id, label));
+                }
             }
+        }
+        if entries.is_empty() {
+            entries = self
+                .boxes
+                .iter()
+                .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
+                .collect();
         }
         entries
     }
@@ -3275,6 +3322,43 @@ impl Viewer<'_> {
                             }
                             return Ok(None);
                         }
+                        if let Some(target_tab) = self
+                            .connection
+                            .graph_metadata()
+                            .snapshot()
+                            .workspaces
+                            .iter()
+                            .find_map(|ws| {
+                                ws.tabs.iter().find_map(|t| {
+                                    t.panes.iter().any(|p| p.id == pane_id).then_some(t.id)
+                                })
+                            })
+                        {
+                            self.tab_return = None;
+                            self.suspend_for_switch().await?;
+                            let endpoint = self.endpoint;
+                            let session = self.session;
+                            let mut replacement = None;
+                            let exit = self
+                                .signals
+                                .guard(self.terminal, async {
+                                    replacement =
+                                        Some(endpoint.connect_tab(target_tab, session).await);
+                                    Ok(())
+                                })
+                                .await?;
+                            if exit.is_some() {
+                                return Ok(exit);
+                            }
+                            if let Some(Ok(mut conn)) = replacement {
+                                if conn.selection.is_terminal(pane_id) {
+                                    conn.initial_focus = pane_id;
+                                }
+                                return self.display_tab(conn, true, false).await;
+                            }
+                            self.resume_input()?;
+                            return Ok(None);
+                        }
                         if let Some(target_ws) = self
                             .connection
                             .visible_waiting_rows()
@@ -3661,7 +3745,7 @@ impl Viewer<'_> {
                 }
                 return Ok(None);
             }
-            if !(mouse.kind == MouseKind::Wheel && matches!(mouse.button, 64 | 65)
+            if !(mouse.kind == MouseKind::Wheel && mouse.button == 64
                 || mouse.kind == MouseKind::Down && mouse.button == 0)
             {
                 return Ok(None);
@@ -3669,6 +3753,11 @@ impl Viewer<'_> {
             self.cancel_clipboard_for_browse().await;
             if !self.open_browse()? {
                 return Ok(None);
+            }
+            if mouse.kind == MouseKind::Wheel
+                && let BrowsePhase::Open(session) = &mut self.browse
+            {
+                session.wheel_view = true;
             }
             opened_transiently = true;
         }
@@ -3789,6 +3878,23 @@ impl Viewer<'_> {
                 } else {
                     w.geometry.first_row.saturating_add(3)
                 };
+                let at_bottom = mouse.button == 65
+                    && self
+                        .panes
+                        .get(&w.owner.target.pane_id)
+                        .and_then(|p| p.projection.current())
+                        .is_some_and(|snapshot| {
+                            top >= snapshot
+                                .buffer()
+                                .lines
+                                .len()
+                                .saturating_sub(w.geometry.body.height)
+                        });
+                if at_bottom
+                    && matches!(&self.browse, BrowsePhase::Open(session) if session.wheel_view)
+                {
+                    return self.leave_browse(None).await;
+                }
                 self.apply_browse_command(BrowseCommand::ScrollTo { top })
                     .await
             }

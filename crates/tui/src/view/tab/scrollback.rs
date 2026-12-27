@@ -36,6 +36,11 @@ pub(super) struct BrowseSession {
     pub(super) gesture_columns: usize,
     pub(super) rail_grab: Option<usize>,
     pub(super) rail_binding: Option<(crate::tab_layout::Area, usize)>,
+    /// Opened only by a mouse wheel over a pane that does not request the mouse.
+    /// Matches TS Sodashitsu / herdr: the viewport scrolls without entering copy mode
+    /// (no `COPY` badge); typing returns to the live view and delivers the input, and
+    /// scrolling back to the bottom closes the view.
+    pub(super) wheel_view: bool,
 }
 
 pub(super) enum BrowsePhase {

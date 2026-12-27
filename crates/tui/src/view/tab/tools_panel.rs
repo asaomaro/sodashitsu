@@ -109,7 +109,7 @@ const SETTINGS_SECTIONS: [&str; 6] = [
     "エージェント連携",
 ];
 
-const THEME_IDS: [(&str, &str); 17] = [
+const THEME_IDS: [(&str, &str); 19] = [
     ("dracula", "Dracula (暗)"),
     ("tokyo-night", "Tokyo Night (暗)"),
     ("catppuccin", "Catppuccin Mocha (暗)"),
@@ -127,13 +127,15 @@ const THEME_IDS: [(&str, &str); 17] = [
     ("solarized-light", "Solarized Light (明)"),
     ("kanagawa-lotus", "Kanagawa Lotus (明)"),
     ("rose-pine-dawn", "Rosé Pine Dawn (明)"),
+    ("sodashitsu-assistant", "Sodashitsu (明)"),
+    ("sodashitsu-assistant-dark", "Sodashitsu Dark (暗)"),
 ];
 
 impl PanelState {
     fn settings_row_count(&self) -> usize {
         match self.settings_section % SETTINGS_SECTIONS.len() {
             0 => 9,  // TUI/Display (+paneGaps)
-            1 => 18, // transparentBg + 17 themes
+            1 => 20, // transparentBg + 19 themes
             2 => 5,  // Notify (toast/desktop/sound) + copyOnSelect + confirmClose
             3 => 11, // 10 desktop sharing toggles + endpoint auth
             4 => 3,  // VSCode sharing

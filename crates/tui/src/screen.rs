@@ -62,7 +62,7 @@ pub(crate) fn refresh_heading(size: Size, heading: &str) -> String {
 // persisted in `~/.local/state/sodashitsu-rust/tui-state.json`.
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering as AtomicOrdering};
 
-pub const THEME_COUNT: u8 = 17;
+pub const THEME_COUNT: u8 = 19;
 
 static ACTIVE_THEME: AtomicU8 = AtomicU8::new(0);
 static TRANSPARENT_BG: AtomicBool = AtomicBool::new(false);
@@ -133,6 +133,8 @@ pub fn theme_index_by_name(name: &str) -> Option<u8> {
         "solarized-light" => Some(14),
         "kanagawa-lotus" => Some(15),
         "rose-pine-dawn" => Some(16),
+        "sodashitsu-assistant" => Some(17),
+        "sodashitsu-assistant-dark" => Some(18),
         _ => None,
     }
 }
@@ -876,6 +878,26 @@ fn theme_palette_spec(index: u8) -> TuiPalette {
             fg: "\x1b[38;2;87;82;121m", idle_fg: "\x1b[38;2;121;117;147m",
             done_fg: "\x1b[38;2;40;105;131m", blocked_fg: "\x1b[38;2;180;99;122m",
             working_fg: "\x1b[38;2;234;157;52m", pane_bg_rgb: [250, 244, 237], pane_fg_rgb: [87, 82, 121],
+        },
+        17 => TuiPalette {
+            id: "sodashitsu-assistant", name: "Sodashitsu",
+            bg: "\x1b[48;2;251;248;240m", menu_bg: "\x1b[48;2;248;245;236m",
+            solid_bg: "\x1b[48;2;251;248;240m", solid_menu_bg: "\x1b[48;2;248;245;236m",
+            active_bg: "\x1b[48;2;229;220;198m", accent_bg: "\x1b[48;2;201;166;79m",
+            accent_fg: "\x1b[38;2;134;98;15m", border_fg: "\x1b[38;2;217;209;189m",
+            fg: "\x1b[38;2;23;36;56m", idle_fg: "\x1b[38;2;82;101;122m",
+            done_fg: "\x1b[38;2;35;111;67m", blocked_fg: "\x1b[38;2;163;47;56m",
+            working_fg: "\x1b[38;2;134;98;15m", pane_bg_rgb: [251, 248, 240], pane_fg_rgb: [23, 36, 56],
+        },
+        18 => TuiPalette {
+            id: "sodashitsu-assistant-dark", name: "Sodashitsu Dark",
+            bg: "\x1b[48;2;23;36;56m", menu_bg: "\x1b[48;2;20;33;54m",
+            solid_bg: "\x1b[48;2;23;36;56m", solid_menu_bg: "\x1b[48;2;20;33;54m",
+            active_bg: "\x1b[48;2;38;60;86m", accent_bg: "\x1b[48;2;201;166;79m",
+            accent_fg: "\x1b[38;2;229;190;97m", border_fg: "\x1b[38;2;38;60;86m",
+            fg: "\x1b[38;2;237;243;250m", idle_fg: "\x1b[38;2;134;155;180m",
+            done_fg: "\x1b[38;2;142;215;166m", blocked_fg: "\x1b[38;2;255;155;155m",
+            working_fg: "\x1b[38;2;229;190;97m", pane_bg_rgb: [23, 36, 56], pane_fg_rgb: [237, 243, 250],
         },
         _ => TuiPalette {
             id: "dracula", name: "Dracula",
