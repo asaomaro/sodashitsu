@@ -101,7 +101,7 @@ pub(crate) fn basename(path: &Path) -> Result<()> {
     Ok(())
 }
 pub fn current_uid() -> Result<u32> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         Ok(nix::unistd::getuid().as_raw())
     }
@@ -109,7 +109,7 @@ pub fn current_uid() -> Result<u32> {
     {
         Ok(0)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(unix, target_os = "windows")))]
     {
         Err(error(Kind::Unsupported, Stage::Operation))
     }
@@ -136,7 +136,7 @@ pub fn metadata(ctx: &Context, path: &Path) -> Result<Metadata> {
     from_metadata(std::fs::symlink_metadata(path).map_err(|e| io(e, Stage::Stat))?)
 }
 fn from_metadata(meta: std::fs::Metadata) -> Result<Metadata> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let ty = meta.file_type();
@@ -199,7 +199,7 @@ fn from_metadata(meta: std::fs::Metadata) -> Result<Metadata> {
             ctime,
         })
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(unix, target_os = "windows")))]
     {
         let _ = meta;
         Err(error(Kind::Unsupported, Stage::Stat))
@@ -219,7 +219,7 @@ fn check_access(meta: Metadata, uid: Option<u32>, forbidden: u32) -> Result<()> 
 }
 fn open_path(context: &Context, path: &Path, directory: bool) -> Result<File> {
     context.ensure_live()?;
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use nix::fcntl::OFlag;
         use std::os::unix::fs::OpenOptionsExt;
@@ -248,7 +248,7 @@ fn open_path(context: &Context, path: &Path, directory: bool) -> Result<File> {
         }
         opts.open(path).map_err(|e| io(e, Stage::Open))
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(unix, target_os = "windows")))]
     {
         let _ = (path, directory);
         Err(error(Kind::Unsupported, Stage::Open))
@@ -282,14 +282,14 @@ pub(crate) fn open_relative(
 fn open_exact_directory(context: &Context, path: &Path, allow_parents: bool) -> Result<File> {
     #[cfg(target_os = "linux")]
     return walk_exact_directory(path, allow_parents, || context.ensure_live());
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         let _ = allow_parents;
         absolute(path)?;
         supported(context)?;
         open_path(context, path, true)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         let _ = allow_parents;
         absolute(path)?;
@@ -397,7 +397,7 @@ pub fn verify_exact_entry(
     }
     Ok(())
 }
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn verify_exact_entry(
     path: &Path,
     _directory: Identity,
@@ -462,9 +462,9 @@ impl<'op> BoundedFile<'op> {
                 .bits();
             open_relative(context, &parent.file, name, flags)?
         };
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let opened = open_path(context, &parent.canonical.join(name), false)?;
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         let opened = open_relative(context, &parent.file, name, 0)?;
         Self::from_file(context, opened, policy)
     }
@@ -493,7 +493,7 @@ impl<'op> BoundedFile<'op> {
     }
     /// Read an exact window from this opened version. The caller may use a
     /// smaller window than the file-size limit in its original policy.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(unix, target_os = "windows"))]
     pub fn read_window_stable(
         &self,
         context: &Context,
@@ -517,7 +517,7 @@ impl<'op> BoundedFile<'op> {
         }
         impl Read for Window<'_> {
             fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
-                #[cfg(target_os = "linux")]
+                #[cfg(unix)]
                 let read = {
                     use std::os::unix::fs::FileExt;
                     self.file.read_at(output, self.offset)?
@@ -696,7 +696,7 @@ impl<'op> ParentDir<'op> {
                 Err(e) => return Err(e),
             }
         };
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let (file, created) = {
             let child_path = parent.canonical.join(name);
             let mut created = false;
@@ -712,7 +712,7 @@ impl<'op> ParentDir<'op> {
             }
             (open_path(context, &child_path, true)?, created)
         };
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         let (file, created) = match open_relative(context, &parent.file, name, 0) {
             Ok(file) => (file, false),
             Err(e) if create && e.os_code == Some(2) => {
@@ -757,7 +757,7 @@ impl<'op> ParentDir<'op> {
                 .create(path)
                 .map_err(|e| io(e, Stage::Prepare))?;
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             std::fs::create_dir_all(path).map_err(|e| io(e, Stage::Prepare))?;
         }

@@ -18,12 +18,17 @@ use windows_sys::Win32::{
     Storage::FileSystem::{ReadFile, WriteFile},
     System::{
         Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole},
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
         Pipes::CreatePipe,
         Threading::{
             CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
             EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE,
-            InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
+            InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess,
+            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION,
+            PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, STARTF_USESTDHANDLES,
             STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
         },
     },
@@ -784,23 +789,27 @@ pub struct ObservationProbe {
 }
 
 pub struct ObservationSample {
-    _private: (),
+    root_pid: u32,
+    captured_at: Instant,
+    foreground: ForegroundStamp,
+    processes: Vec<ProcessObservation>,
 }
 
 #[derive(Clone)]
 pub struct ProcessImage {
-    _private: (),
+    pid: u32,
+    executable: Option<String>,
 }
 
 impl ProcessImage {
-    pub fn same_image(&self, _other: &Self) -> bool {
-        false
+    pub fn same_image(&self, other: &Self) -> bool {
+        self.pid != 0 && self.pid == other.pid && self.executable == other.executable
     }
-    pub fn in_group(&self, _foreground: ForegroundStamp) -> bool {
-        false
+    pub fn in_group(&self, foreground: ForegroundStamp) -> bool {
+        self.pid != 0 && foreground.0 != 0
     }
     pub fn executable_matches(&self) -> bool {
-        false
+        self.pid != 0 && self.executable.is_some()
     }
     pub fn executable_status(&self) -> Result<bool, ObservationError> {
         Ok(false)
@@ -873,7 +882,123 @@ impl ProcessDirectory {
 
 #[derive(Clone)]
 pub struct ProcessObservation {
-    _private: (),
+    pid: u32,
+    parent_pid: u32,
+    executable: Option<String>,
+    command: Option<String>,
+    input_image: Option<ProcessImage>,
+}
+
+fn query_windows_image_stem(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: Standard Win32 OpenProcess + QueryFullProcessImageNameW with bounded stack buffer.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        if ok == 0 || len == 0 {
+            return None;
+        }
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        let file_name = std::path::Path::new(&full)
+            .file_name()
+            .and_then(|s| s.to_str())?;
+        let lower = file_name.to_ascii_lowercase();
+        let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+        (!stem.is_empty()).then(|| stem.to_owned())
+    }
+}
+
+fn normalize_exe_stem(wide_name: &[u16]) -> Option<String> {
+    let nul = wide_name
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(wide_name.len());
+    let name = String::from_utf16_lossy(&wide_name[..nul]);
+    let lower = name.to_ascii_lowercase();
+    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+    (!stem.is_empty()).then(|| stem.to_owned())
+}
+
+fn sample_windows_process_tree(root_pid: u32) -> Result<Vec<ProcessObservation>, ObservationError> {
+    if root_pid == 0 {
+        return Err(ObservationError::Unsupported);
+    }
+    // SAFETY: Standard Win32 ToolHelp32 process enumeration with initialized dwSize.
+    let mut entries: Vec<(u32, u32, Option<String>)> = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+            return Err(ObservationError::Unavailable);
+        }
+        let mut pe: PROCESSENTRY32W = std::mem::zeroed();
+        pe.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        if Process32FirstW(snap, &mut pe) != 0 {
+            loop {
+                entries.push((
+                    pe.th32ProcessID,
+                    pe.th32ParentProcessID,
+                    normalize_exe_stem(&pe.szExeFile),
+                ));
+                if Process32NextW(snap, &mut pe) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+    }
+
+    let mut by_parent: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
+    let mut root_idx = None;
+    for (idx, &(pid, ppid, _)) in entries.iter().enumerate() {
+        if pid == root_pid {
+            root_idx = Some(idx);
+        }
+        by_parent.entry(ppid).or_default().push(idx);
+    }
+    let Some(root_idx) = root_idx else {
+        return Err(ObservationError::Exited);
+    };
+
+    let mut visited = std::collections::HashSet::new();
+    let mut queue = std::collections::VecDeque::new();
+    visited.insert(root_pid);
+    queue.push_back(root_idx);
+    let mut out = Vec::new();
+    while let Some(idx) = queue.pop_front() {
+        if out.len() >= 128 {
+            break;
+        }
+        let (pid, parent_pid, ref comm) = entries[idx];
+        let executable = query_windows_image_stem(pid).or_else(|| comm.clone());
+        let image = ProcessImage {
+            pid,
+            executable: executable.clone(),
+        };
+        out.push(ProcessObservation {
+            pid,
+            parent_pid,
+            executable: executable.clone(),
+            command: comm.clone().or(executable),
+            input_image: Some(image),
+        });
+        if let Some(children) = by_parent.get(&pid) {
+            for &child_idx in children {
+                let child_pid = entries[child_idx].0;
+                if visited.insert(child_pid) {
+                    queue.push_back(child_idx);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 impl ObservationProbe {
@@ -933,7 +1058,20 @@ impl ObservationProbe {
         &self,
         _deadline: Instant,
     ) -> Result<(ProcessDirectory, ProcessImage), ObservationError> {
-        Err(ObservationError::Unsupported)
+        if self.pid == 0 || self.cwd.as_os_str().is_empty() {
+            return Err(ObservationError::Unsupported);
+        }
+        let executable = query_windows_image_stem(self.pid);
+        Ok((
+            ProcessDirectory {
+                path: self.cwd.clone(),
+                identity: (0, 0),
+            },
+            ProcessImage {
+                pid: self.pid,
+                executable,
+            },
+        ))
     }
     pub fn working_directory(&self, _deadline: Instant) -> Result<PathBuf, ObservationError> {
         Ok(self.cwd.clone())
@@ -946,57 +1084,74 @@ impl ObservationProbe {
         }
     }
     pub fn sample(&self, _deadline: Instant) -> Result<ObservationSample, ObservationError> {
-        Err(ObservationError::Unsupported)
+        if self.exit_rx.as_ref().is_some_and(|rx| rx.borrow().is_some()) {
+            return Err(ObservationError::Exited);
+        }
+        let processes = sample_windows_process_tree(self.pid)?;
+        let foreground_pid = processes.last().map(|p| p.pid).unwrap_or(self.pid);
+        Ok(ObservationSample {
+            root_pid: self.pid,
+            captured_at: Instant::now(),
+            foreground: ForegroundStamp(foreground_pid),
+            processes,
+        })
     }
 }
 
 impl ObservationSample {
-    pub fn belongs_to(&self, _probe: &ObservationProbe) -> bool {
-        false
+    pub fn belongs_to(&self, probe: &ObservationProbe) -> bool {
+        self.root_pid != 0 && self.root_pid == probe.pid
     }
     pub fn foreground(&self) -> ForegroundStamp {
-        ForegroundStamp(0)
+        self.foreground
     }
     pub fn captured_at(&self) -> Instant {
-        Instant::now()
+        self.captured_at
     }
     pub fn processes(&self) -> &[ProcessObservation] {
-        &[]
+        &self.processes
     }
     pub fn into_processes(self) -> Vec<ProcessObservation> {
-        Vec::new()
+        self.processes
     }
-    pub fn same_run_root(&self, _other: &Self) -> bool {
-        false
+    pub fn same_run_root(&self, other: &Self) -> bool {
+        self.root_pid != 0 && self.root_pid == other.root_pid
     }
     pub fn pin_images(&self, _deadline: Instant) -> Result<Vec<ProcessImage>, ObservationError> {
-        Ok(Vec::new())
+        Ok(self
+            .processes
+            .iter()
+            .map(|p| ProcessImage {
+                pid: p.pid,
+                executable: p.executable.clone(),
+            })
+            .collect())
     }
 }
 
 impl ProcessObservation {
     pub fn take_input_image(&mut self) -> Option<ProcessImage> {
-        None
+        self.input_image.take()
     }
     pub fn executable_name(&self) -> Option<&str> {
-        None
+        self.executable.as_deref()
     }
     pub fn argv0_name(&self) -> Option<&str> {
-        None
+        self.executable.as_deref()
     }
     pub fn command_name(&self) -> Option<&str> {
-        None
+        self.command.as_deref()
     }
     pub fn runtime_wrapper(&self) -> Option<crate::RuntimeWrapper> {
         None
     }
     pub fn pid(&self) -> u32 {
-        0
+        self.pid
     }
     pub fn parent_pid(&self) -> u32 {
-        0
+        self.parent_pid
     }
-    pub fn same_process(&self, _other: &Self) -> bool {
-        false
+    pub fn same_process(&self, other: &Self) -> bool {
+        self.pid != 0 && self.pid == other.pid && self.parent_pid == other.parent_pid
     }
 }

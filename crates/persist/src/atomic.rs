@@ -652,7 +652,7 @@ mod linux {
 pub use linux::{PreparedStream, PreparedWrite, StreamPlacement, reclaim_staging};
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{identity_at, os, random_name};
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 mod windows {
     use super::*;
     use std::io::Write;
@@ -1056,12 +1056,12 @@ mod windows {
         }
     }
 }
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub use windows::{
     PreparedDirectory, PreparedStream, PreparedWrite, StreamPlacement, is_staging_directory,
     reclaim_staging, remove_empty_private_directory,
 };
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 mod unsupported {
     use super::*;
     pub struct PreparedWrite<'op>(std::marker::PhantomData<&'op Context>);
@@ -1139,5 +1139,5 @@ mod unsupported {
         }
     }
 }
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub use unsupported::PreparedWrite;

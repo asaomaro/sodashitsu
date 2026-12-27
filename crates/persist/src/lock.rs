@@ -487,13 +487,13 @@ mod linux {
 }
 #[cfg(target_os = "linux")]
 pub use linux::LockLease;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub struct LockLease<'op> {
     context: &'op Context,
     lock_path: std::path::PathBuf,
     released: bool,
 }
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 impl<'op> LockLease<'op> {
     pub fn acquire(
         context: &'op Context,
@@ -548,7 +548,7 @@ impl<'op> LockLease<'op> {
         Ok(())
     }
 }
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 impl Drop for LockLease<'_> {
     fn drop(&mut self) {
         if !self.released {
@@ -556,9 +556,9 @@ impl Drop for LockLease<'_> {
         }
     }
 }
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub struct LockLease<'op>(std::marker::PhantomData<&'op Context>);
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 impl<'op> LockLease<'op> {
     pub fn acquire(
         _: &'op Context,

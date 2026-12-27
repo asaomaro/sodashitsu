@@ -243,12 +243,12 @@ impl<'op> ParentDir<'op> {
             let entry = open_relative(context, &self.file, name, flags)?;
             descriptor_metadata(&entry)?
         };
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let metadata = {
             let target = self.canonical.join(name);
             from_metadata(std::fs::symlink_metadata(&target).map_err(|e| io(e, Stage::Stat))?)?
         };
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         let metadata = {
             let entry = open_relative(context, &self.file, name, 0)?;
             descriptor_metadata(&entry)?
@@ -374,7 +374,7 @@ impl<'op> ParentDir<'op> {
             self.verify_current(context)?;
             Ok(result)
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             let mut result = DirectoryNames {
                 names: Vec::new(),
@@ -414,7 +414,7 @@ impl<'op> ParentDir<'op> {
             self.verify_current(context)?;
             Ok(result)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         {
             let _ = (cutoff, exclude);
             Err(error(Kind::Unsupported, Stage::Read))

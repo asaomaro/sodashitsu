@@ -116,7 +116,7 @@ impl ParentDir<'_> {
             unlinkat(&self.file, name, UnlinkatFlags::NoRemoveDir)
                 .map_err(|error| crate::atomic::os(error, Stage::Cleanup))
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             let target = self.path().join(name);
             let meta = std::fs::symlink_metadata(&target)
@@ -127,7 +127,7 @@ impl ParentDir<'_> {
             context.ensure_live()?;
             std::fs::remove_file(&target).map_err(|e| file::io(e, Stage::Cleanup))
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         {
             let _ = expected;
             Err(Error::new(Kind::Unsupported, Stage::Cleanup))
@@ -184,7 +184,7 @@ impl ParentDir<'_> {
             }
             Ok(result)
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             let mut result = Vec::new();
             for entry in std::fs::read_dir(self.path()).map_err(|e| file::io(e, Stage::Read))? {
@@ -205,7 +205,7 @@ impl ParentDir<'_> {
             result.sort();
             Ok(result)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         Err(Error::new(Kind::Unsupported, Stage::Read))
     }
 }
@@ -329,7 +329,7 @@ fn create(
         owned.keep = true;
         Ok(meta)
     }
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         use std::io::Write;
         let _ = executable;
@@ -352,7 +352,7 @@ fn create(
         }
         file::descriptor_metadata(&file)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         let _ = (executable, after_open);
         Err(Error::new(Kind::Unsupported, Stage::Prepare))

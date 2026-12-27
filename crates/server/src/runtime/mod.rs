@@ -139,7 +139,11 @@ pub(super) fn allow_lan_http_enabled(state_dir: &std::path::Path) -> bool {
 
 impl Config {
     fn validate(&self) -> Result<()> {
-        if !cfg!(any(target_os = "linux", target_os = "windows")) {
+        if !cfg!(any(
+            target_os = "linux",
+            target_os = "windows",
+            target_os = "macos"
+        )) {
             return Err(Error::Unsupported);
         }
         if !self.state_dir.is_absolute()
