@@ -106,10 +106,11 @@ pub fn parse_request(text: &str) -> Result<Request, RequestError> {
             _ => Err(RequestError::Id),
         })
         .transpose()?;
-    let params = object.remove("params");
-    if params.as_ref().is_some_and(|v| !v.is_object()) {
-        return Err(RequestError::Params);
-    }
+    let params = match object.remove("params") {
+        None | Some(Value::Null) => None,
+        Some(v) if v.is_object() => Some(v),
+        Some(_) => return Err(RequestError::Params),
+    };
     if !object.is_empty() {
         return Err(RequestError::Shape);
     }

@@ -842,7 +842,7 @@ fn route_key(
                 b"[" if tab_action_allowed => Some(Action::BrowseOpen),
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
                 b"w" if tab_action_allowed => Some(Action::LocalWorkspace(LocalWorkspaceKey::Open)),
-                b"b" if tab_action_allowed => Some(Action::LocalWork(LocalWorkspaceKey::Open)),
+                b"W" if tab_action_allowed => Some(Action::LocalWork(LocalWorkspaceKey::Open)),
                 b"i" if tab_action_allowed => {
                     Some(Action::LocalInspection(LocalWorkspaceKey::Open))
                 }

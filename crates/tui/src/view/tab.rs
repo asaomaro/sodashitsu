@@ -2086,7 +2086,6 @@ impl Viewer<'_> {
                     && !mouse.modifiers.shift
                     && ((w.modes.mouse_click || w.modes.mouse_drag || w.modes.mouse_motion)
                         || (w.owner.buffer == crate::scrollback::BufferKind::Alternate
-                            && w.modes.alternate_scroll
                             && mouse.kind == crate::input::scrollback::MouseKind::Wheel
                             && matches!(mouse.button, 64 | 65)));
                 matches!(self.browse, BrowsePhase::Off)
@@ -3684,7 +3683,6 @@ impl Viewer<'_> {
         if matches!(self.browse, BrowsePhase::Off) {
             let app = w.modes.mouse_click || w.modes.mouse_drag || w.modes.mouse_motion;
             let alternate_wheel = w.owner.buffer == crate::scrollback::BufferKind::Alternate
-                && w.modes.alternate_scroll
                 && mouse.kind == MouseKind::Wheel
                 && matches!(mouse.button, 64 | 65);
             if (app || alternate_wheel)
@@ -5886,7 +5884,6 @@ impl Viewer<'_> {
             if valid {
                 let alternate_wheel = mouse.owner.buffer
                     == crate::scrollback::BufferKind::Alternate
-                    && mouse.modes.alternate_scroll
                     && !mouse.modes.mouse_click
                     && !mouse.modes.mouse_motion
                     && !mouse.modes.mouse_drag

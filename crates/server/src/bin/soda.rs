@@ -177,7 +177,7 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
             "127.0.0.1:0".parse().unwrap()
         }
     });
-    if tls.is_none() && !listen.ip().is_loopback() {
+    if tls.is_none() && !listen.ip().is_loopback() && !allow_lan_http {
         return Err(());
     }
     Ok(if serve {
@@ -410,9 +410,43 @@ fn main() -> ExitCode {
             })
             .unwrap_or_else(|| std::env::temp_dir().join("sodashitsu-rust"));
         let sub = options.first().and_then(|s| s.to_str()).unwrap_or("");
-        let state_dir = match options.get(1..) {
-            Some([flag, dir]) if flag == "--state-dir" => PathBuf::from(dir),
-            _ => default_dir,
+        let mut session_name: Option<String> = None;
+        let mut state_dir = default_dir;
+        let mut rest = options.get(1..).unwrap_or(&[]).iter();
+        while let Some(arg) = rest.next() {
+            if arg == "--state-dir" {
+                let Some(dir) = rest.next() else {
+                    eprintln!("Usage: soda session list|stop|delete [NAME] [--state-dir ABS]");
+                    return ExitCode::from(2);
+                };
+                state_dir = PathBuf::from(dir);
+            } else if arg == "--json" {
+                // JSON output is already the default format.
+            } else if session_name.is_none()
+                && let Some(s) = arg.to_str()
+                && !s.starts_with('-')
+            {
+                session_name = Some(s.to_owned());
+            } else {
+                eprintln!("Usage: soda session list|stop|delete [NAME] [--state-dir ABS]");
+                return ExitCode::from(2);
+            }
+        }
+        let target_dir = match session_name.as_deref() {
+            None | Some("default") => state_dir.clone(),
+            Some(name)
+                if !name.is_empty()
+                    && name.len() <= 64
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') =>
+            {
+                state_dir.join("sessions").join(name)
+            }
+            Some(_) => {
+                eprintln!("soda: invalid session name");
+                return ExitCode::from(2);
+            }
         };
         if sub == "list" {
             let mut items = Vec::new();
@@ -442,7 +476,7 @@ fn main() -> ExitCode {
             println!("{}", serde_json::json!({ "sessions": items }));
             return ExitCode::SUCCESS;
         } else if sub == "stop" {
-            if let Ok(bytes) = std::fs::read(state_dir.join("serve.json"))
+            if let Ok(bytes) = std::fs::read(target_dir.join("serve.json"))
                 && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
                 && let Some(pid) = val.get("pid").and_then(serde_json::Value::as_i64)
             {
@@ -467,8 +501,27 @@ fn main() -> ExitCode {
             }
             eprintln!("soda: no running session recorded in serve.json");
             return ExitCode::from(1);
+        } else if sub == "delete" {
+            let Some(name) = session_name.as_deref() else {
+                eprintln!("Usage: soda session delete NAME [--state-dir ABS]");
+                return ExitCode::from(2);
+            };
+            if name == "default" {
+                eprintln!("soda: cannot delete the default session");
+                return ExitCode::from(2);
+            }
+            if !target_dir.exists() {
+                eprintln!("soda: session '{name}' not found");
+                return ExitCode::from(1);
+            }
+            if let Err(err) = std::fs::remove_dir_all(&target_dir) {
+                eprintln!("soda: failed to delete session '{name}': {err}");
+                return ExitCode::from(1);
+            }
+            println!("{}", serde_json::json!({ "deleted": true, "name": name }));
+            return ExitCode::SUCCESS;
         }
-        eprintln!("Usage: soda session list|stop [--state-dir ABS]");
+        eprintln!("Usage: soda session list|stop|delete [NAME] [--state-dir ABS]");
         return ExitCode::from(2);
     }
     if let Some((command, options)) = args.split_first()
