@@ -18,8 +18,9 @@ mod voice;
 #[allow(dead_code, unused_imports)]
 mod win_tui;
 
-const USAGE: &str = "Usage: soda [--state-dir ABS]\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN.";
+const USAGE: &str = "Usage: soda [--state-dir ABS]\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--allow-lan-http] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN unless --allow-lan-http is set.";
 struct ServeOverrides {
+    allow_lan_http: bool,
     extra_origins: Vec<String>,
     shell: Option<String>,
     scrollback: Option<usize>,
@@ -70,6 +71,7 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
     let mut certificate = None;
     let mut private_key = None;
     let mut hosts = Vec::new();
+    let mut allow_lan_http = false;
     let mut extra_origins = Vec::new();
     let mut shell_override: Option<String> = None;
     let mut scrollback_override: Option<usize> = None;
@@ -100,6 +102,9 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
                 continue;
             } else if flag == "--pane-history" {
                 pane_history = true;
+                continue;
+            } else if flag == "--allow-lan-http" {
+                allow_lan_http = true;
                 continue;
             }
         }
@@ -184,6 +189,7 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
             },
             detached,
             overrides: ServeOverrides {
+                allow_lan_http,
                 extra_origins,
                 shell: shell_override,
                 scrollback: scrollback_override,
@@ -267,6 +273,9 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
             }
             if overrides.pane_history {
                 unsafe { std::env::set_var("SODA_PANE_HISTORY", "1") };
+            }
+            if overrides.allow_lan_http {
+                unsafe { std::env::set_var("SODA_ALLOW_LAN_HTTP", "1") };
             }
             let cli_flags_path = config.state_dir.join("desktop-cli-flags.json");
             if overrides.desktop

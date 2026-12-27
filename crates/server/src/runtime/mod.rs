@@ -124,12 +124,28 @@ pub struct Config {
     pub listen: SocketAddr,
     pub tls: Option<TlsConfig>,
 }
+pub(super) fn allow_lan_http_enabled(state_dir: &std::path::Path) -> bool {
+    if std::env::var("SODA_ALLOW_LAN_HTTP")
+        .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    {
+        return true;
+    }
+    std::fs::read(state_dir.join("public-access.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v.get("allowLanHttp").and_then(serde_json::Value::as_bool))
+        .unwrap_or(false)
+}
+
 impl Config {
     fn validate(&self) -> Result<()> {
         if !cfg!(any(target_os = "linux", target_os = "windows")) {
             return Err(Error::Unsupported);
         }
-        if !self.state_dir.is_absolute() || (self.tls.is_none() && !self.listen.ip().is_loopback())
+        if !self.state_dir.is_absolute()
+            || (self.tls.is_none()
+                && !self.listen.ip().is_loopback()
+                && !allow_lan_http_enabled(&self.state_dir))
         {
             return Err(Error::InvalidConfig);
         }

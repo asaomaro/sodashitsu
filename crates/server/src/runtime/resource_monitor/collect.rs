@@ -447,11 +447,19 @@ pub(super) fn sample(
     let cpu_count = std::thread::available_parallelism()
         .ok()
         .and_then(|n| u32::try_from(n.get()).ok());
+    #[cfg(windows)]
     let hostname = std::env::var("COMPUTERNAME")
         .ok()
         .and_then(|v| clean_hostname(&v));
+    #[cfg(all(unix, not(target_os = "linux")))]
+    let hostname = nix::unistd::gethostname()
+        .ok()
+        .and_then(|v| v.into_string().ok())
+        .and_then(|v| clean_hostname(&v));
+    #[cfg(not(any(windows, unix)))]
+    let hostname = None;
     #[cfg(windows)]
-    let (memory_total_bytes, memory_available_bytes, uptime_seconds, cpu) = {
+    let (memory_total_bytes, memory_available_bytes, uptime_seconds, load_average, cpu) = {
         use windows_sys::Win32::Foundation::FILETIME;
         use windows_sys::Win32::System::SystemInformation::{
             GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -477,11 +485,58 @@ pub(super) fn sample(
         } else {
             None
         };
-        (total, avail, uptime, cpu)
+        (total, avail, uptime, None, cpu)
     };
-    #[cfg(not(windows))]
-    let (memory_total_bytes, memory_available_bytes, uptime_seconds, cpu) =
-        (None, None, None, None);
+    #[cfg(target_os = "macos")]
+    let (memory_total_bytes, memory_available_bytes, uptime_seconds, load_average, cpu) = {
+        let mut memsize: u64 = 0;
+        let mut len = std::mem::size_of::<u64>();
+        let total = if unsafe {
+            nix::libc::sysctlbyname(
+                c"hw.memsize".as_ptr(),
+                (&mut memsize as *mut u64).cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        } == 0
+        {
+            bounded_u64(memsize)
+        } else {
+            None
+        };
+        let mut boottime: nix::libc::timeval = unsafe { std::mem::zeroed() };
+        let mut bt_len = std::mem::size_of::<nix::libc::timeval>();
+        let uptime = if unsafe {
+            nix::libc::sysctlbyname(
+                c"kern.boottime".as_ptr(),
+                (&mut boottime as *mut nix::libc::timeval).cast(),
+                &mut bt_len,
+                std::ptr::null_mut(),
+                0,
+            )
+        } == 0
+            && boottime.tv_sec > 0
+        {
+            let now_secs = (sampled_at_ms as f64) / 1000.0;
+            let boot_secs = boottime.tv_sec as f64 + (boottime.tv_usec as f64) / 1_000_000.0;
+            Some((now_secs - boot_secs).max(0.0))
+        } else {
+            None
+        };
+        let mut avgs = [0.0f64; 3];
+        let load = if unsafe { nix::libc::getloadavg(avgs.as_mut_ptr(), 3) } == 3
+            && avgs.iter().all(|v| v.is_finite() && *v >= 0.0)
+        {
+            Some(avgs)
+        } else {
+            None
+        };
+        (total, None, uptime, load, None)
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let (memory_total_bytes, memory_available_bytes, uptime_seconds, load_average, cpu) =
+        (None, None, None, None, None);
     let system = System {
         version: 1,
         sampled_at_ms,
@@ -492,7 +547,7 @@ pub(super) fn sample(
         memory_available_bytes,
         server_rss_bytes: None,
         uptime_seconds,
-        load_average: None,
+        load_average,
         hostname,
         is_wsl: false,
     };

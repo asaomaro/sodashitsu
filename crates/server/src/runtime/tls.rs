@@ -227,9 +227,11 @@ impl Access {
     }
 
     /// Load `allowed-origins.json` (`{"version":1,"origins":[...]}` or `[...]`) from `state_dir`
-    /// when serving HTTP on loopback behind a reverse proxy (Caddy/Tailscale).
+    /// when serving HTTP on loopback behind a reverse proxy (Caddy/Tailscale) or with `--allow-lan-http`.
     pub fn load_allowed_origins_file(&mut self, state_dir: &Path, address: SocketAddr) {
-        if self.secure || !address.ip().is_loopback() {
+        if self.secure
+            || (!address.ip().is_loopback() && !super::allow_lan_http_enabled(state_dir))
+        {
             return;
         }
         let Ok(bytes) = std::fs::read(state_dir.join("allowed-origins.json")) else {

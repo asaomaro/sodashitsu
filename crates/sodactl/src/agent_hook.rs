@@ -257,6 +257,11 @@ mod linux {
                     state: InputActivity::Resumed,
                 })
             }
+            "PreToolUse" if engine == Engine::Claude => Some(Event::InputActivity {
+                engine,
+                session,
+                state: InputActivity::Resumed,
+            }),
             "SubagentStart" | "SubagentStop" if engine == Engine::Claude => {
                 let id = Id::parse(object.get("agent_id")?.as_str()?)?;
                 let event = if name == "SubagentStart" {
