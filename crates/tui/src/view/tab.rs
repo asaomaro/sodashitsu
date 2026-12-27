@@ -6192,6 +6192,9 @@ impl Viewer<'_> {
         if self.layout_pending.is_some() {
             return Ok(());
         }
+        if let Some(active) = self.active {
+            self.connection.queue_agent_display_seen(active);
+        }
         let Some(input) = self.signals.input.as_mut() else {
             return Ok(());
         };

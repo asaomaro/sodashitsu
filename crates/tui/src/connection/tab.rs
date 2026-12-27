@@ -413,6 +413,9 @@ pub(crate) struct TabConnection {
     next_id: u32,
     file_lane: super::dropped_file::FileLane,
     agent_display_states: std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
+    agent_display_done_meta: std::collections::BTreeMap<Uuid, (Uuid, Uuid, Uuid, u64)>,
+    agent_display_seen_queue: std::collections::VecDeque<(Uuid, Uuid, Uuid, Uuid, u64)>,
+    agent_display_seen_pending_id: Option<u32>,
     agent_display_sub_id: Option<Uuid>,
     agent_display_pending_id: Option<u32>,
     agent_display_targets: Vec<(Uuid, Uuid, Uuid)>,
@@ -865,6 +868,9 @@ impl Endpoint {
             next_id: 2,
             file_lane: Default::default(),
             agent_display_states: std::collections::BTreeMap::new(),
+            agent_display_done_meta: std::collections::BTreeMap::new(),
+            agent_display_seen_queue: std::collections::VecDeque::new(),
+            agent_display_seen_pending_id: None,
             agent_display_sub_id: None,
             agent_display_pending_id: None,
             agent_display_targets: Vec::new(),
@@ -945,6 +951,9 @@ pub(crate) fn test_connection(
         next_id: 2,
         file_lane: Default::default(),
         agent_display_states: std::collections::BTreeMap::new(),
+        agent_display_done_meta: std::collections::BTreeMap::new(),
+        agent_display_seen_queue: std::collections::VecDeque::new(),
+        agent_display_seen_pending_id: None,
         agent_display_sub_id: None,
         agent_display_pending_id: None,
         agent_display_targets: Vec::new(),
@@ -1147,6 +1156,56 @@ impl TabConnection {
         targets
     }
 
+    pub(crate) fn queue_agent_display_seen(&mut self, pane_id: Uuid) -> bool {
+        if !self.local || self.agent_display_unsupported {
+            return false;
+        }
+        let Some((ws_id, run_id, instance_id, completion_seq)) =
+            self.agent_display_done_meta.remove(&pane_id)
+        else {
+            return false;
+        };
+        if self.agent_display_states.get(&pane_id) == Some(&crate::screen::AgentDisplayState::Done)
+        {
+            self.agent_display_states
+                .insert(pane_id, crate::screen::AgentDisplayState::Idle);
+        }
+        self.agent_display_seen_queue
+            .push_back((ws_id, pane_id, run_id, instance_id, completion_seq));
+        true
+    }
+
+    fn needs_agent_display_seen(&self) -> bool {
+        self.local
+            && !self.agent_display_unsupported
+            && self.agent_display_seen_pending_id.is_none()
+            && !self.agent_display_seen_queue.is_empty()
+    }
+
+    async fn send_agent_display_seen(&mut self) -> Result<(), Error> {
+        let Some((ws_id, pane_id, run_id, instance_id, completion_seq)) =
+            self.agent_display_seen_queue.pop_front()
+        else {
+            return Ok(());
+        };
+        let id = self.request_id()?;
+        self.send(json!({
+            "id": id,
+            "method": "agent_display_seen",
+            "params": {
+                "workspace_id": ws_id,
+                "pane_id": pane_id,
+                "run_id": run_id,
+                "instance_id": instance_id,
+                "completion_seq": completion_seq,
+            }
+        }))
+        .await?;
+        self.agent_display_seen_pending_id = Some(id);
+        self.next_send = Instant::now() + CONTROL_SPACING;
+        Ok(())
+    }
+
     fn needs_agent_display_watch(&self) -> bool {
         if !self.local || self.agent_display_unsupported || self.agent_display_pending_id.is_some()
         {
@@ -1202,16 +1261,38 @@ impl TabConnection {
                     .and_then(|a| a.get("seen_seq"))
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0);
-                Some(match state {
+                let resolved = match state {
                     "blocked" => AgentDisplayState::Blocked,
                     "working" => AgentDisplayState::Working,
                     "idle" if completion_seq > seen_seq => AgentDisplayState::Done,
                     "idle" => AgentDisplayState::Idle,
                     _ => AgentDisplayState::Unknown,
-                })
+                };
+                if resolved == AgentDisplayState::Done {
+                    if let (Some(ws_id), Some(run_id), Some(inst_id)) = (
+                        row.get("workspace_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| Uuid::parse_str(s).ok()),
+                        row.get("run_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| Uuid::parse_str(s).ok()),
+                        agent
+                            .and_then(|a| a.get("id"))
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| Uuid::parse_str(s).ok()),
+                    ) {
+                        self.agent_display_done_meta
+                            .insert(pane_id, (ws_id, run_id, inst_id, completion_seq));
+                    }
+                } else {
+                    self.agent_display_done_meta.remove(&pane_id);
+                }
+                Some(resolved)
             } else if status == "absent" {
+                self.agent_display_done_meta.remove(&pane_id);
                 None
             } else {
+                self.agent_display_done_meta.remove(&pane_id);
                 Some(AgentDisplayState::Unknown)
             };
             match next {
@@ -1675,6 +1756,7 @@ impl TabConnection {
                                 waiting.can_start() || waiting.decisions.can_progress()
                             })
                             || self.questions.as_ref().is_some_and(Questions::can_progress)
+                            || self.needs_agent_display_seen()
                             || self.needs_agent_display_watch())))
                 .then_some(self.next_send)
             });
@@ -1742,6 +1824,8 @@ impl TabConnection {
             return Ok(());
         } else if self.questions.as_ref().is_some_and(Questions::can_progress) {
             return self.progress_questions().await;
+        } else if self.needs_agent_display_seen() {
+            return self.send_agent_display_seen().await;
         } else if self.needs_agent_display_watch() {
             return self.start_agent_display_watch().await;
         } else {
@@ -1933,6 +2017,11 @@ impl TabConnection {
                         return Ok(TabEvent::InputReply(text));
                     }
                     let id = reply_id(&text)?;
+                    if self.agent_display_seen_pending_id == Some(id) {
+                        self.agent_display_seen_pending_id = None;
+                        let _ = response(&text, id);
+                        continue;
+                    }
                     if self.agent_display_pending_id == Some(id) {
                         self.agent_display_pending_id = None;
                         match response(&text, id) {
