@@ -64,6 +64,7 @@ export interface ViewCommit {
 export class ViewSync {
   private readonly getCellSize: (term: Terminal) => CellSize;
   private lastPayload = "";
+  private lastVisible: { paneId: string; cols: number; rows: number }[] = [];
   /** 今の接続で hello が通っている（`onConnectionOpened` から `onConnectionClosed` まで。D107）。下りている間は何も送らない。 */
   private connectionReady = false;
   /** 今の表示で commit し直す関数（root の `PaneLayout` が付ける。D107）。 */
@@ -99,6 +100,7 @@ export class ViewSync {
     });
 
     const payload = { workspaceId: view.workspaceId, tabId: view.tabId, visible };
+    this.lastVisible = visible.map(({ paneId, cols, rows }) => ({ paneId, cols, rows }));
     const serialized = JSON.stringify(payload);
     if (serialized !== this.lastPayload || this.currentViewListeners.size > 0) {
       this.lastPayload = serialized;
@@ -134,6 +136,18 @@ export class ViewSync {
    */
   invalidateLastPayload(): void {
     this.lastPayload = "";
+  }
+
+  /**
+   * 最後に計測したブラウザ側の表示寸法と、現在受信しているフレームの PTY 寸法が
+   * 1 ペインでも食い違っているか（TUI 等の別クライアントがリサイズした直後か）を返す。
+   */
+  hasSizeMismatch(frameSizeOf: (paneId: string) => { cols: number; rows: number } | undefined): boolean {
+    if (!this.connectionReady || this.lastVisible.length === 0) return false;
+    return this.lastVisible.some(({ paneId, cols, rows }) => {
+      const frame = frameSizeOf(paneId);
+      return frame !== undefined && (frame.cols !== cols || frame.rows !== rows);
+    });
   }
 
   /**

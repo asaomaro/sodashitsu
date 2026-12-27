@@ -1154,6 +1154,25 @@ watch(
   { deep: true },
 );
 window.addEventListener("focus", markVisibleAgentsSeen);
+const syncWebSizeIfChangedElsewhere = (): void => {
+  if (document.hidden) return;
+  if (
+    viewSync.hasSizeMismatch((paneId) => {
+      const frame = connection.painted(paneId);
+      return frame ? { cols: frame.header.cols, rows: frame.header.rows } : undefined;
+    })
+  ) {
+    viewSync.refresh();
+  }
+};
+window.addEventListener("focus", () => {
+  if (!document.hidden) viewSync.refresh();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) viewSync.refresh();
+});
+window.addEventListener("pointerdown", syncWebSizeIfChangedElsewhere, { capture: true, passive: true });
+window.addEventListener("keydown", syncWebSizeIfChangedElsewhere, { capture: true, passive: true });
 
 // ブラウザのタブのタイトル（H14／AC4）：`{hostname}: {workspace}`。どちらか欠けていれば既定の製品名 "Sodashitsu"。
 // 名前付き session はその名前を添える（20260926-named-session-ui の AC3。`documentTitle`）。

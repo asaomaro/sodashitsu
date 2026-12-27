@@ -178,8 +178,8 @@ function remeasureAfterPaint():void {
     measurementFrame=requestAnimationFrame(()=>{measurementFrame=null;if(mounted)resizeCommit.schedule();});
   });
 }
-function onVisible():void {if(!document.hidden){viewSync?.invalidateLastPayload();remeasureAfterPaint();}}
-function onWindowFocus():void {if(!document.hidden){viewSync?.invalidateLastPayload();remeasureAfterPaint();}}
+function onVisible():void {if(!document.hidden){viewSync?.invalidateLastPayload();commitView();remeasureAfterPaint();}}
+function onWindowFocus():void {if(!document.hidden){viewSync?.invalidateLastPayload();commitView();}}
 onMounted(() => {
   mounted = true;
   commitView();
