@@ -763,7 +763,7 @@ impl Observation {
             .as_ref()
             .is_some_and(|t| t.needs_fast_recheck(now))
         {
-            std::time::Duration::from_millis(100)
+            std::time::Duration::from_millis(135)
         } else {
             agents::RUN_INTERVAL
         };

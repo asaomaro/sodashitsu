@@ -383,12 +383,12 @@ impl Tracker {
             .then_some(display.state)
     }
 
-    /// True while inside herdr's 3s startup grace (until the first post-grace evaluation clears it)
-    /// or `working -> plain idle` hold window.
+    /// True while inside herdr's `working -> plain idle` hold window (`pending_idle`).
+    /// Never enabled for `startup_grace` (herdr only uses fast recheck for `pending_idle`).
     pub fn needs_fast_recheck(&self, _now: Instant) -> bool {
         self.display
             .as_ref()
-            .is_some_and(|display| display.pending_idle.is_some() || display.startup_grace)
+            .is_some_and(|display| display.pending_idle.is_some())
     }
 
     pub fn mark_display_seen(&mut self, instance: Uuid, sequence: u64, now: Instant) -> bool {
