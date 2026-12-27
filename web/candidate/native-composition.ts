@@ -154,6 +154,7 @@ export class NativeComposition {
   private displayWatchBusy = false;
   private displayExpiry: ReturnType<typeof setTimeout> | undefined;
   private reports = new Map<string, ConversationSource & { run_id: string; workspace_id: string }>();
+  private readonly reportedMetadata = new Map<string, Record<string, string>>();
   private reportDemand = new Map<string, string>();
   private reportInFlight = 0;
   private reportWatches = new Map<string, { pane: string; run: string; workspace: string; connection: string; id: string; started: boolean }>();
@@ -194,7 +195,7 @@ export class NativeComposition {
         console.error('Candidate phase update failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
-      state: value => { this.state = value; this.workspaceRevision.value++; this.observeWorkspaceEditors(value); for(const observer of this.workspaceObservers)observer(value); this.organization = null; try { this.publish(); this.loadOrganization(value); this.syncReportedPanes(); this.refreshAgentDisplay(); } catch (error) {
+      state: value => { this.state = value; this.workspaceRevision.value++; this.observeWorkspaceEditors(value); for(const observer of this.workspaceObservers)observer(value); this.organization = null; try { this.publish(); this.loadOrganization(value); this.loadReportedMetadata(value); this.syncReportedPanes(); this.refreshAgentDisplay(); } catch (error) {
         console.error('Candidate snapshot projection failed:', error instanceof Error ? error.message : String(error));
         throw error;
       } },
@@ -225,7 +226,7 @@ export class NativeComposition {
     this.port = nativeConnection(this.client, { active, local,
       terminalVisible:()=>{const selected=selection(),tab=this.state?.snapshot.workspaces.find(w=>w.id===selected.workspaceId)?.tabs.find(t=>t.id===selected.tabId);return tab?.app_perspective!=='app';}, frame: pane => this.frames.get(pane), movement,
       organization: () => this.organization?.document === this.state ? this.organization.value : null,
-      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents }) : null,
+      snapshot: () => this.state ? projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents, reportedMetadata: this.reportedMetadata }) : null,
       onReady: () => { for (const pane of this.frames.keys()) this.publishPane(pane); this.viewSettled?.(); },
       onFitChanged: () => this.firstPaint?.(),
       captureDisplaySeen: pane => this.captureDisplaySeen(pane),
@@ -394,7 +395,7 @@ export class NativeComposition {
   private publish(): void {
     const connection = this.client.connectionId;
     if (!connection || !this.state) return;
-    const snapshot = projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents });
+    const snapshot = projectSession(this.state, { ...this.facts, organization: this.organization?.document === this.state ? this.organization.value : null, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents, reportedMetadata: this.reportedMetadata });
     if (this.appliedConnection !== connection) {
       this.appliedConnection = connection;
       this.store.applySnapshot(snapshot, connection);
@@ -408,6 +409,37 @@ export class NativeComposition {
       if (!current()) return;
       this.organization = { document, value }; this.publish();
     }).catch(() => { /* The next snapshot or explicit operation can retry. */ });
+  }
+  private loadReportedMetadata(document: Document): void {
+    const connection = this.client.connectionId;
+    const current = () => !!connection && this.client.connectionId === connection && this.state === document;
+    if (!current()) return;
+    void this.client.apiJson('GET', '/api/v1/metadata/report').then(raw => {
+      if (!current() || !raw || typeof raw !== 'object') return;
+      const items = (raw as { items?: unknown }).items;
+      if (!items || typeof items !== 'object' || Array.isArray(items)) return;
+      const next = new Map<string, Record<string, string>>();
+      for (const [id, obj] of Object.entries(items as Record<string, unknown>)) {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
+        const tokens: Record<string, string> = {};
+        for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+          if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+            tokens[k] = String(v);
+          }
+        }
+        if (Object.keys(tokens).length > 0) next.set(id, tokens);
+      }
+      let changed = next.size !== this.reportedMetadata.size;
+      if (!changed) {
+        for (const [k, v] of next) {
+          if (JSON.stringify(this.reportedMetadata.get(k)) !== JSON.stringify(v)) { changed = true; break; }
+        }
+      }
+      if (!changed) return;
+      this.reportedMetadata.clear();
+      for (const [k, v] of next) this.reportedMetadata.set(k, v);
+      this.publish();
+    }).catch(() => { /* Retry on next state update. */ });
   }
   setAgentDisplayDemand(panes: readonly string[]): void {
     const unique=[...new Set(panes)].slice(0,64);
@@ -642,7 +674,7 @@ export class NativeComposition {
   }
   private publishPane(id: string): void {
     if (!this.client.connectionId || !this.state || this.appliedConnection !== this.client.connectionId) return;
-    const pane = projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents }).panes.find(value => value.id === id);
+    const pane = projectSession(this.state, { ...this.facts, statuses: this.client.statuses, frames: this.frames, reports: this.reports, agentDisplay: this.displayRows, subagents: this.subagents, reportedMetadata: this.reportedMetadata }).panes.find(value => value.id === id);
     if (pane) this.store.updatePane(pane);
   }
   private phase(phase: Phase): void {

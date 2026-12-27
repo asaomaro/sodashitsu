@@ -53,6 +53,7 @@ export interface NativeFacts {
   agentDisplay?: ReadonlyMap<string, DisplayRow>;
   subagents?: ReadonlyMap<string, { instance: string; snapshot: SubagentSnapshot | CodexChildren }>;
   reports?: ReadonlyMap<string, ConversationSource & { run_id: string; workspace_id: string }>;
+  reportedMetadata?: ReadonlyMap<string, Record<string, string>>;
 }
 
 /** A known status takes precedence over any retained frame or display observation. */
@@ -89,6 +90,7 @@ export function projectSession(document: Document, facts: NativeFacts): SessionS
     limits: facts.scrollbackLines === null ? null : { scrollbackLines: facts.scrollbackLines },
     workspaces: native.workspaces.map(w => ({ id: w.id, label: w.label, cwd: w.cwd,
       ...(w.project_dir === null ? {} : { projectDir: w.project_dir }),
+      ...(facts.reportedMetadata?.get(w.id) ? { tokens: facts.reportedMetadata.get(w.id) } : {}),
       tabIds: w.tabs.map(t => t.id), activeTabId: w.active_tab_id, groupId: w.group_id,
       git: (() => { const fact = organization?.workspaces.find(item => item.workspace_id === w.id); return fact ? {
         branch: fact.branch, ahead: null, behind: null, repoKey: fact.repo_key, worktreeKey: fact.worktree_key,
@@ -123,6 +125,7 @@ export function projectSession(document: Document, facts: NativeFacts): SessionS
       const frame = status?.status === 'running' && status.run_id === observed?.header.run_id ? observed : undefined;
       return { id: pane.id, tabId, label: pane.label,
         ...(pane.content.kind==='app' ? {virtual:true as const} : {}),
+        ...(facts.reportedMetadata?.get(pane.id) ? { tokens: facts.reportedMetadata.get(pane.id) } : {}),
         cwd: pane.content.kind === 'terminal' ? pane.content.cwd : null,
         shell: pane.content.kind === 'terminal' ? pane.content.shell : null,
         cols: frame?.header.cols ?? null, rows: frame?.header.rows ?? null,
