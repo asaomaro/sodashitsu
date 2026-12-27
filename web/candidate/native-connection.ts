@@ -343,16 +343,22 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return (await client.apiJson('POST', '/api/v1/machines/delegations/revoke', params ?? {})) as ResultOf<M>;
     }
     if (method === 'desktop.capabilities') {
+      const [settingsRes, endpointRes] = await Promise.all([
+        client.apiJson('GET', '/api/v1/desktop-settings').catch(() => ({})),
+        client.apiJson('GET', '/api/v1/desktop/endpoint/status').catch(() => ({})),
+      ]);
+      const ds = ((settingsRes as Record<string, unknown>)?.settings ?? settingsRes ?? {}) as Record<string, unknown>;
+      const ep = (endpointRes ?? {}) as Record<string, unknown>;
       return {
-        available: true,
-        allowInput: true,
-        endpointRequired: false,
+        available: Boolean(ds.enabled ?? true),
+        allowInput: Boolean(ds.allowInput ?? false),
+        endpointRequired: Boolean(ep.required ?? false),
         deltas: true,
         screen: true,
-        input: true,
-        clipboard: true,
-        audio: true,
-        agent: true,
+        input: Boolean(ds.allowInput ?? false),
+        clipboard: Boolean(ds.allowClipboard ?? false),
+        audio: Boolean(ds.allowSystemAudio ?? ds.allowMicrophone ?? false),
+        agent: Boolean(ds.enabled ?? true),
       } as ResultOf<M>;
     }
     if (method === 'work.export_start') {

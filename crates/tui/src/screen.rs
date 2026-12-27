@@ -1678,6 +1678,44 @@ pub(crate) enum SidebarHit {
     Notifications,
     Collapse,
     ResizeBorder,
+    AgentsDivider,
+}
+
+static SPACES_SPLIT_PCT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(50);
+
+pub(crate) fn set_spaces_split_pct(pct: usize) {
+    SPACES_SPLIT_PCT.store(pct.clamp(20, 80), AtomicOrdering::Relaxed);
+}
+
+fn spaces_max_rows(body_end: usize, spaces_start: usize, has_agents: bool) -> usize {
+    if has_agents && !agents_collapsed() && body_end > spaces_start + 4 {
+        let total = body_end - spaces_start;
+        let pct = SPACES_SPLIT_PCT.load(AtomicOrdering::Relaxed).clamp(20, 80);
+        ((total * pct) / 100).clamp(2, total.saturating_sub(3).max(2))
+    } else {
+        body_end.saturating_sub(spaces_start)
+    }
+}
+
+fn scrollbar_glyph(row_in_view: usize, visible: usize, total: usize, scroll: usize) -> Option<char> {
+    if total <= visible || visible == 0 {
+        return None;
+    }
+    let thumb_len = ((visible * visible) / total).clamp(1, visible);
+    let max_scroll = total - visible;
+    let max_top = visible - thumb_len;
+    let thumb_top = if max_scroll == 0 {
+        0
+    } else {
+        (scroll.min(max_scroll) * max_top + max_scroll / 2) / max_scroll
+    };
+    Some(
+        if row_in_view >= thumb_top && row_in_view < thumb_top + thumb_len {
+            '█'
+        } else {
+            '░'
+        },
+    )
 }
 
 /// Hit-test a click at screen coordinates `(x, y)` inside the left sidebar (expanded or 3-col collapsed strip).
@@ -1800,11 +1838,7 @@ pub(crate) fn sidebar_hit_test(
     }
     let ordered_ws = ordered_workspaces(workspaces);
     let spaces_start = 2usize;
-    let spaces_max = if !panes.is_empty() && !agents_collapsed() && body_end > spaces_start + 4 {
-        ((body_end - spaces_start) / 2).max(2)
-    } else {
-        body_end.saturating_sub(spaces_start)
-    };
+    let spaces_max = spaces_max_rows(body_end, spaces_start, !panes.is_empty());
     let spaces_len = if spaces_collapsed() {
         0
     } else {
@@ -1830,7 +1864,7 @@ pub(crate) fn sidebar_hit_test(
         };
     }
     if !panes.is_empty() && ry == divider_row && ry < body_end {
-        return Some(SidebarHit::ToggleAgents);
+        return Some(SidebarHit::AgentsDivider);
     }
     let ordered_ag = ordered_panes(panes, waiting_panes, agent_states);
     let agents_visible = body_end.saturating_sub(agents_start);
@@ -2091,11 +2125,7 @@ pub(crate) fn paint_sidebar(
             let ordered_ws = ordered_workspaces(workspaces);
             let ordered_ag = ordered_panes(panes, waiting_panes, agent_states);
             let spaces_start = 2usize;
-            let spaces_max = if !ordered_ag.is_empty() && !agents_folded && body_end > spaces_start + 4 {
-                ((body_end - spaces_start) / 2).max(2)
-            } else {
-                body_end.saturating_sub(spaces_start)
-            };
+            let spaces_max = spaces_max_rows(body_end, spaces_start, !ordered_ag.is_empty());
             let spaces_len = if spaces_folded {
                 0
             } else {
@@ -2113,10 +2143,17 @@ pub(crate) fn paint_sidebar(
                 .load(AtomicOrdering::Relaxed)
                 .min(ordered_ag.len().saturating_sub(agents_visible));
             if r >= spaces_start && r < spaces_end {
-                let idx = spaces_scroll + (r - spaces_start);
+                let row_in_view = r - spaces_start;
+                let idx = spaces_scroll + row_in_view;
                 let (id, label) = &ordered_ws[idx];
                 let active = *id == active_workspace;
                 let bg = if active { pal.active_bg } else { pal.menu_bg };
+                let sb_char = scrollbar_glyph(row_in_view, spaces_len, ordered_ws.len(), spaces_scroll);
+                let row_w = if sb_char.is_some() {
+                    inner_w.saturating_sub(1)
+                } else {
+                    inner_w
+                };
                 output.push_str(bg);
                 let ws_state = workspace_states.get(id).copied();
                 if let Some(st) = ws_state {
@@ -2132,7 +2169,7 @@ pub(crate) fn paint_sidebar(
                     } else {
                         output.push_str(pal.idle_fg);
                     }
-                    write_padded(output, label, inner_w.saturating_sub(4));
+                    write_padded(output, label, row_w.saturating_sub(4));
                     output.push_str("\x1b[22m");
                 } else {
                     if active {
@@ -2151,8 +2188,13 @@ pub(crate) fn paint_sidebar(
                         " "
                     };
                     let text = format!("  {prefix} {label}");
-                    write_padded(output, &text, inner_w);
+                    write_padded(output, &text, row_w);
                     output.push_str("\x1b[22m");
+                }
+                if let Some(ch) = sb_char {
+                    output.push_str(pal.menu_bg);
+                    output.push_str(if ch == '█' { pal.accent_fg } else { pal.border_fg });
+                    output.push(ch);
                 }
             } else if !ordered_ag.is_empty() && r == divider_row && r < body_end {
                 output.push_str(pal.menu_bg);
@@ -2183,7 +2225,19 @@ pub(crate) fn paint_sidebar(
                 }
                 output.push_str("\x1b[22m");
             } else if !ordered_ag.is_empty() && !agents_folded && r >= agents_start && r < body_end {
-                if let Some((pane_id, label)) = ordered_ag.get(agents_scroll + (r - agents_start)) {
+                let row_in_view = r - agents_start;
+                let sb_char = scrollbar_glyph(
+                    row_in_view,
+                    agents_visible,
+                    ordered_ag.len(),
+                    agents_scroll,
+                );
+                let row_w = if sb_char.is_some() {
+                    inner_w.saturating_sub(1)
+                } else {
+                    inner_w
+                };
+                if let Some((pane_id, label)) = ordered_ag.get(agents_scroll + row_in_view) {
                     let active = active_pane == Some(*pane_id);
                     let state =
                         resolve_pane_display_state(*pane_id, waiting_panes, agent_states);
@@ -2201,13 +2255,18 @@ pub(crate) fn paint_sidebar(
                     } else {
                         output.push_str(pal.idle_fg);
                     }
-                    write_padded(output, label, inner_w.saturating_sub(4));
+                    write_padded(output, label, row_w.saturating_sub(4));
                     output.push_str("\x1b[22m");
                 } else {
                     output.push_str(pal.menu_bg);
-                    for _ in 0..inner_w {
+                    for _ in 0..row_w {
                         output.push(' ');
                     }
+                }
+                if let Some(ch) = sb_char {
+                    output.push_str(pal.menu_bg);
+                    output.push_str(if ch == '█' { pal.accent_fg } else { pal.border_fg });
+                    output.push(ch);
                 }
             } else {
                 output.push_str(pal.menu_bg);
