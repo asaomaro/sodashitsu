@@ -421,9 +421,19 @@ fn run_node(args: &[OsString]) -> ExitCode {
         Err(_) => return ExitCode::from(1),
     };
     let res: Result<Value, Error> = runtime.block_on(async {
-        let session = client::secret_for_url("SODA_SESSION", Some(base.as_str()))
-            .map_err(|_| Error("not_sent", "authentication_required", 3))?;
-        let http = client::http(ca)
+        let session = match client::secret_for_url("SODA_SESSION", Some(base.as_str())) {
+            Ok(s) => s,
+            Err(_) => {
+                if let Ok(token) = client::secret("SODA_TOKEN") {
+                    client::login_and_cache(&base, ca.clone(), &token)
+                        .await
+                        .map_err(|_| Error("not_sent", "authentication_required", 3))?
+                } else {
+                    return Err(Error("not_sent", "authentication_required", 3));
+                }
+            }
+        };
+        let http = client::http(ca.clone())
             .await
             .map_err(|_| Error("not_sent", "connection_failed", 1))?;
         let endpoint = base
@@ -435,12 +445,38 @@ fn run_node(args: &[OsString]) -> ExitCode {
             "key": key,
         });
         let resp = http
-            .post(endpoint)
+            .post(endpoint.clone())
             .header(reqwest::header::COOKIE, format!("soda_rust_session={session}"))
             .json(&body)
             .send()
             .await
             .map_err(|_| UNKNOWN)?;
+        let resp = if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+            if let Some(store) = client::SessionStore::default_store() {
+                store.clear(base.as_str());
+            }
+            if let Ok(token) = client::secret("SODA_TOKEN") {
+                let fresh = client::login_and_cache(&base, ca, &token)
+                    .await
+                    .map_err(|_| Error("not_sent", "authentication_required", 3))?;
+                http.post(endpoint)
+                    .header(reqwest::header::COOKIE, format!("soda_rust_session={fresh}"))
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|_| UNKNOWN)?
+            } else {
+                return Err(Error("not_sent", "authentication_required", 3));
+            }
+        } else {
+            resp
+        };
+        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(Error("not_sent", "authentication_required", 3));
+        }
+        if resp.status() == reqwest::StatusCode::BAD_REQUEST {
+            return Err(ARG);
+        }
         let bytes = client::bounded_body(resp, 1024 * 1024)
             .await
             .map_err(|_| UNKNOWN)?;

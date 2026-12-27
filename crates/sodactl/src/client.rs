@@ -105,25 +105,35 @@ impl SessionStore {
         }
         let payload = serde_json::to_string_pretty(&serde_json::json!({ "sessions": sessions }))
             .map_err(io::Error::other)?;
-        let tmp = self.path.with_extension(format!("json.tmp.{}", std::process::id()));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&tmp)?;
-            f.write_all(payload.as_bytes())?;
-            f.sync_all()?;
+        static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = self
+            .path
+            .with_extension(format!("json.tmp.{}.{seq}", std::process::id()));
+        let write_res: io::Result<()> = (|| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+                let mut f = std::fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&tmp)?;
+                f.write_all(payload.as_bytes())?;
+                f.sync_all()?;
+                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+            }
+            #[cfg(not(unix))]
+            {
+                std::fs::write(&tmp, payload.as_bytes())?;
+            }
+            std::fs::rename(&tmp, &self.path)?;
+            Ok(())
+        })();
+        if write_res.is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
-        #[cfg(not(unix))]
-        {
-            std::fs::write(&tmp, payload.as_bytes())?;
-        }
-        std::fs::rename(&tmp, &self.path)?;
-        Ok(())
+        write_res
     }
 
     pub(super) fn get(&self, url: &str) -> Option<String> {

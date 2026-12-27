@@ -492,6 +492,7 @@ fn main() -> ExitCode {
             println!("{}", serde_json::json!({ "sessions": items }));
             return ExitCode::SUCCESS;
         } else if sub == "stop" {
+            let parse_pid = |raw: i64| -> Option<i32> { i32::try_from(raw).ok().filter(|&p| p > 0) };
             let pid_alive = |pid: i32| -> bool {
                 #[cfg(unix)]
                 {
@@ -504,40 +505,46 @@ fn main() -> ExitCode {
             };
             if let Ok(bytes) = std::fs::read(target_dir.join("serve.json"))
                 && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
-                && let Some(pid) = val.get("pid").and_then(serde_json::Value::as_i64)
-                && pid > 0
-                && pid_alive(pid as i32)
+                && let Some(raw_pid) = val.get("pid").and_then(serde_json::Value::as_i64)
+                && let Some(pid) = parse_pid(raw_pid)
+                && pid_alive(pid)
             {
                 #[cfg(unix)]
-                {
-                    let upid = nix::unistd::Pid::from_raw(pid as i32);
-                    let _ = nix::sys::signal::kill(upid, nix::sys::signal::Signal::SIGTERM);
+                let stopped = {
+                    let upid = nix::unistd::Pid::from_raw(pid);
+                    if let Err(err) = nix::sys::signal::kill(upid, nix::sys::signal::Signal::SIGTERM)
+                    {
+                        eprintln!("soda: failed to signal pid {pid}: {err}");
+                        return ExitCode::from(1);
+                    }
                     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-                    while pid_alive(pid as i32) && std::time::Instant::now() < deadline {
+                    while pid_alive(pid) && std::time::Instant::now() < deadline {
                         std::thread::sleep(std::time::Duration::from_millis(50));
                     }
-                    if force && pid_alive(pid as i32) {
+                    if force && pid_alive(pid) {
                         let _ = nix::sys::signal::kill(upid, nix::sys::signal::Signal::SIGKILL);
                         std::thread::sleep(std::time::Duration::from_millis(50));
                     }
-                }
+                    !pid_alive(pid)
+                };
                 #[cfg(windows)]
-                {
+                let stopped = {
                     use std::os::windows::process::CommandExt;
-                    let mut cmd = std::process::Command::new("taskkill.exe");
-                    if force {
-                        cmd.arg("/F");
-                    }
-                    let _ = cmd
-                        .args(["/PID", &pid.to_string()])
+                    std::process::Command::new("taskkill.exe")
+                        .args(["/F", "/PID", &pid.to_string()])
                         .creation_flags(0x0800_0000)
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())
-                        .status();
-                }
-                println!("{}", serde_json::json!({ "stopped": true, "pid": pid, "force": force }));
-                return ExitCode::SUCCESS;
+                        .status()
+                        .is_ok_and(|s| s.success())
+                };
+                println!("{}", serde_json::json!({ "stopped": stopped, "pid": pid, "force": force }));
+                return if stopped {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                };
             }
             eprintln!("soda: no running session recorded in serve.json");
             return ExitCode::from(3);
@@ -556,11 +563,11 @@ fn main() -> ExitCode {
             }
             if let Ok(bytes) = std::fs::read(target_dir.join("serve.json"))
                 && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
-                && let Some(pid) = val.get("pid").and_then(serde_json::Value::as_i64)
-                && pid > 0
+                && let Some(raw_pid) = val.get("pid").and_then(serde_json::Value::as_i64)
+                && let Some(pid) = i32::try_from(raw_pid).ok().filter(|&p| p > 0)
             {
                 #[cfg(unix)]
-                let running = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), None).is_ok();
+                let running = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok();
                 #[cfg(not(unix))]
                 let running = false;
                 if running {
@@ -589,8 +596,13 @@ fn main() -> ExitCode {
             [] => {
                 #[cfg(unix)]
                 let dir = std::env::var_os("XDG_STATE_HOME")
+                    .filter(|v| !v.is_empty())
                     .map(PathBuf::from)
-                    .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+                    .or_else(|| {
+                        std::env::var_os("HOME")
+                            .filter(|v| !v.is_empty())
+                            .map(|h| PathBuf::from(h).join(".local/state"))
+                    })
                     .map(|b| b.join("sodashitsu-rust"))
                     .unwrap_or_else(|| PathBuf::from("/tmp/sodashitsu-rust"));
                 #[cfg(not(unix))]
@@ -611,13 +623,14 @@ fn main() -> ExitCode {
         let pid = serve_info
             .as_ref()
             .and_then(|v| v.get("pid"))
-            .and_then(serde_json::Value::as_i64);
+            .and_then(serde_json::Value::as_i64)
+            .and_then(|p| i32::try_from(p).ok())
+            .filter(|&p| p > 0);
         #[cfg(unix)]
-        let alive = pid.is_some_and(|p| {
-            p > 0 && nix::sys::signal::kill(nix::unistd::Pid::from_raw(p as i32), None).is_ok()
-        });
+        let alive =
+            pid.is_some_and(|p| nix::sys::signal::kill(nix::unistd::Pid::from_raw(p), None).is_ok());
         #[cfg(not(unix))]
-        let alive = pid.is_some_and(|p| p > 0);
+        let alive = pid.is_some();
         let sock_path = state_dir.join("handoff.sock");
         let socket_exists = sock_path.exists();
         let supported = cfg!(target_os = "linux");

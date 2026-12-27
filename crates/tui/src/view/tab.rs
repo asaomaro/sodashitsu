@@ -1736,7 +1736,12 @@ impl Viewer<'_> {
                 && self.context_menu.is_none()
                 && matches!(self.browse, BrowsePhase::Off))
             .then(|| self.last_spinner_tick + Duration::from_millis(90));
-            let notify_due = self.outer_notify.next_debounce_deadline().map(Instant::from_std);
+            let notify_due = self
+                .connection
+                .waiting_ready()
+                .then(|| self.outer_notify.next_debounce_deadline())
+                .flatten()
+                .map(Instant::from_std);
             let event = tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
@@ -2188,6 +2193,10 @@ impl Viewer<'_> {
 
     async fn repaint_spinner_chrome(&mut self) -> Result<Option<Exit>, Error> {
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        self.last_spinner_tick = Instant::now();
+        if size.columns < 20 || size.rows < 5 {
+            return Ok(None);
+        }
         let (sidebar_area, _, _) = chrome_regions(size);
         let waiting_panes: Vec<Uuid> = self
             .connection
@@ -4840,12 +4849,15 @@ impl Viewer<'_> {
         self.invalidate_frame();
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
         if size.columns < 20 || size.rows < 5 {
+            self.pending_fork_notice = None;
+            if let Some(input) = self.signals.input.as_mut() {
+                input.consume_repaint();
+            }
             let msg = "端末が小さすぎます";
             let row = (size.rows / 2).max(1);
             let mut out = String::from("\x1b[?25l\x1b[0m\x1b[2J");
             out.push_str(&format!("\x1b[{row};1H{msg}"));
-            let _ = self.write(&out, None).await?;
-            return Ok(None);
+            return self.write(&out, None).await;
         }
         if let Some(result) = self.pending_fork_notice.clone() {
             // Input can reset during a display switch before the receipt is written.
@@ -4954,15 +4966,6 @@ impl Viewer<'_> {
                 &ws_states,
             );
         }
-        if crate::screen::notify_toast_enabled()
-            && let Some(msg) = self
-                .signals
-                .input
-                .as_ref()
-                .and_then(Interactive::priority_notice)
-        {
-            crate::screen::paint_floating_toast(&mut output, size, msg);
-        }
         if let Some(fr) = footer_row {
             paint_system_footer(&mut output, size, fr, self.boxes.len());
         }
@@ -5031,6 +5034,15 @@ impl Viewer<'_> {
         {
             let zone = crate::tab_layout::drop_zone_at(target_box.area, drag.last_x, drag.last_y);
             crate::screen::paint_drop_zone(&mut output, target_box.area, zone);
+        }
+        if crate::screen::notify_toast_enabled()
+            && let Some(msg) = self
+                .signals
+                .input
+                .as_ref()
+                .and_then(Interactive::priority_notice)
+        {
+            crate::screen::paint_floating_toast(&mut output, size, msg);
         }
         if let Some(menu) = self.context_menu {
             crate::screen::paint_context_menu(
@@ -7023,6 +7035,15 @@ impl Viewer<'_> {
                 let zone =
                     crate::tab_layout::drop_zone_at(target_box.area, drag.last_x, drag.last_y);
                 crate::screen::paint_drop_zone(&mut frame, target_box.area, zone);
+            }
+            if crate::screen::notify_toast_enabled()
+                && let Some(msg) = self
+                    .signals
+                    .input
+                    .as_ref()
+                    .and_then(Interactive::priority_notice)
+            {
+                crate::screen::paint_floating_toast(&mut frame, size, msg);
             }
             if let Some(menu) = self.context_menu {
                 crate::screen::paint_context_menu(

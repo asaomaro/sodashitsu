@@ -4373,6 +4373,13 @@ async fn post_graph_node_action(
     let mut nodes = store.lock().unwrap_or_else(|e| e.into_inner());
     match req.action.as_str() {
         "add" => {
+            if nodes.len() >= 256 && !nodes.iter().any(|n| n.target == req.target) {
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    Json(json!({ "error": { "code": "node_limit_exceeded" } })),
+                )
+                    .into_response();
+            }
             let key = req.key.unwrap_or_else(|| req.target.clone());
             if !nodes.iter().any(|n| n.target == req.target) {
                 nodes.push(ExtraGraphNode {
@@ -4486,11 +4493,27 @@ async fn post_extra_agent_integration(
             .into_response();
     };
     let path = home.join(rel);
-    let mut doc: Value = fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}));
+    let mut doc: Value = match fs::read_to_string(&path) {
+        Ok(s) if !s.trim().is_empty() => match serde_json::from_str::<Value>(&s) {
+            Ok(v) if v.is_object() => v,
+            _ => {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({ "error": { "code": "invalid_existing_config" } })),
+                )
+                    .into_response();
+            }
+        },
+        Ok(_) => json!({}),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(_) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": { "code": "config_read_failed" } })),
+            )
+                .into_response();
+        }
+    };
     match req.action.as_str() {
         "install" => {
             if req.kind == "agy-statusline" {
@@ -4500,9 +4523,18 @@ async fn post_extra_agent_integration(
                 });
             } else {
                 let cmd = format!("sodactl agent report-hook --engine {}", req.kind);
-                doc["hooks"] = json!({
-                    "soda": { "command": cmd }
-                });
+                let root = doc.as_object_mut().unwrap();
+                let hooks = root
+                    .entry("hooks")
+                    .or_insert_with(|| json!({}));
+                let Some(hooks_obj) = hooks.as_object_mut() else {
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(json!({ "error": { "code": "invalid_hooks_shape" } })),
+                    )
+                        .into_response();
+                };
+                hooks_obj.insert("soda".into(), json!({ "command": cmd }));
             }
         }
         "uninstall" => {
@@ -4522,14 +4554,38 @@ async fn post_extra_agent_integration(
                 .into_response();
         }
     }
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+    if let Some(parent) = path.parent()
+        && fs::create_dir_all(parent).is_err()
+    {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": { "code": "config_write_failed" } })),
+        )
+            .into_response();
     }
-    if let Ok(encoded) = serde_json::to_vec_pretty(&doc) {
-        if let (Some(parent), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
-        {
-            let _ = atomic_write_json(parent, name, &encoded);
-        }
+    let Ok(encoded) = serde_json::to_vec_pretty(&doc) else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": { "code": "config_encode_failed" } })),
+        )
+            .into_response();
+    };
+    let Some((parent, name)) = path
+        .parent()
+        .zip(path.file_name().and_then(|n| n.to_str()))
+    else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": { "code": "config_write_failed" } })),
+        )
+            .into_response();
+    };
+    if atomic_write_json(parent, name, &encoded).is_err() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": { "code": "config_write_failed" } })),
+        )
+            .into_response();
     }
     Json(json!({ "ok": true, "kind": req.kind, "action": req.action })).into_response()
 }
@@ -4619,6 +4675,13 @@ async fn post_client_size_authority(
     let mut clients = store.lock().unwrap_or_else(|e| e.into_inner());
     match req.action.as_str() {
         "client.hello" | "client.view" | "client.fit" => {
+            if clients.len() >= 256 && !clients.contains_key(&req.client_id) {
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    Json(json!({ "error": { "code": "client_limit_exceeded" } })),
+                )
+                    .into_response();
+            }
             let entry = clients.entry(req.client_id.clone()).or_insert((80, 24, None));
             if let Some(c) = req.cols {
                 entry.0 = c;

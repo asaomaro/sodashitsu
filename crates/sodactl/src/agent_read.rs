@@ -311,14 +311,31 @@ fn run_all_usage(rest: &[OsString]) -> Result<(), Failure> {
                 }
             }
         };
-        let http = client::http(ca).await?;
+        let http = client::http(ca.clone()).await?;
         let target = base.join("api/v1/usage").map_err(|_| client::network())?;
         let resp = http
-            .get(target)
+            .get(target.clone())
             .header(header::COOKIE, format!("soda_rust_session={session}"))
             .send()
             .await
             .map_err(|_| client::network())?;
+        let resp = if resp.status() == StatusCode::UNAUTHORIZED {
+            if let Some(store) = client::SessionStore::default_store() {
+                store.clear(base.as_str());
+            }
+            if let Ok(token) = client::secret("SODA_TOKEN") {
+                let fresh = client::login_and_cache(&base, ca, &token).await?;
+                http.get(target)
+                    .header(header::COOKIE, format!("soda_rust_session={fresh}"))
+                    .send()
+                    .await
+                    .map_err(|_| client::network())?
+            } else {
+                resp
+            }
+        } else {
+            resp
+        };
         client::bounded_body(resp, 4 * 1024 * 1024).await
     })?;
     let mut stdout = io::stdout().lock();

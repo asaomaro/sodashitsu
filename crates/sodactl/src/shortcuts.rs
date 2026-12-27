@@ -332,6 +332,8 @@ fn parse_report_metadata_args(
     Failure,
 > {
     let mut payload: Option<String> = None;
+    let mut extra_tokens: Vec<(String, String)> = Vec::new();
+    let mut extra_seq: Option<u64> = None;
     let mut source: Option<String> = None;
     let mut ttl_seconds: Option<u64> = None;
     let mut clear = false;
@@ -375,12 +377,7 @@ fn parse_report_metadata_args(
                 let (k, v) = pair
                     .split_once('=')
                     .ok_or_else(|| Failure::input("--token requires KEY=VALUE"))?;
-                let mut obj = payload
-                    .as_deref()
-                    .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Value>>(raw).ok())
-                    .unwrap_or_default();
-                obj.insert(k.to_owned(), Value::String(v.to_owned()));
-                payload = Some(Value::Object(obj).to_string());
+                extra_tokens.push((k.to_owned(), v.to_owned()));
                 i += 2;
             }
             Some("--seq") => {
@@ -389,12 +386,7 @@ fn parse_report_metadata_args(
                     .and_then(|v| v.to_str())
                     .and_then(|s| s.parse::<u64>().ok())
                     .ok_or_else(|| Failure::input("--seq requires integer"))?;
-                let mut obj = payload
-                    .as_deref()
-                    .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Value>>(raw).ok())
-                    .unwrap_or_default();
-                obj.insert("seq".to_owned(), json!(seq));
-                payload = Some(Value::Object(obj).to_string());
+                extra_seq = Some(seq);
                 i += 2;
             }
             Some("--clear") => {
@@ -427,6 +419,22 @@ fn parse_report_metadata_args(
                 i += 1;
             }
         }
+    }
+    if !extra_tokens.is_empty() || extra_seq.is_some() {
+        let mut obj = match payload.as_deref() {
+            Some(raw) => match serde_json::from_str::<Value>(raw) {
+                Ok(Value::Object(map)) => map,
+                _ => return Err(Failure::input("metadata payload must be a JSON object")),
+            },
+            None => serde_json::Map::new(),
+        };
+        for (k, v) in extra_tokens {
+            obj.insert(k, Value::String(v));
+        }
+        if let Some(seq) = extra_seq {
+            obj.insert("seq".into(), json!(seq));
+        }
+        payload = Some(Value::Object(obj).to_string());
     }
     if !clear && payload.is_none() {
         return Err(Failure::input("JSON payload or --clear is required"));
@@ -1684,7 +1692,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                     let serialized = serde_json::to_string_pretty(&val).map_err(|_| client::network())?;
                     #[cfg(unix)]
                     {
-                        use std::os::unix::fs::OpenOptionsExt;
+                        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
                         let mut f = std::fs::OpenOptions::new()
                             .create(true)
                             .write(true)
@@ -1693,6 +1701,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                             .open(&out)
                             .map_err(Failure::io)?;
                         f.write_all(serialized.as_bytes()).map_err(Failure::io)?;
+                        let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o600));
                     }
                     #[cfg(not(unix))]
                     {
@@ -2178,8 +2187,13 @@ pub(crate) fn strip_ansi(input: &str) -> String {
                         }
                         continue;
                     }
-                    _ => {
+                    b if b.is_ascii() => {
                         i += 2;
+                        continue;
+                    }
+                    _ => {
+                        // Standalone ESC followed by non-ASCII UTF-8: drop only ESC, keep char boundary intact.
+                        i += 1;
                         continue;
                     }
                 }
@@ -2346,8 +2360,8 @@ mod tests {
             }
         );
         assert_eq!(
-            strip_ansi("\x1b[32mhello\x1b[0m \x1b]0;title\x07world"),
-            "hello world"
+            strip_ansi("\x1b[32mhello\x1b[0m \x1b]0;title\x07world\x1bあ"),
+            "hello worldあ"
         );
     }
 }
