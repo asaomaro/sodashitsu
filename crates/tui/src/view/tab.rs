@@ -2627,7 +2627,9 @@ impl Viewer<'_> {
             || self.divider_drag.is_some()
             || self.pane_drag.is_some()
             || self.tab_drag.is_some();
-        if (mouse.epoch != w.epoch || self.owner() != Some(w.owner)) && !(has_active_drag && mouse.kind == MouseKind::Up) {
+        if (mouse.epoch != w.epoch || self.owner() != Some(w.owner))
+            && !(has_active_drag && matches!(mouse.kind, MouseKind::Move | MouseKind::Up))
+        {
             return Ok(None);
         }
         // Context menu hover highlight.
@@ -2800,7 +2802,34 @@ impl Viewer<'_> {
                                 "workspace_id": self.connection.selection.scope.workspace,
                                 "tab_id": target_tab,
                             });
-                            let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
+                            if self
+                                .endpoint
+                                .tui_layout_drag(self.session, &payload)
+                                .await
+                                .is_ok()
+                            {
+                                self.tab_return = None;
+                                self.suspend_for_switch().await?;
+                                let endpoint = self.endpoint;
+                                let session = self.session;
+                                let mut replacement = None;
+                                let exit = self
+                                    .signals
+                                    .guard(self.terminal, async {
+                                        replacement =
+                                            Some(endpoint.connect_tab(target_tab, session).await);
+                                        Ok(())
+                                    })
+                                    .await?;
+                                if exit.is_some() {
+                                    return Ok(exit);
+                                }
+                                if let Some(Ok(conn)) = replacement {
+                                    return self.display_tab(conn, true, false).await;
+                                }
+                                self.resume_input()?;
+                                return Ok(None);
+                            }
                         }
                     } else if let (Some(sb), _, _) = chrome_regions(sz)
                         && mouse.x >= sb.column
@@ -2828,7 +2857,14 @@ impl Viewer<'_> {
                                 "workspace_id": ws_id,
                                 "tab_id": serde_json::Value::Null,
                             });
-                            let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
+                            if self
+                                .endpoint
+                                .tui_layout_drag(self.session, &payload)
+                                .await
+                                .is_ok()
+                            {
+                                return self.switch_to(Destination::Workspace(ws_id)).await;
+                            }
                         }
                     } else if let Some(target_box) = self.boxes.iter().copied().find(|entry| {
                         entry.pane != drag.pane_id

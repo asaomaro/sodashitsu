@@ -195,11 +195,37 @@ impl TabSelection {
     }
 
     pub(crate) fn verify(&self, document: &SessionDocument) -> Result<(), Error> {
-        if Self::read(document, self.scope.tab)?.0 == *self {
+        let next = Self::read(document, self.scope.tab)?.0;
+        if next.scope == self.scope
+            && next.layout == self.layout
+            && next.zoom == self.zoom
+            && next.terminals == self.terminals
+        {
             Ok(())
         } else {
             Err(Error::TabUnavailable)
         }
+    }
+
+    /// Accepts live in-tab layout geometry updates (split resize, pane swap, pane edge move)
+    /// and tab/workspace chrome updates without tearing down the connection, as long as the
+    /// tab scope, zoom state, and set of terminal panes are unchanged.
+    pub(crate) fn accept_layout_or_chrome_update(
+        &mut self,
+        document: &SessionDocument,
+    ) -> Result<bool, Error> {
+        let (next, _) = Self::read(document, self.scope.tab)?;
+        if next == *self {
+            return Ok(false);
+        }
+        if next.scope == self.scope
+            && next.zoom == self.zoom
+            && next.terminals == self.terminals
+        {
+            *self = next;
+            return Ok(true);
+        }
+        Err(Error::TabUnavailable)
     }
 
     pub(crate) fn is_terminal(&self, pane: Uuid) -> bool {
@@ -1696,12 +1722,15 @@ impl TabConnection {
                     if self.graph_active {
                         return Ok(TabEvent::MetadataChanged);
                     }
-                    self.selection.verify(&document)?;
+                    let selection_changed = self
+                        .selection
+                        .accept_layout_or_chrome_update(&document)?;
                     self.snapshot_focus = snapshot_focus(&document);
                     let label = tab_label(&document, self.selection.scope)?;
                     let workspace_label = workspace_label(&document, self.selection.scope)?;
                     let pane_labels = pane_labels(&document, self.selection.scope)?;
-                    let label_changed = self.label != label
+                    let label_changed = selection_changed
+                        || self.label != label
                         || self.workspace_label != workspace_label
                         || self.pane_labels != pane_labels;
                     self.pane_labels = pane_labels;
@@ -1844,7 +1873,9 @@ impl TabConnection {
                 Ok(TabEvent::Subscribed)
             }
             Control::Confirm(stamp) => {
-                self.selection.verify(&parse_document(result)?)?;
+                let _ = self
+                    .selection
+                    .accept_layout_or_chrome_update(&parse_document(result)?)?;
                 let entry = self
                     .subscriptions
                     .get_mut(&stamp.target.pane_id)
