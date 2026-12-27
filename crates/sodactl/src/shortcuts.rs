@@ -56,10 +56,19 @@ pub(super) fn matches(args: &[OsString]) -> bool {
                     | "reject-pairing"
             )
         }),
-        "work" => args
-            .get(1)
-            .and_then(|a| a.to_str())
-            .is_some_and(|sub| matches!(sub, "requests" | "accept" | "reject")),
+        "work" => args.get(1).and_then(|a| a.to_str()).is_some_and(|sub| {
+            matches!(
+                sub,
+                "requests"
+                    | "accept"
+                    | "reject"
+                    | "claim"
+                    | "poll"
+                    | "finish"
+                    | "file-transfer"
+                    | "agent-terminal"
+            )
+        }),
         "session" => args
             .get(1)
             .and_then(|a| a.to_str())
@@ -633,6 +642,60 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                             &rest[2..],
                         )
                     }
+                    "claim" => {
+                        let id = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("REQUEST_ID is required"))?;
+                        (
+                            "POST",
+                            "api/v1/work/agent/claim".into(),
+                            Some(json!({ "id": id })),
+                            &rest[2..],
+                        )
+                    }
+                    "poll" => (
+                        "POST",
+                        "api/v1/work/agent/poll".into(),
+                        Some(json!({})),
+                        &rest[1..],
+                    ),
+                    "finish" => {
+                        let id = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("REQUEST_ID is required"))?;
+                        (
+                            "POST",
+                            "api/v1/work/agent/finish".into(),
+                            Some(json!({ "id": id, "status": "completed" })),
+                            &rest[2..],
+                        )
+                    }
+                    "file-transfer" => {
+                        let path_arg = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("PATH is required"))?;
+                        (
+                            "POST",
+                            "api/v1/work/file-transfer".into(),
+                            Some(json!({ "path": path_arg })),
+                            &rest[2..],
+                        )
+                    }
+                    "agent-terminal" => {
+                        let action = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("ACTION is required"))?;
+                        (
+                            "POST",
+                            "api/v1/work/agent-terminal".into(),
+                            Some(json!({ "action": action })),
+                            &rest[2..],
+                        )
+                    }
                     _ => return Err(Failure::input(USAGE)),
                 };
             let (url, ca) = parse_url_and_ca(tail)?;
@@ -1022,6 +1085,16 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
             let (url, ca) = parse_url_and_ca(&rest[1..])?;
             match sub {
                 "status" | "native-helper" => Ok(Parsed::DesktopEndpointStatus { url, ca }),
+                "session" => Ok(Parsed::DesktopExtra {
+                    route: "api/v1/desktop/session",
+                    url,
+                    ca,
+                }),
+                "model" => Ok(Parsed::DesktopExtra {
+                    route: "api/v1/desktop/model",
+                    url,
+                    ca,
+                }),
                 "identity" => Ok(Parsed::DesktopExtra {
                     route: "api/v1/desktop/identity",
                     url,

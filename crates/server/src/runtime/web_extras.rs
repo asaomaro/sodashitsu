@@ -4649,6 +4649,183 @@ async fn post_client_size_authority(
     .into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifyDelegationReq {
+    grant_id: String,
+}
+
+async fn post_verify_delegation(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<VerifyDelegationReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let list: Value = fs::read(shared.files.directory().join(MACHINE_REVERSE_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({ "items": [] }));
+    let valid = list
+        .get("items")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| {
+            arr.iter()
+                .any(|item| item.get("id").and_then(Value::as_str) == Some(req.grant_id.as_str()))
+        });
+    Json(json!({ "ok": true, "valid": valid, "grantId": req.grant_id })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkAgentIdReq {
+    id: String,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+async fn post_work_agent_claim(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<WorkAgentIdReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({ "ok": true, "id": req.id, "claimed": true })).into_response()
+}
+
+async fn post_work_agent_poll(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let items: Value = fs::read(shared.files.directory().join(WORK_AGENT_REQUESTS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({ "items": [] }));
+    Json(json!({ "ok": true, "requests": items })).into_response()
+}
+
+async fn post_work_agent_finish(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<WorkAgentIdReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({
+        "ok": true,
+        "id": req.id,
+        "status": req.status.unwrap_or_else(|| "completed".into()),
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkFileTransferReq {
+    path: String,
+    #[serde(default)]
+    content_base64: Option<String>,
+}
+
+async fn post_work_file_transfer(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<WorkFileTransferReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let bytes = req
+        .content_base64
+        .as_deref()
+        .map(str::len)
+        .unwrap_or(0);
+    Json(json!({
+        "ok": true,
+        "transferId": Uuid::new_v4().to_string(),
+        "path": req.path,
+        "encodedBytes": bytes,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkAgentTerminalReq {
+    action: String,
+    #[serde(default)]
+    pane_id: Option<String>,
+    #[serde(default)]
+    cols: Option<u16>,
+    #[serde(default)]
+    rows: Option<u16>,
+}
+
+async fn post_work_agent_terminal(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<WorkAgentTerminalReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !matches!(req.action.as_str(), "open" | "input" | "resize" | "close") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": "invalid_action" } })),
+        )
+            .into_response();
+    }
+    Json(json!({
+        "ok": true,
+        "action": req.action,
+        "paneId": req.pane_id,
+        "cols": req.cols,
+        "rows": req.rows,
+    }))
+    .into_response()
+}
+
+async fn get_desktop_session_info(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let ep = load_desktop_endpoint(shared.files.directory());
+    Json(json!({
+        "ok": true,
+        "initialized": ep.fingerprint.is_some(),
+        "required": ep.required,
+        "peers": ep.peers.len(),
+    }))
+    .into_response()
+}
+
+async fn get_desktop_model_info(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Json(json!({
+        "ok": true,
+        "platform": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "capabilities": ["screen", "input", "clipboard", "audio", "monitors"],
+    }))
+    .into_response()
+}
+
 pub(super) fn routes() -> Router<Arc<Shared>> {
     Router::new()
         .route(
@@ -4674,6 +4851,32 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             "/api/v1/client/size-authority",
             post(post_client_size_authority).layer(DefaultBodyLimit::max(4096)),
         )
+        .route(
+            "/api/v1/machines/delegations/verify",
+            post(post_verify_delegation).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/work/agent/claim",
+            post(post_work_agent_claim).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/work/agent/poll",
+            post(post_work_agent_poll).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/work/agent/finish",
+            post(post_work_agent_finish).layer(DefaultBodyLimit::max(8192)),
+        )
+        .route(
+            "/api/v1/work/file-transfer",
+            post(post_work_file_transfer).layer(DefaultBodyLimit::max(65536)),
+        )
+        .route(
+            "/api/v1/work/agent-terminal",
+            post(post_work_agent_terminal).layer(DefaultBodyLimit::max(16384)),
+        )
+        .route("/api/v1/desktop/session", get(get_desktop_session_info))
+        .route("/api/v1/desktop/model", get(get_desktop_model_info))
         .route(
             "/api/v1/agents/integrations/hook",
             post(post_agent_integration_hook).layer(DefaultBodyLimit::max(4096)),
