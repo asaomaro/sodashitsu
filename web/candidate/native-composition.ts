@@ -230,6 +230,7 @@ export class NativeComposition {
       onFitChanged: () => this.firstPaint?.(),
       captureDisplaySeen: pane => this.captureDisplaySeen(pane),
       onGraphEvent: event => this.graphEvent?.(event), onGraphGap: () => this.graphGap?.(), onGraphCatalog:value=>this.graphCatalog?.(value),
+      onNotificationTest: message => this.store.applyEvent({ event: 'notification.test', data: { message } }),
       onFitSuppressed: async suppressed => { this.fitSuppressed = suppressed; await this.queueTheme(); },
       awaitTheme: () => this.awaitTheme(), beforeLogin:()=>this.beforeRootLogin() });
     const management = new NativeManagement(this.client, selection, revision, this.apps);

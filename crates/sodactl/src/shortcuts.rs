@@ -21,7 +21,8 @@ Usage:
   sodactl pane list|current --url URL [--ca-file ABS]
   sodactl pane status|start|close|read|observe PANE_UUID --url URL [--ca-file ABS]
   sodactl pane send|input|run|control PANE_UUID TEXT --url URL [--ca-file ABS]
-  sodactl pane report-metadata PANE_UUID JSON --url URL [--ca-file ABS]
+  sodactl pane report-metadata PANE_UUID [JSON] [--source NAME] [--ttl SECONDS] [--clear] [--clear-token TOKEN] [--url URL] [--ca-file ABS]
+  sodactl workspace report-metadata WORKSPACE_UUID [JSON] [--source NAME] [--ttl SECONDS] [--clear] [--clear-token TOKEN] [--url URL] [--ca-file ABS]
   sodactl session dump|watch --url URL [--ca-file ABS]
   sodactl notification list|test --url URL [--ca-file ABS]
   sodactl assistant status|enable|disable|ensure|stop --url URL [--ca-file ABS]
@@ -40,6 +41,10 @@ pub(super) fn matches(args: &[OsString]) -> bool {
             .get(1)
             .and_then(|a| a.to_str())
             .is_some_and(|sub| matches!(sub, "dump" | "watch")),
+        "workspace" => args
+            .get(1)
+            .and_then(|a| a.to_str())
+            .is_some_and(|sub| sub == "report-metadata"),
         "pane" => {
             let sub = args.get(1).and_then(|a| a.to_str()).unwrap_or("");
             if sub == "--help" || sub == "-h" {
@@ -130,7 +135,21 @@ enum Parsed {
     },
     PaneReportMetadata {
         pane: Uuid,
-        payload: String,
+        payload: Option<String>,
+        source: Option<String>,
+        ttl_seconds: Option<u64>,
+        clear: bool,
+        clear_token: Option<String>,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    WorkspaceReportMetadata {
+        workspace: Uuid,
+        payload: Option<String>,
+        source: Option<String>,
+        ttl_seconds: Option<u64>,
+        clear: bool,
+        clear_token: Option<String>,
         url: String,
         ca: Option<PathBuf>,
     },
@@ -253,6 +272,107 @@ fn parse_url_and_ca(rest: &[OsString]) -> Result<(String, Option<PathBuf>), Fail
     Ok((url, ca))
 }
 
+fn parse_report_metadata_args(
+    rest: &[OsString],
+) -> Result<
+    (
+        Option<String>,
+        Option<String>,
+        Option<u64>,
+        bool,
+        Option<String>,
+        String,
+        Option<PathBuf>,
+    ),
+    Failure,
+> {
+    let mut payload: Option<String> = None;
+    let mut source: Option<String> = None;
+    let mut ttl_seconds: Option<u64> = None;
+    let mut clear = false;
+    let mut clear_token: Option<String> = None;
+    let mut remaining = Vec::new();
+    let mut i = 0usize;
+    while i < rest.len() {
+        match rest[i].to_str() {
+            Some("--source") => {
+                source = Some(
+                    rest.get(i + 1)
+                        .and_then(|v| v.to_str())
+                        .ok_or_else(|| Failure::input("--source requires a value"))?
+                        .to_owned(),
+                );
+                i += 2;
+            }
+            Some("--ttl") => {
+                ttl_seconds = Some(
+                    rest.get(i + 1)
+                        .and_then(|v| v.to_str())
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .ok_or_else(|| Failure::input("--ttl requires integer seconds"))?,
+                );
+                i += 2;
+            }
+            Some("--clear") => {
+                clear = true;
+                i += 1;
+            }
+            Some("--clear-token") => {
+                clear_token = Some(
+                    rest.get(i + 1)
+                        .and_then(|v| v.to_str())
+                        .ok_or_else(|| Failure::input("--clear-token requires a value"))?
+                        .to_owned(),
+                );
+                i += 2;
+            }
+            Some(s) if !s.starts_with("--") && payload.is_none() => {
+                payload = Some(s.to_owned());
+                i += 1;
+            }
+            _ => {
+                remaining.push(rest[i].clone());
+                i += 1;
+            }
+        }
+    }
+    if !clear && payload.is_none() {
+        return Err(Failure::input("JSON payload or --clear is required"));
+    }
+    let (url, ca) = parse_url_and_ca(&remaining)?;
+    Ok((payload, source, ttl_seconds, clear, clear_token, url, ca))
+}
+
+fn build_report_metadata_body(
+    id_field: &str,
+    id: Uuid,
+    payload: Option<&str>,
+    source: Option<&str>,
+    ttl_seconds: Option<u64>,
+    clear: bool,
+    clear_token: Option<&str>,
+) -> Value {
+    let mut map = serde_json::Map::new();
+    map.insert(id_field.into(), Value::String(id.to_string()));
+    if let Some(s) = source {
+        map.insert("source".into(), Value::String(s.to_owned()));
+    }
+    if let Some(ttl) = ttl_seconds {
+        map.insert("ttlSeconds".into(), json!(ttl));
+    }
+    if clear {
+        map.insert("clear".into(), Value::Bool(true));
+    }
+    if let Some(tok) = clear_token {
+        map.insert("clearToken".into(), Value::String(tok.to_owned()));
+    }
+    if let Some(raw) = payload {
+        let data: Value = serde_json::from_str(raw).unwrap_or_else(|_| json!({ "raw": raw }));
+        map.insert("metadata".into(), data);
+    }
+    Value::Object(map)
+}
+
 fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
     let cmd = args
         .first()
@@ -357,6 +477,33 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                 _ => Err(Failure::input(USAGE)),
             }
         }
+        "workspace" => {
+            let sub = rest
+                .first()
+                .and_then(|a| a.to_str())
+                .ok_or_else(|| Failure::input(USAGE))?;
+            if sub != "report-metadata" {
+                return Err(Failure::input(USAGE));
+            }
+            let raw_id = rest
+                .get(1)
+                .and_then(|a| a.to_str())
+                .ok_or_else(|| Failure::input("WORKSPACE_UUID is required"))?;
+            let workspace =
+                Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid WORKSPACE_UUID"))?;
+            let (payload, source, ttl_seconds, clear, clear_token, url, ca) =
+                parse_report_metadata_args(&rest[2..])?;
+            Ok(Parsed::WorkspaceReportMetadata {
+                workspace,
+                payload,
+                source,
+                ttl_seconds,
+                clear,
+                clear_token,
+                url,
+                ca,
+            })
+        }
         "pane" => {
             let sub = rest
                 .first()
@@ -434,15 +581,15 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                         .ok_or_else(|| Failure::input("PANE_UUID is required"))?;
                     let pane =
                         Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
-                    let payload = rest
-                        .get(2)
-                        .and_then(|a| a.to_str())
-                        .ok_or_else(|| Failure::input("JSON is required"))?
-                        .to_owned();
-                    let (url, ca) = parse_url_and_ca(&rest[3..])?;
+                    let (payload, source, ttl_seconds, clear, clear_token, url, ca) =
+                        parse_report_metadata_args(&rest[2..])?;
                     Ok(Parsed::PaneReportMetadata {
                         pane,
                         payload,
+                        source,
+                        ttl_seconds,
+                        clear,
+                        clear_token,
                         url,
                         ca,
                     })
@@ -1201,17 +1348,56 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
             Parsed::PaneReportMetadata {
                 pane,
                 payload,
+                source,
+                ttl_seconds,
+                clear,
+                clear_token,
                 url,
                 ca,
             } => {
-                let data: Value =
-                    serde_json::from_str(&payload).unwrap_or_else(|_| json!({ "raw": payload }));
+                let body = build_report_metadata_body(
+                    "paneId",
+                    pane,
+                    payload.as_deref(),
+                    source.as_deref(),
+                    ttl_seconds,
+                    clear,
+                    clear_token.as_deref(),
+                );
                 api_request(
                     &url,
                     ca.as_deref(),
                     reqwest::Method::POST,
                     "api/v1/metadata/report",
-                    Some(json!({ "paneId": pane.to_string(), "metadata": data })),
+                    Some(body),
+                )
+                .await
+            }
+            Parsed::WorkspaceReportMetadata {
+                workspace,
+                payload,
+                source,
+                ttl_seconds,
+                clear,
+                clear_token,
+                url,
+                ca,
+            } => {
+                let body = build_report_metadata_body(
+                    "workspaceId",
+                    workspace,
+                    payload.as_deref(),
+                    source.as_deref(),
+                    ttl_seconds,
+                    clear,
+                    clear_token.as_deref(),
+                );
+                api_request(
+                    &url,
+                    ca.as_deref(),
+                    reqwest::Method::POST,
+                    "api/v1/metadata/report",
+                    Some(body),
                 )
                 .await
             }
@@ -1541,6 +1727,64 @@ mod tests {
         assert_eq!(
             summarize_panes(&state)["panes"].as_array().unwrap().len(),
             2
+        );
+    }
+
+    #[test]
+    fn parses_report_metadata_for_pane_and_workspace() {
+        let id = Uuid::new_v4();
+        let parsed = parse(&os(&[
+            "pane",
+            "report-metadata",
+            &id.to_string(),
+            "{\"branch\":\"main\"}",
+            "--source",
+            "git",
+            "--ttl",
+            "60",
+            "--clear-token",
+            "tok",
+            "--url",
+            "http://127.0.0.1:7780",
+        ]))
+        .unwrap();
+        assert_eq!(
+            parsed,
+            Parsed::PaneReportMetadata {
+                pane: id,
+                payload: Some("{\"branch\":\"main\"}".into()),
+                source: Some("git".into()),
+                ttl_seconds: Some(60),
+                clear: false,
+                clear_token: Some("tok".into()),
+                url: "http://127.0.0.1:7780".into(),
+                ca: None,
+            }
+        );
+        let ws = Uuid::new_v4();
+        let cleared = parse(&os(&[
+            "workspace",
+            "report-metadata",
+            &ws.to_string(),
+            "--source",
+            "ci",
+            "--clear",
+            "--clear-token",
+            "secret",
+        ]))
+        .unwrap();
+        assert_eq!(
+            cleared,
+            Parsed::WorkspaceReportMetadata {
+                workspace: ws,
+                payload: None,
+                source: Some("ci".into()),
+                ttl_seconds: None,
+                clear: true,
+                clear_token: Some("secret".into()),
+                url: default_url_from_env(),
+                ca: None,
+            }
         );
     }
 }

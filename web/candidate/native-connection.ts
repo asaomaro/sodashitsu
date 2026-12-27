@@ -31,6 +31,7 @@ export interface NativeViewFacts {
   onGraphEvent?(event:ServerEvent):void;
   onGraphGap?():void;
   onGraphCatalog?(value:import('../src/graph-remote-catalog').GraphRemoteCatalog|null):void;
+  onNotificationTest?(message: string): void;
   awaitTheme?(): Promise<void>;
   beforeLogin?(): Promise<void>;
   snapshot?(): SessionSnapshot | null;
@@ -321,7 +322,10 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return { permissions: { allowLanHttp }, canConfigure: Boolean(cur?.canConfigure ?? true) } as ResultOf<M>;
     }
     if (method === 'notification.test') {
-      return (await client.apiJson('POST', '/api/v1/notifications/test', params ?? {})) as ResultOf<M>;
+      const res = (await client.apiJson('POST', '/api/v1/notifications/test', params ?? {})) as Record<string, unknown>;
+      const msg = typeof res?.message === 'string' && res.message.length > 0 ? res.message : '通知経路は正常に動作しています。';
+      view?.onNotificationTest?.(msg);
+      return res as ResultOf<M>;
     }
     if (method === 'machine.invite') {
       return (await client.apiJson('POST', '/api/v1/machines/invite', params ?? {})) as ResultOf<M>;

@@ -247,6 +247,9 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|arg| arg == "ext") {
         return ext::run(&args[1..]);
     }
+    if matches!(args.as_slice(), [ws, sub, ..] if ws == "workspace" && sub == "report-metadata") {
+        return handle_result(shortcuts::run(&args).map(|()| ExitCode::SUCCESS));
+    }
     if args.first().is_some_and(|arg| arg == "workspace") {
         return workspace::run(&args[1..]);
     }

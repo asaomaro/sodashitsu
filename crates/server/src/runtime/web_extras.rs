@@ -1778,6 +1778,121 @@ async fn issue_metadata_token(
     .into_response()
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct ReportedMetadataSource {
+    metadata: Value,
+    updated_at_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clear_token: Option<String>,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct ReportedMetadataTarget {
+    #[serde(default)]
+    sources: HashMap<String, ReportedMetadataSource>,
+    #[serde(default)]
+    merged: serde_json::Map<String, Value>,
+}
+
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn prune_and_merge_metadata_target(target: &mut ReportedMetadataTarget, now_ms: u64) {
+    target
+        .sources
+        .retain(|_, entry| entry.expires_at_ms.is_none_or(|exp| exp > now_ms));
+    let mut keys: Vec<&String> = target.sources.keys().collect();
+    keys.sort();
+    let mut merged = serde_json::Map::new();
+    for k in keys {
+        if let Some(entry) = target.sources.get(k) {
+            if let Some(obj) = entry.metadata.as_object() {
+                for (mk, mv) in obj {
+                    merged.insert(mk.clone(), mv.clone());
+                }
+            } else if !entry.metadata.is_null() {
+                merged.insert(k.clone(), entry.metadata.clone());
+            }
+        }
+    }
+    target.merged = merged;
+}
+
+fn load_metadata_store(dir: &std::path::Path) -> HashMap<String, ReportedMetadataTarget> {
+    let raw: HashMap<String, Value> = fs::read(dir.join(PANE_METADATA_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let now_ms = now_unix_ms();
+    let mut out = HashMap::new();
+    for (k, v) in raw {
+        let mut target = if let Ok(parsed) = serde_json::from_value::<ReportedMetadataTarget>(v.clone()) {
+            parsed
+        } else {
+            let mut t = ReportedMetadataTarget::default();
+            let meta = v.get("metadata").cloned().unwrap_or(v);
+            t.sources.insert(
+                "default".into(),
+                ReportedMetadataSource {
+                    metadata: meta,
+                    updated_at_ms: now_ms,
+                    expires_at_ms: None,
+                    clear_token: None,
+                },
+            );
+            t
+        };
+        prune_and_merge_metadata_target(&mut target, now_ms);
+        if !target.sources.is_empty() {
+            out.insert(k, target);
+        }
+    }
+    out
+}
+
+async fn get_reported_metadata(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let store = load_metadata_store(shared.files.directory());
+    let mut target_id: Option<String> = None;
+    if let Some(q) = uri.query() {
+        for pair in q.split('&') {
+            if let Some((k, v)) = pair.split_once('=')
+                && (k == "paneId" || k == "workspaceId")
+                && !v.is_empty()
+            {
+                target_id = Some(v.to_owned());
+                break;
+            }
+        }
+    }
+    if let Some(id) = target_id.as_deref() {
+        let entry = store.get(id);
+        return Json(json!({
+            "id": id,
+            "metadata": entry.map(|e| Value::Object(e.merged.clone())).unwrap_or_else(|| json!({})),
+            "sources": entry.map(|e| e.sources.keys().cloned().collect::<Vec<_>>()).unwrap_or_default(),
+        }))
+        .into_response();
+    }
+    let mut items = serde_json::Map::new();
+    for (k, v) in store {
+        items.insert(k, Value::Object(v.merged));
+    }
+    Json(json!({ "items": items })).into_response()
+}
+
 async fn report_metadata(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -1792,16 +1907,85 @@ async fn report_metadata(
         .and_then(Value::as_str)
         .unwrap_or("default")
         .to_owned();
-    let mut store: HashMap<String, Value> =
-        fs::read(shared.files.directory().join(PANE_METADATA_FILE))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-    store.insert(key, body);
+    let source = body
+        .get("source")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default")
+        .to_owned();
+    let clear = body
+        .get("clear")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || body.get("metadata").is_some_and(Value::is_null);
+    let clear_token = body
+        .get("clearToken")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let ttl_ms = body
+        .get("ttlMs")
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            body.get("ttlSeconds")
+                .and_then(Value::as_u64)
+                .map(|s| s.saturating_mul(1000))
+        });
+
+    let now_ms = now_unix_ms();
+    let mut store = load_metadata_store(shared.files.directory());
+    let target = store.entry(key.clone()).or_default();
+
+    if clear {
+        if body.get("source").and_then(Value::as_str).is_some() {
+            if let Some(existing) = target.sources.get(&source)
+                && let Some(required) = &existing.clear_token
+                && clear_token.as_deref() != Some(required.as_str())
+            {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            target.sources.remove(&source);
+        } else {
+            let blocked = target.sources.values().any(|entry| {
+                entry
+                    .clear_token
+                    .as_deref()
+                    .is_some_and(|req| clear_token.as_deref() != Some(req))
+            });
+            if blocked {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            target.sources.clear();
+        }
+    } else {
+        if let Some(existing) = target.sources.get(&source)
+            && let Some(required) = &existing.clear_token
+            && clear_token.as_deref() != Some(required.as_str())
+        {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        let metadata = body.get("metadata").cloned().unwrap_or_else(|| json!({}));
+        let expires_at_ms = ttl_ms.filter(|&ms| ms > 0).map(|ms| now_ms.saturating_add(ms));
+        target.sources.insert(
+            source,
+            ReportedMetadataSource {
+                metadata,
+                updated_at_ms: now_ms,
+                expires_at_ms,
+                clear_token,
+            },
+        );
+    }
+
+    prune_and_merge_metadata_target(target, now_ms);
+    let merged = Value::Object(target.merged.clone());
+    if target.sources.is_empty() {
+        store.remove(&key);
+    }
     if let Ok(bytes) = serde_json::to_vec(&store) {
         let _ = atomic_write_json(shared.files.directory(), PANE_METADATA_FILE, &bytes);
     }
-    Json(json!({ "ok": true })).into_response()
+    Json(json!({ "ok": true, "id": key, "metadata": merged })).into_response()
 }
 
 async fn send_test_notification(
@@ -1820,17 +2004,21 @@ async fn send_test_notification(
         .get("message")
         .and_then(Value::as_str)
         .unwrap_or("通知経路は正常に動作しています。");
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    Json(json!({
+    let now_ms = now_unix_ms();
+    let payload = json!({
         "ok": true,
         "title": title,
         "message": message,
         "sentAtMs": now_ms,
-    }))
-    .into_response()
+    });
+    if let Ok(bytes) = serde_json::to_vec(&payload) {
+        let _ = atomic_write_json(
+            shared.files.directory(),
+            "last-test-notification.json",
+            &bytes,
+        );
+    }
+    Json(payload).into_response()
 }
 
 static WORK_EXPORTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
@@ -4055,7 +4243,9 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         )
         .route(
             "/api/v1/metadata/report",
-            post(report_metadata).layer(DefaultBodyLimit::max(16384)),
+            get(get_reported_metadata)
+                .post(report_metadata)
+                .layer(DefaultBodyLimit::max(16384)),
         )
         .route(
             "/api/v1/notifications/test",
