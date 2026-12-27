@@ -2041,6 +2041,9 @@ impl Viewer<'_> {
         if std::mem::take(&mut self.action_redraw_needed) {
             return self.redraw().await;
         }
+        if prefix_changed {
+            return self.repaint_tab_bar().await;
+        }
         Ok(None)
     }
 
@@ -2104,7 +2107,8 @@ impl Viewer<'_> {
             | Action::Paste(_)
             | Action::PasteLimit
             | Action::PasteInvalid
-            | Action::Clipboard => false,
+            | Action::Clipboard
+            | Action::FocusChanged(_) => false,
             _ => true,
         }
     }
@@ -2201,6 +2205,11 @@ impl Viewer<'_> {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
             Action::FocusChanged(focused) => {
+                let cleared_pane_drag = !focused
+                    && self
+                        .pane_drag
+                        .as_ref()
+                        .is_some_and(|drag| drag.moved);
                 if !focused {
                     self.sidebar_dragging = false;
                     self.divider_drag = None;
@@ -2215,8 +2224,8 @@ impl Viewer<'_> {
                     let seq: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
                     input.enqueue_focus_bytes(seq);
                 }
-                if focused {
-                    return self.redraw().await;
+                if cleared_pane_drag {
+                    return self.redraw_after_action().await;
                 }
                 return Ok(None);
             }
@@ -3424,6 +3433,7 @@ impl Viewer<'_> {
                 if let Some(exit) = self.redraw().await? {
                     return Ok(Some(exit));
                 }
+                self.resume_input()?;
                 if let Some(new_w) = self.witness.clone()
                     && let Some(new_hit) = new_w.geometry.hit(mouse.x, mouse.y)
                 {
@@ -5561,7 +5571,11 @@ impl Viewer<'_> {
                     "待機中のエージェント ({} 件) — Ctrl-B o で移動",
                     rows.len().max(1)
                 ))));
-            } else if rows.is_empty() {
+            } else if rows.is_empty()
+                && input
+                    .priority_notice()
+                    .is_some_and(|n| n.starts_with("待機中のエージェント"))
+            {
                 input.set_priority_notice(None);
             }
         }

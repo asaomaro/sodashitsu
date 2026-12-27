@@ -71,9 +71,13 @@ fn valid_secret(value: &str) -> bool {
 }
 pub(super) fn default_url() -> String {
     std::env::var("SODACTL_URL")
-        .or_else(|_| std::env::var("SODA_SERVER_URL"))
         .ok()
         .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            std::env::var("SODA_SERVER_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
         .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
 }
 fn endpoint(args: &[OsString]) -> Result<(String, Url, Option<PathBuf>), Failure> {

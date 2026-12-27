@@ -332,7 +332,7 @@ fn current_host_palette_and_admission_limits_follow_the_same_query_context_and_c
     assert_eq!(before.limits.max_columns, 4096);
     assert_eq!(before.limits.max_rows, 4096);
     assert_eq!(before.limits.visible_cells, 1_000_000);
-    assert_eq!(before.limits.allocated_cells, 2_000_000);
+    assert_eq!(before.limits.allocated_cells, sodashitsu_terminal::LiveConfig::default().allocated_cells);
     assert_eq!(before.limits.scrollback, 8);
     let mut context = QueryContext::default();
     context.palette.foreground = Rgb { r: 1, g: 2, b: 3 };

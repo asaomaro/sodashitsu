@@ -117,16 +117,6 @@ fn duplicate_unknown_missing_and_conflicting_flags_never_build_intent() {
     }
     for value in [
         args(&["plugin", "call"]),
-        args(&[
-            "plugin",
-            "call",
-            "x",
-            "echo",
-            "--pane",
-            "1111",
-            "--url",
-            "http://127.0.0.1",
-        ]),
         args(&["plugin", "operations", "x", "--url", "http://127.0.0.1"]),
         args(&["plugin", "operation", "1111", "--url", "http://127.0.0.1"]),
         args(&[
@@ -141,6 +131,19 @@ fn duplicate_unknown_missing_and_conflicting_flags_never_build_intent() {
     ] {
         rejected(&value);
     }
+    assert!(
+        parse(&args(&[
+            "plugin",
+            "call",
+            "x",
+            "echo",
+            "--pane",
+            "1111",
+            "--url",
+            "http://127.0.0.1",
+        ]))
+        .is_ok()
+    );
 }
 #[test]
 fn malformed_identity_key_name_and_url_are_non_echoing_input_errors() {

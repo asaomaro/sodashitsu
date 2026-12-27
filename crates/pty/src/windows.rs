@@ -187,6 +187,12 @@ pub struct Pty {
     limits: Limits,
 }
 
+impl Drop for Pty {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 impl Pty {
     pub fn observation_probe(&self) -> ObservationProbe {
         ObservationProbe {

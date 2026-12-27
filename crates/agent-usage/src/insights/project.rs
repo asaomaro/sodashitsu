@@ -646,13 +646,21 @@ pub(crate) fn line(
                     cursor.model = m;
                 }
                 let u = &m["usage"];
-                if let (Some(id), Some(input), Some(output), Some(cache_read), Some(cache_write)) = (
-                    valid_id(m["id"].as_str()),
-                    optional(u.get("input_tokens")),
-                    optional(u.get("output_tokens")),
-                    optional(u.get("cache_read_input_tokens")),
-                    optional(u.get("cache_creation_input_tokens")),
-                ) {
+                if u.is_object()
+                    && let (
+                        Some(id),
+                        Some(input),
+                        Some(output),
+                        Some(cache_read),
+                        Some(cache_write),
+                    ) = (
+                        valid_id(m["id"].as_str()),
+                        optional(u.get("input_tokens")),
+                        optional(u.get("output_tokens")),
+                        optional(u.get("cache_read_input_tokens")),
+                        optional(u.get("cache_creation_input_tokens")),
+                    )
+                {
                     push(
                         session,
                         cursor,

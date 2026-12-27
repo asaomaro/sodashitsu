@@ -46,6 +46,7 @@ struct KittyTransfer {
     cols: Option<usize>,
     rows: Option<usize>,
     move_cursor: bool,
+    quiet_level: u8,
     raw: Vec<u8>,
     commands: usize,
     deadline: Instant,
@@ -485,6 +486,7 @@ impl KittyGraphics {
                 cols: parsed_cols,
                 rows: parsed_rows,
                 move_cursor,
+                quiet_level,
                 raw: Vec::with_capacity(initial_cap),
                 commands: 0,
                 deadline: a.deadline,
@@ -583,7 +585,7 @@ impl KittyGraphics {
             });
         }
 
-        let ok_response = if quiet_level == 0 {
+        let ok_response = if t.quiet_level.max(quiet_level) == 0 {
             t.id.map(|id| format!("\x1b_Gi={id};OK\x1b\\"))
         } else {
             None

@@ -391,13 +391,21 @@ impl Service {
                             .spawn();
                         #[cfg(windows)]
                         let child = {
-                            let clean_path = path
+                            let clean_path: std::borrow::Cow<'_, Path> = path
                                 .to_str()
-                                .and_then(|s| s.strip_prefix(r"\\?\"))
-                                .map(Path::new)
-                                .unwrap_or(path.as_path());
+                                .and_then(|s| {
+                                    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                                        Some(std::borrow::Cow::Owned(PathBuf::from(format!(
+                                            r"\\{rest}"
+                                        ))))
+                                    } else {
+                                        s.strip_prefix(r"\\?\")
+                                            .map(|r| std::borrow::Cow::Borrowed(Path::new(r)))
+                                    }
+                                })
+                                .unwrap_or_else(|| std::borrow::Cow::Borrowed(path.as_path()));
                             Command::new(program)
-                                .arg(clean_path)
+                                .arg(clean_path.as_ref())
                                 .stdin(Stdio::null())
                                 .stdout(Stdio::null())
                                 .stderr(Stdio::null())

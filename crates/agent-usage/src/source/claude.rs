@@ -4,7 +4,7 @@ use sodashitsu_persist::{Result, operation::Context};
 use sodashitsu_protocol::agent_usage::Reading;
 use std::path::{Path, PathBuf};
 
-const PARENT_BYTES: usize = 4 * 1024 * 1024;
+const PARENT_BYTES: usize = 3 * 1024 * 1024;
 const CHILD_BYTES: usize = 512 * 1024;
 const MAX_CHILDREN: usize = 64;
 

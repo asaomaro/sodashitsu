@@ -267,12 +267,22 @@ mod linux {
     }
 
     fn send_report(report: Report) {
-        let Some((address, mut request)) = crate::pane_invocation::linux::scope() else {
-            return;
-        };
-        request.operation = Operation::AgentUsageReport(report);
-        let _ =
-            crate::pane_invocation::linux::call(&address, &request, Instant::now() + REPORT_TIME);
+        #[cfg(target_os = "linux")]
+        {
+            let Some((address, mut request)) = crate::pane_invocation::linux::scope() else {
+                return;
+            };
+            request.operation = Operation::AgentUsageReport(report);
+            let _ = crate::pane_invocation::linux::call(
+                &address,
+                &request,
+                Instant::now() + REPORT_TIME,
+            );
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = report;
+        }
     }
     enum Data {
         Memory(Vec<u8>),

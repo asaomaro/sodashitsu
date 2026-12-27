@@ -120,7 +120,7 @@ impl Claude {
         let ts = timestamp(&event["timestamp"]);
         let is_latest = ts.is_none() || ts >= self.updated_at;
         self.updated_at = self.updated_at.max(ts);
-        if !subagent && is_latest && let Some(model) = model(message.get("model")) {
+        if !subagent && (self.model.is_none() || is_latest) && let Some(model) = model(message.get("model")) {
             self.model = Some(model);
         }
     }

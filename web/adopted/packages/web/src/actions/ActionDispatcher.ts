@@ -1776,6 +1776,8 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     this.settings.themeDark = themePrefs.dark;
     this.settings.paneFrameThickness = loadPaneFrameThickness(raw["paneFrameThickness"]);
     this.settings.viewTitleVisible = raw["viewTitleVisible"] !== false;
+    this.settings.workViewButtonVisible = raw["workViewButtonVisible"] !== false;
+    this.settings.connectionViewButtonVisible = raw["connectionViewButtonVisible"] !== false;
     this.settings.paneAgentNameVisible = loadPaneAgentNameVisible(raw["paneAgentNameVisible"]);
     // 20260922-tabbar-pane-appearance（PR #12 から取り込み）分。
     this.settings.tabBarPosition = loadTabBarPosition(raw["tabBarPosition"]);

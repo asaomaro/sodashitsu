@@ -481,11 +481,13 @@ fn hook(ctx: &Context, path: &Option<PathBuf>, kind: usize) -> HookStatus {
 
 fn toml_table_header(line: &str) -> Option<&str> {
     let trimmed = line.trim();
-    if !trimmed.starts_with('[') || trimmed.starts_with("[[") {
+    if !trimmed.starts_with('[') {
         return None;
     }
     let without_comment = trimmed.split('#').next().unwrap_or(trimmed).trim();
-    if without_comment.starts_with('[') && without_comment.ends_with(']') {
+    if without_comment.starts_with("[[") && without_comment.ends_with("]]") {
+        Some(without_comment)
+    } else if without_comment.starts_with('[') && without_comment.ends_with(']') {
         Some(without_comment[1..without_comment.len() - 1].trim())
     } else {
         None

@@ -182,10 +182,11 @@ impl TextSnapshot {
                         }
                         if attr.underline {
                             // Preserve extended SGR underline styles (double/curly/dotted/dashed).
-                            const DOUBLE: u32 = 1 << 14;
-                            const UNDERCURL: u32 = 1 << 15;
-                            const DOTTED: u32 = 1 << 16;
-                            const DASHED: u32 = 1 << 17;
+                            // Bit positions match `alacritty_terminal::term::cell::Flags`.
+                            const DOUBLE: u32 = 1 << 11;
+                            const UNDERCURL: u32 = 1 << 12;
+                            const DOTTED: u32 = 1 << 13;
+                            const DASHED: u32 = 1 << 14;
                             if attr.native_flags & DOUBLE != 0 {
                                 line_buf.push_str(";4:2");
                             } else if attr.native_flags & UNDERCURL != 0 {
