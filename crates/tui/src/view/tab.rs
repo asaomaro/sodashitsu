@@ -4924,17 +4924,19 @@ impl Viewer<'_> {
             tab_scroll: self.tab_scroll,
             status: &heading,
         };
-        let clear_screen = crate::screen::pane_gaps_enabled()
-            || !self.boxes.iter().all(|entry| {
-                self.panes.get(&entry.pane).is_some_and(|pane| {
-                    pane.painted
-                        && pane.projection.current().is_some_and(|snapshot| {
-                            pane.acknowledged == Some(snapshot.sequence())
-                        })
-                })
-            });
-        let mut output =
-            clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode, clear_screen);
+        let any_painted = self.boxes.iter().any(|entry| {
+            self.panes
+                .get(&entry.pane)
+                .is_some_and(|pane| pane.painted && pane.projection.current().is_some())
+        });
+        let clear_screen = crate::screen::pane_gaps_enabled() || !any_painted;
+        let mut output = String::from("\x1b[?2026h");
+        output.push_str(&clear_and_tab_bar_chrome(
+            size,
+            &chrome,
+            self.cursor_mode,
+            clear_screen,
+        ));
         let waiting_panes: Vec<Uuid> = self
             .connection
             .visible_waiting_rows()
@@ -5019,6 +5021,22 @@ impl Viewer<'_> {
                     self.viewport_for(entry.pane, snapshot),
                 );
                 pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
+            } else if !clear_screen {
+                // Blank only the newly-added/unpainted pane's body area so existing panes stay intact.
+                let body_area = entry
+                    .area
+                    .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+                let pal = crate::screen::current_palette();
+                let blank = " ".repeat(body_area.width);
+                output.push_str(pal.bg);
+                output.push_str(pal.fg);
+                for r in 0..body_area.height {
+                    let row = body_area.row + r + 1;
+                    let col = body_area.column + 1;
+                    use std::fmt::Write as _;
+                    let _ = write!(output, "\x1b[{row};{col}H{blank}");
+                }
+                output.push_str("\x1b[0m");
             }
         }
         crate::screen::paint_pane_dividers(&mut output, &self.boxes, self.active);
@@ -5058,6 +5076,7 @@ impl Viewer<'_> {
         if self.native_cursor() {
             self.place_painted_cursor(&mut output);
         }
+        output.push_str("\x1b[?2026l");
         if let Some(exit) = self.write(&output, None).await? {
             return Ok(Some(exit));
         }

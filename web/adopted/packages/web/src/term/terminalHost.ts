@@ -47,7 +47,11 @@ export class TerminalHost {
   mountBase(paneId: string, base: BaseMount): TermEntry {
     const entry = this.opts.registry.acquire(paneId, "base");
     this.bases.set(paneId, base);
-    if (!this.windows.has(paneId)) base.mount.appendChild(entry.element);
+    if (!this.windows.has(paneId)) {
+      const moved = entry.element.parentElement !== base.mount;
+      base.mount.appendChild(entry.element);
+      if (moved) this.repaint(entry);
+    }
     return entry;
   }
 

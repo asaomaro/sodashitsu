@@ -91,10 +91,11 @@ function modes(snapshot:Snapshot, focusChanged:boolean):string {
 /** Public widget API only. The application VT stream is never fed to this renderer. */
 export class NativeDisplay {
   private previous:Snapshot|null=null;private disposed=false;private painting=0;
+  private normalDirty=false;
   private hostPalette:HostPalette|null=null;
   private widths=new NativeWidths();
   constructor(readonly term:Terminal, private readonly scrollbackLimit?:number) {term.unicode.register(this.widths);term.unicode.activeVersion=this.widths.version;}
-  dispose():void {this.disposed=true;this.previous=null;}
+  dispose():void {this.disposed=true;this.previous=null;this.normalDirty=false;}
   paintedSnapshot():Snapshot|null {return this.painting?null:this.previous;}
   async apply(snapshot:Snapshot, paletteOnly=false):Promise<void> {
     if(this.disposed)return;
@@ -124,7 +125,8 @@ export class NativeDisplay {
     const nextCursorStyle=h.cursor.shape==='beam'?'bar':h.cursor.shape==='underline'?'underline':'block';
     if(this.term.options.cursorStyle!==nextCursorStyle)this.term.options.cursorStyle=nextCursorStyle;
     if(this.term.options.cursorBlink!==h.cursor.blinking)this.term.options.cursorBlink=h.cursor.blinking;
-    let full=paletteOnly||!old||snapshot.reset||old.header.normal.history>h.normal.history||old.header.cols!==h.cols||old.header.rows!==h.rows||JSON.stringify(old.header.palette)!==JSON.stringify(h.palette)||JSON.stringify(old.header.host_palette)!==JSON.stringify(h.host_palette);
+    let full=paletteOnly||!old||snapshot.reset||(this.normalDirty&&!h.alternate_active)||old.header.normal.history>h.normal.history||old.header.cols!==h.cols||old.header.rows!==h.rows||JSON.stringify(old.header.palette)!==JSON.stringify(h.palette)||JSON.stringify(old.header.host_palette)!==JSON.stringify(h.host_palette);
+    const inPlaceAltFull=full&&!!old&&!snapshot.reset&&old.header.alternate_active&&h.alternate_active;
     let dropped=0,added=0;
     if(!full&&old) {
       const oldOrder=old.header.normal,order=h.normal;
@@ -143,14 +145,33 @@ export class NativeDisplay {
       }
     }
     let output=CSI+'?2026h'+CSI+'?25l';
-    if(full) {
-      // Atomic clear + repaint inside Synchronized Output (DEC 2026) instead of synchronous
-      // `this.term.reset()`, eliminating the blank-black flash on resize / tab switch / full repaint.
-      output+=CSI+'?47l'+CSI+'0m'+CSI+'2J'+CSI+'3J'+CSI+'H';
+    if(inPlaceAltFull) {
+      // Smooth in-place repaint for alternate-screen TUI apps (e.g. Claude/Codex/Agy/vim)
+      // on resize or split: stay on the alternate buffer, avoid CSI 2J / normal-buffer
+      // 1000-line rebuild, and overwrite each row directly so existing panes never flash blank.
+      this.normalDirty=true;
+      if(this.term.cols!==h.cols||this.term.rows!==h.rows) this.term.resize(h.cols,h.rows);
+      for(let y=0;y<h.rows;y++) {
+        output+=position(0,y)+paintRow(rowAt(snapshot,h.alternate,y),snapshot)+CSI+'K';
+      }
+    } else if(full) {
+      this.normalDirty=false;
       if(this.term.cols!==h.cols||this.term.rows!==h.rows) this.term.resize(h.cols,h.rows);
       const nextScrollback=Math.min(h.limits.scrollback,this.scrollbackLimit??h.limits.scrollback);
       if(this.term.options.scrollback!==nextScrollback) this.term.options.scrollback=nextScrollback;
-      output+=paintLines(snapshot,h.normal,0,h.normal.lines.length);
+      if(!h.alternate_active&&h.normal.history===0&&!old?.header.alternate_active) {
+        // No scrollback to rebuild: overwrite visible rows in place without CSI 2J blank flash.
+        output+=CSI+'0m'+position(0,0);
+        for(let y=0;y<h.normal.lines.length;y++) {
+          output+=position(0,y)+paintRow(rowAt(snapshot,h.normal,y),snapshot)+CSI+'K';
+        }
+        output+=CSI+'J';
+      } else {
+        // Atomic clear + repaint inside Synchronized Output (DEC 2026) instead of synchronous
+        // `this.term.reset()`, eliminating the blank-black flash on resize / tab switch / full repaint.
+        output+=CSI+'?47l'+CSI+'0m'+CSI+'2J'+CSI+'3J'+CSI+'H';
+        output+=paintLines(snapshot,h.normal,0,h.normal.lines.length);
+      }
     } else if(old) {
       const oldNormal=old.header.normal,order=h.normal;
       const normalChanged=added!==0||order.lines.some((key,i)=>key!==oldNormal.lines[i]);
@@ -187,7 +208,7 @@ export class NativeDisplay {
         }
       }
     }
-    if(full&&h.alternate_active)output+=CSI+'?47h'+paintLines(snapshot,h.alternate,0,h.rows);
+    if(full&&!inPlaceAltFull&&h.alternate_active)output+=CSI+'?47h'+paintLines(snapshot,h.alternate,0,h.rows);
     const active=h.alternate_active?h.alternate:h.normal;
     // Re-enabling 1004 on every repaint makes xterm report focus on every frame.
     output+=CSI+'0m'+position(Math.min(active.cursor[0],h.cols-1),active.cursor[1])+modes(snapshot,!paletteOnly&&(full||old?.header.input.focus_reporting!==h.input.focus_reporting))+CSI+'?2026l';
