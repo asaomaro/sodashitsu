@@ -68,6 +68,8 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
     let mut directory = None;
     let mut session_name: Option<String> = None;
     let mut listen = None;
+    let mut host_override: Option<std::net::IpAddr> = None;
+    let mut port_override: Option<u16> = None;
     let mut certificate = None;
     let mut private_key = None;
     let mut hosts = Vec::new();
@@ -111,7 +113,7 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
         let value = rest.next().ok_or(())?;
         if flag == "--state-dir" && directory.is_none() {
             directory = Some(PathBuf::from(value));
-        } else if serve && flag == "--session" && session_name.is_none() {
+        } else if flag == "--session" && session_name.is_none() {
             let s = value.to_str().ok_or(())?;
             if s.is_empty()
                 || s.len() > 64
@@ -129,6 +131,10 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
                 .parse::<SocketAddr>()
                 .map_err(|_| ())?;
             listen = Some(address);
+        } else if serve && flag == "--host" && host_override.is_none() {
+            host_override = Some(value.to_str().ok_or(())?.parse().map_err(|_| ())?);
+        } else if serve && flag == "--port" && port_override.is_none() {
+            port_override = Some(value.to_str().ok_or(())?.parse().map_err(|_| ())?);
         } else if serve && flag == "--origin" && extra_origins.len() < 16 {
             extra_origins.push(value.to_str().ok_or(())?.to_owned());
         } else if serve && flag == "--shell" {
@@ -138,15 +144,22 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
             scrollback_override = Some(n.clamp(100, 100_000));
         } else if serve && flag == "--worktree-dir" {
             worktree_dir_override = Some(value.to_str().ok_or(())?.to_owned());
-        } else if serve && flag == "--tls-cert" && certificate.is_none() {
+        } else if serve && (flag == "--tls-cert" || flag == "--cert") && certificate.is_none() {
             certificate = Some(PathBuf::from(value));
-        } else if serve && flag == "--tls-key" && private_key.is_none() {
+        } else if serve && (flag == "--tls-key" || flag == "--key") && private_key.is_none() {
             private_key = Some(PathBuf::from(value));
         } else if serve && flag == "--tls-host" && hosts.len() < 8 {
             hosts.push(value.to_str().ok_or(())?.to_owned());
         } else {
             return Err(());
         }
+    }
+    if listen.is_none() && (host_override.is_some() || port_override.is_some()) {
+        let ip = host_override.unwrap_or_else(|| std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        let port = port_override.unwrap_or(7780);
+        listen = Some(SocketAddr::new(ip, port));
+    } else if listen.is_some() && (host_override.is_some() || port_override.is_some()) {
+        return Err(());
     }
     let mut directory = directory.filter(|path| path.is_absolute()).ok_or(())?;
     let default_session = session_name

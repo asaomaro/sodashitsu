@@ -1241,6 +1241,7 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
             get(|| async { Json(json!({"product":"sodashitsu","api_version":1,"ready":true})) }),
         )
         .route("/api/v1/login", post(login_settings::login))
+        .route("/api/v1/local-login", post(login_settings::local_login))
         .route(
             "/api/v1/login-settings",
             get(login_settings::get).post(login_settings::post),

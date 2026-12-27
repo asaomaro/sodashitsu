@@ -41,9 +41,17 @@ fn not_sent() -> Failure {
 struct Options {
     selector: AgentSelector,
     text: String,
+    expect: Option<ExpectSpec>,
     url: Url,
     ca: Option<PathBuf>,
     wait: Option<(Vec<State>, u64)>,
+}
+
+struct ExpectSpec {
+    source: Value,
+    tab_id: String,
+    project_dir: String,
+    name: String,
 }
 impl Options {
     fn parse(args: &[OsString]) -> Result<Self, Failure> {
@@ -58,6 +66,7 @@ impl Options {
         let mut wait = false;
         let mut positional_text: Option<String> = None;
         let mut until_values: Vec<String> = Vec::new();
+        let mut expect_raw: Option<String> = None;
         let mut pairs = Vec::new();
         let mut rest = args[1..].iter();
         while let Some(arg) = rest.next() {
@@ -70,7 +79,11 @@ impl Options {
                 let v = rest.next().and_then(|s| s.to_str()).ok_or_else(invalid)?;
                 until_values.push(v.to_owned());
             } else if arg == "--expect" {
-                let _ = rest.next().ok_or_else(invalid)?;
+                if expect_raw.is_some() {
+                    return Err(invalid());
+                }
+                let v = rest.next().and_then(|s| s.to_str()).ok_or_else(invalid)?;
+                expect_raw = Some(v.to_owned());
             } else if arg.to_str().is_some_and(|s| !s.starts_with("--"))
                 && positional_text.is_none()
             {
@@ -80,6 +93,44 @@ impl Options {
                 pairs.push(rest.next().ok_or_else(invalid)?.clone());
             }
         }
+        let expect = match expect_raw {
+            None => None,
+            Some(raw) => {
+                let val: Value = serde_json::from_str(&raw).map_err(|_| invalid())?;
+                let obj = val.as_object().ok_or_else(invalid)?;
+                let source = obj.get("source").cloned().ok_or_else(invalid)?;
+                let parsed_source: sodashitsu_protocol::session_tools::ReportRef =
+                    serde_json::from_value(source.clone()).map_err(|_| invalid())?;
+                if !parsed_source.valid() {
+                    return Err(invalid());
+                }
+                let tab_id_str = obj
+                    .get("tab_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(invalid)?;
+                if sodashitsu_protocol::pane_invocation::parse_id(tab_id_str).is_none() {
+                    return Err(invalid());
+                }
+                let project_dir = obj
+                    .get("project_dir")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control))
+                    .ok_or_else(invalid)?
+                    .to_owned();
+                let name = obj
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|s| sodashitsu_protocol::agent_names::AgentName::parse(s).is_some())
+                    .ok_or_else(invalid)?
+                    .to_owned();
+                Some(ExpectSpec {
+                    source,
+                    tab_id: tab_id_str.to_owned(),
+                    project_dir,
+                    name,
+                })
+            }
+        };
         let mut opts = client::option_pairs(&pairs, invalid)?;
         let explicit_text = opts
             .remove("--text")
@@ -142,6 +193,7 @@ impl Options {
         Ok(Self {
             selector,
             text,
+            expect,
             url,
             ca,
             wait: wait.then_some((states, millis)),
@@ -207,11 +259,36 @@ async fn execute(options: Options) -> Result<(Value, u8), Failure> {
     if Instant::now() >= send_deadline {
         return Err(not_sent());
     }
-    let params = json!({"workspace_id":target.workspace_id,"pane_id":target.pane_id,"run_id":target.run_id,"agent_id":target.agent_id,"text":options.text});
+    let (method, params) = match options.expect {
+        Some(expect) => (
+            Method::AgentPromptChecked,
+            json!({
+                "workspace_id": target.workspace_id,
+                "pane_id": target.pane_id,
+                "run_id": target.run_id,
+                "agent_id": target.agent_id,
+                "text": options.text,
+                "source": expect.source,
+                "tab_id": expect.tab_id,
+                "project_dir": expect.project_dir,
+                "name": expect.name,
+            }),
+        ),
+        None => (
+            Method::AgentPrompt,
+            json!({
+                "workspace_id": target.workspace_id,
+                "pane_id": target.pane_id,
+                "run_id": target.run_id,
+                "agent_id": target.agent_id,
+                "text": options.text,
+            }),
+        ),
+    };
     // Do not wrap this future in an external timeout: it distinguishes unsent
     // from transport loss after the frame may have been buffered.
     let reply = socket
-        .call_with_start(Method::AgentPrompt, params, send_deadline, send_deadline)
+        .call_with_start(method, params, send_deadline, send_deadline)
         .await;
     let parsed = match reply {
         Ok(Some(value)) => {

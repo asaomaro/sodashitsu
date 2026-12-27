@@ -51,6 +51,60 @@ struct Login {
     token: String,
     method: Option<String>,
 }
+pub(super) async fn local_login(
+    State(shared): State<Arc<Shared>>,
+    peer: Option<Extension<super::super::transport::AcceptedIp>>,
+    headers: HeaderMap,
+) -> Response {
+    #[cfg(target_os = "linux")]
+    if shared.actor.is_some() {
+        return failure(StatusCode::FORBIDDEN);
+    }
+    if !shared.clients.login_allowed() {
+        return limited(1);
+    }
+    let Some(Extension(peer)) = peer else {
+        return failure(StatusCode::FORBIDDEN);
+    };
+    if !peer.0.is_loopback()
+        || headers.contains_key("x-forwarded-for")
+        || headers.contains_key("forwarded")
+        || headers.contains_key("x-real-ip")
+    {
+        return failure(StatusCode::FORBIDDEN);
+    }
+    let Some(version) = shared.auth.credential_version() else {
+        return failure(StatusCode::UNAUTHORIZED);
+    };
+    let Ok(mut operation) = shared.auth.submit(Command::IssueSession {
+        expected_version: Some(version),
+    }) else {
+        return failure(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let https_origin = single(&headers, "origin").is_some_and(|o| o.starts_with("https://"));
+    match operation.wait().await {
+        Ok(Reply::Session { session_id: id }) if shared.clients.status() == Status::Running => {
+            let secure = shared.access.secure || https_origin;
+            shared
+                .auth
+                .with_normal_session(&id, version, || {
+                    let Ok(cookie) = shared.auth.cookies().build_set(&id, secure) else {
+                        return failure(StatusCode::SERVICE_UNAVAILABLE);
+                    };
+                    let Ok(cookie) = cookie.parse::<axum::http::HeaderValue>() else {
+                        return failure(StatusCode::SERVICE_UNAVAILABLE);
+                    };
+                    let mut response = Json(json!({"authenticated":true})).into_response();
+                    response.headers_mut().insert(header::SET_COOKIE, cookie);
+                    response
+                })
+                .unwrap_or_else(|| failure(StatusCode::UNAUTHORIZED))
+        }
+        Ok(_) => failure(StatusCode::UNAUTHORIZED),
+        Err(_) => failure(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
 pub(super) async fn login(
     State(shared): State<Arc<Shared>>,
     peer: Option<Extension<super::super::transport::AcceptedIp>>,

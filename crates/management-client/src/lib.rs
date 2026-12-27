@@ -77,6 +77,7 @@ pub enum Method {
     GraphHistory,
     AgentSendKeys,
     AgentPrompt,
+    AgentPromptChecked,
     AgentStart,
     AgentNameSet,
     AgentNameResolve,
@@ -139,6 +140,11 @@ impl Method {
             Self::AgentPrompt => (
                 agent_prompt::METHOD,
                 agent_prompt::REQUEST_BYTES,
+                agent_prompt::REPLY_BYTES,
+            ),
+            Self::AgentPromptChecked => (
+                agent_prompt::CHECKED_METHOD,
+                agent_prompt::CHECKED_REQUEST_BYTES,
                 agent_prompt::REPLY_BYTES,
             ),
             Self::AgentNameSet => (
