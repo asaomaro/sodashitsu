@@ -3105,8 +3105,8 @@ impl Viewer<'_> {
                                 mouse.y,
                                 &self.connection.selection.workspaces,
                                 &sidebar_panes,
-                                self.active,
                                 &waiting_panes,
+                                self.connection.agent_display_states(),
                             )
                         {
                             let payload = serde_json::json!({
@@ -3435,8 +3435,8 @@ impl Viewer<'_> {
                     mouse.y,
                     &self.connection.selection.workspaces,
                     &sidebar_panes,
-                    self.active,
                     &waiting_panes,
+                    self.connection.agent_display_states(),
                 ) {
                     Some(crate::screen::SidebarHit::Collapse) => {
                         let _ = crate::screen::toggle_sidebar();
@@ -4661,6 +4661,7 @@ impl Viewer<'_> {
                 &sidebar_panes,
                 self.active,
                 &waiting_panes,
+                self.connection.agent_display_states(),
             );
         }
         if let Some(fr) = footer_row {
@@ -6581,6 +6582,7 @@ impl Viewer<'_> {
                         &sidebar_panes,
                         self.active,
                         &waiting_panes,
+                        self.connection.agent_display_states(),
                     );
                 }
                 if let Some(fr) = footer_row {

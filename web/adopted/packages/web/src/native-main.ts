@@ -1165,12 +1165,8 @@ const syncWebSizeIfChangedElsewhere = (): void => {
     viewSync.refresh();
   }
 };
-window.addEventListener("focus", () => {
-  if (!document.hidden) viewSync.refresh();
-});
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) viewSync.refresh();
-});
+window.addEventListener("focus", syncWebSizeIfChangedElsewhere);
+document.addEventListener("visibilitychange", syncWebSizeIfChangedElsewhere);
 window.addEventListener("pointerdown", syncWebSizeIfChangedElsewhere, { capture: true, passive: true });
 window.addEventListener("keydown", syncWebSizeIfChangedElsewhere, { capture: true, passive: true });
 

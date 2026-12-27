@@ -122,20 +122,34 @@ fn ordered_workspaces(workspaces: &[(uuid::Uuid, String)]) -> Vec<(uuid::Uuid, S
     }
     out
 }
+fn resolve_pane_display_state(
+    pane_id: uuid::Uuid,
+    waiting_panes: &[uuid::Uuid],
+    agent_states: &std::collections::BTreeMap<uuid::Uuid, AgentDisplayState>,
+) -> AgentDisplayState {
+    if waiting_panes.contains(&pane_id) {
+        AgentDisplayState::Blocked
+    } else if let Some(&state) = agent_states.get(&pane_id) {
+        state
+    } else {
+        AgentDisplayState::Unknown
+    }
+}
+
 fn ordered_panes(
     panes: &[(uuid::Uuid, String)],
     waiting_panes: &[uuid::Uuid],
-    active_pane: Option<uuid::Uuid>,
+    agent_states: &std::collections::BTreeMap<uuid::Uuid, AgentDisplayState>,
 ) -> Vec<(uuid::Uuid, String)> {
     let mut out = panes.to_vec();
     if agent_sort_priority() {
         out.sort_by_key(|(id, _)| {
-            if waiting_panes.contains(id) {
-                0u8
-            } else if active_pane == Some(*id) {
-                1u8
-            } else {
-                2u8
+            match resolve_pane_display_state(*id, waiting_panes, agent_states) {
+                AgentDisplayState::Blocked => 0u8,
+                AgentDisplayState::Working => 1u8,
+                AgentDisplayState::Done => 2u8,
+                AgentDisplayState::Idle => 3u8,
+                AgentDisplayState::Unknown => 4u8,
             }
         });
     }
@@ -1666,8 +1680,8 @@ pub(crate) fn sidebar_hit_test(
     y: usize,
     workspaces: &[(uuid::Uuid, String)],
     panes: &[(uuid::Uuid, String)],
-    active_pane: Option<uuid::Uuid>,
     waiting_panes: &[uuid::Uuid],
+    agent_states: &std::collections::BTreeMap<uuid::Uuid, AgentDisplayState>,
 ) -> Option<SidebarHit> {
     if area.width == 0 || area.height == 0 {
         return None;
@@ -1810,7 +1824,7 @@ pub(crate) fn sidebar_hit_test(
     if !panes.is_empty() && ry == divider_row && ry < body_end {
         return Some(SidebarHit::ToggleAgents);
     }
-    let ordered_ag = ordered_panes(panes, waiting_panes, active_pane);
+    let ordered_ag = ordered_panes(panes, waiting_panes, agent_states);
     let agents_visible = body_end.saturating_sub(agents_start);
     let agents_scroll = AGENTS_SCROLL
         .load(AtomicOrdering::Relaxed)
@@ -1835,6 +1849,7 @@ pub(crate) fn paint_sidebar(
     panes: &[(uuid::Uuid, String)],
     active_pane: Option<uuid::Uuid>,
     waiting_panes: &[uuid::Uuid],
+    agent_states: &std::collections::BTreeMap<uuid::Uuid, AgentDisplayState>,
 ) {
     let notification_count = waiting_panes.len();
     use unicode_width::UnicodeWidthChar;
@@ -1877,13 +1892,8 @@ pub(crate) fn paint_sidebar(
                         (pal.menu_bg, pal.idle_fg, '○')
                     }
                 } else if let Some((pane_id, _)) = panes.get(slot.saturating_sub(workspaces.len())) {
-                    let state = if waiting_panes.contains(pane_id) {
-                        AgentDisplayState::Blocked
-                    } else if active_pane == Some(*pane_id) {
-                        AgentDisplayState::Working
-                    } else {
-                        AgentDisplayState::Idle
-                    };
+                    let state =
+                        resolve_pane_display_state(*pane_id, waiting_panes, agent_states);
                     let bg = if active_pane == Some(*pane_id) {
                         pal.active_bg
                     } else {
@@ -2070,7 +2080,7 @@ pub(crate) fn paint_sidebar(
             output.push_str("\x1b[22m");
         } else {
             let ordered_ws = ordered_workspaces(workspaces);
-            let ordered_ag = ordered_panes(panes, waiting_panes, active_pane);
+            let ordered_ag = ordered_panes(panes, waiting_panes, agent_states);
             let spaces_start = 2usize;
             let spaces_max = if !ordered_ag.is_empty() && !agents_folded && body_end > spaces_start + 4 {
                 ((body_end - spaces_start) / 2).max(2)
@@ -2150,13 +2160,8 @@ pub(crate) fn paint_sidebar(
             } else if !ordered_ag.is_empty() && !agents_folded && r >= agents_start && r < body_end {
                 if let Some((pane_id, label)) = ordered_ag.get(agents_scroll + (r - agents_start)) {
                     let active = active_pane == Some(*pane_id);
-                    let state = if waiting_panes.contains(pane_id) {
-                        AgentDisplayState::Blocked
-                    } else if active {
-                        AgentDisplayState::Working
-                    } else {
-                        AgentDisplayState::Idle
-                    };
+                    let state =
+                        resolve_pane_display_state(*pane_id, waiting_panes, agent_states);
                     let bg = if active { pal.active_bg } else { pal.menu_bg };
                     let glyph = agent_state_glyph(state, current_spinner_frame());
                     let glyph_fg = agent_state_color(&pal, state);
