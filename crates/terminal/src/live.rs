@@ -159,6 +159,10 @@ impl LiveSession {
     pub fn take_responses(&mut self) -> Vec<String> {
         self.session.take_responses()
     }
+    /// Drains the most recent OSC 52 clipboard store payload, if any, without clearing `metadata().clipboard()`.
+    pub fn take_clipboard_write(&mut self) -> Option<String> {
+        self.session.take_clipboard_write()
+    }
     pub fn is_poisoned(&self) -> bool {
         self.session.is_poisoned()
     }

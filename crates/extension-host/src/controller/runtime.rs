@@ -1245,7 +1245,7 @@ fn stopped_exit(run_id: RunId, ms: u64) -> LastExit {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod generation_tests {
     use super::*;
     #[tokio::test]

@@ -2028,7 +2028,11 @@ impl Viewer<'_> {
                 .into_iter()
                 .nth(index)
                 .expect("index from same batch");
-            return self.handle_batch_action(action).await;
+            let exit = self.handle_batch_action(action).await?;
+            if exit.is_none() && prefix_changed {
+                return self.repaint_tab_bar().await;
+            }
+            return Ok(exit);
         }
         self.defer_action_redraw = true;
         for action in actions {

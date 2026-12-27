@@ -134,11 +134,12 @@ impl Drop for ConPtyHandles {
 
 pub struct PendingInput {
     rx: oneshot::Receiver<InputWrite>,
+    expected_bytes: usize,
 }
 
 impl PendingInput {
     pub fn expected_bytes(&self) -> usize {
-        0
+        self.expected_bytes
     }
     pub async fn wait(self) -> InputWrite {
         self.rx.await.unwrap_or(InputWrite::Unknown)
@@ -642,7 +643,10 @@ impl Pty {
             deadline: Some(deadline),
             allowed: None,
         })?;
-        Ok(PendingInput { rx })
+        Ok(PendingInput {
+            rx,
+            expected_bytes: bytes.len(),
+        })
     }
 
     pub fn try_write_tracked_when(
@@ -660,7 +664,10 @@ impl Pty {
             deadline: Some(deadline),
             allowed: Some(Box::new(allowed)),
         })?;
-        Ok(PendingInput { rx })
+        Ok(PendingInput {
+            rx,
+            expected_bytes: bytes.len(),
+        })
     }
 
     pub fn try_write_split_tracked_when(
@@ -681,7 +688,10 @@ impl Pty {
             deadline: Some(deadline),
             allowed: Some(Box::new(move || gate.is_current())),
         })?;
-        Ok(PendingInput { rx })
+        Ok(PendingInput {
+            rx,
+            expected_bytes: first.len().saturating_add(second.len()),
+        })
     }
 
     pub fn output_consumed(&self) -> bool {

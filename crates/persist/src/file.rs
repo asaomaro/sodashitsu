@@ -1227,14 +1227,7 @@ mod tests {
 
 #[allow(dead_code)] // Used by atomic preparation in T3.
 pub(crate) fn nonce() -> Result<[u8; 16]> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).map_err(|_| error(Kind::Entropy, Stage::Prepare))?;
-        Ok(bytes)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        Err(error(Kind::Unsupported, Stage::Prepare))
-    }
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| error(Kind::Entropy, Stage::Prepare))?;
+    Ok(bytes)
 }

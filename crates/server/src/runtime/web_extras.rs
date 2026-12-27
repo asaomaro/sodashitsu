@@ -2667,14 +2667,21 @@ async fn get_wsl_host_resources(State(shared): State<Arc<Shared>>, headers: Head
 }
 
 async fn assistant_events_sse(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
-    if !authorize(&shared, &headers) {
+    let Some(secret) = http::session(&headers, &shared) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if shared.clients.register(&shared.auth, secret.clone()).is_err() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let clients = shared.clients.clone();
-    let stream =
-        futures_util::stream::unfold((clients, 0u64), |(clients, mut last_rev)| async move {
+    let auth = shared.auth.clone();
+    let stream = futures_util::stream::unfold(
+        (clients, auth, secret, 0u64),
+        |(clients, auth, secret, mut last_rev)| async move {
             loop {
-                if clients.status() != crate::runtime::lifecycle::Status::Running {
+                if clients.status() != crate::runtime::lifecycle::Status::Running
+                    || !auth.verify_session(Some(&secret))
+                {
                     return None;
                 }
                 let cur = assistant_event_rev().load(std::sync::atomic::Ordering::Acquire);
@@ -2684,11 +2691,16 @@ async fn assistant_events_sse(State(shared): State<Arc<Shared>>, headers: Header
                     let ev = axum::response::sse::Event::default()
                         .event("sync")
                         .data(payload.to_string());
-                    return Some((Ok::<_, std::convert::Infallible>(ev), (clients, last_rev)));
+                    return Some((
+                        Ok::<_, std::convert::Infallible>(ev),
+                        (clients, auth, secret, last_rev),
+                    ));
                 }
                 let notified = assistant_event_notify().notified();
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(2), notified).await;
-                if clients.status() != crate::runtime::lifecycle::Status::Running {
+                if clients.status() != crate::runtime::lifecycle::Status::Running
+                    || !auth.verify_session(Some(&secret))
+                {
                     return None;
                 }
                 let cur2 = assistant_event_rev().load(std::sync::atomic::Ordering::Acquire);
@@ -2698,10 +2710,14 @@ async fn assistant_events_sse(State(shared): State<Arc<Shared>>, headers: Header
                     let ev = axum::response::sse::Event::default()
                         .event("sync")
                         .data(payload.to_string());
-                    return Some((Ok::<_, std::convert::Infallible>(ev), (clients, last_rev)));
+                    return Some((
+                        Ok::<_, std::convert::Infallible>(ev),
+                        (clients, auth, secret, last_rev),
+                    ));
                 }
             }
-        });
+        },
+    );
     axum::response::sse::Sse::new(stream)
         .keep_alive(
             axum::response::sse::KeepAlive::new().interval(std::time::Duration::from_secs(15)),
@@ -3254,8 +3270,11 @@ async fn sync_desktop_folder_checkpoints(
     let Some(dir_str) = body.get("path").and_then(Value::as_str) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let root = PathBuf::from(dir_str);
-    if !root.is_absolute() || !root.is_dir() {
+    let root = match resolve_confined_path(&shared, dir_str, None) {
+        Ok(p) => p,
+        Err(status) => return status.into_response(),
+    };
+    if !root.is_dir() {
         return StatusCode::BAD_REQUEST.into_response();
     }
     let mut entries = Vec::new();
@@ -3342,27 +3361,39 @@ async fn close_workspace_with_worktrees(
                     })
             })
     });
+    let ws_closed = shared
+        .panes
+        .apply_edit_internal(sodashitsu_domain::Edit::CloseWorkspace { workspace_id: id })
+        .await
+        .is_ok();
     let mut worktree_removed = false;
     if remove_wt
         && let Some(cwd) = ws_cwd
         && let Ok(wt_path) = validate_linked_worktree_path(&cwd)
     {
         let out = tokio::task::spawn_blocking(move || {
-            Command::new("git")
+            let common = Command::new("git")
                 .arg("-C")
                 .arg(&wt_path)
-                .args(["worktree", "remove", "--force"])
+                .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
+                .filter(|p| p.is_absolute());
+            let mut cmd = Command::new("git");
+            if let Some(git_dir) = common {
+                cmd.arg("--git-dir").arg(git_dir);
+            } else {
+                cmd.arg("-C").arg(&wt_path);
+            }
+            cmd.args(["worktree", "remove", "--force"])
                 .arg(&wt_path)
                 .output()
         })
         .await;
         worktree_removed = matches!(out, Ok(Ok(o)) if o.status.success());
     }
-    let ws_closed = shared
-        .panes
-        .apply_edit_internal(sodashitsu_domain::Edit::CloseWorkspace { workspace_id: id })
-        .await
-        .is_ok();
     Json(json!({
         "ok": ws_closed,
         "workspaceId": id.to_string(),
@@ -3476,9 +3507,16 @@ async fn apply_state_edit(
     }
 }
 
-async fn stop_server(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
-    if !authorize(&shared, &headers) {
+async fn stop_server(
+    State(shared): State<Arc<Shared>>,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize_normal(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
+        return StatusCode::FORBIDDEN.into_response();
     }
     tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;

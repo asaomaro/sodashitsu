@@ -2470,11 +2470,21 @@ pub(crate) fn pane_body_visible(
     output.push_str("\x1b[0m");
     Ok(())
 }
+fn cursor_shape_seq(shape: &sodashitsu_terminal::render::Shape) -> &'static str {
+    use sodashitsu_terminal::render::Shape;
+    match shape {
+        Shape::Underline => "\x1b[4 q",
+        Shape::Beam => "\x1b[6 q",
+        Shape::Block | Shape::HollowBlock | Shape::Hidden => "\x1b[2 q",
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn pane_cursor_visible(output: &mut String, body: &VisibleBody<'_>) {
     if !body.browse {
         if let Some((x, y)) = body.cursor {
             position(output, body.area.column + x, body.area.row + y);
+            output.push_str(cursor_shape_seq(&body.snapshot.header.cursor.shape));
             output.push_str("\x1b[?25h");
         }
     }
@@ -2488,6 +2498,7 @@ pub(crate) fn pane_cursor(output: &mut String, snapshot: &Snapshot, area: Area) 
     let body = visible_body(snapshot, area.pane_body());
     if let Some((x, y)) = body.cursor {
         position(output, body.area.column + x, body.area.row + y);
+        output.push_str(cursor_shape_seq(&snapshot.header.cursor.shape));
         output.push_str("\x1b[?25h");
     }
 }
@@ -2544,6 +2555,7 @@ pub fn paint(
     output.push_str("\x1b[0m");
     if let (CursorMode::Terminal, Some((x, y))) = (cursor_mode, cursor) {
         position(&mut output, x, y + 1);
+        output.push_str(cursor_shape_seq(&header.cursor.shape));
         output.push_str("\x1b[?25h");
     }
     Ok(output)
@@ -2602,12 +2614,15 @@ fn paint_row_range(
 ) {
     let mut spans = row.styles.iter().peekable();
     let mut style = row.styles[0].style;
+    let mut hyperlink: Option<&str> = row.styles[0].hyperlink.as_deref();
+    let mut active_hyperlink: Option<&str> = None;
     let mut applied = None;
     let right = left.saturating_add(columns);
     let selected = selection.and_then(|(proof, key)| proof.row_range(key));
     for (column, (width, text)) in row.columns().enumerate() {
         if let Some(span) = spans.next_if(|span| span.column == column) {
             style = span.style;
+            hyperlink = span.hyperlink.as_deref();
         }
         if column >= right {
             break;
@@ -2633,6 +2648,16 @@ fn paint_row_range(
             sgr(output, header, cell_style);
             applied = Some(cell_style);
         }
+        if active_hyperlink != hyperlink {
+            output.push_str("\x1b]8;;");
+            if let Some(uri) = hyperlink {
+                for ch in uri.chars().filter(|c| !c.is_control()) {
+                    output.push(ch);
+                }
+            }
+            output.push_str("\x1b\\");
+            active_hyperlink = hyperlink;
+        }
         if column < left || column + width > right {
             output.push(' ');
         } else if let Some(combining) = text.strip_prefix('\t') {
@@ -2641,6 +2666,9 @@ fn paint_row_range(
         } else {
             output.push_str(text);
         }
+    }
+    if active_hyperlink.is_some() {
+        output.push_str("\x1b]8;;\x1b\\");
     }
 }
 

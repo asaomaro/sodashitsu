@@ -116,7 +116,18 @@ impl ParentDir<'_> {
             unlinkat(&self.file, name, UnlinkatFlags::NoRemoveDir)
                 .map_err(|error| crate::atomic::os(error, Stage::Cleanup))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        {
+            let target = self.path().join(name);
+            let meta = std::fs::symlink_metadata(&target)
+                .map_err(|e| file::io(e, Stage::Cleanup))?;
+            if !meta.file_type().is_file() || meta.len() != expected.len {
+                return Err(Error::new(Kind::IdentityChanged, Stage::Cleanup));
+            }
+            context.ensure_live()?;
+            std::fs::remove_file(&target).map_err(|e| file::io(e, Stage::Cleanup))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let _ = expected;
             Err(Error::new(Kind::Unsupported, Stage::Cleanup))
@@ -173,7 +184,28 @@ impl ParentDir<'_> {
             }
             Ok(result)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        {
+            let mut result = Vec::new();
+            for entry in std::fs::read_dir(self.path()).map_err(|e| file::io(e, Stage::Read))? {
+                context.ensure_live()?;
+                let entry = entry.map_err(|e| file::io(e, Stage::Read))?;
+                let name = entry.file_name();
+                if name == "." || name == ".." {
+                    continue;
+                }
+                if result.len() == limit {
+                    return Err(Error::new(Kind::TooLarge, Stage::Read));
+                }
+                result
+                    .try_reserve(1)
+                    .map_err(|_| Error::new(Kind::Allocation, Stage::Read))?;
+                result.push(name);
+            }
+            result.sort();
+            Ok(result)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         Err(Error::new(Kind::Unsupported, Stage::Read))
     }
 }
@@ -297,7 +329,26 @@ fn create(
         owned.keep = true;
         Ok(meta)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::Write;
+        let _ = executable;
+        let target = parent.path().join(name);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(|e| file::io(e, Stage::Prepare))?;
+        after_open();
+        context.ensure_live()?;
+        if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(&target);
+            return Err(file::io(e, Stage::Prepare));
+        }
+        file::descriptor_metadata(&file)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = (executable, after_open);
         Err(Error::new(Kind::Unsupported, Stage::Prepare))
