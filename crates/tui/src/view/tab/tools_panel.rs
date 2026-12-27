@@ -33,6 +33,7 @@ struct GotoEntry {
     pane_label: String,
     tab_id: Uuid,
     pane_id: Uuid,
+    state: Option<crate::screen::AgentDisplayState>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -89,6 +90,8 @@ struct PanelState {
     settings_section: usize,
     filter: String,
     help_searching: bool,
+    goto_searching: bool,
+    goto_state_filter: Option<crate::screen::AgentDisplayState>,
     lines: Vec<String>,
     goto_entries: Vec<GotoEntry>,
     settings: InteractiveSettings,
@@ -151,6 +154,8 @@ impl PanelState {
             settings_section: 0,
             filter: String::new(),
             help_searching: false,
+            goto_searching: false,
+            goto_state_filter: None,
             lines: Vec::new(),
             goto_entries: Vec::new(),
             settings: InteractiveSettings::default(),
@@ -173,6 +178,8 @@ impl PanelState {
         self.selected = 0;
         self.filter.clear();
         self.help_searching = false;
+        self.goto_searching = false;
+        self.goto_state_filter = None;
         self.extension_log_lines.clear();
         self.notice.clear();
         if next == ToolsPanelKind::Help {
@@ -189,10 +196,15 @@ impl PanelState {
         self.goto_entries
             .iter()
             .filter(|e| {
-                q.is_empty()
-                    || e.workspace_label.to_ascii_lowercase().contains(&q)
-                    || e.tab_label.to_ascii_lowercase().contains(&q)
-                    || e.pane_label.to_ascii_lowercase().contains(&q)
+                let state_ok = match self.goto_state_filter {
+                    None => true,
+                    Some(want) => e.state == Some(want),
+                };
+                state_ok
+                    && (q.is_empty()
+                        || e.workspace_label.to_ascii_lowercase().contains(&q)
+                        || e.tab_label.to_ascii_lowercase().contains(&q)
+                        || e.pane_label.to_ascii_lowercase().contains(&q))
             })
             .collect()
     }
@@ -206,6 +218,18 @@ impl PanelState {
                     self.filter.clear();
                     self.lines = help_lines();
                     self.scroll = 0;
+                    self.notice.clear();
+                    return false;
+                }
+                if self.kind == ToolsPanelKind::Goto
+                    && (self.goto_searching
+                        || !self.filter.is_empty()
+                        || self.goto_state_filter.is_some())
+                {
+                    self.goto_searching = false;
+                    self.filter.clear();
+                    self.goto_state_filter = None;
+                    self.selected = 0;
                     self.notice.clear();
                     return false;
                 }
@@ -228,7 +252,7 @@ impl PanelState {
                     return false;
                 }
 
-                // Goto filter typing
+                // Goto state filter (a/b/w/d/i) & `/` incremental search
                 if self.kind == ToolsPanelKind::Goto {
                     match bytes.as_slice() {
                         b"\r" | b"\n" => {
@@ -248,13 +272,52 @@ impl PanelState {
                             self.selected = (self.selected + 1).min(max);
                             return false;
                         }
+                        b"k" if !self.goto_searching => {
+                            self.selected = self.selected.saturating_sub(1);
+                            return false;
+                        }
+                        b"j" if !self.goto_searching => {
+                            let max = self.filtered_goto().len().saturating_sub(1);
+                            self.selected = (self.selected + 1).min(max);
+                            return false;
+                        }
+                        b"/" if !self.goto_searching => {
+                            self.goto_searching = true;
+                            return false;
+                        }
+                        b"a" if !self.goto_searching => {
+                            self.goto_state_filter = None;
+                            self.selected = 0;
+                            return false;
+                        }
+                        b"b" if !self.goto_searching => {
+                            self.goto_state_filter = Some(crate::screen::AgentDisplayState::Blocked);
+                            self.selected = 0;
+                            return false;
+                        }
+                        b"w" if !self.goto_searching => {
+                            self.goto_state_filter = Some(crate::screen::AgentDisplayState::Working);
+                            self.selected = 0;
+                            return false;
+                        }
+                        b"d" if !self.goto_searching => {
+                            self.goto_state_filter = Some(crate::screen::AgentDisplayState::Done);
+                            self.selected = 0;
+                            return false;
+                        }
+                        b"i" if !self.goto_searching => {
+                            self.goto_state_filter = Some(crate::screen::AgentDisplayState::Idle);
+                            self.selected = 0;
+                            return false;
+                        }
                         b"\x7f" | b"\x08" => {
                             self.filter.pop();
                             self.selected = 0;
                             return false;
                         }
                         _ => {
-                            if let Ok(text) = std::str::from_utf8(&bytes)
+                            if self.goto_searching
+                                && let Ok(text) = std::str::from_utf8(&bytes)
                                 && text.chars().all(|c| !c.is_control())
                                 && self.filter.len() < 80
                             {
@@ -498,15 +561,46 @@ impl PanelState {
 
         let body_rows = rows.saturating_sub(4);
         let display_lines: Vec<String> = if self.kind == ToolsPanelKind::Goto {
-            let mut v = vec![format!("絞り込み: {}_", self.filter), String::new()];
+            use crate::screen::AgentDisplayState;
+            let chip = |active: bool, label: &str| {
+                if active {
+                    format!("[*{label}*]")
+                } else {
+                    format!("[{label}]")
+                }
+            };
+            let filter_bar = format!(
+                "{} {} {} {} {}",
+                chip(self.goto_state_filter.is_none(), "a:全て"),
+                chip(self.goto_state_filter == Some(AgentDisplayState::Blocked), "b:承認待ち"),
+                chip(self.goto_state_filter == Some(AgentDisplayState::Working), "w:作業中"),
+                chip(self.goto_state_filter == Some(AgentDisplayState::Done), "d:完了"),
+                chip(self.goto_state_filter == Some(AgentDisplayState::Idle), "i:待機"),
+            );
+            let search_line = if self.goto_searching {
+                format!("検索(/): {}_", self.filter)
+            } else if self.filter.is_empty() {
+                "検索: / を押して入力".to_owned()
+            } else {
+                format!("検索: {} (/ で編集・Esc で解除)", self.filter)
+            };
+            let mut v = vec![filter_bar, search_line, String::new()];
             let filtered = self.filtered_goto();
             if filtered.is_empty() {
                 v.push("該当するタブ・ペインがありません。".into());
             } else {
                 for (i, e) in filtered.iter().enumerate() {
                     let marker = if i == self.selected { ">" } else { " " };
+                    let glyph = match e.state {
+                        Some(AgentDisplayState::Blocked) => "!",
+                        Some(AgentDisplayState::Working) => "⠋",
+                        Some(AgentDisplayState::Done) => "●",
+                        Some(AgentDisplayState::Idle) => "○",
+                        Some(AgentDisplayState::Unknown) => "·",
+                        None => " ",
+                    };
                     v.push(format!(
-                        "{marker} [{}] {} / {}",
+                        "{marker} {glyph} [{}] {} / {}",
                         e.workspace_label, e.tab_label, e.pane_label
                     ));
                 }
@@ -713,7 +807,9 @@ impl PanelState {
         // Footer status / hint bar
         let hint = match self.kind {
             ToolsPanelKind::Help => "Tab:切替  j/k/↑↓:スクロール  Esc/q:閉じる",
-            ToolsPanelKind::Goto => "文字入力:絞込  ↑↓:選択  Enter:移動  Tab:切替  Esc:閉じる",
+            ToolsPanelKind::Goto => {
+                "a/b/w/d/i:状態絞込  /:検索  j/k/↑↓:選択  Enter:移動  Tab:切替  Esc:解除/閉じる"
+            }
             ToolsPanelKind::Settings => {
                 "←/→・h/l:セクション  ↑↓:選択  Enter/Space:切替  r:再読込  Tab:パネル切替  Esc/q:閉じる"
             }
@@ -903,6 +999,38 @@ async fn fetch_panel(
         },
         ToolsPanelKind::Goto => {
             let mut entries = Vec::new();
+            let mut pane_states: std::collections::HashMap<Uuid, crate::screen::AgentDisplayState> =
+                std::collections::HashMap::new();
+            if let Ok(val) = endpoint
+                .api_json(Method::GET, "/api/v1/agents/sessions", &session, None)
+                .await
+            {
+                let sessions = val
+                    .get("sessions")
+                    .or_else(|| val.get("items"))
+                    .and_then(Value::as_array)
+                    .or_else(|| val.as_array());
+                if let Some(arr) = sessions {
+                    for item in arr {
+                        let Some(pid) = item
+                            .get("paneId")
+                            .or_else(|| item.get("pane_id"))
+                            .and_then(Value::as_str)
+                            .and_then(|s| Uuid::parse_str(s).ok())
+                        else {
+                            continue;
+                        };
+                        let st = match item.get("state").and_then(Value::as_str).unwrap_or("") {
+                            "blocked" => crate::screen::AgentDisplayState::Blocked,
+                            "working" => crate::screen::AgentDisplayState::Working,
+                            "done" => crate::screen::AgentDisplayState::Done,
+                            "idle" => crate::screen::AgentDisplayState::Idle,
+                            _ => crate::screen::AgentDisplayState::Unknown,
+                        };
+                        pane_states.insert(pid, st);
+                    }
+                }
+            }
             let notice = match endpoint
                 .api_json(Method::GET, "/api/v1/state", &session, None)
                 .await
@@ -958,6 +1086,7 @@ async fn fetch_panel(
                                                 pane_label,
                                                 tab_id,
                                                 pane_id,
+                                                state: pane_states.get(&pane_id).copied(),
                                             });
                                         }
                                     }
@@ -1876,6 +2005,7 @@ mod tests {
                 pane_label: "shell".into(),
                 tab_id: t1,
                 pane_id: p1,
+                state: Some(crate::screen::AgentDisplayState::Idle),
             },
             GotoEntry {
                 workspace_label: "beta".into(),
@@ -1883,8 +2013,18 @@ mod tests {
                 pane_label: "cargo".into(),
                 tab_id: t2,
                 pane_id: p2,
+                state: Some(crate::screen::AgentDisplayState::Working),
             },
         ];
+        // State filter `w` narrows to working entry
+        assert!(!state.handle_key(ToolsPanelKey::Key(b"w".to_vec())));
+        assert_eq!(state.filtered_goto().len(), 1);
+        assert_eq!(state.filtered_goto()[0].pane_id, p2);
+        // `a` restores all
+        assert!(!state.handle_key(ToolsPanelKey::Key(b"a".to_vec())));
+        assert_eq!(state.filtered_goto().len(), 2);
+        // `/` enters search mode and filters by substring
+        assert!(!state.handle_key(ToolsPanelKey::Key(b"/".to_vec())));
         assert!(!state.handle_key(ToolsPanelKey::Key(b"car".to_vec())));
         assert_eq!(state.filtered_goto().len(), 1);
         assert!(state.handle_key(ToolsPanelKey::Key(b"\r".to_vec())));
