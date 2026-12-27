@@ -1862,13 +1862,13 @@ fn canonical_agent_kind_label(kind: &str) -> &str {
     match kind {
         "claude" => "Claude Code",
         "codex" => "Codex",
-        "copilot" => "GitHub Copilot",
+        "copilot" => "GitHub Copilot CLI",
         "agy" => "Antigravity CLI",
-        "muse" => "Muse",
+        "muse" => "Muse Code",
         "grok" => "Grok",
-        "cursor" => "Cursor",
+        "cursor" => "Cursor Agent",
         "amp" => "Amp",
-        "bob" => "Bob",
+        "bob" => "Bob Shell",
         "cline" => "Cline",
         "droid" => "Droid",
         "gemini" => "Gemini CLI",
@@ -1876,11 +1876,11 @@ fn canonical_agent_kind_label(kind: &str) -> &str {
         "kimi" => "Kimi",
         "kiro" => "Kiro",
         "letta" => "Letta",
-        "mastracode" => "Mastracode",
-        "omp" => "OMP",
-        "opencode" => "OpenCode",
+        "mastracode" => "Mastra Code",
+        "omp" => "Oh My Pi",
+        "opencode" => "opencode",
         "pi" => "Pi",
-        "qwen" => "Qwen",
+        "qwen" => "Qwen Code",
         other => other,
     }
 }
@@ -1949,7 +1949,15 @@ async fn get_view_model(State(shared): State<Arc<Shared>>, headers: HeaderMap) -
             "paneId": item.pane_id.to_string(),
             "runId": item.run_id.to_string(),
         }));
-        if let super::panes::DisplayValue::Observed(state, _) = item.display {
+        if let super::panes::DisplayValue::Observed(state, observed_at) = item.display
+            && std::time::Instant::now()
+                .checked_duration_since(state.captured_at)
+                .is_some_and(|age| {
+                    age < std::time::Duration::from_millis(
+                        sodashitsu_agent_observation::limits::FRESH_MS,
+                    )
+                })
+        {
             let ws_label = ws_labels
                 .get(&item.workspace_id)
                 .cloned()
@@ -2008,6 +2016,8 @@ async fn get_view_model(State(shared): State<Arc<Shared>>, headers: HeaderMap) -
                 "state": status_str,
                 "completionSeq": state.completion_seq,
                 "seenSeq": state.seen_seq,
+                "observedAtMs": observed_at,
+                "expiresAtMs": observed_at.saturating_add(sodashitsu_agent_observation::limits::FRESH_MS),
                 "verified": verified,
                 "tokens": tokens_for(&item.pane_id.to_string()),
             }));

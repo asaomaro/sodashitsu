@@ -841,6 +841,7 @@ impl Endpoint {
         let mut agent_display_states = std::collections::BTreeMap::new();
         let mut agent_display_observed = std::collections::BTreeSet::new();
         let mut agent_display_labels = std::collections::BTreeMap::new();
+        let mut agent_display_done_meta = std::collections::BTreeMap::new();
         for (&pane_id, entry) in &subscriptions {
             all_pane_runs.insert(pane_id, (selection.scope.workspace, entry.target.run_id));
         }
@@ -855,6 +856,8 @@ impl Endpoint {
                 &mut agent_display_observed,
                 &mut agent_display_states,
                 &mut agent_display_labels,
+                &mut agent_display_done_meta,
+                true,
             );
         }
         let waiting_labels = waiting::labels(&document, selection.scope.workspace);
@@ -896,7 +899,7 @@ impl Endpoint {
             agent_display_observed,
             agent_display_labels,
             all_pane_runs,
-            agent_display_done_meta: std::collections::BTreeMap::new(),
+            agent_display_done_meta,
             agent_display_seen_queue: std::collections::VecDeque::new(),
             agent_display_seen_pending_id: None,
             agent_display_sub_id: None,
@@ -1002,13 +1005,12 @@ fn ingest_view_model_into(
     observed: &mut std::collections::BTreeSet<Uuid>,
     states: &mut std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
     labels: &mut std::collections::BTreeMap<Uuid, String>,
+    done_meta: &mut std::collections::BTreeMap<Uuid, (Uuid, Uuid, Uuid, u64)>,
+    overwrite_states: bool,
 ) {
     use crate::screen::AgentDisplayState;
     if let Some(runs) = vm.get("runningPanes").and_then(|v| v.as_array()) {
         for item in runs {
-            if all_pane_runs.len() >= 64 {
-                break;
-            }
             let (Some(ws_id), Some(pane_id), Some(run_id)) = (
                 item.get("workspaceId")
                     .and_then(|v| v.as_str())
@@ -1022,7 +1024,9 @@ fn ingest_view_model_into(
             ) else {
                 continue;
             };
-            all_pane_runs.insert(pane_id, (ws_id, run_id));
+            if all_pane_runs.contains_key(&pane_id) || all_pane_runs.len() < 64 {
+                all_pane_runs.insert(pane_id, (ws_id, run_id));
+            }
         }
     }
     if let Some(agents) = vm.get("agents").and_then(|v| v.as_array()) {
@@ -1044,7 +1048,35 @@ fn ingest_view_model_into(
             };
             live_observed.insert(pane_id);
             observed.insert(pane_id);
-            states.insert(pane_id, st);
+            if overwrite_states {
+                states.insert(pane_id, st);
+            } else {
+                states.entry(pane_id).or_insert(st);
+            }
+            if st == AgentDisplayState::Done {
+                if let (Some(ws_id), Some(run_id), Some(agent_id), Some(seq)) = (
+                    item.get("workspaceId")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| Uuid::parse_str(s).ok()),
+                    item.get("runId")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| Uuid::parse_str(s).ok()),
+                    item.get("agentId")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| Uuid::parse_str(s).ok()),
+                    item.get("completionSeq").and_then(|v| v.as_u64()),
+                ) {
+                    if overwrite_states {
+                        done_meta.insert(pane_id, (ws_id, run_id, agent_id, seq));
+                    } else {
+                        done_meta
+                            .entry(pane_id)
+                            .or_insert((ws_id, run_id, agent_id, seq));
+                    }
+                }
+            } else if overwrite_states {
+                done_meta.remove(&pane_id);
+            }
             if let Some(pane_label) = item.get("paneLabel").and_then(|v| v.as_str()) {
                 let name_or_kind = item
                     .get("name")
@@ -1058,9 +1090,12 @@ fn ingest_view_model_into(
                 labels.insert(pane_id, display);
             }
         }
-        observed.retain(|id| live_observed.contains(id));
-        states.retain(|id, _| live_observed.contains(id));
-        labels.retain(|id, _| live_observed.contains(id));
+        if overwrite_states {
+            observed.retain(|id| live_observed.contains(id));
+            states.retain(|id, _| live_observed.contains(id));
+            labels.retain(|id, _| live_observed.contains(id));
+            done_meta.retain(|id, _| live_observed.contains(id));
+        }
     }
 }
 
@@ -1254,6 +1289,23 @@ impl TabConnection {
         self.agent_display_labels.get(&pane_id).map(String::as_str)
     }
 
+    pub(crate) fn has_untracked_terminal_pane(&self) -> bool {
+        if !self.local || self.all_pane_runs.len() >= 64 {
+            return false;
+        }
+        self.graph_metadata
+            .snapshot()
+            .workspaces
+            .iter()
+            .flat_map(|ws| ws.tabs.iter())
+            .flat_map(|tab| tab.panes.iter())
+            .any(|p| {
+                p.content.terminal().is_some()
+                    && !self.subscriptions.contains_key(&p.id)
+                    && !self.all_pane_runs.contains_key(&p.id)
+            })
+    }
+
     pub(crate) fn apply_view_model_json(&mut self, vm: &serde_json::Value) {
         ingest_view_model_into(
             vm,
@@ -1261,6 +1313,8 @@ impl TabConnection {
             &mut self.agent_display_observed,
             &mut self.agent_display_states,
             &mut self.agent_display_labels,
+            &mut self.agent_display_done_meta,
+            false,
         );
     }
 

@@ -283,6 +283,7 @@ fn new_viewer<'a>(
         modal_mode: ModalMode::Normal,
         last_click: None,
         pending_initial_pty_sync: true,
+        terminal_focused: true,
         last_pty_resize: std::collections::BTreeMap::new(),
         last_spinner_tick: Instant::now(),
     }
@@ -398,6 +399,7 @@ struct Viewer<'a> {
     modal_mode: ModalMode,
     last_click: Option<(Uuid, crate::scrollback::CellPos, Instant, u8)>,
     pending_initial_pty_sync: bool,
+    terminal_focused: bool,
     last_pty_resize: std::collections::BTreeMap<Uuid, (Uuid, u16, u16, Instant)>,
     last_spinner_tick: Instant,
 }
@@ -1852,10 +1854,24 @@ impl Viewer<'_> {
                 }
                 Event::Socket(TabEvent::MetadataChanged) => {
                     self.observe_workspace_owner();
-                    self.refresh_cross_workspace_runs().await;
+                    if self.connection.has_untracked_terminal_pane() {
+                        self.refresh_cross_workspace_runs().await;
+                    }
+                    let prev_boxes: Vec<(Uuid, usize, usize)> = self
+                        .boxes
+                        .iter()
+                        .map(|b| (b.pane, b.area.width, b.area.height))
+                        .collect();
                     let exit = self.redraw().await?;
-                    if exit.is_none() {
-                        self.sync_pty_sizes_to_tui().await;
+                    if exit.is_none() && self.terminal_focused {
+                        let next_boxes: Vec<(Uuid, usize, usize)> = self
+                            .boxes
+                            .iter()
+                            .map(|b| (b.pane, b.area.width, b.area.height))
+                            .collect();
+                        if next_boxes != prev_boxes {
+                            self.sync_pty_sizes_to_tui().await;
+                        }
                     }
                     exit
                 }
@@ -2399,6 +2415,7 @@ impl Viewer<'_> {
                 return self.redraw_after_action().await;
             }
             Action::FocusChanged(focused) => {
+                self.terminal_focused = focused;
                 let cleared_pane_drag = !focused
                     && self
                         .pane_drag
@@ -2743,10 +2760,12 @@ impl Viewer<'_> {
         if self.signals.remote {
             return;
         }
-        if let Ok(vm) = self
-            .endpoint
-            .api_json(hyper::Method::GET, "/api/v1/view-model", self.session, None)
-            .await
+        if let Ok(Ok(vm)) = tokio::time::timeout(
+            Duration::from_millis(500),
+            self.endpoint
+                .api_json(hyper::Method::GET, "/api/v1/view-model", self.session, None),
+        )
+        .await
         {
             self.connection.apply_view_model_json(&vm);
         }
