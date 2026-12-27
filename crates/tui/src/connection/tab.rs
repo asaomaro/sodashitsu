@@ -414,6 +414,7 @@ pub(crate) struct TabConnection {
     file_lane: super::dropped_file::FileLane,
     agent_display_states: std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
     agent_display_observed: std::collections::BTreeSet<Uuid>,
+    agent_display_labels: std::collections::BTreeMap<Uuid, String>,
     all_pane_runs: std::collections::BTreeMap<Uuid, (Uuid, Uuid)>,
     agent_display_done_meta: std::collections::BTreeMap<Uuid, (Uuid, Uuid, Uuid, u64)>,
     agent_display_seen_queue: std::collections::VecDeque<(Uuid, Uuid, Uuid, Uuid, u64)>,
@@ -837,26 +838,24 @@ impl Endpoint {
             initial_focus
         };
         let mut all_pane_runs = std::collections::BTreeMap::new();
+        let mut agent_display_states = std::collections::BTreeMap::new();
+        let mut agent_display_observed = std::collections::BTreeSet::new();
+        let mut agent_display_labels = std::collections::BTreeMap::new();
         for (&pane_id, entry) in &subscriptions {
             all_pane_runs.insert(pane_id, (selection.scope.workspace, entry.target.run_id));
         }
-        if self.remote.is_none() {
-            'collect_runs: for ws in &document.snapshot().workspaces {
-                for tab in &ws.tabs {
-                    for pane in &tab.panes {
-                        if all_pane_runs.len() >= 64 {
-                            break 'collect_runs;
-                        }
-                        if pane.content.terminal().is_none() || all_pane_runs.contains_key(&pane.id)
-                        {
-                            continue;
-                        }
-                        if let Ok(target) = self.current_run(pane.id, session).await {
-                            all_pane_runs.insert(pane.id, (ws.id, target.run_id));
-                        }
-                    }
-                }
-            }
+        if self.remote.is_none()
+            && let Ok(vm) = self
+                .api_json(hyper::Method::GET, "/api/v1/view-model", session, None)
+                .await
+        {
+            ingest_view_model_into(
+                &vm,
+                &mut all_pane_runs,
+                &mut agent_display_observed,
+                &mut agent_display_states,
+                &mut agent_display_labels,
+            );
         }
         let waiting_labels = waiting::labels(&document, selection.scope.workspace);
         let project_dir = project_dir(&document, selection.scope.workspace)?;
@@ -893,8 +892,9 @@ impl Endpoint {
             next_send: Instant::now() + CONTROL_SPACING,
             next_id: 2,
             file_lane: Default::default(),
-            agent_display_states: std::collections::BTreeMap::new(),
-            agent_display_observed: std::collections::BTreeSet::new(),
+            agent_display_states,
+            agent_display_observed,
+            agent_display_labels,
             all_pane_runs,
             agent_display_done_meta: std::collections::BTreeMap::new(),
             agent_display_seen_queue: std::collections::VecDeque::new(),
@@ -982,6 +982,7 @@ pub(crate) fn test_connection(
         file_lane: Default::default(),
         agent_display_states: std::collections::BTreeMap::new(),
         agent_display_observed: std::collections::BTreeSet::new(),
+        agent_display_labels: std::collections::BTreeMap::new(),
         all_pane_runs: std::collections::BTreeMap::new(),
         agent_display_done_meta: std::collections::BTreeMap::new(),
         agent_display_seen_queue: std::collections::VecDeque::new(),
@@ -992,6 +993,74 @@ pub(crate) fn test_connection(
         agent_display_retry_after: None,
         agent_display_failures: 0,
         agent_display_unsupported: true,
+    }
+}
+
+fn ingest_view_model_into(
+    vm: &serde_json::Value,
+    all_pane_runs: &mut std::collections::BTreeMap<Uuid, (Uuid, Uuid)>,
+    observed: &mut std::collections::BTreeSet<Uuid>,
+    states: &mut std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
+    labels: &mut std::collections::BTreeMap<Uuid, String>,
+) {
+    use crate::screen::AgentDisplayState;
+    if let Some(runs) = vm.get("runningPanes").and_then(|v| v.as_array()) {
+        for item in runs {
+            if all_pane_runs.len() >= 64 {
+                break;
+            }
+            let (Some(ws_id), Some(pane_id), Some(run_id)) = (
+                item.get("workspaceId")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+                item.get("paneId")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+                item.get("runId")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| Uuid::parse_str(s).ok()),
+            ) else {
+                continue;
+            };
+            all_pane_runs.insert(pane_id, (ws_id, run_id));
+        }
+    }
+    if let Some(agents) = vm.get("agents").and_then(|v| v.as_array()) {
+        let mut live_observed = std::collections::BTreeSet::new();
+        for item in agents {
+            let Some(pane_id) = item
+                .get("paneId")
+                .and_then(|v| v.as_str())
+                .and_then(|s| Uuid::parse_str(s).ok())
+            else {
+                continue;
+            };
+            let st = match item.get("state").and_then(|v| v.as_str()).unwrap_or("") {
+                "blocked" => AgentDisplayState::Blocked,
+                "working" => AgentDisplayState::Working,
+                "done" => AgentDisplayState::Done,
+                "idle" => AgentDisplayState::Idle,
+                _ => AgentDisplayState::Unknown,
+            };
+            live_observed.insert(pane_id);
+            observed.insert(pane_id);
+            states.insert(pane_id, st);
+            if let Some(pane_label) = item.get("paneLabel").and_then(|v| v.as_str()) {
+                let name_or_kind = item
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| item.get("kindLabel").and_then(|v| v.as_str()));
+                let display = match name_or_kind {
+                    Some(suffix) => format!("{pane_label} ({suffix})"),
+                    None => pane_label.to_owned(),
+                };
+                labels.insert(pane_id, display);
+            }
+        }
+        observed.retain(|id| live_observed.contains(id));
+        states.retain(|id, _| live_observed.contains(id));
+        labels.retain(|id, _| live_observed.contains(id));
     }
 }
 
@@ -1181,14 +1250,18 @@ impl TabConnection {
         self.agent_display_observed.contains(&pane_id)
     }
 
-    pub(crate) fn has_pane_run(&self, pane_id: Uuid) -> bool {
-        self.subscriptions.contains_key(&pane_id) || self.all_pane_runs.contains_key(&pane_id)
+    pub(crate) fn agent_display_label(&self, pane_id: Uuid) -> Option<&str> {
+        self.agent_display_labels.get(&pane_id).map(String::as_str)
     }
 
-    pub(crate) fn register_pane_run(&mut self, workspace_id: Uuid, pane_id: Uuid, run_id: Uuid) {
-        if self.all_pane_runs.len() < 64 || self.all_pane_runs.contains_key(&pane_id) {
-            self.all_pane_runs.insert(pane_id, (workspace_id, run_id));
-        }
+    pub(crate) fn apply_view_model_json(&mut self, vm: &serde_json::Value) {
+        ingest_view_model_into(
+            vm,
+            &mut self.all_pane_runs,
+            &mut self.agent_display_observed,
+            &mut self.agent_display_states,
+            &mut self.agent_display_labels,
+        );
     }
 
     fn desired_agent_display_targets(&self) -> Vec<(Uuid, Uuid, Uuid)> {
@@ -2011,6 +2084,8 @@ impl TabConnection {
                     self.agent_display_observed
                         .retain(|id| live_panes.contains(id));
                     self.agent_display_states
+                        .retain(|id, _| live_panes.contains(id));
+                    self.agent_display_labels
                         .retain(|id, _| live_panes.contains(id));
                     self.agent_display_done_meta
                         .retain(|id, _| live_panes.contains(id));

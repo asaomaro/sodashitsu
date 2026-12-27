@@ -380,12 +380,21 @@ pub(in crate::runtime) struct AdoptedPane {
     pub screen: String,
 }
 
+pub(in crate::runtime) struct ViewModelPaneRun {
+    pub workspace_id: Uuid,
+    pub tab_id: Uuid,
+    pub pane_id: Uuid,
+    pub run_id: Uuid,
+    pub display: DisplayValue,
+}
+
 enum Job {
     AutoStartTerminal(Uuid, oneshot::Sender<Result<()>>),
     EnsureNotEmpty(String, String, oneshot::Sender<Result<()>>),
     SendPaneInput(Uuid, Vec<u8>, oneshot::Sender<Result<()>>),
     SnapshotPaneText(Uuid, oneshot::Sender<Result<String>>),
     FlushPaneHistories(oneshot::Sender<usize>),
+    ViewModelSnapshot(oneshot::Sender<Result<(SessionDocument, Vec<ViewModelPaneRun>)>>),
     ApplyEdit(
         sodashitsu_domain::Edit,
         oneshot::Sender<Result<serde_json::Value>>,
@@ -1810,6 +1819,16 @@ impl Hub {
             .await
             .map_err(|_| Error::Closed)?;
         receive.await.map_err(|_| Error::Closed)
+    }
+    pub(in crate::runtime) async fn view_model_snapshot(
+        &self,
+    ) -> Result<(SessionDocument, Vec<ViewModelPaneRun>)> {
+        let (reply, receive) = oneshot::channel();
+        self.send
+            .send(Job::ViewModelSnapshot(reply))
+            .await
+            .map_err(|_| Error::Closed)?;
+        receive.await.map_err(|_| Error::Closed)?
     }
     pub(in crate::runtime) async fn apply_edit_internal(
         &self,

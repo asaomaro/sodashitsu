@@ -414,9 +414,9 @@ export class NativeComposition {
     const connection = this.client.connectionId;
     const current = () => !!connection && this.client.connectionId === connection && this.state === document;
     if (!current()) return;
-    void this.client.apiJson('GET', '/api/v1/metadata/report').then(raw => {
+    void this.client.apiJson('GET', '/api/v1/view-model').then(raw => {
       if (!current() || !raw || typeof raw !== 'object') return;
-      const items = (raw as { items?: unknown }).items;
+      const items = (raw as { tokens?: unknown; items?: unknown }).tokens ?? (raw as { items?: unknown }).items;
       if (!items || typeof items !== 'object' || Array.isArray(items)) return;
       const next = new Map<string, Record<string, string>>();
       for (const [id, obj] of Object.entries(items as Record<string, unknown>)) {

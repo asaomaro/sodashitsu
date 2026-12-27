@@ -3565,6 +3565,40 @@ impl State {
                 };
                 let _ = reply.send(result);
             }
+            Job::ViewModelSnapshot(reply) => {
+                let result = self.current().map(|document| {
+                    let mut runs = Vec::new();
+                    for ws in &document.snapshot().workspaces {
+                        for tab in &ws.tabs {
+                            for pane in &tab.panes {
+                                if pane.content.terminal().is_none() {
+                                    continue;
+                                }
+                                let Some(slot) = self.slots.get(&pane.id) else {
+                                    continue;
+                                };
+                                let Some(run_id) = slot.run_id.filter(|r| slot.active_run(*r))
+                                else {
+                                    continue;
+                                };
+                                let Some(owner) = slot.handle.as_ref() else {
+                                    continue;
+                                };
+                                let display = *owner.display_watch().borrow();
+                                runs.push(super::ViewModelPaneRun {
+                                    workspace_id: ws.id,
+                                    tab_id: tab.id,
+                                    pane_id: pane.id,
+                                    run_id,
+                                    display,
+                                });
+                            }
+                        }
+                    }
+                    ((*document).clone(), runs)
+                });
+                let _ = reply.send(result);
+            }
             Job::FlushPaneHistories(reply) => {
                 let history_dir = self.files.directory().join("pane-history");
                 let _ = std::fs::create_dir_all(&history_dir);

@@ -1858,6 +1858,177 @@ fn load_metadata_store(dir: &std::path::Path) -> HashMap<String, ReportedMetadat
     out
 }
 
+fn canonical_agent_kind_label(kind: &str) -> &str {
+    match kind {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "copilot" => "GitHub Copilot",
+        "agy" => "Antigravity CLI",
+        "muse" => "Muse",
+        "grok" => "Grok",
+        "cursor" => "Cursor",
+        "amp" => "Amp",
+        "bob" => "Bob",
+        "cline" => "Cline",
+        "droid" => "Droid",
+        "gemini" => "Gemini CLI",
+        "hermes" => "Hermes",
+        "kimi" => "Kimi",
+        "kiro" => "Kiro",
+        "letta" => "Letta",
+        "mastracode" => "Mastracode",
+        "omp" => "OMP",
+        "opencode" => "OpenCode",
+        "pi" => "Pi",
+        "qwen" => "Qwen",
+        other => other,
+    }
+}
+
+async fn get_view_model(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok((document, runs)) = shared.panes.view_model_snapshot().await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let meta_store = load_metadata_store(shared.files.directory());
+    let tokens_for = |id: &str| -> Value {
+        meta_store
+            .get(id)
+            .map(|e| Value::Object(e.merged.clone()))
+            .unwrap_or_else(|| json!({}))
+    };
+
+    let snap = document.snapshot();
+    let groups: Vec<Value> = snap
+        .groups
+        .iter()
+        .map(|g| json!({ "id": g.id.to_string(), "label": g.label }))
+        .collect();
+
+    let mut ws_labels: HashMap<Uuid, String> = HashMap::new();
+    let mut tab_labels: HashMap<Uuid, String> = HashMap::new();
+    let mut pane_labels: HashMap<Uuid, Option<String>> = HashMap::new();
+    let mut workspaces = Vec::with_capacity(snap.workspaces.len());
+    for ws in &snap.workspaces {
+        let ws_label = if ws.label.trim().is_empty() {
+            sodashitsu_domain::default_workspace_label(&ws.cwd)
+        } else {
+            ws.label.clone()
+        };
+        ws_labels.insert(ws.id, ws_label.clone());
+        for (idx, tab) in ws.tabs.iter().enumerate() {
+            let t_label = if tab.label.trim().is_empty() {
+                (idx + 1).to_string()
+            } else {
+                tab.label.clone()
+            };
+            tab_labels.insert(tab.id, t_label);
+            for pane in &tab.panes {
+                pane_labels.insert(pane.id, pane.label.clone());
+            }
+        }
+        workspaces.push(json!({
+            "id": ws.id.to_string(),
+            "label": ws_label,
+            "cwd": ws.cwd,
+            "groupId": ws.group_id.map(|id| id.to_string()),
+            "activeTabId": ws.active_tab_id.to_string(),
+            "tabCount": ws.tabs.len(),
+            "tokens": tokens_for(&ws.id.to_string()),
+        }));
+    }
+
+    let mut running_panes = Vec::with_capacity(runs.len());
+    let mut agents = Vec::new();
+    for item in runs {
+        running_panes.push(json!({
+            "workspaceId": item.workspace_id.to_string(),
+            "tabId": item.tab_id.to_string(),
+            "paneId": item.pane_id.to_string(),
+            "runId": item.run_id.to_string(),
+        }));
+        if let super::panes::DisplayValue::Observed(state, _) = item.display {
+            let ws_label = ws_labels
+                .get(&item.workspace_id)
+                .cloned()
+                .unwrap_or_default();
+            let tab_label = tab_labels
+                .get(&item.tab_id)
+                .cloned()
+                .unwrap_or_else(|| "1".into());
+            let explicit_pane = pane_labels
+                .get(&item.pane_id)
+                .and_then(|o| o.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let pane_label = if let Some(exp) = explicit_pane {
+                format!("{ws_label} {exp}")
+            } else {
+                format!("{ws_label} {tab_label}")
+            };
+            let name = shared.agents.names.display_name(
+                sodashitsu_protocol::agent_keys::Target {
+                    workspace_id: item.workspace_id,
+                    pane_id: item.pane_id,
+                    run_id: item.run_id,
+                    agent_id: state.agent.id(),
+                },
+                state.agent.kind(),
+            );
+            let status_str = match state.agent.state() {
+                sodashitsu_agent_observation::State::Blocked => "blocked",
+                sodashitsu_agent_observation::State::Working => "working",
+                sodashitsu_agent_observation::State::Idle
+                    if state.completion_seq > state.seen_seq =>
+                {
+                    "done"
+                }
+                sodashitsu_agent_observation::State::Idle => "idle",
+                sodashitsu_agent_observation::State::Unknown => "unknown",
+            };
+            let verified = matches!(
+                state.agent.kind(),
+                sodashitsu_agent_observation::Kind::Claude
+                    | sodashitsu_agent_observation::Kind::Codex
+            );
+            agents.push(json!({
+                "workspaceId": item.workspace_id.to_string(),
+                "workspaceLabel": ws_label,
+                "tabId": item.tab_id.to_string(),
+                "tabLabel": tab_label,
+                "paneId": item.pane_id.to_string(),
+                "runId": item.run_id.to_string(),
+                "paneLabel": pane_label,
+                "agentId": state.agent.id().to_string(),
+                "kind": state.agent.kind().as_str(),
+                "kindLabel": canonical_agent_kind_label(state.agent.kind().as_str()),
+                "name": name,
+                "state": status_str,
+                "completionSeq": state.completion_seq,
+                "seenSeq": state.seen_seq,
+                "verified": verified,
+                "tokens": tokens_for(&item.pane_id.to_string()),
+            }));
+        }
+    }
+
+    let mut all_tokens = serde_json::Map::new();
+    for (k, v) in meta_store {
+        all_tokens.insert(k, Value::Object(v.merged));
+    }
+
+    Json(json!({
+        "workspaces": workspaces,
+        "groups": groups,
+        "runningPanes": running_panes,
+        "agents": agents,
+        "tokens": all_tokens,
+    }))
+    .into_response()
+}
+
 async fn get_reported_metadata(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -4246,6 +4417,7 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             "/api/v1/metadata/token",
             post(issue_metadata_token).layer(DefaultBodyLimit::max(4096)),
         )
+        .route("/api/v1/view-model", get(get_view_model))
         .route(
             "/api/v1/metadata/report",
             get(get_reported_metadata)

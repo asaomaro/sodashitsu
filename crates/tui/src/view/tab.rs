@@ -2743,26 +2743,12 @@ impl Viewer<'_> {
         if self.signals.remote {
             return;
         }
-        let missing: Vec<(Uuid, Uuid)> = self
-            .connection
-            .graph_metadata()
-            .snapshot()
-            .workspaces
-            .iter()
-            .flat_map(|ws| {
-                ws.tabs
-                    .iter()
-                    .flat_map(move |tab| tab.panes.iter().map(move |p| (ws.id, p)))
-            })
-            .filter(|(_, p)| p.content.terminal().is_some() && !self.connection.has_pane_run(p.id))
-            .map(|(ws_id, p)| (ws_id, p.id))
-            .take(16)
-            .collect();
-        for (ws_id, pane_id) in missing {
-            if let Ok(target) = self.endpoint.current_run(pane_id, self.session).await {
-                self.connection
-                    .register_pane_run(ws_id, pane_id, target.run_id);
-            }
+        if let Ok(vm) = self
+            .endpoint
+            .api_json(hyper::Method::GET, "/api/v1/view-model", self.session, None)
+            .await
+        {
+            self.connection.apply_view_model_json(&vm);
         }
     }
 
@@ -2795,7 +2781,10 @@ impl Viewer<'_> {
                     {
                         continue;
                     }
-                    let label = if let Some(explicit) = pane
+                    let label = if let Some(canonical) = self.connection.agent_display_label(pane.id)
+                    {
+                        canonical.to_owned()
+                    } else if let Some(explicit) = pane
                         .label
                         .as_deref()
                         .map(str::trim)

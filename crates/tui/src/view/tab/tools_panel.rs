@@ -1008,7 +1008,30 @@ async fn fetch_panel(
         },
         ToolsPanelKind::Goto => {
             let mut entries = Vec::new();
-            let pane_states = live_states;
+            let mut pane_states = live_states;
+            if let Ok(vm) = endpoint
+                .api_json(Method::GET, "/api/v1/view-model", &session, None)
+                .await
+                && let Some(agents) = vm.get("agents").and_then(Value::as_array)
+            {
+                for item in agents {
+                    let Some(pid) = item
+                        .get("paneId")
+                        .and_then(Value::as_str)
+                        .and_then(|s| Uuid::parse_str(s).ok())
+                    else {
+                        continue;
+                    };
+                    let st = match item.get("state").and_then(Value::as_str).unwrap_or("") {
+                        "blocked" => crate::screen::AgentDisplayState::Blocked,
+                        "working" => crate::screen::AgentDisplayState::Working,
+                        "done" => crate::screen::AgentDisplayState::Done,
+                        "idle" => crate::screen::AgentDisplayState::Idle,
+                        _ => crate::screen::AgentDisplayState::Unknown,
+                    };
+                    pane_states.entry(pid).or_insert(st);
+                }
+            }
             let notice = match endpoint
                 .api_json(Method::GET, "/api/v1/state", &session, None)
                 .await
