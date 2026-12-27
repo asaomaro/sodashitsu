@@ -89,7 +89,7 @@ fn parse(args: &[OsString], stdin: &mut impl Read) -> Result<Args, Error> {
             .map(str::to_owned)
             .ok_or_else(|| invalid(&known))
     };
-    let url = take("--url")?;
+    let url = take("--url").unwrap_or_else(|_| client::default_url());
     let workspace = take("--workspace")?;
     let pane = take("--pane")?;
     let run = take("--run")?;

@@ -68,7 +68,8 @@ impl Options {
             Invalid::Key(index) => Failure::input(format!("invalid key at position {}", index + 1)),
             Invalid::Shape => usage(),
         })?;
-        let (url, ca_file) = client::server(url.ok_or_else(usage)?, ca)?;
+        let default_url = client::default_url();
+        let (url, ca_file) = client::server(url.unwrap_or(&default_url), ca)?;
         Ok(Self {
             selector,
             keys,

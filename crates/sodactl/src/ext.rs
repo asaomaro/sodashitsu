@@ -53,10 +53,11 @@ fn parse(args: &[OsString]) -> Result<Args, Error> {
     };
     let mut options =
         client::option_pairs(args.get(positional..).ok_or(ARG)?, syntax).map_err(|_| ARG)?;
-    let raw = options
+    let raw_owned = options
         .remove("--url")
-        .and_then(|x| x.to_str())
-        .ok_or(ARG)?;
+        .and_then(|x| x.to_str().map(str::to_owned))
+        .unwrap_or_else(client::default_url);
+    let raw = raw_owned.as_str();
     let ca = options.remove("--ca-file").map(Path::new);
     if !options.is_empty() {
         return Err(ARG);

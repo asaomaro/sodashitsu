@@ -6,10 +6,88 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
     {
         return linux::run(args);
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        return windows::run(args);
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = args;
         ExitCode::SUCCESS
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use sodashitsu_protocol::statusline_wrap::{self, Original};
+    use std::{
+        ffi::OsString,
+        io::{Read, Write},
+        path::PathBuf,
+        process::{Command, ExitCode, Stdio},
+    };
+
+    const REPORT_MAX: usize = 1024 * 1024;
+
+    fn options(args: &[OsString]) -> Option<(String, PathBuf)> {
+        let [a, original, b, state] = args else {
+            return None;
+        };
+        if a != "--original" || b != "--state" {
+            return None;
+        }
+        let original = original.to_str()?.to_owned();
+        let state = PathBuf::from(state);
+        state.file_name().is_some().then_some((original, state))
+    }
+
+    fn resolve_original(encoded: &str, state_path: &PathBuf) -> Option<String> {
+        let original = statusline_wrap::decode_original(encoded).ok()?;
+        if matches!(original, Original::Inline { .. }) {
+            return statusline_wrap::original_command(&original).ok().flatten();
+        }
+        let bytes = std::fs::read(state_path).ok()?;
+        if bytes.len() > statusline_wrap::MAX_SIDECAR_BYTES {
+            return None;
+        }
+        statusline_wrap::decode_sidecar(&bytes)
+            .ok()?
+            .original_command
+    }
+
+    pub(super) fn run(args: &[OsString]) -> ExitCode {
+        let Some((encoded, state)) = options(args) else {
+            return ExitCode::SUCCESS;
+        };
+        let mut input = Vec::new();
+        let _ = std::io::stdin()
+            .take(REPORT_MAX as u64)
+            .read_to_end(&mut input);
+        let Some(cmd) = resolve_original(&encoded, &state) else {
+            return ExitCode::SUCCESS;
+        };
+        if cmd.trim().is_empty() {
+            return ExitCode::SUCCESS;
+        }
+        let Ok(mut child) = Command::new("cmd")
+            .args(["/C", &cmd])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .spawn()
+        else {
+            return ExitCode::SUCCESS;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(&input);
+        }
+        match child.wait() {
+            Ok(status) => status
+                .code()
+                .map(|c| ExitCode::from(c.clamp(0, 255) as u8))
+                .unwrap_or(ExitCode::SUCCESS),
+            Err(_) => ExitCode::SUCCESS,
+        }
     }
 }
 

@@ -40,7 +40,10 @@ fn direction(value: &OsString) -> Result<Direction, Failure> {
 pub(super) fn parse(args: &[OsString]) -> Result<Args, Failure> {
     let kind = args.get(1).and_then(|x| x.to_str()).ok_or_else(syntax)?;
     let mut o = client::option_pairs(&args[2..], syntax)?;
-    let url = text(o.remove("--url").ok_or_else(syntax)?)?;
+    let url = match o.remove("--url") {
+        Some(v) => text(v)?,
+        None => client::default_url(),
+    };
     let ca = o.remove("--ca-file").map(Path::new);
     let (url, ca) = client::server(&url, ca)?;
     let action = match kind {

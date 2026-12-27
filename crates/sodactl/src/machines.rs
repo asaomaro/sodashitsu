@@ -133,7 +133,10 @@ impl Args {
         let mut options_map = client::option_pairs(options, syntax)?;
         let mut take = |name: &str| options_map.remove(name).ok_or_else(syntax);
         let text = |value: &'_ OsString| value.to_str().map(str::to_owned).ok_or_else(syntax);
-        let url = text(take("--url")?)?;
+        let url = match take("--url") {
+            Ok(v) => text(v)?,
+            Err(_) => client::default_url(),
+        };
         let action = match (root, sub) {
             ("state", _) => Action::Read(argument_id(take("--machine")?)?, Read::State),
             ("pane", "info") => {

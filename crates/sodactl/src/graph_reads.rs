@@ -147,7 +147,8 @@ impl Options {
                 _ => return Err(invalid()),
             }
         }
-        let (url, ca_file) = client::server(url.ok_or_else(invalid)?, ca)?;
+        let default_url = client::default_url();
+        let (url, ca_file) = client::server(url.unwrap_or(&default_url), ca)?;
         let query = if history {
             Query::History { line, limit }
         } else {

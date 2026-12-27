@@ -91,12 +91,15 @@ fn parse(args: &[OsString]) -> Result<Args, Error> {
         }
         _ => return Err(invalid(&known)),
     };
-    let url = take!("--url");
+    let url = match opts.remove("--url") {
+        Some(v) => v.to_str().map(str::to_owned).ok_or_else(|| invalid(&known))?,
+        None => client::default_url(),
+    };
     let ca = opts.remove("--ca-file").map(Path::new);
     if !opts.is_empty() {
         return Err(invalid(&known));
     }
-    let (url, ca) = client::server(url, ca).map_err(|_| invalid(&known))?;
+    let (url, ca) = client::server(&url, ca).map_err(|_| invalid(&known))?;
     Ok(Args {
         url,
         ca,

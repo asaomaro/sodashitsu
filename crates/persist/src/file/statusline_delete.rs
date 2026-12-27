@@ -12,7 +12,7 @@ impl ParentDir<'_> {
     ) -> Result<()> {
         check_context(self.context, context)?;
         basename(name)?;
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             context.commit(|| {
                 self.verify_current(context)?;
@@ -48,7 +48,39 @@ impl ParentDir<'_> {
                 Ok(())
             })
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        {
+            context.commit(|| {
+                self.verify_current(context)?;
+                let file = BoundedFile::open_at(
+                    context,
+                    self,
+                    name,
+                    ReadPolicy::private(expected_bytes.len().max(1))?,
+                )?;
+                if file.metadata() != expected || file.read_stable(context)? != expected_bytes {
+                    return Err(error(Kind::IdentityChanged, Stage::Commit));
+                }
+                self.verify_current(context)?;
+                if self.entry_metadata(context, name)? != expected {
+                    return Err(error(Kind::IdentityChanged, Stage::Commit));
+                }
+                let target = self.path.join(name);
+                let mut removed = false;
+                publish(Box::new(|| {
+                    context.set_effect(crate::TargetEffect::Unknown);
+                    std::fs::remove_file(&target).map_err(|e| io(e, Stage::Commit))?;
+                    context.set_effect(crate::TargetEffect::Replaced);
+                    removed = true;
+                    Ok(())
+                }))?;
+                if !removed {
+                    return Err(error(Kind::ConditionChanged, Stage::Commit));
+                }
+                Ok(())
+            })
+        }
+        #[cfg(not(any(unix, target_os = "windows")))]
         {
             let _ = (expected, expected_bytes, publish);
             Err(error(Kind::Unsupported, Stage::Commit))
