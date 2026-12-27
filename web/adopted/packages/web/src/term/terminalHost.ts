@@ -120,10 +120,134 @@ export class TerminalHost {
 
   /** 要素を移した後、WebGL の描画が切れないよう全行を描き直す。 */
   private repaint(entry: TermEntry): void {
+    const overlay = captureBufferOverlay(entry.term);
+    let cleaned = false;
+    let renderDisposable: { dispose(): void } | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const cleanup = (): void => {
+      if (cleaned) return;
+      cleaned = true;
+      renderDisposable?.dispose();
+      renderDisposable = null;
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (!overlay) return;
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => requestAnimationFrame(() => overlay.remove()));
+      } else {
+        overlay.remove();
+      }
+    };
+    if (overlay) {
+      if (typeof entry.term.onRender === "function") {
+        renderDisposable = entry.term.onRender(() => cleanup());
+      }
+      fallbackTimer = setTimeout(cleanup, 250);
+    }
     try {
       entry.term.refresh(0, Math.max(0, entry.term.rows - 1));
     } catch {
-      // 描画前（レイアウトの無い環境）では何もしない
+      cleanup();
     }
   }
+}
+
+const ANSI_FALLBACK = [
+  "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
+  "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff",
+] as const;
+
+const THEME_ANSI_KEYS = [
+  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite",
+] as const;
+
+function paletteColor(index: number, theme: Record<string, string | undefined>): string {
+  if (index >= 0 && index < 16) {
+    const key = THEME_ANSI_KEYS[index];
+    return (key && theme[key]) || ANSI_FALLBACK[index]!;
+  }
+  if (index >= 16 && index <= 231) {
+    const n = index - 16;
+    const r = Math.floor(n / 36);
+    const g = Math.floor((n % 36) / 6);
+    const b = n % 6;
+    const toByte = (v: number) => (v === 0 ? 0 : 55 + v * 40);
+    return `rgb(${toByte(r)},${toByte(g)},${toByte(b)})`;
+  }
+  if (index >= 232 && index <= 255) {
+    const v = 8 + (index - 232) * 10;
+    return `rgb(${v},${v},${v})`;
+  }
+  return theme.foreground || "#f8f8f2";
+}
+
+function rgbColor(packed: number): string {
+  return `rgb(${(packed >> 16) & 255},${(packed >> 8) & 255},${packed & 255})`;
+}
+
+/**
+ * DOM 移動直後は WebGL canvas の前面バッファが空になるため、現在の xterm バッファを
+ * 2D canvas に同期描画して被せ、WebGL の再描画完了まで 1 フレームも空白を見せない。
+ */
+function captureBufferOverlay(term: TermEntry["term"]): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const host = term.element?.querySelector(".xterm-screen") as HTMLElement | null;
+  if (!host) return null;
+  const w = host.clientWidth || parseFloat(host.style.width) || 0;
+  const h = host.clientHeight || parseFloat(host.style.height) || 0;
+  if (w <= 0 || h <= 0) return null;
+  const active = term.buffer?.active;
+  if (!active || typeof active.getLine !== "function") return null;
+  const dpr = typeof window !== "undefined" && window.devicePixelRatio ? Math.min(window.devicePixelRatio, 2) : 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * dpr));
+  canvas.height = Math.max(1, Math.round(h * dpr));
+  canvas.style.cssText = `position:absolute;left:0;top:0;width:${w}px;height:${h}px;pointer-events:none;z-index:20;`;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.scale(dpr, dpr);
+  const theme = (term.options?.theme ?? {}) as Record<string, string | undefined>;
+  const defaultBg = theme.background || "#1e1e2e";
+  const defaultFg = theme.foreground || "#f8f8f2";
+  ctx.fillStyle = defaultBg;
+  ctx.fillRect(0, 0, w, h);
+  const cols = Math.max(1, term.cols);
+  const rows = Math.max(1, term.rows);
+  const cellW = w / cols;
+  const cellH = h / rows;
+  const fontSize = term.options?.fontSize ?? 14;
+  const fontFamily = term.options?.fontFamily ?? "monospace";
+  const padY = Math.max(0, (cellH - fontSize) * 0.5);
+  ctx.textBaseline = "top";
+  const cell = typeof active.getNullCell === "function" ? active.getNullCell() : undefined;
+  for (let y = 0; y < rows; y++) {
+    const line = active.getLine(active.viewportY + y);
+    if (!line) continue;
+    const py = y * cellH;
+    for (let x = 0; x < cols; x++) {
+      const c = line.getCell(x, cell);
+      if (!c) continue;
+      const width = c.getWidth();
+      if (width <= 0) continue;
+      let fg = c.isFgRGB() ? rgbColor(c.getFgColor()) : c.isFgPalette() ? paletteColor(c.getFgColor(), theme) : defaultFg;
+      let bg = c.isBgRGB() ? rgbColor(c.getBgColor()) : c.isBgPalette() ? paletteColor(c.getBgColor(), theme) : defaultBg;
+      if (c.isInverse()) [fg, bg] = [bg, fg];
+      const px = x * cellW;
+      if (bg !== defaultBg) {
+        ctx.fillStyle = bg;
+        ctx.fillRect(px, py, width * cellW + 0.5, cellH + 0.5);
+      }
+      const ch = c.getChars();
+      if (ch && ch !== " " && ch !== "\t") {
+        ctx.font = `${c.isBold() ? "bold " : ""}${fontSize}px ${fontFamily}`;
+        ctx.fillStyle = fg;
+        ctx.fillText(ch, px, py + padY);
+      }
+    }
+  }
+  host.appendChild(canvas);
+  return canvas;
 }
