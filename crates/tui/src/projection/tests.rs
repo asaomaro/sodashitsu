@@ -137,7 +137,7 @@ fn tab_cursor_maps_into_the_visible_region_and_respects_hidden_or_clipped_cells(
 
         let mut output = String::new();
         pane_cursor(&mut output, snapshot, area);
-        assert_eq!(output, if visible { "\x1b[7;16H\x1b[?25h" } else { "" });
+        assert_eq!(output, if visible { "\x1b[2 q\x1b[7;16H\x1b[?25h" } else { "" });
 
         output.clear();
         pane_body(&mut output, snapshot, area, true).unwrap();

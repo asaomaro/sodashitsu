@@ -340,7 +340,11 @@ fn create(
             .open(&target)
             .map_err(|e| file::io(e, Stage::Prepare))?;
         after_open();
-        context.ensure_live()?;
+        if let Err(e) = context.ensure_live() {
+            drop(file);
+            let _ = std::fs::remove_file(&target);
+            return Err(e);
+        }
         if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
             drop(file);
             let _ = std::fs::remove_file(&target);

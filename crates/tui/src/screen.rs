@@ -2483,8 +2483,8 @@ fn cursor_shape_seq(shape: &sodashitsu_terminal::render::Shape) -> &'static str 
 pub(crate) fn pane_cursor_visible(output: &mut String, body: &VisibleBody<'_>) {
     if !body.browse {
         if let Some((x, y)) = body.cursor {
-            position(output, body.area.column + x, body.area.row + y);
             output.push_str(cursor_shape_seq(&body.snapshot.header.cursor.shape));
+            position(output, body.area.column + x, body.area.row + y);
             output.push_str("\x1b[?25h");
         }
     }
@@ -2497,8 +2497,8 @@ pub(crate) fn pane_cursor(output: &mut String, snapshot: &Snapshot, area: Area) 
     }
     let body = visible_body(snapshot, area.pane_body());
     if let Some((x, y)) = body.cursor {
-        position(output, body.area.column + x, body.area.row + y);
         output.push_str(cursor_shape_seq(&snapshot.header.cursor.shape));
+        position(output, body.area.column + x, body.area.row + y);
         output.push_str("\x1b[?25h");
     }
 }
@@ -2554,8 +2554,8 @@ pub fn paint(
     }
     output.push_str("\x1b[0m");
     if let (CursorMode::Terminal, Some((x, y))) = (cursor_mode, cursor) {
-        position(&mut output, x, y + 1);
         output.push_str(cursor_shape_seq(&header.cursor.shape));
+        position(&mut output, x, y + 1);
         output.push_str("\x1b[?25h");
     }
     Ok(output)

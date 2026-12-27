@@ -3367,7 +3367,8 @@ async fn close_workspace_with_worktrees(
         .await
         .is_ok();
     let mut worktree_removed = false;
-    if remove_wt
+    if ws_closed
+        && remove_wt
         && let Some(cwd) = ws_cwd
         && let Ok(wt_path) = validate_linked_worktree_path(&cwd)
     {
