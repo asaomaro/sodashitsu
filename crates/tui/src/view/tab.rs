@@ -4204,7 +4204,6 @@ impl Viewer<'_> {
         if let Some(fr) = footer_row {
             paint_system_footer(&mut output, size, fr, self.boxes.len());
         }
-        crate::screen::paint_pane_dividers(&mut output, &self.boxes, self.active);
         let zoomed = self.connection.selection.zoom.is_some();
         for entry in &self.boxes {
             let focused = self.active == Some(entry.pane);
@@ -4243,6 +4242,7 @@ impl Viewer<'_> {
                 pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
             }
         }
+        crate::screen::paint_pane_dividers(&mut output, &self.boxes, self.active);
         if let Some(drag) = self.pane_drag
             && drag.moved
             && let Some(target_box) = self.boxes.iter().copied().find(|entry| {

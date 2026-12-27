@@ -70,6 +70,7 @@ pub(super) struct KittyDisplay {
     pub image: CompletedImage,
     pub move_cursor: bool,
     pub kitty_id: Option<u32>,
+    pub response: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -175,24 +176,38 @@ impl KittyGraphics {
         rows: Option<usize>,
         cell: Option<(u16, u16)>,
     ) -> Option<(usize, usize)> {
-        let cols = match cols {
-            Some(c) => c,
-            None => {
-                let (cw, _) = cell?;
-                if cw == 0 {
+        let (cols, rows) = match (cols, rows) {
+            (Some(c), Some(r)) => (c, r),
+            (Some(c), None) => {
+                let (cw, ch) = cell?;
+                if cw == 0 || ch == 0 || width == 0 {
                     return None;
                 }
-                width.div_ceil(cw as usize)
+                let r = c
+                    .checked_mul(cw as usize)?
+                    .checked_mul(height)?
+                    .div_ceil(width.checked_mul(ch as usize)?)
+                    .max(1);
+                (c, r)
             }
-        };
-        let rows = match rows {
-            Some(r) => r,
-            None => {
-                let (_, ch) = cell?;
-                if ch == 0 {
+            (None, Some(r)) => {
+                let (cw, ch) = cell?;
+                if cw == 0 || ch == 0 || height == 0 {
                     return None;
                 }
-                height.div_ceil(ch as usize)
+                let c = r
+                    .checked_mul(ch as usize)?
+                    .checked_mul(width)?
+                    .div_ceil(height.checked_mul(cw as usize)?)
+                    .max(1);
+                (c, r)
+            }
+            (None, None) => {
+                let (cw, ch) = cell?;
+                if cw == 0 || ch == 0 {
+                    return None;
+                }
+                (width.div_ceil(cw as usize), height.div_ceil(ch as usize))
             }
         };
         if cols == 0 || rows == 0 || cols.checked_mul(rows)? > 1024 {
@@ -216,6 +231,7 @@ impl KittyGraphics {
         let mut cursor_policy = None;
         let mut z_index = None;
         let mut delete_target = None;
+        let mut placement_id = None;
         let mut has_unsupported_key = false;
 
         if !a.header.is_empty() {
@@ -233,6 +249,7 @@ impl KittyGraphics {
                     b"m" => &mut more,
                     b"q" => &mut quiet,
                     b"i" => &mut image_id,
+                    b"p" => &mut placement_id,
                     b"C" => &mut cursor_policy,
                     b"z" => &mut z_index,
                     b"d" => &mut delete_target,
@@ -245,6 +262,11 @@ impl KittyGraphics {
                     return Err(true);
                 }
             }
+        }
+        let _ = placement_id;
+        // Kitty Graphics spec: omitted `a=` defaults to `t` (transmit) for a new command.
+        if action.is_none() && self.transfer.is_none() {
+            action = Some(b"t".as_slice());
         }
 
         if quiet.is_some_and(|v| !matches!(v, b"0" | b"1" | b"2")) {
@@ -337,6 +359,11 @@ impl KittyGraphics {
                 Some(b) => Some(number(b).ok_or(false)?),
             };
             let Some(stored) = self.stored.iter().find(|item| item.id == id) else {
+                if quiet_level < 2 {
+                    return Ok(KittyOutcome::Response(format!(
+                        "\x1b_Gi={id};ENOENT:image not found\x1b\\"
+                    )));
+                }
                 return Ok(KittyOutcome::None);
             };
             let (resolved_cols, resolved_rows) = Self::resolve_placement(
@@ -347,6 +374,7 @@ impl KittyGraphics {
                 cell,
             )
             .ok_or(false)?;
+            let response = (quiet_level == 0).then(|| format!("\x1b_Gi={id};OK\x1b\\"));
             return Ok(KittyOutcome::Display(KittyDisplay {
                 image: CompletedImage {
                     png: stored.png.clone(),
@@ -355,6 +383,7 @@ impl KittyGraphics {
                 },
                 move_cursor,
                 kitty_id: Some(id),
+                response,
             }));
         }
 
@@ -554,8 +583,16 @@ impl KittyGraphics {
             });
         }
 
+        let ok_response = if quiet_level == 0 {
+            t.id.map(|id| format!("\x1b_Gi={id};OK\x1b\\"))
+        } else {
+            None
+        };
         if !t.display {
-            return Ok(KittyOutcome::None);
+            return Ok(match ok_response {
+                Some(resp) => KittyOutcome::Response(resp),
+                None => KittyOutcome::None,
+            });
         }
 
         let (resolved_cols, resolved_rows) =
@@ -569,6 +606,7 @@ impl KittyGraphics {
             },
             move_cursor: t.move_cursor,
             kitty_id: t.id,
+            response: ok_response,
         }))
     }
 }

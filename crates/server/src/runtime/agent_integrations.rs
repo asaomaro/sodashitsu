@@ -816,6 +816,7 @@ mod tests {
         for name in [
             "SessionStart",
             "Notification",
+            "Stop",
             "SessionEnd",
             "UserPromptSubmit",
             "SubagentStart",
@@ -823,6 +824,10 @@ mod tests {
         ] {
             hooks.insert(name.into(), json!([{"hooks":[command.clone()]}]));
         }
+        hooks.insert(
+            "PreToolUse".into(),
+            json!([{"matcher":"Agent|Task","hooks":[command.clone()]}]),
+        );
         let mut root = json!({"hooks":hooks});
         assert_eq!(classify(&root, 0), HookStatus::Installed);
         root["hooks"]["SessionStart"][0]["matcher"] = json!("fork|clear|resume|startup|compact");
@@ -851,7 +856,7 @@ mod tests {
             "SessionEnd":[{"hooks":[{"type":"command","command":"sodactl agent report-hook --engine codex"}]}]
         }});
         assert_eq!(classify(&codex, 1), HookStatus::Installed);
-        let copilot = json!({"version":1,"hooks":{"sessionStart":[{"type":"command","bash":"sodactl agent report-hook --engine copilot","timeoutSec":10}]}});
+        let copilot = json!({"version":1,"hooks":{"sessionStart":[{"type":"command","bash":"sodactl agent report-hook --engine copilot","powershell":"sodactl agent report-hook --engine copilot","timeoutSec":10}]}});
         assert_eq!(classify(&copilot, 2), HookStatus::Installed);
     }
     #[test]

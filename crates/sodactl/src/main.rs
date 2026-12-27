@@ -19,7 +19,6 @@ mod operations;
 mod pane_display;
 mod pane_invocation;
 mod pane_question;
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod plugin;
 mod project_exec;
 mod project_read;
@@ -32,18 +31,6 @@ mod web_preview;
 mod work_mcp;
 mod workspace;
 mod ws_client;
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-mod plugin {
-    pub(super) fn run(_args: &[std::ffi::OsString]) -> std::process::ExitCode {
-        use std::io::Write;
-        let _ = writeln!(
-            std::io::stderr().lock(),
-            "{}",
-            serde_json::json!({"error":{"name":"PersistenceError","kind":"Unsupported","message":"package IO is unsupported on this platform"},"effect":"none","cleanup_incomplete":false})
-        );
-        std::process::ExitCode::from(1)
-    }
-}
 use sodashitsu_extension_host::lines::{LineItem, LineReader};
 use sodashitsu_protocol::{FRAME_VERSION, Frame, decode_frame};
 use std::{

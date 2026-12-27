@@ -1346,6 +1346,9 @@ impl<T: EventListener> Handler for Term<T> {
                 ) {
                     self.place_inline_image(image, done.move_cursor, !done.move_cursor);
                 }
+                if let Some(resp) = done.response {
+                    self.event_proxy.send_event(Event::PtyWrite(resp));
+                }
             },
         }
     }

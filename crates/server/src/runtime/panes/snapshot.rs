@@ -181,7 +181,22 @@ impl TextSnapshot {
                             line_buf.push_str(";3");
                         }
                         if attr.underline {
-                            line_buf.push_str(";4");
+                            // Preserve extended SGR underline styles (double/curly/dotted/dashed).
+                            const DOUBLE: u32 = 1 << 14;
+                            const UNDERCURL: u32 = 1 << 15;
+                            const DOTTED: u32 = 1 << 16;
+                            const DASHED: u32 = 1 << 17;
+                            if attr.native_flags & DOUBLE != 0 {
+                                line_buf.push_str(";4:2");
+                            } else if attr.native_flags & UNDERCURL != 0 {
+                                line_buf.push_str(";4:3");
+                            } else if attr.native_flags & DOTTED != 0 {
+                                line_buf.push_str(";4:4");
+                            } else if attr.native_flags & DASHED != 0 {
+                                line_buf.push_str(";4:5");
+                            } else {
+                                line_buf.push_str(";4");
+                            }
                         }
                         if attr.blink {
                             line_buf.push_str(";5");

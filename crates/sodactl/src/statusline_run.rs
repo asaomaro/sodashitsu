@@ -2,18 +2,18 @@
 use std::{ffi::OsString, process::ExitCode};
 
 pub(super) fn run(args: &[OsString]) -> ExitCode {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         return linux::run(args);
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = args;
         ExitCode::SUCCESS
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod linux {
     use nix::{
         fcntl::{FcntlArg, OFlag, fcntl},

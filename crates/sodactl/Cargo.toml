@@ -29,15 +29,15 @@ sodashitsu-persist = { workspace = true, features = ["io"] }
 sodashitsu-workspace-files.workspace = true
 sodashitsu-work-inspection.workspace = true
 sodashitsu-tasks.workspace = true
+sodashitsu-extension-package = { workspace = true, features = ["io"] }
 
 [dev-dependencies]
 sodashitsu-management-client = { workspace = true, features = ["test-support"] }
 tokio = { version = "=1.54.1", features = ["test-util"] }
 
+[target.'cfg(unix)'.dependencies]
+nix = { version = "=0.31.3", features = ["fs", "poll", "user"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 sodashitsu-display.workspace = true
 sodashitsu-pty = { workspace = true, features = ["process"] }
-nix = { version = "=0.31.3", features = ["fs", "poll", "user"] }
-
-[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-sodashitsu-extension-package = { workspace = true, features = ["io"] }

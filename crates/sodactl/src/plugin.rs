@@ -392,6 +392,7 @@ async fn start<T, F: Future<Output = Result<u8, ()>>>(
     };
     observe(operation, signal, render).await
 }
+#[cfg(unix)]
 fn signals() -> Result<impl Future<Output = Result<u8, ()>>, Reply> {
     use tokio::signal::unix::{SignalKind, signal};
     let mut interrupt = signal(SignalKind::interrupt())
@@ -400,6 +401,12 @@ fn signals() -> Result<impl Future<Output = Result<u8, ()>>, Reply> {
         .map_err(|_| Reply::error("SignalError", "setup", 1, none()))?;
     Ok(async move {
         tokio::select! {value=interrupt.recv()=>value.map(|_|130).ok_or(()),value=terminate.recv()=>value.map(|_|143).ok_or(())}
+    })
+}
+#[cfg(not(unix))]
+fn signals() -> Result<impl Future<Output = Result<u8, ()>>, Reply> {
+    Ok(async move {
+        tokio::signal::ctrl_c().await.map(|()| 130).map_err(|_| ())
     })
 }
 async fn execute(options: Options) -> Reply {
