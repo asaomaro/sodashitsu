@@ -507,6 +507,7 @@ enum Event {
     ForkStatus(Option<Cow<'static, str>>),
     Search,
     Keepalive,
+    SpinnerTick,
     WorkspaceFile(local_workspace::FileCompletion),
     WorkspaceProject(local_workspace::ProjectResult),
     LocalWork(local_work::Completion),
@@ -1723,6 +1724,10 @@ impl Viewer<'_> {
                 || self.terminal.image_repaint_needed()
                 || input.is_some_and(Interactive::repaint_needed);
             let local_prefix = input.is_some_and(|input| input.decoder.has_local_prefix());
+            let spinner_due = (self.connection.has_working_agent()
+                && self.context_menu.is_none()
+                && matches!(self.browse, BrowsePhase::Off))
+            .then(|| Instant::now() + Duration::from_millis(120));
             let event = tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
@@ -1740,6 +1745,7 @@ impl Viewer<'_> {
                 _ = expiry(control) => Event::Control,
                 _ = expiry(waiting_decision) => Event::WaitingDecisionExpired,
                 _ = heartbeat.tick() => Event::Keepalive,
+                _ = expiry(spinner_due) => Event::SpinnerTick,
                 event = async {
                     match self.queued.pop_front() {
                         Some(event) => Ok(event),
@@ -1830,6 +1836,7 @@ impl Viewer<'_> {
                         })
                         .await?
                 }
+                Event::SpinnerTick => self.repaint_spinner_chrome().await?,
                 Event::Control => {
                     self.signals
                         .guard(self.terminal, async {
@@ -2147,6 +2154,57 @@ impl Viewer<'_> {
             | Action::FocusChanged(_) => false,
             _ => true,
         }
+    }
+
+    async fn repaint_spinner_chrome(&mut self) -> Result<Option<Exit>, Error> {
+        let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        let (sidebar_area, _, _) = chrome_regions(size);
+        let waiting_panes: Vec<Uuid> = self
+            .connection
+            .visible_waiting_rows()
+            .iter()
+            .map(|r| r.target.pane_id)
+            .collect();
+        let mut out = String::with_capacity(2048);
+        out.push_str("\x1b[?2026h\x1b7\x1b[?25l");
+        if let Some(sb) = sidebar_area {
+            let sidebar_panes = self.sidebar_pane_entries();
+            paint_sidebar(
+                &mut out,
+                sb,
+                &self.connection.selection.workspaces,
+                self.connection.selection.scope.workspace,
+                &sidebar_panes,
+                self.active,
+                &waiting_panes,
+                self.connection.agent_display_states(),
+            );
+        }
+        let zoomed = self.connection.selection.zoom.is_some();
+        for entry in &self.boxes {
+            let state = if waiting_panes.contains(&entry.pane) {
+                Some(crate::screen::AgentDisplayState::Blocked)
+            } else {
+                self.connection
+                    .agent_display_states()
+                    .get(&entry.pane)
+                    .copied()
+            };
+            if state != Some(crate::screen::AgentDisplayState::Working) {
+                continue;
+            }
+            let title = self.pane_heading_text(entry.pane);
+            let focused = self.active == Some(entry.pane);
+            let body = entry.area.pane_body();
+            let cropped = self
+                .panes
+                .get(&entry.pane)
+                .and_then(|p| p.projection.current())
+                .is_some_and(|s| s.header.cols > body.width || s.header.rows > body.height);
+            pane_frame_heading(&mut out, entry.area, &title, focused, zoomed, state, cropped);
+        }
+        out.push_str("\x1b8\x1b[?25h\x1b[?2026l");
+        self.write(&out, None).await
     }
 
     async fn repaint_tab_bar(&mut self) -> Result<Option<Exit>, Error> {
@@ -4645,14 +4703,14 @@ impl Viewer<'_> {
             });
         let mut output =
             clear_and_tab_bar_chrome(size, &chrome, self.cursor_mode, clear_screen);
+        let waiting_panes: Vec<Uuid> = self
+            .connection
+            .visible_waiting_rows()
+            .iter()
+            .map(|r| r.target.pane_id)
+            .collect();
         if let Some(sb) = sidebar_area {
             let sidebar_panes = self.sidebar_pane_entries();
-            let waiting_panes: Vec<Uuid> = self
-                .connection
-                .visible_waiting_rows()
-                .iter()
-                .map(|r| r.target.pane_id)
-                .collect();
             paint_sidebar(
                 &mut output,
                 sb,
@@ -4671,7 +4729,19 @@ impl Viewer<'_> {
         for entry in &self.boxes {
             let focused = self.active == Some(entry.pane);
             let title = self.pane_heading_text(entry.pane);
-            pane_frame_heading(&mut output, entry.area, &title, focused, zoomed);
+            let state = if waiting_panes.contains(&entry.pane) {
+                Some(crate::screen::AgentDisplayState::Blocked)
+            } else {
+                self.connection
+                    .agent_display_states()
+                    .get(&entry.pane)
+                    .copied()
+            };
+            let body = entry.area.pane_body();
+            let cropped = self.panes.get(&entry.pane).and_then(|p| p.projection.current()).is_some_and(|s| {
+                s.header.cols > body.width || s.header.rows > body.height
+            });
+            pane_frame_heading(&mut output, entry.area, &title, focused, zoomed, state, cropped);
             let inner = entry
                 .area
                 .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
@@ -6533,6 +6603,12 @@ impl Viewer<'_> {
             .begin_frame(scope, plan.kitty_ids, plan.paints_sixel)
             .map_err(|_| Error::TerminalIo)?;
         let result = async {
+            let waiting_panes: Vec<Uuid> = self
+                .connection
+                .visible_waiting_rows()
+                .iter()
+                .map(|r| r.target.pane_id)
+                .collect();
             let mut heading = if pane_update.is_some() {
                 if self.native_cursor() {
                     String::from("\x1b[?25l")
@@ -6568,12 +6644,6 @@ impl Viewer<'_> {
                 let (sidebar_area, _, footer_row) = chrome_regions(size);
                 if let Some(sb) = sidebar_area {
                     let sidebar_panes = self.sidebar_pane_entries();
-                    let waiting_panes: Vec<Uuid> = self
-                        .connection
-                        .visible_waiting_rows()
-                        .iter()
-                        .map(|r| r.target.pane_id)
-                        .collect();
                     paint_sidebar(
                         &mut out,
                         sb,
@@ -6607,7 +6677,19 @@ impl Viewer<'_> {
                 }
                 let title = self.pane_heading_text(entry.pane);
                 let focused = self.active == Some(entry.pane);
-                pane_frame_heading(&mut heading, entry.area, &title, focused, zoomed);
+                let state = if waiting_panes.contains(&entry.pane) {
+                    Some(crate::screen::AgentDisplayState::Blocked)
+                } else {
+                    self.connection
+                        .agent_display_states()
+                        .get(&entry.pane)
+                        .copied()
+                };
+                let body = entry.area.pane_body();
+                let cropped = self.panes.get(&entry.pane).and_then(|p| p.projection.current()).is_some_and(|s| {
+                    s.header.cols > body.width || s.header.rows > body.height
+                });
+                pane_frame_heading(&mut heading, entry.area, &title, focused, zoomed, state, cropped);
                 let inner = entry
                     .area
                     .pane_body_with_statusline(crate::screen::pane_statusline_enabled());

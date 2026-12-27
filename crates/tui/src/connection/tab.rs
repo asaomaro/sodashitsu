@@ -1128,6 +1128,12 @@ impl TabConnection {
         &self.agent_display_states
     }
 
+    pub(crate) fn has_working_agent(&self) -> bool {
+        self.agent_display_states
+            .values()
+            .any(|state| *state == crate::screen::AgentDisplayState::Working)
+    }
+
     fn desired_agent_display_targets(&self) -> Vec<(Uuid, Uuid, Uuid)> {
         let ws = self.selection.scope.workspace;
         let mut targets: Vec<(Uuid, Uuid, Uuid)> = self

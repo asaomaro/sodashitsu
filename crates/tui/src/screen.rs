@@ -1476,6 +1476,8 @@ pub(crate) fn pane_frame_heading(
     heading: &str,
     focused: bool,
     zoomed: bool,
+    state: Option<AgentDisplayState>,
+    cropped: bool,
 ) {
     use unicode_width::UnicodeWidthChar;
     if area.width == 0 || area.height == 0 {
@@ -1520,7 +1522,13 @@ pub(crate) fn pane_frame_heading(
     }
     output.push_str("┌─ ");
     let mut used = 3usize;
-    if focused {
+    if let Some(st) = state {
+        output.push_str(agent_state_color(&pal, st));
+        output.push(agent_state_glyph(st, current_spinner_frame()));
+        output.push_str(if focused { pal.fg } else { border_fg });
+        output.push(' ');
+        used += 2;
+    } else if focused {
         output.push_str(pal.done_fg);
         output.push('●');
         output.push_str(pal.fg);
@@ -1589,7 +1597,7 @@ pub(crate) fn pane_frame_heading(
         for _ in 1..(area.width - 1) {
             output.push('─');
         }
-        output.push('┘');
+        output.push(if cropped { '⋯' } else { '┘' });
     }
     output.push_str("\x1b[0m");
 }
