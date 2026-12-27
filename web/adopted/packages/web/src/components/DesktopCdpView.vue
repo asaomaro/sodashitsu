@@ -84,7 +84,7 @@ function connectLaunched(): void {
   send({type:"launchConnect",targetId:launchTarget.value});
 }
 const invitation = computed(() => !remote.value && invitationToken.value ?
-  `node ./cdp-bridge.mjs --soda ${JSON.stringify(location.origin)} --token ${invitationToken.value}${remember.value ? " --remember" : ""} --allow-input --allow-fit` : "");
+  `sodactl cdp-bridge --soda ${JSON.stringify(location.origin)} --token ${invitationToken.value}${remember.value ? " --remember" : ""} --allow-input --allow-fit` : "");
 type Device = { id: string; title: string; online: boolean; busy: boolean };
 const devices = ref<Device[]>([]), selectedDevice = ref("");
 const forgetting=ref("");let forgetWasActive=false,forgetNotice="";

@@ -10,6 +10,7 @@ mod agent_read;
 mod agent_session_tools;
 mod agent_start;
 mod approval_reply;
+mod cdp_bridge;
 mod client;
 mod ext;
 mod graph_reads;
@@ -312,6 +313,9 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|arg| arg == "exec") {
         return handle_result(project_exec::run(&args[1..]));
+    }
+    if cdp_bridge::matches(&args) {
+        return handle_result(cdp_bridge::run(&args).map(|()| ExitCode::SUCCESS));
     }
     if shortcuts::matches(&args) {
         return handle_result(shortcuts::run(&args).map(|()| ExitCode::SUCCESS));
