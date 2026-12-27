@@ -206,7 +206,7 @@ function leafRef(paneId: string): (el: unknown) => void {
 }
 
 function commitView(): void {
-  if (!isRoot || !ownLeaves || !viewSync || !mounted) return;
+  if (!isRoot || !ownLeaves || !viewSync || !mounted || draggingCount > 0) return;
   viewSync.commit({
     workspaceId: props.workspaceId,
     tabId: props.tabId,
@@ -224,7 +224,7 @@ function remeasureAfterPaint():void {
   if(!mounted||!props.followResize||!isRoot)return;
   if(measurementFrame!==null)cancelAnimationFrame(measurementFrame);
   measurementFrame=requestAnimationFrame(()=>{
-    measurementFrame=requestAnimationFrame(()=>{measurementFrame=null;if(mounted)resizeCommit.schedule();});
+    measurementFrame=requestAnimationFrame(()=>{measurementFrame=null;if(mounted&&draggingCount===0)resizeCommit.schedule();});
   });
 }
 function onVisible():void {if(!document.hidden)remeasureAfterPaint();}
