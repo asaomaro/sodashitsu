@@ -61,7 +61,12 @@ pub(super) fn identify_with_eof(
         if candidate == b"--" {
             candidate = args.next()?;
             break;
-        } else if matches!(candidate, b"-e" | b"--eval" | b"-p" | b"--print") {
+        } else if matches!(candidate, b"-e" | b"--eval" | b"-p" | b"--print")
+            || candidate.starts_with(b"--eval=")
+            || candidate.starts_with(b"--print=")
+            || candidate.starts_with(b"-e=")
+            || candidate.starts_with(b"-p=")
+        {
             return None;
         } else if matches!(
             candidate,

@@ -1204,11 +1204,6 @@ impl Viewer<'_> {
         }
         let mut heartbeat = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut spinner_tick = interval_at(
-            Instant::now() + Duration::from_millis(120),
-            Duration::from_millis(120),
-        );
-        spinner_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut prefer_socket = false;
         loop {
             let file_heading_before = self.heading();
@@ -1730,7 +1725,6 @@ impl Viewer<'_> {
                 _ = expiry(control) => Event::Control,
                 _ = expiry(waiting_decision) => Event::WaitingDecisionExpired,
                 _ = heartbeat.tick() => Event::Keepalive,
-                _ = spinner_tick.tick(), if !self.panes.is_empty() && !matches!(self.browse, BrowsePhase::Open(_)) && self.context_menu.is_none() => Event::Resize(false),
                 event = async {
                     match self.queued.pop_front() {
                         Some(event) => Ok(event),
@@ -2957,11 +2951,6 @@ impl Viewer<'_> {
                 };
                 match crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x) {
                     Some(crate::screen::TabBarHit::Tab(target_tab)) => {
-                        self.tab_drag = Some(TabDrag {
-                            tab_id: target_tab,
-                            start_x: mouse.x,
-                            moved: false,
-                        });
                         if target_tab != self.connection.selection.scope.tab {
                             self.tab_return = None;
                             self.suspend_for_switch().await?;
@@ -2980,9 +2969,23 @@ impl Viewer<'_> {
                                 return Ok(exit);
                             }
                             if let Some(Ok(conn)) = replacement {
-                                return self.display_tab(conn, true, false).await;
+                                let exit = self.display_tab(conn, true, false).await?;
+                                if exit.is_none() {
+                                    self.tab_drag = Some(TabDrag {
+                                        tab_id: target_tab,
+                                        start_x: mouse.x,
+                                        moved: false,
+                                    });
+                                }
+                                return Ok(exit);
                             }
                             self.resume_input()?;
+                        } else {
+                            self.tab_drag = Some(TabDrag {
+                                tab_id: target_tab,
+                                start_x: mouse.x,
+                                moved: false,
+                            });
                         }
                         return Ok(None);
                     }
@@ -3358,8 +3361,10 @@ impl Viewer<'_> {
         } else {
             None
         };
-        let Some(hit) = rail_drag.or_else(|| w.geometry.hit(mouse.x, mouse.y)) else {
-            // Wheel over an unfocused split pane focuses it and applies the scroll (herdr & TS mouse.ts).
+        let (w, hit) = if let Some(hit) = rail_drag.or_else(|| w.geometry.hit(mouse.x, mouse.y)) {
+            (w, hit)
+        } else {
+            // Wheel over an unfocused split pane focuses it and immediately applies the scroll.
             if mouse.kind == MouseKind::Wheel
                 && matches!(mouse.button, 64 | 65)
                 && let Some(hit_box) = self.boxes.iter().copied().find(|entry| {
@@ -3374,17 +3379,26 @@ impl Viewer<'_> {
                 self.active = Some(hit_box.pane);
                 self.require_pane_choice = false;
                 self.arrangement_stopped_selection = None;
-                let _ = self.redraw().await?;
+                if let Some(exit) = self.redraw().await? {
+                    return Ok(Some(exit));
+                }
+                if let Some(new_w) = self.witness.clone()
+                    && let Some(new_hit) = new_w.geometry.hit(mouse.x, mouse.y)
+                {
+                    (new_w, new_hit)
+                } else {
+                    return Ok(None);
+                }
+            } else {
+                if mouse.kind == MouseKind::Up
+                    && let BrowsePhase::Open(session) = &mut self.browse
+                {
+                    session.anchor = None;
+                    session.select_unit = SelectUnit::Character;
+                    session.transient_click = false;
+                }
                 return Ok(None);
             }
-            if mouse.kind == MouseKind::Up
-                && let BrowsePhase::Open(session) = &mut self.browse
-            {
-                session.anchor = None;
-                session.select_unit = SelectUnit::Character;
-                session.transient_click = false;
-            }
-            return Ok(None);
         };
         if matches!(&self.browse, BrowsePhase::Open(session) if session.browse.search_editing()) {
             return Ok(None);

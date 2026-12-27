@@ -58,7 +58,7 @@ fn fixed_worker(executable: &Path) -> Result<PathBuf, Failure> {
             use std::os::unix::fs::MetadataExt;
             if !meta.is_dir()
                 || meta.mode() & 0o022 != 0
-                || ![0, rustix::process::getuid().as_raw()].contains(&meta.uid())
+                || ![0, nix::unistd::getuid().as_raw()].contains(&meta.uid())
             {
                 return Err(Failure::ModelUnavailable);
             }
@@ -76,7 +76,7 @@ fn fixed_worker(executable: &Path) -> Result<PathBuf, Failure> {
             use std::os::unix::fs::MetadataExt;
             if !meta.is_file()
                 || meta.mode() & 0o022 != 0
-                || ![0, rustix::process::getuid().as_raw()].contains(&meta.uid())
+                || ![0, nix::unistd::getuid().as_raw()].contains(&meta.uid())
                 || std::fs::canonicalize(&path).map_err(|_| Failure::ModelUnavailable)? != path
             {
                 return Err(Failure::ModelUnavailable);

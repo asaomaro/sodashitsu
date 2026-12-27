@@ -146,14 +146,17 @@ async fn run(
             }
             #[cfg(windows)]
             {
-                use std::os::windows::process::CommandExt;
-                let _ = std::process::Command::new("taskkill.exe")
-                    .args(["/F", "/T", "/PID", &pid.to_string()])
-                    .creation_flags(0x0800_0000)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
+                let _ = timeout_at(
+                    Instant::now() + Duration::from_secs(2),
+                    Command::new("taskkill.exe")
+                        .args(["/F", "/T", "/PID", &pid.to_string()])
+                        .creation_flags(0x0800_0000)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status(),
+                )
+                .await;
             }
         }
         if status.is_none() {

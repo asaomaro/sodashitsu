@@ -1023,6 +1023,8 @@ export interface SharedPrefs {
   statusSymbols?: boolean;
   keyboardLockInFullscreen?: boolean;
   viewTitleVisible?: boolean;
+  workViewButtonVisible?: boolean;
+  connectionViewButtonVisible?: boolean;
   paneFrameThickness?: "thin" | "default" | "thick";
   paneAgentNameVisible?: boolean;
   tabBarPosition?: "top" | "bottom";

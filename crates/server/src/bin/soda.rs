@@ -268,6 +268,7 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
             if overrides.pane_history {
                 unsafe { std::env::set_var("SODA_PANE_HISTORY", "1") };
             }
+            let cli_flags_path = config.state_dir.join("desktop-cli-flags.json");
             if overrides.desktop
                 || overrides.desktop_input
                 || overrides.desktop_clipboard
@@ -276,7 +277,7 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
             {
                 let _ = std::fs::create_dir_all(&config.state_dir);
                 let _ = std::fs::write(
-                    config.state_dir.join("desktop-cli-flags.json"),
+                    &cli_flags_path,
                     serde_json::json!({
                         "desktop": overrides.desktop,
                         "input": overrides.desktop_input,
@@ -286,6 +287,8 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
                     })
                     .to_string(),
                 );
+            } else {
+                let _ = std::fs::remove_file(&cli_flags_path);
             }
             let serve_record_path = config.state_dir.join("serve.json");
             let operator_cli = std::env::current_exe()

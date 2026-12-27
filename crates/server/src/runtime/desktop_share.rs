@@ -84,7 +84,7 @@ fn settings_reply(snapshot: SettingsSnapshot, can_configure: bool) -> Response {
     axum::response::IntoResponse::into_response(Json(SettingsReply {
         snapshot,
         can_configure,
-        supported: true,
+        supported: native_platform != "unsupported",
         native_platform,
     }))
 }

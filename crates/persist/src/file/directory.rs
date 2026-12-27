@@ -49,7 +49,7 @@ impl DirectorySpawn<'_> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 impl std::os::fd::AsFd for ParentDir<'_> {
     fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
         self.file.as_fd()

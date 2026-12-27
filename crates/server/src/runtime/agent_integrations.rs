@@ -65,6 +65,16 @@ impl RootSources {
     }
     pub(super) fn capture() -> Self {
         let home = std::env::var_os("HOME")
+            .or_else(|| {
+                #[cfg(windows)]
+                {
+                    std::env::var_os("USERPROFILE")
+                }
+                #[cfg(not(windows))]
+                {
+                    None
+                }
+            })
             .map(PathBuf::from)
             .filter(|p| Self::valid(p));
         let muse_anchor = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {

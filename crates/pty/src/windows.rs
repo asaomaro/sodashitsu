@@ -177,8 +177,8 @@ pub struct Pty {
     cwd: PathBuf,
     geometry: Arc<Mutex<Geometry>>,
     output_seq: Arc<AtomicU64>,
-    handles: Arc<Mutex<ConPtyHandles>>,
     output_rx: mpsc::Receiver<Vec<u8>>,
+    handles: Arc<Mutex<ConPtyHandles>>,
     input_tx: mpsc::Sender<WriteJob>,
     pending_bytes: Arc<AtomicUsize>,
     pending_chunks: Arc<AtomicUsize>,
@@ -406,12 +406,27 @@ impl Pty {
                     continue;
                 }
                 output_seq_reader.fetch_add(1, Ordering::AcqRel);
-                if output_tx
-                    .blocking_send(buf[..read_n as usize].to_vec())
-                    .is_err()
-                {
-                    if !closing_r.load(Ordering::Acquire) {
+                let mut chunk = buf[..read_n as usize].to_vec();
+                loop {
+                    if closing_r.load(Ordering::Acquire) {
                         break;
+                    }
+                    match output_tx.try_send(chunk) {
+                        Ok(()) => break,
+                        Err(mpsc::error::TrySendError::Full(returned)) => {
+                            chunk = returned;
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(mpsc::error::TrySendError::Closed(_)) => {
+                            // Keep draining ReadFile while closing so ClosePseudoConsole cannot deadlock.
+                            if !closing_r.load(Ordering::Acquire) {
+                                unsafe {
+                                    CloseHandle(h);
+                                }
+                                return;
+                            }
+                            break;
+                        }
                     }
                 }
             }

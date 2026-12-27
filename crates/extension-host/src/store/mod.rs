@@ -16,7 +16,7 @@ pub(crate) fn interrupted(error: Error) -> bool {
     )
 }
 pub(crate) fn code(error: Error) -> String {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if let Some(code) = error.os_code {
         let errno = nix::errno::Errno::from_raw(code);
         if errno != nix::errno::Errno::UnknownErrno {

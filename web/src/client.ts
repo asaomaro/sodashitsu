@@ -927,7 +927,12 @@ export class Client {
       this.hooks.customPopupClosed?.(launch, exit); return;
     }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).event === 'web_preferences_changed') {
-      const event = object(parsed, ['event', 'revision']);
+      const hasValues = Object.hasOwn(parsed, 'values');
+      const hasByClient = Object.hasOwn(parsed, 'by_client_id');
+      const keys = ['event', 'revision'];
+      if (hasValues) keys.push('values');
+      if (hasByClient) keys.push('by_client_id');
+      const event = object(parsed, keys);
       if (event.revision !== null) uuid(event.revision);
       if (!this.connection || this.env.binding) throw new ProtocolError();
       this.hooks.webPreferencesChanged?.();

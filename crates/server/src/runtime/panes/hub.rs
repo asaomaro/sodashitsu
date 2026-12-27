@@ -1894,12 +1894,23 @@ impl State {
             self.display_due =
                 Some(tokio::time::Instant::now() + std::time::Duration::from_millis(135));
         }
-        let selected = candidates
-            .iter()
-            .find(|(pane_id, _)| {
-                self.slots
-                    .get(pane_id)
-                    .is_some_and(Slot::needs_fast_recheck)
+        let selected = self
+            .display_last
+            .and_then(|last| {
+                candidates
+                    .range((std::ops::Bound::Excluded(last), std::ops::Bound::Unbounded))
+                    .find(|(pane_id, _)| {
+                        self.slots
+                            .get(pane_id)
+                            .is_some_and(Slot::needs_fast_recheck)
+                    })
+            })
+            .or_else(|| {
+                candidates.iter().find(|(pane_id, _)| {
+                    self.slots
+                        .get(pane_id)
+                        .is_some_and(Slot::needs_fast_recheck)
+                })
             })
             .or_else(|| {
                 self.display_last

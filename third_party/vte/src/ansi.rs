@@ -1401,8 +1401,7 @@ where
             })
         } else if !ignore && action == 'q' && intermediates.is_empty() && !extra
             && [first, second, third].iter().flatten().all(|p| p.len() == 1)
-            && first.map_or(true, |p| p[0] == 0)
-            && third.map_or(true, |p| p[0] == 0)
+            && first.map_or(true, |p| p[0] <= 9)
             && second.map_or(true, |p| p[0] <= 2)
         {
             let bg = if second.is_some_and(|p| p[0] == 1) {

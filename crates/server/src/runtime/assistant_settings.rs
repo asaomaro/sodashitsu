@@ -199,9 +199,15 @@ impl Service {
             .arg(&data_dir)
             .arg("--port")
             .arg("50021")
-            .stdin(Stdio::null())
+            .arg("--managed")
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
         if python_path.is_dir() {
             cmd.env("PYTHONPATH", &python_path);
         }

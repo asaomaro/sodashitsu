@@ -556,7 +556,7 @@ impl Model {
         reason: ClosedReason,
         now: Now,
     ) -> Result<Vec<Closed>> {
-        const COOLDOWN_MS: u64 = 60_000;
+        const COOLDOWN_MS: u64 = 300_000;
         self.time(now)?;
         let snap = self.observe(target, now)?;
         let pane = snap.metadata.target.pane();
@@ -577,13 +577,17 @@ impl Model {
                 })
             }
             ClosedReason::Navigated => {
-                self.focus_strikes.remove(&pane);
-                self.script_cooldown
-                    .insert(pane, now.mono_ms.saturating_add(COOLDOWN_MS));
-                self.remove_where(now, reason, |e| {
-                    e.snapshot.metadata.target.pane() == pane
-                        && e.snapshot.metadata.format == Format::ScriptHtml
-                })
+                if snap.metadata.format == Format::ScriptHtml {
+                    self.focus_strikes.remove(&pane);
+                    self.script_cooldown
+                        .insert(pane, now.mono_ms.saturating_add(COOLDOWN_MS));
+                    self.remove_where(now, reason, |e| {
+                        e.snapshot.metadata.target.pane() == pane
+                            && e.snapshot.metadata.format == Format::ScriptHtml
+                    })
+                } else {
+                    Ok(vec![self.dismiss(target, reason, now)?])
+                }
             }
             _ => Ok(vec![self.dismiss(target, reason, now)?]),
         }

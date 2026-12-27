@@ -219,7 +219,7 @@ impl Service {
                 #[cfg(unix)]
                 unsafe {
                     command.pre_exec(|| {
-                        rustix::process::setsid()
+                        nix::unistd::setsid()
                             .map(|_| ())
                             .map_err(std::io::Error::from)
                     });

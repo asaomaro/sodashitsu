@@ -69,15 +69,11 @@ fn now_ms() -> Option<u64> {
 }
 fn key(home: &Path) -> Option<String> {
     #[cfg(unix)]
-    let mut bytes = {
-        let mut bytes = Vec::new();
-        File::open("/proc/sys/kernel/hostname")
-            .ok()?
-            .take(257)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        bytes
-    };
+    let mut bytes = nix::unistd::gethostname()
+        .ok()?
+        .into_string()
+        .ok()?
+        .into_bytes();
     #[cfg(not(unix))]
     let mut bytes = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))

@@ -165,7 +165,8 @@ pub(super) fn create_with_intent(
         .filter(|p| p.is_absolute())
     {
         let _ = std::fs::create_dir_all(&custom_root);
-        ParentDir::open(context, &custom_root).map_err(io_failure)?
+        ParentDir::open_with_policy(context, &custom_root, DirectoryPolicy::project())
+            .map_err(io_failure)?
     } else {
         ParentDir::create_child_private(context, &state, Path::new("worktrees"))
             .map_err(io_failure)?

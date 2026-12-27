@@ -1280,25 +1280,29 @@ impl Observation {
                     };
                     tracker.adopt_process(prepared);
                     if let Some(agent) = value.agent() {
-                        let judgment = sodashitsu_agent_observation::detect_display(
+                        let raw_judgment = sodashitsu_agent_observation::detect_display(
                             agent.kind(),
                             &pending.display_screen,
                         );
                         let is_unknown = matches!(
-                            judgment,
+                            raw_judgment,
                             sodashitsu_agent_observation::DisplayJudgment::State {
                                 state: sodashitsu_agent_observation::State::Unknown,
                                 ..
                             }
                         );
-                        if !agent.kind().full_lifecycle_hook_authority() || !is_unknown {
-                            tracker.adopt_display_judgment(
-                                agent,
-                                judgment,
-                                pending.captured,
-                                pending.observed_at,
-                            );
-                        }
+                        let judgment = if agent.kind().full_lifecycle_hook_authority() && is_unknown
+                        {
+                            sodashitsu_agent_observation::DisplayJudgment::Skip
+                        } else {
+                            raw_judgment
+                        };
+                        tracker.adopt_display_judgment(
+                            agent,
+                            judgment,
+                            pending.captured,
+                            pending.observed_at,
+                        );
                     }
                     self.activity
                         .fast_recheck

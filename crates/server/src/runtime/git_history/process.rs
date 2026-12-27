@@ -189,6 +189,7 @@ pub(super) fn collect_status(
     maximum: usize,
 ) -> Result<(ExitStatus, Vec<u8>)> {
     let stdout = child.stdout.take().ok_or(Failure::Failed)?;
+    let stderr = child.stderr.take();
     let reader = std::thread::spawn(move || -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
         let mut buf = [0u8; 8192];
@@ -205,6 +206,23 @@ pub(super) fn collect_status(
                 Err(_) => return Err(Failure::Failed),
             }
         }
+    });
+    let err_reader = stderr.map(|mut stderr| {
+        std::thread::spawn(move || -> Vec<u8> {
+            let mut bytes = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match stderr.read(&mut buf) {
+                    Ok(0) | Err(_) => return bytes,
+                    Ok(n) => {
+                        let keep = n.min(maximum.saturating_sub(bytes.len()));
+                        if keep > 0 {
+                            bytes.extend_from_slice(&buf[..keep]);
+                        }
+                    }
+                }
+            }
+        })
     });
     let status = loop {
         match child.try_wait() {
@@ -224,7 +242,16 @@ pub(super) fn collect_status(
             }
         }
     };
-    let bytes = reader.join().map_err(|_| Failure::Failed)??;
+    let mut bytes = reader.join().map_err(|_| Failure::Failed)??;
+    if let Some(err_thread) = err_reader
+        && let Ok(err_bytes) = err_thread.join()
+        && !err_bytes.is_empty()
+    {
+        let keep = err_bytes.len().min(maximum.saturating_sub(bytes.len()));
+        if keep > 0 {
+            bytes.extend_from_slice(&err_bytes[..keep]);
+        }
+    }
     context.ensure_live().map_err(io_failure)?;
     Ok((status, bytes))
 }

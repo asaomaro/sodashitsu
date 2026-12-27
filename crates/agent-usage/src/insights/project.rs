@@ -473,10 +473,9 @@ pub(crate) fn provider_line(
                 }
             }
             if let Some(v) = crate::muse::numeric_row(row, &id) {
-                cursor.model = v
-                    .model
-                    .map(|m| m.as_str().to_owned())
-                    .unwrap_or_else(|| "不明".into());
+                if let Some(m) = v.model {
+                    cursor.model = m.as_str().to_owned();
+                }
                 session.first_observed_ms = Some(
                     session
                         .first_observed_ms
@@ -649,8 +648,8 @@ pub(crate) fn line(
                 let u = &m["usage"];
                 if let (Some(id), Some(input), Some(output), Some(cache_read), Some(cache_write)) = (
                     valid_id(m["id"].as_str()),
-                    number(u.get("input_tokens")),
-                    number(u.get("output_tokens")),
+                    optional(u.get("input_tokens")),
+                    optional(u.get("output_tokens")),
                     optional(u.get("cache_read_input_tokens")),
                     optional(u.get("cache_creation_input_tokens")),
                 ) {
@@ -857,27 +856,24 @@ fn codex(session: &Session, cursor: &mut Cursor, row: &Value, events: &mut Vec<E
                         output.checked_sub(old.output),
                         cache_read.checked_sub(old.cache_read),
                     ) {
-                        if let Some(plain) = i.checked_sub(r) {
-                            if i > 0 || o > 0 {
-                                push(
-                                    session,
-                                    cursor,
-                                    events,
-                                    &format!("cumulative:{at}:{input}:{output}"),
-                                    at,
-                                    Payload::Cumulative {
-                                        counts: Counts {
-                                            input: plain,
-                                            output: o,
-                                            cache_read: r,
-                                            cache_write: 0,
-                                        },
-                                        start_ms: old.at_ms,
+                        let plain = i.saturating_sub(r);
+                        if i > 0 || o > 0 {
+                            push(
+                                session,
+                                cursor,
+                                events,
+                                &format!("cumulative:{at}:{input}:{output}"),
+                                at,
+                                Payload::Cumulative {
+                                    counts: Counts {
+                                        input: plain,
+                                        output: o,
+                                        cache_read: r,
+                                        cache_write: 0,
                                     },
-                                );
-                            }
-                        } else {
-                            cursor.invalid += 1;
+                                    start_ms: old.at_ms,
+                                },
+                            );
                         }
                     } else {
                         cursor.invalid += 1;

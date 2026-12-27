@@ -146,9 +146,6 @@ impl Opener {
     }
 }
 fn refused(file: &Resolved) -> bool {
-    if !file.file {
-        return false;
-    }
     fn suffix(path: &Path) -> bool {
         let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
             return false;
@@ -157,12 +154,14 @@ fn refused(file: &Resolved) -> bool {
         const BLOCKED: &[&str] = &[
             "exe", "bat", "cmd", "com", "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse", "wsf",
             "wsh", "msi", "msp", "mst", "scr", "lnk", "pif", "hta", "cpl", "msc", "reg", "inf",
-            "jar", "application", "appref-ms", "gadget", "vb", "ws", "scf", "shs", "url",
+            "jar", "application", "appref-ms", "gadget", "vb", "ws", "scf", "shs", "url", "chm",
+            "py", "pyw", "appinstaller", "msix", "appx", "settingcontent-ms", "library-ms",
+            "website", "diagcab", "wsc", "sct",
         ];
         #[cfg(target_os = "macos")]
         const BLOCKED: &[&str] = &[
             "app", "command", "pkg", "mpkg", "dmg", "scpt", "scptd", "applescript", "workflow",
-            "action", "osax", "tool", "jar", "terminal",
+            "action", "osax", "tool", "jar", "terminal", "webloc", "inetloc",
         ];
         #[cfg(all(unix, not(target_os = "macos")))]
         const BLOCKED: &[&str] = &["desktop", "appimage", "run", "jar"];
@@ -181,7 +180,7 @@ fn refused(file: &Resolved) -> bool {
         }
         false
     }
-    file.mode & 0o111 != 0 || suffix(&file.logical) || suffix(&file.canonical)
+    (file.file && file.mode & 0o111 != 0) || suffix(&file.logical) || suffix(&file.canonical)
 }
 fn finish_wait(
     progress: &Progress,
@@ -193,6 +192,11 @@ fn finish_wait(
         progress.finish(("handed_off", None));
     } else {
         match status {
+            #[cfg(windows)]
+            Ok(status) if status.success() || status.code() == Some(1) => {
+                progress.finish(("handed_off", None))
+            }
+            #[cfg(not(windows))]
             Ok(status) if status.success() => progress.finish(("handed_off", None)),
             Ok(_) => progress.finish(("failed", Some("open_failed"))),
             Err(_) => progress.finish(("unknown", None)),
@@ -391,7 +395,7 @@ impl Service {
                                 .to_str()
                                 .and_then(|s| s.strip_prefix(r"\\?\"))
                                 .map(Path::new)
-                                .unwrap_or(path);
+                                .unwrap_or(path.as_path());
                             Command::new(program)
                                 .arg(clean_path)
                                 .stdin(Stdio::null())
