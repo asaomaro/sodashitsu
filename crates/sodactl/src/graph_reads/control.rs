@@ -76,7 +76,7 @@ fn parse(args: &[OsString]) -> Result<Args, Error> {
             return Err(ARG);
         }
     }
-    let raw = options.remove("--url").ok_or(ARG)?;
+    let raw = options.remove("--url").unwrap_or_else(client::default_url);
     let ca = options.remove("--ca-file");
     let (url, ca) = client::server(&raw, ca.as_deref().map(Path::new))
         .map_err(|_| Error("not_sent", "invalid_connection", 2))?;

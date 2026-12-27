@@ -615,6 +615,19 @@ impl Observation {
         }
         self.activity.display.set(DisplayValue::Unknown);
     }
+
+    /// Revoke write/graph authority on transient non-display staleness or
+    /// cancelled polls without clearing the UI display timeline.
+    fn clear_authority_preserving_display(&mut self) {
+        self.retire_key_actor(None);
+        self.graph_input = None;
+        if self.graph_generation.is_some_and(GraphGeneration::enabled) {
+            self.activity.set_graph_observed(None);
+        }
+        if let Some(tracker) = &mut self.tracker {
+            tracker.clear_authority();
+        }
+    }
     pub(super) fn accept(
         &mut self,
         job: agents::Job,
@@ -861,7 +874,11 @@ impl Observation {
                 self.abandon_graph_observation(target.graph_scope_lost());
             }
             if ordinary {
-                self.clear();
+                if stopping {
+                    self.clear();
+                } else {
+                    self.clear_authority_preserving_display();
+                }
             }
             let pending = self.pending.as_mut().unwrap();
             pending.cancel.cancel();
@@ -903,7 +920,11 @@ impl Observation {
             && !pending.target.is_completion();
         let Some(reply) = pending.reply.take() else {
             if ordinary {
-                self.clear();
+                if closing || *stop.borrow() {
+                    self.clear();
+                } else {
+                    self.clear_authority_preserving_display();
+                }
             }
             return;
         };
@@ -994,13 +1015,13 @@ impl Observation {
         // For background display polls, preserve DisplayTimeline across transient
         // Stale/Unknown samples and only clear when the agent has actually exited.
         if ordinary && !matches!(&checked, Ok((Status::Observed, _))) {
-            if !is_display
-                || matches!(
-                    &checked,
-                    Ok((Status::Unrecognized | Status::NotRunning, _))
-                )
-            {
+            if matches!(
+                &checked,
+                Ok((Status::Unrecognized | Status::NotRunning, _))
+            ) {
                 self.clear();
+            } else if !is_display {
+                self.clear_authority_preserving_display();
             }
         }
         let prepared = checked.and_then(|(status, agent)| {
@@ -1371,14 +1392,15 @@ impl Observation {
             if graph {
                 self.abandon_graph_observation(pending.target.graph_scope_lost());
             }
-            if ordinary
-                && (!is_display
-                    || matches!(
-                        &result,
-                        Ok(value) if matches!(value.status(), Status::Unrecognized | Status::NotRunning)
-                    ))
-            {
-                self.clear();
+            if ordinary {
+                if matches!(
+                    &result,
+                    Ok(value) if matches!(value.status(), Status::Unrecognized | Status::NotRunning)
+                ) {
+                    self.clear();
+                } else if !is_display {
+                    self.clear_authority_preserving_display();
+                }
             }
         }
         if delivered && let Some(value) = display_value {

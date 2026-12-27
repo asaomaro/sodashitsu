@@ -43,7 +43,7 @@ struct Options {
     text: String,
     url: Url,
     ca: Option<PathBuf>,
-    wait: Option<(State, u64)>,
+    wait: Option<(Vec<State>, u64)>,
 }
 impl Options {
     fn parse(args: &[OsString]) -> Result<Self, Failure> {
@@ -102,7 +102,11 @@ impl Options {
                 until_states.push(st);
             }
         }
-        let state = until_states.first().copied().unwrap_or(State::Idle);
+        let states = if until_states.is_empty() {
+            vec![State::Idle]
+        } else {
+            until_states
+        };
         let timeout_raw = opts.remove("--timeout");
         if !wait && (until_present || timeout_raw.is_some()) {
             if used_positional {
@@ -140,7 +144,7 @@ impl Options {
             text,
             url,
             ca,
-            wait: wait.then_some((state, millis)),
+            wait: wait.then_some((states, millis)),
         })
     }
 }
@@ -153,7 +157,7 @@ async fn wait_for(
     server: &Server,
     pane: Request,
     id: uuid::Uuid,
-    until: State,
+    until: &[State],
 ) -> Result<Value, Failure> {
     let mut active = false;
     loop {
@@ -162,7 +166,7 @@ async fn wait_for(
         let agent = agent_monitor::agent(reply, Some(id))?;
         let state = agent.state();
         active |= matches!(state, State::Working | State::Blocked);
-        if state == until && (state != State::Idle || active) {
+        if until.contains(&state) && (state != State::Idle || active) {
             return Ok(json!({"status":"reached","observation":reply}));
         }
         tokio::time::sleep_until(started + Duration::from_millis(500)).await;
@@ -173,7 +177,8 @@ async fn execute(options: Options) -> Result<(Value, u8), Failure> {
     let start = Instant::now();
     let overall = options
         .wait
-        .map(|(_, ms)| start + Duration::from_millis(ms));
+        .as_ref()
+        .map(|(_, ms)| start + Duration::from_millis(*ms));
     let send_deadline = overall.map_or(start + Duration::from_secs(10), |d| {
         d.min(start + Duration::from_secs(10))
     });
@@ -247,7 +252,7 @@ async fn execute(options: Options) -> Result<(Value, u8), Failure> {
     };
     let wait = before_deadline(
         overall.expect("wait has deadline"),
-        wait_for(&server, pane, target.agent_id, until),
+        wait_for(&server, pane, target.agent_id, &until),
     )
     .await
     .unwrap_or_else(|| Err(timeout()));

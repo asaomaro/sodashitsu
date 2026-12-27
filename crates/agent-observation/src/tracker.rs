@@ -69,9 +69,10 @@ impl DisplayTimeline {
     }
 
     /// Canonical herdr display transition (`da6bcd5` `src/pane/agent_detection.rs`):
-    /// 3s startup grace runs once per agent instance, `Skip` preserves current state,
-    /// `working -> plain idle` is held for 3 confirmations or 700ms before committing,
-    /// and gaps never reset `first_observed`, `completion_seq`, or `seen_seq`.
+    /// `Skip` preserves current state, 3s startup grace suppresses spurious completion
+    /// notifications (`completion_seq`) without masking live `working`/`idle`/`blocked`
+    /// glyphs into `unknown`, `working -> plain idle` is held for 3 confirmations or 700ms
+    /// before committing, and gaps never reset `first_observed`, `completion_seq`, or `seen_seq`.
     fn record_judgment(
         &mut self,
         _run: Uuid,
@@ -82,6 +83,8 @@ impl DisplayTimeline {
     ) {
         self.herdr_mode = true;
         let prev_evidence = self.state.agent.evidence();
+        let in_grace = captured.saturating_duration_since(self.first_observed) < Duration::from_secs(3);
+        self.startup_grace = in_grace;
         let next_evidence = match judgment {
             DisplayJudgment::Skip => prev_evidence,
             DisplayJudgment::State {
@@ -96,42 +99,37 @@ impl DisplayTimeline {
                     State::Blocked => Evidence::ScreenBlocked,
                     State::Unknown => Evidence::None,
                 };
-                if captured.saturating_duration_since(self.first_observed) < Duration::from_secs(3) {
-                    self.pending_idle = None;
-                    Evidence::None
-                } else {
-                    self.startup_grace = false;
-                    if prev_evidence == Evidence::ScreenWorking
-                        && candidate == Evidence::ScreenIdle
-                        && !visible_idle
-                        && !visible_blocker
-                    {
-                        match self.pending_idle {
-                            None => {
-                                self.pending_idle = Some((captured, 0));
+                if prev_evidence == Evidence::ScreenWorking
+                    && candidate == Evidence::ScreenIdle
+                    && !visible_idle
+                    && !visible_blocker
+                    && !in_grace
+                {
+                    match self.pending_idle {
+                        None => {
+                            self.pending_idle = Some((captured, 0));
+                            Evidence::ScreenWorking
+                        }
+                        Some((started, count)) => {
+                            let next_count = count.saturating_add(1);
+                            if captured.saturating_duration_since(started) >= PENDING_IDLE_CAP
+                                || next_count >= PENDING_IDLE_CONFIRMATIONS
+                            {
+                                self.pending_idle = None;
+                                Evidence::ScreenIdle
+                            } else {
+                                self.pending_idle = Some((started, next_count));
                                 Evidence::ScreenWorking
                             }
-                            Some((started, count)) => {
-                                let next_count = count.saturating_add(1);
-                                if captured.saturating_duration_since(started) >= PENDING_IDLE_CAP
-                                    || next_count >= PENDING_IDLE_CONFIRMATIONS
-                                {
-                                    self.pending_idle = None;
-                                    Evidence::ScreenIdle
-                                } else {
-                                    self.pending_idle = Some((started, next_count));
-                                    Evidence::ScreenWorking
-                                }
-                            }
                         }
-                    } else {
-                        self.pending_idle = None;
-                        candidate
                     }
+                } else {
+                    self.pending_idle = None;
+                    candidate
                 }
             }
         };
-        if prev_evidence == Evidence::ScreenWorking && next_evidence == Evidence::ScreenIdle {
+        if !in_grace && prev_evidence == Evidence::ScreenWorking && next_evidence == Evidence::ScreenIdle {
             self.state.completion_seq = self
                 .state
                 .completion_seq
@@ -271,6 +269,18 @@ impl Tracker {
     pub fn invalidate(&mut self) {
         self.current.take();
         self.display = None;
+        if let Some(timeline) = &mut self.graph {
+            timeline.clear();
+        }
+    }
+
+    /// Revoke input/graph authority without discarding the display timeline.
+    /// Used when a transient non-display read or cancelled poll should not
+    /// reset the sidebar status glyph back to unknown.
+    pub fn clear_authority(&mut self) {
+        if let Some(current) = &mut self.current {
+            current.image = None;
+        }
         if let Some(timeline) = &mut self.graph {
             timeline.clear();
         }
@@ -645,10 +655,13 @@ mod display_tests {
             visible_blocker: false,
         };
 
-        display.record_judgment(run, agent, idle_plain, start, 1000);
-        assert_eq!(display.state.agent.state(), State::Unknown);
+        // During 3s startup grace, live states render immediately (never masked to Unknown),
+        // while spurious completion notifications (`completion_seq`) are suppressed.
+        display.record_judgment(run, agent, working, start, 1000);
+        assert_eq!(display.state.agent.state(), State::Working);
         display.record_judgment(run, agent, idle_plain, start + Duration::from_secs(2), 3000);
-        assert_eq!(display.state.agent.state(), State::Unknown);
+        assert_eq!(display.state.agent.state(), State::Idle);
+        assert_eq!(display.state.completion_seq, 0);
 
         let t3 = start + Duration::from_secs(3);
         display.record_judgment(run, agent, idle_plain, t3, 4000);

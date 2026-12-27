@@ -82,6 +82,65 @@ static PANE_STATUSLINE: AtomicBool = AtomicBool::new(true);
 static SYSTEM_FOOTER: AtomicBool = AtomicBool::new(true);
 static SPACES_COLLAPSED: AtomicBool = AtomicBool::new(false);
 static AGENTS_COLLAPSED: AtomicBool = AtomicBool::new(false);
+static WORKSPACE_SORT_NAME: AtomicBool = AtomicBool::new(false);
+static AGENT_SORT_PRIORITY: AtomicBool = AtomicBool::new(false);
+static SPACES_SCROLL: AtomicUsize = AtomicUsize::new(0);
+static AGENTS_SCROLL: AtomicUsize = AtomicUsize::new(0);
+pub(crate) fn workspace_sort_name() -> bool {
+    WORKSPACE_SORT_NAME.load(AtomicOrdering::Relaxed)
+}
+pub(crate) fn toggle_workspace_sort() -> bool {
+    let next = !WORKSPACE_SORT_NAME.load(AtomicOrdering::Relaxed);
+    WORKSPACE_SORT_NAME.store(next, AtomicOrdering::Relaxed);
+    SPACES_SCROLL.store(0, AtomicOrdering::Relaxed);
+    next
+}
+pub(crate) fn agent_sort_priority() -> bool {
+    AGENT_SORT_PRIORITY.load(AtomicOrdering::Relaxed)
+}
+pub(crate) fn toggle_agent_sort() -> bool {
+    let next = !AGENT_SORT_PRIORITY.load(AtomicOrdering::Relaxed);
+    AGENT_SORT_PRIORITY.store(next, AtomicOrdering::Relaxed);
+    AGENTS_SCROLL.store(0, AtomicOrdering::Relaxed);
+    next
+}
+pub(crate) fn scroll_sidebar(section_agents: bool, delta: isize, total: usize) {
+    let cell = if section_agents {
+        &AGENTS_SCROLL
+    } else {
+        &SPACES_SCROLL
+    };
+    let cur = cell.load(AtomicOrdering::Relaxed) as isize;
+    let max = total.saturating_sub(1) as isize;
+    let next = (cur + delta).clamp(0, max) as usize;
+    cell.store(next, AtomicOrdering::Relaxed);
+}
+fn ordered_workspaces(workspaces: &[(uuid::Uuid, String)]) -> Vec<(uuid::Uuid, String)> {
+    let mut out = workspaces.to_vec();
+    if workspace_sort_name() {
+        out.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    }
+    out
+}
+fn ordered_panes(
+    panes: &[(uuid::Uuid, String)],
+    waiting_panes: &[uuid::Uuid],
+    active_pane: Option<uuid::Uuid>,
+) -> Vec<(uuid::Uuid, String)> {
+    let mut out = panes.to_vec();
+    if agent_sort_priority() {
+        out.sort_by_key(|(id, _)| {
+            if waiting_panes.contains(id) {
+                0u8
+            } else if active_pane == Some(*id) {
+                1u8
+            } else {
+                2u8
+            }
+        });
+    }
+    out
+}
 static NOTIFY_TOAST: AtomicBool = AtomicBool::new(true);
 static NOTIFY_DESKTOP: AtomicBool = AtomicBool::new(true);
 static NOTIFY_SOUND: AtomicBool = AtomicBool::new(false);
@@ -1588,7 +1647,9 @@ pub(crate) enum SidebarHit {
     ScreenSchedule,
     NewWorkspace,
     ToggleSpaces,
+    ToggleSpacesSort,
     ToggleAgents,
+    ToggleAgentsSort,
     Workspace(uuid::Uuid),
     AgentPane(uuid::Uuid),
     Settings,
@@ -1605,6 +1666,8 @@ pub(crate) fn sidebar_hit_test(
     y: usize,
     workspaces: &[(uuid::Uuid, String)],
     panes: &[(uuid::Uuid, String)],
+    active_pane: Option<uuid::Uuid>,
+    waiting_panes: &[uuid::Uuid],
 ) -> Option<SidebarHit> {
     if area.width == 0 || area.height == 0 {
         return None;
@@ -1695,10 +1758,12 @@ pub(crate) fn sidebar_hit_test(
             };
         }
     }
-    // Row 1: ` ▾ Spaces` + right-aligned `＋`
+    // Row 1: ` ▾ Spaces` + sort label + right-aligned `＋`
     if ry == 1 {
         return if rx >= inner_w.saturating_sub(3) {
             Some(SidebarHit::NewWorkspace)
+        } else if inner_w >= 20 && rx >= inner_w.saturating_sub(12) {
+            Some(SidebarHit::ToggleSpacesSort)
         } else {
             Some(SidebarHit::ToggleSpaces)
         };
@@ -1711,23 +1776,48 @@ pub(crate) fn sidebar_hit_test(
     if ry >= body_end {
         return None;
     }
+    let ordered_ws = ordered_workspaces(workspaces);
     let spaces_start = 2usize;
-    let spaces_len = if spaces_collapsed() { 0 } else { workspaces.len() };
+    let spaces_max = if !panes.is_empty() && !agents_collapsed() && body_end > spaces_start + 4 {
+        ((body_end - spaces_start) / 2).max(2)
+    } else {
+        body_end.saturating_sub(spaces_start)
+    };
+    let spaces_len = if spaces_collapsed() {
+        0
+    } else {
+        ordered_ws.len().min(spaces_max)
+    };
     let spaces_end = (spaces_start + spaces_len).min(body_end);
+    let spaces_scroll = SPACES_SCROLL
+        .load(AtomicOrdering::Relaxed)
+        .min(ordered_ws.len().saturating_sub(spaces_len));
     if ry >= spaces_start && ry < spaces_end {
-        return workspaces
-            .get(ry - spaces_start)
+        return ordered_ws
+            .get(spaces_scroll + (ry - spaces_start))
             .map(|(id, _)| SidebarHit::Workspace(*id));
     }
     let divider_row = spaces_end;
     let agents_header = spaces_end + 1;
     let agents_start = agents_header + 1;
-    if !panes.is_empty() && (ry == divider_row || ry == agents_header) && ry < body_end {
+    if !panes.is_empty() && ry == agents_header && ry < body_end {
+        return if inner_w >= 20 && rx >= inner_w.saturating_sub(11) {
+            Some(SidebarHit::ToggleAgentsSort)
+        } else {
+            Some(SidebarHit::ToggleAgents)
+        };
+    }
+    if !panes.is_empty() && ry == divider_row && ry < body_end {
         return Some(SidebarHit::ToggleAgents);
     }
-    if !panes.is_empty() && !agents_collapsed() && ry >= agents_start && ry < body_end {
-        return panes
-            .get(ry - agents_start)
+    let ordered_ag = ordered_panes(panes, waiting_panes, active_pane);
+    let agents_visible = body_end.saturating_sub(agents_start);
+    let agents_scroll = AGENTS_SCROLL
+        .load(AtomicOrdering::Relaxed)
+        .min(ordered_ag.len().saturating_sub(agents_visible));
+    if !ordered_ag.is_empty() && !agents_collapsed() && ry >= agents_start && ry < body_end {
+        return ordered_ag
+            .get(agents_scroll + (ry - agents_start))
             .map(|(id, _)| SidebarHit::AgentPane(*id));
     }
     None
@@ -1946,31 +2036,66 @@ pub(crate) fn paint_sidebar(
                 }
             }
         } else if r == 1 {
-            // ` ▾ Spaces` / ` ▸ Spaces` + right-aligned `＋`
+            // ` ▾ Spaces` + sort label + right-aligned `＋`
             output.push_str(pal.menu_bg);
             output.push_str(pal.accent_fg);
             output.push_str("\x1b[1m");
             let arrow = if spaces_folded { "▸" } else { "▾" };
-            let title = format!(" {arrow} Spaces ({})", workspaces.len());
+            let title = format!(" {arrow} Spaces");
+            let sort_lbl = if workspace_sort_name() {
+                "名前順 "
+            } else {
+                "開いた順 "
+            };
+            let sort_w: usize = sort_lbl.chars().filter_map(UnicodeWidthChar::width).sum();
             let plus = "＋ ";
             let plus_w = 3usize;
-            let title_budget = inner_w.saturating_sub(plus_w);
-            write_padded(output, &title, title_budget);
-            if inner_w >= plus_w {
+            if inner_w >= 20 {
+                let title_budget = inner_w.saturating_sub(sort_w + plus_w);
+                write_padded(output, &title, title_budget);
+                output.push_str("\x1b[22m\x1b[4m");
+                output.push_str(pal.idle_fg);
+                output.push_str(sort_lbl);
+                output.push_str("\x1b[24m\x1b[1m");
                 output.push_str(pal.fg);
                 output.push_str(plus);
+            } else {
+                let title_budget = inner_w.saturating_sub(plus_w);
+                write_padded(output, &title, title_budget);
+                if inner_w >= plus_w {
+                    output.push_str(pal.fg);
+                    output.push_str(plus);
+                }
             }
             output.push_str("\x1b[22m");
         } else {
+            let ordered_ws = ordered_workspaces(workspaces);
+            let ordered_ag = ordered_panes(panes, waiting_panes, active_pane);
             let spaces_start = 2usize;
-            let spaces_len = if spaces_folded { 0 } else { workspaces.len() };
+            let spaces_max = if !ordered_ag.is_empty() && !agents_folded && body_end > spaces_start + 4 {
+                ((body_end - spaces_start) / 2).max(2)
+            } else {
+                body_end.saturating_sub(spaces_start)
+            };
+            let spaces_len = if spaces_folded {
+                0
+            } else {
+                ordered_ws.len().min(spaces_max)
+            };
             let spaces_end = (spaces_start + spaces_len).min(body_end);
+            let spaces_scroll = SPACES_SCROLL
+                .load(AtomicOrdering::Relaxed)
+                .min(ordered_ws.len().saturating_sub(spaces_len));
             let divider_row = spaces_end;
             let agents_header = spaces_end + 1;
             let agents_start = agents_header + 1;
+            let agents_visible = body_end.saturating_sub(agents_start);
+            let agents_scroll = AGENTS_SCROLL
+                .load(AtomicOrdering::Relaxed)
+                .min(ordered_ag.len().saturating_sub(agents_visible));
             if r >= spaces_start && r < spaces_end {
-                let idx = r - spaces_start;
-                let (id, label) = &workspaces[idx];
+                let idx = spaces_scroll + (r - spaces_start);
+                let (id, label) = &ordered_ws[idx];
                 let active = *id == active_workspace;
                 if active {
                     output.push_str(pal.active_bg);
@@ -1981,7 +2106,7 @@ pub(crate) fn paint_sidebar(
                     output.push_str(pal.idle_fg);
                 }
                 let prefix = if label.contains('(') {
-                    if idx + 1 == workspaces.len() {
+                    if idx + 1 == ordered_ws.len() {
                         "└ ⎇"
                     } else {
                         "├ ⎇"
@@ -1994,22 +2119,36 @@ pub(crate) fn paint_sidebar(
                 let text = format!("  {prefix} {label}");
                 write_padded(output, &text, inner_w);
                 output.push_str("\x1b[22m");
-            } else if !panes.is_empty() && r == divider_row && r < body_end {
+            } else if !ordered_ag.is_empty() && r == divider_row && r < body_end {
                 output.push_str(pal.menu_bg);
                 output.push_str(pal.border_fg);
                 for _ in 0..inner_w {
                     output.push('─');
                 }
-            } else if !panes.is_empty() && r == agents_header && r < body_end {
+            } else if !ordered_ag.is_empty() && r == agents_header && r < body_end {
                 output.push_str(pal.menu_bg);
                 output.push_str(pal.accent_fg);
                 output.push_str("\x1b[1m");
                 let arrow = if agents_folded { "▸" } else { "▾" };
-                let title = format!(" {arrow} Agents ({})", panes.len());
-                write_padded(output, &title, inner_w);
+                let title = format!(" {arrow} Agents");
+                let sort_lbl = if agent_sort_priority() {
+                    "優先度順 "
+                } else {
+                    "グループ順 "
+                };
+                let sort_w: usize = sort_lbl.chars().filter_map(UnicodeWidthChar::width).sum();
+                if inner_w >= 20 {
+                    write_padded(output, &title, inner_w.saturating_sub(sort_w));
+                    output.push_str("\x1b[22m\x1b[4m");
+                    output.push_str(pal.idle_fg);
+                    output.push_str(sort_lbl);
+                    output.push_str("\x1b[24m");
+                } else {
+                    write_padded(output, &title, inner_w);
+                }
                 output.push_str("\x1b[22m");
-            } else if !panes.is_empty() && !agents_folded && r >= agents_start && r < body_end {
-                if let Some((pane_id, label)) = panes.get(r - agents_start) {
+            } else if !ordered_ag.is_empty() && !agents_folded && r >= agents_start && r < body_end {
+                if let Some((pane_id, label)) = ordered_ag.get(agents_scroll + (r - agents_start)) {
                     let active = active_pane == Some(*pane_id);
                     let state = if waiting_panes.contains(pane_id) {
                         AgentDisplayState::Blocked

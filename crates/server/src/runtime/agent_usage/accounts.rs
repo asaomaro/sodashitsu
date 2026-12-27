@@ -783,7 +783,8 @@ mod tests {
                     resets_at_ms: None,
                     window_minutes: None
                 },
-                true
+                true,
+                0,
             )
             .label,
             "主の枠"
@@ -795,7 +796,8 @@ mod tests {
                     resets_at_ms: None,
                     window_minutes: None
                 },
-                false
+                false,
+                0,
             )
             .label,
             "副の枠"
@@ -807,7 +809,8 @@ mod tests {
                     resets_at_ms: None,
                     window_minutes: Some(30.5)
                 },
-                true
+                true,
+                0,
             )
             .label,
             "31 分"
@@ -819,7 +822,8 @@ mod tests {
                     resets_at_ms: None,
                     window_minutes: Some(10080.0)
                 },
-                false
+                false,
+                0,
             )
             .label,
             "週"
@@ -831,6 +835,7 @@ mod tests {
                 window_minutes: Some(f64::MAX),
             },
             false,
+            0,
         );
         assert_eq!(huge.label, "副の枠");
         assert!(huge.window_minutes.is_none());

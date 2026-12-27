@@ -80,26 +80,54 @@ impl Command {
         } else {
             None
         };
-        let mut options = client::option_pairs(args.get(offset..).ok_or_else(invalid)?, invalid)?;
-        let url = options
+        let mut raw_until: Vec<String> = Vec::new();
+        let mut pair_args: Vec<OsString> = Vec::new();
+        let mut rest = args.get(offset..).ok_or_else(invalid)?.iter();
+        while let Some(arg) = rest.next() {
+            if arg == "--until" {
+                let v = rest.next().and_then(|s| s.to_str()).ok_or_else(invalid)?;
+                raw_until.push(v.to_owned());
+            } else {
+                pair_args.push(arg.clone());
+                pair_args.push(rest.next().ok_or_else(invalid)?.clone());
+            }
+        }
+        let mut options = client::option_pairs(&pair_args, invalid)?;
+        let url_owned = options
             .remove("--url")
-            .and_then(|v| v.to_str())
-            .ok_or_else(invalid)?;
+            .and_then(|v| v.to_str().map(str::to_owned))
+            .unwrap_or_else(client::default_url);
+        let url = url_owned.as_str();
         let ca = options.remove("--ca-file").map(Path::new);
         let action = match operation {
-            "list" => Action::List,
-            "read" => Action::Read(
-                selector.ok_or_else(invalid)?,
-                options
-                    .remove("--lines")
-                    .map(|v| number(v, 500).map(|n| n as usize))
-                    .transpose()?,
-            ),
-            "explain" => Action::Explain(selector.ok_or_else(invalid)?),
+            "list" => {
+                if !raw_until.is_empty() {
+                    return Err(invalid());
+                }
+                Action::List
+            }
+            "read" => {
+                if !raw_until.is_empty() {
+                    return Err(invalid());
+                }
+                Action::Read(
+                    selector.ok_or_else(invalid)?,
+                    options
+                        .remove("--lines")
+                        .map(|v| number(v, 500).map(|n| n as usize))
+                        .transpose()?,
+                )
+            }
+            "explain" => {
+                if !raw_until.is_empty() {
+                    return Err(invalid());
+                }
+                Action::Explain(selector.ok_or_else(invalid)?)
+            }
             "wait" => {
-                let states = match options.remove("--until").and_then(|v| v.to_str()) {
-                    Some(raw) => {
-                        let mut parsed = Vec::new();
+                let states = if !raw_until.is_empty() {
+                    let mut parsed = Vec::new();
+                    for raw in &raw_until {
                         for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                             let st = match part {
                                 "idle" | "done" => State::Idle,
@@ -112,12 +140,13 @@ impl Command {
                                 parsed.push(st);
                             }
                         }
-                        if parsed.is_empty() {
-                            return Err(invalid());
-                        }
-                        parsed
                     }
-                    None => vec![State::Idle, State::Blocked],
+                    if parsed.is_empty() {
+                        return Err(invalid());
+                    }
+                    parsed
+                } else {
+                    vec![State::Idle, State::Blocked]
                 };
                 let timeout = options
                     .remove("--timeout")

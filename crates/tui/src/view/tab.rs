@@ -2888,6 +2888,12 @@ impl Viewer<'_> {
                             .iter()
                             .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
                             .collect();
+                        let waiting_panes: Vec<Uuid> = self
+                            .connection
+                            .visible_waiting_rows()
+                            .iter()
+                            .map(|r| r.target.pane_id)
+                            .collect();
                         if let Some(crate::screen::SidebarHit::Workspace(ws_id)) =
                             crate::screen::sidebar_hit_test(
                                 sb,
@@ -2895,6 +2901,8 @@ impl Viewer<'_> {
                                 mouse.y,
                                 &self.connection.selection.workspaces,
                                 &sidebar_panes,
+                                self.active,
+                                &waiting_panes,
                             )
                         {
                             let payload = serde_json::json!({
@@ -3015,6 +3023,27 @@ impl Viewer<'_> {
             return Ok(None);
         }
         // Wheel on tab bar switches previous/next tab (herdr & TS `mouse.ts:801`).
+        if mouse.kind == MouseKind::Wheel && matches!(mouse.button, 64 | 65)
+            && let Ok(sz) = self.terminal.size()
+            && let (Some(sb), _, _) = chrome_regions(sz)
+            && mouse.x >= sb.column
+            && mouse.x < sb.column + sb.width
+            && mouse.y >= sb.row
+            && mouse.y < sb.row + sb.height
+        {
+            let delta = if mouse.button == 65 { 3isize } else { -3isize };
+            let sidebar_panes = self.sidebar_pane_entries();
+            let ws_count = self.connection.selection.workspaces.len();
+            let spaces_end = (2 + if crate::screen::spaces_collapsed() { 0 } else { ws_count.min(((sb.height.saturating_sub(4)) / 2).max(2)) }).min(sb.height.saturating_sub(2));
+            let in_agents = (mouse.y - sb.row) >= spaces_end;
+            let total = if in_agents { sidebar_panes.len() } else { ws_count };
+            crate::screen::scroll_sidebar(in_agents, delta, total);
+            let exit = self.redraw().await?;
+            if exit.is_none() {
+                self.resume_input()?;
+            }
+            return Ok(exit);
+        }
         if mouse.kind == MouseKind::Wheel && mouse.y == 0 && matches!(mouse.button, 64 | 65) {
             let tabs = &self.connection.selection.tabs;
             if tabs.len() > 1
@@ -3190,12 +3219,20 @@ impl Viewer<'_> {
                 && mouse.y < sb.row + sb.height
             {
                 let sidebar_panes = self.sidebar_pane_entries();
+                let waiting_panes: Vec<Uuid> = self
+                    .connection
+                    .visible_waiting_rows()
+                    .iter()
+                    .map(|r| r.target.pane_id)
+                    .collect();
                 match crate::screen::sidebar_hit_test(
                     sb,
                     mouse.x,
                     mouse.y,
                     &self.connection.selection.workspaces,
                     &sidebar_panes,
+                    self.active,
+                    &waiting_panes,
                 ) {
                     Some(crate::screen::SidebarHit::Collapse) => {
                         let _ = crate::screen::toggle_sidebar();
@@ -3276,8 +3313,24 @@ impl Viewer<'_> {
                         }
                         return Ok(exit);
                     }
+                    Some(crate::screen::SidebarHit::ToggleSpacesSort) => {
+                        let _ = crate::screen::toggle_workspace_sort();
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
+                    }
                     Some(crate::screen::SidebarHit::ToggleAgents) => {
                         let _ = crate::screen::toggle_agents_collapsed();
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
+                    }
+                    Some(crate::screen::SidebarHit::ToggleAgentsSort) => {
+                        let _ = crate::screen::toggle_agent_sort();
                         let exit = self.redraw().await?;
                         if exit.is_none() {
                             self.resume_input()?;
