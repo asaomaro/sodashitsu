@@ -347,7 +347,11 @@ async fn execute(command: Command, deadline: Instant) -> Result<Vec<u8>, Failure
             if raw {
                 return Ok(screen.join("\n").into_bytes());
             }
-            json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),"run_id":target.run_id(),"agent_id":first.id(),"screen":screen})
+            let cleaned: Vec<String> = screen
+                .into_iter()
+                .map(|line| crate::shortcuts::strip_ansi(&line))
+                .collect();
+            json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),"run_id":target.run_id(),"agent_id":first.id(),"screen":cleaned})
         }
         Action::Explain(selector) => {
             let (target, fixed) = agent_names::resolve(&mut socket, &selector, deadline).await?;

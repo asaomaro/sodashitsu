@@ -425,14 +425,17 @@ fn main() -> ExitCode {
         let sub = options.first().and_then(|s| s.to_str()).unwrap_or("");
         let mut session_name: Option<String> = None;
         let mut state_dir = default_dir;
+        let mut force = false;
         let mut rest = options.get(1..).unwrap_or(&[]).iter();
         while let Some(arg) = rest.next() {
             if arg == "--state-dir" {
                 let Some(dir) = rest.next() else {
-                    eprintln!("Usage: soda session list|stop|delete [NAME] [--state-dir ABS]");
+                    eprintln!("Usage: soda session list|stop|delete [NAME] [--force] [--state-dir ABS]");
                     return ExitCode::from(2);
                 };
                 state_dir = PathBuf::from(dir);
+            } else if arg == "--force" || arg == "-f" {
+                force = true;
             } else if arg == "--json" {
                 // JSON output is already the default format.
             } else if session_name.is_none()
@@ -441,7 +444,7 @@ fn main() -> ExitCode {
             {
                 session_name = Some(s.to_owned());
             } else {
-                eprintln!("Usage: soda session list|stop|delete [NAME] [--state-dir ABS]");
+                eprintln!("Usage: soda session list|stop|delete [NAME] [--force] [--state-dir ABS]");
                 return ExitCode::from(2);
             }
         }
@@ -489,31 +492,55 @@ fn main() -> ExitCode {
             println!("{}", serde_json::json!({ "sessions": items }));
             return ExitCode::SUCCESS;
         } else if sub == "stop" {
+            let pid_alive = |pid: i32| -> bool {
+                #[cfg(unix)]
+                {
+                    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+                }
+                #[cfg(not(unix))]
+                {
+                    pid > 0
+                }
+            };
             if let Ok(bytes) = std::fs::read(target_dir.join("serve.json"))
                 && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
                 && let Some(pid) = val.get("pid").and_then(serde_json::Value::as_i64)
+                && pid > 0
+                && pid_alive(pid as i32)
             {
                 #[cfg(unix)]
-                let _ = nix::sys::signal::kill(
-                    nix::unistd::Pid::from_raw(pid as i32),
-                    nix::sys::signal::Signal::SIGTERM,
-                );
+                {
+                    let upid = nix::unistd::Pid::from_raw(pid as i32);
+                    let _ = nix::sys::signal::kill(upid, nix::sys::signal::Signal::SIGTERM);
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                    while pid_alive(pid as i32) && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    if force && pid_alive(pid as i32) {
+                        let _ = nix::sys::signal::kill(upid, nix::sys::signal::Signal::SIGKILL);
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                }
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
-                    let _ = std::process::Command::new("taskkill.exe")
-                        .args(["/F", "/PID", &pid.to_string()])
+                    let mut cmd = std::process::Command::new("taskkill.exe");
+                    if force {
+                        cmd.arg("/F");
+                    }
+                    let _ = cmd
+                        .args(["/PID", &pid.to_string()])
                         .creation_flags(0x0800_0000)
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())
                         .status();
                 }
-                println!("{}", serde_json::json!({ "stopped": true, "pid": pid }));
+                println!("{}", serde_json::json!({ "stopped": true, "pid": pid, "force": force }));
                 return ExitCode::SUCCESS;
             }
             eprintln!("soda: no running session recorded in serve.json");
-            return ExitCode::from(1);
+            return ExitCode::from(3);
         } else if sub == "delete" {
             let Some(name) = session_name.as_deref() else {
                 eprintln!("Usage: soda session delete NAME [--state-dir ABS]");
@@ -526,6 +553,20 @@ fn main() -> ExitCode {
             if !target_dir.exists() {
                 eprintln!("soda: session '{name}' not found");
                 return ExitCode::from(1);
+            }
+            if let Ok(bytes) = std::fs::read(target_dir.join("serve.json"))
+                && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes)
+                && let Some(pid) = val.get("pid").and_then(serde_json::Value::as_i64)
+                && pid > 0
+            {
+                #[cfg(unix)]
+                let running = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), None).is_ok();
+                #[cfg(not(unix))]
+                let running = false;
+                if running {
+                    eprintln!("soda: session '{name}' is still running (pid {pid}); stop it first");
+                    return ExitCode::from(1);
+                }
             }
             if let Err(err) = std::fs::remove_dir_all(&target_dir) {
                 eprintln!("soda: failed to delete session '{name}': {err}");

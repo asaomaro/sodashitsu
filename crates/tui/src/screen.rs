@@ -385,7 +385,7 @@ pub fn color_mode_label(mode: u8) -> &'static str {
     }
 }
 
-pub(crate) fn use_256_color() -> bool {
+pub fn use_256_color() -> bool {
     if let Ok(v) = std::env::var("SODA_TRUECOLOR") {
         if v == "1" {
             return false;
@@ -728,7 +728,7 @@ pub(crate) fn current_spinner_frame() -> usize {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    ((ms / 120) as usize) % WORKING_SPINNER_FRAMES.len()
+    ((ms / 90) as usize) % WORKING_SPINNER_FRAMES.len()
 }
 
 #[cfg(target_os = "linux")]
@@ -3001,7 +3001,7 @@ fn color(output: &mut String, prefix: u8, rgb_val: [u8; 3]) {
 
 /// Downgrades 24-bit TrueColor SGR parameters (`38;2;R;G;B`, `48;2;R;G;B`, `58;2;R;G;B`)
 /// — both standalone and embedded inside combined CSI `...m` sequences — to 256-color SGR.
-pub(crate) fn downgrade_truecolor_sgr(input: &str) -> String {
+pub fn downgrade_truecolor_sgr(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut i = 0usize;

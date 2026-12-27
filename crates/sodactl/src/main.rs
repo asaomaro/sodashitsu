@@ -295,6 +295,16 @@ fn main() -> ExitCode {
         return handle_result(project_exec::run(&args[2..]));
     }
     if args.first().is_some_and(|arg| arg == "skill") {
+        if args.len() == 1
+            || (args.len() == 2 && (args[1] == "--print" || args[1] == "show"))
+        {
+            const BUNDLED_SKILL_MD: &str = include_str!("../skills/sodactl/SKILL.md");
+            let mut out = io::stdout().lock();
+            if out.write_all(BUNDLED_SKILL_MD.as_bytes()).is_err() || out.flush().is_err() {
+                return ExitCode::from(1);
+            }
+            return ExitCode::SUCCESS;
+        }
         let mut rewritten = Vec::with_capacity(args.len() + 1);
         rewritten.push(std::ffi::OsString::from("work"));
         rewritten.extend(args);

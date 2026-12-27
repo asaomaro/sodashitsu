@@ -1529,8 +1529,11 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                                 .and_then(|t| t.get("screen"))
                                 .and_then(Value::as_array)
                         {
-                            let mut screen_lines: Vec<&str> =
-                                arr.iter().filter_map(Value::as_str).collect();
+                            let mut screen_lines: Vec<String> = arr
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(|line| if raw { line.to_owned() } else { strip_ansi(line) })
+                                .collect();
                             if let Some(n) = lines {
                                 let keep = screen_lines.len().saturating_sub(n);
                                 screen_lines.drain(0..keep);
@@ -1574,14 +1577,22 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                         .await?
                     }
                 };
-                if let Some(n) = lines
-                    && let Some(arr) = val
-                        .get_mut("terminal")
-                        .and_then(|t| t.get_mut("screen"))
-                        .and_then(Value::as_array_mut)
+                if let Some(arr) = val
+                    .get_mut("terminal")
+                    .and_then(|t| t.get_mut("screen"))
+                    .and_then(Value::as_array_mut)
                 {
-                    let keep = arr.len().saturating_sub(n);
-                    arr.drain(0..keep);
+                    if let Some(n) = lines {
+                        let keep = arr.len().saturating_sub(n);
+                        arr.drain(0..keep);
+                    }
+                    if !raw {
+                        for item in arr.iter_mut() {
+                            if let Some(s) = item.as_str() {
+                                *item = Value::String(strip_ansi(s));
+                            }
+                        }
+                    }
                 }
                 if raw
                     && let Some(arr) = val
@@ -1921,6 +1932,58 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
     stdout.flush().map_err(Failure::io)
 }
 
+/// Strip ANSI CSI, OSC, and 2-byte ESC sequences from terminal text when `--raw` is omitted.
+pub(crate) fn strip_ansi(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            if i + 1 < bytes.len() {
+                match bytes[i + 1] {
+                    b'[' => {
+                        // CSI sequence: ESC [ ... final byte 0x40..=0x7E
+                        i += 2;
+                        while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                            i += 1;
+                        }
+                        if i < bytes.len() {
+                            i += 1;
+                        }
+                        continue;
+                    }
+                    b']' | b'P' | b'_' | b'^' => {
+                        // OSC / DCS / APC / PM: terminated by BEL (0x07) or ST (ESC \)
+                        i += 2;
+                        while i < bytes.len() {
+                            if bytes[i] == 0x07 {
+                                i += 1;
+                                break;
+                            }
+                            if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                                i += 2;
+                                break;
+                            }
+                            i += 1;
+                        }
+                        continue;
+                    }
+                    _ => {
+                        i += 2;
+                        continue;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2071,6 +2134,10 @@ mod tests {
                 url: "http://127.0.0.1:9999".into(),
                 ca: None,
             }
+        );
+        assert_eq!(
+            strip_ansi("\x1b[32mhello\x1b[0m \x1b]0;title\x07world"),
+            "hello world"
         );
     }
 }

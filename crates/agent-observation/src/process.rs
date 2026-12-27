@@ -33,17 +33,17 @@ fn additional_kind(name: &str) -> Option<Kind> {
         .unwrap_or(&lower);
     match name {
         "claude-code" => Some(Kind::Claude),
-        "pi" => Some(Kind::Pi),
+        "pi" | "herdr:pi" => Some(Kind::Pi),
         "gemini" => Some(Kind::Gemini),
         "devin" | "devin-cli" | "devin cli" => Some(Kind::Devin),
         "cline" | ".cline" => Some(Kind::Cline),
-        "opencode" | "opencode2" | "open-code" => Some(Kind::Opencode),
+        "opencode" | "opencode2" | "open-code" | "herdr:opencode" => Some(Kind::Opencode),
         "kimi" | "kimi-code" | "kimi code" => Some(Kind::Kimi),
         "kiro" | "kiro-cli" => Some(Kind::Kiro),
         "droid" => Some(Kind::Droid),
         "amp" | "amp-local" => Some(Kind::Amp),
         "hermes" | "hermes-agent" => Some(Kind::Hermes),
-        "kilo" | "kilo-code" | "kilo code" => Some(Kind::Kilo),
+        "kilo" | "kilo-code" | "kilo code" | "herdr:kilo" => Some(Kind::Kilo),
         "qodercli" | "qoderclicn" | "qoder" | "qodercn" => Some(Kind::Qodercli),
         "qwen" | "qwen-code" | "qwen code" => Some(Kind::Qwen),
         "letta" | "letta-code" | "letta code" => Some(Kind::Letta),
@@ -198,6 +198,9 @@ mod tests {
         assert_eq!(literal("agy.old"), Some(Kind::Agy));
         assert_eq!(literal("antigravity.12345.old"), Some(Kind::Agy));
         assert_eq!(literal("antigravity-cli.999.old"), Some(Kind::Agy));
+        assert_eq!(literal("herdr:pi"), Some(Kind::Pi));
+        assert_eq!(literal("herdr:opencode"), Some(Kind::Opencode));
+        assert_eq!(literal("herdr:kilo"), Some(Kind::Kilo));
         assert_eq!(literal("agy.notanumber.old"), None);
     }
 }

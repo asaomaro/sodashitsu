@@ -515,6 +515,7 @@ enum Event {
     Search,
     Keepalive,
     SpinnerTick,
+    NotifyDebounce,
     WorkspaceFile(local_workspace::FileCompletion),
     WorkspaceProject(local_workspace::ProjectResult),
     LocalWork(local_work::Completion),
@@ -1734,7 +1735,8 @@ impl Viewer<'_> {
             let spinner_due = (self.connection.has_working_agent()
                 && self.context_menu.is_none()
                 && matches!(self.browse, BrowsePhase::Off))
-            .then(|| self.last_spinner_tick + Duration::from_millis(120));
+            .then(|| self.last_spinner_tick + Duration::from_millis(90));
+            let notify_due = self.outer_notify.next_debounce_deadline().map(Instant::from_std);
             let event = tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
@@ -1753,6 +1755,7 @@ impl Viewer<'_> {
                 _ = expiry(waiting_decision) => Event::WaitingDecisionExpired,
                 _ = heartbeat.tick() => Event::Keepalive,
                 _ = expiry(spinner_due) => Event::SpinnerTick,
+                _ = expiry(notify_due) => Event::NotifyDebounce,
                 event = async {
                     match self.queued.pop_front() {
                         Some(event) => Ok(event),
@@ -1844,6 +1847,7 @@ impl Viewer<'_> {
                         .await?
                 }
                 Event::SpinnerTick => self.repaint_spinner_chrome().await?,
+                Event::NotifyDebounce => self.deliver_outer_notifications().await?,
                 Event::Control => {
                     self.signals
                         .guard(self.terminal, async {
@@ -4835,6 +4839,14 @@ impl Viewer<'_> {
     async fn redraw(&mut self) -> Result<Option<Exit>, Error> {
         self.invalidate_frame();
         let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        if size.columns < 20 || size.rows < 5 {
+            let msg = "端末が小さすぎます";
+            let row = (size.rows / 2).max(1);
+            let mut out = String::from("\x1b[?25l\x1b[0m\x1b[2J");
+            out.push_str(&format!("\x1b[{row};1H{msg}"));
+            let _ = self.write(&out, None).await?;
+            return Ok(None);
+        }
         if let Some(result) = self.pending_fork_notice.clone() {
             // Input can reset during a display switch before the receipt is written.
             self.fork_notice(Some(result));
@@ -6249,7 +6261,7 @@ impl Viewer<'_> {
         let sound_on = crate::screen::notify_sound_enabled();
         let rows = self.connection.visible_waiting_rows();
         let active = self.active;
-        let sequences = self.outer_notify.observe(
+        let events = self.outer_notify.observe_events(
             &rows,
             |row| self.connection.waiting_status(*row).is_none(),
             active,
@@ -6259,9 +6271,10 @@ impl Viewer<'_> {
                     .and_then(|label| label.pane.clone())
                     .unwrap_or_else(|| pane_id.to_string()[..8].to_owned())
             },
+            std::time::Instant::now(),
         );
         if toast_on && let Some(input) = self.signals.input.as_mut() {
-            if !sequences.is_empty() {
+            if !events.is_empty() {
                 input.set_priority_notice(Some(Cow::Owned(format!(
                     "待機中のエージェント ({} 件) — Ctrl-B o で移動",
                     rows.len().max(1)
@@ -6277,11 +6290,12 @@ impl Viewer<'_> {
         if !desktop_on && !sound_on {
             return Ok(None);
         }
-        for seq in sequences {
-            if desktop_on {
-                if let Some(exit) = self.write(&seq, None).await? {
-                    return Ok(Some(exit));
-                }
+        for ev in events {
+            if desktop_on
+                && let Some(seq) = ev.sequence
+                && let Some(exit) = self.write(&seq, None).await?
+            {
+                return Ok(Some(exit));
             }
             if sound_on {
                 if let Some(exit) = self.write("\x07", None).await? {

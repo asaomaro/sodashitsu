@@ -1,7 +1,19 @@
 //! Outer-terminal desktop notification delivery (OSC 9, OSC 99, OSC 777, BEL, and tmux passthrough).
 use sodashitsu_protocol::notifications::{Kind, live::LiveNotice};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
+
+/// Debounce delay before firing blocked/waiting notifications (TS `BLOCKED_DELAY_MS = 1000`).
+pub(crate) const BLOCKED_DELAY_MS: u64 = 1000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ObservedNotice {
+    pub(crate) kind: Kind,
+    pub(crate) pane_id: Uuid,
+    pub(crate) label: String,
+    pub(crate) sequence: Option<String>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Delivery {
@@ -131,6 +143,7 @@ pub(crate) struct Tracker {
     tmux: bool,
     baseline: bool,
     seen: HashSet<Uuid>,
+    pending_blocked: HashMap<Uuid, Instant>,
 }
 
 impl Tracker {
@@ -145,12 +158,86 @@ impl Tracker {
             tmux,
             baseline: false,
             seen: HashSet::new(),
+            pending_blocked: HashMap::new(),
         }
     }
 
     pub(crate) fn reset(&mut self) {
         self.baseline = false;
         self.seen.clear();
+        self.pending_blocked.clear();
+    }
+
+    /// Observe notifications with 1s blocked debounce and decoupled toast/BEL events
+    /// (fires events even when `self.delivery == Delivery::None`).
+    pub(crate) fn observe_events(
+        &mut self,
+        rows: &[LiveNotice],
+        is_unviewed: impl Fn(&LiveNotice) -> bool,
+        active_pane: Option<Uuid>,
+        label_of: impl Fn(Uuid) -> String,
+        now: Instant,
+    ) -> Vec<ObservedNotice> {
+        self.seen
+            .retain(|id| rows.iter().any(|row| row.notice.notice_id == *id));
+        self.pending_blocked
+            .retain(|id, _| rows.iter().any(|row| row.notice.notice_id == *id));
+        if !self.baseline {
+            for row in rows {
+                self.seen.insert(row.notice.notice_id);
+            }
+            self.baseline = true;
+            return Vec::new();
+        }
+        let delay = Duration::from_millis(BLOCKED_DELAY_MS);
+        let mut out = Vec::new();
+        for row in rows {
+            let id = row.notice.notice_id;
+            if self.seen.contains(&id) {
+                continue;
+            }
+            if !is_unviewed(row) || Some(row.target.pane_id) == active_pane {
+                self.seen.insert(id);
+                self.pending_blocked.remove(&id);
+                continue;
+            }
+            if row.notice.kind == Kind::Waiting {
+                let first_seen = *self.pending_blocked.entry(id).or_insert(now);
+                if now.saturating_duration_since(first_seen) < delay {
+                    continue;
+                }
+                self.pending_blocked.remove(&id);
+            }
+            self.seen.insert(id);
+            let title = match row.notice.kind {
+                Kind::Waiting => "入力待ち",
+                Kind::Completed => "完了",
+            };
+            let raw_label = label_of(row.target.pane_id);
+            let body = if raw_label.trim().is_empty() {
+                row.target.pane_id.to_string()[..8].to_owned()
+            } else {
+                raw_label
+            };
+            let seq = if self.delivery == Delivery::None {
+                None
+            } else {
+                let s = notification_sequence(self.delivery, title, &body, self.tmux);
+                (!s.is_empty()).then_some(s)
+            };
+            out.push(ObservedNotice {
+                kind: row.notice.kind,
+                pane_id: row.target.pane_id,
+                label: body,
+                sequence: seq,
+            });
+        }
+        out
+    }
+
+    pub(crate) fn next_debounce_deadline(&self) -> Option<Instant> {
+        let delay = Duration::from_millis(BLOCKED_DELAY_MS);
+        self.pending_blocked.values().map(|t| *t + delay).min()
     }
 
     pub(crate) fn observe(
