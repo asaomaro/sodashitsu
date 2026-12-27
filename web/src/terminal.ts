@@ -88,36 +88,62 @@ function modes(snapshot:Snapshot, focusChanged:boolean):string {
   for(const [code,enabled] of settings)if(enabled||![1000,1002,1003,1006].includes(code))result+=`${CSI}?${code}${enabled?'h':'l'}`;
   return result+ESC+(input.application_keypad?'=':'>')+CSI+'20'+(input.line_feed_new_line?'h':'l');
 }
-function captureFreezeOverlay(term:Terminal):HTMLElement|null {
+function captureSnapshotOverlay(term:Terminal, snapshot:Snapshot):HTMLElement|null {
   const host=term.element?.querySelector('.xterm-screen') as HTMLElement|null;
   if(!host||typeof document==='undefined')return null;
   const w=host.clientWidth,h=host.clientHeight;
   if(w<=0||h<=0)return null;
-  const sourceCanvas=host.querySelector('canvas');
-  if(sourceCanvas&&sourceCanvas.width>0&&sourceCanvas.height>0) {
-    try {
-      term.refresh(0,Math.max(0,term.rows-1));
-      const snap=document.createElement('canvas');
-      snap.width=sourceCanvas.width;
-      snap.height=sourceCanvas.height;
-      snap.style.cssText=`position:absolute;left:0;top:0;width:${w}px;height:${h}px;pointer-events:none;z-index:20;`;
-      const ctx=snap.getContext('2d');
-      if(ctx) {
-        ctx.drawImage(sourceCanvas,0,0);
-        host.appendChild(snap);
-        return snap;
+  const dpr=typeof window!=='undefined'&&window.devicePixelRatio?Math.min(window.devicePixelRatio,2):1;
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(w*dpr));
+  canvas.height=Math.max(1,Math.round(h*dpr));
+  canvas.style.cssText=`position:absolute;left:0;top:0;width:${w}px;height:${h}px;pointer-events:none;z-index:20;`;
+  const ctx=canvas.getContext('2d');
+  if(!ctx)return null;
+  ctx.scale(dpr,dpr);
+  const bg=hex(resolveColor('background',snapshot));
+  ctx.fillStyle=bg;
+  ctx.fillRect(0,0,w,h);
+  const hdr=snapshot.header;
+  const cols=Math.max(1,hdr.cols),rows=Math.max(1,hdr.rows);
+  const cellW=w/cols,cellH=h/rows;
+  const fontSize=term.options.fontSize??14;
+  const fontFamily=term.options.fontFamily??'monospace';
+  ctx.textBaseline='top';
+  const order=hdr.alternate_active?hdr.alternate:hdr.normal;
+  const start=hdr.alternate_active?0:order.history;
+  const padY=Math.max(0,(cellH-fontSize)*0.5);
+  for(let y=0;y<rows&&start+y<order.lines.length;y++) {
+    const row=snapshot.rows.get(order.lines[start+y]!);
+    if(!row)continue;
+    let spanIdx=0;
+    let curFg=hex(resolveColor('foreground',snapshot));
+    let curBg=bg;
+    let curBold=false;
+    for(const cell of cells(row)) {
+      const next=row.styles[spanIdx];
+      if(next?.column===cell.column) {
+        curFg=hex(resolveColor(next.style.foreground,snapshot));
+        curBg=hex(resolveColor(next.style.background,snapshot));
+        curBold=next.style.bold;
+        spanIdx++;
       }
-    } catch { /* fall through to DOM clone */ }
+      if(!cell.width)continue;
+      const x=cell.column*cellW;
+      const py=y*cellH;
+      if(curBg!==bg) {
+        ctx.fillStyle=curBg;
+        ctx.fillRect(x,py,cell.width*cellW+0.5,cellH+0.5);
+      }
+      if(cell.text&&cell.text!==' '&&cell.text!=='\t') {
+        ctx.font=`${curBold?'bold ':''}${fontSize}px ${fontFamily}`;
+        ctx.fillStyle=curFg;
+        ctx.fillText(cell.text,x,py+padY);
+      }
+    }
   }
-  const rows=host.querySelector('.xterm-rows');
-  if(rows) {
-    const clone=rows.cloneNode(true) as HTMLElement;
-    const bg=term.options.theme?.background??'transparent';
-    clone.style.cssText=`position:absolute;left:0;top:0;width:${w}px;height:${h}px;background:${bg};pointer-events:none;z-index:20;overflow:hidden;`;
-    host.appendChild(clone);
-    return clone;
-  }
-  return null;
+  host.appendChild(canvas);
+  return canvas;
 }
 
 /** Public widget API only. The application VT stream is never fed to this renderer. */
@@ -178,8 +204,11 @@ export class NativeDisplay {
     }
     let output=CSI+'?2026h'+CSI+'?25l';
     let freezeOverlay:HTMLElement|null=null;
-    if(full&&!inPlaceAltFull&&old&&!paletteOnly) {
-      freezeOverlay=captureFreezeOverlay(this.term);
+    const sizeChanged=!!old&&(old.header.cols!==h.cols||old.header.rows!==h.rows);
+    if(full&&old&&(!paletteOnly||sizeChanged)) {
+      // Paint previous Snapshot onto an independent 2D canvas overlay before `term.resize`
+      // (which clears WebGL canvases immediately) or `CSI 2J + CSI 3J` full rebuild.
+      freezeOverlay=captureSnapshotOverlay(this.term,old);
     }
     try {
     if(inPlaceAltFull) {
@@ -260,7 +289,7 @@ export class NativeDisplay {
     } finally {
       if(freezeOverlay) {
         const el=freezeOverlay;
-        if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>el.remove());
+        if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>requestAnimationFrame(()=>el.remove()));
         else el.remove();
       }
     }
