@@ -157,6 +157,7 @@ enum Parsed {
         method: &'static str,
         path: String,
         body: Option<Value>,
+        out_file: Option<PathBuf>,
         url: String,
         ca: Option<PathBuf>,
     },
@@ -348,6 +349,45 @@ fn parse_report_metadata_args(
                 );
                 i += 2;
             }
+            Some("--ttl-ms") => {
+                let ms = rest
+                    .get(i + 1)
+                    .and_then(|v| v.to_str())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .ok_or_else(|| Failure::input("--ttl-ms requires integer milliseconds"))?;
+                ttl_seconds = Some(ms.div_ceil(1000).max(1));
+                i += 2;
+            }
+            Some("--token") => {
+                let pair = rest
+                    .get(i + 1)
+                    .and_then(|v| v.to_str())
+                    .ok_or_else(|| Failure::input("--token requires KEY=VALUE"))?;
+                let (k, v) = pair
+                    .split_once('=')
+                    .ok_or_else(|| Failure::input("--token requires KEY=VALUE"))?;
+                let mut obj = payload
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Value>>(raw).ok())
+                    .unwrap_or_default();
+                obj.insert(k.to_owned(), Value::String(v.to_owned()));
+                payload = Some(Value::Object(obj).to_string());
+                i += 2;
+            }
+            Some("--seq") => {
+                let seq = rest
+                    .get(i + 1)
+                    .and_then(|v| v.to_str())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .ok_or_else(|| Failure::input("--seq requires integer"))?;
+                let mut obj = payload
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Value>>(raw).ok())
+                    .unwrap_or_default();
+                obj.insert("seq".to_owned(), json!(seq));
+                payload = Some(Value::Object(obj).to_string());
+                i += 2;
+            }
             Some("--clear") => {
                 clear = true;
                 i += 1;
@@ -516,11 +556,47 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     }
                     _ => return Err(Failure::input(USAGE)),
                 };
-            let (url, ca) = parse_url_and_ca(tail)?;
+            let mut out_file: Option<PathBuf> = None;
+            let mut invite_file: Option<PathBuf> = None;
+            let mut filtered_tail = Vec::new();
+            let mut ti = 0usize;
+            while ti < tail.len() {
+                match tail[ti].to_str() {
+                    Some("--out") => {
+                        let Some(p) = tail.get(ti + 1) else {
+                            return Err(Failure::input("--out requires a path"));
+                        };
+                        out_file = Some(PathBuf::from(p));
+                        ti += 2;
+                    }
+                    Some("--invitation") => {
+                        let Some(p) = tail.get(ti + 1) else {
+                            return Err(Failure::input("--invitation requires a path"));
+                        };
+                        invite_file = Some(PathBuf::from(p));
+                        ti += 2;
+                    }
+                    _ => {
+                        filtered_tail.push(tail[ti].clone());
+                        ti += 1;
+                    }
+                }
+            }
+            let body = if let Some(inv_path) = invite_file {
+                let raw = std::fs::read_to_string(&inv_path)
+                    .map_err(|e| Failure::input(format!("failed to read invitation file: {e}")))?;
+                let parsed: Value = serde_json::from_str(&raw)
+                    .unwrap_or_else(|_| json!({ "invitation": raw.trim() }));
+                Some(parsed)
+            } else {
+                body
+            };
+            let (url, ca) = parse_url_and_ca(&filtered_tail)?;
             Ok(Parsed::MachineExtra {
                 method,
                 path,
                 body,
+                out_file,
                 url,
                 ca,
             })
@@ -1267,16 +1343,41 @@ async fn api_request(
     body: Option<Value>,
 ) -> Result<Value, Failure> {
     let (base, ca) = client::server(raw_url, ca)?;
-    let session = client::secret("SODA_SESSION")?;
-    let http = client::http(ca).await?;
+    let http = client::http(ca.clone()).await?;
     let target = base.join(route).map_err(|_| client::network())?;
-    let mut req = http
-        .request(method, target)
-        .header(header::COOKIE, format!("soda_rust_session={session}"));
-    if let Some(payload) = body {
-        req = req.json(&payload);
-    }
-    let resp = req.send().await.map_err(|_| client::network())?;
+    let session = match client::secret_for_url("SODA_SESSION", Some(base.as_str())) {
+        Ok(s) => s,
+        Err(_) => {
+            if let Ok(token) = client::secret("SODA_TOKEN") {
+                client::login_and_cache(&base, ca.clone(), &token).await?
+            } else {
+                return Err(Failure::input("SODA_SESSION is required"));
+            }
+        }
+    };
+    let send_once = |sess: &str| {
+        let mut req = http
+            .request(method.clone(), target.clone())
+            .header(header::COOKIE, format!("soda_rust_session={sess}"));
+        if let Some(payload) = body.clone() {
+            req = req.json(&payload);
+        }
+        req.send()
+    };
+    let resp = send_once(&session).await.map_err(|_| client::network())?;
+    let resp = if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        if let Some(store) = client::SessionStore::default_store() {
+            store.clear(base.as_str());
+        }
+        if let Ok(token) = client::secret("SODA_TOKEN") {
+            let fresh = client::login_and_cache(&base, ca, &token).await?;
+            send_once(&fresh).await.map_err(|_| client::network())?
+        } else {
+            resp
+        }
+    } else {
+        resp
+    };
     let bytes = client::bounded_body(resp, 4 * 1024 * 1024).await?;
     serde_json::from_slice(&bytes).map_err(|_| client::network())
 }
@@ -1475,6 +1576,14 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 .await
             }
             Parsed::PaneClose { pane, url, ca } => {
+                if let Ok(self_id) = std::env::var("SODA_PANE_ID")
+                    && self_id.trim().eq_ignore_ascii_case(&pane.to_string())
+                    && std::env::var("SODA_ALLOW_SELF_CLOSE").ok().as_deref() != Some("1")
+                {
+                    return Err(Failure::input(
+                        "refusing to close the current pane (SODA_PANE_ID); set SODA_ALLOW_SELF_CLOSE=1 to override",
+                    ));
+                }
                 api_request(
                     &url,
                     ca.as_deref(),
@@ -1488,10 +1597,38 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 method,
                 path,
                 body,
+                out_file,
                 url,
                 ca,
+            } => {
+                let m = if method == "POST" {
+                    reqwest::Method::POST
+                } else {
+                    reqwest::Method::GET
+                };
+                let val = api_request(&url, ca.as_deref(), m, &path, body).await?;
+                if let Some(out) = out_file {
+                    let serialized = serde_json::to_string_pretty(&val).map_err(|_| client::network())?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        let mut f = std::fs::OpenOptions::new()
+                            .create(true)
+                            .write(true)
+                            .truncate(true)
+                            .mode(0o600)
+                            .open(&out)
+                            .map_err(Failure::io)?;
+                        f.write_all(serialized.as_bytes()).map_err(Failure::io)?;
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        std::fs::write(&out, serialized.as_bytes()).map_err(Failure::io)?;
+                    }
+                }
+                Ok(val)
             }
-            | Parsed::WorkExtra {
+            Parsed::WorkExtra {
                 method,
                 path,
                 body,

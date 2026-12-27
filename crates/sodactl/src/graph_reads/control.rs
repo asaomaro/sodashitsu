@@ -11,7 +11,7 @@ const UNKNOWN: Error = Error("unobserved", "outcome_unknown", 1);
 const OUTPUT: Error = Error("unobserved", "output_failed", 1);
 
 pub(crate) fn matches(args: &[OsString]) -> bool {
-    matches!(args, [graph, cmd, ..] if graph == "graph" && (cmd == "link" || cmd == "pause" || cmd == "resume"))
+    matches!(args, [graph, cmd, ..] if graph == "graph" && (cmd == "link" || cmd == "node" || cmd == "pause" || cmd == "resume"))
 }
 struct Args {
     action: String,
@@ -350,6 +350,9 @@ fn output(value: Value) -> Result<(), Error> {
         .map_err(|_| OUTPUT)
 }
 pub(crate) fn run(args: &[OsString]) -> ExitCode {
+    if args.first().and_then(|s| s.to_str()) == Some("node") {
+        return run_node(&args[1..]);
+    }
     let result = parse(args).and_then(|args| {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -366,6 +369,88 @@ pub(crate) fn run(args: &[OsString]) -> ExitCode {
                 json!({"phase":phase,"code":code})
             );
             ExitCode::from(exit)
+        }
+    }
+}
+
+fn run_node(args: &[OsString]) -> ExitCode {
+    let sub = args.first().and_then(|s| s.to_str()).unwrap_or("");
+    if !matches!(sub, "add" | "rm" | "rekey") {
+        eprintln!("Usage: sodactl graph node add|rm|rekey TARGET [--key KEY] [--url URL] [--ca-file ABS]");
+        return ExitCode::from(2);
+    }
+    let Some(target) = args.get(1).and_then(|s| s.to_str()) else {
+        eprintln!("Usage: sodactl graph node add|rm|rekey TARGET [--key KEY] [--url URL] [--ca-file ABS]");
+        return ExitCode::from(2);
+    };
+    let mut key: Option<String> = None;
+    let mut raw_url = client::default_url();
+    let mut ca: Option<PathBuf> = None;
+    let mut i = 2usize;
+    while i < args.len() {
+        match args[i].to_str() {
+            Some("--key") => {
+                let Some(v) = args.get(i + 1).and_then(|s| s.to_str()) else {
+                    return ExitCode::from(2);
+                };
+                key = Some(v.to_owned());
+                i += 2;
+            }
+            Some("--url") => {
+                let Some(v) = args.get(i + 1).and_then(|s| s.to_str()) else {
+                    return ExitCode::from(2);
+                };
+                raw_url = v.to_owned();
+                i += 2;
+            }
+            Some("--ca-file") => {
+                let Some(v) = args.get(i + 1) else {
+                    return ExitCode::from(2);
+                };
+                ca = Some(PathBuf::from(v));
+                i += 2;
+            }
+            _ => return ExitCode::from(2),
+        }
+    }
+    let Ok((base, ca)) = client::server(&raw_url, ca.as_deref()) else {
+        return ExitCode::from(2);
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(_) => return ExitCode::from(1),
+    };
+    let res: Result<Value, Error> = runtime.block_on(async {
+        let session = client::secret_for_url("SODA_SESSION", Some(base.as_str()))
+            .map_err(|_| Error("not_sent", "authentication_required", 3))?;
+        let http = client::http(ca)
+            .await
+            .map_err(|_| Error("not_sent", "connection_failed", 1))?;
+        let endpoint = base
+            .join("api/v1/graph/nodes")
+            .map_err(|_| Error("not_sent", "connection_failed", 1))?;
+        let body = json!({
+            "action": sub,
+            "target": target,
+            "key": key,
+        });
+        let resp = http
+            .post(endpoint)
+            .header(reqwest::header::COOKIE, format!("soda_rust_session={session}"))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| UNKNOWN)?;
+        let bytes = client::bounded_body(resp, 1024 * 1024)
+            .await
+            .map_err(|_| UNKNOWN)?;
+        serde_json::from_slice(&bytes).map_err(|_| UNKNOWN)
+    });
+    match res.and_then(output) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            let _ = writeln!(io::stdout().lock(), "{}", json!({"phase":err.0,"code":err.1}));
+            ExitCode::from(err.2)
         }
     }
 }

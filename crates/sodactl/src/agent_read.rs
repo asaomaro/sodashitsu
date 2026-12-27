@@ -243,6 +243,13 @@ pub(super) fn matches(args: &[OsString]) -> bool {
 }
 
 pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
+    if let [group, operation, rest @ ..] = args
+        && group == "agent"
+        && operation == "usage"
+        && !rest.iter().any(|a| a == "--workspace" || a == "--pane" || a == "--run")
+    {
+        return run_all_usage(rest);
+    }
     if let [group, operation, selector, rest @ ..] = args
         && group == "agent"
         && operation == "get"
@@ -258,6 +265,62 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
         .build()
         .map_err(|_| client::network())?;
     let bytes = runtime.block_on(command.execute())?;
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(&bytes).map_err(Failure::io)?;
+    writeln!(stdout).map_err(Failure::io)?;
+    stdout.flush().map_err(Failure::io)
+}
+
+fn run_all_usage(rest: &[OsString]) -> Result<(), Failure> {
+    let mut url = client::default_url();
+    let mut ca: Option<PathBuf> = None;
+    let mut i = 0usize;
+    while i < rest.len() {
+        match rest[i].to_str() {
+            Some("--url") => {
+                url = rest
+                    .get(i + 1)
+                    .and_then(|s| s.to_str())
+                    .ok_or_else(invalid)?
+                    .to_owned();
+                i += 2;
+            }
+            Some("--ca-file") => {
+                ca = Some(PathBuf::from(rest.get(i + 1).ok_or_else(invalid)?));
+                i += 2;
+            }
+            Some("--json") => {
+                i += 1;
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    let (base, ca) = client::server(&url, ca.as_deref())?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| client::network())?;
+    let bytes = runtime.block_on(async {
+        let session = match client::secret_for_url("SODA_SESSION", Some(base.as_str())) {
+            Ok(s) => s,
+            Err(_) => {
+                if let Ok(token) = client::secret("SODA_TOKEN") {
+                    client::login_and_cache(&base, ca.clone(), &token).await?
+                } else {
+                    return Err(Failure::input("SODA_SESSION is required"));
+                }
+            }
+        };
+        let http = client::http(ca).await?;
+        let target = base.join("api/v1/usage").map_err(|_| client::network())?;
+        let resp = http
+            .get(target)
+            .header(header::COOKIE, format!("soda_rust_session={session}"))
+            .send()
+            .await
+            .map_err(|_| client::network())?;
+        client::bounded_body(resp, 4 * 1024 * 1024).await
+    })?;
     let mut stdout = io::stdout().lock();
     stdout.write_all(&bytes).map_err(Failure::io)?;
     writeln!(stdout).map_err(Failure::io)?;

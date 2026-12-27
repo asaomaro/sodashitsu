@@ -52,21 +52,182 @@ pub(super) fn set_cli_token(token: String) {
     let _ = CLI_TOKEN.set(token);
 }
 
-pub(super) fn secret(name: &str) -> Result<String, Failure> {
+/// Origin-keyed `~/.sodactl/session.json` session cache (0o600 atomic write),
+/// matching TS `packages/cli/src/session.ts` (`FsSessionStore`).
+pub(super) struct SessionStore {
+    path: PathBuf,
+}
+
+impl SessionStore {
+    pub(super) fn default_store() -> Option<Self> {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)?;
+        Some(Self {
+            path: home.join(".sodactl").join("session.json"),
+        })
+    }
+
+    pub(super) fn origin_of(url: &str) -> String {
+        Url::parse(url)
+            .map(|u| {
+                let mut o = format!("{}://{}", u.scheme(), u.host_str().unwrap_or(""));
+                if let Some(p) = u.port() {
+                    o.push(':');
+                    o.push_str(&p.to_string());
+                }
+                o
+            })
+            .unwrap_or_else(|_| url.trim_end_matches('/').to_owned())
+    }
+
+    fn load(&self) -> BTreeMap<String, serde_json::Value> {
+        let Ok(raw) = std::fs::read_to_string(&self.path) else {
+            return BTreeMap::new();
+        };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            return BTreeMap::new();
+        };
+        let Some(map) = val.get("sessions").and_then(|v| v.as_object()) else {
+            return BTreeMap::new();
+        };
+        map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    }
+
+    fn save(&self, sessions: &BTreeMap<String, serde_json::Value>) -> io::Result<()> {
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+        let payload = serde_json::to_string_pretty(&serde_json::json!({ "sessions": sessions }))
+            .map_err(io::Error::other)?;
+        let tmp = self.path.with_extension(format!("json.tmp.{}", std::process::id()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?;
+            f.write_all(payload.as_bytes())?;
+            f.sync_all()?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::write(&tmp, payload.as_bytes())?;
+        }
+        std::fs::rename(&tmp, &self.path)?;
+        Ok(())
+    }
+
+    pub(super) fn get(&self, url: &str) -> Option<String> {
+        let origin = Self::origin_of(url);
+        let sessions = self.load();
+        let entry = sessions.get(&origin)?;
+        let cookie = entry.get("cookie").and_then(|v| v.as_str())?;
+        let token = cookie
+            .strip_prefix("soda_rust_session=")
+            .unwrap_or(cookie);
+        valid_secret(token).then(|| token.to_owned())
+    }
+
+    pub(super) fn set(&self, url: &str, session_secret: &str) {
+        let origin = Self::origin_of(url);
+        let mut sessions = self.load();
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        sessions.insert(
+            origin,
+            serde_json::json!({
+                "cookie": format!("soda_rust_session={session_secret}"),
+                "createdAt": format!("{now_secs}"),
+            }),
+        );
+        let _ = self.save(&sessions);
+    }
+
+    pub(super) fn clear(&self, url: &str) {
+        let origin = Self::origin_of(url);
+        let mut sessions = self.load();
+        if sessions.remove(&origin).is_some() {
+            let _ = self.save(&sessions);
+        }
+    }
+}
+
+pub(super) async fn login_and_cache(
+    base: &Url,
+    ca: Option<PathBuf>,
+    token: &str,
+) -> Result<String, Failure> {
+    if !valid_secret(token) {
+        return Err(Failure::input("SODA_TOKEN must be a current session or token secret"));
+    }
+    let http = http(ca).await?;
+    let target = base.join("api/v1/login").map_err(|_| network())?;
+    let response = http
+        .post(target)
+        .json(&serde_json::json!({ "token": token }))
+        .send()
+        .await
+        .map_err(|_| network())?;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        return Err(unauthorized());
+    }
+    let mut cookies = response.headers().get_all(header::SET_COOKIE).iter();
+    let cookie = cookies
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(network)?;
+    if cookies.next().is_some() {
+        return Err(network());
+    }
+    let (name, value) = cookie
+        .split(';')
+        .next()
+        .and_then(|v| v.split_once('='))
+        .ok_or_else(network)?;
+    if name != "soda_rust_session" || !valid_secret(value) {
+        return Err(network());
+    }
+    let value = value.to_owned();
+    let result: AuthResult =
+        serde_json::from_slice(&body(response).await?).map_err(|_| network())?;
+    if !result.authenticated {
+        return Err(network());
+    }
+    if let Some(store) = SessionStore::default_store() {
+        store.set(base.as_str(), &value);
+    }
+    Ok(value)
+}
+
+pub(super) fn secret_for_url(name: &str, url: Option<&str>) -> Result<String, Failure> {
     let value = if matches!(name, "SODA_TOKEN" | "SODA_SESSION")
         && let Some(token) = CLI_TOKEN.get()
     {
         token.clone()
+    } else if let Ok(env_val) = std::env::var(name) {
+        env_val
+    } else if name == "SODA_TOKEN"
+        && let Ok(env_val) = std::env::var("SODACTL_TOKEN")
+    {
+        env_val
+    } else if name == "SODA_SESSION"
+        && let Some(store) = SessionStore::default_store()
+        && let Some(cached) = store.get(url.unwrap_or(&default_url()))
+    {
+        cached
     } else {
-        std::env::var(name)
-            .or_else(|_| {
-                if name == "SODA_TOKEN" {
-                    std::env::var("SODACTL_TOKEN")
-                } else {
-                    Err(std::env::VarError::NotPresent)
-                }
-            })
-            .map_err(|_| Failure::input(format!("{name} is required")))?
+        return Err(Failure::input(format!("{name} is required")));
     };
     if !valid_secret(&value) {
         return Err(Failure::input(format!(
@@ -74,6 +235,10 @@ pub(super) fn secret(name: &str) -> Result<String, Failure> {
         )));
     }
     Ok(value)
+}
+
+pub(super) fn secret(name: &str) -> Result<String, Failure> {
+    secret_for_url(name, None)
 }
 fn valid_secret(value: &str) -> bool {
     value.len() == 43
@@ -265,7 +430,7 @@ pub(super) async fn http(ca: Option<PathBuf>) -> Result<Client, Failure> {
     Ok(http)
 }
 async fn request(command: &str, base: Url, ca: Option<PathBuf>) -> Result<String, Failure> {
-    let http = http(ca).await?;
+    let http = http(ca.clone()).await?;
     let route = if command == "login" {
         "api/v1/login"
     } else if command == "logout" {
@@ -278,51 +443,52 @@ async fn request(command: &str, base: Url, ca: Option<PathBuf>) -> Result<String
     let target = base.join(route).map_err(|_| network())?;
     if command == "login" {
         let token = secret("SODA_TOKEN")?;
-        let response = http
-            .post(target)
-            .json(&serde_json::json!({"token":token}))
-            .send()
-            .await
-            .map_err(|_| network())?;
-        if response.status() == StatusCode::UNAUTHORIZED {
-            return Err(unauthorized());
-        }
-        let mut cookies = response.headers().get_all(header::SET_COOKIE).iter();
-        let cookie = cookies
-            .next()
-            .and_then(|v| v.to_str().ok())
-            .ok_or_else(network)?;
-        if cookies.next().is_some() {
-            return Err(network());
-        }
-        let (name, value) = cookie
-            .split(';')
-            .next()
-            .and_then(|v| v.split_once('='))
-            .ok_or_else(network)?;
-        if name != "soda_rust_session" || !valid_secret(value) {
-            return Err(network());
-        }
-        let value = value.to_owned();
-        let result: AuthResult =
-            serde_json::from_slice(&body(response).await?).map_err(|_| network())?;
-        if !result.authenticated {
-            return Err(network());
-        }
-        return Ok(value);
+        return login_and_cache(&base, ca, &token).await;
     }
-    let session = secret("SODA_SESSION")?;
+    let session = match secret_for_url("SODA_SESSION", Some(base.as_str())) {
+        Ok(s) => s,
+        Err(_) if command != "logout" => {
+            if let Ok(token) = secret("SODA_TOKEN") {
+                login_and_cache(&base, ca.clone(), &token).await?
+            } else {
+                return Err(Failure::input("SODA_SESSION is required"));
+            }
+        }
+        Err(e) => return Err(e),
+    };
     let builder = if command == "logout" {
-        http.post(target)
+        http.post(target.clone())
     } else {
-        http.get(target)
+        http.get(target.clone())
     };
     let response = builder
         .header(header::COOKIE, format!("soda_rust_session={session}"))
         .send()
         .await
         .map_err(|_| network())?;
+    let response = if response.status() == StatusCode::UNAUTHORIZED && command != "logout" {
+        if let Some(store) = SessionStore::default_store() {
+            store.clear(base.as_str());
+        }
+        if let Ok(token) = secret("SODA_TOKEN") {
+            let fresh = login_and_cache(&base, ca, &token).await?;
+            http.get(target)
+                .header(header::COOKIE, format!("soda_rust_session={fresh}"))
+                .send()
+                .await
+                .map_err(|_| network())?
+        } else {
+            response
+        }
+    } else {
+        response
+    };
     let bytes = body(response).await?;
+    if command == "logout" {
+        if let Some(store) = SessionStore::default_store() {
+            store.clear(base.as_str());
+        }
+    }
     if command == "state" {
         let doc = sodashitsu_domain::SessionDocument::parse(&bytes).map_err(|_| network())?;
         String::from_utf8(doc.to_json().map_err(|_| network())?).map_err(|_| network())
