@@ -1,10 +1,26 @@
 import type { TerminalRegistry, TermEntry } from '../adopted/packages/web/src/term/TerminalRegistry';
-import type { HostPalette, Snapshot } from '../src/protocol';
+import { cells, type HostPalette, type Snapshot } from '../src/protocol';
 import { NativeDisplay } from '../src/terminal';
 import { TerminalImages } from '../src/terminal-images';
 
+function visibleScreenHasText(snapshot: Snapshot): boolean {
+  const h = snapshot?.header;
+  if (!h || !snapshot.rows) return false;
+  const order = h.alternate_active ? h.alternate : h.normal;
+  if (!order?.lines) return false;
+  const start = h.alternate_active ? 0 : order.history;
+  for (let i = start; i < order.lines.length; i++) {
+    const row = snapshot.rows.get(order.lines[i]!);
+    if (!row) continue;
+    for (const cell of cells(row)) {
+      if (cell.text.trim().length > 0) return true;
+    }
+  }
+  return false;
+}
+
 type Target = { entry: TermEntry; display: NativeDisplay; images: TerminalImages; chain: Promise<void>; snapshot?: Snapshot;
-  accepted?: Snapshot; owner: () => boolean; dispose: () => void };
+  accepted?: Snapshot; lastResizeAt?: number; owner: () => boolean; dispose: () => void };
 
 /** Paint only into the currently mounted source terminal; no legacy wire decoding. */
 export class NativeTerminalBridge {
@@ -51,6 +67,19 @@ export class NativeTerminalBridge {
       if (!current() || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
       // Coalesce burst snapshots (e.g. rapid resize drag or fast output): skip stale queued frames.
       if (currentTarget.snapshot !== snapshot) return;
+      // Suppress transient blank-screen frames emitted by apps right after SIGWINCH resize:
+      // hold briefly (120ms) so the redrawn non-empty frame replaces it directly with zero blank flash.
+      const prev = currentTarget.display.paintedSnapshot();
+      const now = performance.now();
+      if (prev?.header && snapshot.header && (prev.header.cols !== snapshot.header.cols || prev.header.rows !== snapshot.header.rows)) {
+        currentTarget.lastResizeAt = now;
+      }
+      const recentResize = currentTarget.lastResizeAt !== undefined && now - currentTarget.lastResizeAt < 600;
+      if (prev?.header && snapshot.header && recentResize && visibleScreenHasText(prev) && !visibleScreenHasText(snapshot)) {
+        await new Promise<void>(resolve => setTimeout(resolve, 120));
+        if (!current() || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
+        if (currentTarget.snapshot !== snapshot) return;
+      }
       await currentTarget.display.apply(snapshot);
       if (!current() || this.displays.get(pane) !== currentTarget || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
       currentTarget.owner=this.owner(pane,snapshot.header.run_id);

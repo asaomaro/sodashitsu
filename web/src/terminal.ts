@@ -88,6 +88,38 @@ function modes(snapshot:Snapshot, focusChanged:boolean):string {
   for(const [code,enabled] of settings)if(enabled||![1000,1002,1003,1006].includes(code))result+=`${CSI}?${code}${enabled?'h':'l'}`;
   return result+ESC+(input.application_keypad?'=':'>')+CSI+'20'+(input.line_feed_new_line?'h':'l');
 }
+function captureFreezeOverlay(term:Terminal):HTMLElement|null {
+  const host=term.element?.querySelector('.xterm-screen') as HTMLElement|null;
+  if(!host||typeof document==='undefined')return null;
+  const w=host.clientWidth,h=host.clientHeight;
+  if(w<=0||h<=0)return null;
+  const sourceCanvas=host.querySelector('canvas');
+  if(sourceCanvas&&sourceCanvas.width>0&&sourceCanvas.height>0) {
+    try {
+      term.refresh(0,Math.max(0,term.rows-1));
+      const snap=document.createElement('canvas');
+      snap.width=sourceCanvas.width;
+      snap.height=sourceCanvas.height;
+      snap.style.cssText=`position:absolute;left:0;top:0;width:${w}px;height:${h}px;pointer-events:none;z-index:20;`;
+      const ctx=snap.getContext('2d');
+      if(ctx) {
+        ctx.drawImage(sourceCanvas,0,0);
+        host.appendChild(snap);
+        return snap;
+      }
+    } catch { /* fall through to DOM clone */ }
+  }
+  const rows=host.querySelector('.xterm-rows');
+  if(rows) {
+    const clone=rows.cloneNode(true) as HTMLElement;
+    const bg=term.options.theme?.background??'transparent';
+    clone.style.cssText=`position:absolute;left:0;top:0;width:${w}px;height:${h}px;background:${bg};pointer-events:none;z-index:20;overflow:hidden;`;
+    host.appendChild(clone);
+    return clone;
+  }
+  return null;
+}
+
 /** Public widget API only. The application VT stream is never fed to this renderer. */
 export class NativeDisplay {
   private previous:Snapshot|null=null;private disposed=false;private painting=0;
@@ -145,6 +177,11 @@ export class NativeDisplay {
       }
     }
     let output=CSI+'?2026h'+CSI+'?25l';
+    let freezeOverlay:HTMLElement|null=null;
+    if(full&&!inPlaceAltFull&&old&&!paletteOnly) {
+      freezeOverlay=captureFreezeOverlay(this.term);
+    }
+    try {
     if(inPlaceAltFull) {
       // Smooth in-place repaint for alternate-screen TUI apps (e.g. Claude/Codex/Agy/vim)
       // on resize or split: stay on the alternate buffer, avoid CSI 2J / normal-buffer
@@ -218,6 +255,13 @@ export class NativeDisplay {
       const nextLine=atBottom?this.term.buffer.active.baseY:Math.max(0,viewport-dropped);
       if(this.term.buffer.active.viewportY!==nextLine) {
         if(atBottom)this.term.scrollToBottom();else this.term.scrollToLine(nextLine);
+      }
+    }
+    } finally {
+      if(freezeOverlay) {
+        const el=freezeOverlay;
+        if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>el.remove());
+        else el.remove();
       }
     }
   }
