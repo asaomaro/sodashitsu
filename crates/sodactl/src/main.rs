@@ -193,20 +193,54 @@ fn main() -> ExitCode {
         println!("sodactl {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    // Extract global `--token <TOKEN>` before `--` (TS `sodactl --token` parity).
+    // Extract global `--token <TOKEN>` or `--token=<TOKEN>` before `--` (TS `sodactl --token` parity).
     let mut filtered = Vec::with_capacity(args.len());
     let mut after_sep = false;
+    let mut prev_expects_value = false;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
+        let s = arg.to_str();
         if !after_sep && arg == "--" {
             after_sep = true;
+            prev_expects_value = false;
             filtered.push(arg);
-        } else if !after_sep && arg == "--token" {
+        } else if !after_sep && !prev_expects_value && arg == "--token" {
             let Some(val) = it.next().and_then(|v| v.into_string().ok()) else {
                 return handle_result(Err(Failure::input("--token requires a value")));
             };
             client::set_cli_token(val);
+            prev_expects_value = false;
+        } else if !after_sep
+            && !prev_expects_value
+            && let Some(rest) = s.and_then(|v| v.strip_prefix("--token="))
+        {
+            if rest.is_empty() {
+                return handle_result(Err(Failure::input("--token requires a value")));
+            }
+            client::set_cli_token(rest.to_owned());
+            prev_expects_value = false;
         } else {
+            prev_expects_value = !after_sep
+                && s.is_some_and(|v| {
+                    matches!(
+                        v,
+                        "--text"
+                            | "--label"
+                            | "--name"
+                            | "--expect"
+                            | "--source"
+                            | "--clear-token"
+                            | "--url"
+                            | "--ca-file"
+                            | "--machine"
+                            | "--worktree"
+                            | "--until"
+                            | "--timeout"
+                            | "--cwd"
+                            | "--shell"
+                            | "--path"
+                    )
+                });
             filtered.push(arg);
         }
     }

@@ -143,14 +143,16 @@ impl Options {
         let until_present = !until_values.is_empty();
         let mut until_states = Vec::new();
         for raw in &until_values {
-            let st = match raw.as_str() {
-                "idle" | "done" => State::Idle,
-                "working" => State::Working,
-                "blocked" => State::Blocked,
-                _ => return Err(invalid()),
-            };
-            if !until_states.contains(&st) {
-                until_states.push(st);
+            for part in raw.split(',') {
+                let st = match part.trim() {
+                    "idle" | "done" => State::Idle,
+                    "working" => State::Working,
+                    "blocked" => State::Blocked,
+                    _ => return Err(invalid()),
+                };
+                if !until_states.contains(&st) {
+                    until_states.push(st);
+                }
             }
         }
         let states = if until_states.is_empty() {
@@ -178,13 +180,7 @@ impl Options {
         let url = opts
             .remove("--url")
             .and_then(|v| v.to_str().map(str::to_owned))
-            .unwrap_or_else(|| {
-                std::env::var("SODACTL_URL")
-                    .or_else(|_| std::env::var("SODA_SERVER_URL"))
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
-            });
+            .unwrap_or_else(client::default_url);
         let ca = opts.remove("--ca-file").map(PathBuf::from);
         if !opts.is_empty() {
             return Err(invalid());

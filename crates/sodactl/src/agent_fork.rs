@@ -87,13 +87,19 @@ impl Options {
                 _ => return Err(usage()),
             }
         }
+        if no_note && first_notice {
+            return Err(Failure::input(
+                "--no-note cannot be combined with --first-notice",
+            ));
+        }
         if first_notice && (worktree.is_none() || no_wait) {
             return Err(Failure::input(
                 "--first-notice requires --worktree and waiting for the result",
             ));
         }
         let selector = selector.ok_or_else(usage)?;
-        let (url, ca_file) = client::server(url.ok_or_else(usage)?, ca)?;
+        let default_url = client::default_url();
+        let (url, ca_file) = client::server(url.unwrap_or(&default_url), ca)?;
         let wait = timeout.unwrap_or(DEFAULT_WAIT);
         Ok(Self {
             selector,

@@ -53,7 +53,7 @@ pub(super) fn set_cli_token(token: String) {
 }
 
 pub(super) fn secret(name: &str) -> Result<String, Failure> {
-    let value = if name == "SODA_TOKEN"
+    let value = if matches!(name, "SODA_TOKEN" | "SODA_SESSION")
         && let Some(token) = CLI_TOKEN.get()
     {
         token.clone()

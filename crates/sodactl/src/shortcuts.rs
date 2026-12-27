@@ -244,11 +244,7 @@ enum Parsed {
 }
 
 fn default_url_from_env() -> String {
-    std::env::var("SODACTL_URL")
-        .or_else(|_| std::env::var("SODA_SERVER_URL"))
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
+    client::default_url()
 }
 
 fn parse_url_and_ca(rest: &[OsString]) -> Result<(String, Option<PathBuf>), Failure> {
@@ -324,6 +320,14 @@ fn parse_report_metadata_args(
                         .ok_or_else(|| Failure::input("--clear-token requires a value"))?
                         .to_owned(),
                 );
+                i += 2;
+            }
+            Some("--url" | "--ca-file") => {
+                let Some(val) = rest.get(i + 1) else {
+                    return Err(Failure::input(USAGE));
+                };
+                remaining.push(rest[i].clone());
+                remaining.push(val.clone());
                 i += 2;
             }
             Some(s) if !s.starts_with("--") && payload.is_none() => {
@@ -1783,6 +1787,29 @@ mod tests {
                 clear: true,
                 clear_token: Some("secret".into()),
                 url: default_url_from_env(),
+                ca: None,
+            }
+        );
+        // Verify --url before --clear does not swallow the URL value as payload
+        let url_first = parse(&os(&[
+            "pane",
+            "report-metadata",
+            &id.to_string(),
+            "--url",
+            "http://127.0.0.1:9999",
+            "--clear",
+        ]))
+        .unwrap();
+        assert_eq!(
+            url_first,
+            Parsed::PaneReportMetadata {
+                pane: id,
+                payload: None,
+                source: None,
+                ttl_seconds: None,
+                clear: true,
+                clear_token: None,
+                url: "http://127.0.0.1:9999".into(),
                 ca: None,
             }
         );
