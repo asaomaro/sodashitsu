@@ -685,10 +685,16 @@ impl Interactive {
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
-                Action::EditTab(_) => (),
+                Action::EditTab(_) | Action::FocusChanged(_) => (),
             }
         }
         None
+    }
+
+    pub(crate) fn enqueue_focus_bytes(&mut self, bytes: &[u8]) {
+        if self.is_ready() {
+            self.enqueue(Job::Keys(bytes.to_vec()));
+        }
     }
 
     pub(crate) fn enqueue_mouse(&mut self, mouse: PaneMouse) {

@@ -253,7 +253,7 @@ struct StatusRequest {
 }
 
 #[derive(Debug, Default)]
-enum DcsCommand { #[default] Idle, Status(StatusRequest), Sixel, Discard }
+enum DcsCommand { #[default] Idle, Status(StatusRequest), Xtgettcap(Vec<u8>), Sixel, Discard }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SixelBackground { Current, Transparent }
@@ -583,6 +583,8 @@ pub trait Handler {
 
     /// A complete, bounded DECRQSS request key.
     fn report_status(&mut self, _: &[u8]) {}
+    /// A complete, bounded XTGETTCAP (`DCS + q <hex-caps> ST`) request payload.
+    fn report_xtgettcap(&mut self, _: &[u8]) {}
     fn sixel_start(&mut self, _: SixelBackground) -> bool { false }
     fn sixel_put(&mut self, _: u8) {}
     fn sixel_finish(&mut self) {}
@@ -1393,12 +1395,15 @@ where
         let extra = iter.next().is_some();
         let status = !ignore && action == 'q' && intermediates == b"$"
             && second.is_none() && first.map_or(true, |p| p == [0]);
+        let xtgettcap = !ignore && action == 'q' && intermediates == b"+" && first.is_none();
         self.state.dcs = if status {
             DcsCommand::Status(StatusRequest {
                 active: true,
                 valid: true,
                 ..Default::default()
             })
+        } else if xtgettcap {
+            DcsCommand::Xtgettcap(Vec::new())
         } else if !ignore && action == 'q' && intermediates.is_empty() && !extra
             && [first, second, third].iter().flatten().all(|p| p.len() == 1)
             && first.map_or(true, |p| p[0] <= 9)
@@ -1426,6 +1431,13 @@ where
                     request.len += 1;
                 }
             },
+            DcsCommand::Xtgettcap(bytes) => {
+                if bytes.len() < 256 && (byte.is_ascii_hexdigit() || byte == b';') {
+                    bytes.push(byte);
+                } else {
+                    self.state.dcs = DcsCommand::Discard;
+                }
+            },
             _ => {},
         }
     }
@@ -1441,6 +1453,9 @@ where
             DcsCommand::Sixel => self.handler.sixel_finish(),
             DcsCommand::Status(request) if request.active && request.valid => {
                 self.handler.report_status(&request.bytes[..request.len]);
+            },
+            DcsCommand::Xtgettcap(bytes) if !bytes.is_empty() => {
+                self.handler.report_xtgettcap(&bytes);
             },
             _ => {},
         }

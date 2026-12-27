@@ -1674,6 +1674,52 @@ impl<T: EventListener> Handler for Term<T> {
         self.mark_fully_damaged();
     }
 
+    fn report_xtgettcap(&mut self, payload: &[u8]) {
+        fn hex_decode(hex: &[u8]) -> Option<Vec<u8>> {
+            if hex.is_empty() || hex.len() % 2 != 0 {
+                return None;
+            }
+            let mut out = Vec::with_capacity(hex.len() / 2);
+            for pair in hex.chunks_exact(2) {
+                let hi = (pair[0] as char).to_digit(16)?;
+                let lo = (pair[1] as char).to_digit(16)?;
+                out.push(((hi << 4) | lo) as u8);
+            }
+            Some(out)
+        }
+        fn hex_encode(bytes: &[u8]) -> String {
+            let mut s = String::with_capacity(bytes.len() * 2);
+            for &b in bytes {
+                use std::fmt::Write as _;
+                let _ = write!(s, "{b:02X}");
+            }
+            s
+        }
+        for part in payload.split(|&b| b == b';').take(16) {
+            let Some(name_bytes) = hex_decode(part) else {
+                continue;
+            };
+            let cap_hex = std::str::from_utf8(part).unwrap_or("");
+            let value: Option<&[u8]> = match name_bytes.as_slice() {
+                b"Tc" | b"RGB" | b"Su" => Some(b""),
+                b"TN" => Some(b"xterm-256color"),
+                b"Co" | b"colors" => Some(b"256"),
+                b"setrgbf" => Some(b"\x1b[38;2;%p1%d;%p2%d;%p3%dm"),
+                b"setrgbb" => Some(b"\x1b[48;2;%p1%d;%p2%d;%p3%dm"),
+                b"Smulx" => Some(b"\x1b[4:%p1%dm"),
+                b"Setulc" => Some(b"\x1b[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%dm"),
+                b"Ms" => Some(b"\x1b]52;%p1%s;%p2%s\x07"),
+                _ => None,
+            };
+            let reply = match value {
+                Some(b"") => format!("\x1bP1+r{cap_hex}\x1b\\"),
+                Some(v) => format!("\x1bP1+r{cap_hex}={}\x1b\\", hex_encode(v)),
+                None => format!("\x1bP0+r{cap_hex}\x1b\\"),
+            };
+            self.event_proxy.send_event(Event::PtyWrite(reply));
+        }
+    }
+
     fn report_status(&mut self, key: &[u8]) {
         let body = match key {
             b"m" => self.native_sgr_status().map(|body|format!("{body}m")),

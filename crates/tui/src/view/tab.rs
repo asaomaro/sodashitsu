@@ -1979,11 +1979,16 @@ impl Viewer<'_> {
         let Some(input) = self.signals.input.as_mut() else {
             return Ok(None);
         };
+        let prefix_before = input.decoder.has_local_prefix();
         let actions = match outer {
             Outer::Bytes(bytes) => input.read_batch(&bytes),
             Outer::DecodeTimeout => input.expire_batch(),
             Outer::Quit => unreachable!(),
         };
+        let prefix_changed = input.decoder.has_local_prefix() != prefix_before;
+        if prefix_changed && actions.is_empty() {
+            return self.repaint_tab_bar().await;
+        }
         let boundary = actions.iter().position(|action| self.is_boundary(action));
         if let Some(index) = boundary {
             if matches!(actions.get(index), Some(Action::FileToggle))
@@ -2104,6 +2109,23 @@ impl Viewer<'_> {
         }
     }
 
+    async fn repaint_tab_bar(&mut self) -> Result<Option<Exit>, Error> {
+        let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+        let status = self.heading();
+        crate::screen::set_single_pane_tab(self.boxes.len() <= 1);
+        let chrome = TabBarChrome {
+            workspace_label: &self.connection.selection.workspace_label,
+            tabs: &self.connection.selection.tabs,
+            active_tab: self.connection.selection.scope.tab,
+            zoomed: self.connection.selection.zoom.is_some(),
+            mode_badge: self.current_mode_badge(),
+            tab_scroll: self.tab_scroll,
+            status: &status,
+        };
+        let heading = refresh_tab_bar_chrome(size, &chrome);
+        self.write(&heading, None).await
+    }
+
     fn current_mode_badge(&self) -> Option<&'static str> {
         if matches!(self.browse, BrowsePhase::Open(_)) {
             Some("COPY")
@@ -2178,6 +2200,26 @@ impl Viewer<'_> {
     async fn handle_batch_action(&mut self, action: Action) -> Result<Option<Exit>, Error> {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
+            Action::FocusChanged(focused) => {
+                if !focused {
+                    self.sidebar_dragging = false;
+                    self.divider_drag = None;
+                    self.pane_drag = None;
+                    self.tab_drag = None;
+                    self.forward_gesture = None;
+                }
+                if let Some(w) = self.witness.as_ref()
+                    && w.modes.focus_reporting
+                    && let Some(input) = self.signals.input.as_mut()
+                {
+                    let seq: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
+                    input.enqueue_focus_bytes(seq);
+                }
+                if focused {
+                    return self.redraw().await;
+                }
+                return Ok(None);
+            }
             Action::LocalWorkspace(LocalWorkspaceKey::Open)
             | Action::LocalWork(LocalWorkspaceKey::Open)
             | Action::LocalInspection(LocalWorkspaceKey::Open)

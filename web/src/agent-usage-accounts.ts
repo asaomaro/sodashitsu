@@ -5,9 +5,11 @@ const safe=(v:unknown)=>integer(v,0,Number.MAX_SAFE_INTEGER);
 function number(v:unknown,max=Number.MAX_SAFE_INTEGER):number {if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>max)throw new ProtocolError();return v;}
 function optional(v:unknown):number|undefined{return v===null?undefined:number(v);}
 function window(value:unknown):UsageWindow {
-  const r=object(value,['label','used_percent','resets_at_ms','window_minutes','used_usd','limit_usd']);
+  const hasStale = value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'stale');
+  const r=object(value, hasStale ? ['label','used_percent','resets_at_ms','window_minutes','used_usd','limit_usd','stale'] : ['label','used_percent','resets_at_ms','window_minutes','used_usd','limit_usd']);
+  if (hasStale && typeof r.stale !== 'boolean') throw new ProtocolError();
   const resetsAt=optional(r.resets_at_ms),windowMinutes=optional(r.window_minutes),usedUsd=optional(r.used_usd),limitUsd=optional(r.limit_usd);
-  return {label:text(r.label,256),usedPct:number(r.used_percent,100000),...(resetsAt===undefined?{}:{resetsAt}),...(windowMinutes===undefined?{}:{windowMinutes}),...(usedUsd===undefined?{}:{usedUsd}),...(limitUsd===undefined?{}:{limitUsd})};
+  return {label:text(r.label,256),usedPct:number(r.used_percent,100000),...(resetsAt===undefined?{}:{resetsAt}),...(windowMinutes===undefined?{}:{windowMinutes}),...(usedUsd===undefined?{}:{usedUsd}),...(limitUsd===undefined?{}:{limitUsd}),...(r.stale === true ? { stale: true } : {})};
 }
 export function accountSnapshot(value:unknown):AccountSnapshot {
   const r=object(value,['version','accounts','partial','scanning','observed_at_ms']);

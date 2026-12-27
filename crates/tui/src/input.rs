@@ -59,6 +59,7 @@ pub(crate) enum Action {
     Window(WindowKey),
     EditTab(TabEdit),
     TabManagement(TabManagementKey),
+    FocusChanged(bool),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -710,6 +711,9 @@ impl Decoder {
                         actions.push(Action::Mouse(mouse));
                     }
                 }
+                Token::Focus(focused) => {
+                    actions.push(Action::FocusChanged(focused));
+                }
                 Token::Ignore | Token::Report => {}
             }
             consumed += length;
@@ -1164,6 +1168,7 @@ enum Token {
     Paste,
     Ignore,
     Report,
+    Focus(bool),
     Mouse,
     Tail(SequenceTail),
     DeferredCsi,
@@ -1373,6 +1378,9 @@ fn sequence(bytes: &[u8], force: bool) -> Option<(Token, usize)> {
     }
     if csi && params.starts_with(b"<") && matches!(final_byte, b'M' | b'm') {
         return Some((Token::Mouse, length));
+    }
+    if csi && params.is_empty() && matches!(final_byte, b'I' | b'O') {
+        return Some((Token::Focus(final_byte == b'I'), length));
     }
     if csi && (terminal_report(params, final_byte) || &bytes[..length] == END_PASTE) {
         return Some((Token::Report, length));

@@ -69,28 +69,48 @@ fn valid_secret(value: &str) -> bool {
             .decode(value)
             .is_ok_and(|bytes| bytes.len() == 32 && URL_SAFE_NO_PAD.encode(bytes) == value)
 }
+pub(super) fn default_url() -> String {
+    std::env::var("SODACTL_URL")
+        .or_else(|_| std::env::var("SODA_SERVER_URL"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:7780".to_owned())
+}
 fn endpoint(args: &[OsString]) -> Result<(String, Url, Option<PathBuf>), Failure> {
-    if !matches!(args.len(), 3 | 5) || args[1] != "--url" {
-        return Err(Failure::input(super::USAGE));
-    }
-    let command = args[0]
-        .to_str()
+    let command = args
+        .first()
+        .and_then(|s| s.to_str())
         .ok_or_else(|| Failure::input(super::USAGE))?;
     if !matches!(command, "login" | "session" | "state" | "logout") {
         return Err(Failure::input(super::USAGE));
     }
-    let raw = args[2]
-        .to_str()
-        .ok_or_else(|| Failure::input("invalid server URL"))?;
-    let ca = if args.len() == 5 {
-        if args[3] != "--ca-file" {
+    let mut url_raw: Option<String> = None;
+    let mut ca: Option<PathBuf> = None;
+    let mut idx = 1usize;
+    while idx < args.len() {
+        if args[idx] == "--url" {
+            let val = args
+                .get(idx + 1)
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| Failure::input("invalid server URL"))?;
+            if url_raw.replace(val.to_owned()).is_some() {
+                return Err(Failure::input(super::USAGE));
+            }
+            idx += 2;
+        } else if args[idx] == "--ca-file" {
+            let val = args
+                .get(idx + 1)
+                .ok_or_else(|| Failure::input(super::USAGE))?;
+            if ca.replace(PathBuf::from(val)).is_some() {
+                return Err(Failure::input(super::USAGE));
+            }
+            idx += 2;
+        } else {
             return Err(Failure::input(super::USAGE));
         }
-        Some(std::path::Path::new(&args[4]))
-    } else {
-        None
-    };
-    let (parsed, ca) = server(raw, ca)?;
+    }
+    let raw = url_raw.unwrap_or_else(default_url);
+    let (parsed, ca) = server(&raw, ca.as_deref())?;
     Ok((command.into(), parsed, ca))
 }
 pub(super) fn server(
