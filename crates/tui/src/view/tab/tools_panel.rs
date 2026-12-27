@@ -137,9 +137,9 @@ const THEME_IDS: [(&str, &str); 19] = [
 impl PanelState {
     fn settings_row_count(&self) -> usize {
         match self.settings_section % SETTINGS_SECTIONS.len() {
-            0 => 9,  // TUI/Display (+paneGaps)
+            0 => 12, // TUI/Display (+paneGaps +tabBarPosition +hideSingle +rightClock)
             1 => 20, // transparentBg + 19 themes
-            2 => 5,  // Notify (toast/desktop/sound) + copyOnSelect + confirmClose
+            2 => 6,  // Notify (toast/desktop/sound) + copyOnSelect + confirmClose + forwardBell
             3 => 11, // 10 desktop sharing toggles + endpoint auth
             4 => 3,  // VSCode sharing
             _ => 9,  // Agent integrations (auto-resume + assistant + 7 CLI hooks)
@@ -659,6 +659,18 @@ impl PanelState {
                         "システムフッター表示:         [{}]",
                         on_off(crate::screen::system_footer_enabled())
                     ),
+                    format!(
+                        "タブバー位置 (上/下):         [{}]",
+                        if crate::screen::tab_bar_bottom_enabled() { "下" } else { "上" }
+                    ),
+                    format!(
+                        "単一タブ時にタブバーを隠す:   [{}]",
+                        on_off(crate::screen::hide_tab_bar_single_enabled())
+                    ),
+                    format!(
+                        "タブバー右端に時計表示:       [{}]",
+                        on_off(crate::screen::tab_bar_right_clock_enabled())
+                    ),
                 ],
                 1 => {
                     let mut v = vec![format!(
@@ -677,6 +689,7 @@ impl PanelState {
                     format!("通知サウンド:                 [{}]", on_off(crate::screen::notify_sound_enabled())),
                     format!("マウス選択時に自動コピー:     [{}]", on_off(crate::screen::copy_on_select_enabled())),
                     format!("閉じる前に確認する:           [{}]", on_off(crate::screen::confirm_close_enabled())),
+                    format!("ペインのベル転送 (forwardBell):[{}]", on_off(crate::screen::forward_bell_enabled())),
                 ],
                 3 => vec![
                     format!("デスクトップ共有 有効:        [{}]", on_off(self.settings.desktop_enabled)),
@@ -1670,10 +1683,34 @@ impl Viewer<'_> {
                                 );
                                 Ok("")
                             }
-                            (0, _) => {
+                            (0, 8) => {
                                 let on = crate::screen::toggle_system_footer();
                                 state.notice = format!(
                                     "システムフッターを {} にしました",
+                                    if on { "ON" } else { "OFF" }
+                                );
+                                Ok("")
+                            }
+                            (0, 9) => {
+                                let bottom = crate::screen::toggle_tab_bar_bottom();
+                                state.notice = format!(
+                                    "タブバー位置を {} にしました",
+                                    if bottom { "下" } else { "上" }
+                                );
+                                Ok("")
+                            }
+                            (0, 10) => {
+                                let on = crate::screen::toggle_hide_tab_bar_single();
+                                state.notice = format!(
+                                    "単一タブ時のタブバー非表示を {} にしました",
+                                    if on { "ON" } else { "OFF" }
+                                );
+                                Ok("")
+                            }
+                            (0, _) => {
+                                let on = crate::screen::toggle_tab_bar_right_clock();
+                                state.notice = format!(
+                                    "タブバー右端の時計を {} にしました",
                                     if on { "ON" } else { "OFF" }
                                 );
                                 Ok("")
@@ -1692,7 +1729,8 @@ impl Viewer<'_> {
                                     1 => ("デスクトップ通知", crate::screen::toggle_notify_desktop()),
                                     2 => ("通知サウンド", crate::screen::toggle_notify_sound()),
                                     3 => ("マウス選択時自動コピー", crate::screen::toggle_copy_on_select()),
-                                    _ => ("閉じる前の確認", crate::screen::toggle_confirm_close()),
+                                    4 => ("閉じる前の確認", crate::screen::toggle_confirm_close()),
+                                    _ => ("ペインのベル転送", crate::screen::toggle_forward_bell()),
                                 };
                                 state.notice = format!(
                                     "{label}を {} にしました",

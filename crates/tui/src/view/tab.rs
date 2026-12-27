@@ -4930,6 +4930,16 @@ impl Viewer<'_> {
             .map(|r| r.target.pane_id)
             .collect();
         if let Some(sb) = sidebar_area {
+            if let Some(active_idx) = self
+                .connection
+                .selection
+                .workspaces
+                .iter()
+                .position(|(id, _)| *id == self.connection.selection.scope.workspace)
+            {
+                let approx_rows = sb.height.saturating_sub(10).max(1);
+                crate::screen::fit_spaces_scroll(active_idx, approx_rows);
+            }
             let sidebar_panes = self.sidebar_pane_entries();
             let ws_states = self.workspace_agent_states(&waiting_panes);
             paint_sidebar(
@@ -4943,6 +4953,15 @@ impl Viewer<'_> {
                 self.connection.agent_display_states(),
                 &ws_states,
             );
+        }
+        if crate::screen::notify_toast_enabled()
+            && let Some(msg) = self
+                .signals
+                .input
+                .as_ref()
+                .and_then(Interactive::priority_notice)
+        {
+            crate::screen::paint_floating_toast(&mut output, size, msg);
         }
         if let Some(fr) = footer_row {
             paint_system_footer(&mut output, size, fr, self.boxes.len());

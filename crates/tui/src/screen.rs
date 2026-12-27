@@ -161,6 +161,10 @@ static NOTIFY_SOUND: AtomicBool = AtomicBool::new(false);
 static PANE_GAPS: AtomicBool = AtomicBool::new(false);
 static COPY_ON_SELECT: AtomicBool = AtomicBool::new(true);
 static CONFIRM_CLOSE: AtomicBool = AtomicBool::new(true);
+static TAB_BAR_BOTTOM: AtomicBool = AtomicBool::new(false);
+static HIDE_TAB_BAR_SINGLE: AtomicBool = AtomicBool::new(false);
+static TAB_BAR_RIGHT_CLOCK: AtomicBool = AtomicBool::new(true);
+static FORWARD_BELL: AtomicBool = AtomicBool::new(true);
 static TUI_STATE_LOADED: AtomicBool = AtomicBool::new(false);
 
 fn tui_state_path() -> Option<std::path::PathBuf> {
@@ -286,6 +290,18 @@ fn ensure_tui_state_loaded() {
         if let Some(v) = val.get("confirm_close").and_then(serde_json::Value::as_bool) {
             CONFIRM_CLOSE.store(v, AtomicOrdering::Relaxed);
         }
+        if let Some(v) = val.get("tab_bar_bottom").and_then(serde_json::Value::as_bool) {
+            TAB_BAR_BOTTOM.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("hide_tab_bar_single").and_then(serde_json::Value::as_bool) {
+            HIDE_TAB_BAR_SINGLE.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("tab_bar_right_clock").and_then(serde_json::Value::as_bool) {
+            TAB_BAR_RIGHT_CLOCK.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("forward_bell").and_then(serde_json::Value::as_bool) {
+            FORWARD_BELL.store(v, AtomicOrdering::Relaxed);
+        }
     }
     if let Some(ov_path) = path.parent().map(|p| p.join("tui-theme-overrides.json"))
         && let Ok(bytes) = std::fs::read(ov_path)
@@ -333,6 +349,10 @@ fn save_tui_state() {
         "pane_gaps": PANE_GAPS.load(AtomicOrdering::Relaxed),
         "copy_on_select": COPY_ON_SELECT.load(AtomicOrdering::Relaxed),
         "confirm_close": CONFIRM_CLOSE.load(AtomicOrdering::Relaxed),
+        "tab_bar_bottom": TAB_BAR_BOTTOM.load(AtomicOrdering::Relaxed),
+        "hide_tab_bar_single": HIDE_TAB_BAR_SINGLE.load(AtomicOrdering::Relaxed),
+        "tab_bar_right_clock": TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed),
+        "forward_bell": FORWARD_BELL.load(AtomicOrdering::Relaxed),
     });
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let tmp = path.with_extension("json.tmp");
@@ -599,6 +619,86 @@ pub fn copy_on_select_enabled() -> bool { ensure_tui_state_loaded(); COPY_ON_SEL
 pub fn toggle_copy_on_select() -> bool { ensure_tui_state_loaded(); let n = !COPY_ON_SELECT.load(AtomicOrdering::Relaxed); COPY_ON_SELECT.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
 pub fn confirm_close_enabled() -> bool { ensure_tui_state_loaded(); CONFIRM_CLOSE.load(AtomicOrdering::Relaxed) }
 pub fn toggle_confirm_close() -> bool { ensure_tui_state_loaded(); let n = !CONFIRM_CLOSE.load(AtomicOrdering::Relaxed); CONFIRM_CLOSE.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn tab_bar_bottom_enabled() -> bool { ensure_tui_state_loaded(); TAB_BAR_BOTTOM.load(AtomicOrdering::Relaxed) }
+pub fn toggle_tab_bar_bottom() -> bool { ensure_tui_state_loaded(); let n = !TAB_BAR_BOTTOM.load(AtomicOrdering::Relaxed); TAB_BAR_BOTTOM.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn hide_tab_bar_single_enabled() -> bool { ensure_tui_state_loaded(); HIDE_TAB_BAR_SINGLE.load(AtomicOrdering::Relaxed) }
+pub fn toggle_hide_tab_bar_single() -> bool { ensure_tui_state_loaded(); let n = !HIDE_TAB_BAR_SINGLE.load(AtomicOrdering::Relaxed); HIDE_TAB_BAR_SINGLE.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn tab_bar_right_clock_enabled() -> bool { ensure_tui_state_loaded(); TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed) }
+pub fn toggle_tab_bar_right_clock() -> bool { ensure_tui_state_loaded(); let n = !TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed); TAB_BAR_RIGHT_CLOCK.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+pub fn forward_bell_enabled() -> bool { ensure_tui_state_loaded(); FORWARD_BELL.load(AtomicOrdering::Relaxed) }
+pub fn toggle_forward_bell() -> bool { ensure_tui_state_loaded(); let n = !FORWARD_BELL.load(AtomicOrdering::Relaxed); FORWARD_BELL.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
+
+/// Auto-scroll Spaces list so `active_idx` stays visible (`fitScroll`).
+#[cfg(target_os = "linux")]
+pub(crate) fn fit_spaces_scroll(active_idx: usize, visible_rows: usize) {
+    if visible_rows == 0 {
+        return;
+    }
+    let cur = SPACES_SCROLL.load(AtomicOrdering::Relaxed);
+    if active_idx < cur {
+        SPACES_SCROLL.store(active_idx, AtomicOrdering::Relaxed);
+    } else if active_idx >= cur + visible_rows {
+        SPACES_SCROLL.store(active_idx + 1 - visible_rows, AtomicOrdering::Relaxed);
+    }
+}
+
+/// Paint a clickable top-right floating toast notification box.
+#[cfg(target_os = "linux")]
+pub(crate) fn paint_floating_toast(output: &mut String, size: Size, message: &str) {
+    use unicode_width::UnicodeWidthStr;
+    if size.columns < 24 || size.rows < 4 || message.is_empty() {
+        return;
+    }
+    let pal = current_palette();
+    let max_inner = size.columns.saturating_sub(6).min(48);
+    let mut clipped = String::new();
+    let mut w = 0usize;
+    for ch in message.chars().filter(|c| !c.is_control()) {
+        let cw = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+        if w + cw > max_inner {
+            break;
+        }
+        clipped.push(ch);
+        w += cw;
+    }
+    let box_w = clipped.width() + 4;
+    let col = size.columns.saturating_sub(box_w + 1);
+    let row = 1usize;
+    position(output, col, row);
+    output.push_str(pal.solid_menu_bg);
+    output.push_str(pal.accent_fg);
+    output.push_str("┌");
+    for _ in 0..(box_w - 2) {
+        output.push('─');
+    }
+    output.push('┐');
+    position(output, col, row + 1);
+    output.push_str("│ ");
+    output.push_str(pal.fg);
+    output.push_str(&clipped);
+    output.push_str(pal.accent_fg);
+    output.push_str(" │");
+    position(output, col, row + 2);
+    output.push_str("└");
+    for _ in 0..(box_w - 2) {
+        output.push('─');
+    }
+    output.push_str("┘\x1b[0m");
+}
+
+/// Hit-test a mouse click against the top-right floating toast box.
+#[cfg(target_os = "linux")]
+pub(crate) fn floating_toast_hit_test(size: Size, x: usize, y: usize, message: &str) -> bool {
+    use unicode_width::UnicodeWidthStr;
+    if size.columns < 24 || size.rows < 4 || message.is_empty() {
+        return false;
+    }
+    let max_inner = size.columns.saturating_sub(6).min(48);
+    let w = message.width().min(max_inner);
+    let box_w = w + 4;
+    let col = size.columns.saturating_sub(box_w + 1);
+    x >= col && x < col + box_w && (1..=3).contains(&y)
+}
 
 /// Compute bounded top-left `(col, row, width, height)` for a floating context menu.
 #[cfg(target_os = "linux")]
