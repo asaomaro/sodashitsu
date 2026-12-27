@@ -454,10 +454,12 @@ export class NativeComposition {
   }
   private scheduleDisplayExpiry(): void {
     clearTimeout(this.displayExpiry);
+    if (typeof document !== 'undefined' && document.hidden) return;
     const deadlines=[...this.displayDeadlines.values()];
     if (!deadlines.length) return;
     const wait=Math.max(0,Math.min(...deadlines)-performance.now());
     this.displayExpiry=setTimeout(()=>{
+      if (typeof document !== 'undefined' && document.hidden) return;
       const now=performance.now();
       for(const [pane,deadline] of this.displayDeadlines)if(now>=deadline){this.displayDeadlines.delete(pane);this.displayRows.delete(pane);this.publishPane(pane);}
       this.syncReportedPanes(); this.scheduleDisplayExpiry();
@@ -465,6 +467,7 @@ export class NativeComposition {
   }
   refreshAgentDisplay(): void {
     this.displayGeneration++;
+    if (typeof document !== 'undefined' && !document.hidden) this.scheduleDisplayExpiry();
     if(this.displayWatchBusy)return;
     const run=async()=>{
       this.displayWatchBusy=true;
@@ -472,7 +475,7 @@ export class NativeComposition {
         const generation=this.displayGeneration, connection=this.client.connectionId, state=this.state;
         if(!connection||!state)break;
         const current=()=>this.client.connectionId===connection&&this.state===state&&this.displayGeneration===generation;
-        const ids=document.hidden?[]:this.displayDemand;
+        const ids=this.displayDemand;
         const targets:DisplayTarget[]=[];
         for(const pane of ids) {
           if(!current())break;
@@ -585,7 +588,7 @@ export class NativeComposition {
     this.subagents.set(pane, { instance, snapshot }); this.publishPane(pane);
   }
   private pumpReports(): void {
-    if (this.reportInFlight || document.hidden) return;
+    if (this.reportInFlight) return;
     const watch = [...this.reportWatches.values()].find(candidate => !candidate.started);
     if (!watch) return;
     const workspace = this.state?.snapshot.workspaces.find(w => w.tabs.some(t => t.panes.some(p => p.id === watch.pane && p.content.kind === 'terminal')));
@@ -615,7 +618,6 @@ export class NativeComposition {
     this.syncReportedPanes();
   }
   syncReportedPanes(): void {
-    if (document.hidden) { for (const pane of [...this.reportWatches.keys()]) this.retireReport(pane); return; }
     const connection = this.client.connectionId, selected = this.selection();
     const workspace = this.state?.snapshot.workspaces.find(w => w.id === selected.workspaceId);
     const tab = workspace?.tabs.find(t => t.id === selected.tabId);
