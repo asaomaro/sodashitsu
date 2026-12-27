@@ -259,7 +259,7 @@ async fn open(path: PathBuf) -> ExitCode {
         eprintln!("terminal signal handling unavailable");
         return ExitCode::from(1);
     };
-    let (local, tab) = tokio::select! {
+    let (mut local, mut tab) = tokio::select! {
         biased;
         code = signals.wait() => return ExitCode::from(code),
         _ = hangup.recv() => return ExitCode::from(129),
@@ -276,9 +276,53 @@ async fn open(path: PathBuf) -> ExitCode {
             }
         },
     };
-    report_terminal_exit(
-        view::run_workspace_tab(&local.endpoint, tab, local.credential.expose()).await,
-    )
+    loop {
+        match view::run_workspace_tab(&local.endpoint, tab, local.credential.expose()).await {
+            Err(sodashitsu_tui::view::Error::ReconnectTimeout)
+            | Err(sodashitsu_tui::view::Error::Connection(
+                sodashitsu_tui::connection::Error::Transport
+                | sodashitsu_tui::connection::Error::Unauthorized,
+            )) => {
+                // Server may have completed `soda handoff` and replaced its local TUI socket.
+                let reattach = tokio::select! {
+                    biased;
+                    code = signals.wait() => return ExitCode::from(code),
+                    _ = hangup.recv() => return ExitCode::from(129),
+                    res = async {
+                        let next_local = timeout(Duration::from_secs(12), async {
+                            loop {
+                                match local_terminal_session(path.clone()).await {
+                                    Ok(s) => return Ok(s),
+                                    Err(RuntimeError::Unavailable) => {
+                                        sleep(Duration::from_millis(200)).await;
+                                    }
+                                    Err(e) => return Err(e),
+                                }
+                            }
+                        })
+                        .await
+                        .map_err(|_| sodashitsu_tui::view::Error::ReconnectTimeout)?
+                        .map_err(|_| sodashitsu_tui::view::Error::ReconnectTimeout)?;
+                        let next_tab = next_local
+                            .endpoint
+                            .initial_tab(next_local.credential.expose(), &cwd, &shell)
+                            .await
+                            .map_err(sodashitsu_tui::view::Error::Connection)?;
+                        Ok::<_, sodashitsu_tui::view::Error>((next_local, next_tab))
+                    } => res,
+                };
+                match reattach {
+                    Ok((next_local, next_tab)) => {
+                        local = next_local;
+                        tab = next_tab;
+                        continue;
+                    }
+                    Err(error) => return report_terminal_exit(Err(error)),
+                }
+            }
+            other => return report_terminal_exit(other),
+        }
+    }
 }
 
 #[cfg(test)]
