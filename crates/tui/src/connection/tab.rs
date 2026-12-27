@@ -419,6 +419,8 @@ pub(crate) struct TabConnection {
     agent_display_sub_id: Option<Uuid>,
     agent_display_pending_id: Option<u32>,
     agent_display_targets: Vec<(Uuid, Uuid, Uuid)>,
+    agent_display_retry_after: Option<Instant>,
+    agent_display_failures: u8,
     agent_display_unsupported: bool,
 }
 
@@ -874,6 +876,8 @@ impl Endpoint {
             agent_display_sub_id: None,
             agent_display_pending_id: None,
             agent_display_targets: Vec::new(),
+            agent_display_retry_after: None,
+            agent_display_failures: 0,
             agent_display_unsupported: false,
         }))
     }
@@ -957,6 +961,8 @@ pub(crate) fn test_connection(
         agent_display_sub_id: None,
         agent_display_pending_id: None,
         agent_display_targets: Vec::new(),
+        agent_display_retry_after: None,
+        agent_display_failures: 0,
         agent_display_unsupported: true,
     }
 }
@@ -1208,6 +1214,12 @@ impl TabConnection {
 
     fn needs_agent_display_watch(&self) -> bool {
         if !self.local || self.agent_display_unsupported || self.agent_display_pending_id.is_some()
+        {
+            return false;
+        }
+        if self
+            .agent_display_retry_after
+            .is_some_and(|until| Instant::now() < until)
         {
             return false;
         }
@@ -2026,6 +2038,8 @@ impl TabConnection {
                         self.agent_display_pending_id = None;
                         match response(&text, id) {
                             Ok(body) => {
+                                self.agent_display_failures = 0;
+                                self.agent_display_retry_after = None;
                                 if let Ok(val) =
                                     serde_json::from_str::<serde_json::Value>(body.get())
                                     && let Some(rows) = val.get("rows").and_then(|v| v.as_array())
@@ -2041,6 +2055,11 @@ impl TabConnection {
                                 if unsupported {
                                     self.agent_display_unsupported = true;
                                 } else {
+                                    self.agent_display_failures =
+                                        self.agent_display_failures.saturating_add(1).min(5);
+                                    let secs = (1u64 << self.agent_display_failures).min(30);
+                                    self.agent_display_retry_after =
+                                        Some(Instant::now() + Duration::from_secs(secs));
                                     self.agent_display_targets.clear();
                                 }
                             }

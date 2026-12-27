@@ -221,6 +221,7 @@ fn main() -> ExitCode {
             prev_expects_value = false;
         } else {
             prev_expects_value = !after_sep
+                && !prev_expects_value
                 && s.is_some_and(|v| {
                     matches!(
                         v,

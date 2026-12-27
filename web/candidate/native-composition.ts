@@ -266,7 +266,7 @@ export class NativeComposition {
     this.retireWorkspaceRealm();
     const token=this.client.retireTarget();
     this.state=null;this.organization=null;this.appliedConnection=null;
-    this.frames.clear();this.subagents.clear();this.reports.clear();this.reportWatches.clear();
+    this.frames.clear();this.subagents.clear();this.reports.clear();this.reportedMetadata.clear();this.reportWatches.clear();
     this.displayRows.clear();this.displayDeadlines.clear();this.displayReceipts.clear();
     this.displayWatchId=null;this.displayWatchTargetsKey='';this.displayGeneration++;clearTimeout(this.displayExpiry);this.bridge?.reset();
     this.facts={host:null,serverVersion:null,scrollbackLines:null};this.apps.close();
@@ -681,7 +681,7 @@ export class NativeComposition {
     if (phase === 'ready' && !this.wasReady) this.workspaceEpoch.value++;
     if (phase !== 'ready' && this.wasReady) {
       this.workspaceEpoch.value++;
-      this.wasReady = false; this.frames.clear(); this.subagents.clear(); this.reports.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayWatchTargetsKey=''; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
+      this.wasReady = false; this.frames.clear(); this.subagents.clear(); this.reports.clear(); this.reportedMetadata.clear(); this.reportWatches.clear(); this.displayRows.clear(); this.displayDeadlines.clear(); this.displayReceipts.clear(); this.displayWatchId=null; this.displayWatchTargetsKey=''; this.displayGeneration++; clearTimeout(this.displayExpiry); this.bridge?.reset();
       this.observeWorkspaceEditors(null);for(const observer of this.workspaceObservers)observer(null);
       this.apps.close();this.state = null; this.organization = null; this.appliedConnection = null;
       this.facts = { host: null, serverVersion: null, scrollbackLines: null };
@@ -697,7 +697,7 @@ export class NativeComposition {
       this.wasReady = true; this.publish();
       const connection = this.client.connectionId;
       void this.queueTheme().catch(error => { if (connection && connection === this.client.connectionId) this.client.report(error); });
-      if (this.state) this.loadOrganization(this.state);
+      if (this.state) { this.loadOrganization(this.state); this.loadReportedMetadata(this.state); }
       for (const listener of this.opened) {
         try { listener(); } catch (error) {
           console.error('Candidate connection listener failed:', error instanceof Error ? error.message : String(error));

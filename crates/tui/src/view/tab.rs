@@ -2212,7 +2212,13 @@ impl Viewer<'_> {
                 .is_some_and(|s| s.header.cols > body.width || s.header.rows > body.height);
             pane_frame_heading(&mut out, entry.area, &title, focused, zoomed, state, cropped);
         }
-        if self.native_cursor() {
+        let show_cursor = self.native_cursor()
+            && self
+                .active
+                .and_then(|id| self.panes.get(&id))
+                .and_then(|p| p.projection.current())
+                .is_some_and(|s| s.header.cursor.visible);
+        if show_cursor {
             out.push_str("\x1b8\x1b[?25h");
         } else {
             out.push_str("\x1b8");

@@ -1832,7 +1832,9 @@ fn load_metadata_store(dir: &std::path::Path) -> HashMap<String, ReportedMetadat
     let now_ms = now_unix_ms();
     let mut out = HashMap::new();
     for (k, v) in raw {
-        let mut target = if let Ok(parsed) = serde_json::from_value::<ReportedMetadataTarget>(v.clone()) {
+        let mut target = if v.get("sources").is_some()
+            && let Ok(parsed) = serde_json::from_value::<ReportedMetadataTarget>(v.clone())
+        {
             parsed
         } else {
             let mut t = ReportedMetadataTarget::default();
