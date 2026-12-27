@@ -104,8 +104,9 @@ fn valid_origin(request: &Request, shared: &Shared) -> bool {
     }
     if request.uri().query().is_some()
         && !(request.method() == axum::http::Method::GET
-            && request.uri().path() == "/desktop-cdp"
-            && request.uri().query() == Some("role=bridge"))
+            && ((request.uri().path() == "/desktop-cdp"
+                && request.uri().query() == Some("role=bridge"))
+                || request.uri().path() == "/api/v1/metadata/report"))
     {
         return false;
     }

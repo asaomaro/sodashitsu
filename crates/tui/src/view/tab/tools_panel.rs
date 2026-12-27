@@ -315,6 +315,9 @@ impl PanelState {
                             self.selected = 0;
                             return false;
                         }
+                        b"q" | b"Q" | b"r" | [b'1'..=b'9'] if !self.goto_searching => {
+                            // Fall through to common ToolsPanel close/refresh/panel-switch bindings
+                        }
                         _ => {
                             if self.goto_searching
                                 && let Ok(text) = std::str::from_utf8(&bytes)
@@ -906,16 +909,21 @@ fn help_lines() -> Vec<String> {
         String::new(),
         "[ツール・画面]".into(),
         "  Ctrl-B ?            このヘルプ画面".into(),
+        "  Ctrl-B g            クイック移動 (Goto: a/b/w/d/i 状態絞込・/ 検索)".into(),
         "  Ctrl-B o / O        待機中エージェント・通知一覧へジャンプ".into(),
-        "  Ctrl-B r            システムリソース監視 (CPU / メモリ / 負荷)".into(),
+        "  Ctrl-B r            リサイズモード (h/j/k/l でペイン分割比率を調整)".into(),
+        "  Ctrl-B e            ナビゲートモード (↑↓ WS移動 / h/j/k/l ペイン移動 / b サイドバー)".into(),
+        "  Ctrl-B R            システムリソース監視 (CPU / メモリ / 負荷)".into(),
         "  Ctrl-B $            エージェント利用状況・コスト".into(),
-        "  Ctrl-B s            設定画面 (アシスタント・VS Code・自動再開・認証)".into(),
+        "  Ctrl-B s            設定画面 (外観・テーマ・通知・共有・連携)".into(),
         "  Ctrl-B C            アクティブペインの会話・サブエージェント".into(),
         "  Ctrl-B E            拡張機能・プラグイン管理 (一覧・再起動・ログ)".into(),
         "  Ctrl-B ! / @        通知・リマインダー履歴 / 接続・セッション一覧".into(),
         "  Ctrl-B a            エージェント連携グラフ".into(),
         "  Ctrl-B G            Git 履歴・差分".into(),
-        "  Ctrl-B w / b / i    ローカルファイル / 作業メモ / 作業先調査".into(),
+        "  Ctrl-B b            左サイドバー開閉".into(),
+        "  Ctrl-B w / L / i    ローカルファイル / 作業メモ / 作業先調査".into(),
+        "  Ctrl-B W            ワークスペース名変更".into(),
         "  Ctrl-B O / S / H    確認待ち通知 / 予約実行 / 履歴".into(),
         "  Ctrl-B F            エージェントのフォーク".into(),
         "  Ctrl-B [            スクロールバック閲覧・コピー".into(),
@@ -987,6 +995,7 @@ async fn fetch_panel(
     kind: ToolsPanelKind,
     workspace: Uuid,
     pane: Uuid,
+    live_states: std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
 ) -> PanelPayload {
     match kind {
         ToolsPanelKind::Help => PanelPayload {
@@ -999,38 +1008,7 @@ async fn fetch_panel(
         },
         ToolsPanelKind::Goto => {
             let mut entries = Vec::new();
-            let mut pane_states: std::collections::HashMap<Uuid, crate::screen::AgentDisplayState> =
-                std::collections::HashMap::new();
-            if let Ok(val) = endpoint
-                .api_json(Method::GET, "/api/v1/agents/sessions", &session, None)
-                .await
-            {
-                let sessions = val
-                    .get("sessions")
-                    .or_else(|| val.get("items"))
-                    .and_then(Value::as_array)
-                    .or_else(|| val.as_array());
-                if let Some(arr) = sessions {
-                    for item in arr {
-                        let Some(pid) = item
-                            .get("paneId")
-                            .or_else(|| item.get("pane_id"))
-                            .and_then(Value::as_str)
-                            .and_then(|s| Uuid::parse_str(s).ok())
-                        else {
-                            continue;
-                        };
-                        let st = match item.get("state").and_then(Value::as_str).unwrap_or("") {
-                            "blocked" => crate::screen::AgentDisplayState::Blocked,
-                            "working" => crate::screen::AgentDisplayState::Working,
-                            "done" => crate::screen::AgentDisplayState::Done,
-                            "idle" => crate::screen::AgentDisplayState::Idle,
-                            _ => crate::screen::AgentDisplayState::Unknown,
-                        };
-                        pane_states.insert(pid, st);
-                    }
-                }
-            }
+            let pane_states = live_states;
             let notice = match endpoint
                 .api_json(Method::GET, "/api/v1/state", &session, None)
                 .await
@@ -1906,12 +1884,17 @@ impl Viewer<'_> {
                 let endpoint = self.endpoint;
                 let session = self.session.to_owned();
                 let kind = state.kind;
+                let mut live_states = self.connection.agent_display_states().clone();
+                for row in self.connection.visible_waiting_rows() {
+                    live_states.insert(row.target.pane_id, crate::screen::AgentDisplayState::Blocked);
+                }
                 pending = Some(tokio::spawn(fetch_panel(
                     endpoint,
                     session,
                     kind,
                     workspace,
                     active_pane,
+                    live_states,
                 )));
             }
 

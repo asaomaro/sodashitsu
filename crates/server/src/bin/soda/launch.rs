@@ -276,40 +276,63 @@ async fn open(path: PathBuf) -> ExitCode {
             }
         },
     };
+    let mut rapid_failures: u8 = 0;
     loop {
+        let started = std::time::Instant::now();
         match view::run_workspace_tab(&local.endpoint, tab, local.credential.expose()).await {
             Err(sodashitsu_tui::view::Error::ReconnectTimeout)
             | Err(sodashitsu_tui::view::Error::Connection(
                 sodashitsu_tui::connection::Error::Transport
                 | sodashitsu_tui::connection::Error::Unauthorized,
             )) => {
+                if started.elapsed() >= Duration::from_secs(5) {
+                    rapid_failures = 0;
+                } else {
+                    rapid_failures = rapid_failures.saturating_add(1);
+                    if rapid_failures > 5 {
+                        return report_terminal_exit(Err(
+                            sodashitsu_tui::view::Error::ReconnectTimeout,
+                        ));
+                    }
+                }
                 // Server may have completed `soda handoff` and replaced its local TUI socket.
                 let reattach = tokio::select! {
                     biased;
                     code = signals.wait() => return ExitCode::from(code),
                     _ = hangup.recv() => return ExitCode::from(129),
-                    res = async {
-                        let next_local = timeout(Duration::from_secs(12), async {
-                            loop {
-                                match local_terminal_session(path.clone()).await {
-                                    Ok(s) => return Ok(s),
-                                    Err(RuntimeError::Unavailable) => {
-                                        sleep(Duration::from_millis(200)).await;
-                                    }
-                                    Err(e) => return Err(e),
+                    res = timeout(Duration::from_secs(12), async {
+                        if rapid_failures > 1 {
+                            sleep(Duration::from_millis(250 * u64::from(rapid_failures))).await;
+                        }
+                        loop {
+                            let next_local = match local_terminal_session(path.clone()).await {
+                                Ok(s) => s,
+                                Err(RuntimeError::Unavailable) => {
+                                    sleep(Duration::from_millis(200)).await;
+                                    continue;
                                 }
+                                Err(_) => return Err(sodashitsu_tui::view::Error::ReconnectTimeout),
+                            };
+                            match next_local
+                                .endpoint
+                                .initial_tab(next_local.credential.expose(), &cwd, &shell)
+                                .await
+                            {
+                                Ok(next_tab) => return Ok((next_local, next_tab)),
+                                Err(
+                                    sodashitsu_tui::connection::Error::Transport
+                                    | sodashitsu_tui::connection::Error::Unauthorized,
+                                ) => {
+                                    sleep(Duration::from_millis(200)).await;
+                                    continue;
+                                }
+                                Err(e) => return Err(sodashitsu_tui::view::Error::Connection(e)),
                             }
-                        })
-                        .await
-                        .map_err(|_| sodashitsu_tui::view::Error::ReconnectTimeout)?
-                        .map_err(|_| sodashitsu_tui::view::Error::ReconnectTimeout)?;
-                        let next_tab = next_local
-                            .endpoint
-                            .initial_tab(next_local.credential.expose(), &cwd, &shell)
-                            .await
-                            .map_err(sodashitsu_tui::view::Error::Connection)?;
-                        Ok::<_, sodashitsu_tui::view::Error>((next_local, next_tab))
-                    } => res,
+                        }
+                    }) => match res {
+                        Ok(inner) => inner,
+                        Err(_) => Err(sodashitsu_tui::view::Error::ReconnectTimeout),
+                    },
                 };
                 match reattach {
                     Ok((next_local, next_tab)) => {

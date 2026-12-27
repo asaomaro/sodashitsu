@@ -284,6 +284,7 @@ fn new_viewer<'a>(
         last_click: None,
         pending_initial_pty_sync: true,
         last_pty_resize: std::collections::BTreeMap::new(),
+        last_spinner_tick: Instant::now(),
     }
 }
 
@@ -398,6 +399,7 @@ struct Viewer<'a> {
     last_click: Option<(Uuid, crate::scrollback::CellPos, Instant, u8)>,
     pending_initial_pty_sync: bool,
     last_pty_resize: std::collections::BTreeMap<Uuid, (Uuid, u16, u16, Instant)>,
+    last_spinner_tick: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1727,7 +1729,7 @@ impl Viewer<'_> {
             let spinner_due = (self.connection.has_working_agent()
                 && self.context_menu.is_none()
                 && matches!(self.browse, BrowsePhase::Off))
-            .then(|| Instant::now() + Duration::from_millis(120));
+            .then(|| self.last_spinner_tick + Duration::from_millis(120));
             let event = tokio::select! {
                 biased;
                 _ = self.signals.stop.wait() => return Ok(Exit::Signal),
@@ -1850,7 +1852,11 @@ impl Viewer<'_> {
                 }
                 Event::Socket(TabEvent::MetadataChanged) => {
                     self.observe_workspace_owner();
-                    self.redraw().await?
+                    let exit = self.redraw().await?;
+                    if exit.is_none() {
+                        self.sync_pty_sizes_to_tui().await;
+                    }
+                    exit
                 }
                 Event::Socket(TabEvent::FileChanged) => None,
                 Event::Socket(TabEvent::WaitingChanged) => {
@@ -2165,8 +2171,9 @@ impl Viewer<'_> {
             .iter()
             .map(|r| r.target.pane_id)
             .collect();
+        self.last_spinner_tick = Instant::now();
         let mut out = String::with_capacity(2048);
-        out.push_str("\x1b[?2026h\x1b7\x1b[?25l");
+        out.push_str("\x1b7\x1b[?25l");
         if let Some(sb) = sidebar_area {
             let sidebar_panes = self.sidebar_pane_entries();
             paint_sidebar(
@@ -2195,7 +2202,9 @@ impl Viewer<'_> {
             }
             let title = self.pane_heading_text(entry.pane);
             let focused = self.active == Some(entry.pane);
-            let body = entry.area.pane_body();
+            let body = entry
+                .area
+                .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
             let cropped = self
                 .panes
                 .get(&entry.pane)
@@ -2203,7 +2212,11 @@ impl Viewer<'_> {
                 .is_some_and(|s| s.header.cols > body.width || s.header.rows > body.height);
             pane_frame_heading(&mut out, entry.area, &title, focused, zoomed, state, cropped);
         }
-        out.push_str("\x1b8\x1b[?25h\x1b[?2026l");
+        if self.native_cursor() {
+            out.push_str("\x1b8\x1b[?25h");
+        } else {
+            out.push_str("\x1b8");
+        }
         self.write(&out, None).await
     }
 
@@ -2235,7 +2248,9 @@ impl Viewer<'_> {
             .iter()
             .filter_map(|entry| {
                 let pane = self.panes.get(&entry.pane)?;
-                let body = entry.area.pane_body();
+                let body = entry
+                    .area
+                    .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
                 if body.width < 2 || body.height < 2 || body.width > 4096 || body.height > 4096 {
                     return None;
                 }
@@ -4737,7 +4752,9 @@ impl Viewer<'_> {
                     .get(&entry.pane)
                     .copied()
             };
-            let body = entry.area.pane_body();
+            let body = entry
+                .area
+                .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
             let cropped = self.panes.get(&entry.pane).and_then(|p| p.projection.current()).is_some_and(|s| {
                 s.header.cols > body.width || s.header.rows > body.height
             });
@@ -6685,7 +6702,9 @@ impl Viewer<'_> {
                         .get(&entry.pane)
                         .copied()
                 };
-                let body = entry.area.pane_body();
+                let body = entry
+                    .area
+                    .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
                 let cropped = self.panes.get(&entry.pane).and_then(|p| p.projection.current()).is_some_and(|s| {
                     s.header.cols > body.width || s.header.rows > body.height
                 });

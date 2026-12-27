@@ -1893,6 +1893,8 @@ async fn get_reported_metadata(
     Json(json!({ "items": items })).into_response()
 }
 
+static METADATA_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
 async fn report_metadata(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -1901,6 +1903,7 @@ async fn report_metadata(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let _guard = METADATA_LOCK.get_or_init(|| Mutex::new(())).lock();
     let key = body
         .get("paneId")
         .or_else(|| body.get("workspaceId"))

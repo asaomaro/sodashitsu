@@ -1946,7 +1946,14 @@ impl TabConnection {
                                 }
                             }
                             Err(_) => {
-                                self.agent_display_unsupported = true;
+                                let unsupported = text.contains("\"method_not_found\"")
+                                    || text.contains("\"unsupported\"")
+                                    || text.contains("\"unknown_method\"");
+                                if unsupported {
+                                    self.agent_display_unsupported = true;
+                                } else {
+                                    self.agent_display_targets.clear();
+                                }
                             }
                         }
                         continue;
