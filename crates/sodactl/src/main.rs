@@ -188,11 +188,29 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
 }
 
 fn main() -> ExitCode {
-    let mut args: Vec<_> = env::args_os().skip(1).collect();
+    let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
         println!("sodactl {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    // Extract global `--token <TOKEN>` before `--` (TS `sodactl --token` parity).
+    let mut filtered = Vec::with_capacity(args.len());
+    let mut after_sep = false;
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        if !after_sep && arg == "--" {
+            after_sep = true;
+            filtered.push(arg);
+        } else if !after_sep && arg == "--token" {
+            let Some(val) = it.next().and_then(|v| v.into_string().ok()) else {
+                return handle_result(Err(Failure::input("--token requires a value")));
+            };
+            client::set_cli_token(val);
+        } else {
+            filtered.push(arg);
+        }
+    }
+    let mut args = filtered;
     if args.len() >= 3 && args[0] == "--machine" {
         let machine_flag = args[0].clone();
         let machine_val = args[1].clone();

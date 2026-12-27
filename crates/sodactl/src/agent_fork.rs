@@ -34,11 +34,13 @@ impl Options {
         let mut first_notice = false;
         let mut timeout = None;
         let mut no_wait = false;
+        let mut no_note = false;
         let mut json = false;
         let mut args = args.iter();
         while let Some(arg) = args.next() {
             match arg.to_str() {
                 Some("--no-wait") if !no_wait => no_wait = true,
+                Some("--no-note") if !no_note => no_note = true,
                 Some("--first-notice") if !first_notice => first_notice = true,
                 Some("--json") if !json => json = true,
                 Some("--worktree") if worktree.is_none() => {

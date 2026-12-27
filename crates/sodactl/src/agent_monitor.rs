@@ -26,7 +26,7 @@ const OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 
 enum Action {
     List,
-    Read(AgentSelector, Option<usize>),
+    Read(AgentSelector, Option<usize>, bool),
     Explain(AgentSelector),
     Wait(AgentSelector, Vec<State>, u64),
 }
@@ -81,12 +81,15 @@ impl Command {
             None
         };
         let mut raw_until: Vec<String> = Vec::new();
+        let mut raw_output = false;
         let mut pair_args: Vec<OsString> = Vec::new();
         let mut rest = args.get(offset..).ok_or_else(invalid)?.iter();
         while let Some(arg) = rest.next() {
             if arg == "--until" {
                 let v = rest.next().and_then(|s| s.to_str()).ok_or_else(invalid)?;
                 raw_until.push(v.to_owned());
+            } else if arg == "--raw" && operation == "read" && !raw_output {
+                raw_output = true;
             } else {
                 pair_args.push(arg.clone());
                 pair_args.push(rest.next().ok_or_else(invalid)?.clone());
@@ -116,6 +119,7 @@ impl Command {
                         .remove("--lines")
                         .map(|v| number(v, 500).map(|n| n as usize))
                         .transpose()?,
+                    raw_output,
                 )
             }
             "explain" => {
@@ -333,13 +337,16 @@ async fn execute(command: Command, deadline: Instant) -> Result<Vec<u8>, Failure
             }
             json!({"version":1,"agents":agents})
         }
-        Action::Read(selector, lines) => {
+        Action::Read(selector, lines, raw) => {
             let (target, fixed) = agent_names::resolve(&mut socket, &selector, deadline).await?;
             let started = Instant::now();
             let first = agent(observe(&server, target).await?, fixed)?;
             let screen = get_screen(&server, target, lines).await?;
             tokio::time::sleep_until(started + Duration::from_millis(250)).await;
             agent(observe(&server, target).await?, Some(first.id()))?;
+            if raw {
+                return Ok(screen.join("\n").into_bytes());
+            }
             json!({"version":1,"workspace_id":target.workspace_id(),"pane_id":target.pane_id(),"run_id":target.run_id(),"agent_id":first.id(),"screen":screen})
         }
         Action::Explain(selector) => {
@@ -387,7 +394,7 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
             error("AgentWaitTimeout", "agent wait timed out"),
         ),
         Action::List => (Duration::from_secs(30), unavailable()),
-        Action::Read(_, _) | Action::Explain(_) => (Duration::from_secs(10), unavailable()),
+        Action::Read(_, _, _) | Action::Explain(_) => (Duration::from_secs(10), unavailable()),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
