@@ -351,6 +351,52 @@ impl Endpoint {
     }
 
     #[cfg(target_os = "linux")]
+    pub(crate) async fn resize_pane(
+        &self,
+        session: &str,
+        connection_id: Uuid,
+        pane_id: Uuid,
+        run_id: Uuid,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), Error> {
+        if self.remote.is_some() {
+            return Err(Error::RemoteUnsupported);
+        }
+        if self.local.is_none() {
+            return Err(Error::Address);
+        }
+        loopback::validate_session(session)?;
+        let path = format!("/api/v1/panes/{pane_id}/resize");
+        let body = serde_json::to_vec(&serde_json::json!({
+            "cols": cols,
+            "rows": rows,
+            "pixel_width": 0,
+            "pixel_height": 0,
+        }))
+        .map_err(|_| Error::Protocol)?;
+        let request = self
+            .request(&path, session)
+            .method(hyper::Method::POST)
+            .header(header::ORIGIN, format!("http://{}", self.address()))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("Soda-Connection-Id", connection_id.to_string())
+            .header("Soda-Run-Id", run_id.to_string())
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|_| Error::Protocol)?;
+        let response = timeout(OPEN_DEADLINE, self.send(request))
+            .await
+            .map_err(|_| Error::Transport)??;
+        let status = response.status();
+        let _ = bounded_body(response).await;
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(Error::Protocol)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn local_json_post(
         &self,
         path: &str,

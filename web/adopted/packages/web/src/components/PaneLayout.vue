@@ -178,12 +178,13 @@ function remeasureAfterPaint():void {
     measurementFrame=requestAnimationFrame(()=>{measurementFrame=null;if(mounted)resizeCommit.schedule();});
   });
 }
-function onVisible():void {if(!document.hidden)remeasureAfterPaint();}
+function onVisible():void {if(!document.hidden){viewSync?.invalidateLastPayload();remeasureAfterPaint();}}
+function onWindowFocus():void {if(!document.hidden){viewSync?.invalidateLastPayload();remeasureAfterPaint();}}
 onMounted(() => {
   mounted = true;
   commitView();
   remeasureAfterPaint();
-  if(isRoot&&props.followResize){document.addEventListener("visibilitychange",onVisible);void document.fonts?.ready.then(()=>{if(mounted)remeasureAfterPaint();});}
+  if(isRoot&&props.followResize){document.addEventListener("visibilitychange",onVisible);window.addEventListener("focus",onWindowFocus);void document.fonts?.ready.then(()=>{if(mounted)remeasureAfterPaint();});}
   if (isRoot && viewSync) detachCommitter = viewSync.attachCommitter(() => void nextTick(()=>{commitView();remeasureAfterPaint();}));
 });
 onUpdated(commitView);
@@ -191,6 +192,7 @@ onBeforeUnmount(() => {
   mounted = false;
   if(measurementFrame!==null)cancelAnimationFrame(measurementFrame);
   document.removeEventListener("visibilitychange",onVisible);
+  window.removeEventListener("focus",onWindowFocus);
   detachCommitter?.();
   detachCommitter = null;
   resizeObserver?.disconnect();

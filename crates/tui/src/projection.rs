@@ -141,7 +141,7 @@ pub(crate) struct Begin {
     #[serde(deserialize_with = "Deserialize::deserialize")]
     base_sequence: Option<String>,
     pub(crate) cols: usize,
-    rows: usize,
+    pub(crate) rows: usize,
     pub(crate) normal: Buffer,
     pub(crate) alternate: Buffer,
     alternate_active: bool,

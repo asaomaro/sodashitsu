@@ -210,6 +210,41 @@ fn collect_dividers(tree: &Layout, area: Area, out: &mut Vec<Divider>) {
     }
 }
 
+/// Find the innermost enclosing split of `pane_id` matching `direction`, returning `(split_id, ratio)`.
+pub(crate) fn find_enclosing_split(
+    tree: &Layout,
+    pane_id: Uuid,
+    direction: Direction,
+) -> Option<(Uuid, f64)> {
+    fn contains(tree: &Layout, pane_id: Uuid) -> bool {
+        match tree {
+            Layout::Pane { pane_id: id } => *id == pane_id,
+            Layout::Split { first, second, .. } => {
+                contains(first, pane_id) || contains(second, pane_id)
+            }
+        }
+    }
+    match tree {
+        Layout::Pane { .. } => None,
+        Layout::Split {
+            id,
+            direction: dir,
+            ratio,
+            first,
+            second,
+        } => {
+            let child = if contains(first, pane_id) {
+                find_enclosing_split(first, pane_id, direction)
+            } else if contains(second, pane_id) {
+                find_enclosing_split(second, pane_id, direction)
+            } else {
+                return None;
+            };
+            child.or_else(|| (*dir == direction).then_some((*id, *ratio)))
+        }
+    }
+}
+
 pub(crate) fn arrange(layout: &Layout, zoom: Option<Uuid>, size: Size) -> Vec<PaneBox> {
     let area = Area {
         column: 0,

@@ -171,11 +171,16 @@ impl ExtendedKey {
                         | '\t'
                         | '\r'
                         | '\x1b'
+                        | 'b'
+                        | 'e'
                         | 'n'
                         | 'p'
                         | 'u'
                         | 'd'
                         | 'r'
+                        | 'R'
+                        | 'L'
+                        | 'W'
                         | 'z'
                         | 'v'
                         | '-'
@@ -185,7 +190,7 @@ impl ExtendedKey {
                         | 'l'
                         | 'O'
                         | '0'..='9'
-                ) | (SHIFT, '\t' | 'o' | 'O')
+                ) | (SHIFT, '\t' | 'o' | 'O' | 'l' | 'L' | 'r' | 'R' | 'w' | 'W')
                     | (CONTROL, 'b' | 'B' | 'n' | 'N' | 'v' | 'V')
             ),
         }

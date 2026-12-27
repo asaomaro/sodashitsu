@@ -280,7 +280,10 @@ fn new_viewer<'a>(
         pane_drag: None,
         tab_drag: None,
         context_menu: None,
+        modal_mode: ModalMode::Normal,
         last_click: None,
+        pending_initial_pty_sync: true,
+        last_pty_resize: std::collections::BTreeMap::new(),
     }
 }
 
@@ -391,7 +394,17 @@ struct Viewer<'a> {
     pane_drag: Option<PaneDrag>,
     tab_drag: Option<TabDrag>,
     context_menu: Option<ContextMenuState>,
+    modal_mode: ModalMode,
     last_click: Option<(Uuid, crate::scrollback::CellPos, Instant, u8)>,
+    pending_initial_pty_sync: bool,
+    last_pty_resize: std::collections::BTreeMap<Uuid, (Uuid, u16, u16, Instant)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModalMode {
+    Normal,
+    Resize,
+    Navigate,
 }
 
 #[derive(Clone, Copy)]
@@ -1136,6 +1149,8 @@ impl Viewer<'_> {
         self.divider_drag = None;
         self.pane_drag = None;
         self.tab_drag = None;
+        self.pending_initial_pty_sync = true;
+        self.last_pty_resize.clear();
         self.connection_epoch = Uuid::new_v4();
         self.observe_workspace_owner();
         self.retire_readiness_watch();
@@ -1785,7 +1800,11 @@ impl Viewer<'_> {
                             .await
                             .map_err(|_| Error::TerminalIo)?;
                     }
-                    self.redraw().await?
+                    let exit = self.redraw().await?;
+                    if exit.is_none() && resized {
+                        self.sync_pty_sizes_to_tui().await;
+                    }
+                    exit
                 }
                 Event::WaitingDecisionExpired => {
                     self.connection.expire_waiting_decision();
@@ -1853,7 +1872,14 @@ impl Viewer<'_> {
                 Event::Socket(TabEvent::InputReply(reply)) => {
                     self.handle_input_reply(reply).await?
                 }
-                Event::Socket(TabEvent::Confirmed(stamp)) => self.present(stamp).await?,
+                Event::Socket(TabEvent::Confirmed(stamp)) => {
+                    let exit = self.present(stamp).await?;
+                    if exit.is_none() && self.pending_initial_pty_sync {
+                        self.pending_initial_pty_sync = false;
+                        self.sync_pty_sizes_to_tui().await;
+                    }
+                    exit
+                }
                 Event::Socket(TabEvent::Frame(target, kind, text)) => {
                     self.invalidate_frame();
                     let pane = self
@@ -2096,7 +2122,9 @@ impl Viewer<'_> {
                         || mouse.kind == crate::input::scrollback::MouseKind::Down
                             && mouse.button == 0)
             }
-            Action::Key(_) if self.context_menu.is_some() => true,
+            Action::Key(_) if self.context_menu.is_some() || self.modal_mode != ModalMode::Normal => {
+                true
+            }
             Action::Key(_) | Action::Paste(_) | Action::Clipboard
                 if matches!(&self.browse, BrowsePhase::Open(session) if session.wheel_view) =>
             {
@@ -2138,8 +2166,60 @@ impl Viewer<'_> {
         self.write(&heading, None).await
     }
 
+    async fn sync_pty_sizes_to_tui(&mut self) {
+        if self.signals.remote {
+            return;
+        }
+        let connection_id = self.connection.management_connection_id();
+        let now = Instant::now();
+        let targets: Vec<(Uuid, Uuid, u16, u16)> = self
+            .boxes
+            .iter()
+            .filter_map(|entry| {
+                let pane = self.panes.get(&entry.pane)?;
+                let body = entry.area.pane_body();
+                if body.width < 2 || body.height < 2 || body.width > 4096 || body.height > 4096 {
+                    return None;
+                }
+                if body.width.saturating_mul(body.height) > 1_000_000 {
+                    return None;
+                }
+                let cols = body.width as u16;
+                let rows = body.height as u16;
+                if let Some(current) = pane.projection.current()
+                    && current.header.cols == usize::from(cols)
+                    && current.header.rows == usize::from(rows)
+                {
+                    return None;
+                }
+                if let Some(&(last_run, last_cols, last_rows, at)) =
+                    self.last_pty_resize.get(&entry.pane)
+                    && last_run == pane.target.run_id
+                    && last_cols == cols
+                    && last_rows == rows
+                    && now.duration_since(at) < Duration::from_millis(200)
+                {
+                    return None;
+                }
+                Some((entry.pane, pane.target.run_id, cols, rows))
+            })
+            .collect();
+        for (pane_id, run_id, cols, rows) in targets {
+            self.last_pty_resize
+                .insert(pane_id, (run_id, cols, rows, Instant::now()));
+            let _ = self
+                .endpoint
+                .resize_pane(self.session, connection_id, pane_id, run_id, cols, rows)
+                .await;
+        }
+    }
+
     fn current_mode_badge(&self) -> Option<&'static str> {
-        if matches!(&self.browse, BrowsePhase::Open(session) if !session.wheel_view) {
+        if self.modal_mode == ModalMode::Resize {
+            Some("RESIZE")
+        } else if self.modal_mode == ModalMode::Navigate {
+            Some("NAVIGATE")
+        } else if matches!(&self.browse, BrowsePhase::Open(session) if !session.wheel_view) {
             Some("COPY")
         } else if self
             .signals
@@ -2218,8 +2298,25 @@ impl Viewer<'_> {
                 let exit = self.redraw().await?;
                 if exit.is_none() {
                     self.resume_input()?;
+                    self.sync_pty_sizes_to_tui().await;
                 }
                 return Ok(exit);
+            }
+            Action::EnterResizeMode => {
+                self.modal_mode = if self.modal_mode == ModalMode::Resize {
+                    ModalMode::Normal
+                } else {
+                    ModalMode::Resize
+                };
+                return self.redraw_after_action().await;
+            }
+            Action::EnterNavigateMode => {
+                self.modal_mode = if self.modal_mode == ModalMode::Navigate {
+                    ModalMode::Normal
+                } else {
+                    ModalMode::Navigate
+                };
+                return self.redraw_after_action().await;
             }
             Action::FocusChanged(focused) => {
                 let cleared_pane_drag = !focused
@@ -2240,6 +2337,9 @@ impl Viewer<'_> {
                 {
                     let seq: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
                     input.enqueue_focus_bytes(seq);
+                }
+                if focused {
+                    self.sync_pty_sizes_to_tui().await;
                 }
                 if cleared_pane_drag {
                     return self.redraw_after_action().await;
@@ -2310,6 +2410,110 @@ impl Viewer<'_> {
             }
             Action::Mouse(_) if self.file_active() => return Ok(None),
             Action::Mouse(mouse) => return self.handle_mouse(mouse).await,
+            Action::Key(bytes) if self.modal_mode == ModalMode::Resize => {
+                let step = match bytes.as_slice() {
+                    b"h" | b"\x1b[D" | b"\x1bOD" => {
+                        Some((sodashitsu_domain::Direction::Right, -0.05_f64))
+                    }
+                    b"l" | b"\x1b[C" | b"\x1bOC" => {
+                        Some((sodashitsu_domain::Direction::Right, 0.05_f64))
+                    }
+                    b"k" | b"\x1b[A" | b"\x1bOA" => {
+                        Some((sodashitsu_domain::Direction::Down, -0.05_f64))
+                    }
+                    b"j" | b"\x1b[B" | b"\x1bOB" => {
+                        Some((sodashitsu_domain::Direction::Down, 0.05_f64))
+                    }
+                    b"\x1b" | b"\r" | b"\n" | b"r" | b"q" | b"\x03" => {
+                        self.modal_mode = ModalMode::Normal;
+                        return self.redraw_after_action().await;
+                    }
+                    _ => return Ok(None),
+                };
+                if let Some((dir, delta)) = step
+                    && let Some(active) = self.active
+                    && let Some((split_id, ratio)) = crate::tab_layout::find_enclosing_split(
+                        &self.connection.selection.layout,
+                        active,
+                        dir,
+                    )
+                {
+                    let next_ratio = (ratio + delta).clamp(0.1, 0.9);
+                    let payload = serde_json::json!({
+                        "op": "resize_split",
+                        "split_id": split_id,
+                        "ratio": next_ratio,
+                    });
+                    let _ = self.endpoint.tui_layout_drag(self.session, &payload).await;
+                }
+                return Ok(None);
+            }
+            Action::Key(bytes) if self.modal_mode == ModalMode::Navigate => {
+                match bytes.as_slice() {
+                    b"\x1b[A" | b"\x1bOA" | b"K" => {
+                        let workspaces = &self.connection.selection.workspaces;
+                        if let Some(pos) = workspaces
+                            .iter()
+                            .position(|(id, _)| *id == self.connection.selection.scope.workspace)
+                            && !workspaces.is_empty()
+                        {
+                            let next = (pos + workspaces.len() - 1) % workspaces.len();
+                            let ws_id = workspaces[next].0;
+                            if ws_id != self.connection.selection.scope.workspace {
+                                return self.switch_to(Destination::Workspace(ws_id)).await;
+                            }
+                        }
+                        return Ok(None);
+                    }
+                    b"\x1b[B" | b"\x1bOB" | b"J" => {
+                        let workspaces = &self.connection.selection.workspaces;
+                        if let Some(pos) = workspaces
+                            .iter()
+                            .position(|(id, _)| *id == self.connection.selection.scope.workspace)
+                            && !workspaces.is_empty()
+                        {
+                            let next = (pos + 1) % workspaces.len();
+                            let ws_id = workspaces[next].0;
+                            if ws_id != self.connection.selection.scope.workspace {
+                                return self.switch_to(Destination::Workspace(ws_id)).await;
+                            }
+                        }
+                        return Ok(None);
+                    }
+                    b"h" | b"\x1b[D" | b"\x1bOD" => {
+                        self.signals.pane_direction = Some(crate::navigation::PaneDirection::Left);
+                        return Ok(None);
+                    }
+                    b"l" | b"\x1b[C" | b"\x1bOC" => {
+                        self.signals.pane_direction = Some(crate::navigation::PaneDirection::Right);
+                        return Ok(None);
+                    }
+                    b"k" => {
+                        self.signals.pane_direction = Some(crate::navigation::PaneDirection::Up);
+                        return Ok(None);
+                    }
+                    b"j" => {
+                        self.signals.pane_direction = Some(crate::navigation::PaneDirection::Down);
+                        return Ok(None);
+                    }
+                    b"z" | b"b" => {
+                        let _ = crate::screen::toggle_sidebar();
+                        let exit = self.redraw_after_action().await?;
+                        if exit.is_none() {
+                            self.sync_pty_sizes_to_tui().await;
+                        }
+                        return Ok(exit);
+                    }
+                    b"\x1b" | b"\r" | b"\n" | b"e" | b"q" | b"\x03" => {
+                        self.modal_mode = ModalMode::Normal;
+                        return self.redraw_after_action().await;
+                    }
+                    _ => return Ok(None),
+                }
+            }
+            Action::Paste(_) | Action::Clipboard if self.modal_mode != ModalMode::Normal => {
+                return Ok(None);
+            }
             Action::Key(bytes) if self.context_menu.is_some() => {
                 if let Some(mut menu) = self.context_menu {
                     let count = menu.kind.items().len().max(1);
@@ -3239,6 +3443,7 @@ impl Viewer<'_> {
                         let exit = self.redraw().await?;
                         if exit.is_none() {
                             self.resume_input()?;
+                            self.sync_pty_sizes_to_tui().await;
                         }
                         return Ok(exit);
                     }
@@ -4801,6 +5006,8 @@ impl Viewer<'_> {
         self.divider_drag = None;
         self.pane_drag = None;
         self.tab_drag = None;
+        self.pending_initial_pty_sync = true;
+        self.last_pty_resize.clear();
         if let Some(upload) = self.clipboard.take() {
             upload.job.cancel().await;
         }

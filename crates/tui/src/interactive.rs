@@ -685,7 +685,11 @@ impl Interactive {
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
-                Action::EditTab(_) | Action::FocusChanged(_) | Action::ToggleSidebar => (),
+                Action::EditTab(_)
+                | Action::FocusChanged(_)
+                | Action::ToggleSidebar
+                | Action::EnterResizeMode
+                | Action::EnterNavigateMode => (),
             }
         }
         None
@@ -1099,7 +1103,7 @@ mod tests {
 
     #[test]
     fn local_work_opener_is_isolated_and_requires_local_tabs() {
-        for opener in [&b"\x02b"[..], &b"\x02\x1b[98u"[..]] {
+        for opener in [&b"\x02L"[..], &b"\x02\x1b[108;2u"[..]] {
             let mut input = Interactive::new();
             input.enable_workspace_tabs();
             input.ready(&crate::input::test_modes(false, false, false), 0);
@@ -1115,7 +1119,7 @@ mod tests {
         }
         let mut fixed = Interactive::new();
         fixed.ready(&crate::input::test_modes(false, false, false), 0);
-        assert!(fixed.read(b"\x02b").is_none());
+        assert!(fixed.read(b"\x02L").is_none());
         assert!(fixed.take().is_none());
     }
 

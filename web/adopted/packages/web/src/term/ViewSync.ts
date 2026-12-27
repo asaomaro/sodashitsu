@@ -128,6 +128,15 @@ export class ViewSync {
   }
 
   /**
+   * 次に `commit` が呼ばれたとき、前回と同じ寸法でも `client.view` を送り直す。
+   * TUI 等の別クライアントがアクティブになって PTY 寸法を変更した後、このブラウザウィンドウが
+   * 再度アクティブになったときに PTY をこのウィンドウの寸法へ戻すために使う。
+   */
+  invalidateLastPayload(): void {
+    this.lastPayload = "";
+  }
+
+  /**
    * root の `PaneLayout` が、今の表示で commit し直す関数を付ける（mount 時。D107）。外す関数を返す（unmount 時）。
    * 付いていない間（ログイン画面・切り離し画面・表示する tab が無い）は、後で `PaneLayout` が mount したときの commit が同じ役を果たす。
    */

@@ -61,6 +61,8 @@ pub(crate) enum Action {
     TabManagement(TabManagementKey),
     FocusChanged(bool),
     ToggleSidebar,
+    EnterResizeMode,
+    EnterNavigateMode,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -842,7 +844,7 @@ fn route_key(
                 b"[" if tab_action_allowed => Some(Action::BrowseOpen),
                 b"u" if tab_action_allowed => Some(Action::Workspace(WorkspaceKey::Open)),
                 b"w" if tab_action_allowed => Some(Action::LocalWorkspace(LocalWorkspaceKey::Open)),
-                b"W" if tab_action_allowed => Some(Action::LocalWork(LocalWorkspaceKey::Open)),
+                b"L" if tab_action_allowed => Some(Action::LocalWork(LocalWorkspaceKey::Open)),
                 b"i" if tab_action_allowed => {
                     Some(Action::LocalInspection(LocalWorkspaceKey::Open))
                 }
@@ -858,7 +860,9 @@ fn route_key(
                 b"g" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
                     ToolsPanelKind::Goto,
                 ))),
-                b"r" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
+                b"r" if tab_action_allowed => Some(Action::EnterResizeMode),
+                b"e" if tab_action_allowed => Some(Action::EnterNavigateMode),
+                b"R" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(
                     ToolsPanelKind::Monitor,
                 ))),
                 b"$" if tab_action_allowed => Some(Action::ToolsPanel(ToolsPanelKey::Open(

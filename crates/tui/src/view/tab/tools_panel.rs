@@ -451,7 +451,7 @@ impl PanelState {
             let label = match kind {
                 ToolsPanelKind::Help => "1:ヘルプ(?)",
                 ToolsPanelKind::Goto => "2:移動(g)",
-                ToolsPanelKind::Monitor => "3:監視(r)",
+                ToolsPanelKind::Monitor => "3:監視(R)",
                 ToolsPanelKind::Usage => "4:利用状況($)",
                 ToolsPanelKind::Settings => "5:設定(s)",
                 ToolsPanelKind::Conversation => "6:会話(C)",
