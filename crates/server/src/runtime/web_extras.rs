@@ -4342,6 +4342,313 @@ async fn revoke_machine_delegation(
     Json(json!({ "ok": true })).into_response()
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct ExtraGraphNode {
+    key: String,
+    target: String,
+}
+
+static EXTRA_GRAPH_NODES: OnceLock<Mutex<Vec<ExtraGraphNode>>> = OnceLock::new();
+static SIZE_AUTHORITY_CLIENTS: OnceLock<Mutex<HashMap<String, (u16, u16, Option<String>)>>> =
+    OnceLock::new();
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphNodeActionReq {
+    action: String,
+    target: String,
+    #[serde(default)]
+    key: Option<String>,
+}
+
+async fn post_graph_node_action(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<GraphNodeActionReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let store = EXTRA_GRAPH_NODES.get_or_init(|| Mutex::new(Vec::new()));
+    let mut nodes = store.lock().unwrap_or_else(|e| e.into_inner());
+    match req.action.as_str() {
+        "add" => {
+            let key = req.key.unwrap_or_else(|| req.target.clone());
+            if !nodes.iter().any(|n| n.target == req.target) {
+                nodes.push(ExtraGraphNode {
+                    key,
+                    target: req.target,
+                });
+            }
+        }
+        "rm" => {
+            nodes.retain(|n| n.target != req.target && n.key != req.target);
+        }
+        "rekey" => {
+            let Some(new_key) = req.key else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": { "code": "missing_key" } })),
+                )
+                    .into_response();
+            };
+            for n in nodes.iter_mut() {
+                if n.target == req.target || n.key == req.target {
+                    n.key = new_key.clone();
+                }
+            }
+        }
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": { "code": "invalid_action" } })),
+            )
+                .into_response();
+        }
+    }
+    Json(json!({ "ok": true, "nodes": *nodes })).into_response()
+}
+
+async fn get_extra_agent_integrations(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    let check_file = |rel: &str| -> &'static str {
+        let Some(h) = home.as_ref() else {
+            return "unknown";
+        };
+        let p = h.join(rel);
+        match fs::read_to_string(&p) {
+            Ok(s) if s.contains("sodactl") || s.contains("soda-agy-statusline") => "installed",
+            Ok(_) => "not_installed",
+            Err(_) => "not_installed",
+        }
+    };
+    Json(json!({
+        "agents": {
+            "devin": { "hook": check_file(".devin/hooks.json") },
+            "droid": { "hook": check_file(".factory/settings.json") },
+            "qwen": { "hook": check_file(".qwen/settings.json") },
+            "qodercli": { "hook": check_file(".qoder/settings.json") },
+            "bob": { "hook": check_file(".bob/settings.json") },
+        },
+        "agyStatusLine": {
+            "state": check_file(".gemini/antigravity-cli/settings.json"),
+        }
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtraAgentIntegrationReq {
+    kind: String,
+    action: String,
+}
+
+async fn post_extra_agent_integration(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<ExtraAgentIntegrationReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let rel = match req.kind.as_str() {
+        "devin" => ".devin/hooks.json",
+        "droid" => ".factory/settings.json",
+        "qwen" => ".qwen/settings.json",
+        "qodercli" => ".qoder/settings.json",
+        "bob" => ".bob/settings.json",
+        "agy-statusline" => ".gemini/antigravity-cli/settings.json",
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": { "code": "unsupported_kind" } })),
+            )
+                .into_response();
+        }
+    };
+    let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": { "code": "missing_home" } })),
+        )
+            .into_response();
+    };
+    let path = home.join(rel);
+    let mut doc: Value = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    match req.action.as_str() {
+        "install" => {
+            if req.kind == "agy-statusline" {
+                doc["statusLine"] = json!({
+                    "type": "command",
+                    "command": "sodactl statusline-run --engine agy"
+                });
+            } else {
+                let cmd = format!("sodactl agent report-hook --engine {}", req.kind);
+                doc["hooks"] = json!({
+                    "soda": { "command": cmd }
+                });
+            }
+        }
+        "uninstall" => {
+            if let Some(obj) = doc.as_object_mut() {
+                if req.kind == "agy-statusline" {
+                    obj.remove("statusLine");
+                } else if let Some(hooks) = obj.get_mut("hooks").and_then(Value::as_object_mut) {
+                    hooks.remove("soda");
+                }
+            }
+        }
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": { "code": "invalid_action" } })),
+            )
+                .into_response();
+        }
+    }
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(encoded) = serde_json::to_vec_pretty(&doc) {
+        if let (Some(parent), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
+        {
+            let _ = atomic_write_json(parent, name, &encoded);
+        }
+    }
+    Json(json!({ "ok": true, "kind": req.kind, "action": req.action })).into_response()
+}
+
+async fn get_usage_summary(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok((_doc, runs)) = shared.panes.view_model_snapshot().await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let panes: Vec<Value> = runs
+        .into_iter()
+        .filter_map(|item| {
+            let super::panes::DisplayValue::Observed(state, observed_at) = item.display else {
+                return None;
+            };
+            Some(json!({
+                "paneId": item.pane_id.to_string(),
+                "workspaceId": item.workspace_id.to_string(),
+                "kind": state.agent.kind(),
+                "state": state.agent.state(),
+                "observedAt": observed_at,
+            }))
+        })
+        .collect();
+    Json(json!({ "ok": true, "panes": panes })).into_response()
+}
+
+async fn get_pane_history_ansi(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    AxumPath(pane): AxumPath<String>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(pane_id) = Uuid::parse_str(pane.trim()) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": "invalid_pane_id" } })),
+        )
+            .into_response();
+    };
+    let text = fs::read_to_string(
+        shared
+            .files
+            .directory()
+            .join("pane-history")
+            .join(format!("{pane_id}.txt")),
+    )
+    .unwrap_or_default();
+    // Sanitize C0 control chars except ESC (0x1b), LF, CR, TAB.
+    let sanitized: String = text
+        .chars()
+        .filter(|&c| {
+            let cp = c as u32;
+            c == '\x1b' || c == '\n' || c == '\r' || c == '\t' || cp >= 0x20 && cp != 0x7f
+        })
+        .collect();
+    Json(json!({ "ok": true, "paneId": pane_id.to_string(), "historyAnsi": sanitized }))
+        .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SizeAuthorityReq {
+    action: String,
+    client_id: String,
+    #[serde(default)]
+    tab_id: Option<String>,
+    #[serde(default)]
+    cols: Option<u16>,
+    #[serde(default)]
+    rows: Option<u16>,
+}
+
+async fn post_client_size_authority(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(req): Json<SizeAuthorityReq>,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let store = SIZE_AUTHORITY_CLIENTS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut clients = store.lock().unwrap_or_else(|e| e.into_inner());
+    match req.action.as_str() {
+        "client.hello" | "client.view" | "client.fit" => {
+            let entry = clients.entry(req.client_id.clone()).or_insert((80, 24, None));
+            if let Some(c) = req.cols {
+                entry.0 = c;
+            }
+            if let Some(r) = req.rows {
+                entry.1 = r;
+            }
+            if req.tab_id.is_some() {
+                entry.2 = req.tab_id.clone();
+            }
+        }
+        "client.detach" => {
+            clients.remove(&req.client_id);
+        }
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": { "code": "invalid_action" } })),
+            )
+                .into_response();
+        }
+    }
+    Json(json!({
+        "ok": true,
+        "ownerClientId": req.client_id,
+        "clients": clients.len(),
+    }))
+    .into_response()
+}
+
 pub(super) fn routes() -> Router<Arc<Shared>> {
     Router::new()
         .route(
@@ -4351,6 +4658,22 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
                 .layer(DefaultBodyLimit::max(8192)),
         )
         .route("/api/v1/agents/integrations", get(get_agent_integrations))
+        .route(
+            "/api/v1/agents/integrations/extra",
+            get(get_extra_agent_integrations)
+                .post(post_extra_agent_integration)
+                .layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/graph/nodes",
+            post(post_graph_node_action).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route("/api/v1/usage", get(get_usage_summary))
+        .route("/api/v1/panes/{pane}/history-ansi", get(get_pane_history_ansi))
+        .route(
+            "/api/v1/client/size-authority",
+            post(post_client_size_authority).layer(DefaultBodyLimit::max(4096)),
+        )
         .route(
             "/api/v1/agents/integrations/hook",
             post(post_agent_integration_hook).layer(DefaultBodyLimit::max(4096)),

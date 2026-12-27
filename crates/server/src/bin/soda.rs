@@ -579,6 +579,68 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     if let Some((command, options)) = args.split_first()
+        && command == "handoff-preflight"
+    {
+        let state_dir = match options {
+            [flag, dir] if flag == "--state-dir" => {
+                let p = PathBuf::from(dir);
+                if p.is_absolute() { Some(p) } else { None }
+            }
+            [] => {
+                #[cfg(unix)]
+                let dir = std::env::var_os("XDG_STATE_HOME")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+                    .map(|b| b.join("sodashitsu-rust"))
+                    .unwrap_or_else(|| PathBuf::from("/tmp/sodashitsu-rust"));
+                #[cfg(not(unix))]
+                let dir = std::env::var_os("LOCALAPPDATA")
+                    .map(|b| PathBuf::from(b).join("sodashitsu-rust"))
+                    .unwrap_or_else(|| std::env::temp_dir().join("sodashitsu-rust"));
+                Some(dir)
+            }
+            _ => None,
+        };
+        let Some(state_dir) = state_dir else {
+            eprintln!("Usage: soda handoff-preflight [--state-dir ABS]");
+            return ExitCode::from(2);
+        };
+        let serve_info: Option<serde_json::Value> = std::fs::read(state_dir.join("serve.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let pid = serve_info
+            .as_ref()
+            .and_then(|v| v.get("pid"))
+            .and_then(serde_json::Value::as_i64);
+        #[cfg(unix)]
+        let alive = pid.is_some_and(|p| {
+            p > 0 && nix::sys::signal::kill(nix::unistd::Pid::from_raw(p as i32), None).is_ok()
+        });
+        #[cfg(not(unix))]
+        let alive = pid.is_some_and(|p| p > 0);
+        let sock_path = state_dir.join("handoff.sock");
+        let socket_exists = sock_path.exists();
+        let supported = cfg!(target_os = "linux");
+        let can_handoff = supported && alive && socket_exists;
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "supported": supported,
+                "canHandoff": can_handoff,
+                "stateDir": state_dir.to_string_lossy(),
+                "pid": pid,
+                "alive": alive,
+                "socketExists": socket_exists,
+            })
+        );
+        return if can_handoff {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        };
+    }
+    if let Some((command, options)) = args.split_first()
         && command == "handoff"
     {
         let state_dir = match options {

@@ -1,6 +1,7 @@
 //! Bounded, read-only usage statistics and conversation text from agent records.
 pub mod account_cost;
 mod agy;
+pub mod bob;
 pub mod child_usage;
 mod claude;
 mod codex;
