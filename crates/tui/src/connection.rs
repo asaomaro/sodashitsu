@@ -551,7 +551,7 @@ impl Endpoint {
         })
     }
 
-    async fn current_run(&self, pane: Uuid, session: &str) -> Result<Target, Error> {
+    pub(crate) async fn current_run(&self, pane: Uuid, session: &str) -> Result<Target, Error> {
         #[cfg(target_os = "linux")]
         if let Some((_, binding)) = self.remote {
             let path = format!(

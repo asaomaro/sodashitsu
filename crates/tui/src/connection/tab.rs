@@ -413,6 +413,8 @@ pub(crate) struct TabConnection {
     next_id: u32,
     file_lane: super::dropped_file::FileLane,
     agent_display_states: std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
+    agent_display_observed: std::collections::BTreeSet<Uuid>,
+    all_pane_runs: std::collections::BTreeMap<Uuid, (Uuid, Uuid)>,
     agent_display_done_meta: std::collections::BTreeMap<Uuid, (Uuid, Uuid, Uuid, u64)>,
     agent_display_seen_queue: std::collections::VecDeque<(Uuid, Uuid, Uuid, Uuid, u64)>,
     agent_display_seen_pending_id: Option<u32>,
@@ -834,6 +836,28 @@ impl Endpoint {
         } else {
             initial_focus
         };
+        let mut all_pane_runs = std::collections::BTreeMap::new();
+        for (&pane_id, entry) in &subscriptions {
+            all_pane_runs.insert(pane_id, (selection.scope.workspace, entry.target.run_id));
+        }
+        if self.remote.is_none() {
+            'collect_runs: for ws in &document.snapshot().workspaces {
+                for tab in &ws.tabs {
+                    for pane in &tab.panes {
+                        if all_pane_runs.len() >= 64 {
+                            break 'collect_runs;
+                        }
+                        if pane.content.terminal().is_none() || all_pane_runs.contains_key(&pane.id)
+                        {
+                            continue;
+                        }
+                        if let Ok(target) = self.current_run(pane.id, session).await {
+                            all_pane_runs.insert(pane.id, (ws.id, target.run_id));
+                        }
+                    }
+                }
+            }
+        }
         let waiting_labels = waiting::labels(&document, selection.scope.workspace);
         let project_dir = project_dir(&document, selection.scope.workspace)?;
         let label = tab_label(&document, selection.scope)?;
@@ -870,6 +894,8 @@ impl Endpoint {
             next_id: 2,
             file_lane: Default::default(),
             agent_display_states: std::collections::BTreeMap::new(),
+            agent_display_observed: std::collections::BTreeSet::new(),
+            all_pane_runs,
             agent_display_done_meta: std::collections::BTreeMap::new(),
             agent_display_seen_queue: std::collections::VecDeque::new(),
             agent_display_seen_pending_id: None,
@@ -955,6 +981,8 @@ pub(crate) fn test_connection(
         next_id: 2,
         file_lane: Default::default(),
         agent_display_states: std::collections::BTreeMap::new(),
+        agent_display_observed: std::collections::BTreeSet::new(),
+        all_pane_runs: std::collections::BTreeMap::new(),
         agent_display_done_meta: std::collections::BTreeMap::new(),
         agent_display_seen_queue: std::collections::VecDeque::new(),
         agent_display_seen_pending_id: None,
@@ -1149,13 +1177,30 @@ impl TabConnection {
             .any(|state| *state == crate::screen::AgentDisplayState::Working)
     }
 
+    pub(crate) fn is_observed_agent(&self, pane_id: Uuid) -> bool {
+        self.agent_display_observed.contains(&pane_id)
+    }
+
+    pub(crate) fn has_pane_run(&self, pane_id: Uuid) -> bool {
+        self.subscriptions.contains_key(&pane_id) || self.all_pane_runs.contains_key(&pane_id)
+    }
+
+    pub(crate) fn register_pane_run(&mut self, workspace_id: Uuid, pane_id: Uuid, run_id: Uuid) {
+        if self.all_pane_runs.len() < 64 || self.all_pane_runs.contains_key(&pane_id) {
+            self.all_pane_runs.insert(pane_id, (workspace_id, run_id));
+        }
+    }
+
     fn desired_agent_display_targets(&self) -> Vec<(Uuid, Uuid, Uuid)> {
         let ws = self.selection.scope.workspace;
-        let mut targets: Vec<(Uuid, Uuid, Uuid)> = self
-            .subscriptions
-            .values()
-            .filter(|entry| entry.subscribed)
-            .map(|entry| (ws, entry.target.pane_id, entry.target.run_id))
+        let mut by_pane: std::collections::BTreeMap<Uuid, (Uuid, Uuid)> =
+            self.all_pane_runs.clone();
+        for entry in self.subscriptions.values().filter(|entry| entry.subscribed) {
+            by_pane.insert(entry.target.pane_id, (ws, entry.target.run_id));
+        }
+        let mut targets: Vec<(Uuid, Uuid, Uuid)> = by_pane
+            .into_iter()
+            .map(|(pane_id, (ws_id, run_id))| (ws_id, pane_id, run_id))
             .collect();
         targets.sort();
         targets.truncate(64);
@@ -1299,13 +1344,16 @@ impl TabConnection {
                 } else {
                     self.agent_display_done_meta.remove(&pane_id);
                 }
+                if self.agent_display_observed.insert(pane_id) {
+                    changed = true;
+                }
                 Some(resolved)
-            } else if status == "absent" {
-                self.agent_display_done_meta.remove(&pane_id);
-                None
             } else {
                 self.agent_display_done_meta.remove(&pane_id);
-                Some(AgentDisplayState::Unknown)
+                if self.agent_display_observed.remove(&pane_id) {
+                    changed = true;
+                }
+                None
             };
             match next {
                 Some(s) => {
@@ -1951,6 +1999,21 @@ impl TabConnection {
                     // The graph joins names by all three IDs and must observe the
                     // complete document before checking the former tab selection.
                     self.graph_metadata = document.clone();
+                    let live_panes: std::collections::HashSet<Uuid> = document
+                        .snapshot()
+                        .workspaces
+                        .iter()
+                        .flat_map(|ws| ws.tabs.iter())
+                        .flat_map(|tab| tab.panes.iter())
+                        .map(|p| p.id)
+                        .collect();
+                    self.all_pane_runs.retain(|id, _| live_panes.contains(id));
+                    self.agent_display_observed
+                        .retain(|id| live_panes.contains(id));
+                    self.agent_display_states
+                        .retain(|id, _| live_panes.contains(id));
+                    self.agent_display_done_meta
+                        .retain(|id, _| live_panes.contains(id));
                     if self.graph_active {
                         return Ok(TabEvent::MetadataChanged);
                     }

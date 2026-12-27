@@ -1852,6 +1852,7 @@ impl Viewer<'_> {
                 }
                 Event::Socket(TabEvent::MetadataChanged) => {
                     self.observe_workspace_owner();
+                    self.refresh_cross_workspace_runs().await;
                     let exit = self.redraw().await?;
                     if exit.is_none() {
                         self.sync_pty_sizes_to_tui().await;
@@ -2738,7 +2739,40 @@ impl Viewer<'_> {
         }
     }
 
+    async fn refresh_cross_workspace_runs(&mut self) {
+        if self.signals.remote {
+            return;
+        }
+        let missing: Vec<(Uuid, Uuid)> = self
+            .connection
+            .graph_metadata()
+            .snapshot()
+            .workspaces
+            .iter()
+            .flat_map(|ws| {
+                ws.tabs
+                    .iter()
+                    .flat_map(move |tab| tab.panes.iter().map(move |p| (ws.id, p)))
+            })
+            .filter(|(_, p)| p.content.terminal().is_some() && !self.connection.has_pane_run(p.id))
+            .map(|(ws_id, p)| (ws_id, p.id))
+            .take(16)
+            .collect();
+        for (ws_id, pane_id) in missing {
+            if let Ok(target) = self.endpoint.current_run(pane_id, self.session).await {
+                self.connection
+                    .register_pane_run(ws_id, pane_id, target.run_id);
+            }
+        }
+    }
+
     fn sidebar_pane_entries(&self) -> Vec<(Uuid, String)> {
+        let waiting_panes: std::collections::HashSet<Uuid> = self
+            .connection
+            .visible_waiting_rows()
+            .iter()
+            .map(|r| r.target.pane_id)
+            .collect();
         let mut entries: Vec<(Uuid, String)> = Vec::new();
         for ws in &self.connection.graph_metadata().snapshot().workspaces {
             let ws_label = if ws.label.trim().is_empty() {
@@ -2756,6 +2790,11 @@ impl Viewer<'_> {
                     if pane.content.terminal().is_none() {
                         continue;
                     }
+                    if !self.connection.is_observed_agent(pane.id)
+                        && !waiting_panes.contains(&pane.id)
+                    {
+                        continue;
+                    }
                     let label = if let Some(explicit) = pane
                         .label
                         .as_deref()
@@ -2769,13 +2808,6 @@ impl Viewer<'_> {
                     entries.push((pane.id, label));
                 }
             }
-        }
-        if entries.is_empty() {
-            entries = self
-                .boxes
-                .iter()
-                .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
-                .collect();
         }
         entries
     }
