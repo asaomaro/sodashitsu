@@ -1858,6 +1858,7 @@ pub(crate) fn paint_sidebar(
     active_pane: Option<uuid::Uuid>,
     waiting_panes: &[uuid::Uuid],
     agent_states: &std::collections::BTreeMap<uuid::Uuid, AgentDisplayState>,
+    workspace_states: &std::collections::BTreeMap<uuid::Uuid, AgentDisplayState>,
 ) {
     let notification_count = waiting_panes.len();
     use unicode_width::UnicodeWidthChar;
@@ -2115,28 +2116,44 @@ pub(crate) fn paint_sidebar(
                 let idx = spaces_scroll + (r - spaces_start);
                 let (id, label) = &ordered_ws[idx];
                 let active = *id == active_workspace;
-                if active {
-                    output.push_str(pal.active_bg);
-                    output.push_str(pal.fg);
-                    output.push_str("\x1b[1m");
-                } else {
-                    output.push_str(pal.menu_bg);
-                    output.push_str(pal.idle_fg);
-                }
-                let prefix = if label.contains('(') {
-                    if idx + 1 == ordered_ws.len() {
-                        "└ ⎇"
+                let bg = if active { pal.active_bg } else { pal.menu_bg };
+                output.push_str(bg);
+                let ws_state = workspace_states.get(id).copied();
+                if let Some(st) = ws_state {
+                    let glyph = agent_state_glyph(st, current_spinner_frame());
+                    let glyph_fg = agent_state_color(&pal, st);
+                    output.push_str("  ");
+                    output.push_str(glyph_fg);
+                    output.push(glyph);
+                    output.push(' ');
+                    if active {
+                        output.push_str(pal.fg);
+                        output.push_str("\x1b[1m");
                     } else {
-                        "├ ⎇"
+                        output.push_str(pal.idle_fg);
                     }
-                } else if active {
-                    "●"
+                    write_padded(output, label, inner_w.saturating_sub(4));
+                    output.push_str("\x1b[22m");
                 } else {
-                    "○"
-                };
-                let text = format!("  {prefix} {label}");
-                write_padded(output, &text, inner_w);
-                output.push_str("\x1b[22m");
+                    if active {
+                        output.push_str(pal.fg);
+                        output.push_str("\x1b[1m");
+                    } else {
+                        output.push_str(pal.idle_fg);
+                    }
+                    let prefix = if label.contains('(') {
+                        if idx + 1 == ordered_ws.len() {
+                            "└ ⎇"
+                        } else {
+                            "├ ⎇"
+                        }
+                    } else {
+                        " "
+                    };
+                    let text = format!("  {prefix} {label}");
+                    write_padded(output, &text, inner_w);
+                    output.push_str("\x1b[22m");
+                }
             } else if !ordered_ag.is_empty() && r == divider_row && r < body_end {
                 output.push_str(pal.menu_bg);
                 output.push_str(pal.border_fg);

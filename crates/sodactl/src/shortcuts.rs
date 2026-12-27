@@ -19,11 +19,14 @@ Usage:
   sodactl tab close TAB_UUID --url URL [--ca-file ABS]
   sodactl tab rename TAB_UUID LABEL --url URL [--ca-file ABS]
   sodactl pane list|current --url URL [--ca-file ABS]
-  sodactl pane status|start|close|read|observe PANE_UUID --url URL [--ca-file ABS]
+  sodactl pane status|start|close|read|observe|attach PANE_UUID [--follow] --url URL [--ca-file ABS]
   sodactl pane send|input|run|control PANE_UUID TEXT --url URL [--ca-file ABS]
   sodactl pane report-metadata PANE_UUID [JSON] [--source NAME] [--ttl SECONDS] [--clear] [--clear-token TOKEN] [--url URL] [--ca-file ABS]
   sodactl workspace report-metadata WORKSPACE_UUID [JSON] [--source NAME] [--ttl SECONDS] [--clear] [--clear-token TOKEN] [--url URL] [--ca-file ABS]
   sodactl session dump|watch --url URL [--ca-file ABS]
+  sodactl watch --url URL [--ca-file ABS]   (alias for `sodactl session watch`)
+  sodactl machine connections|invite|delegations|request-delegation|confirm-delegation|stop-delegation|pairing-requests|approve-pairing|reject-pairing ...
+  sodactl work requests|accept|reject ...
   sodactl notification list|test --url URL [--ca-file ABS]
   sodactl assistant status|enable|disable|ensure|stop --url URL [--ca-file ABS]
   sodactl desktop status|init|audio|checkpoints|monitors|identity|region|native-helper|mcp --url URL [--ca-file ABS]
@@ -36,7 +39,27 @@ pub(super) fn matches(args: &[OsString]) -> bool {
         return false;
     };
     match first {
-        "snapshot" | "tab" | "notification" | "assistant" | "desktop" | "worktree" | "attach" => true,
+        "snapshot" | "watch" | "tab" | "notification" | "assistant" | "desktop" | "worktree"
+        | "attach" => true,
+        "machine" => args.get(1).and_then(|a| a.to_str()).is_some_and(|sub| {
+            matches!(
+                sub,
+                "connections"
+                    | "invite"
+                    | "delegations"
+                    | "request-delegation"
+                    | "confirm-delegation"
+                    | "stop-delegation"
+                    | "revoke-delegation"
+                    | "pairing-requests"
+                    | "approve-pairing"
+                    | "reject-pairing"
+            )
+        }),
+        "work" => args
+            .get(1)
+            .and_then(|a| a.to_str())
+            .is_some_and(|sub| matches!(sub, "requests" | "accept" | "reject")),
         "session" => args
             .get(1)
             .and_then(|a| a.to_str())
@@ -62,6 +85,7 @@ pub(super) fn matches(args: &[OsString]) -> bool {
                     | "close"
                     | "read"
                     | "observe"
+                    | "attach"
                     | "report-metadata"
                     | "send"
                     | "input"
@@ -124,7 +148,22 @@ enum Parsed {
     PaneRead {
         pane: Uuid,
         raw: bool,
+        follow: bool,
         lines: Option<usize>,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    MachineExtra {
+        method: &'static str,
+        path: String,
+        body: Option<Value>,
+        url: String,
+        ca: Option<PathBuf>,
+    },
+    WorkExtra {
+        method: &'static str,
+        path: String,
+        body: Option<Value>,
         url: String,
         ca: Option<PathBuf>,
     },
@@ -391,6 +430,144 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
             let (url, ca) = parse_url_and_ca(rest)?;
             Ok(Parsed::SessionDump { url, ca })
         }
+        "watch" => {
+            let (url, ca) = parse_url_and_ca(rest)?;
+            Ok(Parsed::SessionWatch { url, ca })
+        }
+        "machine" => {
+            let sub = rest
+                .first()
+                .and_then(|a| a.to_str())
+                .ok_or_else(|| Failure::input(USAGE))?;
+            let (method, path, body, tail): (&'static str, String, Option<Value>, &[OsString]) =
+                match sub {
+                    "connections" | "delegations" => (
+                        "GET",
+                        "api/v1/machines/reverse-connections".into(),
+                        None,
+                        &rest[1..],
+                    ),
+                    "invite" => ("POST", "api/v1/machines/invite".into(), Some(json!({})), &rest[1..]),
+                    "pairing-requests" => (
+                        "GET",
+                        "api/v1/machines/pairing-requests".into(),
+                        None,
+                        &rest[1..],
+                    ),
+                    "approve-pairing" => {
+                        let id = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("REQUEST_ID is required"))?;
+                        (
+                            "POST",
+                            "api/v1/machines/pairing-requests/approve".into(),
+                            Some(json!({ "id": id })),
+                            &rest[2..],
+                        )
+                    }
+                    "reject-pairing" => {
+                        let id = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("REQUEST_ID is required"))?;
+                        (
+                            "POST",
+                            "api/v1/machines/pairing-requests/reject".into(),
+                            Some(json!({ "id": id })),
+                            &rest[2..],
+                        )
+                    }
+                    "request-delegation" => {
+                        let target = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("TARGET_URL is required"))?;
+                        (
+                            "POST",
+                            "api/v1/machines/delegations/request".into(),
+                            Some(json!({ "url": target })),
+                            &rest[2..],
+                        )
+                    }
+                    "confirm-delegation" => {
+                        let code = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("CODE is required"))?;
+                        (
+                            "POST",
+                            "api/v1/machines/delegations/confirm".into(),
+                            Some(json!({ "code": code })),
+                            &rest[2..],
+                        )
+                    }
+                    "stop-delegation" | "revoke-delegation" => {
+                        let id = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("DELEGATION_ID is required"))?;
+                        (
+                            "POST",
+                            "api/v1/machines/delegations/revoke".into(),
+                            Some(json!({ "id": id })),
+                            &rest[2..],
+                        )
+                    }
+                    _ => return Err(Failure::input(USAGE)),
+                };
+            let (url, ca) = parse_url_and_ca(tail)?;
+            Ok(Parsed::MachineExtra {
+                method,
+                path,
+                body,
+                url,
+                ca,
+            })
+        }
+        "work" => {
+            let sub = rest
+                .first()
+                .and_then(|a| a.to_str())
+                .ok_or_else(|| Failure::input(USAGE))?;
+            let (method, path, body, tail): (&'static str, String, Option<Value>, &[OsString]) =
+                match sub {
+                    "requests" => ("GET", "api/v1/work/agent-requests".into(), None, &rest[1..]),
+                    "accept" => {
+                        let id = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("REQUEST_ID is required"))?;
+                        (
+                            "POST",
+                            "api/v1/work/agent-launch".into(),
+                            Some(json!({ "id": id })),
+                            &rest[2..],
+                        )
+                    }
+                    "reject" => {
+                        let id = rest
+                            .get(1)
+                            .and_then(|a| a.to_str())
+                            .ok_or_else(|| Failure::input("REQUEST_ID is required"))?;
+                        (
+                            "POST",
+                            "api/v1/work/agent-reject".into(),
+                            Some(json!({ "id": id })),
+                            &rest[2..],
+                        )
+                    }
+                    _ => return Err(Failure::input(USAGE)),
+                };
+            let (url, ca) = parse_url_and_ca(tail)?;
+            Ok(Parsed::WorkExtra {
+                method,
+                path,
+                body,
+                url,
+                ca,
+            })
+        }
         "tab" => {
             let sub = rest
                 .first()
@@ -522,6 +699,20 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let (url, ca) = parse_url_and_ca(&rest[1..])?;
                     Ok(Parsed::PaneCurrent { url, ca })
                 }
+                "attach" => {
+                    let raw_id = rest
+                        .get(1)
+                        .and_then(|a| a.to_str())
+                        .ok_or_else(|| Failure::input("PANE_UUID is required"))?;
+                    let pane =
+                        Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
+                    let (url, _ca) = parse_url_and_ca(&rest[2..])?;
+                    Ok(Parsed::Attach {
+                        tab: None,
+                        pane: Some(pane),
+                        url,
+                    })
+                }
                 "read" => {
                     let raw_id = rest
                         .get(1)
@@ -530,6 +721,7 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     let pane =
                         Uuid::parse_str(raw_id).map_err(|_| Failure::input("invalid PANE_UUID"))?;
                     let mut raw = false;
+                    let mut follow = false;
                     let mut lines: Option<usize> = None;
                     let mut filtered = Vec::new();
                     let mut i = 2usize;
@@ -537,6 +729,10 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                         match rest[i].to_str() {
                             Some("--raw") => {
                                 raw = true;
+                                i += 1;
+                            }
+                            Some("--follow" | "-f") => {
+                                follow = true;
                                 i += 1;
                             }
                             Some("--lines") => {
@@ -558,6 +754,7 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                     Ok(Parsed::PaneRead {
                         pane,
                         raw,
+                        follow,
                         lines,
                         url,
                         ca,
@@ -1287,13 +1484,75 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
                 )
                 .await
             }
+            Parsed::MachineExtra {
+                method,
+                path,
+                body,
+                url,
+                ca,
+            }
+            | Parsed::WorkExtra {
+                method,
+                path,
+                body,
+                url,
+                ca,
+            } => {
+                let m = if method == "POST" {
+                    reqwest::Method::POST
+                } else {
+                    reqwest::Method::GET
+                };
+                api_request(&url, ca.as_deref(), m, &path, body).await
+            }
             Parsed::PaneRead {
                 pane,
                 raw,
+                follow,
                 lines,
                 url,
                 ca,
             } => {
+                if follow {
+                    let mut last_screen = String::new();
+                    loop {
+                        if let Ok(val) = api_request(
+                            &url,
+                            ca.as_deref(),
+                            reqwest::Method::GET,
+                            &format!("api/v1/panes/{pane}"),
+                            None,
+                        )
+                        .await
+                            && let Some(arr) = val
+                                .get("terminal")
+                                .and_then(|t| t.get("screen"))
+                                .and_then(Value::as_array)
+                        {
+                            let mut screen_lines: Vec<&str> =
+                                arr.iter().filter_map(Value::as_str).collect();
+                            if let Some(n) = lines {
+                                let keep = screen_lines.len().saturating_sub(n);
+                                screen_lines.drain(0..keep);
+                            }
+                            let joined = screen_lines.join("\n");
+                            if joined != last_screen {
+                                if raw {
+                                    let _ = writeln!(io::stdout().lock(), "{joined}");
+                                } else {
+                                    let _ = writeln!(
+                                        io::stdout().lock(),
+                                        "{}",
+                                        json!({ "pane_id": pane.to_string(), "screen": screen_lines })
+                                    );
+                                }
+                                let _ = io::stdout().flush();
+                                last_screen = joined;
+                            }
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    }
+                }
                 let mut val = match api_request(
                     &url,
                     ca.as_deref(),

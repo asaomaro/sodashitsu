@@ -161,6 +161,7 @@ struct ContextMenuState {
     x: usize,
     y: usize,
     selected: usize,
+    target_id: Option<Uuid>,
 }
 
 impl ContextMenuKind {
@@ -2193,6 +2194,7 @@ impl Viewer<'_> {
         out.push_str("\x1b7\x1b[?25l");
         if let Some(sb) = sidebar_area {
             let sidebar_panes = self.sidebar_pane_entries();
+            let ws_states = self.workspace_agent_states(&waiting_panes);
             paint_sidebar(
                 &mut out,
                 sb,
@@ -2202,6 +2204,7 @@ impl Viewer<'_> {
                 self.active,
                 &waiting_panes,
                 self.connection.agent_display_states(),
+                &ws_states,
             );
         }
         let zoomed = self.connection.selection.zoom.is_some();
@@ -2636,7 +2639,7 @@ impl Viewer<'_> {
                         b"\r" | b"\n" => {
                             self.context_menu = None;
                             return self
-                                .execute_context_menu_item(menu.kind, menu.selected)
+                                .execute_context_menu_item(menu.kind, menu.selected, menu.target_id)
                                 .await;
                         }
                         _ => return Ok(None),
@@ -2771,6 +2774,50 @@ impl Viewer<'_> {
         }
     }
 
+    fn workspace_agent_states(
+        &self,
+        waiting_panes: &[Uuid],
+    ) -> std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState> {
+        use crate::screen::AgentDisplayState;
+        let rank = |s: AgentDisplayState| -> u8 {
+            match s {
+                AgentDisplayState::Blocked => 0,
+                AgentDisplayState::Working => 1,
+                AgentDisplayState::Done => 2,
+                AgentDisplayState::Idle => 3,
+                AgentDisplayState::Unknown => 4,
+            }
+        };
+        let mut out: std::collections::BTreeMap<Uuid, AgentDisplayState> =
+            std::collections::BTreeMap::new();
+        for ws in &self.connection.graph_metadata().snapshot().workspaces {
+            let mut best: Option<AgentDisplayState> = None;
+            for tab in &ws.tabs {
+                for pane in &tab.panes {
+                    let st = if waiting_panes.contains(&pane.id) {
+                        Some(AgentDisplayState::Blocked)
+                    } else if self.connection.is_observed_agent(pane.id) {
+                        self.connection
+                            .agent_display_states()
+                            .get(&pane.id)
+                            .copied()
+                    } else {
+                        None
+                    };
+                    if let Some(s) = st
+                        && best.is_none_or(|cur| rank(s) < rank(cur))
+                    {
+                        best = Some(s);
+                    }
+                }
+            }
+            if let Some(b) = best {
+                out.insert(ws.id, b);
+            }
+        }
+        out
+    }
+
     fn sidebar_pane_entries(&self) -> Vec<(Uuid, String)> {
         let waiting_panes: std::collections::HashSet<Uuid> = self
             .connection
@@ -2824,7 +2871,40 @@ impl Viewer<'_> {
         &mut self,
         kind: ContextMenuKind,
         idx: usize,
+        target_id: Option<Uuid>,
     ) -> Result<Option<Exit>, Error> {
+        if let Some(tid) = target_id {
+            match kind {
+                ContextMenuKind::Tab if tid != self.connection.selection.scope.tab => {
+                    self.tab_return = None;
+                    self.suspend_for_switch().await?;
+                    let endpoint = self.endpoint;
+                    let session = self.session;
+                    let mut replacement = None;
+                    let exit = self
+                        .signals
+                        .guard(self.terminal, async {
+                            replacement = Some(endpoint.connect_tab(tid, session).await);
+                            Ok(())
+                        })
+                        .await?;
+                    if exit.is_some() {
+                        return Ok(exit);
+                    }
+                    if let Some(Ok(conn)) = replacement {
+                        if let Some(exit) = self.display_tab(conn, true, false).await? {
+                            return Ok(Some(exit));
+                        }
+                    }
+                }
+                ContextMenuKind::Workspace if tid != self.connection.selection.scope.workspace => {
+                    if let Some(exit) = self.switch_to(Destination::Workspace(tid)).await? {
+                        return Ok(Some(exit));
+                    }
+                }
+                _ => {}
+            }
+        }
         match (kind, idx) {
             (ContextMenuKind::Pane, 0) => {
                 return self
@@ -3038,7 +3118,9 @@ impl Viewer<'_> {
                 )
             });
             if let Some(idx) = hit {
-                return self.execute_context_menu_item(menu.kind, idx).await;
+                return self
+                    .execute_context_menu_item(menu.kind, idx, menu.target_id)
+                    .await;
             }
             let exit = self.redraw().await?;
             if exit.is_none() {
@@ -3053,7 +3135,25 @@ impl Viewer<'_> {
                 || mouse.modifiers.shift
                 || (!w.modes.mouse_click && !w.modes.mouse_drag && !w.modes.mouse_motion))
         {
+            let mut target_id = None;
             let kind = if mouse.y == 0 {
+                if let Ok(sz) = self.terminal.size() {
+                    let status = self.heading();
+                    let chrome = TabBarChrome {
+                        workspace_label: &self.connection.selection.workspace_label,
+                        tabs: &self.connection.selection.tabs,
+                        active_tab: self.connection.selection.scope.tab,
+                        zoomed: self.connection.selection.zoom.is_some(),
+                        mode_badge: self.current_mode_badge(),
+                        tab_scroll: self.tab_scroll,
+                        status: &status,
+                    };
+                    if let Some(crate::screen::TabBarHit::Tab(tid)) =
+                        crate::screen::tab_bar_hit(sz.columns, &chrome, mouse.x)
+                    {
+                        target_id = Some(tid);
+                    }
+                }
                 ContextMenuKind::Tab
             } else if let Ok(sz) = self.terminal.size()
                 && let (Some(sb), _, _) = chrome_regions(sz)
@@ -3062,6 +3162,26 @@ impl Viewer<'_> {
                 && mouse.y >= sb.row
                 && mouse.y < sb.row + sb.height
             {
+                let sidebar_panes = self.sidebar_pane_entries();
+                let waiting_panes: Vec<Uuid> = self
+                    .connection
+                    .visible_waiting_rows()
+                    .iter()
+                    .map(|r| r.target.pane_id)
+                    .collect();
+                if let Some(crate::screen::SidebarHit::Workspace(ws_id)) =
+                    crate::screen::sidebar_hit_test(
+                        sb,
+                        mouse.x,
+                        mouse.y,
+                        &self.connection.selection.workspaces,
+                        &sidebar_panes,
+                        &waiting_panes,
+                        self.connection.agent_display_states(),
+                    )
+                {
+                    target_id = Some(ws_id);
+                }
                 ContextMenuKind::Workspace
             } else {
                 if let Some(hit_pane) = self
@@ -3088,6 +3208,7 @@ impl Viewer<'_> {
                 x: mouse.x,
                 y: if mouse.y == 0 { 1 } else { mouse.y },
                 selected: 0,
+                target_id,
             });
             let exit = self.redraw().await?;
             if exit.is_none() {
@@ -3206,11 +3327,7 @@ impl Viewer<'_> {
                         && mouse.y >= sb.row
                         && mouse.y < sb.row + sb.height
                     {
-                        let sidebar_panes: Vec<(Uuid, String)> = self
-                            .boxes
-                            .iter()
-                            .map(|entry| (entry.pane, self.pane_heading_text(entry.pane)))
-                            .collect();
+                        let sidebar_panes = self.sidebar_pane_entries();
                         let waiting_panes: Vec<Uuid> = self
                             .connection
                             .visible_waiting_rows()
@@ -3406,6 +3523,7 @@ impl Viewer<'_> {
         // Sidebar right-border drag to resize sidebar width (TS `sidebar.ts` parity).
         if mouse.kind == MouseKind::Up && self.sidebar_dragging {
             self.sidebar_dragging = false;
+            self.sync_pty_sizes_to_tui().await;
             return Ok(None);
         }
         if mouse.kind == MouseKind::Move && self.sidebar_dragging {
@@ -3596,6 +3714,7 @@ impl Viewer<'_> {
                             x: mouse.x,
                             y: mouse.y + 1,
                             selected: 0,
+                            target_id: None,
                         });
                         let exit = self.redraw().await?;
                         if exit.is_none() {
@@ -3672,6 +3791,7 @@ impl Viewer<'_> {
                             let exit = self.redraw().await?;
                             if exit.is_none() {
                                 self.resume_input()?;
+                                self.sync_pty_sizes_to_tui().await;
                             }
                             return Ok(exit);
                         }
@@ -3837,6 +3957,7 @@ impl Viewer<'_> {
                                 x: mouse.x,
                                 y: mouse.y + 1,
                                 selected: 0,
+                                target_id: None,
                             });
                             let exit = self.redraw().await?;
                             if exit.is_none() {
@@ -4772,6 +4893,7 @@ impl Viewer<'_> {
             .collect();
         if let Some(sb) = sidebar_area {
             let sidebar_panes = self.sidebar_pane_entries();
+            let ws_states = self.workspace_agent_states(&waiting_panes);
             paint_sidebar(
                 &mut output,
                 sb,
@@ -4781,6 +4903,7 @@ impl Viewer<'_> {
                 self.active,
                 &waiting_panes,
                 self.connection.agent_display_states(),
+                &ws_states,
             );
         }
         if let Some(fr) = footer_row {
@@ -6710,6 +6833,7 @@ impl Viewer<'_> {
                 let (sidebar_area, _, footer_row) = chrome_regions(size);
                 if let Some(sb) = sidebar_area {
                     let sidebar_panes = self.sidebar_pane_entries();
+                    let ws_states = self.workspace_agent_states(&waiting_panes);
                     paint_sidebar(
                         &mut out,
                         sb,
@@ -6719,6 +6843,7 @@ impl Viewer<'_> {
                         self.active,
                         &waiting_panes,
                         self.connection.agent_display_states(),
+                        &ws_states,
                     );
                 }
                 if let Some(fr) = footer_row {

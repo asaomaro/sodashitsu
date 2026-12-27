@@ -294,6 +294,12 @@ fn main() -> ExitCode {
     if matches!(args.as_slice(), [work, exec, ..] if work == "work" && exec == "exec") {
         return handle_result(project_exec::run(&args[2..]));
     }
+    if args.first().is_some_and(|arg| arg == "skill") {
+        let mut rewritten = Vec::with_capacity(args.len() + 1);
+        rewritten.push(std::ffi::OsString::from("work"));
+        rewritten.extend(args);
+        return handle_result(project_read::run(&rewritten).map(|()| ExitCode::SUCCESS));
+    }
     if args.first().is_some_and(|arg| arg == "exec") {
         return handle_result(project_exec::run(&args[1..]));
     }

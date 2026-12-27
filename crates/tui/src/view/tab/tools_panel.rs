@@ -1599,6 +1599,7 @@ impl Viewer<'_> {
                         next.initial_focus = orig.pane_id;
                     }
                     self.signals.tools_panel_keys.clear();
+                    self.pending_initial_pty_sync = true;
                     return self.display_tab(next, false, target_tab != owner_tab).await;
                 }
             }

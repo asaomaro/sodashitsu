@@ -140,14 +140,16 @@ impl Command {
         let read = Read::parse(operation).ok_or_else(invalid)?;
         let values = client::option_pairs(options, invalid)?;
         let ca = values.get("--ca-file").map(|value| Path::new(*value));
-        if values.len() != 4 + usize::from(ca.is_some()) {
+        let has_url = values.contains_key("--url");
+        if values.len() != 3 + usize::from(has_url) + usize::from(ca.is_some()) {
             return Err(invalid());
         }
         let get = |flag| values.get(flag).and_then(|value| value.to_str());
         let id = |flag| get(flag).and_then(parse_id).ok_or_else(invalid);
         let target =
             Request::new(id("--workspace")?, id("--pane")?, id("--run")?).map_err(|_| invalid())?;
-        let (url, ca) = client::server(get("--url").ok_or_else(invalid)?, ca)?;
+        let default_url = client::default_url();
+        let (url, ca) = client::server(get("--url").unwrap_or(&default_url), ca)?;
         Ok(Self {
             read,
             target,

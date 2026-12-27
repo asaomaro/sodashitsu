@@ -2024,6 +2024,53 @@ async fn get_view_model(State(shared): State<Arc<Shared>>, headers: HeaderMap) -
         }
     }
 
+    let mut ws_state_rank: HashMap<Uuid, (u8, &'static str)> = HashMap::new();
+    let state_rank = |s: &str| -> u8 {
+        match s {
+            "blocked" => 0,
+            "working" => 1,
+            "done" => 2,
+            "idle" => 3,
+            _ => 4,
+        }
+    };
+    for ag in &agents {
+        if let (Some(ws_str), Some(st)) = (
+            ag.get("workspaceId").and_then(Value::as_str),
+            ag.get("state").and_then(Value::as_str),
+        ) && let Ok(ws_id) = Uuid::parse_str(ws_str)
+        {
+            let rank = state_rank(st);
+            let st_static = match st {
+                "blocked" => "blocked",
+                "working" => "working",
+                "done" => "done",
+                "idle" => "idle",
+                _ => "unknown",
+            };
+            ws_state_rank
+                .entry(ws_id)
+                .and_modify(|cur| {
+                    if rank < cur.0 {
+                        *cur = (rank, st_static);
+                    }
+                })
+                .or_insert((rank, st_static));
+        }
+    }
+    for ws in &mut workspaces {
+        if let Some(id_str) = ws.get("id").and_then(Value::as_str)
+            && let Ok(ws_id) = Uuid::parse_str(id_str)
+            && let Some(obj) = ws.as_object_mut()
+        {
+            let st_val = ws_state_rank
+                .get(&ws_id)
+                .map(|(_, s)| Value::String((*s).to_owned()))
+                .unwrap_or(Value::Null);
+            obj.insert("state".into(), st_val);
+        }
+    }
+
     let mut all_tokens = serde_json::Map::new();
     for (k, v) in meta_store {
         all_tokens.insert(k, Value::Object(v.merged));
