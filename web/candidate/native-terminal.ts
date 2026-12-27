@@ -3,24 +3,38 @@ import { cells, type HostPalette, type Snapshot } from '../src/protocol';
 import { NativeDisplay } from '../src/terminal';
 import { TerminalImages } from '../src/terminal-images';
 
-function visibleScreenHasText(snapshot: Snapshot): boolean {
+function visibleNonEmptyRowCount(snapshot: Snapshot): number {
   const h = snapshot?.header;
-  if (!h || !snapshot.rows) return false;
+  if (!h || !snapshot.rows) return 0;
   const order = h.alternate_active ? h.alternate : h.normal;
-  if (!order?.lines) return false;
+  if (!order?.lines) return 0;
   const start = h.alternate_active ? 0 : order.history;
+  let count = 0;
   for (let i = start; i < order.lines.length; i++) {
     const row = snapshot.rows.get(order.lines[i]!);
     if (!row) continue;
     for (const cell of cells(row)) {
-      if (cell.text.trim().length > 0) return true;
+      if (cell.text.trim().length > 0) {
+        count++;
+        break;
+      }
     }
   }
-  return false;
+  return count;
+}
+
+const RESIZE_SETTLE_WINDOW_MS = 1000;
+const RESIZE_BLANK_HOLD_CAP_MS = 500;
+
+function isDepletedResizeFrame(preResizeRows: number, nextRows: number): boolean {
+  if (preResizeRows <= 0) return false;
+  if (nextRows === 0) return true;
+  return preResizeRows >= 4 && nextRows <= Math.max(2, Math.floor(preResizeRows * 0.2));
 }
 
 type Target = { entry: TermEntry; display: NativeDisplay; images: TerminalImages; chain: Promise<void>; snapshot?: Snapshot;
-  accepted?: Snapshot; lastResizeAt?: number; owner: () => boolean; dispose: () => void };
+  accepted?: Snapshot; lastResizeAt?: number; preResizeRows?: number; holdStartedAt?: number; wakeHold?: () => void;
+  owner: () => boolean; dispose: () => void };
 
 /** Paint only into the currently mounted source terminal; no legacy wire decoding. */
 export class NativeTerminalBridge {
@@ -56,29 +70,62 @@ export class NativeTerminalBridge {
       const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(images.refresh);
       observer?.observe(entry.element);const screen=entry.element.querySelector('.xterm-screen');if(screen)observer?.observe(screen);
       targetRef = { entry, display, images, chain: Promise.resolve(), owner: () => false,
-        dispose: () => { observer?.disconnect();for(const subscription of subscriptions)subscription.dispose();images.clear();display.dispose(); } };
+        dispose: () => { targetRef.wakeHold?.(); targetRef.wakeHold = undefined; observer?.disconnect();for(const subscription of subscriptions)subscription.dispose();images.clear();display.dispose(); } };
       target = targetRef;
       if (this.palette) target.display.configurePalette(this.palette);
       this.displays.set(pane, target);
     }
     target.snapshot = snapshot;
+    // Immediately wake any resize-blank hold so the redrawn frame paints with 0ms added delay.
+    target.wakeHold?.();
+    target.wakeHold = undefined;
     const currentTarget = target;
     const painting = target.chain.catch(() => {}).then(async () => {
       if (!current() || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
       // Coalesce burst snapshots (e.g. rapid resize drag or fast output): skip stale queued frames.
       if (currentTarget.snapshot !== snapshot) return;
-      // Suppress transient blank-screen frames emitted by apps right after SIGWINCH resize:
-      // hold briefly (120ms) so the redrawn non-empty frame replaces it directly with zero blank flash.
+      // Suppress transient blank or mid-redraw depleted frames emitted by apps right after SIGWINCH:
+      // hold up to RESIZE_BLANK_HOLD_CAP_MS while waking immediately when the redrawn frame arrives.
       const prev = currentTarget.display.paintedSnapshot();
       const now = performance.now();
       if (prev?.header && snapshot.header && (prev.header.cols !== snapshot.header.cols || prev.header.rows !== snapshot.header.rows)) {
+        const prevRows = visibleNonEmptyRowCount(prev);
+        if (currentTarget.lastResizeAt === undefined || now - currentTarget.lastResizeAt >= RESIZE_SETTLE_WINDOW_MS) {
+          currentTarget.preResizeRows = prevRows;
+        } else if (prevRows > (currentTarget.preResizeRows ?? 0)) {
+          currentTarget.preResizeRows = prevRows;
+        }
         currentTarget.lastResizeAt = now;
+        currentTarget.holdStartedAt = undefined;
+      } else if (currentTarget.lastResizeAt !== undefined && now - currentTarget.lastResizeAt >= RESIZE_SETTLE_WINDOW_MS) {
+        currentTarget.preResizeRows = undefined;
+        currentTarget.holdStartedAt = undefined;
       }
-      const recentResize = currentTarget.lastResizeAt !== undefined && now - currentTarget.lastResizeAt < 600;
-      if (prev?.header && snapshot.header && recentResize && visibleScreenHasText(prev) && !visibleScreenHasText(snapshot)) {
-        await new Promise<void>(resolve => setTimeout(resolve, 120));
-        if (!current() || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
-        if (currentTarget.snapshot !== snapshot) return;
+      const recentResize = currentTarget.lastResizeAt !== undefined && now - currentTarget.lastResizeAt < RESIZE_SETTLE_WINDOW_MS;
+      const preRows = currentTarget.preResizeRows ?? 0;
+      const nextRows = prev?.header && snapshot.header && recentResize ? visibleNonEmptyRowCount(snapshot) : -1;
+      if (recentResize && nextRows >= 0 && isDepletedResizeFrame(preRows, nextRows)) {
+        const started = currentTarget.holdStartedAt ?? now;
+        currentTarget.holdStartedAt = started;
+        const remaining = RESIZE_BLANK_HOLD_CAP_MS - (now - started);
+        if (remaining > 0) {
+          await new Promise<void>(resolve => {
+            const timer = setTimeout(() => {
+              if (currentTarget.wakeHold === done) currentTarget.wakeHold = undefined;
+              resolve();
+            }, remaining);
+            const done = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+            currentTarget.wakeHold = done;
+          });
+          if (!current() || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
+          if (currentTarget.snapshot !== snapshot) return;
+        }
+        currentTarget.holdStartedAt = undefined;
+      } else if (recentResize && nextRows > 0) {
+        currentTarget.holdStartedAt = undefined;
       }
       await currentTarget.display.apply(snapshot);
       if (!current() || this.displays.get(pane) !== currentTarget || this.registry.get(pane) !== entry || !this.registry.isVisible(pane)) return;
@@ -113,6 +160,8 @@ export class NativeTerminalBridge {
     if(target){
       // Keep `target.display` (and its previous snapshot state) alive across tab/workspace switches
       // so returning to the pane repaints incrementally without a blank reset flash.
+      target.wakeHold?.();
+      target.wakeHold=undefined;
       target.images.clear();
       target.accepted=undefined;
       target.owner=()=>false;
