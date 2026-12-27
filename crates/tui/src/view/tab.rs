@@ -2204,6 +2204,14 @@ impl Viewer<'_> {
     async fn handle_batch_action(&mut self, action: Action) -> Result<Option<Exit>, Error> {
         use crate::scrollback::{BrowseCommand as C, SearchCommand as S};
         match action {
+            Action::ToggleSidebar => {
+                let _ = crate::screen::toggle_sidebar();
+                let exit = self.redraw().await?;
+                if exit.is_none() {
+                    self.resume_input()?;
+                }
+                return Ok(exit);
+            }
             Action::FocusChanged(focused) => {
                 let cleared_pane_drag = !focused
                     && self

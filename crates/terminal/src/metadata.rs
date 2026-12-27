@@ -176,6 +176,7 @@ pub struct Metadata {
     progress_raw: Option<Arc<str>>,
     cwd: Option<CwdHint>,
     clipboard: Option<Arc<str>>,
+    pending_clipboard: Option<String>,
 }
 impl Default for Metadata {
     fn default() -> Self {
@@ -187,6 +188,7 @@ impl Default for Metadata {
             progress_raw: None,
             cwd: None,
             clipboard: None,
+            pending_clipboard: None,
         }
     }
 }
@@ -214,8 +216,12 @@ impl Metadata {
     }
     pub(crate) fn set_clipboard(&mut self, text: String) {
         if !text.is_empty() && text.len() <= CLIPBOARD_BYTES {
-            self.clipboard = Some(Arc::from(text));
+            self.clipboard = Some(Arc::from(text.as_str()));
+            self.pending_clipboard = Some(text);
         }
+    }
+    pub(crate) fn take_pending_clipboard(&mut self) -> Option<String> {
+        self.pending_clipboard.take()
     }
     pub fn into_observation_hints(self) -> (Option<Arc<str>>, Option<ProgressHint>) {
         (

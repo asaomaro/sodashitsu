@@ -207,6 +207,13 @@ impl EventSink {
         state.responses.bytes = 0;
         std::mem::take(&mut state.responses.entries)
     }
+    fn take_clipboard_write(&self) -> Option<String> {
+        self.0
+            .lock()
+            .expect("private response lock")
+            .metadata
+            .take_pending_clipboard()
+    }
 }
 impl EventListener for EventSink {
     fn send_event(&self, event: Event) {
@@ -441,6 +448,10 @@ impl Session {
     /// Terminal responses in parser/event order. This finite session does not own a PTY.
     pub fn take_responses(&mut self) -> Vec<String> {
         self.events.take()
+    }
+    /// Drains the most recent OSC 52 clipboard store payload, if any, without clearing `metadata().clipboard()`.
+    pub fn take_clipboard_write(&mut self) -> Option<String> {
+        self.events.take_clipboard_write()
     }
 }
 

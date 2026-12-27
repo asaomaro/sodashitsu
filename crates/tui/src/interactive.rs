@@ -685,7 +685,7 @@ impl Interactive {
                 Action::EditTab(edit) if self.workspace_tabs => {
                     return Some(LocalAction::EditTab(edit));
                 }
-                Action::EditTab(_) | Action::FocusChanged(_) => (),
+                Action::EditTab(_) | Action::FocusChanged(_) | Action::ToggleSidebar => (),
             }
         }
         None

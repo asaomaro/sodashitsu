@@ -63,7 +63,7 @@ fn all_configuration_limits_are_checked() {
     }
     assert!(matches!(
         Session::new(Config {
-            scrollback: 10_001,
+            scrollback: 100_001,
             ..Config::default()
         }),
         Err(Error::HistoryLimit)

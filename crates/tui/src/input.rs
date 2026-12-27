@@ -60,6 +60,7 @@ pub(crate) enum Action {
     EditTab(TabEdit),
     TabManagement(TabManagementKey),
     FocusChanged(bool),
+    ToggleSidebar,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -906,6 +907,7 @@ fn route_key(
                 b"," if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Rename)),
                 b"&" if tab_action_allowed => Some(Action::TabManagement(TabManagementKey::Close)),
                 b"z" if tab_action_allowed => Some(Action::EditTab(TabEdit::Zoom)),
+                b"b" if tab_action_allowed => Some(Action::ToggleSidebar),
                 b"v" if tab_action_allowed => {
                     Some(Action::EditTab(TabEdit::Split(Direction::Right)))
                 }
