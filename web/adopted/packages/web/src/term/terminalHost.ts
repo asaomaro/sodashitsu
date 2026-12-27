@@ -57,10 +57,16 @@ export class TerminalHost {
 
   /** 基本画面の `TerminalPane` が外れる。要素を外すのは、基本画面に載っているときだけ（窓が持っていれば触らない）。 */
   unmountBase(paneId: string, base: BaseMount): void {
-    if (this.bases.get(paneId) === base) this.bases.delete(paneId);
-    const entry = this.opts.registry.get(paneId);
-    if (entry && !this.windows.has(paneId) && entry.element.parentElement === base.mount) entry.element.remove();
-    this.opts.registry.release(paneId, "base");
+    // Defer detach/release to a microtask so that synchronous Vue tree reparenting
+    // (e.g. splitting a pane from `pane` to `split(a, b)`) seamlessly transfers ownership
+    // to the new `mountBase` without firing `onHidden` / `bridge.hide` or blanking the canvas.
+    queueMicrotask(() => {
+      if (this.bases.get(paneId) !== base) return;
+      this.bases.delete(paneId);
+      const entry = this.opts.registry.get(paneId);
+      if (entry && !this.windows.has(paneId) && entry.element.parentElement === base.mount) entry.element.remove();
+      this.opts.registry.release(paneId, "base");
+    });
   }
 
   /**

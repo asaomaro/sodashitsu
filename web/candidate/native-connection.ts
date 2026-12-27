@@ -658,6 +658,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       if (!connection || connection !== client.connectionId) throw new OperationError('stale_connection');
       if (revision !== viewRevision) throw new OperationError('stale_connection');
       if (!fitEnabled) return {} as ResultOf<M>;
+      const resizeTasks: Promise<void>[] = [];
       for (const item of input.visible) {
         if (!fitEnabled) break;
         const frame = view.frame(item.paneId), status = client.statuses.get(item.paneId);
@@ -671,8 +672,9 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
           await client.resize(item.paneId, status.run_id!, ...size);
         });
         graphResizes.set(item.paneId, resizing);
-        try { await resizing; } finally { if (graphResizes.get(item.paneId) === resizing) graphResizes.delete(item.paneId); }
+        resizeTasks.push(resizing.finally(() => { if (graphResizes.get(item.paneId) === resizing) graphResizes.delete(item.paneId); }));
       }
+      if (resizeTasks.length > 0) await Promise.all(resizeTasks);
       if (revision !== viewRevision) throw new OperationError('stale_connection');
       return {} as ResultOf<M>;
     }

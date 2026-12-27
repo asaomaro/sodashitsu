@@ -16,6 +16,7 @@ const props = defineProps<{
   ratio: number;
   dir: "right" | "down";
 }>();
+const emit = defineEmits<{ preview: [ratio: number | null]; dragging: [active: boolean] }>();
 
 const conn = inject(ConnectionKey);
 if (!conn) throw new Error("Splitter: ConnectionKey が provide されていません");
@@ -84,6 +85,7 @@ const drag = useResizeDrag<DragStart>({
   axis: props.dir === "right" ? "x" : "y",
   enabled: () => !!el.value?.parentElement,
   begin(ev) {
+    emit("dragging", true);
     const rect = el.value!.parentElement!.getBoundingClientRect();
     return {
       ratio: localRatio.value,
@@ -96,15 +98,20 @@ const drag = useResizeDrag<DragStart>({
     const client = props.dir === "right" ? ev.clientX : ev.clientY;
     const next = clamp(start.ratio + (client - start.client) / start.size);
     localRatio.value = next;
-    scheduleSend(next);
+    emit("preview", next);
   },
   commit() {
-    // 送信は 50ms ごとに済んでいる（最後の分もタイマーが送る）。
+    emit("dragging", false);
+    sendNow(localRatio.value);
   },
   cancel(start) {
+    emit("dragging", false);
+    emit("preview", null);
     sendNow(start.ratio);
   },
   reset() {
+    emit("dragging", false);
+    emit("preview", null);
     sendNow(0.5);
   },
 });

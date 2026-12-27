@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LayoutNode } from "@sodashitsu/protocol";
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from "vue";
 import { ViewSyncKey } from "../injection.js";
 import { childNeighbors, NO_NEIGHBORS, type PaneSides } from "../layout/paneChrome.js";
 import { createTrailingThrottle, RESIZE_COMMIT_INTERVAL_MS } from "../term/resizeThrottle.js";
@@ -87,6 +87,8 @@ const props = defineProps<{
   multiPane?: boolean;
   /** この部分木の外側のどの辺に隣の pane があるか（子だけが受ける。root は隣なし）。 */
   neighbors?: PaneSides;
+  /** 分割境界ドラッグ中フラグを root へ通知し、ドラッグ中の過剰な PTY resize 連打を抑止する。 */
+  setDragging?: (active: boolean) => void;
 }>();
 
 defineSlots<{ pane(props: { paneId: string }): unknown }>();
@@ -98,10 +100,40 @@ const viewSync = isRoot ? inject(ViewSyncKey) : undefined;
 let mounted = false;
 let detachCommitter: (() => void) | null = null;
 
+let draggingCount = 0;
+function setDragging(active: boolean): void {
+  if (props.setDragging) {
+    props.setDragging(active);
+    return;
+  }
+  draggingCount = Math.max(0, draggingCount + (active ? 1 : -1));
+  if (draggingCount > 0) {
+    resizeCommit.cancel();
+  } else if (mounted) {
+    void nextTick(() => commitView());
+  }
+}
+
+const previewRatio = ref<number | null>(null);
+let wasPreviewing = false;
+function onSplitterPreview(next: number | null): void {
+  previewRatio.value = next;
+}
+function onSplitterDragging(active: boolean): void {
+  if (active !== wasPreviewing) {
+    wasPreviewing = active;
+    setDragging(active);
+  }
+}
+
 // 葉の大きさの変化の見張り（`followResize` の root だけ。D107）。葉の登録は mount より前に来るので、setup の時点で作る。
 // 変化は `RESIZE_COMMIT_INTERVAL_MS` に 1 回までにまとめて commit する（`term/resizeThrottle.ts`。D108 でモバイルと共有した）。
-const resizeCommit = createTrailingThrottle(() => commitView(), RESIZE_COMMIT_INTERVAL_MS);
-const resizeObserver = isRoot && props.followResize && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => resizeCommit.schedule()) : null;
+const resizeCommit = createTrailingThrottle(() => {
+  if (draggingCount === 0) commitView();
+}, RESIZE_COMMIT_INTERVAL_MS);
+const resizeObserver = isRoot && props.followResize && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+  if (draggingCount === 0) resizeCommit.schedule();
+}) : null;
 /** 見ている葉の要素（同じ要素の登録は描き直しのたびに届く——`observe` し直すと通知が出直すので 1 回だけにする）。 */
 const observedLeaves = new Set<HTMLElement>();
 
@@ -119,6 +151,23 @@ function observeLeaf(el: HTMLElement, attached: boolean): void {
 /** zoom 中はそれ、そうでなければ `layout` が pane 単体のときのその id（分割ノードなら null）。 */
 const singlePaneId = computed<string | null>(() => props.zoomedPaneId ?? (props.layout.type === "pane" ? props.layout.paneId : null));
 const splitLayout = computed(() => (props.layout.type === "split" ? props.layout : null));
+const effectiveRatio = computed(() => previewRatio.value ?? splitLayout.value?.ratio ?? 0.5);
+watch(
+  () => splitLayout.value?.ratio,
+  () => {
+    if (!wasPreviewing) previewRatio.value = null;
+  },
+);
+watch(
+  () => splitLayout.value?.id,
+  () => {
+    if (wasPreviewing) {
+      wasPreviewing = false;
+      setDragging(false);
+    }
+    previewRatio.value = null;
+  },
+);
 const multiPane = computed(() => (isRoot ? props.layout.type === "split" : !!props.multiPane));
 /** zoom（`zoomedPaneId`）は root だけが受け、root は隣なし——zoom 中の pane の辺はすべて外周になる。 */
 const ownNeighbors = computed(() => props.neighbors ?? NO_NEIGHBORS);
@@ -188,6 +237,10 @@ onMounted(() => {
 });
 onUpdated(commitView);
 onBeforeUnmount(() => {
+  if (wasPreviewing) {
+    wasPreviewing = false;
+    setDragging(false);
+  }
   mounted = false;
   if(measurementFrame!==null)cancelAnimationFrame(measurementFrame);
   document.removeEventListener("visibilitychange",onVisible);
@@ -216,7 +269,7 @@ defineExpose({ commitView });
     </div>
   </PaneFrame>
   <div v-else-if="splitLayout" class="pane-layout-split" :class="splitLayout.dir">
-    <div class="pane-layout-side" :style="{ flexBasis: `${splitLayout.ratio * 100}%` }">
+    <div class="pane-layout-side" :style="{ flexBasis: `${effectiveRatio * 100}%` }">
       <PaneLayout
         :workspace-id="workspaceId"
         :tab-id="tabId"
@@ -225,12 +278,13 @@ defineExpose({ commitView });
         :pane-frames="paneFrames"
         :multi-pane="multiPane"
         :neighbors="neighborsA"
+        :set-dragging="setDragging"
       >
         <template #pane="slotProps"><slot name="pane" :pane-id="slotProps.paneId" /></template>
       </PaneLayout>
     </div>
-    <Splitter :split-id="splitLayout.id" :tab-id="tabId" :ratio="splitLayout.ratio" :dir="splitLayout.dir" />
-    <div class="pane-layout-side" :style="{ flexBasis: `${(1 - splitLayout.ratio) * 100}%` }">
+    <Splitter :split-id="splitLayout.id" :tab-id="tabId" :ratio="splitLayout.ratio" :dir="splitLayout.dir" @preview="onSplitterPreview" @dragging="onSplitterDragging" />
+    <div class="pane-layout-side" :style="{ flexBasis: `${(1 - effectiveRatio) * 100}%` }">
       <PaneLayout
         :workspace-id="workspaceId"
         :tab-id="tabId"
@@ -239,6 +293,7 @@ defineExpose({ commitView });
         :pane-frames="paneFrames"
         :multi-pane="multiPane"
         :neighbors="neighborsB"
+        :set-dragging="setDragging"
       >
         <template #pane="slotProps"><slot name="pane" :pane-id="slotProps.paneId" /></template>
       </PaneLayout>
