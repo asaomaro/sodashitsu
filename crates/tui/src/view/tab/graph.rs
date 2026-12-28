@@ -800,54 +800,56 @@ impl Viewer<'_> {
                     }
                     continue;
                 }
+                let mut close = false;
                 if let GraphKey::Mouse(mouse) = key {
                     view.mouse(mouse, size);
+                    if view.open_form == Some(0x1b) {
+                        view.open_form = None;
+                        close = true;
+                    }
                 } else {
-                    let (close, refresh) =
+                    let (key_close, refresh) =
                         view.key(key, self.connection.graph_channel().screen.as_ref(), size);
                     if refresh {
                         self.connection.graph_refresh().await?;
                     }
-                    if close {
-                        if self.connection.graph_end().is_err() {
-                            view.notice = "Original tab unavailable; graph remains open".into();
-                            continue;
-                        }
-                        // Return to graph mode while outstanding read/watch replies drain.
-                        self.connection.graph_begin()?;
-                        let deadline = Instant::now() + Duration::from_secs(4);
-                        loop {
-                            self.connection.graph_unwatch().await?;
-                            self.connection.graph_expire()?;
-                            let channel = self.connection.graph_channel();
-                            if channel.watch_pending.is_none()
-                                && channel.read_pending.is_none()
-                                && channel.unwatch_pending.is_none()
-                                && channel.watch.is_none()
-                            {
-                                break;
-                            }
-                            tokio::select! {
-                                _ = sleep_until(deadline) => return Err(connection::Error::Transport.into()),
-                                _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
-                                event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
-                            }
-                        }
-                        self.signals.graph_keys.clear();
-                        if self.connection.graph_end().is_err() {
-                            view.notice = "Original tab unavailable; graph remains open".into();
-                            self.connection.graph_watch().await?;
-                            continue;
-                        }
-                        crate::screen::set_active_screen(0);
-                        return self.resume_paused_tab().await;
+                    close = key_close;
+                }
+                if close {
+                    if self.connection.graph_end().is_err() {
+                        view.notice = "Original tab unavailable; graph remains open".into();
+                        continue;
                     }
+                    // Return to graph mode while outstanding read/watch replies drain.
+                    self.connection.graph_begin()?;
+                    let deadline = Instant::now() + Duration::from_secs(4);
+                    loop {
+                        self.connection.graph_unwatch().await?;
+                        self.connection.graph_expire()?;
+                        let channel = self.connection.graph_channel();
+                        if channel.watch_pending.is_none()
+                            && channel.read_pending.is_none()
+                            && channel.unwatch_pending.is_none()
+                            && channel.watch.is_none()
+                        {
+                            break;
+                        }
+                        tokio::select! {
+                            _ = sleep_until(deadline) => return Err(connection::Error::Transport.into()),
+                            _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
+                            event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
+                        }
+                    }
+                    self.signals.graph_keys.clear();
+                    if self.connection.graph_end().is_err() {
+                        view.notice = "Original tab unavailable; graph remains open".into();
+                        self.connection.graph_watch().await?;
+                        continue;
+                    }
+                    crate::screen::set_active_screen(0);
+                    return self.resume_paused_tab().await;
                 }
                 if let Some(key) = view.open_form.take() {
-                    if key == 0x1b {
-                        crate::screen::set_active_screen(0);
-                        return self.resume_paused_tab().await;
-                    }
                     let channel = self.connection.graph_channel();
                     if channel.fresh(Instant::now()) && size.columns >= 27 && size.rows >= 11 {
                         if let Some(screen) = channel.screen.as_ref() {
