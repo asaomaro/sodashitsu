@@ -1,4 +1,4 @@
-import type { Terminal } from "@xterm/xterm";
+import type { DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
 import type { ConnectionPort } from "@sodashitsu/client-core";
 import { useSessionStore } from "../store/session.js";

@@ -2,7 +2,7 @@
 import type { ResizeObservation } from '../resize';
 import { TerminalImages } from '../terminal-images';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Terminal } from '@xterm/xterm';
+import { DirectTerminal as Terminal } from '../direct-terminal';
 import { NativeDisplay, safeLink } from '../terminal';
 import { LatestFileLookup, LatestProviderResponses } from '../terminal-file-link-controller';
 import { fileCandidates, type NativeFileLink } from '../terminal-file-links';

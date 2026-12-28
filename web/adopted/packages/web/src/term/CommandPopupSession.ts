@@ -1,6 +1,6 @@
 import type { ConnectionPort } from '@sodashitsu/client-core';
 import { errorCodeOf } from '@sodashitsu/client-core';
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from '../../../../../src/direct-terminal';
 import { NativeDisplay } from '../../../../../src/terminal';
 import type { Snapshot } from '../../../../../src/protocol';
 import { installPopupInput } from '../../../../../candidate/native-popup-input';

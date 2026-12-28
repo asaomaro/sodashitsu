@@ -1,5 +1,5 @@
 import { clampTerminalSize } from "@sodashitsu/protocol";
-import type { Terminal } from "@xterm/xterm";
+import type { DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 
 /** セル（1 文字分）の CSS 上の寸法。 */
 export interface CellSize {

@@ -1,5 +1,5 @@
 import { createApp, h, nextTick, ref } from 'vue';
-import { Terminal } from '@xterm/xterm';
+import { DirectTerminal as Terminal } from '../src/direct-terminal';
 import TerminalPane from '../src/components/TerminalPane.vue';
 import { header, nativeRow } from './fixtures';
 import type { Snapshot } from '../src/protocol';

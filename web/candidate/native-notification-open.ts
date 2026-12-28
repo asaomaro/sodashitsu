@@ -1,4 +1,4 @@
-import { Terminal } from '@xterm/xterm';
+import { DirectTerminal as Terminal } from '../src/direct-terminal';
 import { NativeDisplay } from '../src/terminal';
 import type { Client } from '../src/client';
 import type { Notice } from '../src/notifications';

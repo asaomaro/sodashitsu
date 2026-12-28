@@ -1,10 +1,6 @@
-import { Terminal } from "@xterm/xterm";
+import { DirectTerminal as Terminal, DirectSearchAddon as SearchAddon, DirectSerializeAddon as SerializeAddon, type ITerminalAddon, type ITerminalOptions, type ITheme } from "../../../../../src/direct-terminal.js";
 import { TERMINAL_FONT_FAMILY } from "./terminalFonts.js";
 import type { ServerEvent } from "@sodashitsu/protocol";
-import type { ITerminalAddon, ITerminalOptions, ITheme } from "@xterm/xterm";
-import { SerializeAddon } from "@xterm/addon-serialize";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { SearchAddon } from "@xterm/addon-search";
 import type { KeyInputController } from "../keys/KeyInputController.js";
 import type { AuxiliaryConnection, ConnectionPort, TerminalSinkPort } from "@sodashitsu/client-core";
 import { installQueryFilter } from "./QueryFilter.js";
@@ -362,15 +358,10 @@ export class TerminalRegistry implements TerminalSinkPort {
     } catch {
       // 画像無しで続ける
     }
-    const unicode11 = new Unicode11Addon();
-    term.loadAddon(unicode11);
-    term.unicode.activeVersion = "11";
     const serialize = new SerializeAddon();
     term.loadAddon(serialize);
     const search = new SearchAddon();
     term.loadAddon(search);
-    // 問い合わせの握りつぶしは addon を全部読み込んだ後に登録する（xterm.js のハンドラは後から登録したものが先に呼ばれる。
-    // 画像の addon は DA1・XTSMGRAPHICS に自分で答えるので、先に登録するとブラウザから応答が出る。20260926-kitty-graphics D8）。
     installQueryFilter(term);
 
     this.keyDisposables.set(paneId, this.opts.keys.attach(term, paneId));

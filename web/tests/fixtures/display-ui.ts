@@ -12,7 +12,6 @@ import { LayoutPreferenceStore } from '../../src/display-layout-preferences';
 import { displayMetadata, displayOperation, type DisplayIntent, type DisplayPreferences, type DisplayOperation } from '../../src/displays';
 import type { UUID,Pane } from '../../src/protocol';
 import '../../src/style.css';
-import '@xterm/xterm/css/xterm.css';
 const P='11111111-1111-4111-8111-111111111111',R='33333333-3333-4333-8333-333333333333';
 const rows=shallowRef<ReturnType<typeof displayMetadata>[]>([]),revision=shallowRef(0),blocked=shallowRef(false);
 const mutations:{id:UUID;intent:DisplayIntent}[]=[],resources:string[]=[],reads:string[]=[];

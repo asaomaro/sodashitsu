@@ -1,4 +1,4 @@
-import type { Terminal } from "@xterm/xterm";
+import type { DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 import type { ConnectionPort } from "@sodashitsu/client-core";
 import { getCellSize as defaultGetCellSize, getLastMeasuredCellSize, measure, type CellSize } from "./measure.js";
 import type { TerminalRegistry } from "./TerminalRegistry.js";

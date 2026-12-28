@@ -1,5 +1,4 @@
-import { Terminal as Headless } from '@xterm/headless';
-import type { Terminal } from '@xterm/xterm';
+import { DirectTerminal as Headless, type DirectTerminal as Terminal } from '../src/direct-terminal';
 import { expect, it, vi } from 'vitest';
 import { NativeDisplay } from '../src/terminal';
 import type { HostPalette, Snapshot } from '../src/protocol';
@@ -14,7 +13,7 @@ it('repaints native cells with the chosen palette while preserving OSC colors an
   const term = new Headless({ cols: 2, rows: 1, allowProposedApi: true });
   try {
     const widget = term as unknown as Terminal;
-    const display = new NativeDisplay(widget), write = vi.spyOn(term, 'write');
+    const display = new NativeDisplay(widget);
     const h = header(); h.input.focus_reporting = true;
     h.palette = [['foreground', [4, 5, 6]]];
     const snapshot: Snapshot = { header: h, rows: new Map([['normal', nativeRow('normal', 'ab')], ['alternate', nativeRow('alternate', '  ')]]), exit: null, error: null, reset: true };
@@ -22,10 +21,10 @@ it('repaints native cells with the chosen palette while preserving OSC colors an
     await display.apply(snapshot);
     const palette: HostPalette = { foreground: [10, 20, 30], background: [40, 50, 60], cursor: [70, 80, 90], ansi: Array.from({ length: 16 }, () => [1, 2, 3] as const) };
     await display.setPalette(palette, snapshot);
-    const repaint = String(write.mock.lastCall?.[0]);
-    expect(repaint).toContain('38;2;4;5;6');
-    expect(repaint).toContain('48;2;40;50;60');
-    expect(repaint).not.toMatch(/\x1b\[\?1004[hl]/);
+    const cell0 = term.buffer.active.getLine(0)?.getCell(0);
+    expect(cell0?.getFgColor()).toBe((4 << 16) | (5 << 8) | 6);
+    expect(cell0?.getBgColor()).toBe((40 << 16) | (50 << 8) | 60);
+    expect(term.modes.sendFocusMode).toBe(true);
     expect(term.buffer.active.getLine(0)?.translateToString(false)).toBe('ab');
     expect(widget.options.theme).toMatchObject({ cursorAccent: '#010203', selectionBackground: '#aabbcc', selectionForeground: '#112233' });
     widget.options.theme = { cursorAccent: '#445566' };

@@ -1,5 +1,5 @@
 import type { InputGate, KeyboardEventLike, KeyInput } from '@sodashitsu/client-core';
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from '../src/direct-terminal';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
 import { readClipboardForPaste } from '../adopted/packages/web/src/term/clipboard';
 import { beginClipboardKey, clipboardKeyPress, nativeClipboardRequestId, readClipboardImage, readNativeClipboardImage } from '../src/clipboard-image';

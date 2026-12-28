@@ -1,5 +1,4 @@
-import type { SearchAddon } from "@xterm/addon-search";
-import type { Terminal } from "@xterm/xterm";
+import type { DirectSearchAddon as SearchAddon, DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 import type { CopyCommand } from "@sodashitsu/client-core";
 
 export interface CopyResult {

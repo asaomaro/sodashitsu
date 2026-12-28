@@ -1,4 +1,4 @@
-import type { Terminal } from "@xterm/xterm";
+import type { DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 
 /**
  * ブラウザ側の xterm.js が、端末アプリからの問い合わせに誤って応答しないよう握りつぶす（D17）。

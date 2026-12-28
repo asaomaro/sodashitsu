@@ -1,4 +1,4 @@
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from './direct-terminal';
 import type { InlineImage, Snapshot } from './protocol';
 
 interface ImageUrl { readonly data: string; readonly url: string }

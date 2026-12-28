@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
-import { Terminal } from "@xterm/xterm";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 import { TerminalRegistryKey } from "../injection.js";
 import { TERMINAL_FONT_FAMILY } from "../term/terminalFonts.js";
 import { installQueryFilter } from "../term/QueryFilter.js";
 import { isEmbeddedAppEscape } from "../term/embeddedKeys.js";
 import type { EmbeddedTerminalPort, EmbeddedTerminalHandle } from "../../../../../candidate/native-terminal-components";
 import { getCellSize, measure } from "../term/measure.js";
-import { createImageAddon } from "../term/imageAddon.js";
 
 const props = defineProps<{
   paneId: string;
@@ -58,14 +56,6 @@ onMounted(() => {
     theme: registry.currentTheme(),
     scrollback: 5000,
   });
-  term.loadAddon(new Unicode11Addon());
-  term.unicode.activeVersion = "11";
-  try {
-    const image = createImageAddon();
-    if (image) term.loadAddon(image);
-  } catch {
-    /* text remains available */
-  }
   installQueryFilter(term);
   term.open(mount.value);
   // The author iframe cannot focus or type into this native DOM. Input still requires

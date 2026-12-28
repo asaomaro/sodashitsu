@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from '../src/direct-terminal';
 import type { Snapshot } from '../src/protocol';
 import { header } from '../tests/fixtures';
 import { installPopupInput } from './native-popup-input';

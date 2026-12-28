@@ -1,4 +1,4 @@
-import type { Terminal } from "@xterm/xterm";
+import type { DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 import { getCellSize, type CellSize } from "../term/measure.js";
 
 export interface TouchScrollOptions {

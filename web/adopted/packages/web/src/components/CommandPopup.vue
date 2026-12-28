@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { TERMINAL_PALETTES } from "@sodashitsu/protocol";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { Terminal } from "@xterm/xterm";
+import { DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { ConnectionKey, TerminalRegistryKey } from "../injection.js";
 import { clientErrorMessage } from "@sodashitsu/client-core";
@@ -71,8 +70,6 @@ async function open(c: NonNullable<typeof ctx.value>): Promise<void> {
     ...registry.baseTerminalOptions(),
   });
   term.open(mountEl.value);
-  term.loadAddon(new Unicode11Addon());
-  term.unicode.activeVersion = "11";
   const cell = getCellSize(term);
   const area = paneArea();
   const { cols, rows } = popupCells(c.width, c.height, {

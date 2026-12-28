@@ -19,7 +19,7 @@ import { graphRevisionPacket, graphRevisionSubscription, type GraphRevisionState
 import { clipboardChunkBytes } from '../src/clipboard-image';
 import { NativeImageInput } from '../candidate/native-file-input';
 import { NativeKeyboardInput } from '../candidate/native-keyboard-input';
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from '../src/direct-terminal';
 import type { KeyboardEventLike } from '@sodashitsu/client-core';
 import { nativeConnection } from '../candidate/native-connection';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';

@@ -23,10 +23,9 @@ import { projectSession } from '../../../../candidate/native-projection';
 import { MachineClient } from '../../../../src/machine-client';
 import { coversProtection, type WorkspaceProtection } from '../../../../src/machine-leave';
 import { loadStatuslineSettings, TERMINAL_PALETTES, type SharedPrefs } from "@sodashitsu/protocol";
-import type { ITerminalOptions } from "@xterm/xterm";
+import type { ITerminalOptions } from "../../../../src/direct-terminal.js";
 // xterm.js の必須の CSS（canvas の重ね方・入力用 textarea の隠し方）。無いと描画用の canvas が端末の下へ
 // 押し出され、端末の中身が一切見えない（親の統合 test で発見。D96）。
-import "@xterm/xterm/css/xterm.css";
 // 境目（サイドバーの幅・pane の間・spaces と agents）の見た目。動きは composables/useResizeDrag.ts（20261004-ui-interaction-polish）。
 import "./styles/resizeHandle.css";
 import "./styles/displayDrag.css";

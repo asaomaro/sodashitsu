@@ -1,5 +1,5 @@
 import { DEFAULT_THEME, type TerminalPalette } from "@sodashitsu/protocol";
-import type { ITheme } from "@xterm/xterm";
+import type { ITheme } from "../../../../../src/direct-terminal.js";
 
 const ANSI_NAMES = [
   "black",

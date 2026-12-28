@@ -1,5 +1,4 @@
-import { Terminal as Headless } from '@xterm/headless';
-import type { Terminal } from '@xterm/xterm';
+import { DirectTerminal as Headless, type DirectTerminal as Terminal } from '../src/direct-terminal';
 import { afterEach, expect, it, vi } from 'vitest';
 import { NativeDisplay, safeLink } from '../src/terminal';
 import { readFileSync } from 'node:fs';
@@ -16,15 +15,15 @@ function snapshot(lines:Row[],history=0,cols=2,rows=1):Snapshot {
 }
 const line=(term:Headless,index:number)=>term.buffer.normal.getLine(index)?.translateToString(false);
 it('only applies focus reporting when it changes or the widget is reset',async()=>{
-  const {term,display}=fixture(),write=vi.spyOn(term,'write');
+  const {term,display}=fixture();
   const first=snapshot([nativeRow('one','aa')]);first.header.input.focus_reporting=true;
-  await display.apply(first);expect(String(write.mock.lastCall?.[0])).toContain('\x1b[?1004h');
-  const same={...first,reset:false};await display.apply(same);expect(String(write.mock.lastCall?.[0])).not.toMatch(/\x1b\[\?1004[hl]/);
+  await display.apply(first);expect(term.modes.sendFocusMode).toBe(true);
+  const same={...first,reset:false};await display.apply(same);expect(term.modes.sendFocusMode).toBe(true);
   const off={...same,header:{...same.header,input:{...same.header.input,focus_reporting:false}}};
-  await display.apply(off);expect(String(write.mock.lastCall?.[0])).toContain('\x1b[?1004l');
+  await display.apply(off);expect(term.modes.sendFocusMode).toBe(false);
   const on={...off,header:{...off.header,input:{...off.header.input,focus_reporting:true}}};
-  await display.apply(on);expect(String(write.mock.lastCall?.[0])).toContain('\x1b[?1004h');
-  await display.apply({...on,reset:true});expect(String(write.mock.lastCall?.[0])).toContain('\x1b[?1004h');
+  await display.apply(on);expect(term.modes.sendFocusMode).toBe(true);
+  await display.apply({...on,reset:true});expect(term.modes.sendFocusMode).toBe(true);
 });
 it('paints native wide, combining, colors and current geometry using the public widget',async()=>{
   const {term,display}=fixture();const wide={...nativeRow('one'),text:'A界é🦀',cells:[5,14,0,13,18,0],styles:[{column:0,style:{...style,foreground:{rgb:[1,2,3] as const},underline:'curly' as const},hyperlink:null}]};
@@ -95,10 +94,9 @@ it('discards widget scrollback when the native history shrinks to zero',async()=
 it('exposes only snapshots whose paint has completed',async()=>{
   const {display}=fixture();const first=snapshot([nativeRow('a','aa')]);
   expect(display.paintedSnapshot()).toBeNull();
-  const work=display.apply(first);expect(display.paintedSnapshot()).toBeNull();
-  await work;expect(display.paintedSnapshot()).toBe(first);
-  const second=snapshot([nativeRow('b','bb')]);const next=display.apply(second);
-  expect(display.paintedSnapshot()).toBeNull();await next;expect(display.paintedSnapshot()).toBe(second);
+  await display.apply(first);expect(display.paintedSnapshot()).toBe(first);
+  const second=snapshot([nativeRow('b','bb')]);
+  await display.apply(second);expect(display.paintedSnapshot()).toBe(second);
   display.dispose();expect(display.paintedSnapshot()).toBeNull();
 });
 

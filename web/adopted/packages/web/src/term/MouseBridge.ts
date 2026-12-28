@@ -1,5 +1,4 @@
-import { WebLinksAddon } from "@xterm/addon-web-links";
-import type { ILink, ILinkDecorations, ILinkProvider, Terminal } from "@xterm/xterm";
+import type { DirectTerminal as Terminal, ILink, ILinkDecorations, ILinkProvider } from "../../../../../src/direct-terminal.js";
 import { writeClipboard } from "./clipboard.js";
 import type { ResolvedFile } from "@sodashitsu/protocol";
 import { createFileLinkProvider } from "./fileLinks.js";
@@ -142,9 +141,6 @@ export class MouseBridge {
     // （`isActivatableUri`：http/https と `file:` 以外は、リンクにもしない）。
     const files = opts.files;
     term.options.linkHandler = { activate: (ev, uri) => this.activateLink(ev, uri), allowNonHttpProtocols: files !== undefined };
-    const linksAddon = new WebLinksAddon((ev, uri) => this.activateLink(ev, uri));
-    term.loadAddon(linksAddon);
-    this.disposables.push(linksAddon);
     // 出力の中の実在するパス。URL の提供元の後に登録する（重なったら URL のリンクが勝つ）。
     const fileLinks = new WeakSet<ILink>();
     if (files) {

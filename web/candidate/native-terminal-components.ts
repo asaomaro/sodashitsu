@@ -1,4 +1,4 @@
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from '../src/direct-terminal';
 import type { HostPalette, Snapshot } from '../src/protocol';
 import { NativeDisplay } from '../src/terminal';
 import { TerminalImages } from '../src/terminal-images';

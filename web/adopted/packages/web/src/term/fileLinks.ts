@@ -1,4 +1,4 @@
-import type { IBuffer, ILink, ILinkProvider, Terminal } from "@xterm/xterm";
+import type { IBuffer, ILink, ILinkProvider, DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 import { FILE_RESOLVE_MAX_PATHS, type ResolvedFile } from "@sodashitsu/protocol";
 
 /**

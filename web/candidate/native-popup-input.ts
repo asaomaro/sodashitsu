@@ -1,4 +1,4 @@
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from '../src/direct-terminal';
 import type { Snapshot } from '../src/protocol';
 import { kittyKey, textInput, utf8Mouse } from '../src/keyboard';
 

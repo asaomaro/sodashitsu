@@ -1,4 +1,4 @@
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from '../src/direct-terminal';
 import type { KeyboardEventLike } from '@sodashitsu/client-core';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
 import { kittyKey, textInput, utf8Mouse } from '../src/keyboard';

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Terminal } from '@xterm/xterm';
+import type { DirectTerminal as Terminal } from '../src/direct-terminal';
 import type { TerminalRegistry } from '../adopted/packages/web/src/term/TerminalRegistry';
 import type { KeyboardEventLike } from '@sodashitsu/client-core';
 import type { Client } from '../src/client';

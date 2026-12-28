@@ -1,4 +1,4 @@
-import type { Terminal } from "@xterm/xterm";
+import type { DirectTerminal as Terminal } from "../../../../../src/direct-terminal.js";
 import type { ConnectionPort } from "@sodashitsu/client-core";
 import { readClipboard } from "../term/clipboard.js";
 import type { KeyDecision, KeyInput, Mode } from "@sodashitsu/client-core";
