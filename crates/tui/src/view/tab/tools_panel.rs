@@ -1731,26 +1731,115 @@ async fn fetch_panel(
     }
 }
 
+pub(super) enum OverlayScreen {
+    Graph,
+    Tools(ToolsPanelKind),
+}
+
+enum ToolsOutcome {
+    Exit(Exit),
+    ResumeTab {
+        jump_target: Option<(Uuid, Uuid)>,
+    },
+    OpenGraph,
+}
+
 impl Viewer<'_> {
-    pub(super) async fn show_tools_panel(
+    /// Drive GraphView and ToolsPanel in a single paused-tab session so switching
+    /// between `グラフ` ↔ `状況` ↔ `その他` never flashes the intermediate `端末` tab.
+    pub(super) async fn run_overlay_loop(
         &mut self,
-        initial: ToolsPanelKind,
+        mut screen: OverlayScreen,
     ) -> Result<Option<Exit>, Error> {
         let original = self
             .active
             .and_then(|id| self.panes.get(&id))
             .map(|p| p.target);
-        let active_pane = self.active.unwrap_or(self.connection.initial_focus);
-        let workspace = self.connection.selection.scope.workspace;
         let owner_tab = self.connection.selection.scope.tab;
+        loop {
+            match screen {
+                OverlayScreen::Graph => match self.run_graph_paused().await? {
+                    super::graph::GraphOutcome::Exit(exit) => return Ok(Some(exit)),
+                    super::graph::GraphOutcome::Done => return Ok(None),
+                    super::graph::GraphOutcome::ResumeTab => {
+                        crate::screen::set_active_screen(0);
+                        return self.resume_paused_tab().await;
+                    }
+                    super::graph::GraphOutcome::OpenTools(kind) => {
+                        screen = OverlayScreen::Tools(kind);
+                    }
+                },
+                OverlayScreen::Tools(kind) => match self.run_tools_panel_paused(kind).await? {
+                    ToolsOutcome::Exit(exit) => return Ok(Some(exit)),
+                    ToolsOutcome::OpenGraph => {
+                        if self.endpoint.supports_machine_selection() && !self.signals.remote {
+                            self.connection.graph_begin()?;
+                            screen = OverlayScreen::Graph;
+                        } else {
+                            crate::screen::set_active_screen(0);
+                            return self.resume_paused_tab().await;
+                        }
+                    }
+                    ToolsOutcome::ResumeTab { jump_target } => {
+                        crate::screen::set_active_screen(0);
+                        let target_tab = jump_target.map(|(t, _)| t).unwrap_or(owner_tab);
+                        let target_pane = jump_target.map(|(_, p)| p);
+                        if target_tab == owner_tab && target_pane.is_none() {
+                            return self.resume_paused_tab().await;
+                        }
+                        let mut heartbeat = overlay_heartbeat();
+                        let endpoint = self.endpoint;
+                        let session = self.session;
+                        let future = endpoint.connect_tab(target_tab, session);
+                        tokio::pin!(future);
+                        let mut next = loop {
+                            tokio::select! {
+                                biased;
+                                event = self.paused_overlay_event(&mut heartbeat) => {
+                                    if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); }
+                                }
+                                result = &mut future => break result?,
+                            }
+                        };
+                        if let Some(tp) = target_pane {
+                            next.initial_focus = tp;
+                        } else if let Some(orig) = original
+                            && next.targets().any(|current| current == orig)
+                        {
+                            next.initial_focus = orig.pane_id;
+                        }
+                        self.signals.tools_panel_keys.clear();
+                        self.pending_initial_pty_sync = true;
+                        return self.display_tab(next, false, target_tab != owner_tab).await;
+                    }
+                },
+            }
+        }
+    }
+
+    pub(super) async fn show_tools_panel(
+        &mut self,
+        initial: ToolsPanelKind,
+    ) -> Result<Option<Exit>, Error> {
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
         }
+        self.run_overlay_loop(OverlayScreen::Tools(initial)).await
+    }
+
+    async fn run_tools_panel_paused(
+        &mut self,
+        initial: ToolsPanelKind,
+    ) -> Result<ToolsOutcome, Error> {
+        let active_pane = self.active.unwrap_or(self.connection.initial_focus);
+        let workspace = self.connection.selection.scope.workspace;
 
         let mut state = PanelState::new(initial);
         let mut heartbeat = overlay_heartbeat();
         let mut pending: Option<tokio::task::JoinHandle<PanelPayload>> = None;
         let mut first = true;
+        let mut mouse_published = false;
+        let mut last_size: Option<Size> = None;
 
         loop {
             let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
@@ -1766,35 +1855,13 @@ impl Viewer<'_> {
                     if let Some(input) = self.signals.input.as_mut() {
                         input.suspend_input();
                     }
-                    crate::screen::set_active_screen(0);
-                    let target_tab = state.jump_target.map(|(t, _)| t).unwrap_or(owner_tab);
-                    let target_pane = state.jump_target.map(|(_, p)| p);
-                    let endpoint = self.endpoint;
-                    let session = self.session;
-                    let future = endpoint.connect_tab(target_tab, session);
-                    tokio::pin!(future);
-                    let mut next = loop {
-                        tokio::select! {
-                            biased;
-                            event = self.paused_overlay_event(&mut heartbeat) => {
-                                if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); }
-                            }
-                            result = &mut future => break result?,
-                        }
-                    };
-                    if let Some(tp) = target_pane {
-                        next.initial_focus = tp;
-                    } else if let Some(orig) = original
-                        && next.targets().any(|current| current == orig)
-                    {
-                        next.initial_focus = orig.pane_id;
-                    }
                     self.signals.tools_panel_keys.clear();
                     if state.open_graph_on_close {
-                        self.signals.graph_keys.push(crate::input::GraphKey::Open);
+                        return Ok(ToolsOutcome::OpenGraph);
                     }
-                    self.pending_initial_pty_sync = true;
-                    return self.display_tab(next, false, target_tab != owner_tab).await;
+                    return Ok(ToolsOutcome::ResumeTab {
+                        jump_target: state.jump_target,
+                    });
                 }
             }
 
@@ -2147,6 +2214,12 @@ impl Viewer<'_> {
                 3
             });
             let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
+            if last_size != Some(size) {
+                if last_size.is_some() {
+                    mouse_published = false;
+                }
+                last_size = Some(size);
+            }
             let mut frame = state.render(size, self.cursor_mode);
             if let (Some(sb), _, _) = crate::tab_layout::chrome_regions(size) {
                 let waiting_panes: Vec<Uuid> = self
@@ -2171,25 +2244,28 @@ impl Viewer<'_> {
             }
             let exit = if first {
                 first = false;
+                mouse_published = false;
                 self.write_overlay(&frame, Overlay::ToolsPanel).await?
             } else {
                 self.write(&frame, None).await?
             };
-            if exit.is_some() {
+            if let Some(exit) = exit {
                 if let Some(task) = pending.take() {
                     task.abort();
                 }
                 crate::screen::set_active_screen(0);
-                return Ok(exit);
+                return Ok(ToolsOutcome::Exit(exit));
             }
-            if let Some(input) = self.signals.input.as_mut() {
-                if let Some(epoch) = input.next_draw_epoch() {
-                    let pending_in = self
-                        .terminal
-                        .pending_input()
-                        .map_err(|_| Error::TerminalIo)?;
-                    input.publish_mouse_frame(epoch, pending_in);
-                }
+            if !mouse_published
+                && let Some(input) = self.signals.input.as_mut()
+                && let Some(epoch) = input.next_draw_epoch()
+            {
+                let pending_in = self
+                    .terminal
+                    .pending_input()
+                    .map_err(|_| Error::TerminalIo)?;
+                input.publish_mouse_frame(epoch, pending_in);
+                mouse_published = true;
             }
             if !self.signals.tools_panel_keys.is_empty() {
                 continue;
@@ -2200,7 +2276,8 @@ impl Viewer<'_> {
                 event = self.paused_overlay_event(&mut heartbeat) => {
                     if let OverlayEvent::Exit(exit) = event? {
                         if let Some(task) = pending.take() { task.abort(); }
-                        return Ok(Some(exit));
+                        crate::screen::set_active_screen(0);
+                        return Ok(ToolsOutcome::Exit(exit));
                     }
                 }
                 result = async {

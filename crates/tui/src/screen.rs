@@ -320,8 +320,8 @@ fn ensure_tui_state_loaded() {
         if let Some(v) = val.get("forward_bell").and_then(serde_json::Value::as_bool) {
             FORWARD_BELL.store(v, AtomicOrdering::Relaxed);
         }
-        if let Some(v) = val.get("spaces_split_pct").and_then(serde_json::Value::as_u64) {
-            SPACES_SPLIT_PCT.store((v as usize).clamp(20, 80), AtomicOrdering::Relaxed);
+        if let Some(v) = val.get("sidebar_spaces_rows").and_then(serde_json::Value::as_u64) {
+            SPACES_ROWS.store(v as usize, AtomicOrdering::Relaxed);
         }
         if let Some(v) = val.get("workspace_sort_name").and_then(serde_json::Value::as_bool) {
             WORKSPACE_SORT_NAME.store(v, AtomicOrdering::Relaxed);
@@ -380,7 +380,7 @@ fn save_tui_state() {
         "hide_tab_bar_single": HIDE_TAB_BAR_SINGLE.load(AtomicOrdering::Relaxed),
         "tab_bar_right_clock": TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed),
         "forward_bell": FORWARD_BELL.load(AtomicOrdering::Relaxed),
-        "spaces_split_pct": SPACES_SPLIT_PCT.load(AtomicOrdering::Relaxed),
+        "sidebar_spaces_rows": SPACES_ROWS.load(AtomicOrdering::Relaxed),
         "workspace_sort_name": WORKSPACE_SORT_NAME.load(AtomicOrdering::Relaxed),
         "agent_sort_priority": AGENT_SORT_PRIORITY.load(AtomicOrdering::Relaxed),
     });
@@ -1855,25 +1855,27 @@ pub(crate) enum SidebarHit {
     },
 }
 
-static SPACES_SPLIT_PCT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(50);
+/// Persisted height (in rows) of the Spaces list section (`0` = auto/natural height,
+/// matching TS `prefs.sidebarSpacesRows`).
+static SPACES_ROWS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-pub(crate) fn set_spaces_split_pct(pct: usize) {
-    SPACES_SPLIT_PCT.store(pct.clamp(20, 80), AtomicOrdering::Relaxed);
+pub(crate) fn set_spaces_rows(rows: usize) {
+    SPACES_ROWS.store(rows.max(1), AtomicOrdering::Relaxed);
 }
 
-pub(crate) fn set_spaces_split_pct_persist(pct: usize) {
-    SPACES_SPLIT_PCT.store(pct.clamp(20, 80), AtomicOrdering::Relaxed);
+pub(crate) fn set_spaces_rows_persist(rows: usize) {
+    SPACES_ROWS.store(rows.max(1), AtomicOrdering::Relaxed);
     save_tui_state();
 }
 
 /// Number of header rows used by the expanded sidebar screen switcher:
-/// 1 row (` 端末 グラフ 状況 その他 ▾` = 26 cols) when `inner_w >= 26`,
-/// otherwise 2 rows (Row 0: `端末`/`グラフ`, Row 1: `状況`/`その他 ▾`) matching TS `sidebar.ts:306-332`.
+/// 1 row (` 端末 グラフ 状況 他 ▾` = 22 cols) when `inner_w >= 23`,
+/// otherwise 2 rows (Row 0: `端末`/`グラフ`, Row 1: `状況`/`その他 ▾`), matching TS `sidebar.ts:306-310`.
 pub(crate) fn switcher_rows(inner_w: usize) -> usize {
-    if inner_w >= 26 { 1 } else { 2 }
+    if inner_w >= 23 { 1 } else { 2 }
 }
 
-/// Shared hit-test for sidebar screen switcher buttons (`端末`, `グラフ`, `状況`, `その他 ▾`)
+/// Shared hit-test for sidebar screen switcher buttons (`端末`, `グラフ`, `状況`, `他 ▾`/`その他 ▾`)
 /// and the collapse toggle (`«`/`»`), used by both main tab view and overlays (`GraphView`, `ToolsPanel`).
 #[cfg(target_os = "linux")]
 pub(crate) fn sidebar_switcher_hit(area: Area, x: usize, y: usize) -> Option<SidebarHit> {
@@ -1905,11 +1907,11 @@ pub(crate) fn sidebar_switcher_hit(area: Area, x: usize, y: usize) -> Option<Sid
     let sw_rows = switcher_rows(inner_w);
     if sw_rows == 1 {
         if ry == 0 {
-            return if rx < 5 {
+            return if rx < 6 {
                 Some(SidebarHit::ScreenTerminal)
-            } else if rx < 12 {
+            } else if rx < 13 {
                 Some(SidebarHit::ScreenGraph)
-            } else if rx < 17 {
+            } else if rx < 18 {
                 Some(SidebarHit::ScreenMonitor)
             } else {
                 Some(SidebarHit::ScreenSchedule)
@@ -1938,6 +1940,32 @@ pub(crate) fn sidebar_switcher_hit(area: Area, x: usize, y: usize) -> Option<Sid
     None
 }
 
+/// Compute the height (in rows) of the Spaces section between its header and the Agents divider.
+/// Matches TS `sidebar.ts:563-577`: when Agents are present and neither section is folded,
+/// uses `SPACES_ROWS` (or `ws_len + 1` by default) clamped to `1..=body_h-2` so the divider
+/// can be freely dragged both UP and DOWN even when `ws_len` is small.
+fn spaces_section_height(
+    body_end: usize,
+    spaces_start: usize,
+    ws_len: usize,
+    has_agents: bool,
+) -> usize {
+    if spaces_collapsed() {
+        return 0;
+    }
+    let avail = body_end.saturating_sub(spaces_start);
+    if !has_agents {
+        return avail;
+    }
+    if agents_collapsed() {
+        return avail.saturating_sub(1);
+    }
+    let max_h = avail.saturating_sub(2).max(1);
+    let pref = SPACES_ROWS.load(AtomicOrdering::Relaxed);
+    let desired = if pref == 0 { ws_len + 1 } else { pref };
+    desired.clamp(1, max_h)
+}
+
 pub(crate) fn spaces_divider_row(area: Area, ws_len: usize, has_agents: bool) -> usize {
     let body_end = if area.height >= 8 {
         area.height - 2
@@ -1945,23 +1973,8 @@ pub(crate) fn spaces_divider_row(area: Area, ws_len: usize, has_agents: bool) ->
         area.height
     };
     let spaces_start = switcher_rows(area.width.saturating_sub(1)) + 1;
-    let spaces_max = spaces_max_rows(body_end, spaces_start, has_agents);
-    let spaces_len = if spaces_collapsed() {
-        0
-    } else {
-        ws_len.min(spaces_max)
-    };
-    (spaces_start + spaces_len).min(body_end)
-}
-
-fn spaces_max_rows(body_end: usize, spaces_start: usize, has_agents: bool) -> usize {
-    if has_agents && !agents_collapsed() && body_end > spaces_start + 4 {
-        let total = body_end - spaces_start;
-        let pct = SPACES_SPLIT_PCT.load(AtomicOrdering::Relaxed).clamp(20, 80);
-        ((total * pct) / 100).clamp(2, total.saturating_sub(3).max(2))
-    } else {
-        body_end.saturating_sub(spaces_start)
-    }
+    let spaces_h = spaces_section_height(body_end, spaces_start, ws_len, has_agents);
+    (spaces_start + spaces_h).min(body_end)
 }
 
 fn scrollbar_glyph(row_in_view: usize, visible: usize, total: usize, scroll: usize) -> Option<char> {
@@ -2059,26 +2072,32 @@ pub(crate) fn sidebar_hit_test(
         return Some(hit);
     }
     let sw_rows = switcher_rows(inner_w);
-    // Footer controls on last 2 rows when tall enough (`area.height >= 8`)
+    // Footer controls on last 2 rows when tall enough (`area.height >= 8`), matching TS `sidebar.ts:311-320`
     if area.height >= 8 {
         if ry == area.height - 1 {
             return None;
         }
         if ry == area.height - 2 {
-            return if rx < 8 {
+            return if inner_w >= 16 {
+                if rx < 8 {
+                    Some(SidebarHit::NewWorkspace)
+                } else if rx < inner_w.saturating_sub(5) {
+                    Some(SidebarHit::Settings)
+                } else {
+                    Some(SidebarHit::Notifications)
+                }
+            } else if rx < 4 {
                 Some(SidebarHit::NewWorkspace)
-            } else if rx < inner_w.saturating_sub(5) {
+            } else if rx < inner_w.saturating_sub(2) {
                 Some(SidebarHit::Settings)
             } else {
                 Some(SidebarHit::Notifications)
             };
         }
     }
-    // Spaces header row: ` ▾ Spaces` + sort label + right-aligned `＋`
+    // Spaces header row: ` ▾ Spaces` + sort label (TS `sidebar.ts:624-649`)
     if ry == sw_rows {
-        return if rx >= inner_w.saturating_sub(3) {
-            Some(SidebarHit::NewWorkspace)
-        } else if inner_w >= 20 && rx >= inner_w.saturating_sub(12) {
+        return if !spaces_collapsed() && inner_w >= 18 && rx >= inner_w.saturating_sub(10) {
             Some(SidebarHit::ToggleSpacesSort)
         } else {
             Some(SidebarHit::ToggleSpaces)
@@ -2094,23 +2113,18 @@ pub(crate) fn sidebar_hit_test(
     }
     let ordered_ws = ordered_workspaces(workspaces);
     let spaces_start = sw_rows + 1;
-    let spaces_max = spaces_max_rows(body_end, spaces_start, !panes.is_empty());
-    let spaces_len = if spaces_collapsed() {
-        0
-    } else {
-        ordered_ws.len().min(spaces_max)
-    };
-    let spaces_end = (spaces_start + spaces_len).min(body_end);
+    let spaces_h = spaces_section_height(body_end, spaces_start, ordered_ws.len(), !panes.is_empty());
+    let spaces_end = (spaces_start + spaces_h).min(body_end);
     let spaces_scroll = SPACES_SCROLL
         .load(AtomicOrdering::Relaxed)
-        .min(ordered_ws.len().saturating_sub(spaces_len));
+        .min(ordered_ws.len().saturating_sub(spaces_h));
     if ry >= spaces_start && ry < spaces_end {
         let row_in_view = ry - spaces_start;
-        if ordered_ws.len() > spaces_len && rx + 1 == inner_w {
+        if ordered_ws.len() > spaces_h && rx + 1 == inner_w {
             return Some(SidebarHit::Scrollbar {
                 agents: false,
                 row: row_in_view,
-                visible: spaces_len,
+                visible: spaces_h,
                 total: ordered_ws.len(),
             });
         }
@@ -2282,38 +2296,47 @@ pub(crate) fn paint_sidebar(
     for r in 0..area.height {
         position(output, area.column, area.row + r);
         if r < sw_rows {
-            // Top screen switcher: 1-row (` 端末 グラフ 状況 その他 ▾`) when inner_w >= 26,
-            // otherwise 2-row (`端末`/`グラフ` on row 0, `状況`/`その他 ▾` on row 1).
+            // Top screen switcher matching TS `sidebar.ts:306-310`:
+            // 1 row (` 端末 グラフ 状況 他 ▾` / `その他 ▾`) when inner_w >= 23,
+            // 2 rows (`端末`/`グラフ`, `状況`/`その他 ▾`) when inner_w < 23.
             output.push_str(pal.menu_bg);
             output.push_str(pal.fg);
             let cur = active_screen();
             if sw_rows == 1 {
-                let mut used = 0usize;
-                let segments: [(&str, bool); 4] = [
-                    (" 端末", cur == 0),
-                    (" グラフ", cur == 1),
-                    (" 状況", cur == 2),
-                    (" その他 ▾", cur == 3),
+                let other_lbl = if inner_w < 26 { "他 ▾" } else { "その他 ▾" };
+                let items: [(usize, &str, bool); 4] = [
+                    (1, "端末", cur == 0),
+                    (6, "グラフ", cur == 1),
+                    (13, "状況", cur == 2),
+                    (18, other_lbl, cur == 3),
                 ];
-                for (seg, is_cur) in segments {
-                    let seg_w: usize = seg.chars().filter_map(UnicodeWidthChar::width).sum();
-                    if used + seg_w > inner_w {
+                let mut col = 0usize;
+                for (start_x, label, is_cur) in items {
+                    while col < start_x && col < inner_w {
+                        output.push(' ');
+                        col += 1;
+                    }
+                    if col >= inner_w {
                         break;
                     }
                     if is_cur {
                         output.push_str(pal.active_bg);
-                        output.push_str("\x1b[1m");
-                        output.push_str(seg);
-                        output.push_str("\x1b[22m");
-                        output.push_str(pal.menu_bg);
-                    } else {
-                        output.push_str(seg);
                     }
-                    used += seg_w;
+                    for ch in label.chars() {
+                        let Some(w) = ch.width() else { continue };
+                        if col + w > inner_w {
+                            break;
+                        }
+                        output.push(ch);
+                        col += w;
+                    }
+                    if is_cur {
+                        output.push_str(pal.menu_bg);
+                    }
                 }
-                while used < inner_w {
+                while col < inner_w {
                     output.push(' ');
-                    used += 1;
+                    col += 1;
                 }
             } else {
                 let half = inner_w / 2;
@@ -2321,39 +2344,38 @@ pub(crate) fn paint_sidebar(
                 let (left_seg, left_cur, right_seg, right_cur) = if r == 0 {
                     (" 端末", cur == 0, " グラフ", cur == 1)
                 } else {
-                    (" 状況", cur == 2, " その他 ▾", cur == 3)
+                    (" 状況", cur == 2, if right_w < 9 { " 他 ▾" } else { " その他 ▾" }, cur == 3)
                 };
                 if left_cur {
                     output.push_str(pal.active_bg);
-                    output.push_str("\x1b[1m");
                 }
                 write_padded(output, left_seg, half);
                 if left_cur {
-                    output.push_str("\x1b[22m");
                     output.push_str(pal.menu_bg);
                 }
                 if right_cur {
                     output.push_str(pal.active_bg);
-                    output.push_str("\x1b[1m");
                 }
                 write_padded(output, right_seg, right_w);
                 if right_cur {
-                    output.push_str("\x1b[22m");
                     output.push_str(pal.menu_bg);
                 }
             }
         } else if area.height >= 8 && r == area.height - 2 {
-            // Footer controls: ` ＋新規  ⋯設定   🔔0`
+            // Footer controls matching TS `sidebar.ts:311-320`: ` ＋新規  ⋯     🔔0`
             output.push_str(pal.menu_bg);
             output.push_str(pal.fg);
-            let bell = format!("🔔{notification_count}");
+            let bell = if inner_w >= 16 {
+                format!("🔔{notification_count}")
+            } else {
+                "🔔".into()
+            };
             let bell_w: usize = bell.chars().filter_map(UnicodeWidthChar::width).sum();
-            let left = if inner_w >= 18 {
-                " ＋新規  ⋯設定"
+            let left = if inner_w >= 16 {
+                " ＋新規  ⋯"
             } else {
                 " ＋ ⋯"
             };
-            let left_w: usize = left.chars().filter_map(UnicodeWidthChar::width).sum();
             let left_budget = inner_w.saturating_sub(bell_w + 1);
             let mut used = 0usize;
             for ch in left.chars() {
@@ -2377,13 +2399,12 @@ pub(crate) fn paint_sidebar(
                 output.push_str(pal.fg);
                 used += bell_w;
             }
-            let _ = left_w;
             while used < inner_w {
                 output.push(' ');
                 used += 1;
             }
         } else if area.height >= 8 && r == area.height - 1 {
-            // Bottom row: right-aligned `«` collapse button
+            // Bottom row: right-aligned `«` collapse button (`sidebar.ts:693-698`)
             output.push_str(pal.menu_bg);
             output.push_str(pal.fg);
             let pad = inner_w.saturating_sub(2);
@@ -2401,10 +2422,10 @@ pub(crate) fn paint_sidebar(
                 }
             }
         } else if r == spaces_header {
-            // ` ▾ Spaces` + sort label + right-aligned `＋`
+            // Spaces header matching TS `sidebar.ts:624-649`: dim ` ▾ Spaces` + right-aligned underline sort label
             output.push_str(pal.menu_bg);
-            output.push_str(pal.accent_fg);
-            output.push_str("\x1b[1m");
+            output.push_str(pal.fg);
+            output.push_str("\x1b[2m");
             let arrow = if spaces_folded { "▸" } else { "▾" };
             let title = if spaces_folded {
                 format!(" {arrow} Spaces {}", workspaces.len())
@@ -2412,44 +2433,31 @@ pub(crate) fn paint_sidebar(
                 format!(" {arrow} Spaces")
             };
             let sort_lbl = if workspace_sort_name() {
-                "名前順 "
+                "名前順"
             } else {
-                "開いた順 "
+                "開いた順"
             };
             let sort_w: usize = sort_lbl.chars().filter_map(UnicodeWidthChar::width).sum();
-            let plus = "＋ ";
-            let plus_w = 3usize;
-            if inner_w >= 20 {
-                let title_budget = inner_w.saturating_sub(sort_w + plus_w);
+            if !spaces_folded && inner_w >= 18 {
+                let title_budget = inner_w.saturating_sub(sort_w + 2);
                 write_padded(output, &title, title_budget);
                 output.push_str("\x1b[22m\x1b[4m");
-                output.push_str(pal.idle_fg);
-                output.push_str(sort_lbl);
-                output.push_str("\x1b[24m\x1b[1m");
                 output.push_str(pal.fg);
-                output.push_str(plus);
+                output.push_str(sort_lbl);
+                output.push_str("\x1b[24m  ");
             } else {
-                let title_budget = inner_w.saturating_sub(plus_w);
-                write_padded(output, &title, title_budget);
-                if inner_w >= plus_w {
-                    output.push_str(pal.fg);
-                    output.push_str(plus);
-                }
+                write_padded(output, &title, inner_w);
+                output.push_str("\x1b[22m");
             }
-            output.push_str("\x1b[22m");
         } else {
             let ordered_ws = ordered_workspaces(workspaces);
             let ordered_ag = ordered_panes(panes, waiting_panes, agent_states);
-            let spaces_max = spaces_max_rows(body_end, spaces_start, !ordered_ag.is_empty());
-            let spaces_len = if spaces_folded {
-                0
-            } else {
-                ordered_ws.len().min(spaces_max)
-            };
-            let spaces_end = (spaces_start + spaces_len).min(body_end);
+            let spaces_h =
+                spaces_section_height(body_end, spaces_start, ordered_ws.len(), !ordered_ag.is_empty());
+            let spaces_end = (spaces_start + spaces_h).min(body_end);
             let spaces_scroll = SPACES_SCROLL
                 .load(AtomicOrdering::Relaxed)
-                .min(ordered_ws.len().saturating_sub(spaces_len));
+                .min(ordered_ws.len().saturating_sub(spaces_h));
             let agents_header = spaces_end;
             let agents_start = agents_header + 1;
             let agents_visible = body_end.saturating_sub(agents_start);
@@ -2459,51 +2467,45 @@ pub(crate) fn paint_sidebar(
             if r >= spaces_start && r < spaces_end {
                 let row_in_view = r - spaces_start;
                 let idx = spaces_scroll + row_in_view;
-                let (id, label) = &ordered_ws[idx];
-                let active = *id == active_workspace;
-                let bg = if active { pal.active_bg } else { pal.menu_bg };
-                let sb_char = scrollbar_glyph(row_in_view, spaces_len, ordered_ws.len(), spaces_scroll);
+                let sb_char = scrollbar_glyph(row_in_view, spaces_h, ordered_ws.len(), spaces_scroll);
                 let row_w = if sb_char.is_some() {
                     inner_w.saturating_sub(1)
                 } else {
                     inner_w
                 };
-                output.push_str(bg);
-                let ws_state = workspace_states.get(id).copied();
-                if let Some(st) = ws_state {
-                    let glyph = agent_state_glyph(st, current_spinner_frame());
-                    let glyph_fg = agent_state_color(&pal, st);
-                    output.push_str("  ");
-                    output.push_str(glyph_fg);
-                    output.push(glyph);
-                    output.push(' ');
-                    if active {
+                if let Some((id, label)) = ordered_ws.get(idx) {
+                    let active = *id == active_workspace;
+                    let bg = if active { pal.active_bg } else { pal.menu_bg };
+                    output.push_str(bg);
+                    let ws_state = workspace_states.get(id).copied();
+                    if let Some(st) = ws_state {
+                        let glyph = agent_state_glyph(st, current_spinner_frame());
+                        let glyph_fg = agent_state_color(&pal, st);
+                        output.push_str("  ");
+                        output.push_str(glyph_fg);
+                        output.push(glyph);
+                        output.push(' ');
                         output.push_str(pal.fg);
-                        output.push_str("\x1b[1m");
+                        write_padded(output, label, row_w.saturating_sub(4));
                     } else {
-                        output.push_str(pal.idle_fg);
-                    }
-                    write_padded(output, label, row_w.saturating_sub(4));
-                    output.push_str("\x1b[22m");
-                } else {
-                    if active {
                         output.push_str(pal.fg);
-                        output.push_str("\x1b[1m");
-                    } else {
-                        output.push_str(pal.idle_fg);
-                    }
-                    let prefix = if label.contains('(') {
-                        if idx + 1 == ordered_ws.len() {
-                            "└ ⎇"
+                        let prefix = if label.contains('(') {
+                            if idx + 1 == ordered_ws.len() {
+                                "└ ⎇"
+                            } else {
+                                "├ ⎇"
+                            }
                         } else {
-                            "├ ⎇"
-                        }
-                    } else {
-                        " "
-                    };
-                    let text = format!("  {prefix} {label}");
-                    write_padded(output, &text, row_w);
-                    output.push_str("\x1b[22m");
+                            " "
+                        };
+                        let text = format!("  {prefix} {label}");
+                        write_padded(output, &text, row_w);
+                    }
+                } else {
+                    output.push_str(pal.menu_bg);
+                    for _ in 0..row_w {
+                        output.push(' ');
+                    }
                 }
                 if let Some(ch) = sb_char {
                     output.push_str(pal.menu_bg);
@@ -2511,12 +2513,13 @@ pub(crate) fn paint_sidebar(
                     output.push(ch);
                 }
             } else if !ordered_ag.is_empty() && r == agents_header && r < body_end {
-                // Combined divider + Agents header row (`─ ▾ Agents ──── グループ順`, TS `sidebar.ts:734-761`)
+                // Combined divider + Agents header row matching TS `sidebar.ts:665-688`:
+                // `─ ▾ Agents ──── グループ順 ` (dim fg title, full ─ border rule, underline sort)
                 output.push_str(pal.menu_bg);
                 output.push_str(pal.border_fg);
                 output.push('─');
-                output.push_str(pal.accent_fg);
-                output.push_str("\x1b[1m");
+                output.push_str(pal.fg);
+                output.push_str("\x1b[2m");
                 let arrow = if agents_folded { "▸" } else { "▾" };
                 let title = if agents_folded {
                     if !waiting_panes.is_empty() {
@@ -2528,11 +2531,10 @@ pub(crate) fn paint_sidebar(
                     format!(" {arrow} Agents ")
                 };
                 let sort_lbl = if agent_sort_priority() {
-                    " 優先度順 "
+                    "優先度順"
                 } else {
-                    " グループ順 "
+                    "グループ順"
                 };
-                let title_w: usize = title.chars().filter_map(UnicodeWidthChar::width).sum();
                 let sort_w: usize = sort_lbl.chars().filter_map(UnicodeWidthChar::width).sum();
                 let mut used = 1usize;
                 for ch in title.chars() {
@@ -2544,23 +2546,24 @@ pub(crate) fn paint_sidebar(
                     used += w;
                 }
                 output.push_str("\x1b[22m");
-                if inner_w >= 20 && used + sort_w <= inner_w {
-                    let rule_len = inner_w.saturating_sub(used + sort_w);
+                if !agents_folded && inner_w >= 20 && used + sort_w + 1 <= inner_w {
+                    let rule_len = inner_w.saturating_sub(used + sort_w + 1);
                     output.push_str(pal.border_fg);
                     for _ in 0..rule_len {
                         output.push('─');
                     }
                     output.push_str("\x1b[4m");
-                    output.push_str(pal.idle_fg);
+                    output.push_str(pal.fg);
                     output.push_str(sort_lbl);
                     output.push_str("\x1b[24m");
+                    output.push_str(pal.border_fg);
+                    output.push('─');
                 } else {
                     output.push_str(pal.border_fg);
                     for _ in used..inner_w {
                         output.push('─');
                     }
                 }
-                let _ = title_w;
             } else if !ordered_ag.is_empty() && !agents_folded && r >= agents_start && r < body_end {
                 let row_in_view = r - agents_start;
                 let sb_char = scrollbar_glyph(

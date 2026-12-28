@@ -3085,6 +3085,8 @@ impl Viewer<'_> {
         if mouse.kind == MouseKind::Down {
             // A fresh mouse-down after an out-of-window release clears any stale drag state.
             self.sidebar_dragging = false;
+            self.agents_divider_drag = None;
+            self.sidebar_scrollbar_drag = None;
             self.divider_drag = None;
             self.pane_drag = None;
             self.tab_drag = None;
@@ -3545,11 +3547,10 @@ impl Viewer<'_> {
                 if let Ok(sz) = self.terminal.size()
                     && let (Some(sb), _, _) = chrome_regions(sz)
                 {
-                    let body_end = if sb.height >= 8 { sb.height - 2 } else { sb.height };
-                    let spaces_start = crate::screen::switcher_rows(sb.width.saturating_sub(1)) + 1;
-                    let total = body_end.saturating_sub(spaces_start).max(1);
-                    let rel = mouse.y.saturating_sub(sb.row + spaces_start).min(total);
-                    crate::screen::set_spaces_split_pct_persist((rel * 100) / total);
+                    let spaces_start =
+                        sb.row + crate::screen::switcher_rows(sb.width.saturating_sub(1)) + 1;
+                    let rows = mouse.y.saturating_sub(spaces_start).max(1);
+                    crate::screen::set_spaces_rows_persist(rows);
                 }
             } else {
                 let _ = crate::screen::toggle_agents_collapsed();
@@ -3570,11 +3571,10 @@ impl Viewer<'_> {
                 && let Ok(sz) = self.terminal.size()
                 && let (Some(sb), _, _) = chrome_regions(sz)
             {
-                let body_end = if sb.height >= 8 { sb.height - 2 } else { sb.height };
-                let spaces_start = crate::screen::switcher_rows(sb.width.saturating_sub(1)) + 1;
-                let total = body_end.saturating_sub(spaces_start).max(1);
-                let rel = mouse.y.saturating_sub(sb.row + spaces_start).min(total);
-                crate::screen::set_spaces_split_pct((rel * 100) / total);
+                let spaces_start =
+                    sb.row + crate::screen::switcher_rows(sb.width.saturating_sub(1)) + 1;
+                let rows = mouse.y.saturating_sub(spaces_start).max(1);
+                crate::screen::set_spaces_rows(rows);
                 let exit = self.redraw().await?;
                 if exit.is_none() {
                     self.resume_input()?;

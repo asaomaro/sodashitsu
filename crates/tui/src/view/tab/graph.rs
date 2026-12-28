@@ -199,9 +199,8 @@ impl GraphView {
         (false, false)
     }
     fn mouse(&mut self, mouse: crate::input::scrollback::OuterMouse, size: Size) {
-        let carried_drag = self.layout.dragging()
-            && self.previous_epoch == Some(mouse.epoch)
-            && matches!(mouse.kind, MouseKind::Move | MouseKind::Up);
+        let carried_drag =
+            self.layout.dragging() && matches!(mouse.kind, MouseKind::Move | MouseKind::Up);
         let (sidebar, main, _) = crate::tab_layout::chrome_regions(size);
         let x_off = main.column;
         let y_off = main.row;
@@ -741,17 +740,30 @@ impl GraphView {
     }
 }
 
+pub(super) enum GraphOutcome {
+    Exit(Exit),
+    ResumeTab,
+    Done,
+    OpenTools(crate::input::ToolsPanelKind),
+}
+
 impl Viewer<'_> {
     pub(super) async fn show_graph(&mut self) -> Result<Option<Exit>, Error> {
         self.connection.graph_begin()?;
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
         }
+        self.run_overlay_loop(super::tools_panel::OverlayScreen::Graph)
+            .await
+    }
+
+    pub(super) async fn run_graph_paused(&mut self) -> Result<GraphOutcome, Error> {
         crate::screen::set_active_screen(1);
         self.connection.graph_watch().await?;
         let mut view = GraphView::new();
         let mut form: Option<forms::Form> = None;
         let mut first = true;
+        let mut last_size: Option<Size> = None;
         let mut heartbeat = overlay_heartbeat();
         let mut poll = interval_at(
             Instant::now() + Duration::from_secs(3),
@@ -841,7 +853,7 @@ impl Viewer<'_> {
                         tokio::select! {
                             _ = sleep_until(deadline) => return Err(connection::Error::Transport.into()),
                             _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
-                            event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
+                            event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(GraphOutcome::Exit(exit)); },
                         }
                     }
                     self.signals.graph_keys.clear();
@@ -850,13 +862,11 @@ impl Viewer<'_> {
                         self.connection.graph_watch().await?;
                         continue;
                     }
-                    crate::screen::set_active_screen(0);
                     if let Some(kind) = view.open_tools_panel.take() {
-                        self.signals
-                            .tools_panel_keys
-                            .push(crate::input::ToolsPanelKey::Open(kind));
+                        return Ok(GraphOutcome::OpenTools(kind));
                     }
-                    return self.resume_paused_tab().await;
+                    crate::screen::set_active_screen(0);
+                    return Ok(GraphOutcome::ResumeTab);
                 }
                 if let Some(key) = view.open_form.take() {
                     let channel = self.connection.graph_channel();
@@ -897,7 +907,7 @@ impl Viewer<'_> {
                 view.epoch = None;
                 view.previous_epoch = None;
                 match outcome {
-                    window::Outcome::Exit(exit) => return Ok(Some(exit)),
+                    window::Outcome::Exit(exit) => return Ok(GraphOutcome::Exit(exit)),
                     window::Outcome::Back(reason) => {
                         view.notice = reason.into();
                         first = true;
@@ -914,7 +924,7 @@ impl Viewer<'_> {
                         tokio::pin!(connect);
                         let next = loop {
                             tokio::select! {
-                                event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
+                                event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(GraphOutcome::Exit(exit)); },
                                 result = &mut connect => break result,
                             }
                         };
@@ -946,15 +956,27 @@ impl Viewer<'_> {
                             tokio::select! {
                                 _ = sleep_until(deadline) => return Err(connection::Error::Transport.into()),
                                 _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
-                                event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(Some(exit)); },
+                                event = self.paused_overlay_event(&mut heartbeat) => if let OverlayEvent::Exit(exit) = event? { return Ok(GraphOutcome::Exit(exit)); },
                             }
                         }
                         self.signals.graph_keys.clear();
                         self.signals.window_actions.clear();
-                        return self.display_tab(next, false, false).await;
+                        crate::screen::set_active_screen(0);
+                        if let Some(exit) = self.display_tab(next, false, false).await? {
+                            return Ok(GraphOutcome::Exit(exit));
+                        }
+                        return Ok(GraphOutcome::Done);
                     }
                 }
                 continue;
+            }
+            if last_size != Some(size) {
+                if last_size.is_some() {
+                    view.layout.invalidate();
+                    view.epoch = None;
+                    view.previous_epoch = None;
+                }
+                last_size = Some(size);
             }
             let channel = self.connection.graph_channel();
             let mut frame = if let Some(form) = form.as_ref() {
@@ -991,16 +1013,20 @@ impl Viewer<'_> {
             }
             let exit = if first {
                 first = false;
+                view.epoch = None;
+                view.previous_epoch = None;
                 let exit = self.write_overlay(&frame, Overlay::Graph).await?;
                 self.signals.graph_keys.clear();
                 exit
             } else {
                 self.write(&frame, None).await?
             };
-            if exit.is_some() {
-                return Ok(exit);
+            if let Some(exit) = exit {
+                return Ok(GraphOutcome::Exit(exit));
             }
-            if let Some(input) = self.signals.input.as_mut() {
+            if view.epoch.is_none()
+                && let Some(input) = self.signals.input.as_mut()
+            {
                 let epoch = input.next_draw_epoch().ok_or(connection::Error::Protocol)?;
                 let pending = self
                     .terminal
@@ -1017,9 +1043,15 @@ impl Viewer<'_> {
                 _ = poll.tick() => self.connection.graph_refresh().await?,
                 _ = expiry(self.connection.graph_deadline()) => self.connection.graph_expire()?,
                 event = self.paused_overlay_event(&mut heartbeat) => match event? {
-                    OverlayEvent::Exit(exit) => return Ok(Some(exit)),
-                    OverlayEvent::Redraw | OverlayEvent::WaitingChanged => { view.layout.invalidate(); view.epoch = None; view.previous_epoch = None; },
-                    OverlayEvent::Activity => (),
+                    OverlayEvent::Exit(exit) => return Ok(GraphOutcome::Exit(exit)),
+                    OverlayEvent::Redraw => {
+                        if let Ok(cur) = self.terminal.size() && last_size != Some(cur) {
+                            view.layout.invalidate();
+                            view.epoch = None;
+                            view.previous_epoch = None;
+                        }
+                    }
+                    OverlayEvent::WaitingChanged | OverlayEvent::Activity => (),
                 },
             }
         }
