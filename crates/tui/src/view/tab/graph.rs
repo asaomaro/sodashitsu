@@ -1358,4 +1358,105 @@ mod connection_render_tests {
         assert!(!frame.contains(&format!("{short} stopped")));
         assert!(!frame.contains(" terminal"));
     }
+
+    #[test]
+    fn graph_node_drag_survives_epoch_advances_and_sidebar_switches_screens() {
+        use crate::input::scrollback::{Modifiers as MouseModifiers, OuterMouse};
+        let workspace =
+            sodashitsu_domain::Workspace::single("/tmp".into(), "/bin/sh".into()).unwrap();
+        let pane = workspace.tabs[0].panes[0].id;
+        let value = json!({"revision":0,"paused":false,"panes":[{"workspace_id":workspace.id,"tab_id":workspace.tabs[0].id,"pane_id":pane,"kind":"terminal","run_id":Uuid::from_u128(900),"agent":"claude","subagents":{"count":0,"count_incomplete":false}}],"links":[],"origins":[]});
+        let graph = GraphScreen::decode(&serde_json::to_vec(&value).unwrap()).unwrap();
+        let metadata = sodashitsu_domain::SessionDocument::new(sodashitsu_domain::Snapshot {
+            saved_ms: 0,
+            workspaces: vec![workspace],
+            groups: vec![],
+            focus: None,
+        })
+        .unwrap();
+        let mut view = GraphView::new();
+        let size = Size { columns: 100, rows: 30 };
+        let _ = view.frame(size, Some(&graph), &metadata, true, CursorMode::Terminal);
+        view.epoch = Some(DrawEpoch(1));
+
+        let (sidebar, main, _) = crate::tab_layout::chrome_regions(size);
+        let start_pos = view.layout.positions[&pane];
+        let click_x = main.column + start_pos.x as usize + 2;
+        let click_y = main.row + start_pos.y as usize + 4;
+
+        // Press at epoch 1
+        view.mouse(
+            OuterMouse {
+                kind: MouseKind::Down,
+                button: 0,
+                x: click_x,
+                y: click_y,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        );
+        assert!(view.layout.dragging());
+
+        // Advance view.epoch to 5 (simulating redraws/background updates) and keep dragging with epoch 1
+        view.epoch = Some(DrawEpoch(5));
+        view.mouse(
+            OuterMouse {
+                kind: MouseKind::Move,
+                button: 0,
+                x: click_x + 6,
+                y: click_y + 3,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        );
+        view.mouse(
+            OuterMouse {
+                kind: MouseKind::Up,
+                button: 0,
+                x: click_x + 6,
+                y: click_y + 3,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        );
+        assert!(!view.layout.dragging());
+        assert_eq!(view.layout.positions[&pane].x, start_pos.x + 6);
+        assert_eq!(view.layout.positions[&pane].y, start_pos.y + 3);
+
+        // Sidebar clicks in GraphView: `状況` -> Usage, `他 ▾` -> Connections, `端末` -> close
+        if let Some(sb) = sidebar {
+            view.mouse(
+                OuterMouse {
+                    kind: MouseKind::Down,
+                    button: 0,
+                    x: sb.column + 13,
+                    y: sb.row,
+                    modifiers: MouseModifiers::default(),
+                    epoch: DrawEpoch(5),
+                },
+                size,
+            );
+            assert_eq!(view.open_form, Some(0x1b));
+            assert_eq!(view.open_tools_panel, Some(crate::input::ToolsPanelKind::Usage));
+
+            view.open_form = None;
+            view.open_tools_panel = None;
+            view.mouse(
+                OuterMouse {
+                    kind: MouseKind::Down,
+                    button: 0,
+                    x: sb.column + 18,
+                    y: sb.row,
+                    modifiers: MouseModifiers::default(),
+                    epoch: DrawEpoch(5),
+                },
+                size,
+            );
+            assert_eq!(view.open_form, Some(0x1b));
+            assert_eq!(view.open_tools_panel, Some(crate::input::ToolsPanelKind::Connections));
+        }
+    }
 }

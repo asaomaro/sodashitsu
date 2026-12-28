@@ -3391,3 +3391,95 @@ pub fn downgrade_truecolor_sgr(input: &str) -> String {
     }
     out
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod sidebar_parity_tests {
+    use super::*;
+    use crate::tab_layout::Area;
+    use std::collections::BTreeMap;
+    use uuid::Uuid;
+
+    fn reset_sidebar_globals() {
+        SPACES_COLLAPSED.store(false, AtomicOrdering::Relaxed);
+        AGENTS_COLLAPSED.store(false, AtomicOrdering::Relaxed);
+        SPACES_ROWS.store(0, AtomicOrdering::Relaxed);
+        SPACES_SCROLL.store(0, AtomicOrdering::Relaxed);
+        AGENTS_SCROLL.store(0, AtomicOrdering::Relaxed);
+        set_active_screen(0);
+    }
+
+    #[test]
+    fn switcher_1row_at_default_width_24_and_2row_below_23() {
+        reset_sidebar_globals();
+        // Default sidebar width = 24 -> inner_w = 23 -> 1 row (` 端末 グラフ 状況 他 ▾`) matching TS sidebar.ts:306-310
+        assert_eq!(switcher_rows(23), 1);
+        assert_eq!(switcher_rows(22), 2);
+
+        let sb24 = Area { column: 0, row: 1, width: 24, height: 24 };
+        assert_eq!(sidebar_switcher_hit(sb24, 1, 1), Some(SidebarHit::ScreenTerminal));
+        assert_eq!(sidebar_switcher_hit(sb24, 6, 1), Some(SidebarHit::ScreenGraph));
+        assert_eq!(sidebar_switcher_hit(sb24, 13, 1), Some(SidebarHit::ScreenMonitor));
+        assert_eq!(sidebar_switcher_hit(sb24, 18, 1), Some(SidebarHit::ScreenSchedule));
+        // Bottom-right `«` collapse button
+        assert_eq!(sidebar_switcher_hit(sb24, 21, 24), Some(SidebarHit::Collapse));
+
+        // Narrow width = 20 -> inner_w = 19 -> 2 rows
+        let sb20 = Area { column: 0, row: 1, width: 20, height: 24 };
+        assert_eq!(sidebar_switcher_hit(sb20, 1, 1), Some(SidebarHit::ScreenTerminal));
+        assert_eq!(sidebar_switcher_hit(sb20, 10, 1), Some(SidebarHit::ScreenGraph));
+        assert_eq!(sidebar_switcher_hit(sb20, 1, 2), Some(SidebarHit::ScreenMonitor));
+        assert_eq!(sidebar_switcher_hit(sb20, 10, 2), Some(SidebarHit::ScreenSchedule));
+
+        // Rendered output at width 24 uses `他 ▾`, at width 28 uses `その他 ▾`
+        let ws = vec![(Uuid::from_u128(1), "main".into())];
+        let panes = vec![(Uuid::from_u128(2), "claude".into())];
+        let mut out24 = String::new();
+        paint_sidebar(&mut out24, sb24, &ws, ws[0].0, &panes, None, &[], &BTreeMap::new(), &BTreeMap::new());
+        assert!(out24.contains("他 ▾"), "width 24 should use compact `他 ▾`");
+        assert!(out24.contains("＋新規") && out24.contains("⋯") && !out24.contains("⋯設定"));
+
+        let sb28 = Area { column: 0, row: 1, width: 28, height: 24 };
+        let mut out28 = String::new();
+        paint_sidebar(&mut out28, sb28, &ws, ws[0].0, &panes, None, &[], &BTreeMap::new(), &BTreeMap::new());
+        assert!(out28.contains("その他 ▾"), "width 28 should show full `その他 ▾`");
+    }
+
+    #[test]
+    fn spaces_agents_divider_drags_down_past_workspace_count_and_up_with_scrollbar() {
+        reset_sidebar_globals();
+        let sb = Area { column: 0, row: 1, width: 24, height: 26 };
+        let ws: Vec<(Uuid, String)> = (1..=2)
+            .map(|i| (Uuid::from_u128(i), format!("ws-{i}")))
+            .collect();
+        let panes: Vec<(Uuid, String)> = (10..=14)
+            .map(|i| (Uuid::from_u128(i), format!("agent-{i}")))
+            .collect();
+        let empty = BTreeMap::new();
+
+        // Natural default: ws.len() + 1 = 3 rows, spaces_start = 2 -> divider at ry = 5 (screen y = 6)
+        assert_eq!(spaces_divider_row(sb, ws.len(), true), 5);
+        assert_eq!(
+            sidebar_hit_test(sb, 5, sb.row + 5, &ws, &panes, &[], &empty),
+            Some(SidebarHit::AgentsDivider)
+        );
+
+        // Dragging divider DOWN to 10 rows must move divider even though only 2 workspaces exist!
+        set_spaces_rows(10);
+        assert_eq!(spaces_divider_row(sb, ws.len(), true), 12);
+        assert_eq!(
+            sidebar_hit_test(sb, 5, sb.row + 12, &ws, &panes, &[], &empty),
+            Some(SidebarHit::AgentsDivider)
+        );
+
+        // Dragging divider UP to 1 row with 5 workspaces activates Spaces scrollbar on column inner_w - 1
+        let ws5: Vec<(Uuid, String)> = (1..=5)
+            .map(|i| (Uuid::from_u128(i), format!("ws-{i}")))
+            .collect();
+        set_spaces_rows(1);
+        assert_eq!(spaces_divider_row(sb, ws5.len(), true), 3);
+        assert!(matches!(
+            sidebar_hit_test(sb, 22, sb.row + 2, &ws5, &panes, &[], &empty),
+            Some(SidebarHit::Scrollbar { agents: false, visible: 1, total: 5, .. })
+        ));
+    }
+}

@@ -1574,6 +1574,27 @@ mod tests {
     }
 
     #[test]
+    fn tools_panel_overlay_routes_sgr_mouse_clicks_and_wheel() {
+        use crate::input::scrollback::MouseKind;
+        let mut input = Interactive::new();
+        input.begin_overlay(Overlay::ToolsPanel, 0);
+        let epoch = input.next_draw_epoch().unwrap();
+        input.publish_mouse_frame(epoch, 0);
+        let click = input.read(b"\x1b[<0;14;2M");
+        assert!(matches!(
+            click,
+            Some(LocalAction::ToolsPanel(ref keys))
+                if matches!(keys.as_slice(), [ToolsPanelKey::Mouse(m)] if m.kind == MouseKind::Down && m.x == 13 && m.y == 1)
+        ));
+        let wheel = input.read(b"\x1b[<65;30;5M");
+        assert!(matches!(
+            wheel,
+            Some(LocalAction::ToolsPanel(ref keys))
+                if matches!(keys.as_slice(), [ToolsPanelKey::Mouse(m)] if m.kind == MouseKind::Wheel && m.button == 65)
+        ));
+    }
+
+    #[test]
     fn graph_window_keeps_split_paste_and_close_in_the_window_batch() {
         let mut input = Interactive::new();
         input.begin_overlay(Overlay::GraphWindow, 0);

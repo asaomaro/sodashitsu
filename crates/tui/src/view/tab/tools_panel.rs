@@ -2398,4 +2398,96 @@ mod tests {
         assert!(!state.handle_key(ToolsPanelKey::Key(b"\r".to_vec())));
         assert_eq!(state.pending_action, Some(PendingAction::ToggleSetting(0, 1)));
     }
+
+    #[test]
+    fn tools_panel_mouse_handles_sidebar_tabs_top_bar_and_wheel() {
+        use crate::input::scrollback::{DrawEpoch, Modifiers as MouseModifiers, MouseKind, OuterMouse};
+        let size = Size { columns: 100, rows: 30 };
+        let (sidebar, main, _) = crate::tab_layout::chrome_regions(size);
+        let sb = sidebar.expect("sidebar visible at 100x30");
+        let mut state = PanelState::new(ToolsPanelKind::Help);
+
+        // Wheel down / up scrolls by 3
+        assert!(!state.handle_mouse(
+            OuterMouse {
+                kind: MouseKind::Wheel,
+                button: 65,
+                x: main.column + 5,
+                y: main.row + 5,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        ));
+        assert_eq!(state.scroll, 3);
+        assert!(!state.handle_mouse(
+            OuterMouse {
+                kind: MouseKind::Wheel,
+                button: 64,
+                x: main.column + 5,
+                y: main.row + 5,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        ));
+        assert_eq!(state.scroll, 0);
+
+        // Sidebar `状況` switches to Usage
+        assert!(!state.handle_mouse(
+            OuterMouse {
+                kind: MouseKind::Down,
+                button: 0,
+                x: sb.column + 13,
+                y: sb.row,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        ));
+        assert_eq!(state.kind, ToolsPanelKind::Usage);
+
+        // Sidebar `他 ▾` switches to Connections
+        assert!(!state.handle_mouse(
+            OuterMouse {
+                kind: MouseKind::Down,
+                button: 0,
+                x: sb.column + 18,
+                y: sb.row,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        ));
+        assert_eq!(state.kind, ToolsPanelKind::Connections);
+
+        // Sidebar `グラフ` requests close + open_graph_on_close
+        assert!(state.handle_mouse(
+            OuterMouse {
+                kind: MouseKind::Down,
+                button: 0,
+                x: sb.column + 6,
+                y: sb.row,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        ));
+        assert!(state.open_graph_on_close);
+
+        // Sidebar `端末` closes cleanly without opening graph
+        state.open_graph_on_close = false;
+        assert!(state.handle_mouse(
+            OuterMouse {
+                kind: MouseKind::Down,
+                button: 0,
+                x: sb.column + 1,
+                y: sb.row,
+                modifiers: MouseModifiers::default(),
+                epoch: DrawEpoch(1),
+            },
+            size,
+        ));
+        assert!(!state.open_graph_on_close);
+    }
 }
