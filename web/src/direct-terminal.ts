@@ -180,7 +180,7 @@ class SnapshotBufferLine implements IBufferLine {
   translateToString(trimRight = false, startColumn = 0, endColumn?: number): string {
     return rowToString(this.row, trimRight, startColumn, endColumn);
   }
-  getCell(x: number): IBufferCell | undefined {
+  getCell(x: number, outCell?: IBufferCell): IBufferCell | undefined {
     if (!this.row || x < 0 || x >= this.length) return undefined;
     let spanIdx = 0;
     let curStyle: Style | null = null;
@@ -197,9 +197,26 @@ class SnapshotBufferLine implements IBufferLine {
         const bgPacked = (bg[0] << 16) | (bg[1] << 8) | bg[2];
         const bold = curStyle?.bold ? 1 : 0;
         const inv = curStyle?.inverse ? 1 : 0;
+        const ch = cell.text === '\t' ? ' ' : cell.text;
+        const w = cell.width;
+        if (outCell) {
+          Object.assign(outCell, {
+            getChars: () => ch,
+            getWidth: () => w,
+            isFgRGB: () => true,
+            isBgRGB: () => true,
+            isFgPalette: () => false,
+            isBgPalette: () => false,
+            getFgColor: () => fgPacked,
+            getBgColor: () => bgPacked,
+            isBold: () => bold,
+            isInverse: () => inv,
+          });
+          return outCell;
+        }
         return {
-          getChars: () => (cell.text === '\t' ? ' ' : cell.text),
-          getWidth: () => cell.width,
+          getChars: () => ch,
+          getWidth: () => w,
           isFgRGB: () => true,
           isBgRGB: () => true,
           isFgPalette: () => false,
@@ -212,7 +229,7 @@ class SnapshotBufferLine implements IBufferLine {
       }
       if (cell.column > x) break;
     }
-    return {
+    const empty: IBufferCell = {
       getChars: () => '',
       getWidth: () => 1,
       isFgRGB: () => false,
@@ -224,6 +241,11 @@ class SnapshotBufferLine implements IBufferLine {
       isBold: () => 0,
       isInverse: () => 0,
     };
+    if (outCell) {
+      Object.assign(outCell, empty);
+      return outCell;
+    }
+    return empty;
   }
 }
 
@@ -292,11 +314,15 @@ function modifierParam(ev: KeyboardEvent): number {
 }
 
 function encodeKeyEvent(ev: KeyboardEvent, appCursor: boolean): string | null {
+  if (ev.getModifierState?.('AltGraph')) return null;
   const key = ev.key;
   const mod = modifierParam(ev);
   const ctrl = ev.ctrlKey && !ev.metaKey;
   const alt = ev.altKey && !ev.metaKey;
   const shift = ev.shiftKey;
+
+  // Allow Shift+Insert to trigger OS/browser paste instead of sending CSI 2;2~
+  if (key === 'Insert' && shift && !ctrl && !alt && !ev.metaKey) return null;
 
   if (key === 'Enter') return alt ? '\x1b\r' : '\r';
   if (key === 'Backspace') return ctrl ? '\x08' : alt ? '\x1b\x7f' : '\x7f';
@@ -385,14 +411,17 @@ export class DirectTerminal {
     registerDcsHandler(_id: unknown, _cb: unknown): IDisposable { return { dispose() {} }; },
     registerEscHandler(_id: unknown, _cb: unknown): IDisposable { return { dispose() {} }; },
   };
-  readonly _core = {
+  readonly _core: {
     _renderService: {
       dimensions: {
         css: {
-          cell: { width: 9, height: 18 },
-        },
-      },
-    },
+          cell: { width: number; height: number };
+        };
+      };
+    };
+    _linkProviderService: {
+      linkProviders: ILinkProvider[];
+    };
   };
 
   private readonly onDataEmitter = new Emitter<string>();
@@ -424,17 +453,23 @@ export class DirectTerminal {
   private blinkTimer: ReturnType<typeof setInterval> | null = null;
   private customKeyHandler: ((ev: KeyboardEvent) => boolean) | null = null;
   private customWheelHandler: ((ev: WheelEvent) => boolean) | null = null;
-  private linkProviders = new Set<ILinkProvider>();
+  private linkProviders: ILinkProvider[] = [];
   private selection: ISelectionPosition | null = null;
+  private selectionRectangular = false;
   private dragAnchor: { x: number; y: number } | null = null;
   private mousePressedButtons = new Set<number>();
   private composing = false;
+  private compositionView: HTMLElement | null = null;
+  private suppressInputUntil = 0;
   private hoveredLink: ILink | null = null;
   private hoveredRow = -1;
+  private hoveredCol = -1;
   private linkLookupSeq = 0;
   private disposed = false;
   private cleanupListeners: (() => void)[] = [];
   private scrollbarDrag: { startY: number; startViewportY: number } | null = null;
+  private scrollbarHideTimer: ReturnType<typeof setTimeout> | null = null;
+  private pointerInside = false;
   private cellW = 9;
   private cellH = 18;
   private fallbackLines: string[] = [];
@@ -443,11 +478,25 @@ export class DirectTerminal {
     this.cols = Math.max(1, options.cols ?? 80);
     this.rows = Math.max(1, options.rows ?? 24);
     const self = this;
+    this._core = {
+      _renderService: {
+        dimensions: {
+          css: {
+            cell: { width: 9, height: 18 },
+          },
+        },
+      },
+      _linkProviderService: {
+        get linkProviders() {
+          return self.linkProviders;
+        },
+      },
+    };
     this.options = new Proxy<ITerminalOptions>(
       {
         fontFamily: 'monospace',
-        fontSize: 14,
-        lineHeight: 1.2,
+        fontSize: 15,
+        lineHeight: 1.0,
         cursorStyle: 'block',
         cursorBlink: false,
         scrollback: 1000,
@@ -513,15 +562,20 @@ export class DirectTerminal {
     textarea.setAttribute('spellcheck', 'false');
     textarea.tabIndex = 0;
     textarea.readOnly = Boolean(this.options.disableStdin);
-    textarea.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;padding:0;border:0;margin:0;overflow:hidden;resize:none;z-index:10;pointer-events:none;';
+    textarea.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:18px;opacity:0;padding:0;border:0;margin:0;overflow:hidden;resize:none;z-index:10;pointer-events:none;';
     screen.appendChild(textarea);
+
+    const compView = doc.createElement('div');
+    compView.className = 'composition-view';
+    compView.style.cssText = 'position:absolute;left:0;top:0;display:none;z-index:12;pointer-events:none;white-space:pre;padding:0 2px;border-bottom:1px solid currentColor;';
+    screen.appendChild(compView);
 
     const track = doc.createElement('div');
     track.className = 'direct-terminal-scrollbar';
-    track.style.cssText = 'position:absolute;top:0;right:0;bottom:0;width:10px;z-index:15;opacity:0;transition:opacity 0.15s;pointer-events:none;';
+    track.style.cssText = 'position:absolute;top:0;right:0;bottom:0;width:var(--soda-scrollbar-size,10px);z-index:15;opacity:0;transition:opacity 0.15s;pointer-events:none;';
     const thumb = doc.createElement('div');
     thumb.className = 'direct-terminal-scrollbar-thumb';
-    thumb.style.cssText = 'position:absolute;left:2px;right:2px;top:0;min-height:20px;border-radius:4px;background:rgba(255,255,255,0.28);cursor:pointer;';
+    thumb.style.cssText = 'position:absolute;left:2px;right:2px;top:0;min-height:20px;border-radius:4px;background:var(--soda-scrollbar-thumb,rgba(128,128,128,0.45));cursor:pointer;';
     track.appendChild(thumb);
     root.appendChild(screen);
     root.appendChild(track);
@@ -532,6 +586,7 @@ export class DirectTerminal {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.textarea = textarea;
+    this.compositionView = compView;
     this.scrollbarTrack = track;
     this.scrollbarThumb = thumb;
 
@@ -656,7 +711,7 @@ export class DirectTerminal {
 
   paste(data: string): void {
     if (!data || this.options.disableStdin) return;
-    const normalized = data.replace(/\r?\n/g, '\r');
+    const normalized = data.replace(/\r?\n/g, '\r').replace(/\x1b\[201~/g, '');
     const payload = this.modes.bracketedPasteMode ? `\x1b[200~${normalized}\x1b[201~` : normalized;
     this.onDataEmitter.fire(payload);
   }
@@ -674,8 +729,13 @@ export class DirectTerminal {
   }
 
   registerLinkProvider(provider: ILinkProvider): IDisposable {
-    this.linkProviders.add(provider);
-    return { dispose: () => { this.linkProviders.delete(provider); } };
+    this.linkProviders.push(provider);
+    return {
+      dispose: () => {
+        const idx = this.linkProviders.indexOf(provider);
+        if (idx >= 0) this.linkProviders.splice(idx, 1);
+      },
+    };
   }
 
   scrollLines(amount: number): void {
@@ -684,6 +744,7 @@ export class DirectTerminal {
     const next = Math.max(0, Math.min(maxY, this.viewportY + amount));
     if (next !== this.viewportY) {
       this.viewportY = next;
+      this.flashScrollbar();
       this.onScrollEmitter.fire(this.viewportY);
       this.paintNow();
     }
@@ -729,14 +790,16 @@ export class DirectTerminal {
     if (!snapshot) return '';
     const order = snapshot.header.alternate_active ? snapshot.header.alternate : snapshot.header.normal;
     let out = '';
+    const rectMinX = this.selectionRectangular ? Math.min(sel.start.x, sel.end.x) : 0;
+    const rectMaxX = this.selectionRectangular ? Math.max(sel.start.x, sel.end.x) : snapshot.header.cols;
     for (let y = sel.start.y; y <= sel.end.y && y < order.lines.length; y++) {
       const row = snapshot.rows.get(order.lines[y]!);
-      const startX = y === sel.start.y ? sel.start.x : 0;
-      const endX = y === sel.end.y ? sel.end.x : snapshot.header.cols;
+      const startX = this.selectionRectangular ? rectMinX : (y === sel.start.y ? sel.start.x : 0);
+      const endX = this.selectionRectangular ? rectMaxX : (y === sel.end.y ? sel.end.x : snapshot.header.cols);
       let line = rowToString(row, false, startX, endX);
-      if (y < sel.end.y && !row?.wrapped) line = line.replace(/ +$/u, '');
+      if (this.selectionRectangular || (y < sel.end.y && !row?.wrapped)) line = line.replace(/ +$/u, '');
       out += line;
-      if (y < sel.end.y && !row?.wrapped) out += '\n';
+      if (y < sel.end.y && (this.selectionRectangular || !row?.wrapped)) out += '\n';
     }
     return out;
   }
@@ -806,9 +869,11 @@ export class DirectTerminal {
     this.disposed = true;
     if (this.blinkTimer !== null) clearInterval(this.blinkTimer);
     this.blinkTimer = null;
+    if (this.scrollbarHideTimer !== null) clearTimeout(this.scrollbarHideTimer);
+    this.scrollbarHideTimer = null;
     for (const fn of this.cleanupListeners) fn();
     this.cleanupListeners = [];
-    this.linkProviders.clear();
+    this.linkProviders.length = 0;
     this.onDataEmitter.dispose();
     this.onBinaryEmitter.dispose();
     this.onScrollEmitter.dispose();
@@ -825,8 +890,8 @@ export class DirectTerminal {
   }
 
   private remeasureCell(): void {
-    const fontSize = Number(this.options.fontSize) || 14;
-    const lineHeight = Number(this.options.lineHeight) || 1.2;
+    const fontSize = Number(this.options.fontSize) || 15;
+    const lineHeight = Number(this.options.lineHeight) || 1.0;
     const fontFamily = String(this.options.fontFamily || 'monospace');
     let measuredW = fontSize * 0.6;
     if (this.ctx) {
@@ -834,10 +899,31 @@ export class DirectTerminal {
       const metrics = this.ctx.measureText('MMMMMMMMMM');
       if (metrics.width > 0) measuredW = metrics.width / 10;
     }
-    const measuredH = Math.ceil(fontSize * lineHeight);
+    const measuredH = Math.ceil(fontSize * Math.max(1.0, lineHeight) * 1.15);
     this.cellW = Math.max(4, measuredW);
     this.cellH = Math.max(8, measuredH);
     this._core._renderService.dimensions.css.cell = { width: this.cellW, height: this.cellH };
+    if (this.textarea) this.textarea.style.height = `${this.cellH}px`;
+  }
+
+  private flashScrollbar(): void {
+    const track = this.scrollbarTrack;
+    if (!track || this.buffer.active.baseY <= 0) return;
+    track.style.opacity = '1';
+    track.style.pointerEvents = 'auto';
+    if (this.scrollbarHideTimer !== null) clearTimeout(this.scrollbarHideTimer);
+    this.scrollbarHideTimer = setTimeout(() => {
+      this.scrollbarHideTimer = null;
+      if (!this.pointerInside && !this.scrollbarDrag && this.scrollbarTrack) {
+        this.scrollbarTrack.style.opacity = '0';
+        this.scrollbarTrack.style.pointerEvents = 'none';
+      }
+    }, 900);
+  }
+
+  private resetBlink(): void {
+    this.cursorVisibleBlink = true;
+    if (this.options.cursorBlink) this.syncBlinkTimer();
   }
 
   private syncBlinkTimer(): void {
@@ -846,7 +932,8 @@ export class DirectTerminal {
       this.blinkTimer = null;
     }
     this.cursorVisibleBlink = true;
-    if (this.options.cursorBlink && !this.disposed) {
+    const focused = typeof document !== 'undefined' && document.activeElement === this.textarea;
+    if (this.options.cursorBlink && focused && !this.disposed) {
       this.blinkTimer = setInterval(() => {
         if (this.disposed) return;
         this.cursorVisibleBlink = !this.cursorVisibleBlink;
@@ -858,8 +945,10 @@ export class DirectTerminal {
   private cellCoordsFromMouse(ev: MouseEvent | WheelEvent): { col: number; row: number; bufferRow: number } | null {
     const rect = this.screenEl?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-    const col = Math.max(0, Math.min(this.cols - 1, Math.floor((ev.clientX - rect.left) / this.cellW)));
-    const row = Math.max(0, Math.min(this.rows - 1, Math.floor((ev.clientY - rect.top) / this.cellH)));
+    const cw = rect.width / Math.max(1, this.cols);
+    const ch = rect.height / Math.max(1, this.rows);
+    const col = Math.max(0, Math.min(this.cols - 1, Math.floor((ev.clientX - rect.left) / cw)));
+    const row = Math.max(0, Math.min(this.rows - 1, Math.floor((ev.clientY - rect.top) / ch)));
     const bufferRow = (this.snapshot?.header.alternate_active ? 0 : this.viewportY) + row;
     return { col, row, bufferRow };
   }
@@ -872,10 +961,13 @@ export class DirectTerminal {
     if (inp.mouse_sgr) {
       this.onDataEmitter.fire(`\x1b[<${buttonCode};${x};${y}${release ? 'm' : 'M'}`);
     } else {
-      const cb = Math.min(255, (release ? 3 : buttonCode) + 32);
+      const mod = buttonCode & 0x1c;
+      const cb = Math.min(255, (release ? 3 | mod : buttonCode) + 32);
       const cx = Math.min(255, x + 32);
       const cy = Math.min(255, y + 32);
-      this.onDataEmitter.fire(`\x1b[M${String.fromCharCode(cb, cx, cy)}`);
+      const seq = `\x1b[M${String.fromCharCode(cb, cx, cy)}`;
+      if (cb >= 128 || cx >= 128 || cy >= 128) this.onBinaryEmitter.fire(seq);
+      else this.onDataEmitter.fire(seq);
     }
   }
 
@@ -904,24 +996,67 @@ export class DirectTerminal {
     };
 
     // Keyboard & IME
+    const updateCompositionOverlay = (text: string) => {
+      const cv = this.compositionView;
+      if (!cv) return;
+      if (!text) {
+        cv.style.display = 'none';
+        cv.textContent = '';
+        return;
+      }
+      const theme = this.options.theme ?? {};
+      const fontSize = Number(this.options.fontSize) || 15;
+      const fontFamily = String(this.options.fontFamily || 'monospace');
+      cv.style.left = textarea.style.left;
+      cv.style.top = textarea.style.top;
+      cv.style.height = `${this.cellH}px`;
+      cv.style.lineHeight = `${this.cellH}px`;
+      cv.style.font = `${fontSize}px ${fontFamily}`;
+      cv.style.background = theme.background || '#1e1e2e';
+      cv.style.color = theme.foreground || '#f8f8f2';
+      cv.textContent = text;
+      cv.style.display = 'block';
+    };
     add(textarea, 'compositionstart', () => {
       this.composing = true;
+      updateCompositionOverlay(textarea.value);
+    });
+    add(textarea, 'compositionupdate', (e: Event) => {
+      const ev = e as CompositionEvent;
+      updateCompositionOverlay(ev.data || textarea.value);
     });
     add(textarea, 'compositionend', (e: Event) => {
       this.composing = false;
+      updateCompositionOverlay('');
       const ev = e as CompositionEvent;
-      const text = ev.data || textarea.value;
+      const text = ev.data ?? '';
       textarea.value = '';
+      this.suppressInputUntil = performance.now() + 30;
       if (text && !this.options.disableStdin) {
+        this.resetBlink();
         this.onDataEmitter.fire(text);
       }
     });
     add(textarea, 'input', () => {
       if (this.composing) return;
+      if (performance.now() < this.suppressInputUntil) {
+        textarea.value = '';
+        return;
+      }
       const text = textarea.value;
       textarea.value = '';
       if (text && !this.options.disableStdin) {
+        this.resetBlink();
         this.onDataEmitter.fire(text);
+      }
+    });
+    add(textarea, 'copy', (e: Event) => {
+      if (!this.hasSelection()) return;
+      const ev = e as ClipboardEvent;
+      const selected = this.getSelection();
+      if (selected && ev.clipboardData) {
+        ev.clipboardData.setData('text/plain', selected);
+        ev.preventDefault();
       }
     });
     add(textarea, 'paste', (e: Event) => {
@@ -930,9 +1065,7 @@ export class DirectTerminal {
       const text = ev.clipboardData?.getData('text/plain');
       if (!text) return;
       ev.preventDefault();
-      const normalized = text.replace(/\r?\n/g, '\r');
-      const payload = this.modes.bracketedPasteMode ? `\x1b[200~${normalized}\x1b[201~` : normalized;
-      this.onDataEmitter.fire(payload);
+      this.paste(text);
     });
     add(textarea, 'keydown', (e: Event) => {
       const ev = e as KeyboardEvent;
@@ -943,6 +1076,7 @@ export class DirectTerminal {
       if (seq !== null) {
         ev.preventDefault();
         if (!this.options.disableStdin) {
+          this.resetBlink();
           this.onKeyEmitter.fire({ key: seq, domEvent: ev });
           this.onDataEmitter.fire(seq);
         }
@@ -953,10 +1087,12 @@ export class DirectTerminal {
       if (this.customKeyHandler) this.customKeyHandler(ev);
     });
     add(textarea, 'focus', () => {
+      this.syncBlinkTimer();
       if (this.modes.sendFocusMode) this.onDataEmitter.fire('\x1b[I');
       this.paintNow();
     });
     add(textarea, 'blur', () => {
+      this.syncBlinkTimer();
       if (this.modes.sendFocusMode) this.onDataEmitter.fire('\x1b[O');
       this.paintNow();
     });
@@ -982,18 +1118,18 @@ export class DirectTerminal {
 
       if (ev.button !== 0) return;
 
-      // Link click (Ctrl/Cmd + click)
-      if ((ev.ctrlKey || ev.metaKey) && this.hoveredLink) {
-        this.hoveredLink.activate(ev, this.hoveredLink.text);
-        return;
-      }
-
       if (ev.detail === 3) {
-        this.selectLines(pos.bufferRow, pos.bufferRow);
+        this.selectionRectangular = false;
+        let startY = pos.bufferRow;
+        let endY = pos.bufferRow;
+        while (startY > 0 && this.buffer.active.getLine(startY)?.isWrapped) startY--;
+        while (endY + 1 < this.buffer.active.length && this.buffer.active.getLine(endY + 1)?.isWrapped) endY++;
+        this.selectLines(startY, endY);
         this.dragAnchor = null;
         return;
       }
       if (ev.detail === 2) {
+        this.selectionRectangular = false;
         this.selectWordAt(pos.col, pos.bufferRow);
         this.dragAnchor = null;
         return;
@@ -1004,6 +1140,7 @@ export class DirectTerminal {
         this.paintNow();
         return;
       }
+      this.selectionRectangular = ev.altKey;
       this.dragAnchor = { x: pos.col, y: pos.bufferRow };
       this.clearSelection();
     });
@@ -1048,18 +1185,31 @@ export class DirectTerminal {
       const ev = e as MouseEvent;
       if (this.scrollbarDrag) {
         this.scrollbarDrag = null;
+        if (!this.pointerInside) {
+          track.style.opacity = '0';
+          track.style.pointerEvents = 'none';
+        }
         return;
       }
       if (this.mousePressedButtons.has(ev.button)) {
         this.mousePressedButtons.delete(ev.button);
         const pos = this.cellCoordsFromMouse(ev);
-        if (pos && this.mouseTrackingActive(ev)) {
+        const inp = this.snapshot?.header.input;
+        if (pos && inp && (inp.mouse_click || inp.mouse_drag || inp.mouse_motion)) {
           const btn = ev.button === 1 ? 1 : ev.button === 2 ? 2 : 0;
           const mod = (ev.altKey ? 8 : 0) | (ev.ctrlKey ? 16 : 0);
           this.emitMouseReport(btn | mod, pos.col, pos.row, true);
         }
       }
+      const hadSelection = this.hasSelection();
       this.dragAnchor = null;
+      if (!hadSelection && ev.button === 0 && this.hoveredLink && screen.contains(ev.target as Node | null)) {
+        const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || '');
+        const linkMod = isMac ? ev.metaKey : ev.ctrlKey;
+        if (linkMod) {
+          this.hoveredLink.activate(ev, this.hoveredLink.text);
+        }
+      }
     });
 
     add(screen, 'mouseleave', (e: Event) => {
@@ -1111,23 +1261,43 @@ export class DirectTerminal {
       this.scrollToLine(Math.round(ratio * this.buffer.active.baseY));
     });
     add(root, 'mouseenter', () => {
-      if (this.buffer.active.baseY > 0) track.style.opacity = '1';
+      this.pointerInside = true;
+      if (this.buffer.active.baseY > 0) {
+        track.style.opacity = '1';
+        track.style.pointerEvents = 'auto';
+      }
     });
     add(root, 'mouseleave', () => {
-      if (!this.scrollbarDrag) track.style.opacity = '0';
+      this.pointerInside = false;
+      if (!this.scrollbarDrag) {
+        track.style.opacity = '0';
+        track.style.pointerEvents = 'none';
+      }
     });
   }
 
   private selectWordAt(col: number, bufferRow: number): void {
-    const line = this.buffer.active.getLine(bufferRow)?.translateToString(false) ?? '';
-    if (!line || col >= line.length) return;
+    const snapshot = this.snapshot;
+    if (!snapshot) return;
+    const order = snapshot.header.alternate_active ? snapshot.header.alternate : snapshot.header.normal;
+    const row = snapshot.rows.get(order.lines[bufferRow]!);
+    if (!row) return;
+    const list: { col: number; width: number; text: string }[] = [];
+    for (const c of cells(row)) {
+      if (c.width > 0) list.push({ col: c.column, width: c.width, text: c.text });
+    }
+    const idx = list.findIndex(c => col >= c.col && col < c.col + c.width);
+    if (idx < 0) return;
     const isWord = (ch: string) => /[^\s"'`()[\]{}<>:;,]/.test(ch);
-    const targetWord = isWord(line[col]!);
-    let start = col;
-    let end = col + 1;
-    while (start > 0 && isWord(line[start - 1]!) === targetWord) start--;
-    while (end < line.length && isWord(line[end]!) === targetWord) end++;
-    this.selection = { start: { x: start, y: bufferRow }, end: { x: end, y: bufferRow } };
+    const targetWord = isWord(list[idx]!.text);
+    let s = idx;
+    let e = idx;
+    while (s > 0 && isWord(list[s - 1]!.text) === targetWord) s--;
+    while (e + 1 < list.length && isWord(list[e + 1]!.text) === targetWord) e++;
+    this.selection = {
+      start: { x: list[s]!.col, y: bufferRow },
+      end: { x: list[e]!.col + list[e]!.width, y: bufferRow },
+    };
     this.onSelectionChangeEmitter.fire();
     this.paintNow();
   }
@@ -1137,6 +1307,7 @@ export class DirectTerminal {
       this.hoveredLink.leave?.(ev, this.hoveredLink.text);
       this.hoveredLink = null;
       this.hoveredRow = -1;
+      this.hoveredCol = -1;
       if (this.screenEl) this.screenEl.style.cursor = '';
       this.paintNow();
     }
@@ -1147,30 +1318,43 @@ export class DirectTerminal {
     if (!snapshot) return;
     const order = snapshot.header.alternate_active ? snapshot.header.alternate : snapshot.header.normal;
     const row = snapshot.rows.get(order.lines[bufferRow]!);
+    const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform || '');
+    const modHeld = isMac ? ev.metaKey : ev.ctrlKey;
 
-    // 1. Check OSC 8 hyperlink directly on the cell style
+    // 1. Check OSC 8 hyperlink directly on the cell style (full span range)
     if (row) {
       let spanIdx = 0;
       let curLink: string | null = null;
       let spanStart = 0;
+      let hitUri: string | null = null;
+      let hitStart = 0;
+      let hitEnd = 0;
       for (const cell of cells(row)) {
         const next = row.styles[spanIdx];
         if (next?.column === cell.column) {
+          if (hitUri && next.hyperlink !== hitUri) break;
           curLink = next.hyperlink;
           spanStart = cell.column;
           spanIdx++;
         }
-        if (cell.column === col && curLink) {
-          const uri = curLink;
-          const link: ILink = {
-            range: { start: { x: spanStart + 1, y: bufferRow + 1 }, end: { x: Math.min(this.cols, col + 2), y: bufferRow + 1 } },
-            text: uri,
-            decorations: { pointerCursor: ev.ctrlKey || ev.metaKey, underline: ev.ctrlKey || ev.metaKey },
-            activate: (e, text) => this.options.linkHandler?.activate(e, text),
-          };
-          this.setHoveredLink(ev, link, bufferRow);
-          return;
+        if (!hitUri && cell.column <= col && col < cell.column + Math.max(1, cell.width) && curLink) {
+          hitUri = curLink;
+          hitStart = spanStart;
+          hitEnd = cell.column + Math.max(1, cell.width);
+        } else if (hitUri && curLink === hitUri) {
+          hitEnd = cell.column + Math.max(1, cell.width);
         }
+      }
+      if (hitUri) {
+        const uri = hitUri;
+        const link: ILink = {
+          range: { start: { x: hitStart + 1, y: bufferRow + 1 }, end: { x: hitEnd, y: bufferRow + 1 } },
+          text: uri,
+          decorations: { pointerCursor: modHeld, underline: modHeld },
+          activate: (e, text) => this.options.linkHandler?.activate(e, text),
+        };
+        this.setHoveredLink(ev, link, bufferRow, col);
+        return;
       }
     }
 
@@ -1187,18 +1371,19 @@ export class DirectTerminal {
           const link: ILink = {
             range: { start: { x: start + 1, y: bufferRow + 1 }, end: { x: end, y: bufferRow + 1 } },
             text: uri,
-            decorations: { pointerCursor: ev.ctrlKey || ev.metaKey, underline: ev.ctrlKey || ev.metaKey },
+            decorations: { pointerCursor: modHeld, underline: modHeld },
             activate: (e, t) => this.options.linkHandler?.activate(e, t),
           };
-          this.setHoveredLink(ev, link, bufferRow);
+          this.setHoveredLink(ev, link, bufferRow, col);
           return;
         }
       }
     }
 
-    // 3. Check registered custom link providers (e.g. fileLinks.ts)
-    if (this.linkProviders.size > 0 && bufferRow !== this.hoveredRow) {
+    // 3. Check registered custom link providers (e.g. fileLinks.ts), re-checking on column change too
+    if (this.linkProviders.length > 0 && (bufferRow !== this.hoveredRow || col !== this.hoveredCol)) {
       this.hoveredRow = bufferRow;
+      this.hoveredCol = col;
       const seq = ++this.linkLookupSeq;
       for (const provider of this.linkProviders) {
         provider.provideLinks(bufferRow + 1, (links) => {
@@ -1210,7 +1395,7 @@ export class DirectTerminal {
               col + 1 >= l.range.start.x &&
               col + 1 <= l.range.end.x,
           );
-          if (hit) this.setHoveredLink(ev, hit, bufferRow);
+          if (hit) this.setHoveredLink(ev, hit, bufferRow, col);
           else this.clearHoveredLink(ev);
         });
       }
@@ -1228,12 +1413,13 @@ export class DirectTerminal {
     }
   }
 
-  private setHoveredLink(ev: MouseEvent, link: ILink, bufferRow: number): void {
+  private setHoveredLink(ev: MouseEvent, link: ILink, bufferRow: number, col: number): void {
     if (this.hoveredLink && this.hoveredLink.text !== link.text) {
       this.hoveredLink.leave?.(ev, this.hoveredLink.text);
     }
     this.hoveredLink = link;
     this.hoveredRow = bufferRow;
+    this.hoveredCol = col;
     link.hover?.(ev, link.text);
     if (this.screenEl) {
       this.screenEl.style.cursor = link.decorations?.pointerCursor ? 'pointer' : '';
@@ -1252,7 +1438,8 @@ export class DirectTerminal {
       return;
     }
     track.style.display = 'block';
-    track.style.pointerEvents = 'auto';
+    const visible = track.style.opacity === '1' || this.pointerInside || !!this.scrollbarDrag;
+    track.style.pointerEvents = visible ? 'auto' : 'none';
     const total = baseY + this.rows;
     const trackH = track.clientHeight || this.rows * this.cellH;
     const thumbH = Math.max(20, Math.round((this.rows / total) * trackH));
@@ -1274,7 +1461,7 @@ export class DirectTerminal {
     screen.style.width = `${cssW}px`;
     screen.style.height = `${cssH}px`;
 
-    const dpr = typeof window !== 'undefined' && window.devicePixelRatio ? Math.min(window.devicePixelRatio, 2) : 1;
+    const dpr = typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1;
     const pixelW = Math.max(1, Math.round(cssW * dpr));
     const pixelH = Math.max(1, Math.round(cssH * dpr));
     if (canvas.width !== pixelW || canvas.height !== pixelH) {
@@ -1289,26 +1476,30 @@ export class DirectTerminal {
 
     const snapshot = this.snapshot;
     const theme = this.options.theme ?? {};
-    const defaultBg = snapshot
-      ? rgbHex(resolveSnapshotColor('background', snapshot))
-      : theme.background || '#1e1e2e';
+    const themeBg = theme.background;
+    const isTransparentTheme = themeBg === 'transparent' || (typeof themeBg === 'string' && /^rgba\(/i.test(themeBg));
+    const defaultBg = isTransparentTheme
+      ? themeBg!
+      : snapshot
+        ? rgbHex(resolveSnapshotColor('background', snapshot))
+        : themeBg || '#1e1e2e';
     const defaultFg = snapshot
       ? rgbHex(resolveSnapshotColor('foreground', snapshot))
       : theme.foreground || '#f8f8f2';
     const cursorColor = snapshot
       ? rgbHex(resolveSnapshotColor('cursor', snapshot))
       : theme.cursor || defaultFg;
-    const selectionBg = theme.selectionBackground || 'rgba(139, 233, 253, 0.28)';
+    const focused = typeof document !== 'undefined' && document.activeElement === this.textarea;
+    const selectionBg = (!focused && theme.selectionInactiveBackground) || theme.selectionBackground || 'rgba(139, 233, 253, 0.28)';
 
-    // Clear with background (supports transparent themes if configured)
-    if (defaultBg === 'transparent' || defaultBg.startsWith('rgba(') && defaultBg.endsWith(', 0)')) {
-      ctx.clearRect(0, 0, cssW, cssH);
-    } else {
+    // Always clear first so transparent / semi-transparent rgba backgrounds never accumulate alpha
+    ctx.clearRect(0, 0, cssW, cssH);
+    if (defaultBg !== 'transparent') {
       ctx.fillStyle = defaultBg;
       ctx.fillRect(0, 0, cssW, cssH);
     }
 
-    const fontSize = Number(this.options.fontSize) || 14;
+    const fontSize = Number(this.options.fontSize) || 15;
     const fontFamily = String(this.options.fontFamily || 'monospace');
     const padY = Math.max(0, (this.cellH - fontSize) * 0.5);
     ctx.textBaseline = 'top';
@@ -1381,10 +1572,25 @@ export class DirectTerminal {
               if (curUnderline === 'double') {
                 ctx.moveTo(px, uy - 2); ctx.lineTo(px + cw, uy - 2);
                 ctx.moveTo(px, uy); ctx.lineTo(px + cw, uy);
+              } else if (curUnderline === 'curly') {
+                const amp = 1.5;
+                const step = Math.max(2, cw / 4);
+                ctx.moveTo(px, uy);
+                for (let x = px; x < px + cw; x += step) {
+                  ctx.quadraticCurveTo(x + step * 0.25, uy - amp, x + step * 0.5, uy);
+                  ctx.quadraticCurveTo(x + step * 0.75, uy + amp, Math.min(px + cw, x + step), uy);
+                }
+              } else if (curUnderline === 'dotted') {
+                ctx.setLineDash([1, 2]);
+                ctx.moveTo(px, uy); ctx.lineTo(px + cw, uy);
+              } else if (curUnderline === 'dashed') {
+                ctx.setLineDash([3, 2]);
+                ctx.moveTo(px, uy); ctx.lineTo(px + cw, uy);
               } else {
                 ctx.moveTo(px, uy); ctx.lineTo(px + cw, uy);
               }
               ctx.stroke();
+              if (curUnderline === 'dotted' || curUnderline === 'dashed') ctx.setLineDash([]);
             }
             if (curStrike) {
               ctx.strokeStyle = curFg;
@@ -1406,8 +1612,8 @@ export class DirectTerminal {
 
         // Selection highlight overlay
         if (sel && lineIdx >= sel.start.y && lineIdx <= sel.end.y) {
-          const sx = lineIdx === sel.start.y ? sel.start.x : 0;
-          const ex = lineIdx === sel.end.y ? sel.end.x : this.cols;
+          const sx = this.selectionRectangular ? Math.min(sel.start.x, sel.end.x) : (lineIdx === sel.start.y ? sel.start.x : 0);
+          const ex = this.selectionRectangular ? Math.max(sel.start.x, sel.end.x) : (lineIdx === sel.end.y ? sel.end.x : this.cols);
           if (ex > sx) {
             ctx.fillStyle = selectionBg;
             ctx.fillRect(sx * this.cellW, py, (ex - sx) * this.cellW, this.cellH);
@@ -1438,23 +1644,40 @@ export class DirectTerminal {
         this.textarea.style.left = `${cursorCol * this.cellW}px`;
         this.textarea.style.top = `${cursorRow * this.cellH}px`;
       }
-      if (h.cursor.visible && this.cursorVisibleBlink && cursorRow >= 0 && cursorRow < this.rows) {
+      if (h.cursor.visible && (!focused || this.cursorVisibleBlink) && cursorRow >= 0 && cursorRow < this.rows) {
         const cx = cursorCol * this.cellW;
         const cy = cursorRow * this.cellH;
-        const focused = typeof document !== 'undefined' && document.activeElement === this.textarea;
+        const cursorLineKey = order.lines[topY + cursorRow];
+        const cursorRowObj = cursorLineKey !== undefined ? snapshot.rows.get(cursorLineKey) : undefined;
+        let cursorCellWidth = 1;
+        let cursorChar = '';
+        if (cursorRowObj) {
+          for (const c of cells(cursorRowObj)) {
+            if (c.column === cursorCol) {
+              cursorCellWidth = Math.max(1, c.width);
+              cursorChar = c.text;
+              break;
+            }
+            if (c.column > cursorCol) break;
+          }
+        }
+        const cw = cursorCellWidth * this.cellW;
         ctx.fillStyle = cursorColor;
         ctx.strokeStyle = cursorColor;
         if (this.options.cursorStyle === 'bar') {
-          ctx.fillRect(cx, cy, 2, this.cellH);
+          ctx.fillRect(cx, cy, focused ? 2 : 1, this.cellH);
         } else if (this.options.cursorStyle === 'underline') {
-          ctx.fillRect(cx, cy + this.cellH - 2, this.cellW, 2);
+          ctx.fillRect(cx, cy + this.cellH - 2, cw, focused ? 2 : 1);
         } else if (focused) {
-          ctx.globalAlpha = 0.72;
-          ctx.fillRect(cx, cy, this.cellW, this.cellH);
-          ctx.globalAlpha = 1;
+          ctx.fillRect(cx, cy, cw, this.cellH);
+          if (cursorChar && cursorChar !== ' ' && cursorChar !== '\t') {
+            ctx.font = `${fontSize}px ${fontFamily}`;
+            ctx.fillStyle = theme.cursorAccent || (defaultBg === 'transparent' ? '#000000' : defaultBg);
+            ctx.fillText(cursorChar, cx, cy + padY);
+          }
         } else {
           ctx.lineWidth = 1;
-          ctx.strokeRect(cx + 0.5, cy + 0.5, this.cellW - 1, this.cellH - 1);
+          ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 1, this.cellH - 1);
         }
       }
     } else if (this.fallbackLines.length > 0) {

@@ -38,6 +38,7 @@ function send(ratio: number): void {
   void conn!.request("layout.set_split_ratio", { tabId: props.tabId, splitId: props.splitId, ratio }).catch((error: unknown) => {
     dropPendingSend();
     localRatio.value = props.ratio;
+    emit("preview", null);
     const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
     view.toast(code === "outcome_unknown" || code === "committed_state_unavailable"
       ? "分割幅の変更結果を確認できません。現在の状態を確認してください"
@@ -79,6 +80,7 @@ interface DragStart {
   ratio: number;
   client: number;
   size: number;
+  moved: boolean;
 }
 const view = useViewStore();
 const drag = useResizeDrag<DragStart>({
@@ -91,17 +93,24 @@ const drag = useResizeDrag<DragStart>({
       ratio: localRatio.value,
       client: props.dir === "right" ? ev.clientX : ev.clientY,
       size: props.dir === "right" ? rect.width : rect.height,
+      moved: false,
     };
   },
   move(ev, start) {
     if (start.size <= 0) return;
     const client = props.dir === "right" ? ev.clientX : ev.clientY;
+    if (client === start.client && !start.moved) return;
+    start.moved = true;
     const next = clamp(start.ratio + (client - start.client) / start.size);
     localRatio.value = next;
     emit("preview", next);
   },
-  commit() {
+  commit(start) {
     emit("dragging", false);
+    if (!start.moved) {
+      emit("preview", null);
+      return;
+    }
     sendNow(localRatio.value);
   },
   cancel(start) {

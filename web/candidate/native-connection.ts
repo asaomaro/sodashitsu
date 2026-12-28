@@ -507,6 +507,7 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       }
     }
     if (method === 'agent.usage_report') {
+      if (view?.local?.() === false) throw new OperationError('stale_connection');
       const owner=client.localManagementConnection(),current=()=>owner();
       if(!current())throw new OperationError('stale_connection');
       const input=params as ParamsOf<'agent.usage_report'>;
@@ -517,11 +518,13 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return await client.generateUsageReport({kind,model:input.settings.model,accountKey:input.accountKey??null,insights},current,new AbortController().signal) as ResultOf<M>;
     }
     if (method === 'agent.usage_insights') {
+      if (view?.local?.() === false) throw new OperationError('stale_connection');
       const owner=client.localManagementConnection(),current=()=>owner();
       if(!current())throw new OperationError('stale_connection');
       return await client.readUsageInsights(params as ParamsOf<'agent.usage_insights'>,current) as ResultOf<M>;
     }
     if (method === 'agent.account_cost') {
+      if (view?.local?.() === false) throw new OperationError('stale_connection');
       const owner=client.localManagementConnection(), current=()=>owner();
       if(!current())throw new OperationError('stale_connection');
       return await client.readUsageAccountCost((params as ParamsOf<'agent.account_cost'>).accountKey,current) as ResultOf<M>;
