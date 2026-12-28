@@ -592,7 +592,6 @@ pub(crate) fn toggle_spaces_collapsed() -> bool {
     next
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn agents_collapsed() -> bool {
     ensure_tui_state_loaded();
     AGENTS_COLLAPSED.load(AtomicOrdering::Relaxed)
@@ -835,7 +834,6 @@ pub(crate) fn current_spinner_frame() -> usize {
 pub(crate) const WORKING_SPINNER_FRAMES: [char; 10] =
     ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AgentDisplayState {
     Blocked,

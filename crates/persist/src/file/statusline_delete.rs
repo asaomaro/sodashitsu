@@ -65,7 +65,7 @@ impl ParentDir<'_> {
                 if self.entry_metadata(context, name)? != expected {
                     return Err(error(Kind::IdentityChanged, Stage::Commit));
                 }
-                let target = self.path.join(name);
+                let target = self.path().join(name);
                 let mut removed = false;
                 publish(Box::new(|| {
                     context.set_effect(crate::TargetEffect::Unknown);

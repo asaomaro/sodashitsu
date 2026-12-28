@@ -964,7 +964,7 @@ fn sample_windows_process_tree(root_pid: u32) -> Result<Vec<ProcessObservation>,
         by_parent.entry(ppid).or_default().push(idx);
     }
     let Some(root_idx) = root_idx else {
-        return Err(ObservationError::Exited);
+        return Err(ObservationError::Closed);
     };
 
     let mut visited = std::collections::HashSet::new();
@@ -1085,7 +1085,7 @@ impl ObservationProbe {
     }
     pub fn sample(&self, _deadline: Instant) -> Result<ObservationSample, ObservationError> {
         if self.exit_rx.as_ref().is_some_and(|rx| rx.borrow().is_some()) {
-            return Err(ObservationError::Exited);
+            return Err(ObservationError::Closed);
         }
         let processes = sample_windows_process_tree(self.pid)?;
         let foreground_pid = processes.last().map(|p| p.pid).unwrap_or(self.pid);
