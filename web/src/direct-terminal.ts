@@ -962,9 +962,12 @@ export class DirectTerminal {
     });
 
     // Pointer / selection / links / mouse reporting
-    add(screen, 'mousedown', (e: Event) => {
+    add(root, 'mousedown', (e: Event) => {
       const ev = e as MouseEvent;
-      if (ev.defaultPrevented) return;
+      if (track.contains(ev.target as Node | null)) return;
+      // Prevent browser default on non-focusable canvas/div so Chromium does NOT immediately
+      // blur our hidden textarea back to document.body right after `this.focus()`.
+      if (!ev.defaultPrevented) ev.preventDefault();
       this.focus();
       const pos = this.cellCoordsFromMouse(ev);
       if (!pos) return;
@@ -974,7 +977,6 @@ export class DirectTerminal {
         const mod = (ev.altKey ? 8 : 0) | (ev.ctrlKey ? 16 : 0);
         this.mousePressedButtons.add(ev.button);
         this.emitMouseReport(btn | mod, pos.col, pos.row, false);
-        ev.preventDefault();
         return;
       }
 
@@ -982,7 +984,6 @@ export class DirectTerminal {
 
       // Link click (Ctrl/Cmd + click)
       if ((ev.ctrlKey || ev.metaKey) && this.hoveredLink) {
-        ev.preventDefault();
         this.hoveredLink.activate(ev, this.hoveredLink.text);
         return;
       }

@@ -103,11 +103,18 @@ export class NativeTerminalBridge {
       }
       const recentResize = currentTarget.lastResizeAt !== undefined && now - currentTarget.lastResizeAt < RESIZE_SETTLE_WINDOW_MS;
       const preRows = currentTarget.preResizeRows ?? 0;
-      const nextRows = prev?.header && snapshot.header && recentResize ? visibleNonEmptyRowCount(snapshot) : -1;
-      if (recentResize && nextRows >= 0 && isDepletedResizeFrame(preRows, nextRows)) {
+      const prevRowsNow = prev?.header ? visibleNonEmptyRowCount(prev) : 0;
+      const nextRows = prev?.header && snapshot.header ? visibleNonEmptyRowCount(snapshot) : -1;
+      const holdCap =
+        recentResize && nextRows >= 0 && isDepletedResizeFrame(preRows, nextRows)
+          ? RESIZE_BLANK_HOLD_CAP_MS
+          : !recentResize && prevRowsNow >= 4 && nextRows === 0
+            ? 120
+            : 0;
+      if (holdCap > 0) {
         const started = currentTarget.holdStartedAt ?? now;
         currentTarget.holdStartedAt = started;
-        const remaining = RESIZE_BLANK_HOLD_CAP_MS - (now - started);
+        const remaining = holdCap - (now - started);
         if (remaining > 0) {
           await new Promise<void>(resolve => {
             const timer = setTimeout(() => {
@@ -124,7 +131,7 @@ export class NativeTerminalBridge {
           if (currentTarget.snapshot !== snapshot) return;
         }
         currentTarget.holdStartedAt = undefined;
-      } else if (recentResize && nextRows > 0) {
+      } else if (nextRows > 0) {
         currentTarget.holdStartedAt = undefined;
       }
       await currentTarget.display.apply(snapshot);
