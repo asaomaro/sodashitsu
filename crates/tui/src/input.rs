@@ -108,6 +108,7 @@ pub(crate) enum ToolsPanelKind {
 pub(crate) enum ToolsPanelKey {
     Open(ToolsPanelKind),
     Key(Vec<u8>),
+    Mouse(OuterMouse),
     Cancel,
 }
 

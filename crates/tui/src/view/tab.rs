@@ -3546,8 +3546,9 @@ impl Viewer<'_> {
                     && let (Some(sb), _, _) = chrome_regions(sz)
                 {
                     let body_end = if sb.height >= 8 { sb.height - 2 } else { sb.height };
-                    let total = body_end.saturating_sub(2).max(1);
-                    let rel = mouse.y.saturating_sub(sb.row + 2).min(total);
+                    let spaces_start = crate::screen::switcher_rows(sb.width.saturating_sub(1)) + 1;
+                    let total = body_end.saturating_sub(spaces_start).max(1);
+                    let rel = mouse.y.saturating_sub(sb.row + spaces_start).min(total);
                     crate::screen::set_spaces_split_pct_persist((rel * 100) / total);
                 }
             } else {
@@ -3570,8 +3571,9 @@ impl Viewer<'_> {
                 && let (Some(sb), _, _) = chrome_regions(sz)
             {
                 let body_end = if sb.height >= 8 { sb.height - 2 } else { sb.height };
-                let total = body_end.saturating_sub(2).max(1);
-                let rel = mouse.y.saturating_sub(sb.row + 2).min(total);
+                let spaces_start = crate::screen::switcher_rows(sb.width.saturating_sub(1)) + 1;
+                let total = body_end.saturating_sub(spaces_start).max(1);
+                let rel = mouse.y.saturating_sub(sb.row + spaces_start).min(total);
                 crate::screen::set_spaces_split_pct((rel * 100) / total);
                 let exit = self.redraw().await?;
                 if exit.is_none() {

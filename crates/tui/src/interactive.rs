@@ -453,6 +453,7 @@ impl Interactive {
                 .into_iter()
                 .filter_map(|action| match action {
                     Action::ToolsPanel(key) => Some(key),
+                    Action::Mouse(mouse) => Some(ToolsPanelKey::Mouse(mouse)),
                     _ => None,
                 })
                 .collect();

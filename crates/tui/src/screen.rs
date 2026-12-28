@@ -1866,13 +1866,85 @@ pub(crate) fn set_spaces_split_pct_persist(pct: usize) {
     save_tui_state();
 }
 
+/// Number of header rows used by the expanded sidebar screen switcher:
+/// 1 row (` 端末 グラフ 状況 その他 ▾` = 26 cols) when `inner_w >= 26`,
+/// otherwise 2 rows (Row 0: `端末`/`グラフ`, Row 1: `状況`/`その他 ▾`) matching TS `sidebar.ts:306-332`.
+pub(crate) fn switcher_rows(inner_w: usize) -> usize {
+    if inner_w >= 26 { 1 } else { 2 }
+}
+
+/// Shared hit-test for sidebar screen switcher buttons (`端末`, `グラフ`, `状況`, `その他 ▾`)
+/// and the collapse toggle (`«`/`»`), used by both main tab view and overlays (`GraphView`, `ToolsPanel`).
+#[cfg(target_os = "linux")]
+pub(crate) fn sidebar_switcher_hit(area: Area, x: usize, y: usize) -> Option<SidebarHit> {
+    if area.width == 0 || area.height == 0 {
+        return None;
+    }
+    if x < area.column || x >= area.column + area.width || y < area.row || y >= area.row + area.height {
+        return None;
+    }
+    let inner_w = area.width.saturating_sub(1);
+    let rx = x - area.column;
+    let ry = y - area.row;
+    if rx >= inner_w {
+        return None;
+    }
+    if area.width <= crate::tab_layout::COLLAPSED_SIDEBAR_WIDTH {
+        return match ry {
+            0 => Some(SidebarHit::ScreenTerminal),
+            1 => Some(SidebarHit::ScreenGraph),
+            2 => Some(SidebarHit::ScreenMonitor),
+            3 => Some(SidebarHit::ScreenSchedule),
+            r if r + 1 == area.height => Some(SidebarHit::Collapse),
+            _ => None,
+        };
+    }
+    if area.width < 6 {
+        return None;
+    }
+    let sw_rows = switcher_rows(inner_w);
+    if sw_rows == 1 {
+        if ry == 0 {
+            return if rx < 5 {
+                Some(SidebarHit::ScreenTerminal)
+            } else if rx < 12 {
+                Some(SidebarHit::ScreenGraph)
+            } else if rx < 17 {
+                Some(SidebarHit::ScreenMonitor)
+            } else {
+                Some(SidebarHit::ScreenSchedule)
+            };
+        }
+    } else {
+        let half = inner_w / 2;
+        if ry == 0 {
+            return if rx < half {
+                Some(SidebarHit::ScreenTerminal)
+            } else {
+                Some(SidebarHit::ScreenGraph)
+            };
+        }
+        if ry == 1 {
+            return if rx < half {
+                Some(SidebarHit::ScreenMonitor)
+            } else {
+                Some(SidebarHit::ScreenSchedule)
+            };
+        }
+    }
+    if area.height >= 8 && ry == area.height - 1 && rx >= inner_w.saturating_sub(3) {
+        return Some(SidebarHit::Collapse);
+    }
+    None
+}
+
 pub(crate) fn spaces_divider_row(area: Area, ws_len: usize, has_agents: bool) -> usize {
     let body_end = if area.height >= 8 {
         area.height - 2
     } else {
         area.height
     };
-    let spaces_start = 2usize;
+    let spaces_start = switcher_rows(area.width.saturating_sub(1)) + 1;
     let spaces_max = spaces_max_rows(body_end, spaces_start, has_agents);
     let spaces_len = if spaces_collapsed() {
         0
@@ -1982,26 +2054,15 @@ pub(crate) fn sidebar_hit_test(
     if area.width < 6 {
         return None;
     }
-    // Row 0: screen switcher (` 端末 グラフ 状況 その他 ▾`)
-    if ry == 0 {
-        return if rx < 6 {
-            Some(SidebarHit::ScreenTerminal)
-        } else if rx < 13 {
-            Some(SidebarHit::ScreenGraph)
-        } else if rx < 18 {
-            Some(SidebarHit::ScreenMonitor)
-        } else {
-            Some(SidebarHit::ScreenSchedule)
-        };
+    // Screen switcher (1 row if inner_w >= 26, else 2 rows) and collapse button
+    if let Some(hit) = sidebar_switcher_hit(area, x, y) {
+        return Some(hit);
     }
+    let sw_rows = switcher_rows(inner_w);
     // Footer controls on last 2 rows when tall enough (`area.height >= 8`)
     if area.height >= 8 {
         if ry == area.height - 1 {
-            return if rx >= inner_w.saturating_sub(3) {
-                Some(SidebarHit::Collapse)
-            } else {
-                None
-            };
+            return None;
         }
         if ry == area.height - 2 {
             return if rx < 8 {
@@ -2013,8 +2074,8 @@ pub(crate) fn sidebar_hit_test(
             };
         }
     }
-    // Row 1: ` ▾ Spaces` + sort label + right-aligned `＋`
-    if ry == 1 {
+    // Spaces header row: ` ▾ Spaces` + sort label + right-aligned `＋`
+    if ry == sw_rows {
         return if rx >= inner_w.saturating_sub(3) {
             Some(SidebarHit::NewWorkspace)
         } else if inner_w >= 20 && rx >= inner_w.saturating_sub(12) {
@@ -2032,7 +2093,7 @@ pub(crate) fn sidebar_hit_test(
         return None;
     }
     let ordered_ws = ordered_workspaces(workspaces);
-    let spaces_start = 2usize;
+    let spaces_start = sw_rows + 1;
     let spaces_max = spaces_max_rows(body_end, spaces_start, !panes.is_empty());
     let spaces_len = if spaces_collapsed() {
         0
@@ -2214,39 +2275,72 @@ pub(crate) fn paint_sidebar(
         }
     };
 
+    let sw_rows = switcher_rows(inner_w);
+    let spaces_header = sw_rows;
+    let spaces_start = sw_rows + 1;
+
     for r in 0..area.height {
         position(output, area.column, area.row + r);
-        if r == 0 {
-            // Top screen switcher: ` 端末 グラフ 状況 その他 ▾`
+        if r < sw_rows {
+            // Top screen switcher: 1-row (` 端末 グラフ 状況 その他 ▾`) when inner_w >= 26,
+            // otherwise 2-row (`端末`/`グラフ` on row 0, `状況`/`その他 ▾` on row 1).
             output.push_str(pal.menu_bg);
             output.push_str(pal.fg);
-            let mut used = 0usize;
             let cur = active_screen();
-            let segments: [(&str, bool); 4] = [
-                (" 端末", cur == 0),
-                (" グラフ", cur == 1),
-                (" 状況", cur == 2),
-                (" その他 ▾", cur == 3),
-            ];
-            for (seg, is_cur) in segments {
-                let seg_w: usize = seg.chars().filter_map(UnicodeWidthChar::width).sum();
-                if used + seg_w > inner_w {
-                    break;
+            if sw_rows == 1 {
+                let mut used = 0usize;
+                let segments: [(&str, bool); 4] = [
+                    (" 端末", cur == 0),
+                    (" グラフ", cur == 1),
+                    (" 状況", cur == 2),
+                    (" その他 ▾", cur == 3),
+                ];
+                for (seg, is_cur) in segments {
+                    let seg_w: usize = seg.chars().filter_map(UnicodeWidthChar::width).sum();
+                    if used + seg_w > inner_w {
+                        break;
+                    }
+                    if is_cur {
+                        output.push_str(pal.active_bg);
+                        output.push_str("\x1b[1m");
+                        output.push_str(seg);
+                        output.push_str("\x1b[22m");
+                        output.push_str(pal.menu_bg);
+                    } else {
+                        output.push_str(seg);
+                    }
+                    used += seg_w;
                 }
-                if is_cur {
+                while used < inner_w {
+                    output.push(' ');
+                    used += 1;
+                }
+            } else {
+                let half = inner_w / 2;
+                let right_w = inner_w.saturating_sub(half);
+                let (left_seg, left_cur, right_seg, right_cur) = if r == 0 {
+                    (" 端末", cur == 0, " グラフ", cur == 1)
+                } else {
+                    (" 状況", cur == 2, " その他 ▾", cur == 3)
+                };
+                if left_cur {
                     output.push_str(pal.active_bg);
                     output.push_str("\x1b[1m");
-                    output.push_str(seg);
+                }
+                write_padded(output, left_seg, half);
+                if left_cur {
                     output.push_str("\x1b[22m");
                     output.push_str(pal.menu_bg);
-                } else {
-                    output.push_str(seg);
                 }
-                used += seg_w;
-            }
-            while used < inner_w {
-                output.push(' ');
-                used += 1;
+                if right_cur {
+                    output.push_str(pal.active_bg);
+                    output.push_str("\x1b[1m");
+                }
+                write_padded(output, right_seg, right_w);
+                if right_cur {
+                    output.push_str("\x1b[22m");
+                    output.push_str(pal.menu_bg);
+                }
             }
         } else if area.height >= 8 && r == area.height - 2 {
             // Footer controls: ` ＋新規  ⋯設定   🔔0`
@@ -2306,7 +2400,7 @@ pub(crate) fn paint_sidebar(
                     output.push(' ');
                 }
             }
-        } else if r == 1 {
+        } else if r == spaces_header {
             // ` ▾ Spaces` + sort label + right-aligned `＋`
             output.push_str(pal.menu_bg);
             output.push_str(pal.accent_fg);
@@ -2346,7 +2440,6 @@ pub(crate) fn paint_sidebar(
         } else {
             let ordered_ws = ordered_workspaces(workspaces);
             let ordered_ag = ordered_panes(panes, waiting_panes, agent_states);
-            let spaces_start = 2usize;
             let spaces_max = spaces_max_rows(body_end, spaces_start, !ordered_ag.is_empty());
             let spaces_len = if spaces_folded {
                 0

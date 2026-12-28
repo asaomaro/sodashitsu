@@ -101,6 +101,7 @@ struct PanelState {
     dirty_fetch: bool,
     pending_action: Option<PendingAction>,
     jump_target: Option<(Uuid, Uuid)>,
+    open_graph_on_close: bool,
 }
 
 const SETTINGS_SECTIONS: [&str; 6] = [
@@ -165,6 +166,7 @@ impl PanelState {
             dirty_fetch: kind != ToolsPanelKind::Help,
             pending_action: None,
             jump_target: None,
+            open_graph_on_close: false,
         };
         if kind == ToolsPanelKind::Help {
             s.lines = help_lines();
@@ -237,6 +239,9 @@ impl PanelState {
             }
             ToolsPanelKey::Open(kind) => {
                 self.switch_kind(kind);
+                return false;
+            }
+            ToolsPanelKey::Mouse(_) => {
                 return false;
             }
             ToolsPanelKey::Key(bytes) => {
@@ -489,6 +494,123 @@ impl PanelState {
                     b"9" => self.switch_kind(ToolsPanelKind::Connections),
                     _ => {}
                 }
+            }
+        }
+        false
+    }
+
+    /// Handle mouse clicks/scroll inside ToolsPanel (left sidebar switcher, top panel tabs,
+    /// body rows, and mouse wheel). Returns `true` when the overlay should close.
+    fn handle_mouse(
+        &mut self,
+        mouse: crate::input::scrollback::OuterMouse,
+        size: Size,
+    ) -> bool {
+        use crate::input::scrollback::MouseKind;
+        let (sidebar, main, _) = crate::tab_layout::chrome_regions(size);
+        if mouse.kind == MouseKind::Wheel && matches!(mouse.button, 64 | 65) {
+            if mouse.button == 64 {
+                self.scroll = self.scroll.saturating_sub(3);
+            } else {
+                self.scroll = self.scroll.saturating_add(3);
+            }
+            return false;
+        }
+        if mouse.kind != MouseKind::Down || mouse.button != 0 {
+            return false;
+        }
+        // Left sidebar switcher & collapse
+        if let Some(sb) = sidebar
+            && let Some(hit) = crate::screen::sidebar_switcher_hit(sb, mouse.x, mouse.y)
+        {
+            match hit {
+                crate::screen::SidebarHit::ScreenTerminal => return true,
+                crate::screen::SidebarHit::ScreenGraph => {
+                    self.open_graph_on_close = true;
+                    return true;
+                }
+                crate::screen::SidebarHit::ScreenMonitor => {
+                    self.switch_kind(ToolsPanelKind::Usage);
+                }
+                crate::screen::SidebarHit::ScreenSchedule => {
+                    self.switch_kind(ToolsPanelKind::Connections);
+                }
+                crate::screen::SidebarHit::Collapse => {
+                    let _ = crate::screen::toggle_sidebar();
+                }
+                _ => {}
+            }
+            return false;
+        }
+        // Top ToolsPanel tab bar inside main area
+        if mouse.y == main.row && mouse.x >= main.column && mouse.x < main.column + main.width {
+            let lx = mouse.x - main.column;
+            let cols = main.width.max(24);
+            let mut bar_used = 9usize;
+            for kind in ALL_KINDS {
+                let label = match kind {
+                    ToolsPanelKind::Help => "1:ヘルプ(?)",
+                    ToolsPanelKind::Goto => "2:移動(g)",
+                    ToolsPanelKind::Monitor => "3:監視(R)",
+                    ToolsPanelKind::Usage => "4:利用状況($)",
+                    ToolsPanelKind::Settings => "5:設定(s)",
+                    ToolsPanelKind::Conversation => "6:会話(C)",
+                    ToolsPanelKind::Extensions => "7:拡張(E)",
+                    ToolsPanelKind::Notifications => "8:通知(!)",
+                    ToolsPanelKind::Connections => "9:接続(@)",
+                };
+                let need = display_width(label) + if kind == self.kind { 3 } else { 1 };
+                if bar_used + need > cols {
+                    break;
+                }
+                if lx >= bar_used && lx < bar_used + need {
+                    self.switch_kind(kind);
+                    return false;
+                }
+                bar_used += need;
+            }
+            return false;
+        }
+        // Clickable body rows in Goto / Settings / Extensions
+        if mouse.x > main.column
+            && mouse.x + 1 < main.column + main.width
+            && mouse.y >= main.row + 2
+            && mouse.y + 2 < main.row + main.height
+        {
+            let body_row = (mouse.y - (main.row + 2)) + self.scroll;
+            match self.kind {
+                ToolsPanelKind::Goto => {
+                    if body_row >= 3 {
+                        let idx = body_row - 3;
+                        let filtered = self.filtered_goto();
+                        if let Some(entry) = filtered.get(idx) {
+                            if self.selected == idx {
+                                self.jump_target = Some((entry.tab_id, entry.pane_id));
+                                return true;
+                            }
+                            self.selected = idx;
+                        }
+                    }
+                }
+                ToolsPanelKind::Settings => {
+                    if body_row >= 2 {
+                        let idx = body_row - 2;
+                        if idx < self.settings_row_count() {
+                            self.selected = idx;
+                            self.pending_action =
+                                Some(PendingAction::ToggleSetting(self.settings_section, idx));
+                        }
+                    }
+                }
+                ToolsPanelKind::Extensions => {
+                    if body_row >= 2 {
+                        let idx = body_row - 2;
+                        if idx < self.extensions.len() {
+                            self.selected = idx;
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         false
@@ -1631,14 +1753,20 @@ impl Viewer<'_> {
         let mut first = true;
 
         loop {
+            let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
             for key in std::mem::take(&mut self.signals.tools_panel_keys) {
-                if state.handle_key(key) {
+                let should_close = match key {
+                    ToolsPanelKey::Mouse(mouse) => state.handle_mouse(mouse, size),
+                    other => state.handle_key(other),
+                };
+                if should_close {
                     if let Some(task) = pending.take() {
                         task.abort();
                     }
                     if let Some(input) = self.signals.input.as_mut() {
                         input.suspend_input();
                     }
+                    crate::screen::set_active_screen(0);
                     let target_tab = state.jump_target.map(|(t, _)| t).unwrap_or(owner_tab);
                     let target_pane = state.jump_target.map(|(_, p)| p);
                     let endpoint = self.endpoint;
@@ -1662,6 +1790,9 @@ impl Viewer<'_> {
                         next.initial_focus = orig.pane_id;
                     }
                     self.signals.tools_panel_keys.clear();
+                    if state.open_graph_on_close {
+                        self.signals.graph_keys.push(crate::input::GraphKey::Open);
+                    }
                     self.pending_initial_pty_sync = true;
                     return self.display_tab(next, false, target_tab != owner_tab).await;
                 }
@@ -2010,8 +2141,34 @@ impl Viewer<'_> {
                 )));
             }
 
+            crate::screen::set_active_screen(if state.kind == ToolsPanelKind::Usage {
+                2
+            } else {
+                3
+            });
             let size = self.terminal.size().map_err(|_| Error::TerminalIo)?;
-            let frame = state.render(size, self.cursor_mode);
+            let mut frame = state.render(size, self.cursor_mode);
+            if let (Some(sb), _, _) = crate::tab_layout::chrome_regions(size) {
+                let waiting_panes: Vec<Uuid> = self
+                    .connection
+                    .visible_waiting_rows()
+                    .iter()
+                    .map(|r| r.target.pane_id)
+                    .collect();
+                let sidebar_panes = self.sidebar_pane_entries();
+                let ws_states = self.workspace_agent_states(&waiting_panes);
+                crate::screen::paint_sidebar(
+                    &mut frame,
+                    sb,
+                    &self.connection.selection.workspaces,
+                    self.connection.selection.scope.workspace,
+                    &sidebar_panes,
+                    self.active,
+                    &waiting_panes,
+                    self.connection.agent_display_states(),
+                    &ws_states,
+                );
+            }
             let exit = if first {
                 first = false;
                 self.write_overlay(&frame, Overlay::ToolsPanel).await?
@@ -2022,7 +2179,17 @@ impl Viewer<'_> {
                 if let Some(task) = pending.take() {
                     task.abort();
                 }
+                crate::screen::set_active_screen(0);
                 return Ok(exit);
+            }
+            if let Some(input) = self.signals.input.as_mut() {
+                if let Some(epoch) = input.next_draw_epoch() {
+                    let pending_in = self
+                        .terminal
+                        .pending_input()
+                        .map_err(|_| Error::TerminalIo)?;
+                    input.publish_mouse_frame(epoch, pending_in);
+                }
             }
             if !self.signals.tools_panel_keys.is_empty() {
                 continue;

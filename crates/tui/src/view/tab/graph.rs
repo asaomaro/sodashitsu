@@ -120,6 +120,7 @@ struct GraphView {
     notice: String,
     open: Option<Uuid>,
     open_form: Option<u8>,
+    open_tools_panel: Option<crate::input::ToolsPanelKind>,
 }
 impl GraphView {
     fn new() -> Self {
@@ -133,6 +134,7 @@ impl GraphView {
             notice: String::new(),
             open: None,
             open_form: None,
+            open_tools_panel: None,
         }
     }
     fn key(&mut self, key: GraphKey, graph: Option<&GraphScreen>, size: Size) -> (bool, bool) {
@@ -209,27 +211,28 @@ impl GraphView {
         {
             return;
         }
-        // Sidebar clicks while in GraphView: clicking `端末` closes graph, clicking `«`/`»` toggles sidebar.
+        // Sidebar clicks while in GraphView: switcher (`端末`/`状況`/`その他 ▾`) and `«`/`»` collapse.
         if mouse.kind == MouseKind::Down
             && mouse.button == 0
             && let Some(sb) = sidebar
-            && mouse.x >= sb.column
-            && mouse.x < sb.column + sb.width
-            && mouse.y >= sb.row
-            && mouse.y < sb.row + sb.height
+            && let Some(hit) = crate::screen::sidebar_switcher_hit(sb, mouse.x, mouse.y)
         {
-            let rx = mouse.x - sb.column;
-            let ry = mouse.y - sb.row;
-            if sb.width <= crate::tab_layout::COLLAPSED_SIDEBAR_WIDTH {
-                if ry == 0 {
+            match hit {
+                crate::screen::SidebarHit::ScreenTerminal => {
                     self.open_form = Some(0x1b);
-                } else if ry + 1 == sb.height {
+                }
+                crate::screen::SidebarHit::ScreenMonitor => {
+                    self.open_tools_panel = Some(crate::input::ToolsPanelKind::Usage);
+                    self.open_form = Some(0x1b);
+                }
+                crate::screen::SidebarHit::ScreenSchedule => {
+                    self.open_tools_panel = Some(crate::input::ToolsPanelKind::Connections);
+                    self.open_form = Some(0x1b);
+                }
+                crate::screen::SidebarHit::Collapse => {
                     let _ = crate::screen::toggle_sidebar();
                 }
-            } else if ry == 0 && rx < 6 {
-                self.open_form = Some(0x1b);
-            } else if sb.height >= 8 && ry == sb.height - 1 && rx >= sb.width.saturating_sub(4) {
-                let _ = crate::screen::toggle_sidebar();
+                _ => {}
             }
             return;
         }
@@ -744,6 +747,7 @@ impl Viewer<'_> {
         if let Some(exit) = self.pause_for_overlay().await? {
             return Ok(Some(exit));
         }
+        crate::screen::set_active_screen(1);
         self.connection.graph_watch().await?;
         let mut view = GraphView::new();
         let mut form: Option<forms::Form> = None;
@@ -847,6 +851,11 @@ impl Viewer<'_> {
                         continue;
                     }
                     crate::screen::set_active_screen(0);
+                    if let Some(kind) = view.open_tools_panel.take() {
+                        self.signals
+                            .tools_panel_keys
+                            .push(crate::input::ToolsPanelKey::Open(kind));
+                    }
                     return self.resume_paused_tab().await;
                 }
                 if let Some(key) = view.open_form.take() {
@@ -948,7 +957,7 @@ impl Viewer<'_> {
                 continue;
             }
             let channel = self.connection.graph_channel();
-            let frame = if let Some(form) = form.as_ref() {
+            let mut frame = if let Some(form) = form.as_ref() {
                 form.frame(size, self.cursor_mode)
             } else {
                 view.frame(
@@ -959,6 +968,27 @@ impl Viewer<'_> {
                     self.cursor_mode,
                 )
             };
+            if let (Some(sb), _, _) = crate::tab_layout::chrome_regions(size) {
+                let waiting_panes: Vec<Uuid> = self
+                    .connection
+                    .visible_waiting_rows()
+                    .iter()
+                    .map(|r| r.target.pane_id)
+                    .collect();
+                let sidebar_panes = self.sidebar_pane_entries();
+                let ws_states = self.workspace_agent_states(&waiting_panes);
+                crate::screen::paint_sidebar(
+                    &mut frame,
+                    sb,
+                    &self.connection.selection.workspaces,
+                    self.connection.selection.scope.workspace,
+                    &sidebar_panes,
+                    self.active,
+                    &waiting_panes,
+                    self.connection.agent_display_states(),
+                    &ws_states,
+                );
+            }
             let exit = if first {
                 first = false;
                 let exit = self.write_overlay(&frame, Overlay::Graph).await?;
