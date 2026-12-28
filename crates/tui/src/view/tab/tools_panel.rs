@@ -495,8 +495,11 @@ impl PanelState {
     }
 
     fn render(&self, size: Size, cursor_mode: CursorMode) -> String {
-        let cols = size.columns.max(24);
-        let rows = size.rows.max(10);
+        let (_, main, _) = crate::tab_layout::chrome_regions(size);
+        let x_off = main.column;
+        let y_off = main.row;
+        let cols = main.width.max(24);
+        let rows = main.height.max(10);
         let mut out = String::with_capacity(cols * rows * 2);
         // Canonical Sodashitsu palette (overlays always stay SOLID for legibility even when transparentBg is ON)
         let pal = crate::screen::current_palette();
@@ -508,9 +511,13 @@ impl PanelState {
         let fg = pal.fg;
         let idle_fg = pal.idle_fg;
 
-        let _ = write!(out, "\x1b[?25l{bg}{fg}\x1b[H");
+        let pos = |out: &mut String, c: usize, r: usize| {
+            let _ = write!(out, "\x1b[{};{}H", r + 1, c + 1);
+        };
+        let _ = write!(out, "\x1b[?25l{bg}{fg}");
+        pos(&mut out, x_off, y_off);
 
-        // Top tab bar (TS tabBar.ts style, clipped to terminal width)
+        // Top tab bar inside main paneArea (keeping left sidebar & global tab bar visible!)
         let _ = write!(out, "{bg}{fg}{accent_bg}{fg}\x1b[1m 操舵室 \x1b[22m{bg} ");
         let mut bar_used = 9usize;
         for kind in ALL_KINDS {
@@ -536,9 +543,11 @@ impl PanelState {
                 let _ = write!(out, "{idle_fg}{label} ");
             }
         }
-        out.push_str("\x1b[K\r\n");
+        for _ in bar_used..cols {
+            out.push(' ');
+        }
 
-        // Top rounded border (TS page.ts `sectionRule`)
+        // Top square border (TS `modes/overlay.ts` style)
         let title = match self.kind {
             ToolsPanelKind::Help => "キーバインド一覧",
             ToolsPanelKind::Goto => "クイック移動 (Goto)",
@@ -552,15 +561,16 @@ impl PanelState {
         };
         let inner_w = cols.saturating_sub(2);
         let clipped_title = clip_display_width(title, inner_w.saturating_sub(4));
+        pos(&mut out, x_off, y_off + 1);
         let _ = write!(
             out,
-            "{menu_bg}{accent_fg}╭─ \x1b[1m{clipped_title}\x1b[22m "
+            "{menu_bg}{accent_fg}┌─ \x1b[1m{clipped_title}\x1b[22m "
         );
         let title_cols = display_width(&clipped_title) + 3;
         for _ in 0..inner_w.saturating_sub(title_cols) {
             out.push('─');
         }
-        out.push_str("╮\x1b[K\r\n");
+        out.push('┐');
 
         let body_rows = rows.saturating_sub(4);
         let display_lines: Vec<String> = if self.kind == ToolsPanelKind::Goto {
@@ -795,8 +805,24 @@ impl PanelState {
                 scroll = sel_idx + 1 - body_rows;
             }
         }
+        let has_sb = display_lines.len() > body_rows && body_rows > 0;
+        let thumb_len = if has_sb {
+            ((body_rows * body_rows) / display_lines.len()).clamp(1, body_rows)
+        } else {
+            0
+        };
+        let max_scroll = display_lines.len().saturating_sub(body_rows);
+        let thumb_top = if has_sb && max_scroll > 0 {
+            let max_top = body_rows.saturating_sub(thumb_len);
+            (scroll.min(max_scroll) * max_top + max_scroll / 2) / max_scroll
+        } else {
+            0
+        };
+        let content_w = inner_w.saturating_sub(2 + usize::from(has_sb));
         for row_idx in 0..body_rows {
+            pos(&mut out, x_off, y_off + 2 + row_idx);
             let _ = write!(out, "{menu_bg}{accent_fg}│ ");
+            let mut used_w = 0usize;
             if let Some(line) = display_lines.get(scroll + row_idx) {
                 let is_selected = line.starts_with("> ");
                 if is_selected {
@@ -804,21 +830,39 @@ impl PanelState {
                 } else {
                     let _ = write!(out, "{menu_bg}{fg}");
                 }
-                let clipped = clip_display_width(line, cols.saturating_sub(4));
+                let clipped = clip_display_width(line, content_w);
+                used_w = display_width(&clipped);
                 out.push_str(&clipped);
                 if is_selected {
                     out.push_str("\x1b[22m");
                 }
             }
-            let _ = write!(out, "{menu_bg}\x1b[K\r\n");
+            out.push_str(menu_bg);
+            for _ in used_w..content_w {
+                out.push(' ');
+            }
+            if has_sb {
+                let sb_ch = if row_idx >= thumb_top && row_idx < thumb_top + thumb_len {
+                    '█'
+                } else {
+                    '░'
+                };
+                let _ = write!(
+                    out,
+                    "{}{sb_ch}",
+                    if sb_ch == '█' { accent_fg } else { pal.border_fg }
+                );
+            }
+            let _ = write!(out, " {accent_fg}│");
         }
 
-        // Bottom rounded border
-        let _ = write!(out, "{menu_bg}{accent_fg}╰");
+        // Bottom square border
+        pos(&mut out, x_off, y_off + 2 + body_rows);
+        let _ = write!(out, "{menu_bg}{accent_fg}└");
         for _ in 0..inner_w {
             out.push('─');
         }
-        out.push_str("╯\x1b[K\r\n");
+        out.push('┘');
 
         // Footer status / hint bar
         let hint = match self.kind {
@@ -840,7 +884,13 @@ impl PanelState {
             format!("{} | {hint}", self.notice)
         };
         let clipped_footer = clip_display_width(&footer, cols.saturating_sub(2));
-        let _ = write!(out, "{bg}{idle_fg} {clipped_footer}\x1b[K\x1b[0m");
+        let footer_w = display_width(&clipped_footer);
+        pos(&mut out, x_off, y_off + rows.saturating_sub(1));
+        let _ = write!(out, "{bg}{idle_fg} {clipped_footer}");
+        for _ in (footer_w + 1)..cols {
+            out.push(' ');
+        }
+        out.push_str("\x1b[0m");
         if matches!(cursor_mode, CursorMode::Terminal) && self.kind == ToolsPanelKind::Goto {
             out.push_str("\x1b[?25h");
         }

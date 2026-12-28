@@ -276,7 +276,8 @@ fn new_viewer<'a>(
         outer_notify: crate::notify::Tracker::from_env(),
         tab_scroll: 0,
         sidebar_dragging: false,
-        agents_divider_dragging: false,
+        agents_divider_drag: None,
+        sidebar_scrollbar_drag: None,
         last_sidebar_border_click: None,
         divider_drag: None,
         pane_drag: None,
@@ -393,7 +394,8 @@ struct Viewer<'a> {
     outer_notify: crate::notify::Tracker,
     tab_scroll: usize,
     sidebar_dragging: bool,
-    agents_divider_dragging: bool,
+    agents_divider_drag: Option<(usize, bool)>,
+    sidebar_scrollbar_drag: Option<(bool, usize, usize, usize)>,
     last_sidebar_border_click: Option<Instant>,
     divider_drag: Option<DividerDrag>,
     pane_drag: Option<PaneDrag>,
@@ -2553,7 +2555,7 @@ impl Viewer<'_> {
                         dir,
                     )
                 {
-                    let next_ratio = (ratio + delta).clamp(0.1, 0.9);
+                    let next_ratio = (ratio + delta).clamp(0.05, 0.95);
                     let payload = serde_json::json!({
                         "op": "resize_split",
                         "split_id": split_id,
@@ -3088,6 +3090,8 @@ impl Viewer<'_> {
             self.tab_drag = None;
         }
         let has_active_drag = self.sidebar_dragging
+            || self.agents_divider_drag.is_some()
+            || self.sidebar_scrollbar_drag.is_some()
             || self.divider_drag.is_some()
             || self.pane_drag.is_some()
             || self.tab_drag.is_some();
@@ -3252,7 +3256,7 @@ impl Viewer<'_> {
             }
             if drag.moved && usable > 0 {
                 let pos = (at as isize - drag.grab - origin as isize).max(1) as f64;
-                drag.last_ratio = Some((pos / usable as f64).clamp(0.1, 0.9));
+                drag.last_ratio = Some((pos / usable as f64).clamp(0.05, 0.95));
             }
             let done = mouse.kind == MouseKind::Up;
             let should_send = done
@@ -3489,7 +3493,7 @@ impl Viewer<'_> {
             let delta = if mouse.button == 65 { 3isize } else { -3isize };
             let sidebar_panes = self.sidebar_pane_entries();
             let ws_count = self.connection.selection.workspaces.len();
-            let spaces_end = (2 + if crate::screen::spaces_collapsed() { 0 } else { ws_count.min(((sb.height.saturating_sub(4)) / 2).max(2)) }).min(sb.height.saturating_sub(2));
+            let spaces_end = crate::screen::spaces_divider_row(sb, ws_count, !sidebar_panes.is_empty());
             let in_agents = (mouse.y - sb.row) >= spaces_end;
             let total = if in_agents { sidebar_panes.len() } else { ws_count };
             crate::screen::scroll_sidebar(in_agents, delta, total);
@@ -3536,12 +3540,33 @@ impl Viewer<'_> {
         }
         // Left-click handling for top tab bar, sidebar (collapse, workspace switch, tab switch),
         // Sidebar right-border drag to resize sidebar width (TS `sidebar.ts` parity).
-        if mouse.kind == MouseKind::Up && self.agents_divider_dragging {
-            self.agents_divider_dragging = false;
+        if mouse.kind == MouseKind::Up && let Some((_start_y, moved)) = self.agents_divider_drag.take() {
+            if moved {
+                if let Ok(sz) = self.terminal.size()
+                    && let (Some(sb), _, _) = chrome_regions(sz)
+                {
+                    let body_end = if sb.height >= 8 { sb.height - 2 } else { sb.height };
+                    let total = body_end.saturating_sub(2).max(1);
+                    let rel = mouse.y.saturating_sub(sb.row + 2).min(total);
+                    crate::screen::set_spaces_split_pct_persist((rel * 100) / total);
+                }
+            } else {
+                let _ = crate::screen::toggle_agents_collapsed();
+                let exit = self.redraw().await?;
+                if exit.is_none() {
+                    self.resume_input()?;
+                }
+                return Ok(exit);
+            }
             return Ok(None);
         }
-        if mouse.kind == MouseKind::Move && self.agents_divider_dragging {
-            if let Ok(sz) = self.terminal.size()
+        if mouse.kind == MouseKind::Move && let Some((start_y, moved)) = self.agents_divider_drag {
+            if !moved && mouse.y == start_y {
+                return Ok(None);
+            }
+            self.agents_divider_drag = Some((start_y, true));
+            if !crate::screen::spaces_collapsed() && !crate::screen::agents_collapsed()
+                && let Ok(sz) = self.terminal.size()
                 && let (Some(sb), _, _) = chrome_regions(sz)
             {
                 let body_end = if sb.height >= 8 { sb.height - 2 } else { sb.height };
@@ -3556,15 +3581,32 @@ impl Viewer<'_> {
             }
             return Ok(None);
         }
+        if mouse.kind == MouseKind::Up && self.sidebar_scrollbar_drag.is_some() {
+            self.sidebar_scrollbar_drag = None;
+            return Ok(None);
+        }
+        if mouse.kind == MouseKind::Move && let Some((agents, track_start_y, visible, total)) = self.sidebar_scrollbar_drag {
+            let rel = mouse.y.saturating_sub(track_start_y).min(visible.saturating_sub(1));
+            let max_scroll = total.saturating_sub(visible);
+            let denom = visible.saturating_sub(1).max(1);
+            let offset = (rel * max_scroll + denom / 2) / denom;
+            crate::screen::set_sidebar_scroll(agents, offset, total, visible);
+            let exit = self.redraw().await?;
+            if exit.is_none() {
+                self.resume_input()?;
+            }
+            return Ok(exit);
+        }
         if mouse.kind == MouseKind::Up && self.sidebar_dragging {
             self.sidebar_dragging = false;
+            crate::screen::set_sidebar_width(crate::screen::sidebar_width());
             self.sync_pty_sizes_to_tui().await;
             return Ok(None);
         }
         if mouse.kind == MouseKind::Move && self.sidebar_dragging {
             let next_w = (mouse.x + 1).clamp(14, 48);
             if next_w != crate::screen::sidebar_width() {
-                crate::screen::set_sidebar_width(next_w);
+                crate::screen::set_sidebar_width_preview(next_w);
                 let exit = self.redraw().await?;
                 if exit.is_none() {
                     self.resume_input()?;
@@ -3740,7 +3782,7 @@ impl Viewer<'_> {
                         }
                         self.signals
                             .tools_panel_keys
-                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Monitor));
+                            .push(ToolsPanelKey::Open(crate::input::ToolsPanelKind::Usage));
                         return Ok(None);
                     }
                     Some(crate::screen::SidebarHit::ScreenSchedule) => {
@@ -3816,8 +3858,26 @@ impl Viewer<'_> {
                         return Ok(exit);
                     }
                     Some(crate::screen::SidebarHit::AgentsDivider) => {
-                        self.agents_divider_dragging = true;
+                        self.agents_divider_drag = Some((mouse.y, false));
                         return Ok(None);
+                    }
+                    Some(crate::screen::SidebarHit::Scrollbar {
+                        agents,
+                        row,
+                        visible,
+                        total,
+                    }) => {
+                        let max_scroll = total.saturating_sub(visible);
+                        let denom = visible.saturating_sub(1).max(1);
+                        let offset = (row * max_scroll + denom / 2) / denom;
+                        crate::screen::set_sidebar_scroll(agents, offset, total, visible);
+                        let track_start_y = mouse.y.saturating_sub(row);
+                        self.sidebar_scrollbar_drag = Some((agents, track_start_y, visible, total));
+                        let exit = self.redraw().await?;
+                        if exit.is_none() {
+                            self.resume_input()?;
+                        }
+                        return Ok(exit);
                     }
                     Some(crate::screen::SidebarHit::ResizeBorder) => {
                         let now = Instant::now();

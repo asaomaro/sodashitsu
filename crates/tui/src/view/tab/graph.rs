@@ -200,18 +200,52 @@ impl GraphView {
         let carried_drag = self.layout.dragging()
             && self.previous_epoch == Some(mouse.epoch)
             && matches!(mouse.kind, MouseKind::Move | MouseKind::Up);
-        if (self.epoch != Some(mouse.epoch) && !carried_drag) || size.columns < 27 || size.rows < 11
+        let (sidebar, main, _) = crate::tab_layout::chrome_regions(size);
+        let x_off = main.column;
+        let y_off = main.row;
+        let columns = main.width.min(240);
+        let rows = main.height.min(83);
+        if (self.epoch != Some(mouse.epoch) && !carried_drag) || columns < 27 || rows < 11
         {
             return;
         }
+        // Sidebar clicks while in GraphView: clicking `端末` closes graph, clicking `«`/`»` toggles sidebar.
+        if mouse.kind == MouseKind::Down
+            && mouse.button == 0
+            && let Some(sb) = sidebar
+            && mouse.x >= sb.column
+            && mouse.x < sb.column + sb.width
+            && mouse.y >= sb.row
+            && mouse.y < sb.row + sb.height
+        {
+            let rx = mouse.x - sb.column;
+            let ry = mouse.y - sb.row;
+            if sb.width <= crate::tab_layout::COLLAPSED_SIDEBAR_WIDTH {
+                if ry == 0 {
+                    self.open_form = Some(0x1b);
+                } else if ry + 1 == sb.height {
+                    let _ = crate::screen::toggle_sidebar();
+                }
+            } else if ry == 0 && rx < 6 {
+                self.open_form = Some(0x1b);
+            } else if sb.height >= 8 && ry == sb.height - 1 && rx >= sb.width.saturating_sub(4) {
+                let _ = crate::screen::toggle_sidebar();
+            }
+            return;
+        }
+        if mouse.x < x_off || mouse.y < y_off {
+            return;
+        }
+        let lx = mouse.x - x_off;
+        let ly = mouse.y - y_off;
         let point = Point {
-            x: mouse.x.min(i32::MAX as usize) as i32,
-            y: mouse.y.min(i32::MAX as usize) as i32,
+            x: lx.min(i32::MAX as usize) as i32,
+            y: ly.min(i32::MAX as usize) as i32,
         };
         match mouse.kind {
             MouseKind::Down if mouse.button == 0 => {
-                if mouse.y == 0 && mouse.x >= size.columns.min(240).saturating_sub(18) {
-                    let offset = mouse.x - size.columns.min(240).saturating_sub(18);
+                if ly == 0 && lx >= columns.saturating_sub(18) {
+                    let offset = lx - columns.saturating_sub(18);
                     self.open_form = match offset {
                         0..=2 => Some(b'p'),
                         4..=6 => Some(b'l'),
@@ -223,7 +257,7 @@ impl GraphView {
                 if let Some((id, _, _)) = self
                     .tags
                     .iter()
-                    .find(|(_, x, w)| mouse.y == 2 && mouse.x >= *x && mouse.x < *x + *w)
+                    .find(|(_, x, w)| ly == 2 && lx >= *x && lx < *x + *w)
                 {
                     self.tag = if self.tag == Some(*id) {
                         None
@@ -233,9 +267,9 @@ impl GraphView {
                     self.layout.selected = None;
                     return;
                 }
-                if mouse.y < 3
-                    || mouse.y >= size.rows.saturating_sub(1).min(83)
-                    || mouse.x >= size.columns.min(240)
+                if ly < 3
+                    || ly >= rows.saturating_sub(1)
+                    || lx >= columns
                 {
                     return;
                 }
@@ -272,24 +306,65 @@ impl GraphView {
         fresh: bool,
         cursor: CursorMode,
     ) -> String {
-        let columns = size.columns.min(240);
-        let rows = size.rows.min(83);
+        let (sidebar, main, _) = crate::tab_layout::chrome_regions(size);
+        let x_off = main.column;
+        let y_off = main.row;
+        let columns = main.width.min(240);
+        let rows = main.height.min(83);
         let pal = crate::screen::current_palette();
-        let mut out = String::with_capacity(columns * rows * 2);
+        let mut out = String::with_capacity(size.columns * size.rows * 2);
         if matches!(cursor, CursorMode::Terminal) {
             out.push_str("\x1b[?25l");
         }
-        let _ = write!(out, "\x1b[0m{}{}\x1b[2J", pal.bg, pal.fg);
-        position(&mut out, 0, 0);
+        // Keep left sidebar visible with `グラフ` highlighted (TS `TuiApp.ts:1765-1766`).
+        crate::screen::set_active_screen(1);
+        if let Some(sb) = sidebar {
+            let ws_list: Vec<(Uuid, String)> = metadata
+                .snapshot()
+                .workspaces
+                .iter()
+                .map(|w| (w.id, w.label.clone()))
+                .collect();
+            let active_ws = ws_list.first().map(|(id, _)| *id).unwrap_or_else(Uuid::nil);
+            let ag_list: Vec<(Uuid, String)> = graph
+                .map(|g| {
+                    g.panes
+                        .iter()
+                        .filter(|p| p.agent.is_some())
+                        .map(|p| (p.pane_id, p.pane_id.to_string()[..8].to_owned()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let empty_map = std::collections::BTreeMap::new();
+            crate::screen::paint_sidebar(
+                &mut out,
+                sb,
+                &ws_list,
+                active_ws,
+                &ag_list,
+                self.layout.selected,
+                &[],
+                &empty_map,
+                &empty_map,
+            );
+        }
+        // Clear ONLY the right-side main paneArea so sidebar & tab bar remain untouched.
+        let blank_row = " ".repeat(columns);
+        let _ = write!(out, "\x1b[0m{}{}", pal.bg, pal.fg);
+        for r in 0..rows {
+            position(&mut out, x_off, y_off + r);
+            out.push_str(&blank_row);
+        }
+        position(&mut out, x_off, y_off);
         let _ = write!(
             out,
-            "{}{}\x1b[1m 操舵室 \x1b[22m{}{} グラフ\x1b[K",
+            "{}{}\x1b[1m 操舵室 \x1b[22m{}{} グラフ",
             pal.accent_bg, pal.fg, pal.bg, pal.fg
         );
         self.nodes.clear();
         self.tags.clear();
         if columns < 27 || rows < 11 {
-            position(&mut out, 0, 1);
+            position(&mut out, x_off, y_off + 1);
             out.push_str(&safe_label(
                 "Graph requires 27 columns and 11 rows; Esc closes",
                 columns,
@@ -297,7 +372,7 @@ impl GraphView {
             self.layout.invalidate();
             return out;
         }
-        position(&mut out, columns.saturating_sub(18), 0);
+        position(&mut out, x_off + columns.saturating_sub(18), y_off);
         let _ = write!(out, "{}{}[p] [l] [a]{}", pal.menu_bg, pal.accent_fg, pal.bg);
         let status = if graph.is_none() {
             "読み込み中..."
@@ -310,10 +385,10 @@ impl GraphView {
         let counts = graph
             .map(|g| format!(" · {}ノード / {}線", g.panes.len(), g.links.len()))
             .unwrap_or_default();
-        position(&mut out, 0, 1);
+        position(&mut out, x_off, y_off + 1);
         let _ = write!(
             out,
-            "{}{}{}\x1b[K",
+            "{}{}{}",
             pal.bg,
             pal.idle_fg,
             safe_label(&format!(" {status}{paused}{counts}  {}", self.notice), columns)
@@ -346,7 +421,7 @@ impl GraphView {
             if width < 3 {
                 break;
             }
-            position(&mut out, x, 2);
+            position(&mut out, x_off + x, y_off + 2);
             if self.tag == Some(pane.tab_id) {
                 let _ = write!(out, "{}{}\x1b[1m{text}\x1b[22m{}", pal.accent_bg, pal.fg, pal.bg);
             } else {
@@ -433,7 +508,7 @@ impl GraphView {
         // Paint edges in accent color
         let _ = write!(out, "{}{}", pal.bg, pal.accent_fg);
         for y in 0..canvas_h {
-            position(&mut out, 0, y + 3);
+            position(&mut out, x_off, y_off + y + 3);
             for x in 0..columns {
                 let ch = if overlay_ch[y][x] != ' ' {
                     overlay_ch[y][x]
@@ -448,7 +523,7 @@ impl GraphView {
                 let x = p.x + NODE_W;
                 let y = p.y + 1;
                 if x >= 0 && x < columns as i32 && y >= 0 && y < canvas_h as i32 {
-                    position(&mut out, x as usize, y as usize + 3);
+                    position(&mut out, x_off + x as usize, y_off + y as usize + 3);
                     let kind_jp = match link.kind {
                         sodashitsu_protocol::graph::LinkKind::Trigger => "指示",
                         sodashitsu_protocol::graph::LinkKind::Supervise => "監督",
@@ -472,7 +547,7 @@ impl GraphView {
                 let x = p.x + NODE_W;
                 let y = p.y;
                 if x >= 0 && x < columns as i32 && y >= 0 && y < canvas_h as i32 {
-                    position(&mut out, x as usize, y as usize + 3);
+                    position(&mut out, x_off + x as usize, y_off + y as usize + 3);
                     let _ = write!(
                         out,
                         "{}{}{}",
@@ -492,7 +567,7 @@ impl GraphView {
             {
                 continue;
             }
-            let (nx, ny) = (p.x as usize, p.y as usize + 3);
+            let (nx, ny) = (x_off + p.x as usize, y_off + p.y as usize + 3);
             let selected =
                 self.layout.selected == Some(pane.pane_id) || self.tag == Some(pane.tab_id);
             let border_fg = if selected {
@@ -576,7 +651,7 @@ impl GraphView {
                 ));
             }
             // Row 1 inside node: state glyph + pane name
-            position(&mut out, p.x as usize + 1, p.y as usize + 1);
+            position(&mut out, x_off + p.x as usize + 1, y_off + p.y as usize + 1);
             let _ = write!(
                 out,
                 "{}{}{glyph} {}{}{}",
@@ -588,7 +663,7 @@ impl GraphView {
             );
             out.push_str("\x1b[22m");
             // Row 2 inside node: agent kind + subagent count
-            position(&mut out, p.x as usize + 1, p.y as usize + 2);
+            position(&mut out, x_off + p.x as usize + 1, y_off + p.y as usize + 2);
             let _ = write!(
                 out,
                 "{}{}{}",
@@ -604,7 +679,7 @@ impl GraphView {
                 Some(named) => format!("{} {} {context}", named.kind.as_str(), named.name.as_str()),
                 None => context,
             };
-            position(&mut out, p.x as usize + 1, p.y as usize + 3);
+            position(&mut out, x_off + p.x as usize + 1, y_off + p.y as usize + 3);
             let _ = write!(
                 out,
                 "{}{}{}",
@@ -640,10 +715,10 @@ impl GraphView {
                     graph.origins.len()
                 )
             });
-        position(&mut out, 0, rows - 1);
+        position(&mut out, x_off, y_off + rows - 1);
         let _ = write!(
             out,
-            "{}{}{}\x1b[K\x1b[0m",
+            "{}{}{}\x1b[0m",
             pal.menu_bg,
             pal.idle_fg,
             safe_label(
@@ -764,10 +839,15 @@ impl Viewer<'_> {
                             self.connection.graph_watch().await?;
                             continue;
                         }
+                        crate::screen::set_active_screen(0);
                         return self.resume_paused_tab().await;
                     }
                 }
                 if let Some(key) = view.open_form.take() {
+                    if key == 0x1b {
+                        crate::screen::set_active_screen(0);
+                        return self.resume_paused_tab().await;
+                    }
                     let channel = self.connection.graph_channel();
                     if channel.fresh(Instant::now()) && size.columns >= 27 && size.rows >= 11 {
                         if let Some(screen) = channel.screen.as_ref() {

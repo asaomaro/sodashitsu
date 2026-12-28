@@ -544,7 +544,7 @@ pub(in crate::runtime) fn resume_command_for_pane(
         "devin" => format!("devin --resume {qsid}"),
         "droid" => format!("droid --resume {qsid}"),
         "qwen" => format!("qwen --resume {qsid}"),
-        "qodercli" => format!("qodercli --resume {qsid}"),
+        "qodercli" => format!("qoder --resume {qsid}"),
         "bob" => format!("bob --resume {qsid}"),
         "kimi" => format!("kimi --session {qsid}"),
         "mastracode" => format!("mastracode --thread {qsid}"),

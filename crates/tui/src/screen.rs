@@ -93,6 +93,7 @@ pub(crate) fn toggle_workspace_sort() -> bool {
     let next = !WORKSPACE_SORT_NAME.load(AtomicOrdering::Relaxed);
     WORKSPACE_SORT_NAME.store(next, AtomicOrdering::Relaxed);
     SPACES_SCROLL.store(0, AtomicOrdering::Relaxed);
+    save_tui_state();
     next
 }
 pub(crate) fn agent_sort_priority() -> bool {
@@ -102,6 +103,7 @@ pub(crate) fn toggle_agent_sort() -> bool {
     let next = !AGENT_SORT_PRIORITY.load(AtomicOrdering::Relaxed);
     AGENT_SORT_PRIORITY.store(next, AtomicOrdering::Relaxed);
     AGENTS_SCROLL.store(0, AtomicOrdering::Relaxed);
+    save_tui_state();
     next
 }
 pub(crate) fn scroll_sidebar(section_agents: bool, delta: isize, total: usize) {
@@ -114,6 +116,22 @@ pub(crate) fn scroll_sidebar(section_agents: bool, delta: isize, total: usize) {
     let max = total.saturating_sub(1) as isize;
     let next = (cur + delta).clamp(0, max) as usize;
     cell.store(next, AtomicOrdering::Relaxed);
+}
+pub(crate) fn set_sidebar_scroll(section_agents: bool, offset: usize, total: usize, visible: usize) {
+    let cell = if section_agents {
+        &AGENTS_SCROLL
+    } else {
+        &SPACES_SCROLL
+    };
+    let max = total.saturating_sub(visible);
+    cell.store(offset.min(max), AtomicOrdering::Relaxed);
+}
+static ACTIVE_SCREEN: AtomicU8 = AtomicU8::new(0); // 0=terminal, 1=graph, 2=usage/monitor, 3=other
+pub(crate) fn active_screen() -> u8 {
+    ACTIVE_SCREEN.load(AtomicOrdering::Relaxed)
+}
+pub(crate) fn set_active_screen(screen: u8) {
+    ACTIVE_SCREEN.store(screen, AtomicOrdering::Relaxed);
 }
 fn ordered_workspaces(workspaces: &[(uuid::Uuid, String)]) -> Vec<(uuid::Uuid, String)> {
     let mut out = workspaces.to_vec();
@@ -302,6 +320,15 @@ fn ensure_tui_state_loaded() {
         if let Some(v) = val.get("forward_bell").and_then(serde_json::Value::as_bool) {
             FORWARD_BELL.store(v, AtomicOrdering::Relaxed);
         }
+        if let Some(v) = val.get("spaces_split_pct").and_then(serde_json::Value::as_u64) {
+            SPACES_SPLIT_PCT.store((v as usize).clamp(20, 80), AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("workspace_sort_name").and_then(serde_json::Value::as_bool) {
+            WORKSPACE_SORT_NAME.store(v, AtomicOrdering::Relaxed);
+        }
+        if let Some(v) = val.get("agent_sort_priority").and_then(serde_json::Value::as_bool) {
+            AGENT_SORT_PRIORITY.store(v, AtomicOrdering::Relaxed);
+        }
     }
     if let Some(ov_path) = path.parent().map(|p| p.join("tui-theme-overrides.json"))
         && let Ok(bytes) = std::fs::read(ov_path)
@@ -353,6 +380,9 @@ fn save_tui_state() {
         "hide_tab_bar_single": HIDE_TAB_BAR_SINGLE.load(AtomicOrdering::Relaxed),
         "tab_bar_right_clock": TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed),
         "forward_bell": FORWARD_BELL.load(AtomicOrdering::Relaxed),
+        "spaces_split_pct": SPACES_SPLIT_PCT.load(AtomicOrdering::Relaxed),
+        "workspace_sort_name": WORKSPACE_SORT_NAME.load(AtomicOrdering::Relaxed),
+        "agent_sort_priority": AGENT_SORT_PRIORITY.load(AtomicOrdering::Relaxed),
     });
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let tmp = path.with_extension("json.tmp");
@@ -499,6 +529,12 @@ pub(crate) fn toggle_sidebar() -> bool {
 pub(crate) fn sidebar_width() -> usize {
     ensure_tui_state_loaded();
     SIDEBAR_COLS.load(AtomicOrdering::Relaxed).clamp(14, 48)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn set_sidebar_width_preview(cols: usize) {
+    ensure_tui_state_loaded();
+    SIDEBAR_COLS.store(cols.clamp(14, 48), AtomicOrdering::Relaxed);
 }
 
 #[cfg(target_os = "linux")]
@@ -1240,10 +1276,27 @@ pub(crate) fn tab_bar_hit(
             used += ws_w;
         }
     }
-    let right_text = if chrome.status.is_empty() {
-        " Ctrl-B ? ヘルプ ".to_owned()
+    let clock_str = if TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed) {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // UTC+9 fallback if localtime unavailable; use chrono/jiff-free HH:MM from TZ or UTC
+        let mins = (secs / 60) % (24 * 60);
+        format!(" {:02}:{:02} ", mins / 60, mins % 60)
     } else {
+        String::new()
+    };
+    let right_text = if chrome.status.is_empty() {
+        if clock_str.is_empty() {
+            " Ctrl-B ? ヘルプ ".to_owned()
+        } else {
+            format!(" Ctrl-B ? ヘルプ │{clock_str}")
+        }
+    } else if clock_str.is_empty() {
         format!(" {} ", chrome.status)
+    } else {
+        format!(" {} │{clock_str}", chrome.status)
     };
     let right_budget = (columns / 3).min(width_of(&right_text));
     let mut right_start = columns.saturating_sub(right_budget + 1);
@@ -1388,10 +1441,27 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
     }
 
     // Right-side status / hint budget
-    let right_text = if chrome.status.is_empty() {
-        " Ctrl-B ? ヘルプ ".to_owned()
+    let clock_str = if TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed) {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // UTC+9 fallback if localtime unavailable; use chrono/jiff-free HH:MM from TZ or UTC
+        let mins = (secs / 60) % (24 * 60);
+        format!(" {:02}:{:02} ", mins / 60, mins % 60)
     } else {
+        String::new()
+    };
+    let right_text = if chrome.status.is_empty() {
+        if clock_str.is_empty() {
+            " Ctrl-B ? ヘルプ ".to_owned()
+        } else {
+            format!(" Ctrl-B ? ヘルプ │{clock_str}")
+        }
+    } else if clock_str.is_empty() {
         format!(" {} ", chrome.status)
+    } else {
+        format!(" {} │{clock_str}", chrome.status)
     };
     let right_budget = (columns / 3).min(width_of(&right_text));
     let mut right_start = columns.saturating_sub(right_budget + 1);
@@ -1777,12 +1847,39 @@ pub(crate) enum SidebarHit {
     Collapse,
     ResizeBorder,
     AgentsDivider,
+    Scrollbar {
+        agents: bool,
+        row: usize,
+        visible: usize,
+        total: usize,
+    },
 }
 
 static SPACES_SPLIT_PCT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(50);
 
 pub(crate) fn set_spaces_split_pct(pct: usize) {
     SPACES_SPLIT_PCT.store(pct.clamp(20, 80), AtomicOrdering::Relaxed);
+}
+
+pub(crate) fn set_spaces_split_pct_persist(pct: usize) {
+    SPACES_SPLIT_PCT.store(pct.clamp(20, 80), AtomicOrdering::Relaxed);
+    save_tui_state();
+}
+
+pub(crate) fn spaces_divider_row(area: Area, ws_len: usize, has_agents: bool) -> usize {
+    let body_end = if area.height >= 8 {
+        area.height - 2
+    } else {
+        area.height
+    };
+    let spaces_start = 2usize;
+    let spaces_max = spaces_max_rows(body_end, spaces_start, has_agents);
+    let spaces_len = if spaces_collapsed() {
+        0
+    } else {
+        ws_len.min(spaces_max)
+    };
+    (spaces_start + spaces_len).min(body_end)
 }
 
 fn spaces_max_rows(body_end: usize, spaces_start: usize, has_agents: bool) -> usize {
@@ -1947,22 +2044,29 @@ pub(crate) fn sidebar_hit_test(
         .load(AtomicOrdering::Relaxed)
         .min(ordered_ws.len().saturating_sub(spaces_len));
     if ry >= spaces_start && ry < spaces_end {
+        let row_in_view = ry - spaces_start;
+        if ordered_ws.len() > spaces_len && rx + 1 == inner_w {
+            return Some(SidebarHit::Scrollbar {
+                agents: false,
+                row: row_in_view,
+                visible: spaces_len,
+                total: ordered_ws.len(),
+            });
+        }
         return ordered_ws
-            .get(spaces_scroll + (ry - spaces_start))
+            .get(spaces_scroll + row_in_view)
             .map(|(id, _)| SidebarHit::Workspace(*id));
     }
-    let divider_row = spaces_end;
-    let agents_header = spaces_end + 1;
+    // Combined divider + Agents header row (TS `sidebar.ts:734-761`: drag resizes spaces height,
+    // click without drag toggles agents collapse, right sort label toggles sort).
+    let agents_header = spaces_end;
     let agents_start = agents_header + 1;
     if !panes.is_empty() && ry == agents_header && ry < body_end {
         return if inner_w >= 20 && rx >= inner_w.saturating_sub(11) {
             Some(SidebarHit::ToggleAgentsSort)
         } else {
-            Some(SidebarHit::ToggleAgents)
+            Some(SidebarHit::AgentsDivider)
         };
-    }
-    if !panes.is_empty() && ry == divider_row && ry < body_end {
-        return Some(SidebarHit::AgentsDivider);
     }
     let ordered_ag = ordered_panes(panes, waiting_panes, agent_states);
     let agents_visible = body_end.saturating_sub(agents_start);
@@ -1970,8 +2074,17 @@ pub(crate) fn sidebar_hit_test(
         .load(AtomicOrdering::Relaxed)
         .min(ordered_ag.len().saturating_sub(agents_visible));
     if !ordered_ag.is_empty() && !agents_collapsed() && ry >= agents_start && ry < body_end {
+        let row_in_view = ry - agents_start;
+        if ordered_ag.len() > agents_visible && rx + 1 == inner_w {
+            return Some(SidebarHit::Scrollbar {
+                agents: true,
+                row: row_in_view,
+                visible: agents_visible,
+                total: ordered_ag.len(),
+            });
+        }
         return ordered_ag
-            .get(agents_scroll + (ry - agents_start))
+            .get(agents_scroll + row_in_view)
             .map(|(id, _)| SidebarHit::AgentPane(*id));
     }
     None
@@ -2002,16 +2115,19 @@ pub(crate) fn paint_sidebar(
 
     // 3-column collapsed strip (`sidebar.ts:249-304`)
     if area.width <= crate::tab_layout::COLLAPSED_SIDEBAR_WIDTH {
+        let cur_screen = active_screen();
+        let body_slots = area.height.saturating_sub(if area.height >= 7 { 8 } else { 5 });
+        let spaces_slots = workspaces.len().min(body_slots.div_ceil(2));
         for r in 0..area.height {
             position(output, area.column, area.row + r);
             let (bg, fg, ch) = if r == 0 {
-                (pal.active_bg, pal.fg, '▣')
+                (if cur_screen == 0 { pal.active_bg } else { pal.menu_bg }, pal.fg, '▣')
             } else if r == 1 {
-                (pal.menu_bg, pal.fg, '◇')
+                (if cur_screen == 1 { pal.active_bg } else { pal.menu_bg }, pal.fg, '◇')
             } else if r == 2 {
-                (pal.menu_bg, pal.fg, '%')
+                (if cur_screen == 2 { pal.active_bg } else { pal.menu_bg }, pal.fg, '%')
             } else if r == 3 {
-                (pal.menu_bg, pal.fg, '▾')
+                (if cur_screen == 3 { pal.active_bg } else { pal.menu_bg }, pal.fg, '▾')
             } else if r + 1 == area.height {
                 (pal.active_bg, pal.fg, '»')
             } else if area.height >= 7 && r + 2 == area.height {
@@ -2026,13 +2142,16 @@ pub(crate) fn paint_sidebar(
                 (pal.menu_bg, pal.fg, '+')
             } else {
                 let slot = r.saturating_sub(4);
-                if let Some((ws_id, _)) = workspaces.get(slot) {
-                    if *ws_id == active_workspace {
-                        (pal.active_bg, pal.done_fg, '●')
+                if slot < spaces_slots && let Some((ws_id, _)) = workspaces.get(slot) {
+                    let bg = if *ws_id == active_workspace { pal.active_bg } else { pal.menu_bg };
+                    if let Some(&st) = workspace_states.get(ws_id) {
+                        (bg, agent_state_color(&pal, st), agent_state_glyph(st, current_spinner_frame()))
+                    } else if *ws_id == active_workspace {
+                        (bg, pal.done_fg, '●')
                     } else {
-                        (pal.menu_bg, pal.idle_fg, '○')
+                        (bg, pal.idle_fg, '○')
                     }
-                } else if let Some((pane_id, _)) = panes.get(slot.saturating_sub(workspaces.len())) {
+                } else if let Some((pane_id, _)) = panes.get(slot.saturating_sub(spaces_slots)) {
                     let state =
                         resolve_pane_display_state(*pane_id, waiting_panes, agent_states);
                     let bg = if active_pane == Some(*pane_id) {
@@ -2102,11 +2221,12 @@ pub(crate) fn paint_sidebar(
             output.push_str(pal.menu_bg);
             output.push_str(pal.fg);
             let mut used = 0usize;
+            let cur = active_screen();
             let segments: [(&str, bool); 4] = [
-                (" 端末", true),
-                (" グラフ", false),
-                (" 状況", false),
-                (" その他 ▾", false),
+                (" 端末", cur == 0),
+                (" グラフ", cur == 1),
+                (" 状況", cur == 2),
+                (" その他 ▾", cur == 3),
             ];
             for (seg, is_cur) in segments {
                 let seg_w: usize = seg.chars().filter_map(UnicodeWidthChar::width).sum();
@@ -2192,7 +2312,11 @@ pub(crate) fn paint_sidebar(
             output.push_str(pal.accent_fg);
             output.push_str("\x1b[1m");
             let arrow = if spaces_folded { "▸" } else { "▾" };
-            let title = format!(" {arrow} Spaces");
+            let title = if spaces_folded {
+                format!(" {arrow} Spaces {}", workspaces.len())
+            } else {
+                format!(" {arrow} Spaces")
+            };
             let sort_lbl = if workspace_sort_name() {
                 "名前順 "
             } else {
@@ -2233,8 +2357,7 @@ pub(crate) fn paint_sidebar(
             let spaces_scroll = SPACES_SCROLL
                 .load(AtomicOrdering::Relaxed)
                 .min(ordered_ws.len().saturating_sub(spaces_len));
-            let divider_row = spaces_end;
-            let agents_header = spaces_end + 1;
+            let agents_header = spaces_end;
             let agents_start = agents_header + 1;
             let agents_visible = body_end.saturating_sub(agents_start);
             let agents_scroll = AGENTS_SCROLL
@@ -2294,34 +2417,57 @@ pub(crate) fn paint_sidebar(
                     output.push_str(if ch == '█' { pal.accent_fg } else { pal.border_fg });
                     output.push(ch);
                 }
-            } else if !ordered_ag.is_empty() && r == divider_row && r < body_end {
+            } else if !ordered_ag.is_empty() && r == agents_header && r < body_end {
+                // Combined divider + Agents header row (`─ ▾ Agents ──── グループ順`, TS `sidebar.ts:734-761`)
                 output.push_str(pal.menu_bg);
                 output.push_str(pal.border_fg);
-                for _ in 0..inner_w {
-                    output.push('─');
-                }
-            } else if !ordered_ag.is_empty() && r == agents_header && r < body_end {
-                output.push_str(pal.menu_bg);
+                output.push('─');
                 output.push_str(pal.accent_fg);
                 output.push_str("\x1b[1m");
                 let arrow = if agents_folded { "▸" } else { "▾" };
-                let title = format!(" {arrow} Agents");
-                let sort_lbl = if agent_sort_priority() {
-                    "優先度順 "
+                let title = if agents_folded {
+                    if !waiting_panes.is_empty() {
+                        format!(" {arrow} Agents {} ! ", ordered_ag.len())
+                    } else {
+                        format!(" {arrow} Agents {} ", ordered_ag.len())
+                    }
                 } else {
-                    "グループ順 "
+                    format!(" {arrow} Agents ")
                 };
+                let sort_lbl = if agent_sort_priority() {
+                    " 優先度順 "
+                } else {
+                    " グループ順 "
+                };
+                let title_w: usize = title.chars().filter_map(UnicodeWidthChar::width).sum();
                 let sort_w: usize = sort_lbl.chars().filter_map(UnicodeWidthChar::width).sum();
-                if inner_w >= 20 {
-                    write_padded(output, &title, inner_w.saturating_sub(sort_w));
-                    output.push_str("\x1b[22m\x1b[4m");
+                let mut used = 1usize;
+                for ch in title.chars() {
+                    let Some(w) = ch.width() else { continue };
+                    if used + w > inner_w {
+                        break;
+                    }
+                    output.push(ch);
+                    used += w;
+                }
+                output.push_str("\x1b[22m");
+                if inner_w >= 20 && used + sort_w <= inner_w {
+                    let rule_len = inner_w.saturating_sub(used + sort_w);
+                    output.push_str(pal.border_fg);
+                    for _ in 0..rule_len {
+                        output.push('─');
+                    }
+                    output.push_str("\x1b[4m");
                     output.push_str(pal.idle_fg);
                     output.push_str(sort_lbl);
                     output.push_str("\x1b[24m");
                 } else {
-                    write_padded(output, &title, inner_w);
+                    output.push_str(pal.border_fg);
+                    for _ in used..inner_w {
+                        output.push('─');
+                    }
                 }
-                output.push_str("\x1b[22m");
+                let _ = title_w;
             } else if !ordered_ag.is_empty() && !agents_folded && r >= agents_start && r < body_end {
                 let row_in_view = r - agents_start;
                 let sb_char = scrollbar_glyph(

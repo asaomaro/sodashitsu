@@ -223,6 +223,7 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
 struct Signals {
     interrupt: tokio::signal::unix::Signal,
     terminate: tokio::signal::unix::Signal,
+    hangup: tokio::signal::unix::Signal,
 }
 #[cfg(unix)]
 impl Signals {
@@ -231,10 +232,15 @@ impl Signals {
         Ok(Self {
             interrupt: signal(SignalKind::interrupt()).map_err(|_| Error::Internal)?,
             terminate: signal(SignalKind::terminate()).map_err(|_| Error::Internal)?,
+            hangup: signal(SignalKind::hangup()).map_err(|_| Error::Internal)?,
         })
     }
     async fn wait(&mut self) -> u8 {
-        tokio::select! { _=self.interrupt.recv()=>130, _=self.terminate.recv()=>143 }
+        tokio::select! {
+            _ = self.interrupt.recv() => 130,
+            _ = self.terminate.recv() => 143,
+            _ = self.hangup.recv() => 129,
+        }
     }
 }
 #[cfg(not(unix))]

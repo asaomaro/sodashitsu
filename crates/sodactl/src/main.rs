@@ -209,7 +209,13 @@ fn main() -> ExitCode {
             let Some(val) = it.next().and_then(|v| v.into_string().ok()) else {
                 return handle_result(Err(Failure::input("--token requires a value")));
             };
-            client::set_cli_token(val);
+            if val.contains('=') {
+                // `NAME=VALUE` belongs to `report-metadata --token`, not CLI auth token.
+                filtered.push(arg);
+                filtered.push(OsString::from(val));
+            } else {
+                client::set_cli_token(val);
+            }
             prev_expects_value = false;
         } else if !after_sep
             && !prev_expects_value
@@ -218,7 +224,11 @@ fn main() -> ExitCode {
             if rest.is_empty() {
                 return handle_result(Err(Failure::input("--token requires a value")));
             }
-            client::set_cli_token(rest.to_owned());
+            if rest.contains('=') {
+                filtered.push(arg);
+            } else {
+                client::set_cli_token(rest.to_owned());
+            }
             prev_expects_value = false;
         } else {
             prev_expects_value = !after_sep

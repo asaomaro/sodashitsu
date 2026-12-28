@@ -194,7 +194,7 @@ impl Ui {
         let inputs = gtk::Box::new(gtk::Orientation::Vertical, 6);
         scroll.add(&inputs);
         let url = gtk::Entry::new();
-        url.set_placeholder_text(Some("http://127.0.0.1:4400"));
+        url.set_placeholder_text(Some("http://127.0.0.1:7780"));
         labelled(&inputs, "接続先URL", &url);
         let character = gtk::ComboBoxText::new();
         for (_, id, name) in ARTWORKS {
