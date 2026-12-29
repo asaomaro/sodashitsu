@@ -1825,6 +1825,15 @@ fn measure_wrapped_height(text: &str, width: i32, font_size: i32, bold: bool) ->
     }
 }
 
+fn scroll_y_from_pointer(y: i32, track: HitRect, thumb_h: i32, max_scroll: i32) -> i32 {
+    if max_scroll <= 0 {
+        return 0;
+    }
+    let travel = (track.h - thumb_h).max(1);
+    let rel = (y - track.y - thumb_h / 2).clamp(0, travel);
+    ((rel as f32 / travel as f32) * max_scroll as f32).round() as i32
+}
+
 fn dpi_scale(hwnd: HWND) -> f32 {
     let dpi = if !hwnd.is_null() {
         unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) }
@@ -2227,6 +2236,8 @@ struct BubbleState {
     maximized: bool,
     scroll_y: i32,
     max_scroll: i32,
+    scrollbar_track: Option<(HitRect, i32)>,
+    scrollbar_dragging: bool,
     agents_open: bool,
     conversation_open: bool,
     messages: Vec<ChatMessage>,
@@ -2245,6 +2256,8 @@ struct SettingsState {
     height: i32,
     scroll_y: i32,
     max_scroll: i32,
+    scrollbar_track: Option<(HitRect, i32)>,
+    scrollbar_dragging: bool,
     draft: NativePreferences,
     custom_chars: Vec<CustomCharacter>,
     voicevox_speakers: Vec<(u32, String)>,
@@ -2606,6 +2619,8 @@ fn create_bubble_window() -> Result<(), AssistantError> {
         maximized: false,
         scroll_y: 0,
         max_scroll: 0,
+        scrollbar_track: None,
+        scrollbar_dragging: false,
         agents_open: true,
         conversation_open: true,
         messages: vec![ChatMessage {
@@ -3190,6 +3205,17 @@ fn redraw_bubble() {
                 + ((content_h - thumb_h) as f32 * (b.scroll_y as f32 / b.max_scroll as f32)).round()
                     as i32;
             canvas.fill_rounded_rect(sb_x, thumb_y, 6, thumb_h, 3.0, theme.button_bg);
+            b.scrollbar_track = Some((
+                HitRect {
+                    x: sb_x - 4,
+                    y: content_top,
+                    w: 14,
+                    h: content_h,
+                },
+                thumb_h,
+            ));
+        } else {
+            b.scrollbar_track = None;
         }
 
         // Footer buttons: 操舵室を開く / ツール / 設定
@@ -3369,6 +3395,26 @@ unsafe extern "system" fn bubble_wnd_proc(
             let scale = dpi_scale(hwnd);
             let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
             let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
+            let started_scroll = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(b) = guard.as_mut().and_then(|ui| ui.bubble.as_mut()) else {
+                    return false;
+                };
+                if b.max_scroll > 0
+                    && let Some((track, thumb_h)) = b.scrollbar_track
+                    && track.contains(x, y)
+                {
+                    b.scrollbar_dragging = true;
+                    b.scroll_y = scroll_y_from_pointer(y, track, thumb_h, b.max_scroll);
+                    return true;
+                }
+                false
+            });
+            if started_scroll {
+                unsafe { SetCapture(hwnd) };
+                redraw_bubble();
+                return 0;
+            }
             let edge = UI.with(|cell| {
                 let guard = cell.borrow();
                 let b = guard.as_ref()?.bubble.as_ref()?;
@@ -3397,6 +3443,24 @@ unsafe extern "system" fn bubble_wnd_proc(
         }
         WM_MOUSEMOVE => {
             let scale = dpi_scale(hwnd);
+            let y_dip = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
+            let scrolled = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(b) = guard.as_mut().and_then(|ui| ui.bubble.as_mut()) else {
+                    return false;
+                };
+                if b.scrollbar_dragging
+                    && let Some((track, thumb_h)) = b.scrollbar_track
+                {
+                    b.scroll_y = scroll_y_from_pointer(y_dip, track, thumb_h, b.max_scroll);
+                    return true;
+                }
+                false
+            });
+            if scrolled {
+                redraw_bubble();
+                return 0;
+            }
             let resized = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let b = guard.as_mut()?.bubble.as_mut()?;
@@ -3480,7 +3544,9 @@ unsafe extern "system" fn bubble_wnd_proc(
             let was_resizing = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 if let Some(b) = guard.as_mut().and_then(|ui| ui.bubble.as_mut()) {
-                    b.resizing.take().is_some()
+                    let sb = b.scrollbar_dragging;
+                    b.scrollbar_dragging = false;
+                    sb || b.resizing.take().is_some()
                 } else {
                     false
                 }
@@ -3659,6 +3725,8 @@ pub fn open_settings_window() {
                 height: h,
                 scroll_y: 0,
                 max_scroll: 0,
+                scrollbar_track: None,
+                scrollbar_dragging: false,
                 draft: ui.prefs.clone(),
                 custom_chars: list_custom_characters(),
                 voicevox_speakers: Vec::new(),
@@ -4402,6 +4470,17 @@ fn redraw_settings() {
                 + ((content_h - thumb_h) as f32 * (s.scroll_y as f32 / s.max_scroll as f32)).round()
                     as i32;
             canvas.fill_rounded_rect(sb_x, thumb_y, 6, thumb_h, 3.0, theme.button_bg);
+            s.scrollbar_track = Some((
+                HitRect {
+                    x: sb_x - 4,
+                    y: content_top,
+                    w: 14,
+                    h: content_h,
+                },
+                thumb_h,
+            ));
+        } else {
+            s.scrollbar_track = None;
         }
 
         // Footer Save + status
@@ -4523,6 +4602,26 @@ unsafe extern "system" fn settings_wnd_proc(
             let scale = dpi_scale(hwnd);
             let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let started_scroll = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) else {
+                    return false;
+                };
+                if s.max_scroll > 0
+                    && let Some((track, thumb_h)) = s.scrollbar_track
+                    && track.contains(x, y)
+                {
+                    s.scrollbar_dragging = true;
+                    s.scroll_y = scroll_y_from_pointer(y, track, thumb_h, s.max_scroll);
+                    return true;
+                }
+                false
+            });
+            if started_scroll {
+                unsafe { SetCapture(hwnd) };
+                redraw_settings();
+                return 0;
+            }
             let (resize_edge, is_hit) = UI.with(|cell| {
                 let guard = cell.borrow();
                 let Some(s) = guard.as_ref().and_then(|ui| ui.settings.as_ref()) else {
@@ -4578,6 +4677,24 @@ unsafe extern "system" fn settings_wnd_proc(
         }
         WM_MOUSEMOVE => {
             let scale = dpi_scale(hwnd);
+            let y_dip = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
+            let scrolled = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) else {
+                    return false;
+                };
+                if s.scrollbar_dragging
+                    && let Some((track, thumb_h)) = s.scrollbar_track
+                {
+                    s.scroll_y = scroll_y_from_pointer(y_dip, track, thumb_h, s.max_scroll);
+                    return true;
+                }
+                false
+            });
+            if scrolled {
+                redraw_settings();
+                return 0;
+            }
             let resized = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let s = guard.as_mut()?.settings.as_mut()?;
@@ -4680,8 +4797,9 @@ unsafe extern "system" fn settings_wnd_proc(
             let was_dragging = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 if let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) {
-                    let d = s.dragging || s.resizing.take().is_some();
+                    let d = s.dragging || s.scrollbar_dragging || s.resizing.take().is_some();
                     s.dragging = false;
+                    s.scrollbar_dragging = false;
                     d
                 } else {
                     false
