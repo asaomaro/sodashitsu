@@ -1066,11 +1066,18 @@ mod win_gui {
         size_px: u32,
         reset_pos: bool,
     ) -> Option<(i32, i32, Vec<u8>)> {
-        let target_h = if character == "sodashitsu-icon" {
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+        let scale = if dpi >= 96 {
+            (dpi as f32 / 96.0).clamp(1.0, 4.0)
+        } else {
+            1.0
+        };
+        let logical_h = if character == "sodashitsu-icon" {
             size_px.clamp(120, 320)
         } else {
             size_px.clamp(120, 360)
         };
+        let target_h = ((logical_h as f32) * scale).round().max(120.0) as u32;
         let (w, h, bgra) = decode_character_bgra(character, target_h, 0.0).ok()?;
         let w = w as i32;
         let h = h as i32;
@@ -1546,9 +1553,9 @@ mod win_gui {
                     st.height = h;
                     st.base_bgra = bgra;
                     st.talk_bgra =
-                        load_talk_variant_bgra(&st.character, st.character_size, &st.base_bgra);
+                        load_talk_variant_bgra(&st.character, h.max(1) as u32, &st.base_bgra);
                     st.blink_bgra =
-                        load_blink_variant_bgra(&st.character, st.character_size, &st.base_bgra);
+                        load_blink_variant_bgra(&st.character, h.max(1) as u32, &st.base_bgra);
                     st.bounce_start = Some(std::time::Instant::now());
                     if !new_icon.is_null() {
                         unsafe { set_tray_icon(hwnd, new_icon, true) };
@@ -1779,12 +1786,12 @@ mod win_gui {
                                     st.base_bgra = bgra;
                                     st.talk_bgra = load_talk_variant_bgra(
                                         &st.character,
-                                        st.character_size,
+                                        h.max(1) as u32,
                                         &st.base_bgra,
                                     );
                                     st.blink_bgra = load_blink_variant_bgra(
                                         &st.character,
-                                        st.character_size,
+                                        h.max(1) as u32,
                                         &st.base_bgra,
                                     );
                                     st.bounce_start = Some(std::time::Instant::now());
@@ -1945,9 +1952,9 @@ mod win_gui {
             }
             let tray_icon = create_tray_icon(&initial_char);
             set_tray_icon(hwnd, tray_icon, false);
-            let talk_bgra = load_talk_variant_bgra(&initial_char, saved.character_size, &base_bgra);
+            let talk_bgra = load_talk_variant_bgra(&initial_char, h.max(1) as u32, &base_bgra);
             let blink_bgra =
-                load_blink_variant_bgra(&initial_char, saved.character_size, &base_bgra);
+                load_blink_variant_bgra(&initial_char, h.max(1) as u32, &base_bgra);
             PORTRAIT_STATE.with(|cell| {
                 *cell.borrow_mut() = Some(PortraitState {
                     hwnd,
