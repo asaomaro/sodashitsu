@@ -202,10 +202,15 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
           const paneId = this.view.focusedPaneId;
           // copy モードに入るたび、カーソルを端末の現在の末尾位置へ合わせ直す（D94。CopyTarget は
           // pane の acquire 時に一度だけ作られ、位置を自分では追跡し続けないため）。
-          if (paneId) this.registry.get(paneId)?.copy.resetCursor();
+          if (paneId) {
+            const entry = this.registry.get(paneId);
+            entry?.copy.resetCursor();
+            if (entry) this.showCopyModeBanner(entry);
+          }
         }
         return; // モードの実際の遷移は KeyRouter 自身が行う（ModeSink 経由で view.mode に反映済み）
       case "exitMode":
+        this.hideCopyModeBanner();
         this.keys.setMode("terminal");
         return;
       case "help":
@@ -1624,7 +1629,64 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     if (result.copiedText !== undefined) {
       void writeClipboard(result.copiedText).then((ok) => this.view.toast(ok ? "コピーしました" : "コピーできませんでした"));
     }
-    if (result.exited) this.keys.setMode("terminal");
+    if (result.exited) {
+      this.hideCopyModeBanner();
+      this.keys.setMode("terminal");
+    }
+  }
+
+  private showCopyModeBanner(entry: NonNullable<ReturnType<TerminalRegistry["get"]>>): void {
+    this.hideCopyModeBanner();
+    const host = entry.term.element?.parentElement ?? document.body;
+    const banner = document.createElement("div");
+    banner.className = "soda-copy-mode-banner";
+    Object.assign(banner.style, {
+      position: "absolute",
+      top: "8px",
+      left: "12px",
+      zIndex: "55",
+      display: "flex",
+      alignItems: "center",
+      gap: "8px",
+      padding: "4px 10px",
+      borderRadius: "6px",
+      background: "var(--surface, #1e3047)",
+      border: "1px solid var(--accent, #f5c451)",
+      color: "var(--fg, #edf3fa)",
+      fontSize: "11px",
+      boxShadow: "0 4px 14px rgba(0,0,0,0.4)",
+    });
+    const tag = document.createElement("strong");
+    tag.textContent = "COPY MODE";
+    tag.style.color = "var(--accent, #f5c451)";
+    const hint = document.createElement("span");
+    hint.textContent = "hjkl/矢印:移動 · v/Space:選択 · /:検索 · y/Enter:コピー · Esc/q:終了";
+    hint.style.opacity = "0.88";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "終了";
+    Object.assign(closeBtn.style, {
+      padding: "1px 7px",
+      fontSize: "11px",
+      borderRadius: "4px",
+      border: "1px solid var(--border, #869bb4)",
+      background: "var(--bg, #172438)",
+      color: "var(--fg, #edf3fa)",
+      cursor: "pointer",
+    });
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.copy({ op: "exit" });
+      entry.term.focus();
+    });
+    banner.addEventListener("mousedown", (e) => e.stopPropagation());
+    banner.append(tag, hint, closeBtn);
+    if (getComputedStyle(host).position === "static") host.style.position = "relative";
+    host.append(banner);
+  }
+
+  private hideCopyModeBanner(): void {
+    document.querySelectorAll(".soda-copy-mode-banner").forEach((el) => el.remove());
   }
 
   private openCopySearchOverlay(entry: NonNullable<ReturnType<TerminalRegistry["get"]>>): void {

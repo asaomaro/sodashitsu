@@ -268,6 +268,29 @@ impl TerminalRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineImageAsset {
+    pub id: String,
+    pub cols: usize,
+    pub rows: usize,
+    pub data_b64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineImageSpan {
+    pub image: String,
+    pub column: usize,
+    pub length: usize,
+    pub x: usize,
+    pub y: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalGraphics {
+    pub assets: HashMap<String, InlineImageAsset>,
+    pub rows: HashMap<String, Vec<InlineImageSpan>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalSnapshot {
     pub cols: usize,
     pub rows: usize,
@@ -280,6 +303,8 @@ pub struct TerminalSnapshot {
     pub palette_overrides: Vec<(RenderColor, [u8; 3])>,
     pub title: String,
     pub lines: Vec<Arc<TerminalRow>>,
+    pub line_keys: Vec<String>,
+    pub graphics: Option<TerminalGraphics>,
     pub sequence: u64,
 }
 
@@ -661,12 +686,43 @@ struct WireExit {
 }
 
 #[derive(Deserialize)]
+struct WireGraphicsAsset {
+    id: String,
+    cols: usize,
+    rows: usize,
+    data: String,
+}
+
+#[derive(Deserialize)]
+struct WireGraphicsSpan {
+    image: String,
+    column: usize,
+    length: usize,
+    x: usize,
+    y: usize,
+}
+
+#[derive(Deserialize)]
+struct WireGraphicsRow {
+    key: String,
+    spans: Vec<WireGraphicsSpan>,
+}
+
+#[derive(Deserialize)]
+struct WireGraphics {
+    assets: Vec<WireGraphicsAsset>,
+    rows: Vec<WireGraphicsRow>,
+}
+
+#[derive(Deserialize)]
 struct WireCommit {
     pane_id: String,
     run_id: String,
     sequence: String,
     exit: Option<WireExit>,
     error: Option<String>,
+    #[serde(default)]
+    graphics: Option<WireGraphics>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -840,15 +896,58 @@ impl ProjectionAssembler {
                     };
                 let normal_lines = resolve_buffer(&pending.normal)?;
                 let alt_lines = resolve_buffer(&pending.alternate)?;
-                let (active_lines, history, cursor_pos) = if pending.alternate_active {
+                let (active_lines, active_keys, history, cursor_pos) = if pending.alternate_active {
                     (
                         alt_lines,
+                        pending.alternate.lines,
                         pending.alternate.history,
                         pending.alternate.cursor,
                     )
                 } else {
-                    (normal_lines, pending.normal.history, pending.normal.cursor)
+                    (
+                        normal_lines,
+                        pending.normal.lines,
+                        pending.normal.history,
+                        pending.normal.cursor,
+                    )
                 };
+                let graphics = commit.graphics.map(|wg| {
+                    let assets = wg
+                        .assets
+                        .into_iter()
+                        .map(|a| {
+                            (
+                                a.id.clone(),
+                                InlineImageAsset {
+                                    id: a.id,
+                                    cols: a.cols,
+                                    rows: a.rows,
+                                    data_b64: a.data,
+                                },
+                            )
+                        })
+                        .collect();
+                    let rows = wg
+                        .rows
+                        .into_iter()
+                        .map(|r| {
+                            (
+                                r.key,
+                                r.spans
+                                    .into_iter()
+                                    .map(|s| InlineImageSpan {
+                                        image: s.image,
+                                        column: s.column,
+                                        length: s.length,
+                                        x: s.x,
+                                        y: s.y,
+                                    })
+                                    .collect(),
+                            )
+                        })
+                        .collect();
+                    TerminalGraphics { assets, rows }
+                });
                 self.cache = next_cache;
                 self.last_sequence = seq;
                 let snapshot = Arc::new(TerminalSnapshot {
@@ -863,6 +962,8 @@ impl ProjectionAssembler {
                     palette_overrides: pending.palette_overrides,
                     title: pending.title,
                     lines: active_lines,
+                    line_keys: active_keys,
+                    graphics,
                     sequence: seq,
                 });
                 if commit.exit.is_some() || commit.error.is_some() {
@@ -1049,7 +1150,7 @@ async fn open_and_subscribe(
         return Err(SessionFault::StaleRun);
     }
 
-    // Subscribe to the exact (pane_id, run_id).
+    // Subscribe to the exact (pane_id, run_id) with inline graphics enabled.
     send_ws_json(
         &mut socket,
         json!({
@@ -1058,6 +1159,7 @@ async fn open_and_subscribe(
             "params": {
                 "pane_id": target.pane_id,
                 "run_id": target.run_id,
+                "inline_images": true,
             }
         }),
     )

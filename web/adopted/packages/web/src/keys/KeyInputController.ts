@@ -282,14 +282,6 @@ export class KeyInputController {
       return false;
     }
     if (ev.type === "keydown" && ev.ctrlKey && ev.shiftKey && !ev.altKey && !ev.metaKey && !ev.isComposing) {
-      if (ev.code === "Space") {
-        if (this.router.mode === "copy") {
-          this.router.setMode("terminal");
-          return this.dispatch({ kind: "action", action: { type: "copy", cmd: { op: "exit" } } }, paneId);
-        }
-        this.router.setMode("copy");
-        return this.dispatch({ kind: "action", action: { type: "enterMode", mode: "copy" } }, paneId);
-      }
       if (ev.code === "KeyF") {
         return this.dispatch({ kind: "action", action: { type: "copy", cmd: { op: "searchStart", dir: 1 } } }, paneId);
       }

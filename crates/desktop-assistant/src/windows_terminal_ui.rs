@@ -31,13 +31,15 @@ use uuid::Uuid;
 use windows_sys::Win32::{
     Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{
-        BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
-        CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush, DEFAULT_CHARSET,
-        DEFAULT_PITCH, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE,
-        DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FF_MODERN, FF_SWISS, FIXED_PITCH,
-        FW_BOLD, FW_NORMAL, FillRect, GetDC, GetTextMetricsW, InvalidateRect, LineTo, MoveToEx,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CLEARTYPE_QUALITY,
+        CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
+        CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CENTER,
+        DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC,
+        DeleteObject, DrawTextW, EndPaint, FF_MODERN, FF_SWISS, FIXED_PITCH, FW_BOLD, FW_NORMAL,
+        FillRect, GetDC, GetTextMetricsW, HALFTONE, InvalidateRect, LineTo, MoveToEx,
         OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, ReleaseDC, RoundRect, SRCCOPY, ScreenToClient,
-        SelectObject, SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT, TextOutW,
+        SelectObject, SetBkMode, SetStretchBltMode, SetTextColor, StretchDIBits, TEXTMETRICW,
+        TRANSPARENT, TextOutW,
     },
     System::LibraryLoader::GetModuleHandleW,
     UI::{
@@ -132,6 +134,100 @@ struct ScrollbarDrag {
     grab_offset_y: i32,
 }
 
+struct DecodedImage {
+    data_b64_len: usize,
+    width: u32,
+    height: u32,
+    bgra: Vec<u8>,
+}
+
+fn decode_base64_std(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\r' | b'\n' | b' ' | b'\t' => continue,
+            _ => return None,
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn decode_png_to_bgra(b64: &str) -> Option<DecodedImage> {
+    let png_bytes = decode_base64_std(b64)?;
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(&png_bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut raw = vec![0u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut raw).ok()?;
+    let w = info.width;
+    let h = info.height;
+    let pixels = (w as usize).checked_mul(h as usize)?;
+    let mut bgra = vec![0u8; pixels * 4];
+    match info.color_type {
+        png::ColorType::Rgba => {
+            for (src, dst) in raw[..pixels * 4]
+                .chunks_exact(4)
+                .zip(bgra.chunks_exact_mut(4))
+            {
+                dst[0] = src[2];
+                dst[1] = src[1];
+                dst[2] = src[0];
+                dst[3] = src[3];
+            }
+        }
+        png::ColorType::Rgb => {
+            for (src, dst) in raw[..pixels * 3]
+                .chunks_exact(3)
+                .zip(bgra.chunks_exact_mut(4))
+            {
+                dst[0] = src[2];
+                dst[1] = src[1];
+                dst[2] = src[0];
+                dst[3] = 255;
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for (src, dst) in raw[..pixels * 2]
+                .chunks_exact(2)
+                .zip(bgra.chunks_exact_mut(4))
+            {
+                dst[0] = src[0];
+                dst[1] = src[0];
+                dst[2] = src[0];
+                dst[3] = src[1];
+            }
+        }
+        png::ColorType::Grayscale => {
+            for (&g, dst) in raw[..pixels].iter().zip(bgra.chunks_exact_mut(4)) {
+                dst[0] = g;
+                dst[1] = g;
+                dst[2] = g;
+                dst[3] = 255;
+            }
+        }
+        _ => return None,
+    }
+    Some(DecodedImage {
+        data_b64_len: b64.len(),
+        width: w,
+        height: h,
+        bgra,
+    })
+}
+
 struct TerminalWinState {
     hwnd: HWND,
     server_url: String,
@@ -161,6 +257,8 @@ struct TerminalWinState {
     copy_mode: bool,
     copy_cursor: (usize, usize),
     copy_anchor: Option<(usize, usize)>,
+    prefix_armed: bool,
+    image_cache: HashMap<String, Arc<DecodedImage>>,
 }
 
 thread_local! {
@@ -777,6 +875,8 @@ fn create_terminal_window_inner(
                 copy_mode: false,
                 copy_cursor: (0, 0),
                 copy_anchor: None,
+                prefix_armed: false,
+                image_cache: HashMap::new(),
             },
         );
     });
@@ -1448,11 +1548,34 @@ fn paint_terminal(hwnd: HWND) {
         let grid_y = vp.y + inner_pad;
 
         if let Some(snap) = view.snapshot() {
+            let decoded_images: HashMap<String, Arc<DecodedImage>> =
+                if let Some(gfx) = &snap.graphics {
+                    TERM_WINDOWS.with(|map| {
+                        let mut borrow = map.borrow_mut();
+                        let Some(st) = borrow.get_mut(&(hwnd as isize)) else {
+                            return HashMap::new();
+                        };
+                        st.image_cache.retain(|k, _| gfx.assets.contains_key(k));
+                        for (id, asset) in &gfx.assets {
+                            let needs_decode = st
+                                .image_cache
+                                .get(id)
+                                .is_none_or(|d| d.data_b64_len != asset.data_b64.len());
+                            if needs_decode && let Some(dec) = decode_png_to_bgra(&asset.data_b64) {
+                                st.image_cache.insert(id.clone(), Arc::new(dec));
+                            }
+                        }
+                        st.image_cache.clone()
+                    })
+                } else {
+                    HashMap::new()
+                };
             draw_snapshot(
                 mem_dc,
                 snap,
                 scroll_offset,
                 selection,
+                &decoded_images,
                 grid_x,
                 grid_y,
                 cw,
@@ -1750,6 +1873,7 @@ unsafe fn draw_snapshot(
     snap: &TerminalSnapshot,
     scroll_offset: usize,
     selection: Option<((usize, usize), (usize, usize))>,
+    images: &HashMap<String, Arc<DecodedImage>>,
     origin_x: i32,
     origin_y: i32,
     cw: i32,
@@ -1841,6 +1965,74 @@ unsafe fn draw_snapshot(
                     LineTo(dc, x + cell_w, y + ch / 2);
                     SelectObject(dc, old_pen);
                     DeleteObject(pen);
+                }
+            }
+        }
+    }
+
+    // Draw inline image tiles (Kitty / Sixel / iTerm2) over their cell spans
+    if let Some(gfx) = &snap.graphics {
+        unsafe {
+            SetStretchBltMode(dc, HALFTONE as i32);
+        }
+        for row_idx in 0..visible.len() {
+            let abs_row = start_abs + row_idx;
+            let Some(key) = snap.line_keys.get(abs_row) else {
+                continue;
+            };
+            let Some(spans) = gfx.rows.get(key) else {
+                continue;
+            };
+            let dst_y = origin_y + (row_idx as i32) * ch;
+            for span in spans {
+                let (Some(asset), Some(img)) =
+                    (gfx.assets.get(&span.image), images.get(&span.image))
+                else {
+                    continue;
+                };
+                if asset.cols == 0 || asset.rows == 0 || img.width == 0 || img.height == 0 {
+                    continue;
+                }
+                let src_x = ((span.x as u64 * img.width as u64) / asset.cols as u64) as i32;
+                let src_w =
+                    (((span.length as u64 * img.width as u64) / asset.cols as u64).max(1)) as i32;
+                let src_y_top = ((span.y as u64 * img.height as u64) / asset.rows as u64) as i32;
+                let src_h = ((img.height as u64 / asset.rows as u64).max(1)) as i32;
+                let src_y_dib = (img.height as i32 - src_y_top - src_h).max(0);
+                let dst_x = origin_x + (span.column as i32) * cw;
+                let dst_w = (span.length as i32) * cw;
+                let bmi = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: img.width as i32,
+                        biHeight: -(img.height as i32),
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB,
+                        biSizeImage: 0,
+                        biXPelsPerMeter: 0,
+                        biYPelsPerMeter: 0,
+                        biClrUsed: 0,
+                        biClrImportant: 0,
+                    },
+                    bmiColors: [unsafe { zeroed() }],
+                };
+                unsafe {
+                    StretchDIBits(
+                        dc,
+                        dst_x,
+                        dst_y,
+                        dst_w,
+                        ch,
+                        src_x,
+                        src_y_dib,
+                        src_w.min(img.width as i32 - src_x).max(1),
+                        src_h.min(img.height as i32 - src_y_top).max(1),
+                        img.bgra.as_ptr().cast(),
+                        &bmi,
+                        DIB_RGB_COLORS,
+                        SRCCOPY,
+                    );
                 }
             }
         }
@@ -2392,13 +2584,25 @@ unsafe extern "system" fn terminal_wnd_proc(
                 }
                 return 0;
             }
-            // Ctrl+Shift+Space => toggle keyboard copy mode
-            if mods.ctrl && mods.shift && vk == 0x20 {
+            // Unified prefix + '[' (Ctrl+B or Ctrl+G followed by '[') => enter keyboard copy mode
+            let was_prefix = TERM_WINDOWS.with(|map| {
+                map.borrow()
+                    .get(&(hwnd as isize))
+                    .is_some_and(|st| st.prefix_armed)
+            });
+            if was_prefix {
                 TERM_WINDOWS.with(|map| {
                     if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
-                        st.copy_mode = !st.copy_mode;
-                        st.copy_anchor = None;
-                        if st.copy_mode {
+                        st.prefix_armed = false;
+                    }
+                });
+                if !mods.ctrl && !mods.alt && vk == 0xDB
+                /* VK_OEM_4 '[' */
+                {
+                    TERM_WINDOWS.with(|map| {
+                        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                            st.copy_mode = true;
+                            st.copy_anchor = None;
                             if let Ok(v) = st.view.lock()
                                 && let Some(s) = v.snapshot()
                             {
@@ -2409,14 +2613,24 @@ unsafe extern "system" fn terminal_wnd_proc(
                                 );
                             }
                             update_copy_mode_selection(st);
-                        } else {
-                            st.selection = None;
                         }
+                    });
+                    unsafe {
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                    return 0;
+                }
+            } else if mods.ctrl
+                && !mods.shift
+                && !mods.alt
+                && (vk == b'B' as u16 || vk == b'G' as u16)
+            {
+                TERM_WINDOWS.with(|map| {
+                    if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                        st.prefix_armed = true;
                     }
                 });
-                unsafe {
-                    InvalidateRect(hwnd, null(), 0);
-                }
+                set_status_toast(hwnd, "Prefix 待機中（[ でコピーモード / 再押下で通常送信）");
                 return 0;
             }
 
