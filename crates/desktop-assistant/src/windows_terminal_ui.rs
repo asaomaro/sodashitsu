@@ -47,6 +47,7 @@ use windows_sys::Win32::{
             VK_END, VK_ESCAPE, VK_F1, VK_F12, VK_HOME, VK_INSERT, VK_LEFT, VK_MENU, VK_NEXT,
             VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
         },
+        Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
         WindowsAndMessaging::{
             CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
             DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, GetWindowRect, HTBOTTOM,
@@ -54,13 +55,33 @@ use windows_sys::Win32::{
             HTTOPRIGHT, IDC_ARROW, LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
             SPI_GETWORKAREA, SW_SHOW, SetForegroundWindow, SetWindowPos, SetWindowTextW,
             ShowWindow, SystemParametersInfoW, TranslateMessage, WM_APP, WM_CAPTURECHANGED,
-            WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-            WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-            WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_SYSKEYDOWN,
-            WNDCLASSW, WS_CLIPCHILDREN, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_VISIBLE,
+            WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND,
+            WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_PAINT,
+            WM_RBUTTONDOWN, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSW, WS_CLIPCHILDREN, WS_MAXIMIZEBOX,
+            WS_MINIMIZEBOX, WS_POPUP, WS_VISIBLE,
         },
     },
 };
+
+#[repr(C)]
+struct CompositionForm {
+    dw_style: u32,
+    pt_current_pos: POINT,
+    rc_area: RECT,
+}
+
+const CFS_POINT: u32 = 0x0002;
+
+#[link(name = "imm32")]
+unsafe extern "system" {
+    fn ImmGetContext(hwnd: HWND) -> *mut core::ffi::c_void;
+    fn ImmSetCompositionWindow(
+        himc: *mut core::ffi::c_void,
+        lp_comp_form: *const CompositionForm,
+    ) -> i32;
+    fn ImmReleaseContext(hwnd: HWND, himc: *mut core::ffi::c_void) -> i32;
+}
 
 const TERM_CLASS: &str = "SodashitsuNativeTerminalWindow";
 const WM_APP_TERM_UPDATE: u32 = WM_APP + 42;
@@ -130,6 +151,9 @@ struct TerminalWinState {
     scrollbar_track: Option<PxRect>,
     scrollbar_thumb: Option<PxRect>,
     scrollbar_drag: Option<ScrollbarDrag>,
+    selection: Option<((usize, usize), (usize, usize))>,
+    selecting: bool,
+    status_toast: Option<(std::time::Instant, String)>,
 }
 
 thread_local! {
@@ -247,6 +271,270 @@ fn read_clipboard_text() -> Option<String> {
     }
     let s = String::from_utf8_lossy(&out.stdout).to_string();
     if s.is_empty() { None } else { Some(s) }
+}
+
+fn read_clipboard_image_png() -> Option<Vec<u8>> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("soda-clip-{}-{stamp}.png", std::process::id()));
+    let tmp_str = tmp.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms; \
+         if ([System.Windows.Forms.Clipboard]::ContainsImage()) {{ \
+             $img = [System.Windows.Forms.Clipboard]::GetImage(); \
+             if ($img -ne $null) {{ $img.Save('{tmp_str}', [System.Drawing.Imaging.ImageFormat]::Png); $img.Dispose(); Write-Output 'OK' }} \
+         }}"
+    );
+    let out = Command::new("powershell.exe")
+        .creation_flags(0x0800_0000)
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .output()
+        .ok()?;
+    if !out.status.success() || !String::from_utf8_lossy(&out.stdout).contains("OK") {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    let bytes = std::fs::read(&tmp).ok();
+    let _ = std::fs::remove_file(&tmp);
+    bytes.filter(|b| !b.is_empty())
+}
+
+fn write_clipboard_text(text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let owned = text.to_owned();
+    std::thread::spawn(move || {
+        use std::io::Write;
+        if let Ok(mut child) = Command::new("powershell.exe")
+            .creation_flags(0x0800_0000)
+            .args([
+                "-NoProfile",
+                "-Command",
+                "$input | Out-String -Stream | Set-Clipboard",
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(owned.as_bytes());
+            }
+            let _ = child.wait();
+        }
+    });
+}
+
+fn set_status_toast(hwnd: HWND, msg: impl Into<String>) {
+    let text = msg.into();
+    TERM_WINDOWS.with(|map| {
+        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+            st.status_toast = Some((
+                std::time::Instant::now() + std::time::Duration::from_secs(3),
+                text,
+            ));
+        }
+    });
+    unsafe {
+        InvalidateRect(hwnd, null(), 0);
+    }
+}
+
+fn normalized_selection(sel: ((usize, usize), (usize, usize))) -> ((usize, usize), (usize, usize)) {
+    let (a, b) = sel;
+    if a.0 < b.0 || (a.0 == b.0 && a.1 <= b.1) {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+fn cell_in_selection(
+    abs_row: usize,
+    col: usize,
+    sel: Option<((usize, usize), (usize, usize))>,
+) -> bool {
+    let Some(sel) = sel else {
+        return false;
+    };
+    let (start, end) = normalized_selection(sel);
+    if abs_row < start.0 || abs_row > end.0 {
+        return false;
+    }
+    if start.0 == end.0 {
+        col >= start.1 && col <= end.1
+    } else if abs_row == start.0 {
+        col >= start.1
+    } else if abs_row == end.0 {
+        col <= end.1
+    } else {
+        true
+    }
+}
+
+fn extract_selected_text(snap: &TerminalSnapshot, sel: ((usize, usize), (usize, usize))) -> String {
+    let (start, end) = normalized_selection(sel);
+    let mut lines_out = Vec::new();
+    for abs_row in start.0..=end.0 {
+        let Some(row) = snap.lines.get(abs_row) else {
+            continue;
+        };
+        let mut line = String::new();
+        for (col, width, slice, _) in row.cell_entries() {
+            if width == 0 {
+                continue;
+            }
+            let in_range = if start.0 == end.0 {
+                col >= start.1 && col <= end.1
+            } else if abs_row == start.0 {
+                col >= start.1
+            } else if abs_row == end.0 {
+                col <= end.1
+            } else {
+                true
+            };
+            if in_range {
+                line.push_str(if slice.is_empty() { " " } else { slice });
+            }
+        }
+        lines_out.push(line.trim_end_matches(' ').to_owned());
+    }
+    lines_out.join("\n")
+}
+
+fn link_at_cell(snap: &TerminalSnapshot, abs_row: usize, col: usize) -> Option<String> {
+    let row = snap.lines.get(abs_row)?;
+    if let Some(uri) = row
+        .styles
+        .iter()
+        .rev()
+        .find(|s| s.column <= col)
+        .and_then(|s| s.hyperlink.as_deref())
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+    {
+        return Some(uri.to_owned());
+    }
+    let mut text = String::new();
+    let mut target_byte = 0usize;
+    for (c, width, slice, _) in row.cell_entries() {
+        if width == 0 {
+            continue;
+        }
+        if c <= col {
+            target_byte = text.len();
+        }
+        text.push_str(if slice.is_empty() { " " } else { slice });
+    }
+    for scheme in ["https://", "http://"] {
+        let mut from = 0usize;
+        while let Some(rel) = text[from..].find(scheme) {
+            let start = from + rel;
+            let end = text[start..]
+                .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '<' | '>' | '`'))
+                .map_or(text.len(), |d| start + d);
+            let url = text[start..end].trim_end_matches(|ch: char| {
+                matches!(ch, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']')
+            });
+            if target_byte >= start && target_byte < start + url.len() {
+                return Some(url.to_owned());
+            }
+            from = end;
+        }
+    }
+    None
+}
+
+fn pixel_to_abs_cell(hwnd: HWND, px: i32, py: i32) -> Option<(usize, usize)> {
+    let mut rc: RECT = unsafe { zeroed() };
+    unsafe {
+        GetClientRect(hwnd, &mut rc);
+    }
+    let w = (rc.right - rc.left).max(1);
+    let h = (rc.bottom - rc.top).max(1);
+    let (cw, ch, scale) = measure_cell(hwnd);
+    let vp = viewport_rect(w, h, scale);
+    if !vp.contains(px, py) {
+        return None;
+    }
+    let inner_pad = dip_to_px(INNER_PAD_DIP, scale);
+    let gx = vp.x + inner_pad;
+    let gy = vp.y + inner_pad;
+    let vis_col = ((px - gx).max(0) / cw) as usize;
+    let vis_row = ((py - gy).max(0) / ch) as usize;
+    TERM_WINDOWS.with(|map| {
+        let borrow = map.borrow();
+        let st = borrow.get(&(hwnd as isize))?;
+        let view = st.view.lock().ok()?;
+        let snap = view.snapshot()?;
+        let clamped_scroll = st.scroll_offset.min(snap.max_scroll_offset());
+        let start = snap.history.saturating_sub(clamped_scroll);
+        let abs_row = (start + vis_row).min(snap.lines.len().saturating_sub(1));
+        let col = vis_col.min(snap.cols.saturating_sub(1));
+        Some((abs_row, col))
+    })
+}
+
+fn copy_selection_to_clipboard(hwnd: HWND) -> bool {
+    let text = TERM_WINDOWS.with(|map| {
+        let borrow = map.borrow();
+        let st = borrow.get(&(hwnd as isize))?;
+        let sel = st.selection?;
+        if sel.0 == sel.1 {
+            return None;
+        }
+        let view = st.view.lock().ok()?;
+        let snap = view.snapshot()?;
+        let t = extract_selected_text(snap, sel);
+        if t.is_empty() { None } else { Some(t) }
+    });
+    if let Some(t) = text {
+        write_clipboard_text(&t);
+        set_status_toast(hwnd, "選択テキストをコピーしました");
+        return true;
+    }
+    false
+}
+
+fn update_ime_position(hwnd: HWND) {
+    let mut rc: RECT = unsafe { zeroed() };
+    unsafe {
+        GetClientRect(hwnd, &mut rc);
+    }
+    let w = (rc.right - rc.left).max(1);
+    let h = (rc.bottom - rc.top).max(1);
+    let (cw, ch, scale) = measure_cell(hwnd);
+    let vp = viewport_rect(w, h, scale);
+    let inner_pad = dip_to_px(INNER_PAD_DIP, scale);
+    let (c_col, c_row) = TERM_WINDOWS.with(|map| {
+        map.borrow()
+            .get(&(hwnd as isize))
+            .and_then(|st| st.view.lock().ok()?.snapshot().map(|s| s.cursor_pos))
+            .unwrap_or((0, 0))
+    });
+    let pt = POINT {
+        x: vp.x + inner_pad + (c_col as i32) * cw,
+        y: vp.y + inner_pad + (c_row as i32) * ch,
+    };
+    unsafe {
+        let himc = ImmGetContext(hwnd);
+        if !himc.is_null() {
+            let cf = CompositionForm {
+                dw_style: CFS_POINT,
+                pt_current_pos: pt,
+                rc_area: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+            };
+            ImmSetCompositionWindow(himc, &cf);
+            ImmReleaseContext(hwnd, himc);
+        }
+    }
 }
 
 fn current_modifiers() -> Modifiers {
@@ -472,9 +760,16 @@ fn create_terminal_window_inner(
                 scrollbar_track: None,
                 scrollbar_thumb: None,
                 scrollbar_drag: None,
+                selection: None,
+                selecting: false,
+                status_toast: None,
             },
         );
     });
+
+    unsafe {
+        DragAcceptFiles(hwnd, 1);
+    }
 
     spawn_terminal_driver(
         hwnd as usize,
@@ -723,7 +1018,7 @@ unsafe fn draw_ui_text(
 
 fn paint_terminal(hwnd: HWND) {
     let theme: TerminalChromeTheme = current_terminal_chrome_theme();
-    let (view, scroll_offset, subtitle_base, cols, rows, maximized, hover) =
+    let (view, scroll_offset, subtitle_base, cols, rows, maximized, hover, selection, toast) =
         TERM_WINDOWS.with(|map| {
             let borrow = map.borrow();
             if let Some(st) = borrow.get(&(hwnd as isize)) {
@@ -732,6 +1027,13 @@ fn paint_terminal(hwnd: HWND) {
                     .lock()
                     .map(|g| g.clone())
                     .unwrap_or(View::Connecting);
+                let active_toast = st.status_toast.as_ref().and_then(|(until, msg)| {
+                    if std::time::Instant::now() < *until {
+                        Some(msg.clone())
+                    } else {
+                        None
+                    }
+                });
                 (
                     v,
                     st.scroll_offset,
@@ -740,9 +1042,21 @@ fn paint_terminal(hwnd: HWND) {
                     st.last_rows,
                     st.maximized,
                     st.hover,
+                    st.selection,
+                    active_toast,
                 )
             } else {
-                (View::Connecting, 0, String::new(), 0, 0, false, None)
+                (
+                    View::Connecting,
+                    0,
+                    String::new(),
+                    0,
+                    0,
+                    false,
+                    None,
+                    None,
+                    None,
+                )
             }
         });
 
@@ -1008,6 +1322,7 @@ fn paint_terminal(hwnd: HWND) {
                 mem_dc,
                 snap,
                 scroll_offset,
+                selection,
                 grid_x,
                 grid_y,
                 cw,
@@ -1137,7 +1452,9 @@ fn paint_terminal(hwnd: HWND) {
         SelectObject(mem_dc, old_p2);
         DeleteObject(f_pen);
 
-        let left_footer = if scroll_offset > 0 {
+        let left_footer = if let Some(msg) = toast {
+            msg
+        } else if scroll_offset > 0 {
             format!("↑ スクロールバック: {scroll_offset}行（ホイール下で最新へ）")
         } else {
             format!("ネイティブ端末 · {status_label}")
@@ -1169,7 +1486,7 @@ fn paint_terminal(hwnd: HWND) {
                 w: (w / 2 - outer_pad).max(120),
                 h: footer_h,
             },
-            "Ctrl+Shift+V / 右クリック: 貼付 · ホイール: スクロール",
+            "ドラッグ:選択コピー · Ctrl+クリック:リンク · D&D:ファイル · 貼付:テキスト/画像",
             DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
         );
 
@@ -1250,6 +1567,7 @@ unsafe fn draw_snapshot(
     dc: *mut core::ffi::c_void,
     snap: &TerminalSnapshot,
     scroll_offset: usize,
+    selection: Option<((usize, usize), (usize, usize))>,
     origin_x: i32,
     origin_y: i32,
     cw: i32,
@@ -1258,10 +1576,13 @@ unsafe fn draw_snapshot(
     font_bold: *mut core::ffi::c_void,
 ) {
     let default_bg = snap.host_palette.background;
+    let clamped_scroll = scroll_offset.min(snap.max_scroll_offset());
+    let start_abs = snap.history.saturating_sub(clamped_scroll);
     let visible = snap.visible_lines(scroll_offset);
     let mut is_bold = false;
 
     for (row_idx, row) in visible.iter().enumerate() {
+        let abs_row = start_abs + row_idx;
         let y = origin_y + (row_idx as i32) * ch;
         for (col, width, slice, style) in row.cell_entries() {
             if width == 0 {
@@ -1274,6 +1595,10 @@ unsafe fn draw_snapshot(
             let mut bg = snap.resolve_color(style.background);
             if style.inverse {
                 std::mem::swap(&mut fg, &mut bg);
+            }
+            if cell_in_selection(abs_row, col, selection) {
+                bg = [0x3B, 0x59, 0x88];
+                fg = [0xFF, 0xFF, 0xFF];
             }
             if style.dim {
                 fg = [
@@ -1406,15 +1731,29 @@ unsafe fn draw_snapshot(
 }
 
 fn send_paste_to_terminal(hwnd: HWND) {
+    let cmd_tx_and_modes = TERM_WINDOWS.with(|map| {
+        map.borrow().get(&(hwnd as isize)).map(|st| {
+            let modes = st.view.lock().map(|v| v.input_modes()).unwrap_or_default();
+            (st.cmd_tx.clone(), modes)
+        })
+    });
+    let Some((cmd_tx, modes)) = cmd_tx_and_modes else {
+        return;
+    };
+    if let Some(png_bytes) = read_clipboard_image_png() {
+        set_status_toast(hwnd, "クリップボード画像を送信中...");
+        let _ = cmd_tx.try_send(TermCommand::UploadClipboardImage(png_bytes));
+        return;
+    }
     let Some(text) = read_clipboard_text() else {
         return;
     };
     TERM_WINDOWS.with(|map| {
         if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
-            let modes = st.view.lock().map(|v| v.input_modes()).unwrap_or_default();
             let bytes = encode_paste(&text, modes.bracketed_paste);
             if !bytes.is_empty() {
                 st.scroll_offset = 0;
+                st.selection = None;
                 let _ = st.cmd_tx.try_send(TermCommand::Input(bytes));
             }
         }
@@ -1422,6 +1761,55 @@ fn send_paste_to_terminal(hwnd: HWND) {
     unsafe {
         InvalidateRect(hwnd, null(), 0);
     }
+}
+
+fn handle_dropped_files(hwnd: HWND, hdrop: HDROP) {
+    let mut paths = Vec::new();
+    unsafe {
+        let count = DragQueryFileW(hdrop, 0xFFFF_FFFF, null_mut(), 0).min(8);
+        for i in 0..count {
+            let len = DragQueryFileW(hdrop, i, null_mut(), 0);
+            if len > 0 && len < 4096 {
+                let mut buf = vec![0u16; (len + 1) as usize];
+                let copied = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), len + 1);
+                if copied > 0 {
+                    paths.push(String::from_utf16_lossy(&buf[..copied as usize]));
+                }
+            }
+        }
+        DragFinish(hdrop);
+    }
+    if paths.is_empty() {
+        return;
+    }
+    let cmd_tx = TERM_WINDOWS.with(|map| {
+        map.borrow()
+            .get(&(hwnd as isize))
+            .map(|st| st.cmd_tx.clone())
+    });
+    let Some(cmd_tx) = cmd_tx else {
+        return;
+    };
+    set_status_toast(
+        hwnd,
+        format!("ドロップされたファイル {} 件を送信中...", paths.len()),
+    );
+    std::thread::spawn(move || {
+        for p in paths {
+            let path = std::path::Path::new(&p);
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if let Ok(bytes) = std::fs::read(path)
+                && bytes.len() <= 16 * 1024 * 1024
+            {
+                let _ = cmd_tx.blocking_send(TermCommand::UploadDroppedFile {
+                    name: name.to_owned(),
+                    bytes,
+                });
+            }
+        }
+    });
 }
 
 fn scroll_from_thumb_y(track: PxRect, thumb_h: i32, thumb_top: i32, max_scroll: usize) -> usize {
@@ -1526,9 +1914,42 @@ unsafe extern "system" fn terminal_wnd_proc(
             }
             0
         }
+        WM_DROPFILES => {
+            handle_dropped_files(hwnd, wparam as HDROP);
+            0
+        }
+        WM_IME_STARTCOMPOSITION => {
+            update_ime_position(hwnd);
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_MOUSEMOVE => {
             let px = (lparam & 0xFFFF) as i16 as i32;
             let py = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let is_selecting = TERM_WINDOWS.with(|map| {
+                map.borrow()
+                    .get(&(hwnd as isize))
+                    .is_some_and(|st| st.selecting)
+            });
+            if is_selecting {
+                if let Some(cell) = pixel_to_abs_cell(hwnd, px, py) {
+                    let changed = TERM_WINDOWS.with(|map| {
+                        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize))
+                            && let Some((anchor, prev)) = st.selection
+                            && prev != cell
+                        {
+                            st.selection = Some((anchor, cell));
+                            return true;
+                        }
+                        false
+                    });
+                    if changed {
+                        unsafe {
+                            InvalidateRect(hwnd, null(), 0);
+                        }
+                    }
+                }
+                return 0;
+            }
             let mut changed = false;
             TERM_WINDOWS.with(|map| {
                 if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
@@ -1633,20 +2054,65 @@ unsafe extern "system" fn terminal_wnd_proc(
                         DestroyWindow(hwnd);
                     },
                 }
+                return 0;
+            }
+
+            // Viewport click: Ctrl+Click opens hyperlink/URL, otherwise starts drag selection.
+            if let Some((abs_row, col)) = pixel_to_abs_cell(hwnd, px, py) {
+                let mods = current_modifiers();
+                if mods.ctrl {
+                    let link = TERM_WINDOWS.with(|map| {
+                        let borrow = map.borrow();
+                        let st = borrow.get(&(hwnd as isize))?;
+                        let view = st.view.lock().ok()?;
+                        let snap = view.snapshot()?;
+                        link_at_cell(snap, abs_row, col)
+                    });
+                    if let Some(url) = link {
+                        set_status_toast(hwnd, format!("リンクを開いています: {url}"));
+                        open_url_in_browser(&url);
+                        return 0;
+                    }
+                }
+                TERM_WINDOWS.with(|map| {
+                    if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                        st.selection = Some(((abs_row, col), (abs_row, col)));
+                        st.selecting = true;
+                    }
+                });
+                unsafe {
+                    SetCapture(hwnd);
+                    InvalidateRect(hwnd, null(), 0);
+                }
             }
             0
         }
         WM_LBUTTONUP => {
-            let was_dragging = TERM_WINDOWS.with(|map| {
+            let (was_sb, was_sel) = TERM_WINDOWS.with(|map| {
                 if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
-                    st.scrollbar_drag.take().is_some()
+                    let sb = st.scrollbar_drag.take().is_some();
+                    let sel = st.selecting;
+                    st.selecting = false;
+                    (sb, sel)
                 } else {
-                    false
+                    (false, false)
                 }
             });
-            if was_dragging {
+            if was_sb || was_sel {
                 unsafe {
                     ReleaseCapture();
+                }
+            }
+            if was_sel {
+                if !copy_selection_to_clipboard(hwnd) {
+                    TERM_WINDOWS.with(|map| {
+                        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                            st.selection = None;
+                        }
+                    });
+                    unsafe {
+                        InvalidateRect(hwnd, null(), 0);
+                    }
                 }
             }
             0
@@ -1655,6 +2121,7 @@ unsafe extern "system" fn terminal_wnd_proc(
             TERM_WINDOWS.with(|map| {
                 if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
                     st.scrollbar_drag = None;
+                    st.selecting = false;
                 }
             });
             0
@@ -1727,7 +2194,12 @@ unsafe extern "system" fn terminal_wnd_proc(
             let vk = wparam as u16;
             let mods = current_modifiers();
 
-            // Ctrl+Shift+V => paste from clipboard
+            // Ctrl+Shift+C => copy active selection
+            if mods.ctrl && mods.shift && vk == b'C' as u16 {
+                let _ = copy_selection_to_clipboard(hwnd);
+                return 0;
+            }
+            // Ctrl+Shift+V => paste text or image from clipboard
             if mods.ctrl && mods.shift && vk == b'V' as u16 {
                 send_paste_to_terminal(hwnd);
                 return 0;

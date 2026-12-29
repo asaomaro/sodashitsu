@@ -157,6 +157,164 @@ impl Loopback {
         .await
     }
 
+    /// Bounded loopback HTTP/1 upload of a PNG clipboard image fenced to `(pane_id, run_id, connection_id)`.
+    pub async fn pane_upload_clipboard_image(
+        self,
+        session: &str,
+        pane_id: Uuid,
+        run_id: Uuid,
+        connection_id: Uuid,
+        png_bytes: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
+        if pane_id.is_nil()
+            || run_id.is_nil()
+            || connection_id.is_nil()
+            || png_bytes.is_empty()
+            || png_bytes.len() > 16 * 1024 * 1024
+        {
+            return Err(HttpError::BeforeSend);
+        }
+        let path = format!("/api/v1/panes/{pane_id}/clipboard-image");
+        self.send_binary_request_with_headers(
+            session,
+            hyper::Method::POST,
+            &path,
+            "image/png",
+            png_bytes,
+            &[
+                ("soda-run-id", run_id.to_string()),
+                ("soda-connection-id", connection_id.to_string()),
+            ],
+        )
+        .await
+    }
+
+    /// Bounded loopback HTTP/1 upload of a dropped file fenced to `(pane_id, run_id, connection_id)`.
+    pub async fn pane_upload_dropped_file(
+        self,
+        session: &str,
+        pane_id: Uuid,
+        run_id: Uuid,
+        connection_id: Uuid,
+        encoded_name_b64url: String,
+        bytes: Vec<u8>,
+    ) -> Result<HttpResponse, HttpError> {
+        if pane_id.is_nil()
+            || run_id.is_nil()
+            || connection_id.is_nil()
+            || encoded_name_b64url.is_empty()
+            || bytes.len() > 16 * 1024 * 1024
+        {
+            return Err(HttpError::BeforeSend);
+        }
+        let path = format!("/api/v1/panes/{pane_id}/dropped-file");
+        let len_str = bytes.len().to_string();
+        self.send_binary_request_with_headers(
+            session,
+            hyper::Method::POST,
+            &path,
+            "application/octet-stream",
+            bytes,
+            &[
+                ("soda-run-id", run_id.to_string()),
+                ("soda-connection-id", connection_id.to_string()),
+                ("soda-file-name", encoded_name_b64url),
+                ("soda-file-length", len_str),
+            ],
+        )
+        .await
+    }
+
+    async fn send_binary_request_with_headers(
+        self,
+        session: &str,
+        method: hyper::Method,
+        path: &str,
+        content_type: &str,
+        body: Vec<u8>,
+        extra_headers: &[(&str, String)],
+    ) -> Result<HttpResponse, HttpError> {
+        if validate_session(session).is_err() {
+            return Err(HttpError::Unauthorized);
+        }
+        if path.chars().any(|c| matches!(c, '\r' | '\n' | '?' | '#'))
+            || body.len() > 16 * 1024 * 1024
+        {
+            return Err(HttpError::BeforeSend);
+        }
+        let host = self.0.to_string();
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, &host)
+            .header(header::COOKIE, format!("soda_rust_session={session}"))
+            .header(header::ORIGIN, format!("http://{host}"))
+            .header(header::CONNECTION, "close")
+            .header(header::CONTENT_TYPE, content_type)
+            .header(header::CONTENT_LENGTH, body.len().to_string());
+        for (name, value) in extra_headers {
+            builder = builder.header(*name, value.as_str());
+        }
+        let request = builder
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|_| HttpError::BeforeSend)?;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let stream = tokio::time::timeout_at(deadline, TcpStream::connect(self.0))
+            .await
+            .map_err(|_| HttpError::BeforeSend)?
+            .map_err(|_| HttpError::BeforeSend)?;
+        let (mut sender, connection) =
+            tokio::time::timeout_at(deadline, http1::handshake(TokioIo::new(stream)))
+                .await
+                .map_err(|_| HttpError::BeforeSend)?
+                .map_err(|_| HttpError::BeforeSend)?;
+        let exchange = async move {
+            let mut response = sender
+                .send_request(request)
+                .await
+                .map_err(|_| HttpError::Unknown)?;
+            let status = response.status();
+            if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+                return Err(HttpError::Unauthorized);
+            }
+            let mut bytes = Vec::new();
+            while let Some(frame) = response.body_mut().frame().await {
+                let frame = frame.map_err(|_| HttpError::Unknown)?;
+                if let Some(data) = frame.data_ref() {
+                    if data.len() > 64 * 1024 - bytes.len() {
+                        return Err(HttpError::Unknown);
+                    }
+                    bytes.extend_from_slice(data);
+                }
+            }
+            Ok(HttpResponse {
+                status,
+                body: bytes,
+            })
+        };
+        let drive = async move {
+            tokio::pin!(exchange);
+            tokio::select! {
+                biased;
+                result = &mut exchange => result,
+                result = connection => {
+                    result.map_err(|_| HttpError::Unknown)?;
+                    exchange.await
+                }
+            }
+        };
+        let response = tokio::time::timeout_at(deadline, drive)
+            .await
+            .map_err(|_| HttpError::Unknown)??;
+        if matches!(
+            response.status,
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+        ) {
+            return Err(HttpError::Unauthorized);
+        }
+        Ok(response)
+    }
+
     async fn send_json_request(
         self,
         session: &str,

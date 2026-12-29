@@ -551,8 +551,30 @@ mod windows {
             .with_navigation_handler(move |url| {
                 permits_navigation(endpoint, locked_location.as_ref(), &url)
             })
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-            .with_permission_handler(|_| PermissionResponse::Deny)
+            .with_new_window_req_handler(|url, _| {
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    let op = wide("open");
+                    let target = wide(&url);
+                    unsafe {
+                        windows_sys::Win32::UI::Shell::ShellExecuteW(
+                            ptr::null_mut(),
+                            op.as_ptr(),
+                            target.as_ptr(),
+                            ptr::null(),
+                            ptr::null(),
+                            SW_SHOW,
+                        );
+                    }
+                }
+                NewWindowResponse::Deny
+            })
+            .with_permission_handler(|req| {
+                if matches!(req.kind, wry::PermissionKind::ClipboardRead) {
+                    PermissionResponse::Allow
+                } else {
+                    PermissionResponse::Deny
+                }
+            })
             .with_devtools(false)
             .build(&host)
             .map_err(|error| format!("could not start the Windows WebView: {error}"))?;
@@ -694,7 +716,12 @@ mod macos {
             .with_navigation_handler(move |url| {
                 permits_navigation(endpoint, locked_location.as_ref(), &url)
             })
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_new_window_req_handler(|url, _| {
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    let _ = std::process::Command::new("open").arg(&url).spawn();
+                }
+                NewWindowResponse::Deny
+            })
             .with_permission_handler(|_| PermissionResponse::Deny)
             .with_devtools(false)
             .build(&host)

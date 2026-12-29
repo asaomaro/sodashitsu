@@ -2,7 +2,7 @@
 import type { ResizeObservation } from '../resize';
 import { TerminalImages } from '../terminal-images';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { DirectTerminal as Terminal } from '../direct-terminal';
+import { DirectSearchAddon, DirectTerminal as Terminal } from '../direct-terminal';
 import { NativeDisplay, safeLink } from '../terminal';
 import { LatestFileLookup, LatestProviderResponses } from '../terminal-file-link-controller';
 import { fileCandidates, type NativeFileLink } from '../terminal-file-links';
@@ -16,6 +16,87 @@ const props=defineProps<{enabled:boolean;blocked:boolean;resizable:boolean;clipb
 const emit=defineEmits<{input:[Uint8Array,(() => boolean)?];clipboardImage:[ClipboardImageInput];droppedFile:[DroppedFileInput];resize:[ResizeObservation];escapeUI:[];notice:[string]}>();
 const host=ref<HTMLElement>(),painted=ref(false);let term:Terminal|null=null,display:NativeDisplay|null=null,snapshot:Snapshot|null=null;
 let images:TerminalImages|null=null;
+let searchAddon:DirectSearchAddon|null=null;
+const searchOpen=ref(false),searchQuery=ref(''),searchNotFound=ref(false),searchInput=ref<HTMLInputElement>();
+const copyMode=ref(false),copyCursor=ref({row:0,col:0}),copyAnchor=ref<{row:number;col:number}|null>(null);
+
+function openSearch(){
+  if(!term||!painted.value||props.blocked)return;
+  searchOpen.value=true;searchNotFound.value=false;
+  void nextTick(()=>{searchInput.value?.focus();searchInput.value?.select();});
+}
+function closeSearch(){
+  searchOpen.value=false;searchNotFound.value=false;searchAddon?.clearDecorations();
+  if(props.enabled&&!props.blocked)focus();
+}
+function runSearch(dir:1|-1){
+  if(!searchAddon||!searchQuery.value){searchNotFound.value=false;return;}
+  const ok=dir===1?searchAddon.findNext(searchQuery.value):searchAddon.findPrevious(searchQuery.value);
+  searchNotFound.value=!ok;
+}
+function onSearchKeydown(event:KeyboardEvent){
+  event.stopPropagation();
+  if(event.key==='Escape'){event.preventDefault();closeSearch();return;}
+  if(event.key==='Enter'){event.preventDefault();runSearch(event.shiftKey?-1:1);}
+}
+function applyCopySelection(){
+  if(!term)return;
+  const cur=copyCursor.value,anc=copyAnchor.value;
+  const maxRow=Math.max(0,term.buffer.active.length-1),maxCol=Math.max(0,term.cols-1);
+  cur.row=Math.max(0,Math.min(maxRow,cur.row));
+  cur.col=Math.max(0,Math.min(maxCol,cur.col));
+  const vp=term.buffer.active.viewportY;
+  if(cur.row<vp)term.scrollToLine(cur.row);
+  else if(cur.row>=vp+term.rows)term.scrollToLine(Math.max(0,cur.row-term.rows+1));
+  if(!anc){term.select(cur.col,cur.row,1);return;}
+  const forward=anc.row<cur.row||(anc.row===cur.row&&anc.col<=cur.col);
+  const start=forward?anc:cur,end=forward?cur:anc;
+  const len=(end.row-start.row)*term.cols+(end.col-start.col)+1;
+  term.select(start.col,start.row,Math.max(1,len));
+}
+function enterCopyMode(){
+  if(!term||!painted.value||props.blocked)return;
+  const buf=term.buffer.active;
+  copyMode.value=true;
+  copyAnchor.value=null;
+  copyCursor.value={row:buf.baseY+buf.cursorY,col:buf.cursorX};
+  applyCopySelection();
+  focus();
+}
+function exitCopyMode(){
+  copyMode.value=false;copyAnchor.value=null;
+  term?.clearSelection();
+  if(props.enabled&&!props.blocked)focus();
+}
+function handleCopyModeKey(event:KeyboardEvent):boolean{
+  if(!copyMode.value||!term)return false;
+  event.preventDefault();event.stopPropagation();
+  if(event.type!=='keydown')return true;
+  const buf=term.buffer.active,maxRow=Math.max(0,buf.length-1),maxCol=Math.max(0,term.cols-1);
+  const cur=copyCursor.value;
+  switch(event.key){
+    case 'Escape':case 'q':exitCopyMode();return true;
+    case 'h':case 'ArrowLeft':cur.col=Math.max(0,cur.col-1);applyCopySelection();return true;
+    case 'l':case 'ArrowRight':cur.col=Math.min(maxCol,cur.col+1);applyCopySelection();return true;
+    case 'k':case 'ArrowUp':cur.row=Math.max(0,cur.row-1);applyCopySelection();return true;
+    case 'j':case 'ArrowDown':cur.row=Math.min(maxRow,cur.row+1);applyCopySelection();return true;
+    case '0':case 'Home':cur.col=0;applyCopySelection();return true;
+    case '$':case 'End':cur.col=maxCol;applyCopySelection();return true;
+    case 'PageUp':cur.row=Math.max(0,cur.row-Math.max(1,term.rows-2));applyCopySelection();return true;
+    case 'PageDown':cur.row=Math.min(maxRow,cur.row+Math.max(1,term.rows-2));applyCopySelection();return true;
+    case 'g':cur.row=0;cur.col=0;applyCopySelection();return true;
+    case 'G':cur.row=maxRow;cur.col=0;applyCopySelection();return true;
+    case 'v':case ' ':copyAnchor.value=copyAnchor.value?null:{row:cur.row,col:cur.col};applyCopySelection();return true;
+    case '/':openSearch();return true;
+    case 'n':runSearch(1);return true;
+    case 'N':runSearch(-1);return true;
+    case 'y':case 'Enter':void copy().then(()=>exitCopyMode());return true;
+    default:
+      if(event.ctrlKey&&event.key.toLowerCase()==='b'){cur.row=Math.max(0,cur.row-Math.max(1,term.rows-2));applyCopySelection();return true;}
+      if(event.ctrlKey&&event.key.toLowerCase()==='f'){cur.row=Math.min(maxRow,cur.row+Math.max(1,term.rows-2));applyCopySelection();return true;}
+      return true;
+  }
+}
 let observer:ResizeObserver|null=null,timer:ReturnType<typeof setTimeout>|undefined,composition=false,disposed=false;
 let layout:ReadonlyMap<string,string>|undefined;
 let keyTextSent:string|null=null,compositionFinishing=false;
@@ -179,6 +260,7 @@ onMounted(async()=>{
     linkHandler:{activate:(event,uri)=>{const url=safeLink(uri);if(url&&(event.ctrlKey||event.metaKey))window.open(url,'_blank','noopener,noreferrer');}},
   });
   term.open(host.value);display=new NativeDisplay(term);
+  searchAddon=new DirectSearchAddon();term.loadAddon(searchAddon);
   const provider=term.registerLinkProvider({provideLinks(row,callback){
     providerResponses.provide(callback,async()=>{
       const paint=display?.paintedSnapshot(),port=paint&&props.terminalFiles?.(paint.header.run_id);if(!paint||!port||!props.enabled||props.blocked||linkDialog.value?.open)return undefined;
@@ -200,6 +282,9 @@ onMounted(async()=>{
     }
     if(props.blocked||disposed)return false;
     if(composition||event.isComposing)return false;
+    if(event.ctrlKey&&event.shiftKey&&event.code==='KeyF'){if(event.type==='keydown'){event.preventDefault();event.stopPropagation();openSearch();}return false;}
+    if(event.ctrlKey&&event.shiftKey&&event.code==='Space'){if(event.type==='keydown'){event.preventDefault();event.stopPropagation();if(copyMode.value)exitCopyMode();else enterCopyMode();}return false;}
+    if(copyMode.value){handleCopyModeKey(event);return false;}
     if(event.ctrlKey&&event.shiftKey&&event.code==='KeyM') {if(event.type==='keydown'){event.preventDefault();emit('escapeUI');}return false;}
     if(event.ctrlKey&&event.shiftKey&&event.code==='KeyC'){event.preventDefault();if(event.type==='keydown')void copy();return false;}
     if(event.metaKey&&event.code==='KeyA'){event.preventDefault();if(event.type==='keydown')term?.selectAll();return false;}
@@ -313,7 +398,7 @@ onMounted(async()=>{
 watch(()=>props.enabled,enabled=>{if(enabled)scheduleFit();if(!enabled){closeLinks(false);invalidatePicker();resetFileDrop();}if(term){term.options.disableStdin=!enabled||!painted.value;if(term.textarea)term.textarea.tabIndex=enabled&&painted.value?0:-1;}});
 watch(()=>props.resizable,enabled=>{if(enabled)scheduleFit();});
 watch(()=>props.blocked,blocked=>{if(blocked){closeLinks(false);invalidatePicker();resetClipboard();resetFileDrop();}else scheduleFit();});
-onBeforeUnmount(()=>{closeLinks(false);disposed=true;invalidatePicker();clipboardScope.abort();fileDropScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();images?.clear();images=null;display?.dispose();term?.dispose();term=null;});
+onBeforeUnmount(()=>{closeLinks(false);disposed=true;invalidatePicker();clipboardScope.abort();fileDropScope.abort();markReady();clearTimeout(timer);observer?.disconnect();for(const remove of handlers)remove();images?.clear();images=null;searchAddon?.dispose();searchAddon=null;display?.dispose();term?.dispose();term=null;});
 </script>
-<template><div class="terminal-transfer-wrap"><div v-if="fileUnsupported" class="terminal-file-controls" role="status">接続先はファイル送信に対応していません。</div><div v-if="droppedFiles" class="terminal-file-controls"><button ref="fileButton" class="quiet" :disabled="!enabled || blocked || !painted || !!fileCancel" @click="openPicker">ファイルを選ぶ</button><button v-if="fileCancel" ref="cancelButton" class="quiet" @click="cancelFile">送信を取り消す</button><span role="status">{{ fileState }}（最大8件・合計256 MiB）</span></div><button v-if="terminalFiles" class="quiet" :disabled="!enabled || blocked || !painted" @click="openVisibleLinks">ファイルリンク</button><dialog ref="linkDialog" aria-label="ファイルリンク" @cancel.prevent="closeLinks()" @keydown="linkKeyboard" @paste.stop @wheel.stop><h2>ファイルリンク</h2><label>候補 <select ref="linkSelect" v-model.number="linkIndex" :disabled="!linkItems.length || linkBusy"><option v-for="(item,index) in linkItems" :key="index" :value="index">{{item.link.label}}</option></select></label><p v-if="linkMode==='download' && linkItems[linkIndex]?.result.kind==='directory'">別のマシンのフォルダーは取得できません。</p><p role="status">{{linkMessage}}</p><button type="button" :disabled="linkBusy || linkTried || !linkItems.length || linkMode==='download' && linkItems[linkIndex]?.result.kind==='directory'" @click="performLink">{{linkMode==='open'?'開く':'ダウンロード'}}</button><button type="button" class="quiet" @click="closeLinks()">{{linkBusy?'取り消す':'閉じる'}}</button></dialog><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></div></template>
-<style scoped>.terminal-transfer-wrap{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}.terminal-file-controls{display:flex;align-items:center;gap:8px;font-size:11px}.terminal-file-controls button{padding:3px 7px}</style>
+<template><div class="terminal-transfer-wrap"><div v-if="fileUnsupported" class="terminal-file-controls" role="status">接続先はファイル送信に対応していません。</div><div v-if="droppedFiles" class="terminal-file-controls"><button ref="fileButton" class="quiet" :disabled="!enabled || blocked || !painted || !!fileCancel" @click="openPicker">ファイルを選ぶ</button><button v-if="fileCancel" ref="cancelButton" class="quiet" @click="cancelFile">送信を取り消す</button><span role="status">{{ fileState }}（最大8件・合計256 MiB）</span><button type="button" class="quiet" :disabled="!enabled || blocked || !painted" title="端末内を検索 (Ctrl+Shift+F)" @click="searchOpen ? closeSearch() : openSearch()">検索</button><button type="button" class="quiet" :disabled="!enabled || blocked || !painted" title="キーボード選択・コピーモード (Ctrl+Shift+Space)" @click="copyMode ? exitCopyMode() : enterCopyMode()">{{ copyMode ? 'コピー解除' : 'コピーモード' }}</button></div><div v-if="copyMode" class="terminal-copy-banner" role="status"><strong>COPY MODE</strong><span>行 {{ copyCursor.row + 1 }} 列 {{ copyCursor.col + 1 }}</span><span>{{ copyAnchor ? '選択中' : '移動中' }}</span><span class="hint">hjkl/矢印:移動 · v/Space:選択 · /:検索 · y/Enter:コピー · Esc/q:終了</span><button type="button" class="quiet" @click="exitCopyMode()">終了</button></div><div v-if="searchOpen" class="terminal-search-bar" role="search" @keydown.stop><input ref="searchInput" v-model="searchQuery" type="search" placeholder="端末内を検索..." aria-label="端末内を検索" @input="runSearch(1)" @keydown="onSearchKeydown" /><button type="button" class="quiet" @click="runSearch(-1)">前へ</button><button type="button" class="quiet" @click="runSearch(1)">次へ</button><span v-if="searchNotFound" class="not-found">一致なし</span><button type="button" class="quiet" @click="closeSearch()">×</button></div><button v-if="terminalFiles" class="quiet" :disabled="!enabled || blocked || !painted" @click="openVisibleLinks">ファイルリンク</button><dialog ref="linkDialog" aria-label="ファイルリンク" @cancel.prevent="closeLinks()" @keydown="linkKeyboard" @paste.stop @wheel.stop><h2>ファイルリンク</h2><label>候補 <select ref="linkSelect" v-model.number="linkIndex" :disabled="!linkItems.length || linkBusy"><option v-for="(item,index) in linkItems" :key="index" :value="index">{{item.link.label}}</option></select></label><p v-if="linkMode==='download' && linkItems[linkIndex]?.result.kind==='directory'">別のマシンのフォルダーは取得できません。</p><p role="status">{{linkMessage}}</p><button type="button" :disabled="linkBusy || linkTried || !linkItems.length || linkMode==='download' && linkItems[linkIndex]?.result.kind==='directory'" @click="performLink">{{linkMode==='open'?'開く':'ダウンロード'}}</button><button type="button" class="quiet" @click="closeLinks()">{{linkBusy?'取り消す':'閉じる'}}</button></dialog><div ref="host" :aria-busy="!painted" class="terminal-host" aria-label="端末の出力と入力" /></div></template>
+<style scoped>.terminal-transfer-wrap{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column}.terminal-file-controls{display:flex;align-items:center;gap:8px;font-size:11px;flex-wrap:wrap}.terminal-file-controls button{padding:3px 7px}.terminal-copy-banner,.terminal-search-bar{display:flex;align-items:center;gap:8px;padding:4px 8px;font-size:11px;background:var(--surface,rgba(30,48,71,.92));border-bottom:1px solid var(--border,rgba(134,155,180,.35))}.terminal-copy-banner strong{color:var(--accent,#f5c451)}.terminal-copy-banner .hint{opacity:.8;margin-left:auto}.terminal-search-bar input{flex:1;min-width:120px;max-width:260px;padding:2px 6px;font-size:12px}.terminal-search-bar .not-found{color:#ff7b72}</style>

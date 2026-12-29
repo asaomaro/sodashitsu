@@ -380,6 +380,8 @@ impl View {
 pub enum Command {
     Input(Vec<u8>),
     Resize(ResizeRequest),
+    UploadClipboardImage(Vec<u8>),
+    UploadDroppedFile { name: String, bytes: Vec<u8> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1307,6 +1309,104 @@ pub async fn follow(
                             _ => {}
                         }
                     }
+                    Command::UploadClipboardImage(png_bytes) => {
+                        if !acknowledged || png_bytes.is_empty() {
+                            continue;
+                        }
+                        match endpoint
+                            .pane_upload_clipboard_image(
+                                session,
+                                target.pane_id,
+                                target.run_id,
+                                connection_id,
+                                png_bytes,
+                            )
+                            .await
+                        {
+                            Ok(resp) if resp.status.as_u16() == 201 => {
+                                if let Ok(val) = serde_json::from_slice::<Value>(&resp.body)
+                                    && let Some(path) = val.get("path").and_then(Value::as_str)
+                                {
+                                    let paste = format!("{path} ");
+                                    let Some(id) = next_id.checked_add(1) else {
+                                        continue;
+                                    };
+                                    next_id = id;
+                                    let req = json!({
+                                        "id": id,
+                                        "method": "pane_input",
+                                        "params": {
+                                            "pane_id": target.pane_id,
+                                            "run_id": target.run_id,
+                                            "data_base64": encode_base64_url_nopad(paste.as_bytes()),
+                                        }
+                                    });
+                                    let _ = send_ws_json(&mut socket, req).await;
+                                }
+                            }
+                            Ok(resp) if matches!(resp.status.as_u16(), 401 | 403) => {
+                                updates.send_replace(View::AuthorizationRequired);
+                                return;
+                            }
+                            Err(HttpError::Unauthorized) => {
+                                updates.send_replace(View::AuthorizationRequired);
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
+                    Command::UploadDroppedFile { name, bytes } => {
+                        if !acknowledged || name.is_empty() {
+                            continue;
+                        }
+                        let encoded = encode_base64_url_nopad(name.as_bytes());
+                        match endpoint
+                            .pane_upload_dropped_file(
+                                session,
+                                target.pane_id,
+                                target.run_id,
+                                connection_id,
+                                encoded,
+                                bytes,
+                            )
+                            .await
+                        {
+                            Ok(resp) if resp.status.as_u16() == 201 => {
+                                if let Ok(val) = serde_json::from_slice::<Value>(&resp.body)
+                                    && let Some(path) = val.get("path").and_then(Value::as_str)
+                                {
+                                    let quoted = if path.contains(' ') {
+                                        format!("'{}' ", path.replace('\'', "'\\''"))
+                                    } else {
+                                        format!("{path} ")
+                                    };
+                                    let Some(id) = next_id.checked_add(1) else {
+                                        continue;
+                                    };
+                                    next_id = id;
+                                    let req = json!({
+                                        "id": id,
+                                        "method": "pane_input",
+                                        "params": {
+                                            "pane_id": target.pane_id,
+                                            "run_id": target.run_id,
+                                            "data_base64": encode_base64_url_nopad(quoted.as_bytes()),
+                                        }
+                                    });
+                                    let _ = send_ws_json(&mut socket, req).await;
+                                }
+                            }
+                            Ok(resp) if matches!(resp.status.as_u16(), 401 | 403) => {
+                                updates.send_replace(View::AuthorizationRequired);
+                                return;
+                            }
+                            Err(HttpError::Unauthorized) => {
+                                updates.send_replace(View::AuthorizationRequired);
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
                 }
             }
             _ = keepalive.tick() => {
@@ -1591,7 +1691,9 @@ mod tests {
 
     #[tokio::test]
     async fn follow_streams_snapshot_and_delivers_fenced_input_and_resize() {
-        use sodashitsu_domain::{Focus, Layout, Pane, PaneContent, Snapshot, Tab, Workspace};
+        use sodashitsu_domain::{
+            Focus, Layout, Pane, PaneContent, SessionDocument, Snapshot, Tab, Workspace,
+        };
         use tokio::{
             io::{AsyncReadExt, AsyncWriteExt},
             net::TcpListener,
