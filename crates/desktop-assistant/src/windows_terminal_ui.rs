@@ -154,6 +154,13 @@ struct TerminalWinState {
     selection: Option<((usize, usize), (usize, usize))>,
     selecting: bool,
     status_toast: Option<(std::time::Instant, String)>,
+    search_open: bool,
+    search_query: String,
+    search_not_found: bool,
+    search_last_pos: Option<(usize, usize)>,
+    copy_mode: bool,
+    copy_cursor: (usize, usize),
+    copy_anchor: Option<(usize, usize)>,
 }
 
 thread_local! {
@@ -763,6 +770,13 @@ fn create_terminal_window_inner(
                 selection: None,
                 selecting: false,
                 status_toast: None,
+                search_open: false,
+                search_query: String::new(),
+                search_not_found: false,
+                search_last_pos: None,
+                copy_mode: false,
+                copy_cursor: (0, 0),
+                copy_anchor: None,
             },
         );
     });
@@ -1013,6 +1027,122 @@ unsafe fn draw_ui_text(
             flags,
         );
         SelectObject(dc, old_f);
+    }
+}
+
+fn run_terminal_search(hwnd: HWND, dir: i32) {
+    TERM_WINDOWS.with(|map| {
+        let mut borrow = map.borrow_mut();
+        let Some(st) = borrow.get_mut(&(hwnd as isize)) else {
+            return;
+        };
+        let query = st.search_query.to_lowercase();
+        if query.is_empty() {
+            st.search_not_found = false;
+            return;
+        }
+        let Ok(view) = st.view.lock() else {
+            return;
+        };
+        let Some(snap) = view.snapshot() else {
+            return;
+        };
+        let total = snap.lines.len();
+        if total == 0 {
+            st.search_not_found = true;
+            return;
+        }
+        let start_row = st
+            .search_last_pos
+            .map(|(r, _)| r.min(total - 1))
+            .unwrap_or(if dir >= 0 { 0 } else { total - 1 });
+        for step in 0..total {
+            let row_idx = if dir >= 0 {
+                (start_row + step) % total
+            } else {
+                (start_row + total - (step % total)) % total
+            };
+            let plain = snap.lines[row_idx].plain_text().to_lowercase();
+            let char_cols: Vec<(usize, usize)> = plain
+                .char_indices()
+                .enumerate()
+                .map(|(ci, (bi, _))| (bi, ci))
+                .collect();
+            let found_byte = if step == 0
+                && let Some((_, last_col)) = st.search_last_pos
+            {
+                if dir >= 0 {
+                    let from_byte = char_cols
+                        .get(last_col + 1)
+                        .map(|(b, _)| *b)
+                        .unwrap_or(plain.len());
+                    plain
+                        .get(from_byte..)
+                        .and_then(|s| s.find(&query).map(|off| from_byte + off))
+                } else {
+                    let end_byte = char_cols.get(last_col).map(|(b, _)| *b).unwrap_or(0);
+                    plain.get(..end_byte).and_then(|s| s.rfind(&query))
+                }
+            } else if dir >= 0 {
+                plain.find(&query)
+            } else {
+                plain.rfind(&query)
+            };
+            if let Some(byte_pos) = found_byte {
+                let col_start = plain[..byte_pos].chars().count();
+                let q_chars = st.search_query.chars().count().max(1);
+                let col_end = col_start.saturating_add(q_chars - 1);
+                st.search_last_pos = Some((row_idx, col_start));
+                st.search_not_found = false;
+                st.selection = Some(((row_idx, col_start), (row_idx, col_end)));
+                st.copy_cursor = (row_idx, col_start);
+                // Scroll so row_idx is centered in viewport
+                let target_top = row_idx.saturating_sub(snap.rows / 2);
+                let new_scroll = snap
+                    .history
+                    .saturating_sub(target_top)
+                    .min(snap.max_scroll_offset());
+                st.scroll_offset = new_scroll;
+                return;
+            }
+        }
+        st.search_not_found = true;
+    });
+    unsafe {
+        InvalidateRect(hwnd, null(), 0);
+    }
+}
+
+fn update_copy_mode_selection(st: &mut TerminalWinState) {
+    let Ok(view) = st.view.lock() else {
+        return;
+    };
+    let Some(snap) = view.snapshot() else {
+        return;
+    };
+    let max_row = snap.lines.len().saturating_sub(1);
+    let max_col = snap.cols.saturating_sub(1);
+    st.copy_cursor.0 = st.copy_cursor.0.min(max_row);
+    st.copy_cursor.1 = st.copy_cursor.1.min(max_col);
+    let clamped_scroll = st.scroll_offset.min(snap.max_scroll_offset());
+    let vp_top = snap.history.saturating_sub(clamped_scroll);
+    let vp_bot = vp_top + snap.rows.saturating_sub(1);
+    if st.copy_cursor.0 < vp_top {
+        st.scroll_offset = snap
+            .history
+            .saturating_sub(st.copy_cursor.0)
+            .min(snap.max_scroll_offset());
+    } else if st.copy_cursor.0 > vp_bot {
+        let new_top = st.copy_cursor.0.saturating_sub(snap.rows.saturating_sub(1));
+        st.scroll_offset = snap
+            .history
+            .saturating_sub(new_top)
+            .min(snap.max_scroll_offset());
+    }
+    if let Some(anc) = st.copy_anchor {
+        st.selection = Some((anc, st.copy_cursor));
+    } else {
+        st.selection = Some((st.copy_cursor, st.copy_cursor));
     }
 }
 
@@ -1431,6 +1561,58 @@ fn paint_terminal(hwnd: HWND) {
                 );
             }
             View::Connected(_) => {}
+        }
+
+        // 7b. Copy-mode or Search-bar overlay inside viewport
+        let overlay_text = TERM_WINDOWS.with(|map| {
+            let borrow = map.borrow();
+            let st = borrow.get(&(hwnd as isize))?;
+            if st.search_open {
+                let nf = if st.search_not_found {
+                    " [一致なし]"
+                } else {
+                    ""
+                };
+                Some((
+                    true,
+                    format!(
+                        "🔍 検索: {}|{nf}    (Enter:次 / Shift+Enter:前 / Esc:閉)",
+                        st.search_query
+                    ),
+                ))
+            } else if st.copy_mode {
+                let mode_str = if st.copy_anchor.is_some() {
+                    "選択中"
+                } else {
+                    "移動中"
+                };
+                Some((
+                    false,
+                    format!(
+                        "COPY MODE  行{} 列{} ({mode_str})  hjkl/矢印:移動 · v/Space:選択 · /:検索 · y/Enter:コピー · Esc/q:終了",
+                        st.copy_cursor.0 + 1,
+                        st.copy_cursor.1 + 1
+                    ),
+                ))
+            } else {
+                None
+            }
+        });
+        if let Some((is_search, banner_txt)) = overlay_text {
+            draw_vp_banner(
+                mem_dc,
+                vp,
+                inner_pad,
+                ch,
+                font_btn,
+                if is_search {
+                    theme.strong_surface
+                } else {
+                    theme.surface
+                },
+                theme.gold,
+                &banner_txt,
+            );
         }
 
         // 8. Footer status bar (`theme.muted_surface`) + top divider
@@ -2194,6 +2376,198 @@ unsafe extern "system" fn terminal_wnd_proc(
             let vk = wparam as u16;
             let mods = current_modifiers();
 
+            // Ctrl+Shift+F => open/close terminal search bar
+            if mods.ctrl && mods.shift && vk == b'F' as u16 {
+                TERM_WINDOWS.with(|map| {
+                    if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                        st.search_open = !st.search_open;
+                        st.search_not_found = false;
+                        if !st.search_open {
+                            st.search_last_pos = None;
+                        }
+                    }
+                });
+                unsafe {
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                return 0;
+            }
+            // Ctrl+Shift+Space => toggle keyboard copy mode
+            if mods.ctrl && mods.shift && vk == 0x20 {
+                TERM_WINDOWS.with(|map| {
+                    if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                        st.copy_mode = !st.copy_mode;
+                        st.copy_anchor = None;
+                        if st.copy_mode {
+                            if let Ok(v) = st.view.lock()
+                                && let Some(s) = v.snapshot()
+                            {
+                                st.copy_cursor = (
+                                    (s.history + s.cursor_pos.1)
+                                        .min(s.lines.len().saturating_sub(1)),
+                                    s.cursor_pos.0.min(s.cols.saturating_sub(1)),
+                                );
+                            }
+                            update_copy_mode_selection(st);
+                        } else {
+                            st.selection = None;
+                        }
+                    }
+                });
+                unsafe {
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                return 0;
+            }
+
+            // When search bar is open, handle Enter / Backspace / Esc locally
+            let search_active = TERM_WINDOWS.with(|map| {
+                map.borrow()
+                    .get(&(hwnd as isize))
+                    .is_some_and(|st| st.search_open)
+            });
+            if search_active {
+                match vk {
+                    VK_ESCAPE => {
+                        TERM_WINDOWS.with(|map| {
+                            if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                                st.search_open = false;
+                                st.search_not_found = false;
+                            }
+                        });
+                        unsafe {
+                            InvalidateRect(hwnd, null(), 0);
+                        }
+                        return 0;
+                    }
+                    VK_RETURN => {
+                        run_terminal_search(hwnd, if mods.shift { -1 } else { 1 });
+                        return 0;
+                    }
+                    VK_BACK => {
+                        TERM_WINDOWS.with(|map| {
+                            if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                                st.search_query.pop();
+                                st.search_last_pos = None;
+                                st.search_not_found = false;
+                            }
+                        });
+                        run_terminal_search(hwnd, 1);
+                        return 0;
+                    }
+                    _ => return 0,
+                }
+            }
+
+            // When keyboard copy mode is active, handle navigation / selection / copy locally
+            let copy_active = TERM_WINDOWS.with(|map| {
+                map.borrow()
+                    .get(&(hwnd as isize))
+                    .is_some_and(|st| st.copy_mode)
+            });
+            if copy_active {
+                let mut should_copy_exit = false;
+                let mut open_search = false;
+                let mut search_dir: Option<i32> = None;
+                TERM_WINDOWS.with(|map| {
+                    if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                        let page = st.last_rows.saturating_sub(2).max(1) as usize;
+                        let max_row = st
+                            .view
+                            .lock()
+                            .ok()
+                            .and_then(|v| v.snapshot().map(|s| s.lines.len().saturating_sub(1)))
+                            .unwrap_or(0);
+                        let max_col = st.last_cols.saturating_sub(1) as usize;
+                        match vk {
+                            VK_ESCAPE | 0x51 /* Q */ => {
+                                st.copy_mode = false;
+                                st.copy_anchor = None;
+                                st.selection = None;
+                            }
+                            VK_LEFT | 0x48 /* H */ => {
+                                st.copy_cursor.1 = st.copy_cursor.1.saturating_sub(1);
+                                update_copy_mode_selection(st);
+                            }
+                            VK_RIGHT | 0x4C /* L */ => {
+                                st.copy_cursor.1 = (st.copy_cursor.1 + 1).min(max_col);
+                                update_copy_mode_selection(st);
+                            }
+                            VK_UP | 0x4B /* K */ => {
+                                st.copy_cursor.0 = st.copy_cursor.0.saturating_sub(1);
+                                update_copy_mode_selection(st);
+                            }
+                            VK_DOWN | 0x4A /* J */ => {
+                                st.copy_cursor.0 = (st.copy_cursor.0 + 1).min(max_row);
+                                update_copy_mode_selection(st);
+                            }
+                            VK_HOME | 0x30 /* 0 */ => {
+                                st.copy_cursor.1 = 0;
+                                update_copy_mode_selection(st);
+                            }
+                            VK_END => {
+                                st.copy_cursor.1 = max_col;
+                                update_copy_mode_selection(st);
+                            }
+                            VK_PRIOR => {
+                                st.copy_cursor.0 = st.copy_cursor.0.saturating_sub(page);
+                                update_copy_mode_selection(st);
+                            }
+                            VK_NEXT => {
+                                st.copy_cursor.0 = (st.copy_cursor.0 + page).min(max_row);
+                                update_copy_mode_selection(st);
+                            }
+                            0x47 /* G */ => {
+                                st.copy_cursor.0 = if mods.shift { max_row } else { 0 };
+                                st.copy_cursor.1 = 0;
+                                update_copy_mode_selection(st);
+                            }
+                            0x56 /* V */ | 0x20 /* Space */ => {
+                                st.copy_anchor = if st.copy_anchor.is_some() {
+                                    None
+                                } else {
+                                    Some(st.copy_cursor)
+                                };
+                                update_copy_mode_selection(st);
+                            }
+                            0xBF /* / */ => {
+                                open_search = true;
+                            }
+                            0x4E /* N */ => {
+                                search_dir = Some(if mods.shift { -1 } else { 1 });
+                            }
+                            0x59 /* Y */ | VK_RETURN => {
+                                should_copy_exit = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                });
+                if open_search {
+                    TERM_WINDOWS.with(|map| {
+                        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                            st.search_open = true;
+                            st.search_not_found = false;
+                        }
+                    });
+                } else if let Some(d) = search_dir {
+                    run_terminal_search(hwnd, d);
+                } else if should_copy_exit {
+                    let _ = copy_selection_to_clipboard(hwnd);
+                    TERM_WINDOWS.with(|map| {
+                        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                            st.copy_mode = false;
+                            st.copy_anchor = None;
+                            st.selection = None;
+                        }
+                    });
+                }
+                unsafe {
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                return 0;
+            }
+
             // Ctrl+Shift+C => copy active selection
             if mods.ctrl && mods.shift && vk == b'C' as u16 {
                 let _ = copy_selection_to_clipboard(hwnd);
@@ -2303,6 +2677,26 @@ unsafe extern "system" fn terminal_wnd_proc(
             });
 
             if let Some(ch) = ch_opt {
+                let (search_open, copy_mode) = TERM_WINDOWS.with(|map| {
+                    map.borrow()
+                        .get(&(hwnd as isize))
+                        .map(|st| (st.search_open, st.copy_mode))
+                        .unwrap_or((false, false))
+                });
+                if search_open {
+                    TERM_WINDOWS.with(|map| {
+                        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                            st.search_query.push(ch);
+                            st.search_last_pos = None;
+                            st.search_not_found = false;
+                        }
+                    });
+                    run_terminal_search(hwnd, 1);
+                    return 0;
+                }
+                if copy_mode {
+                    return 0;
+                }
                 TERM_WINDOWS.with(|map| {
                     if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
                         let modes = st.view.lock().map(|v| v.input_modes()).unwrap_or_default();

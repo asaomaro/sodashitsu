@@ -1618,10 +1618,101 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const entry = this.registry.get(paneId);
     if (!entry) return;
     const result = entry.copy.apply(cmd);
+    if (cmd.op === "searchStart") {
+      this.openCopySearchOverlay(entry);
+    }
     if (result.copiedText !== undefined) {
       void writeClipboard(result.copiedText).then((ok) => this.view.toast(ok ? "コピーしました" : "コピーできませんでした"));
     }
     if (result.exited) this.keys.setMode("terminal");
+  }
+
+  private openCopySearchOverlay(entry: NonNullable<ReturnType<TerminalRegistry["get"]>>): void {
+    const host = entry.term.element?.parentElement ?? document.body;
+    const existing = host.querySelector<HTMLElement>(".soda-copy-search-overlay");
+    if (existing) {
+      const inp = existing.querySelector<HTMLInputElement>("input");
+      inp?.focus();
+      inp?.select();
+      return;
+    }
+    const bar = document.createElement("div");
+    bar.className = "soda-copy-search-overlay";
+    Object.assign(bar.style, {
+      position: "absolute",
+      top: "8px",
+      right: "16px",
+      zIndex: "60",
+      display: "flex",
+      alignItems: "center",
+      gap: "6px",
+      padding: "5px 8px",
+      borderRadius: "6px",
+      background: "var(--surface, #1e3047)",
+      border: "1px solid var(--accent, #f5c451)",
+      color: "var(--fg, #edf3fa)",
+      fontSize: "12px",
+      boxShadow: "0 4px 14px rgba(0,0,0,0.45)",
+    });
+    const input = document.createElement("input");
+    input.type = "search";
+    input.placeholder = "端末内を検索... (Enter:次 / Shift+Enter:前 / Esc:閉)";
+    Object.assign(input.style, {
+      width: "240px",
+      padding: "3px 6px",
+      fontSize: "12px",
+      borderRadius: "4px",
+      border: "1px solid var(--border, #869bb4)",
+      background: "var(--bg, #172438)",
+      color: "var(--fg, #edf3fa)",
+      outline: "none",
+    });
+    const mkBtn = (label: string, onClick: () => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      Object.assign(b.style, {
+        padding: "2px 7px",
+        fontSize: "11px",
+        borderRadius: "4px",
+        border: "1px solid var(--border, #869bb4)",
+        background: "var(--bg, #172438)",
+        color: "var(--fg, #edf3fa)",
+        cursor: "pointer",
+      });
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onClick();
+      });
+      return b;
+    };
+    const close = () => {
+      bar.remove();
+      entry.term.focus();
+    };
+    input.addEventListener("input", () => {
+      entry.copy.apply({ op: "searchInput", text: input.value });
+    });
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        entry.copy.apply({ op: "searchNext", reverse: e.shiftKey });
+      }
+    });
+    bar.addEventListener("mousedown", (e) => e.stopPropagation());
+    bar.append(
+      input,
+      mkBtn("前へ", () => entry.copy.apply({ op: "searchNext", reverse: true })),
+      mkBtn("次へ", () => entry.copy.apply({ op: "searchNext", reverse: false })),
+      mkBtn("×", close),
+    );
+    if (getComputedStyle(host).position === "static") host.style.position = "relative";
+    host.append(bar);
+    input.focus();
   }
 
   private beginRenamePane(): void {
