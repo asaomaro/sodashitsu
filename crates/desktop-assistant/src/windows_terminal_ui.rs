@@ -56,8 +56,8 @@ use windows_sys::Win32::{
             ShowWindow, SystemParametersInfoW, TranslateMessage, WM_APP, WM_CAPTURECHANGED,
             WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
             WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-            WM_NCHITTEST, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSW,
-            WS_CLIPCHILDREN, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_VISIBLE,
+            WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_SYSKEYDOWN,
+            WNDCLASSW, WS_CLIPCHILDREN, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_VISIBLE,
         },
     },
 };
@@ -607,71 +607,70 @@ fn sync_terminal_size(hwnd: HWND) {
     let cols = ((usable_w / cw) as u16).clamp(terminal_panel::MIN_COLS, terminal_panel::MAX_COLS);
     let rows = ((usable_h / ch) as u16).clamp(terminal_panel::MIN_ROWS, terminal_panel::MAX_ROWS);
 
-    TERM_WINDOWS.with(|map| {
-        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
-            if st.last_cols != cols || st.last_rows != rows {
-                st.last_cols = cols;
-                st.last_rows = rows;
-                let req = ResizeRequest::clamped(
-                    cols,
-                    rows,
-                    usable_w.min(u16::MAX as i32) as u16,
-                    usable_h.min(u16::MAX as i32) as u16,
-                );
-                let _ = st.cmd_tx.try_send(TermCommand::Resize(req));
-                let title = format!("Sodashitsu 端末 - {} ({cols}x{rows})", st.subtitle_base);
-                let tw = wide(&title);
-                unsafe {
-                    SetWindowTextW(st.hwnd, tw.as_ptr());
-                }
-            }
+    let new_title = TERM_WINDOWS.with(|map| {
+        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize))
+            && (st.last_cols != cols || st.last_rows != rows)
+        {
+            st.last_cols = cols;
+            st.last_rows = rows;
+            let req = ResizeRequest::clamped(
+                cols,
+                rows,
+                usable_w.min(u16::MAX as i32) as u16,
+                usable_h.min(u16::MAX as i32) as u16,
+            );
+            let _ = st.cmd_tx.try_send(TermCommand::Resize(req));
+            return Some(format!(
+                "Sodashitsu 端末 - {} ({cols}x{rows})",
+                st.subtitle_base
+            ));
         }
+        None
     });
+    if let Some(title) = new_title {
+        let tw = wide(&title);
+        unsafe {
+            SetWindowTextW(hwnd, tw.as_ptr());
+        }
+    }
 }
 
 fn toggle_maximize(hwnd: HWND) {
     let mut wa: RECT = unsafe { zeroed() };
+    let mut cur: RECT = unsafe { zeroed() };
     unsafe {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut wa as *mut RECT).cast(), 0);
+        GetWindowRect(hwnd, &mut cur);
     }
-    TERM_WINDOWS.with(|map| {
-        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
-            if st.maximized {
-                st.maximized = false;
-                if let Some(rr) = st.restore_rect.take() {
-                    unsafe {
-                        SetWindowPos(
-                            hwnd,
-                            null_mut(),
-                            rr.left,
-                            rr.top,
-                            (rr.right - rr.left).max(400),
-                            (rr.bottom - rr.top).max(300),
-                            0,
-                        );
-                    }
-                }
-            } else {
-                let mut cur: RECT = unsafe { zeroed() };
-                unsafe {
-                    GetWindowRect(hwnd, &mut cur);
-                }
-                st.restore_rect = Some(cur);
-                st.maximized = true;
-                unsafe {
-                    SetWindowPos(
-                        hwnd,
-                        null_mut(),
-                        wa.left,
-                        wa.top,
-                        (wa.right - wa.left).max(640),
-                        (wa.bottom - wa.top).max(420),
-                        0,
-                    );
-                }
-            }
+    let target_pos: Option<(i32, i32, i32, i32)> = TERM_WINDOWS.with(|map| {
+        let mut borrow = map.borrow_mut();
+        let st = borrow.get_mut(&(hwnd as isize))?;
+        if st.maximized {
+            st.maximized = false;
+            st.restore_rect.take().map(|rr| {
+                (
+                    rr.left,
+                    rr.top,
+                    (rr.right - rr.left).max(400),
+                    (rr.bottom - rr.top).max(300),
+                )
+            })
+        } else {
+            st.restore_rect = Some(cur);
+            st.maximized = true;
+            Some((
+                wa.left,
+                wa.top,
+                (wa.right - wa.left).max(640),
+                (wa.bottom - wa.top).max(420),
+            ))
         }
     });
+    if let Some((x, y, w, h)) = target_pos {
+        unsafe {
+            SetWindowPos(hwnd, null_mut(), x, y, w, h, 0);
+        }
+    }
     sync_terminal_size(hwnd);
     unsafe {
         InvalidateRect(hwnd, null(), 0);
@@ -1511,6 +1510,13 @@ unsafe extern "system" fn terminal_wnd_proc(
             }
             HTCLIENT as LRESULT
         }
+        WM_NCLBUTTONDBLCLK => {
+            if wparam as u32 == HTCAPTION {
+                toggle_maximize(hwnd);
+                return 0;
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_LBUTTONDBLCLK => {
             let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
             let scale = dpi_scale(hwnd);
@@ -1588,15 +1594,15 @@ unsafe extern "system" fn terminal_wnd_proc(
                     st.scrollbar_drag = Some(ScrollbarDrag {
                         grab_offset_y: grab,
                     });
-                    unsafe {
-                        SetCapture(hwnd);
-                        InvalidateRect(hwnd, null(), 0);
-                    }
                     return true;
                 }
                 false
             });
             if sb_handled {
+                unsafe {
+                    SetCapture(hwnd);
+                    InvalidateRect(hwnd, null(), 0);
+                }
                 return 0;
             }
 
