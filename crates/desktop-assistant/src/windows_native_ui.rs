@@ -2387,16 +2387,17 @@ pub fn toggle_bubble_window() {
 }
 
 pub fn hide_bubble_window() {
-    UI.with(|cell| {
-        if let Some(ui) = cell.borrow().as_ref()
-            && let Some(b) = ui.bubble.as_ref()
-        {
-            unsafe {
-                ShowWindow(b.edit_host, SW_HIDE);
-                ShowWindow(b.hwnd, SW_HIDE);
-            }
-        }
+    let handles = UI.with(|cell| {
+        let guard = cell.borrow();
+        let b = guard.as_ref()?.bubble.as_ref()?;
+        Some((b.edit_host, b.hwnd))
     });
+    if let Some((edit_host, hwnd)) = handles {
+        unsafe {
+            ShowWindow(edit_host, SW_HIDE);
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
 }
 
 pub fn open_bubble_window() {
@@ -2410,20 +2411,21 @@ pub fn open_bubble_window() {
     reposition_bubble_above_portrait();
     trigger_live_sync_async();
     redraw_bubble();
-    UI.with(|cell| {
-        if let Some(ui) = cell.borrow().as_ref()
-            && let Some(b) = ui.bubble.as_ref()
-        {
-            unsafe {
-                ShowWindow(b.hwnd, SW_SHOW);
-                SetForegroundWindow(b.hwnd);
-                if b.input_rect_in_win.is_some() {
-                    ShowWindow(b.edit_host, SW_SHOW);
-                    SetFocus(b.edit_ctrl);
-                }
+    let handles = UI.with(|cell| {
+        let guard = cell.borrow();
+        let b = guard.as_ref()?.bubble.as_ref()?;
+        Some((b.hwnd, b.edit_host, b.edit_ctrl, b.input_rect_in_win.is_some()))
+    });
+    if let Some((hwnd, edit_host, edit_ctrl, has_input)) = handles {
+        unsafe {
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+            if has_input {
+                ShowWindow(edit_host, SW_SHOW);
+                SetFocus(edit_ctrl);
             }
         }
-    });
+    }
 }
 
 fn create_bubble_window() -> Result<(), AssistantError> {
@@ -2560,22 +2562,21 @@ fn create_bubble_window() -> Result<(), AssistantError> {
 }
 
 fn reposition_bubble_above_portrait() {
-    UI.with(|cell| {
+    let geom = UI.with(|cell| {
         let mut guard = cell.borrow_mut();
-        let Some(ui) = guard.as_mut() else {
-            return;
-        };
+        let ui = guard.as_mut()?;
         let portrait_hwnd = ui.portrait_hwnd;
-        let Some(b) = ui.bubble.as_mut() else {
-            return;
-        };
+        let b = ui.bubble.as_mut()?;
         let (x, y, w, h) =
             compute_bubble_rect(portrait_hwnd, b.normal_width, b.normal_height, b.maximized);
         b.width = w;
         b.height = h;
+        Some((b.hwnd, b.edit_host, b.edit_ctrl, b.input_rect_in_win, x, y, w, h))
+    });
+    if let Some((hwnd, edit_host, edit_ctrl, input_rect, x, y, w, h)) = geom {
         unsafe {
             SetWindowPos(
-                b.hwnd,
+                hwnd,
                 null_mut(),
                 x,
                 y,
@@ -2584,23 +2585,28 @@ fn reposition_bubble_above_portrait() {
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
-        sync_edit_overlay_position(b);
-    });
+        sync_edit_overlay_position_raw(hwnd, edit_host, edit_ctrl, input_rect);
+    }
 }
 
-fn sync_edit_overlay_position(b: &BubbleState) {
-    let visible = unsafe { IsWindowVisible(b.hwnd) != 0 };
-    let Some(r) = b.input_rect_in_win else {
-        unsafe { ShowWindow(b.edit_host, SW_HIDE) };
+fn sync_edit_overlay_position_raw(
+    hwnd: HWND,
+    edit_host: HWND,
+    edit_ctrl: HWND,
+    input_rect_in_win: Option<HitRect>,
+) {
+    let visible = unsafe { IsWindowVisible(hwnd) != 0 };
+    let Some(r) = input_rect_in_win else {
+        unsafe { ShowWindow(edit_host, SW_HIDE) };
         return;
     };
     let mut wr: RECT = unsafe { zeroed() };
-    unsafe { GetWindowRect(b.hwnd, &mut wr) };
+    unsafe { GetWindowRect(hwnd, &mut wr) };
     let sx = wr.left + r.x;
     let sy = wr.top + r.y;
     unsafe {
         SetWindowPos(
-            b.edit_host,
+            edit_host,
             null_mut(),
             sx,
             sy,
@@ -2609,7 +2615,7 @@ fn sync_edit_overlay_position(b: &BubbleState) {
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
         SetWindowPos(
-            b.edit_ctrl,
+            edit_ctrl,
             null_mut(),
             4,
             4,
@@ -2618,7 +2624,7 @@ fn sync_edit_overlay_position(b: &BubbleState) {
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
         if visible {
-            ShowWindow(b.edit_host, SW_SHOW);
+            ShowWindow(edit_host, SW_SHOW);
         }
     }
 }
@@ -2661,16 +2667,12 @@ fn format_markdown_display(raw: &str) -> String {
 }
 
 fn redraw_bubble() {
-    UI.with(|cell| {
+    let overlay = UI.with(|cell| {
         let mut guard = cell.borrow_mut();
-        let Some(ui) = guard.as_mut() else {
-            return;
-        };
+        let ui = guard.as_mut()?;
         let theme = Theme::for_mode(&ui.prefs.appearance);
         let char_id = ui.prefs.character_id.clone();
-        let Some(b) = ui.bubble.as_mut() else {
-            return;
-        };
+        let b = ui.bubble.as_mut()?;
 
         let w = b.width;
         let h = b.height;
@@ -3154,8 +3156,11 @@ fn redraw_bubble() {
         }
 
         unsafe { present_layered(b.hwnd, &canvas, &texts, None) };
-        sync_edit_overlay_position(b);
+        Some((b.hwnd, b.edit_host, b.edit_ctrl, b.input_rect_in_win))
     });
+    if let Some((hwnd, edit_host, edit_ctrl, input_rect)) = overlay {
+        sync_edit_overlay_position_raw(hwnd, edit_host, edit_ctrl, input_rect);
+    }
 }
 
 fn handle_bubble_send() {
@@ -3249,17 +3254,21 @@ unsafe extern "system" fn edit_host_wnd_proc(
     if msg == WM_CTLCOLOREDIT {
         let hdc = wparam as HDC;
         let (fg, bg, brush) = UI.with(|cell| {
-            let guard = cell.borrow();
-            let theme = guard
-                .as_ref()
-                .map(|ui| Theme::for_mode(&ui.prefs.appearance))
-                .unwrap_or_else(Theme::dark);
-            let brush = guard
-                .as_ref()
-                .and_then(|ui| ui.bubble.as_ref())
-                .map(|b| b.edit_bg_brush)
-                .unwrap_or(null_mut());
-            (theme.fg, theme.input, brush)
+            if let Ok(guard) = cell.try_borrow() {
+                let theme = guard
+                    .as_ref()
+                    .map(|ui| Theme::for_mode(&ui.prefs.appearance))
+                    .unwrap_or_else(Theme::dark);
+                let brush = guard
+                    .as_ref()
+                    .and_then(|ui| ui.bubble.as_ref())
+                    .map(|b| b.edit_bg_brush)
+                    .unwrap_or(null_mut());
+                (theme.fg, theme.input, brush)
+            } else {
+                let theme = Theme::dark();
+                (theme.fg, theme.input, null_mut())
+            }
         });
         unsafe {
             SetTextColor(hdc, colorref(fg));
