@@ -305,6 +305,45 @@ impl Service {
         }
     }
 
+    /// Auto-start the desktop assistant on server boot / handoff when persisted `enabled == true`.
+    pub(in crate::runtime) fn ensure_started_on_boot(&self, server_url: &str) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !inner.enabled {
+            return;
+        }
+        Self::poll_child(&mut inner);
+        Self::ensure_voice_worker(&mut inner);
+        if inner.child.is_none() {
+            if let Some((bin, is_windows_exe)) = Self::assistant_binary() {
+                let mut cmd = Command::new(&bin);
+                if is_windows_exe {
+                    if Path::new("/mnt/c").is_dir() {
+                        cmd.current_dir("/mnt/c");
+                    }
+                    cmd.args(["portrait", "--always-on-top", "--url", server_url]);
+                } else {
+                    cmd.args(["portrait", "--live", "--url", server_url]);
+                }
+                match cmd
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    Ok(child) => {
+                        inner.child = Some(child);
+                        inner.last_error = None;
+                    }
+                    Err(e) => {
+                        inner.last_error = Some(format!(
+                            "デスクトップアシスタントを起動できませんでした: {e}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     fn snapshot(&self, can_configure: bool) -> SettingsReply {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::snapshot_inner(&mut inner, can_configure)
@@ -395,7 +434,7 @@ pub(super) async fn get(
     };
     let local = !shared.is_actor()
         && peer.is_some_and(|axum::Extension(peer)| peer.is_local_settings(&headers));
-    let can_configure = local && grant.normal_session();
+    let can_configure = local && grant.check().is_ok();
     Json(shared.assistant_settings.snapshot(can_configure)).into_response()
 }
 
@@ -417,7 +456,7 @@ pub(super) async fn set(
     };
     let local = !shared.is_actor()
         && peer.is_some_and(|axum::Extension(peer)| peer.is_local_settings(&headers));
-    if !local || !grant.normal_session() {
+    if !local || grant.check().is_err() {
         return http::failure(StatusCode::FORBIDDEN);
     }
     match shared.assistant_settings.set_enabled(

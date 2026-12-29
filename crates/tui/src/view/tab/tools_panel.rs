@@ -593,7 +593,21 @@ impl PanelState {
                     }
                 }
                 ToolsPanelKind::Settings => {
-                    if body_row >= 2 {
+                    if body_row == 0 {
+                        // Clickable section bar: `セクション (←/→・h/l): [端末版・表示]  テーマ(17種) ...`
+                        let lx = mouse.x.saturating_sub(main.column + 2);
+                        let mut cur = display_width("セクション (←/→・h/l): ");
+                        for (i, sec) in SETTINGS_SECTIONS.iter().enumerate() {
+                            let seg_w = display_width(sec) + 2; // `[sec]` or ` sec `
+                            if lx >= cur && lx < cur + seg_w {
+                                self.settings_section = i;
+                                self.selected = 0;
+                                self.scroll = 0;
+                                break;
+                            }
+                            cur += seg_w + 1; // joined by single space
+                        }
+                    } else if body_row >= 2 {
                         let idx = body_row - 2;
                         if idx < self.settings_row_count() {
                             self.selected = idx;
