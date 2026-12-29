@@ -305,8 +305,25 @@ impl Service {
         }
     }
 
+    pub(in crate::runtime) fn is_enabled(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).enabled
+    }
+
+    fn wslenv_with_soda_session() -> String {
+        match std::env::var("WSLENV") {
+            Ok(existing) if !existing.trim().is_empty() => {
+                format!("{existing}:SODA_SESSION/w")
+            }
+            _ => "SODA_SESSION/w".to_owned(),
+        }
+    }
+
     /// Auto-start the desktop assistant on server boot / handoff when persisted `enabled == true`.
-    pub(in crate::runtime) fn ensure_started_on_boot(&self, server_url: &str) {
+    pub(in crate::runtime) fn ensure_started_on_boot(
+        &self,
+        server_url: &str,
+        session_secret: &str,
+    ) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if !inner.enabled {
             return;
@@ -320,9 +337,12 @@ impl Service {
                     if Path::new("/mnt/c").is_dir() {
                         cmd.current_dir("/mnt/c");
                     }
-                    cmd.args(["portrait", "--always-on-top", "--url", server_url]);
+                    cmd.args(["portrait", "--always-on-top", "--url", server_url])
+                        .env("SODA_SESSION", session_secret)
+                        .env("WSLENV", Self::wslenv_with_soda_session());
                 } else {
-                    cmd.args(["portrait", "--live", "--url", server_url]);
+                    cmd.args(["portrait", "--live", "--url", server_url])
+                        .env("SODA_SESSION", session_secret);
                 }
                 match cmd
                     .stdin(Stdio::null())
@@ -376,7 +396,7 @@ impl Service {
                         }
                         cmd.args(["portrait", "--always-on-top", "--url", server_url])
                             .env("SODA_SESSION", session_secret)
-                            .env("WSLENV", "SODA_SESSION/u");
+                            .env("WSLENV", Self::wslenv_with_soda_session());
                     } else {
                         cmd.args(["portrait", "--live", "--url", server_url])
                             .env("SODA_SESSION", session_secret);

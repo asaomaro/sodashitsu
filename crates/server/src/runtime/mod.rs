@@ -414,7 +414,6 @@ impl Server {
             .await
             .map_err(|_| Error::Bind)?;
         let address = listener.local_addr().map_err(|_| Error::Bind)?;
-        assistant_settings.ensure_started_on_boot(&format!("http://{address}"));
         #[cfg(target_os = "linux")]
         let invocation_endpoint = pane_invocation::Endpoint::bind()?;
         let document = files.initialize_domain(existing).await?;
@@ -427,6 +426,23 @@ impl Server {
         };
         if clients.status() != Status::Running || auth.health() != Health::Ready {
             return Err(Error::Persistence);
+        }
+        if assistant_settings.is_enabled() {
+            let assistant_url = if address.ip().is_unspecified() {
+                format!("http://127.0.0.1:{}", address.port())
+            } else {
+                format!("http://{address}")
+            };
+            if let Ok(Reply::Session { session_id }) = auth_command(
+                &auth,
+                Command::IssueSession {
+                    expected_version: None,
+                },
+            )
+            .await
+            {
+                assistant_settings.ensure_started_on_boot(&assistant_url, session_id.expose());
+            }
         }
         #[cfg(target_os = "linux")]
         let invocation_name = Some(invocation_endpoint.name().to_owned());
