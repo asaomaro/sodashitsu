@@ -1688,6 +1688,9 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     };
     const close = () => {
       bar.remove();
+      if (this.view.mode !== "copy") {
+        this.keys.setMode("terminal");
+      }
       entry.term.focus();
     };
     input.addEventListener("input", () => {

@@ -291,10 +291,6 @@ export class KeyInputController {
         return this.dispatch({ kind: "action", action: { type: "enterMode", mode: "copy" } }, paneId);
       }
       if (ev.code === "KeyF") {
-        if (this.router.mode !== "copy") {
-          this.router.setMode("copy");
-          this.dispatch({ kind: "action", action: { type: "enterMode", mode: "copy" } }, paneId);
-        }
         return this.dispatch({ kind: "action", action: { type: "copy", cmd: { op: "searchStart", dir: 1 } } }, paneId);
       }
     }
