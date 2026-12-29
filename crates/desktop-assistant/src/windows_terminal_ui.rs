@@ -85,6 +85,21 @@ unsafe extern "system" {
     fn ImmReleaseContext(hwnd: HWND, himc: *mut core::ffi::c_void) -> i32;
 }
 
+const CF_UNICODETEXT: u32 = 13;
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn OpenClipboard(hwnd_new_owner: HWND) -> i32;
+    fn CloseClipboard() -> i32;
+    fn GetClipboardData(u_format: u32) -> *mut core::ffi::c_void;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GlobalLock(h_mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    fn GlobalUnlock(h_mem: *mut core::ffi::c_void) -> i32;
+}
+
 const TERM_CLASS: &str = "SodashitsuNativeTerminalWindow";
 const WM_APP_TERM_UPDATE: u32 = WM_APP + 42;
 
@@ -366,16 +381,31 @@ fn create_ui_font(px_height: i32, bold: bool) -> *mut core::ffi::c_void {
 }
 
 fn read_clipboard_text() -> Option<String> {
-    let out = Command::new("powershell.exe")
-        .creation_flags(0x0800_0000)
-        .args(["-NoProfile", "-Command", "Get-Clipboard -Raw"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+    unsafe {
+        if OpenClipboard(null_mut()) == 0 {
+            return None;
+        }
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        let result = if !handle.is_null() {
+            let ptr = GlobalLock(handle) as *const u16;
+            if !ptr.is_null() {
+                let mut len = 0usize;
+                while len < 1_048_576 && *ptr.add(len) != 0 {
+                    len += 1;
+                }
+                let slice = std::slice::from_raw_parts(ptr, len);
+                let text = String::from_utf16_lossy(slice);
+                GlobalUnlock(handle);
+                if text.is_empty() { None } else { Some(text) }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        CloseClipboard();
+        result
     }
-    let s = String::from_utf8_lossy(&out.stdout).to_string();
-    if s.is_empty() { None } else { Some(s) }
 }
 
 fn read_clipboard_image_png() -> Option<Vec<u8>> {
@@ -2114,27 +2144,33 @@ fn send_paste_to_terminal(hwnd: HWND) {
     let Some((cmd_tx, modes)) = cmd_tx_and_modes else {
         return;
     };
-    if let Some(png_bytes) = read_clipboard_image_png() {
-        set_status_toast(hwnd, "クリップボード画像を送信中...");
-        let _ = cmd_tx.try_send(TermCommand::UploadClipboardImage(png_bytes));
+    // Prefer clipboard text first (instant native CF_UNICODETEXT); only fall back to image upload
+    // when clipboard contains no text.
+    if let Some(text) = read_clipboard_text() {
+        let bytes = encode_paste(&text, modes.bracketed_paste);
+        if !bytes.is_empty() {
+            TERM_WINDOWS.with(|map| {
+                if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                    st.scroll_offset = 0;
+                    st.selection = None;
+                }
+            });
+            let _ = cmd_tx.try_send(TermCommand::Input(bytes));
+            unsafe {
+                InvalidateRect(hwnd, null(), 0);
+            }
+        }
         return;
     }
-    let Some(text) = read_clipboard_text() else {
-        return;
-    };
-    TERM_WINDOWS.with(|map| {
-        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
-            let bytes = encode_paste(&text, modes.bracketed_paste);
-            if !bytes.is_empty() {
-                st.scroll_offset = 0;
-                st.selection = None;
-                let _ = st.cmd_tx.try_send(TermCommand::Input(bytes));
+    let hwnd_raw = hwnd as usize;
+    std::thread::spawn(move || {
+        if let Some(png_bytes) = read_clipboard_image_png() {
+            let _ = cmd_tx.blocking_send(TermCommand::UploadClipboardImage(png_bytes));
+            unsafe {
+                PostMessageW(hwnd_raw as HWND, WM_APP_TERM_UPDATE, 0, 0);
             }
         }
     });
-    unsafe {
-        InvalidateRect(hwnd, null(), 0);
-    }
 }
 
 fn handle_dropped_files(hwnd: HWND, hdrop: HDROP) {
