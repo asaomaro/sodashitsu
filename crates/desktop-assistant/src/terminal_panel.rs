@@ -8,7 +8,6 @@
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sodashitsu_domain::SessionDocument;
 use sodashitsu_management_client::loopback::{self, HttpError, Loopback, WebSocket};
 use sodashitsu_protocol::pane_invocation::parse_id;
 use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
@@ -885,7 +884,7 @@ impl ProjectionAssembler {
 enum SessionFault {
     Unauthorized,
     StaleRun,
-    Protocol,
+    Protocol(String),
     Transport,
 }
 
@@ -893,7 +892,8 @@ impl From<loopback::Error> for SessionFault {
     fn from(err: loopback::Error) -> Self {
         match err {
             loopback::Error::Unauthorized => Self::Unauthorized,
-            loopback::Error::Address | loopback::Error::Protocol => Self::Protocol,
+            loopback::Error::Address => Self::Protocol("loopback_address".to_owned()),
+            loopback::Error::Protocol => Self::Protocol("ws_upgrade_protocol".to_owned()),
             loopback::Error::Transport => Self::Transport,
         }
     }
@@ -910,14 +910,33 @@ impl From<HttpError> for SessionFault {
     }
 }
 
-fn workspace_owns_pane(doc: &SessionDocument, workspace_id: Uuid, pane_id: Uuid) -> bool {
-    doc.snapshot().workspaces.iter().any(|ws| {
-        ws.id == workspace_id
+fn json_workspace_owns_pane(state_val: &Value, workspace_id: Uuid, pane_id: Uuid) -> Option<bool> {
+    let workspaces = state_val
+        .get("snapshot")
+        .and_then(|s| s.get("workspaces"))
+        .or_else(|| state_val.get("workspaces"))
+        .and_then(Value::as_array)?;
+    let ws_str = workspace_id.to_string();
+    let pane_str = pane_id.to_string();
+    let owned = workspaces.iter().any(|ws| {
+        ws.get("id").and_then(Value::as_str) == Some(ws_str.as_str())
             && ws
-                .tabs
-                .iter()
-                .any(|tab| tab.panes.iter().any(|pane| pane.id == pane_id))
-    })
+                .get("tabs")
+                .and_then(Value::as_array)
+                .is_some_and(|tabs| {
+                    tabs.iter().any(|tab| {
+                        tab.get("panes")
+                            .and_then(Value::as_array)
+                            .is_some_and(|panes| {
+                                panes.iter().any(|pane| {
+                                    pane.get("id").and_then(Value::as_str)
+                                        == Some(pane_str.as_str())
+                                })
+                            })
+                    })
+                })
+    });
+    Some(owned)
 }
 
 async fn verify_pane_run(
@@ -929,8 +948,8 @@ async fn verify_pane_run(
     let resp = endpoint.api_get(session, &path).await?;
     match resp.status.as_u16() {
         200 => {
-            let value: Value =
-                serde_json::from_slice(&resp.body).map_err(|_| SessionFault::Protocol)?;
+            let value: Value = serde_json::from_slice(&resp.body)
+                .map_err(|e| SessionFault::Protocol(format!("pane_status_json:{e}")))?;
             let status = value.get("status").and_then(Value::as_str);
             let run = value
                 .get("run_id")
@@ -969,7 +988,7 @@ async fn read_ws_text(socket: &mut WebSocket) -> Result<String, SessionFault> {
             Some(Ok(Message::Close(_))) | Some(Err(_)) | None => {
                 return Err(SessionFault::Transport);
             }
-            Some(Ok(_)) => return Err(SessionFault::Protocol),
+            Some(Ok(_)) => return Err(SessionFault::Protocol("ws_non_text_frame".to_owned())),
         }
     }
 }
@@ -985,21 +1004,26 @@ async fn open_and_subscribe(
     let welcome_text = timeout(HANDSHAKE_TIME, read_ws_text(&mut socket))
         .await
         .map_err(|_| SessionFault::Transport)??;
-    let welcome: Value = serde_json::from_str(&welcome_text).map_err(|_| SessionFault::Protocol)?;
+    let welcome: Value = serde_json::from_str(&welcome_text)
+        .map_err(|e| SessionFault::Protocol(format!("welcome_json:{e}")))?;
     if welcome["event"] != "welcome" {
-        return Err(SessionFault::Protocol);
+        return Err(SessionFault::Protocol(format!(
+            "welcome_event:{}",
+            welcome["event"]
+        )));
     }
     let connection_id = welcome["connection_id"]
         .as_str()
         .and_then(parse_id)
-        .ok_or(SessionFault::Protocol)?;
+        .ok_or_else(|| SessionFault::Protocol("welcome_connection_id".to_owned()))?;
 
     // Verify workspace owns pane via state_read.
     send_ws_json(&mut socket, json!({"id": 1, "method": "state_read"})).await?;
     let state_reply = timeout(HANDSHAKE_TIME, async {
         loop {
             let text = read_ws_text(&mut socket).await?;
-            let val: Value = serde_json::from_str(&text).map_err(|_| SessionFault::Protocol)?;
+            let val: Value = serde_json::from_str(&text)
+                .map_err(|e| SessionFault::Protocol(format!("state_json:{e}")))?;
             if val.get("event").is_some() {
                 continue;
             }
@@ -1014,10 +1038,12 @@ async fn open_and_subscribe(
     if state_reply["error"]["code"] == "authentication_required" {
         return Err(SessionFault::Unauthorized);
     }
-    let result_val = state_reply.get("result").ok_or(SessionFault::Protocol)?;
-    let state_bytes = serde_json::to_vec(result_val).map_err(|_| SessionFault::Protocol)?;
-    let doc = SessionDocument::parse(&state_bytes).map_err(|_| SessionFault::Protocol)?;
-    if !workspace_owns_pane(&doc, target.workspace_id, target.pane_id) {
+    let result_val = state_reply.get("result").ok_or_else(|| {
+        SessionFault::Protocol(format!("state_no_result:{}", state_reply["error"]))
+    })?;
+    let owned = json_workspace_owns_pane(result_val, target.workspace_id, target.pane_id)
+        .ok_or_else(|| SessionFault::Protocol("state_missing_workspaces".to_owned()))?;
+    if !owned {
         return Err(SessionFault::StaleRun);
     }
 
@@ -1038,7 +1064,8 @@ async fn open_and_subscribe(
     let sub_reply = timeout(HANDSHAKE_TIME, async {
         loop {
             let text = read_ws_text(&mut socket).await?;
-            let val: Value = serde_json::from_str(&text).map_err(|_| SessionFault::Protocol)?;
+            let val: Value = serde_json::from_str(&text)
+                .map_err(|e| SessionFault::Protocol(format!("sub_json:{e}")))?;
             if val.get("event").is_some() {
                 continue;
             }
@@ -1090,10 +1117,10 @@ pub async fn follow(
             updates.send_replace(View::StaleRun);
             return;
         }
-        Err(SessionFault::Protocol) => {
-            updates.send_replace(View::Disconnected(
-                "サーバーの応答形式を確認できませんでした".to_owned(),
-            ));
+        Err(SessionFault::Protocol(reason)) => {
+            updates.send_replace(View::Disconnected(format!(
+                "サーバーの応答形式を確認できませんでした ({reason})"
+            )));
             return;
         }
         Err(SessionFault::Transport) => {
@@ -1177,9 +1204,11 @@ pub async fn follow(
                             Some("state_changed") => {
                                 if let Ok(val) = serde_json::from_str::<Value>(text_str)
                                     && let Some(state_val) = val.get("state")
-                                    && let Ok(bytes) = serde_json::to_vec(state_val)
-                                    && let Ok(doc) = SessionDocument::parse(&bytes)
-                                    && !workspace_owns_pane(&doc, target.workspace_id, target.pane_id)
+                                    && json_workspace_owns_pane(
+                                        state_val,
+                                        target.workspace_id,
+                                        target.pane_id,
+                                    ) == Some(false)
                                 {
                                     updates.send_replace(View::StaleRun);
                                     return;
