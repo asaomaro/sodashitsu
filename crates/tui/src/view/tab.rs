@@ -6991,7 +6991,9 @@ impl Viewer<'_> {
         let pane_update = pending.filter(|_| {
             matches!(
                 mode,
-                graphics::GraphicsMode::Kitty | graphics::GraphicsMode::Text
+                graphics::GraphicsMode::Kitty
+                    | graphics::GraphicsMode::HalfBlock
+                    | graphics::GraphicsMode::Text
             ) && !terminal.has_sixel()
         });
         let mut bodies = Vec::new();

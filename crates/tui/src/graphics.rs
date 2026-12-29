@@ -456,6 +456,7 @@ fn decode_png(data: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
 pub(crate) enum GraphicsMode {
     Text,
     Markers,
+    HalfBlock,
     Kitty,
     Sixel {
         cell_width: usize,
@@ -554,7 +555,23 @@ pub(crate) fn plan(
                             valid && covered.into_iter().all(|cell| cell)
                         };
                     let mut output = None;
-                    if full {
+                    if matches!(mode, GraphicsMode::HalfBlock) {
+                        if let Some(png) = &asset.png {
+                            if let Some(encoded) = half_block_spans(
+                                png,
+                                body.area.column,
+                                body.area.row,
+                                asset.cols,
+                                asset.rows,
+                                &spans,
+                                &mut work,
+                            ) {
+                                if plan.output.len() + encoded.len() <= OUTPUT_LIMIT {
+                                    output = Some(encoded);
+                                }
+                            }
+                        }
+                    } else if full {
                         if let Some(png) = &asset.png {
                             let absx = body.area.column + x as usize;
                             let absy = body.area.row + y as usize;
@@ -604,7 +621,9 @@ pub(crate) fn plan(
                                         }
                                     }
                                 }
-                                GraphicsMode::Text | GraphicsMode::Markers => {}
+                                GraphicsMode::Text
+                                | GraphicsMode::Markers
+                                | GraphicsMode::HalfBlock => {}
                             }
                         }
                     }
@@ -638,6 +657,112 @@ pub(crate) fn plan(
     }
     plan
 }
+fn sample_region_rgb(
+    rgba: &[u8],
+    sw: usize,
+    sh: usize,
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+) -> Option<(u8, u8, u8)> {
+    let x1 = x1.max(x0 + 1).min(sw);
+    let y1 = y1.max(y0 + 1).min(sh);
+    let (mut r_sum, mut g_sum, mut b_sum, mut opaque, mut total) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    for yy in y0..y1 {
+        for xx in x0..x1 {
+            let idx = (yy * sw + xx) * 4;
+            total += 1;
+            if rgba[idx + 3] >= 128 {
+                r_sum += u64::from(rgba[idx]);
+                g_sum += u64::from(rgba[idx + 1]);
+                b_sum += u64::from(rgba[idx + 2]);
+                opaque += 1;
+            }
+        }
+    }
+    if opaque * 2 >= total && opaque > 0 {
+        Some((
+            (r_sum / opaque) as u8,
+            (g_sum / opaque) as u8,
+            (b_sum / opaque) as u8,
+        ))
+    } else {
+        None
+    }
+}
+
+fn half_block_spans(
+    png: &ChargedPng,
+    area_col: usize,
+    area_row: usize,
+    cols: usize,
+    rows: usize,
+    spans: &[(usize, usize, usize, usize, usize)],
+    work: &mut usize,
+) -> Option<String> {
+    if cols == 0 || rows == 0 || spans.is_empty() {
+        return None;
+    }
+    let (sw, sh, rgba) = decode_png(&png.normalized)?;
+    let total_cells: usize = spans.iter().map(|s| s.2).sum();
+    *work = work.checked_add(total_cells.checked_mul(4)?.max(1))?;
+    if *work > WORK_LIMIT {
+        return None;
+    }
+    let mut ordered = spans.to_vec();
+    ordered.sort_by_key(|&(col, row, _, _, _)| (row, col));
+    let mut out = String::with_capacity(total_cells * 16);
+    let v_steps = rows.checked_mul(2)?;
+    for (col, row, len, sx, sy) in ordered {
+        screen::position(&mut out, area_col + col, area_row + row);
+        let mut last_fg: Option<Option<(u8, u8, u8)>> = None;
+        let mut last_bg: Option<Option<(u8, u8, u8)>> = None;
+        let ty0 = (sy * 2) * sh / v_steps;
+        let ty1 = (sy * 2 + 1) * sh / v_steps;
+        let by0 = ty1.min(sh.saturating_sub(1));
+        let by1 = (sy * 2 + 2) * sh / v_steps;
+        for dx in 0..len {
+            let cx = sx + dx;
+            let x0 = cx * sw / cols;
+            let x1 = (cx + 1) * sw / cols;
+            let top = sample_region_rgb(&rgba, sw, sh, x0, x1, ty0, ty1);
+            let bot = sample_region_rgb(&rgba, sw, sh, x0, x1, by0, by1);
+            let (fg, bg, ch) = match (top, bot) {
+                (Some(t), Some(b)) if t == b => (None, Some(t), ' '),
+                (Some(t), Some(b)) => (Some(t), Some(b), '▀'),
+                (Some(t), None) => (Some(t), None, '▀'),
+                (None, Some(b)) => (Some(b), None, '▄'),
+                (None, None) => (None, None, ' '),
+            };
+            if ch != ' ' && last_fg != Some(fg) {
+                match fg {
+                    Some((r, g, b)) => {
+                        let _ = write!(out, "\x1b[38;2;{r};{g};{b}m");
+                    }
+                    None => out.push_str("\x1b[39m"),
+                }
+                last_fg = Some(fg);
+            }
+            if last_bg != Some(bg) {
+                match bg {
+                    Some((r, g, b)) => {
+                        let _ = write!(out, "\x1b[48;2;{r};{g};{b}m");
+                    }
+                    None => out.push_str("\x1b[49m"),
+                }
+                last_bg = Some(bg);
+            }
+            out.push(ch);
+        }
+        out.push_str("\x1b[0m");
+        if out.len() > 512 * 1024 {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 fn kitty(png: &ChargedPng, id: u32, x: usize, y: usize, cols: usize, rows: usize) -> String {
     let data = STANDARD.encode(&png.normalized);
     let mut out = String::new();
@@ -879,6 +1004,38 @@ mod tests {
         assert!(out.contains("#224;2;100;0;0"));
         assert!(!out.contains("#3;2;"));
         assert!(sixel(&image, 0, 0, 1025, 1, 1, 1, &mut work).is_none());
+    }
+    #[test]
+    fn half_block_renders_truecolor_cells_and_transparency() {
+        let budget = Arc::new(GraphicsBudget::new());
+        let mut bytes = vec![];
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            // Row 0: red, transparent; Row 1: blue, transparent
+            writer
+                .write_image_data(&[
+                    255, 0, 0, 255, 0, 0, 0, 0, //
+                    0, 0, 255, 255, 0, 0, 0, 0,
+                ])
+                .unwrap();
+            writer.finish().unwrap();
+        }
+        let charge = budget.reserve(bytes.len() * 2, false).unwrap();
+        let image = ChargedPng {
+            source: bytes.clone().into_boxed_slice(),
+            normalized: bytes.into_boxed_slice(),
+            _charge: charge,
+        };
+        let mut work = 0;
+        let out = half_block_spans(&image, 2, 3, 2, 1, &[(0, 0, 2, 0, 0)], &mut work).unwrap();
+        assert!(out.contains("\x1b[4;3H"));
+        assert!(out.contains("\x1b[38;2;255;0;0m"));
+        assert!(out.contains("\x1b[48;2;0;0;255m"));
+        assert!(out.contains('▀'));
+        assert!(out.ends_with("\x1b[0m"));
     }
 }
 

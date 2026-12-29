@@ -383,6 +383,11 @@ impl Terminal {
             if !self.probe_images(prefixed, decoder.as_deref_mut()).await? {
                 return Ok(Entered::Quit);
             }
+        } else if std::env::var("SODA_TUI_IMAGES")
+            .ok()
+            .is_none_or(|v| v.is_empty() || v == "auto" || v == "halfblock")
+        {
+            *self.image_mode.lock().unwrap() = GraphicsMode::HalfBlock;
         }
         if workspace_mouse && let Some(input) = decoder.as_deref_mut() {
             if !self.acquire_mouse(input).await? {
@@ -590,7 +595,18 @@ impl Terminal {
         mut decoder: Option<&mut Decoder>,
     ) -> io::Result<bool> {
         let interactive = decoder.is_some();
+        let setting = std::env::var("SODA_TUI_IMAGES").unwrap_or_default();
+        if setting == "off" {
+            return Ok(true);
+        }
+        if setting == "halfblock" {
+            *self.image_mode.lock().unwrap() = GraphicsMode::HalfBlock;
+            return Ok(true);
+        }
         let Some(kind) = image_candidate() else {
+            if setting.is_empty() || setting == "auto" {
+                *self.image_mode.lock().unwrap() = GraphicsMode::HalfBlock;
+            }
             return Ok(true);
         };
         let Some(size) = self.real_size()? else {
@@ -651,6 +667,11 @@ impl Terminal {
                 }
                 break;
             }
+        }
+        if matches!(*self.image_mode.lock().unwrap(), GraphicsMode::Text)
+            && (setting.is_empty() || setting == "auto" || setting == "sixel")
+        {
+            *self.image_mode.lock().unwrap() = GraphicsMode::HalfBlock;
         }
         Ok(true)
     }
