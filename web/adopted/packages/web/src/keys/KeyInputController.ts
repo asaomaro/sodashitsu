@@ -272,6 +272,11 @@ export class KeyInputController {
     }
     if (this.imagePaste?.keyEvent?.(paneId,ev,term)) return false;
     if (isManualPasteShortcut(ev)) {
+      const clip = (globalThis.navigator as { clipboard?: { read?: unknown; readText?: unknown } } | undefined)?.clipboard;
+      if (typeof clip?.read !== "function" && typeof clip?.readText !== "function") {
+        // HTTP / 非セキュア環境では navigator.clipboard が使えないため、ブラウザ標準の paste イベントへ委ねる
+        return true;
+      }
       if (this.imagePaste) {
         this.imagePaste.pasteClipboard(paneId); // テキストが無く画像があれば画像も（20260927-clipboard-image-paste）
         return false;

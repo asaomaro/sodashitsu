@@ -95,28 +95,29 @@ export async function readClipboardImage(n?: ClipboardNavigator): Promise<Blob |
  */
 export async function readClipboardForPaste(n?: ClipboardNavigator): Promise<ClipboardContent> {
   const { clipboard } = nav(n);
-  if (typeof clipboard?.read !== "function") {
-    if (typeof clipboard?.readText !== "function") return null;
-    try {
-      const text = await clipboard.readText();
-      return text ? { kind: "text", text } : null;
-    } catch {
-      return null;
+  if (typeof clipboard?.read === "function") {
+    const items = await readItems(n);
+    if (items) {
+      for (const item of items) {
+        if (!item.types.includes("text/plain")) continue;
+        try {
+          const text = await (await item.getType("text/plain")).text();
+          if (text) return { kind: "text", text };
+        } catch {
+          // 画像・readText を試す
+        }
+      }
+      const blob = await imageFromItems(items);
+      if (blob) return { kind: "image", blob };
     }
   }
-  const items = await readItems(n);
-  if (!items) return null;
-  for (const item of items) {
-    if (!item.types.includes("text/plain")) continue;
-    try {
-      const text = await (await item.getType("text/plain")).text();
-      if (text) return { kind: "text", text };
-    } catch {
-      // 画像を試す
-    }
+  if (typeof clipboard?.readText !== "function") return null;
+  try {
+    const text = await clipboard.readText();
+    return text ? { kind: "text", text } : null;
+  } catch {
+    return null;
   }
-  const blob = await imageFromItems(items);
-  return blob ? { kind: "image", blob } : null;
 }
 
 /**

@@ -214,6 +214,7 @@ export class MouseBridge {
   private handleMouseUp(): void {
     if (!this.opts.term.hasSelection()) return;
     const text = this.opts.term.getSelection();
+    if (!text || !text.trim()) return;
     void this.writeClipboardImpl(text).then((ok) => {
       if (ok) this.opts.ui.toast("コピーしました");
       else this.opts.ui.toast("コピーできませんでした");
