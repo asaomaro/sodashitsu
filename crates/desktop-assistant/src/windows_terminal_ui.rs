@@ -1,9 +1,9 @@
 //! Native Win32 interactive Agent Terminal Window (zero WebView2 / Chromium).
 //!
-//! Connects directly to `soda serve`'s authenticated local management WebSocket
-//! via [`crate::terminal_panel::follow`], renders the live styled cell grid in a
-//! double-buffered, DPI-aware GDI window, forwards keyboard/paste input via VT
-//! encoding, supports mouse-wheel scrollback, and resizes cleanly with the window.
+//! Styled to match the other Sodashitsu Desktop Assistant native windows (frameless
+//! theme-aware dark navy / 19-color-theme chrome, gold accent header badge, rounded
+//! action buttons, interactive scrollbar, 8-edge resize, and drag-move header) while
+//! rendering the live styled cell grid from [`crate::terminal_panel::follow`].
 #![cfg(target_os = "windows")]
 
 use crate::{
@@ -12,6 +12,7 @@ use crate::{
         TerminalSnapshot, View, encode_key, encode_paste,
     },
     windows_assistant::AssistantError,
+    windows_native_ui::{TerminalChromeTheme, current_terminal_chrome_theme, open_url_in_browser},
 };
 use sodashitsu_management_client::loopback::Loopback;
 use sodashitsu_protocol::pane_invocation::parse_id;
@@ -28,43 +29,92 @@ use std::{
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 use windows_sys::Win32::{
-    Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::{
         BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
-        CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush, DEFAULT_CHARSET, DeleteDC,
-        DeleteObject, EndPaint, FF_MODERN, FIXED_PITCH, FW_BOLD, FW_NORMAL, FillRect,
-        GetTextMetricsW, InvalidateRect, LineTo, MoveToEx, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
-        PS_SOLID, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT,
-        TextOutW,
+        CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush, DEFAULT_CHARSET,
+        DEFAULT_PITCH, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE,
+        DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FF_MODERN, FF_SWISS, FIXED_PITCH,
+        FW_BOLD, FW_NORMAL, FillRect, GetDC, GetTextMetricsW, InvalidateRect, LineTo, MoveToEx,
+        OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, ReleaseDC, RoundRect, SRCCOPY, ScreenToClient,
+        SelectObject, SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT, TextOutW,
     },
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::{
-            GetKeyState, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F12,
-            VK_HOME, VK_INSERT, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT,
-            VK_TAB, VK_UP,
+            GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN,
+            VK_END, VK_ESCAPE, VK_F1, VK_F12, VK_HOME, VK_INSERT, VK_LEFT, VK_MENU, VK_NEXT,
+            VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
         },
         WindowsAndMessaging::{
             CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
-            DispatchMessageW, GetClientRect, GetMessageW, IDC_IBEAM, LoadCursorW, MSG,
-            PostMessageW, PostQuitMessage, RegisterClassW, SPI_GETWORKAREA, SW_SHOW,
-            SetForegroundWindow, SetWindowTextW, ShowWindow, SystemParametersInfoW,
-            TranslateMessage, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
-            WM_KEYDOWN, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSW,
-            WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+            DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, GetWindowRect, HTBOTTOM,
+            HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
+            HTTOPRIGHT, IDC_ARROW, LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+            SPI_GETWORKAREA, SW_SHOW, SetForegroundWindow, SetWindowPos, SetWindowTextW,
+            ShowWindow, SystemParametersInfoW, TranslateMessage, WM_APP, WM_CAPTURECHANGED,
+            WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
+            WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+            WM_NCHITTEST, WM_PAINT, WM_RBUTTONDOWN, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSW,
+            WS_CLIPCHILDREN, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_VISIBLE,
         },
     },
 };
 
 const TERM_CLASS: &str = "SodashitsuNativeTerminalWindow";
 const WM_APP_TERM_UPDATE: u32 = WM_APP + 42;
-const PAD_DIP: i32 = 10;
+
+// Layout constants in logical DIPs (matching Bubble / Settings / Tools windows)
+const HEADER_H_DIP: i32 = 48;
+const FOOTER_H_DIP: i32 = 24;
+const OUTER_PAD_DIP: i32 = 10;
+const INNER_PAD_DIP: i32 = 8;
+const SCROLLBAR_W_DIP: i32 = 10;
+const RESIZE_EDGE_DIP: i32 = 6;
 const BASE_FONT_DIP: i32 = 15;
+const MIN_WIN_W_DIP: i32 = 520;
+const MIN_WIN_H_DIP: i32 = 340;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeaderAction {
+    Paste,
+    OpenBrowser,
+    Maximize,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct PxRect {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+impl PxRect {
+    fn contains(self, px: i32, py: i32) -> bool {
+        px >= self.x && px < self.x + self.w && py >= self.y && py < self.y + self.h
+    }
+    fn to_win_rect(self) -> RECT {
+        RECT {
+            left: self.x,
+            top: self.y,
+            right: self.x + self.w,
+            bottom: self.y + self.h,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ScrollbarDrag {
+    grab_offset_y: i32,
+}
 
 struct TerminalWinState {
     hwnd: HWND,
-    title_base: String,
+    server_url: String,
+    subtitle_base: String,
     view: Arc<Mutex<View>>,
     cmd_tx: mpsc::Sender<TermCommand>,
     stop_tx: Option<oneshot::Sender<()>>,
@@ -73,6 +123,13 @@ struct TerminalWinState {
     last_rows: u16,
     quit_on_destroy: bool,
     high_surrogate: Option<u16>,
+    maximized: bool,
+    restore_rect: Option<RECT>,
+    hover: Option<HeaderAction>,
+    header_hits: Vec<(PxRect, HeaderAction)>,
+    scrollbar_track: Option<PxRect>,
+    scrollbar_thumb: Option<PxRect>,
+    scrollbar_drag: Option<ScrollbarDrag>,
 }
 
 thread_local! {
@@ -116,7 +173,7 @@ fn ensure_terminal_class() {
                 cbWndExtra: 0,
                 hInstance: hinst,
                 hIcon: null_mut(),
-                hCursor: LoadCursorW(null_mut(), IDC_IBEAM),
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
                 hbrBackground: null_mut(),
                 lpszMenuName: null(),
                 lpszClassName: cls.as_ptr(),
@@ -148,6 +205,32 @@ fn create_mono_font(px_height: i32, bold: bool) -> *mut core::ffi::c_void {
             CLIP_DEFAULT_PRECIS as u32,
             CLEARTYPE_QUALITY as u32,
             (FIXED_PITCH | FF_MODERN) as u32,
+            face.as_ptr(),
+        )
+    }
+}
+
+fn create_ui_font(px_height: i32, bold: bool) -> *mut core::ffi::c_void {
+    let face = wide("Yu Gothic UI");
+    unsafe {
+        CreateFontW(
+            -px_height.max(8),
+            0,
+            0,
+            0,
+            if bold {
+                FW_BOLD as i32
+            } else {
+                FW_NORMAL as i32
+            },
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as u32,
+            OUT_DEFAULT_PRECIS as u32,
+            CLIP_DEFAULT_PRECIS as u32,
+            CLEARTYPE_QUALITY as u32,
+            (DEFAULT_PITCH | FF_SWISS) as u32,
             face.as_ptr(),
         )
     }
@@ -303,21 +386,22 @@ fn create_terminal_window_inner(
 ) -> Result<HWND, AssistantError> {
     ensure_terminal_class();
 
-    let title_base = if title_hint.trim().is_empty() {
-        format!("Sodashitsu 端末 ({})", &pane_id.to_string()[..8])
+    let subtitle_base = if title_hint.trim().is_empty() {
+        format!("ペイン {}", &pane_id.to_string()[..8])
     } else {
-        format!("Sodashitsu 端末 - {}", title_hint.trim())
+        title_hint.trim().to_owned()
     };
+    let win_title = format!("Sodashitsu 端末 - {subtitle_base}");
 
     let hwnd = unsafe {
         let hinst = GetModuleHandleW(null());
         let cls = wide(TERM_CLASS);
-        let title_w = wide(&title_base);
+        let title_w = wide(&win_title);
 
         let mut wa: RECT = zeroed();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut wa as *mut RECT).cast(), 0);
-        let default_w = 960i32;
-        let default_h = 620i32;
+        let default_w = 920i32;
+        let default_h = 600i32;
         let x = if wa.right > wa.left {
             wa.left + ((wa.right - wa.left) - default_w).max(40) / 2
         } else {
@@ -333,7 +417,7 @@ fn create_terminal_window_inner(
             0,
             cls.as_ptr(),
             title_w.as_ptr(),
-            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
             x,
             y,
             default_w,
@@ -352,19 +436,11 @@ fn create_terminal_window_inner(
         // Re-scale initial window size cleanly for HiDPI monitors (e.g. 150% / 200%).
         let scale = dpi_scale(hwnd);
         if (scale - 1.0).abs() > 0.05 {
-            let scaled_w = dip_to_px(880, scale).min((wa.right - wa.left - 40).max(640));
-            let scaled_h = dip_to_px(560, scale).min((wa.bottom - wa.top - 40).max(420));
+            let scaled_w = dip_to_px(900, scale).min((wa.right - wa.left - 40).max(640));
+            let scaled_h = dip_to_px(580, scale).min((wa.bottom - wa.top - 40).max(420));
             let sx = wa.left + ((wa.right - wa.left) - scaled_w).max(0) / 2;
             let sy = wa.top + ((wa.bottom - wa.top) - scaled_h).max(0) / 2;
-            windows_sys::Win32::UI::WindowsAndMessaging::SetWindowPos(
-                hwnd,
-                null_mut(),
-                sx,
-                sy,
-                scaled_w,
-                scaled_h,
-                0,
-            );
+            SetWindowPos(hwnd, null_mut(), sx, sy, scaled_w, scaled_h, 0);
         }
 
         hwnd
@@ -379,7 +455,8 @@ fn create_terminal_window_inner(
             hwnd as isize,
             TerminalWinState {
                 hwnd,
-                title_base: title_base.clone(),
+                server_url: server_url.clone(),
+                subtitle_base,
                 view: Arc::clone(&view),
                 cmd_tx,
                 stop_tx: Some(stop_tx),
@@ -388,6 +465,13 @@ fn create_terminal_window_inner(
                 last_rows: 0,
                 quit_on_destroy,
                 high_surrogate: None,
+                maximized: false,
+                restore_rect: None,
+                hover: None,
+                header_hits: Vec::new(),
+                scrollbar_track: None,
+                scrollbar_thumb: None,
+                scrollbar_drag: None,
             },
         );
     });
@@ -462,18 +546,41 @@ pub fn run_terminal_window_blocking(
     Ok(())
 }
 
+/// Trigger immediate repaint on all open terminal windows (e.g. when user changes theme in Settings).
+pub fn repaint_all_terminal_windows() {
+    TERM_WINDOWS.with(|map| {
+        for st in map.borrow().values() {
+            unsafe {
+                InvalidateRect(st.hwnd, null(), 0);
+            }
+        }
+    });
+}
+
+fn viewport_rect(win_w: i32, win_h: i32, scale: f32) -> PxRect {
+    let header_h = dip_to_px(HEADER_H_DIP, scale);
+    let footer_h = dip_to_px(FOOTER_H_DIP, scale);
+    let pad = dip_to_px(OUTER_PAD_DIP, scale);
+    PxRect {
+        x: pad,
+        y: header_h + dip_to_px(6, scale),
+        w: (win_w - pad * 2).max(40),
+        h: (win_h - header_h - footer_h - dip_to_px(12, scale)).max(40),
+    }
+}
+
 fn measure_cell(hwnd: HWND) -> (i32, i32, f32) {
     let scale = dpi_scale(hwnd);
     let font_px = dip_to_px(BASE_FONT_DIP, scale).max(10);
     unsafe {
-        let hdc = windows_sys::Win32::Graphics::Gdi::GetDC(hwnd);
+        let hdc = GetDC(hwnd);
         let font = create_mono_font(font_px, false);
         let old = SelectObject(hdc, font);
         let mut tm: TEXTMETRICW = zeroed();
         GetTextMetricsW(hdc, &mut tm);
         SelectObject(hdc, old);
         DeleteObject(font);
-        windows_sys::Win32::Graphics::Gdi::ReleaseDC(hwnd, hdc);
+        ReleaseDC(hwnd, hdc);
         let cw = tm.tmAveCharWidth.max(6);
         let ch = (tm.tmHeight + tm.tmExternalLeading + 2).max(12);
         (cw, ch, scale)
@@ -487,14 +594,16 @@ fn sync_terminal_size(hwnd: HWND) {
     }
     let client_w = (rc.right - rc.left).max(0);
     let client_h = (rc.bottom - rc.top).max(0);
-    if client_w < 32 || client_h < 32 {
+    if client_w < 80 || client_h < 80 {
         return;
     }
 
     let (cw, ch, scale) = measure_cell(hwnd);
-    let pad = dip_to_px(PAD_DIP, scale);
-    let usable_w = (client_w - pad * 2).max(cw * 2);
-    let usable_h = (client_h - pad * 2).max(ch);
+    let vp = viewport_rect(client_w, client_h, scale);
+    let inner_pad = dip_to_px(INNER_PAD_DIP, scale);
+    let sb_w = dip_to_px(SCROLLBAR_W_DIP + 4, scale);
+    let usable_w = (vp.w - inner_pad * 2 - sb_w).max(cw * 2);
+    let usable_h = (vp.h - inner_pad * 2).max(ch);
     let cols = ((usable_w / cw) as u16).clamp(terminal_panel::MIN_COLS, terminal_panel::MAX_COLS);
     let rows = ((usable_h / ch) as u16).clamp(terminal_panel::MIN_ROWS, terminal_panel::MAX_ROWS);
 
@@ -510,7 +619,7 @@ fn sync_terminal_size(hwnd: HWND) {
                     usable_h.min(u16::MAX as i32) as u16,
                 );
                 let _ = st.cmd_tx.try_send(TermCommand::Resize(req));
-                let title = format!("{} ({cols}x{rows})", st.title_base);
+                let title = format!("Sodashitsu 端末 - {} ({cols}x{rows})", st.subtitle_base);
                 let tw = wide(&title);
                 unsafe {
                     SetWindowTextW(st.hwnd, tw.as_ptr());
@@ -520,20 +629,127 @@ fn sync_terminal_size(hwnd: HWND) {
     });
 }
 
-fn paint_terminal(hwnd: HWND) {
-    let (view, scroll_offset) = TERM_WINDOWS.with(|map| {
-        let borrow = map.borrow();
-        if let Some(st) = borrow.get(&(hwnd as isize)) {
-            let v = st
-                .view
-                .lock()
-                .map(|g| g.clone())
-                .unwrap_or(View::Connecting);
-            (v, st.scroll_offset)
-        } else {
-            (View::Connecting, 0)
+fn toggle_maximize(hwnd: HWND) {
+    let mut wa: RECT = unsafe { zeroed() };
+    unsafe {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut wa as *mut RECT).cast(), 0);
+    }
+    TERM_WINDOWS.with(|map| {
+        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+            if st.maximized {
+                st.maximized = false;
+                if let Some(rr) = st.restore_rect.take() {
+                    unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            null_mut(),
+                            rr.left,
+                            rr.top,
+                            (rr.right - rr.left).max(400),
+                            (rr.bottom - rr.top).max(300),
+                            0,
+                        );
+                    }
+                }
+            } else {
+                let mut cur: RECT = unsafe { zeroed() };
+                unsafe {
+                    GetWindowRect(hwnd, &mut cur);
+                }
+                st.restore_rect = Some(cur);
+                st.maximized = true;
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        wa.left,
+                        wa.top,
+                        (wa.right - wa.left).max(640),
+                        (wa.bottom - wa.top).max(420),
+                        0,
+                    );
+                }
+            }
         }
     });
+    sync_terminal_size(hwnd);
+    unsafe {
+        InvalidateRect(hwnd, null(), 0);
+    }
+}
+
+unsafe fn draw_rounded_box(
+    dc: *mut core::ffi::c_void,
+    r: PxRect,
+    radius: i32,
+    fill: [u8; 3],
+    stroke: [u8; 3],
+) {
+    let brush = unsafe { CreateSolidBrush(colorref(fill)) };
+    let pen = unsafe { CreatePen(PS_SOLID as i32, 1, colorref(stroke)) };
+    let old_b = unsafe { SelectObject(dc, brush) };
+    let old_p = unsafe { SelectObject(dc, pen) };
+    unsafe {
+        RoundRect(dc, r.x, r.y, r.x + r.w, r.y + r.h, radius * 2, radius * 2);
+        SelectObject(dc, old_b);
+        SelectObject(dc, old_p);
+        DeleteObject(brush);
+        DeleteObject(pen);
+    }
+}
+
+unsafe fn draw_ui_text(
+    dc: *mut core::ffi::c_void,
+    font: *mut core::ffi::c_void,
+    color: [u8; 3],
+    r: PxRect,
+    text: &str,
+    flags: u32,
+) {
+    let old_f = unsafe { SelectObject(dc, font) };
+    unsafe {
+        SetTextColor(dc, colorref(color));
+        let wtext = wide(text);
+        let mut wr = r.to_win_rect();
+        DrawTextW(
+            dc,
+            wtext.as_ptr(),
+            (wtext.len().saturating_sub(1)) as i32,
+            &mut wr,
+            flags,
+        );
+        SelectObject(dc, old_f);
+    }
+}
+
+fn paint_terminal(hwnd: HWND) {
+    let theme: TerminalChromeTheme = current_terminal_chrome_theme();
+    let (view, scroll_offset, subtitle_base, cols, rows, maximized, hover) =
+        TERM_WINDOWS.with(|map| {
+            let borrow = map.borrow();
+            if let Some(st) = borrow.get(&(hwnd as isize)) {
+                let v = st
+                    .view
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or(View::Connecting);
+                (
+                    v,
+                    st.scroll_offset,
+                    st.subtitle_base.clone(),
+                    st.last_cols,
+                    st.last_rows,
+                    st.maximized,
+                    st.hover,
+                )
+            } else {
+                (View::Connecting, 0, String::new(), 0, 0, false, None)
+            }
+        });
+
+    let mut new_hits: Vec<(PxRect, HeaderAction)> = Vec::new();
+    let mut new_sb_track: Option<PxRect> = None;
+    let mut new_sb_thumb: Option<PxRect> = None;
 
     unsafe {
         let mut ps: PAINTSTRUCT = zeroed();
@@ -548,10 +764,18 @@ fn paint_terminal(hwnd: HWND) {
         let old_bmp = SelectObject(mem_dc, mem_bmp);
 
         let scale = dpi_scale(hwnd);
-        let pad = dip_to_px(PAD_DIP, scale);
-        let font_px = dip_to_px(BASE_FONT_DIP, scale).max(10);
-        let font_normal = create_mono_font(font_px, false);
-        let font_bold = create_mono_font(font_px, true);
+        let header_h = dip_to_px(HEADER_H_DIP, scale);
+        let footer_h = dip_to_px(FOOTER_H_DIP, scale);
+        let outer_pad = dip_to_px(OUTER_PAD_DIP, scale);
+        let inner_pad = dip_to_px(INNER_PAD_DIP, scale);
+
+        let font_title = create_ui_font(dip_to_px(14, scale), true);
+        let font_sub = create_ui_font(dip_to_px(11, scale), false);
+        let font_btn = create_ui_font(dip_to_px(12, scale), true);
+        let font_mono_px = dip_to_px(BASE_FONT_DIP, scale).max(10);
+        let font_normal = create_mono_font(font_mono_px, false);
+        let font_bold = create_mono_font(font_mono_px, true);
+
         let old_font = SelectObject(mem_dc, font_normal);
         let mut tm: TEXTMETRICW = zeroed();
         GetTextMetricsW(mem_dc, &mut tm);
@@ -559,50 +783,284 @@ fn paint_terminal(hwnd: HWND) {
         let ch = (tm.tmHeight + tm.tmExternalLeading + 2).max(12);
         SetBkMode(mem_dc, TRANSPARENT as i32);
 
-        let default_bg = view
+        // 1. Outer window frame background (matching Settings / Tools / Bubble)
+        let bg_brush = CreateSolidBrush(colorref(theme.bg));
+        FillRect(mem_dc, &rc, bg_brush);
+        DeleteObject(bg_brush);
+
+        // 2. Header band (`theme.muted_surface`) + bottom divider (`theme.line`)
+        let header_rc = RECT {
+            left: 1,
+            top: 1,
+            right: w - 1,
+            bottom: header_h,
+        };
+        let hdr_brush = CreateSolidBrush(colorref(theme.muted_surface));
+        FillRect(mem_dc, &header_rc, hdr_brush);
+        DeleteObject(hdr_brush);
+
+        let line_pen = CreatePen(PS_SOLID as i32, 1, colorref(theme.line));
+        let old_pen = SelectObject(mem_dc, line_pen);
+        MoveToEx(mem_dc, 1, header_h, null_mut());
+        LineTo(mem_dc, w - 1, header_h);
+        SelectObject(mem_dc, old_pen);
+        DeleteObject(line_pen);
+
+        // 3. Sodashitsu accent badge on the left of header
+        let badge_sz = dip_to_px(28, scale);
+        let badge_r = PxRect {
+            x: outer_pad + dip_to_px(2, scale),
+            y: (header_h - badge_sz) / 2,
+            w: badge_sz,
+            h: badge_sz,
+        };
+        draw_rounded_box(
+            mem_dc,
+            badge_r,
+            dip_to_px(7, scale),
+            theme.strong_surface,
+            theme.gold,
+        );
+        draw_ui_text(
+            mem_dc,
+            font_btn,
+            theme.gold,
+            badge_r,
+            ">_",
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+
+        // 4. Right-side header buttons (Close, Maximize, OpenBrowser, Paste)
+        let btn_h = dip_to_px(26, scale);
+        let btn_y = (header_h - btn_h) / 2;
+        let btn_gap = dip_to_px(6, scale);
+        let sq_w = dip_to_px(28, scale);
+        let lbl_w = dip_to_px(56, scale);
+        let btn_rad = dip_to_px(6, scale);
+
+        let mut rx = w - outer_pad;
+
+        // Close button (×)
+        rx -= sq_w;
+        let close_r = PxRect {
+            x: rx,
+            y: btn_y,
+            w: sq_w,
+            h: btn_h,
+        };
+        let close_bg = if hover == Some(HeaderAction::Close) {
+            theme.close_hover
+        } else {
+            theme.surface
+        };
+        draw_rounded_box(mem_dc, close_r, btn_rad, close_bg, theme.line);
+        draw_ui_text(
+            mem_dc,
+            font_btn,
+            theme.fg,
+            close_r,
+            "×",
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        new_hits.push((close_r, HeaderAction::Close));
+
+        // Maximize / Restore button (□ / ❐)
+        rx -= btn_gap + sq_w;
+        let max_r = PxRect {
+            x: rx,
+            y: btn_y,
+            w: sq_w,
+            h: btn_h,
+        };
+        let max_bg = if hover == Some(HeaderAction::Maximize) {
+            theme.strong_surface
+        } else {
+            theme.surface
+        };
+        draw_rounded_box(mem_dc, max_r, btn_rad, max_bg, theme.line);
+        draw_ui_text(
+            mem_dc,
+            font_btn,
+            theme.fg,
+            max_r,
+            if maximized { "❐" } else { "□" },
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        new_hits.push((max_r, HeaderAction::Maximize));
+
+        // Open in browser button (操舵室)
+        rx -= btn_gap + lbl_w;
+        let web_r = PxRect {
+            x: rx,
+            y: btn_y,
+            w: lbl_w,
+            h: btn_h,
+        };
+        let web_bg = if hover == Some(HeaderAction::OpenBrowser) {
+            theme.strong_surface
+        } else {
+            theme.surface
+        };
+        draw_rounded_box(mem_dc, web_r, btn_rad, web_bg, theme.line);
+        draw_ui_text(
+            mem_dc,
+            font_sub,
+            theme.fg,
+            web_r,
+            "操舵室",
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        new_hits.push((web_r, HeaderAction::OpenBrowser));
+
+        // Paste button (貼付)
+        rx -= btn_gap + dip_to_px(46, scale);
+        let paste_r = PxRect {
+            x: rx,
+            y: btn_y,
+            w: dip_to_px(46, scale),
+            h: btn_h,
+        };
+        let paste_bg = if hover == Some(HeaderAction::Paste) {
+            theme.strong_surface
+        } else {
+            theme.surface
+        };
+        draw_rounded_box(mem_dc, paste_r, btn_rad, paste_bg, theme.line);
+        draw_ui_text(
+            mem_dc,
+            font_sub,
+            theme.fg,
+            paste_r,
+            "貼付",
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+        new_hits.push((paste_r, HeaderAction::Paste));
+
+        // 5. Title + live status dot + subtitle
+        let title_x = badge_r.x + badge_r.w + dip_to_px(10, scale);
+        let title_max_w = (rx - btn_gap - title_x).max(60);
+
+        let (dot_color, status_label) = match &view {
+            View::Connected(_) => ([0x4E, 0xD1, 0x8F], "接続中"),
+            View::Connecting => (theme.gold, "接続試行中..."),
+            View::Exited { .. } => (theme.gold, "終了"),
+            View::StaleRun => ([0xFF, 0x7B, 0x72], "終了/切替済み"),
+            View::AuthorizationRequired => ([0xFF, 0x7B, 0x72], "認証エラー"),
+            View::Disconnected(_) => ([0xFF, 0x7B, 0x72], "切断"),
+        };
+
+        let title_row = PxRect {
+            x: title_x,
+            y: dip_to_px(6, scale),
+            w: title_max_w,
+            h: dip_to_px(19, scale),
+        };
+        draw_ui_text(
+            mem_dc,
+            font_title,
+            theme.fg,
+            title_row,
+            "Sodashitsu 端末",
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+
+        let dot_sz = dip_to_px(8, scale);
+        let dot_r = PxRect {
+            x: title_x,
+            y: dip_to_px(29, scale),
+            w: dot_sz,
+            h: dot_sz,
+        };
+        draw_rounded_box(mem_dc, dot_r, dot_sz / 2, dot_color, dot_color);
+
+        let sub_text = if cols > 0 && rows > 0 {
+            format!("{subtitle_base}  ·  {cols}x{rows}  ·  {status_label}")
+        } else {
+            format!("{subtitle_base}  ·  {status_label}")
+        };
+        let sub_row = PxRect {
+            x: title_x + dot_sz + dip_to_px(6, scale),
+            y: dip_to_px(25, scale),
+            w: (title_max_w - dot_sz - dip_to_px(6, scale)).max(40),
+            h: dip_to_px(16, scale),
+        };
+        draw_ui_text(
+            mem_dc,
+            font_sub,
+            theme.border,
+            sub_row,
+            &sub_text,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+
+        // 6. Terminal viewport card (matching Settings / Tools inner card style)
+        let vp = viewport_rect(w, h, scale);
+        let term_bg = view
             .snapshot()
             .map(|s| s.host_palette.background)
             .unwrap_or([0x0d, 0x11, 0x17]);
-        let bg_brush = CreateSolidBrush(colorref(default_bg));
-        FillRect(mem_dc, &rc, bg_brush);
-        DeleteObject(bg_brush);
+        draw_rounded_box(mem_dc, vp, dip_to_px(8, scale), term_bg, theme.line);
+
+        let grid_x = vp.x + inner_pad;
+        let grid_y = vp.y + inner_pad;
 
         if let Some(snap) = view.snapshot() {
             draw_snapshot(
                 mem_dc,
                 snap,
                 scroll_offset,
-                pad,
+                grid_x,
+                grid_y,
                 cw,
                 ch,
                 font_normal,
                 font_bold,
             );
-            if scroll_offset > 0 {
-                draw_banner(
-                    mem_dc,
-                    w,
-                    pad,
-                    ch,
-                    font_bold,
-                    [0x1f, 0x2b, 0x45],
-                    [0x79, 0xc0, 0xff],
-                    &format!("↑ スクロールバック: {scroll_offset}行（ホイール下で最新へ）"),
-                );
+
+            // Interactive scrollbar on the right edge of the viewport card
+            let max_scroll = snap.max_scroll_offset();
+            if max_scroll > 0 {
+                let sb_w = dip_to_px(SCROLLBAR_W_DIP, scale).max(6);
+                let track = PxRect {
+                    x: vp.x + vp.w - sb_w - dip_to_px(4, scale),
+                    y: vp.y + dip_to_px(6, scale),
+                    w: sb_w,
+                    h: (vp.h - dip_to_px(12, scale)).max(24),
+                };
+                draw_rounded_box(mem_dc, track, sb_w / 2, theme.muted_surface, theme.line);
+                let total_lines = (max_scroll + snap.rows).max(1) as f32;
+                let thumb_h = ((snap.rows as f32 / total_lines) * (track.h as f32))
+                    .round()
+                    .clamp(dip_to_px(24, scale) as f32, track.h as f32)
+                    as i32;
+                let travel = (track.h - thumb_h).max(1);
+                // scroll_offset == 0 is at the bottom of the track; max_scroll is at the top.
+                let frac_from_top =
+                    1.0 - (scroll_offset.min(max_scroll) as f32 / max_scroll as f32);
+                let thumb_y = track.y + ((frac_from_top * travel as f32).round() as i32);
+                let thumb = PxRect {
+                    x: track.x + 1,
+                    y: thumb_y,
+                    w: (track.w - 2).max(4),
+                    h: thumb_h,
+                };
+                draw_rounded_box(mem_dc, thumb, thumb.w / 2, theme.gold, theme.gold);
+                new_sb_track = Some(track);
+                new_sb_thumb = Some(thumb);
             }
         }
 
-        // Status overlay when connecting, exited, or disconnected
+        // 7. Status banner overlay inside viewport when not live-connected
         match &view {
             View::Connecting => {
-                draw_banner(
+                draw_vp_banner(
                     mem_dc,
-                    w,
-                    pad,
+                    vp,
+                    inner_pad,
                     ch,
-                    font_bold,
-                    [0x16, 0x1b, 0x22],
-                    [0xe6, 0xed, 0xf3],
+                    font_btn,
+                    theme.surface,
+                    theme.gold,
                     "端末セッションへ接続中...",
                 );
             }
@@ -611,48 +1069,48 @@ fn paint_terminal(hwnd: HWND) {
                     Some(c) => format!("プロセスは終了しました (exit code: {c})"),
                     None => "プロセスは終了しました".to_owned(),
                 };
-                draw_banner(
+                draw_vp_banner(
                     mem_dc,
-                    w,
-                    pad,
+                    vp,
+                    inner_pad,
                     ch,
-                    font_bold,
+                    font_btn,
                     [0x3a, 0x24, 0x14],
-                    [0xf5, 0xc4, 0x51],
+                    theme.gold,
                     &msg,
                 );
             }
             View::StaleRun => {
-                draw_banner(
+                draw_vp_banner(
                     mem_dc,
-                    w,
-                    pad,
+                    vp,
+                    inner_pad,
                     ch,
-                    font_bold,
+                    font_btn,
                     [0x3b, 0x1d, 0x1e],
                     [0xff, 0x7b, 0x72],
                     "対象のペインは終了しているか、別の実行へ切り替わりました。",
                 );
             }
             View::AuthorizationRequired => {
-                draw_banner(
+                draw_vp_banner(
                     mem_dc,
-                    w,
-                    pad,
+                    vp,
+                    inner_pad,
                     ch,
-                    font_bold,
+                    font_btn,
                     [0x3b, 0x1d, 0x1e],
                     [0xff, 0x7b, 0x72],
                     "認証が必要です（SODA_SESSION を確認してください）。",
                 );
             }
             View::Disconnected(msg) => {
-                draw_banner(
+                draw_vp_banner(
                     mem_dc,
-                    w,
-                    pad,
+                    vp,
+                    inner_pad,
                     ch,
-                    font_bold,
+                    font_btn,
                     [0x3b, 0x1d, 0x1e],
                     [0xff, 0x7b, 0x72],
                     &format!("切断されました: {msg}"),
@@ -661,9 +1119,78 @@ fn paint_terminal(hwnd: HWND) {
             View::Connected(_) => {}
         }
 
+        // 8. Footer status bar (`theme.muted_surface`) + top divider
+        let footer_y = h - footer_h;
+        let footer_rc = RECT {
+            left: 1,
+            top: footer_y,
+            right: w - 1,
+            bottom: h - 1,
+        };
+        let ftr_brush = CreateSolidBrush(colorref(theme.muted_surface));
+        FillRect(mem_dc, &footer_rc, ftr_brush);
+        DeleteObject(ftr_brush);
+
+        let f_pen = CreatePen(PS_SOLID as i32, 1, colorref(theme.line));
+        let old_p2 = SelectObject(mem_dc, f_pen);
+        MoveToEx(mem_dc, 1, footer_y, null_mut());
+        LineTo(mem_dc, w - 1, footer_y);
+        SelectObject(mem_dc, old_p2);
+        DeleteObject(f_pen);
+
+        let left_footer = if scroll_offset > 0 {
+            format!("↑ スクロールバック: {scroll_offset}行（ホイール下で最新へ）")
+        } else {
+            format!("ネイティブ端末 · {status_label}")
+        };
+        draw_ui_text(
+            mem_dc,
+            font_sub,
+            if scroll_offset > 0 {
+                theme.gold
+            } else {
+                theme.border
+            },
+            PxRect {
+                x: outer_pad,
+                y: footer_y,
+                w: (w / 2).max(120),
+                h: footer_h,
+            },
+            &left_footer,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+        draw_ui_text(
+            mem_dc,
+            font_sub,
+            theme.border,
+            PxRect {
+                x: w / 2,
+                y: footer_y,
+                w: (w / 2 - outer_pad).max(120),
+                h: footer_h,
+            },
+            "Ctrl+Shift+V / 右クリック: 貼付 · ホイール: スクロール",
+            DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+
+        // 9. Crisp 1px outer theme border (matching Bubble / Settings / Tools)
+        let border_pen = CreatePen(PS_SOLID as i32, 1, colorref(theme.border));
+        let old_bp = SelectObject(mem_dc, border_pen);
+        MoveToEx(mem_dc, 0, 0, null_mut());
+        LineTo(mem_dc, w - 1, 0);
+        LineTo(mem_dc, w - 1, h - 1);
+        LineTo(mem_dc, 0, h - 1);
+        LineTo(mem_dc, 0, 0);
+        SelectObject(mem_dc, old_bp);
+        DeleteObject(border_pen);
+
         BitBlt(hdc, 0, 0, w, h, mem_dc, 0, 0, SRCCOPY);
 
         SelectObject(mem_dc, old_font);
+        DeleteObject(font_title);
+        DeleteObject(font_sub);
+        DeleteObject(font_btn);
         DeleteObject(font_normal);
         DeleteObject(font_bold);
         SelectObject(mem_dc, old_bmp);
@@ -671,41 +1198,61 @@ fn paint_terminal(hwnd: HWND) {
         DeleteDC(mem_dc);
         EndPaint(hwnd, &ps);
     }
+
+    TERM_WINDOWS.with(|map| {
+        if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+            st.header_hits = new_hits;
+            st.scrollbar_track = new_sb_track;
+            st.scrollbar_thumb = new_sb_thumb;
+        }
+    });
 }
 
-unsafe fn draw_banner(
+#[allow(clippy::too_many_arguments)]
+unsafe fn draw_vp_banner(
     dc: *mut core::ffi::c_void,
-    win_w: i32,
+    vp: PxRect,
     pad: i32,
     ch: i32,
-    font_bold: *mut core::ffi::c_void,
+    font: *mut core::ffi::c_void,
     bg: [u8; 3],
     fg: [u8; 3],
     text: &str,
 ) {
-    let banner_h = ch + pad;
-    let rc = RECT {
-        left: 0,
-        top: 0,
-        right: win_w,
-        bottom: banner_h,
+    let r = PxRect {
+        x: vp.x + 1,
+        y: vp.y + 1,
+        w: (vp.w - 2).max(20),
+        h: ch + pad,
     };
     let brush = unsafe { CreateSolidBrush(colorref(bg)) };
+    let wr = r.to_win_rect();
     unsafe {
-        FillRect(dc, &rc, brush);
+        FillRect(dc, &wr, brush);
         DeleteObject(brush);
-        SelectObject(dc, font_bold);
-        SetTextColor(dc, colorref(fg));
-        let wtext = wide(text);
-        TextOutW(dc, pad, pad / 2, wtext.as_ptr(), (wtext.len() - 1) as i32);
+        draw_ui_text(
+            dc,
+            font,
+            fg,
+            PxRect {
+                x: r.x + pad,
+                y: r.y,
+                w: (r.w - pad * 2).max(20),
+                h: r.h,
+            },
+            text,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_snapshot(
     dc: *mut core::ffi::c_void,
     snap: &TerminalSnapshot,
     scroll_offset: usize,
-    pad: i32,
+    origin_x: i32,
+    origin_y: i32,
     cw: i32,
     ch: i32,
     font_normal: *mut core::ffi::c_void,
@@ -716,12 +1263,12 @@ unsafe fn draw_snapshot(
     let mut is_bold = false;
 
     for (row_idx, row) in visible.iter().enumerate() {
-        let y = pad + (row_idx as i32) * ch;
+        let y = origin_y + (row_idx as i32) * ch;
         for (col, width, slice, style) in row.cell_entries() {
             if width == 0 {
                 continue;
             }
-            let x = pad + (col as i32) * cw;
+            let x = origin_x + (col as i32) * cw;
             let cell_w = cw * i32::from(width.max(1));
 
             let mut fg = snap.resolve_color(style.foreground);
@@ -797,8 +1344,8 @@ unsafe fn draw_snapshot(
     if scroll_offset == 0 && snap.cursor.visible && snap.cursor.shape != CursorShape::Hidden {
         let (c_col, c_row) = snap.cursor_pos;
         if c_row < snap.rows && c_col < snap.cols {
-            let x = pad + (c_col as i32) * cw;
-            let y = pad + (c_row as i32) * ch;
+            let x = origin_x + (c_col as i32) * cw;
+            let y = origin_y + (c_row as i32) * ch;
             let cur_color = snap.host_palette.cursor;
             match snap.cursor.shape {
                 CursorShape::Block => {
@@ -878,6 +1425,15 @@ fn send_paste_to_terminal(hwnd: HWND) {
     }
 }
 
+fn scroll_from_thumb_y(track: PxRect, thumb_h: i32, thumb_top: i32, max_scroll: usize) -> usize {
+    if max_scroll == 0 {
+        return 0;
+    }
+    let travel = (track.h - thumb_h).max(1) as f32;
+    let frac_from_top = ((thumb_top - track.y) as f32 / travel).clamp(0.0, 1.0);
+    (((1.0 - frac_from_top) * max_scroll as f32).round() as usize).min(max_scroll)
+}
+
 unsafe extern "system" fn terminal_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -892,7 +1448,235 @@ unsafe extern "system" fn terminal_wnd_proc(
             }
             0
         }
+        WM_NCHITTEST => {
+            let mut pt = POINT {
+                x: (lparam & 0xFFFF) as i16 as i32,
+                y: ((lparam >> 16) & 0xFFFF) as i16 as i32,
+            };
+            unsafe {
+                ScreenToClient(hwnd, &mut pt);
+            }
+            let mut rc: RECT = unsafe { zeroed() };
+            unsafe {
+                GetClientRect(hwnd, &mut rc);
+            }
+            let w = rc.right - rc.left;
+            let h = rc.bottom - rc.top;
+            let scale = dpi_scale(hwnd);
+            let edge = dip_to_px(RESIZE_EDGE_DIP, scale);
+            let header_h = dip_to_px(HEADER_H_DIP, scale);
+
+            let (maximized, on_button) = TERM_WINDOWS.with(|map| {
+                let borrow = map.borrow();
+                if let Some(st) = borrow.get(&(hwnd as isize)) {
+                    let hit = st.header_hits.iter().any(|(r, _)| r.contains(pt.x, pt.y));
+                    (st.maximized, hit)
+                } else {
+                    (false, false)
+                }
+            });
+
+            if !maximized {
+                let left = pt.x < edge;
+                let right = pt.x >= w - edge;
+                let top = pt.y < edge;
+                let bottom = pt.y >= h - edge;
+                if top && left {
+                    return HTTOPLEFT as LRESULT;
+                }
+                if top && right {
+                    return HTTOPRIGHT as LRESULT;
+                }
+                if bottom && left {
+                    return HTBOTTOMLEFT as LRESULT;
+                }
+                if bottom && right {
+                    return HTBOTTOMRIGHT as LRESULT;
+                }
+                if left {
+                    return HTLEFT as LRESULT;
+                }
+                if right {
+                    return HTRIGHT as LRESULT;
+                }
+                if top {
+                    return HTTOP as LRESULT;
+                }
+                if bottom {
+                    return HTBOTTOM as LRESULT;
+                }
+            }
+            if pt.y < header_h && !on_button {
+                return HTCAPTION as LRESULT;
+            }
+            HTCLIENT as LRESULT
+        }
+        WM_LBUTTONDBLCLK => {
+            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let scale = dpi_scale(hwnd);
+            if y < dip_to_px(HEADER_H_DIP, scale) {
+                toggle_maximize(hwnd);
+                return 0;
+            }
+            0
+        }
+        WM_MOUSEMOVE => {
+            let px = (lparam & 0xFFFF) as i16 as i32;
+            let py = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let mut changed = false;
+            TERM_WINDOWS.with(|map| {
+                if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                    if let Some(drag) = st.scrollbar_drag
+                        && let (Some(track), Some(thumb)) = (st.scrollbar_track, st.scrollbar_thumb)
+                    {
+                        let max_scroll = st
+                            .view
+                            .lock()
+                            .ok()
+                            .and_then(|v| v.snapshot().map(|s| s.max_scroll_offset()))
+                            .unwrap_or(0);
+                        let new_top = py - drag.grab_offset_y;
+                        let next = scroll_from_thumb_y(track, thumb.h, new_top, max_scroll);
+                        if next != st.scroll_offset {
+                            st.scroll_offset = next;
+                            changed = true;
+                        }
+                        return;
+                    }
+                    let next_hover = st
+                        .header_hits
+                        .iter()
+                        .find(|(r, _)| r.contains(px, py))
+                        .map(|(_, a)| *a);
+                    if next_hover != st.hover {
+                        st.hover = next_hover;
+                        changed = true;
+                    }
+                }
+            });
+            if changed {
+                unsafe {
+                    InvalidateRect(hwnd, null(), 0);
+                }
+            }
+            0
+        }
+        WM_LBUTTONDOWN => {
+            let px = (lparam & 0xFFFF) as i16 as i32;
+            let py = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+
+            // Check scrollbar click / thumb drag first
+            let sb_handled = TERM_WINDOWS.with(|map| {
+                if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize))
+                    && let (Some(track), Some(thumb)) = (st.scrollbar_track, st.scrollbar_thumb)
+                    && track.contains(px, py)
+                {
+                    let max_scroll = st
+                        .view
+                        .lock()
+                        .ok()
+                        .and_then(|v| v.snapshot().map(|s| s.max_scroll_offset()))
+                        .unwrap_or(0);
+                    let grab = if thumb.contains(px, py) {
+                        py - thumb.y
+                    } else {
+                        let next =
+                            scroll_from_thumb_y(track, thumb.h, py - thumb.h / 2, max_scroll);
+                        st.scroll_offset = next;
+                        thumb.h / 2
+                    };
+                    st.scrollbar_drag = Some(ScrollbarDrag {
+                        grab_offset_y: grab,
+                    });
+                    unsafe {
+                        SetCapture(hwnd);
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                    return true;
+                }
+                false
+            });
+            if sb_handled {
+                return 0;
+            }
+
+            // Check header buttons
+            let action = TERM_WINDOWS.with(|map| {
+                map.borrow().get(&(hwnd as isize)).and_then(|st| {
+                    st.header_hits
+                        .iter()
+                        .find(|(r, _)| r.contains(px, py))
+                        .map(|(_, a)| *a)
+                })
+            });
+            if let Some(act) = action {
+                match act {
+                    HeaderAction::Paste => send_paste_to_terminal(hwnd),
+                    HeaderAction::OpenBrowser => {
+                        let url = TERM_WINDOWS.with(|map| {
+                            map.borrow()
+                                .get(&(hwnd as isize))
+                                .map(|st| st.server_url.clone())
+                        });
+                        if let Some(u) = url {
+                            open_url_in_browser(&u);
+                        }
+                    }
+                    HeaderAction::Maximize => toggle_maximize(hwnd),
+                    HeaderAction::Close => unsafe {
+                        DestroyWindow(hwnd);
+                    },
+                }
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            let was_dragging = TERM_WINDOWS.with(|map| {
+                if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                    st.scrollbar_drag.take().is_some()
+                } else {
+                    false
+                }
+            });
+            if was_dragging {
+                unsafe {
+                    ReleaseCapture();
+                }
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            TERM_WINDOWS.with(|map| {
+                if let Some(st) = map.borrow_mut().get_mut(&(hwnd as isize)) {
+                    st.scrollbar_drag = None;
+                }
+            });
+            0
+        }
         WM_SIZE | WM_DPICHANGED => {
+            // Enforce minimum readable window dimensions
+            let mut wr: RECT = unsafe { zeroed() };
+            unsafe {
+                GetWindowRect(hwnd, &mut wr);
+            }
+            let scale = dpi_scale(hwnd);
+            let min_w = dip_to_px(MIN_WIN_W_DIP, scale);
+            let min_h = dip_to_px(MIN_WIN_H_DIP, scale);
+            let cur_w = wr.right - wr.left;
+            let cur_h = wr.bottom - wr.top;
+            if cur_w < min_w || cur_h < min_h {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        wr.left,
+                        wr.top,
+                        cur_w.max(min_w),
+                        cur_h.max(min_h),
+                        0,
+                    );
+                }
+            }
             sync_terminal_size(hwnd);
             unsafe {
                 InvalidateRect(hwnd, null(), 0);
@@ -1063,7 +1847,7 @@ unsafe extern "system" fn terminal_wnd_proc(
         }
         WM_CLOSE => {
             unsafe {
-                windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd);
+                DestroyWindow(hwnd);
             }
             0
         }

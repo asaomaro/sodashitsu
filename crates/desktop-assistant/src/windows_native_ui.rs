@@ -2592,7 +2592,44 @@ fn work_area_rect_for(portrait_hwnd: HWND) -> RECT {
     }
 }
 
-fn open_url_in_browser(url: &str) {
+#[derive(Clone, Copy, Debug)]
+pub struct TerminalChromeTheme {
+    pub bg: [u8; 3],
+    pub fg: [u8; 3],
+    pub surface: [u8; 3],
+    pub muted_surface: [u8; 3],
+    pub strong_surface: [u8; 3],
+    pub border: [u8; 3],
+    pub gold: [u8; 3],
+    pub line: [u8; 3],
+    pub close_hover: [u8; 3],
+}
+
+pub fn current_terminal_chrome_theme() -> TerminalChromeTheme {
+    let t = UI.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|ui| Theme::for_prefs(&ui.prefs))
+            .unwrap_or_else(Theme::dark)
+    });
+    TerminalChromeTheme {
+        bg: [t.bg[0], t.bg[1], t.bg[2]],
+        fg: [t.fg[0], t.fg[1], t.fg[2]],
+        surface: [t.surface[0], t.surface[1], t.surface[2]],
+        muted_surface: [t.muted_surface[0], t.muted_surface[1], t.muted_surface[2]],
+        strong_surface: [
+            t.strong_surface[0],
+            t.strong_surface[1],
+            t.strong_surface[2],
+        ],
+        border: [t.border[0], t.border[1], t.border[2]],
+        gold: [t.gold[0], t.gold[1], t.gold[2]],
+        line: [t.line[0], t.line[1], t.line[2]],
+        close_hover: [t.close_hover[0], t.close_hover[1], t.close_hover[2]],
+    }
+}
+
+pub(crate) fn open_url_in_browser(url: &str) {
     let open_w = wide("open");
     let url_w = wide(url);
     unsafe {
@@ -6572,6 +6609,7 @@ fn apply_settings_draft() {
     redraw_settings();
     redraw_bubble();
     redraw_tools();
+    crate::windows_terminal_ui::repaint_all_terminal_windows();
 }
 
 unsafe extern "system" fn settings_wnd_proc(
