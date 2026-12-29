@@ -1825,14 +1825,81 @@ fn measure_wrapped_height(text: &str, width: i32, font_size: i32, bold: bool) ->
     }
 }
 
-/// Uploads `canvas` + `texts` to a `WS_EX_LAYERED` window via `UpdateLayeredWindow`.
+fn dpi_scale(hwnd: HWND) -> f32 {
+    let dpi = if !hwnd.is_null() {
+        unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) }
+    } else {
+        unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForSystem() }
+    };
+    if dpi >= 96 {
+        (dpi as f32 / 96.0).clamp(1.0, 4.0)
+    } else {
+        1.0
+    }
+}
+
+fn dip_to_px(v: i32, scale: f32) -> i32 {
+    ((v as f32) * scale).round() as i32
+}
+
+fn px_to_dip(v: i32, scale: f32) -> i32 {
+    ((v as f32) / scale).round() as i32
+}
+
+fn upscale_bgra_bilinear(src: &[u8], sw: i32, sh: i32, dw: i32, dh: i32) -> Vec<u8> {
+    let mut dst = vec![0u8; (dw * dh * 4) as usize];
+    if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
+        return dst;
+    }
+    let sx_ratio = sw as f32 / dw as f32;
+    let sy_ratio = sh as f32 / dh as f32;
+    for dy in 0..dh {
+        let fy = ((dy as f32 + 0.5) * sy_ratio - 0.5).clamp(0.0, (sh - 1) as f32);
+        let y0 = fy.floor() as i32;
+        let y1 = (y0 + 1).min(sh - 1);
+        let wy = fy - y0 as f32;
+        let wy0 = 1.0 - wy;
+        for dx in 0..dw {
+            let fx = ((dx as f32 + 0.5) * sx_ratio - 0.5).clamp(0.0, (sw - 1) as f32);
+            let x0 = fx.floor() as i32;
+            let x1 = (x0 + 1).min(sw - 1);
+            let wx = fx - x0 as f32;
+            let wx0 = 1.0 - wx;
+            let i00 = ((y0 * sw + x0) * 4) as usize;
+            let i10 = ((y0 * sw + x1) * 4) as usize;
+            let i01 = ((y1 * sw + x0) * 4) as usize;
+            let i11 = ((y1 * sw + x1) * 4) as usize;
+            let o = ((dy * dw + dx) * 4) as usize;
+            for c in 0..4 {
+                let top = src[i00 + c] as f32 * wx0 + src[i10 + c] as f32 * wx;
+                let bot = src[i01 + c] as f32 * wx0 + src[i11 + c] as f32 * wx;
+                dst[o + c] = (top * wy0 + bot * wy).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    dst
+}
+
+/// Uploads `canvas` + `texts` to a `WS_EX_LAYERED` window via `UpdateLayeredWindow`,
+/// scaling to the window's OS DPI factor with crisp native physical-DPI text rendering.
 unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip: Option<HitRect>) {
+    let scale = dpi_scale(hwnd);
+    let pw = dip_to_px(canvas.w, scale).max(1);
+    let ph = dip_to_px(canvas.h, scale).max(1);
+    let scaled_buf;
+    let src_pixels: &[u8] = if (scale - 1.0).abs() < 0.01 && pw == canvas.w && ph == canvas.h {
+        &canvas.pixels
+    } else {
+        scaled_buf = upscale_bgra_bilinear(&canvas.pixels, canvas.w, canvas.h, pw, ph);
+        &scaled_buf
+    };
+
     let screen_dc = unsafe { GetDC(null_mut()) };
     let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
     let mut bmi: BITMAPINFO = unsafe { zeroed() };
     bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-    bmi.bmiHeader.biWidth = canvas.w;
-    bmi.bmiHeader.biHeight = -canvas.h;
+    bmi.bmiHeader.biWidth = pw;
+    bmi.bmiHeader.biHeight = -ph;
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
@@ -1848,12 +1915,12 @@ unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip:
         return;
     }
 
-    let len = canvas.pixels.len();
+    let len = src_pixels.len();
     // Snapshot alpha before GDI DrawTextW (which zeros alpha on drawn glyphs).
-    let saved_alpha: Vec<u8> = canvas.pixels.chunks_exact(4).map(|p| p[3]).collect();
+    let saved_alpha: Vec<u8> = src_pixels.chunks_exact(4).map(|p| p[3]).collect();
 
     unsafe {
-        std::ptr::copy_nonoverlapping(canvas.pixels.as_ptr(), bits.cast::<u8>(), len);
+        std::ptr::copy_nonoverlapping(src_pixels.as_ptr(), bits.cast::<u8>(), len);
         let old_bmp = SelectObject(mem_dc, hbmp);
         SetBkMode(mem_dc, TRANSPARENT as i32);
 
@@ -1863,15 +1930,15 @@ unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip:
                     continue;
                 }
             }
-            let font = create_ui_font(item.font_size, item.bold);
+            let font = create_ui_font(dip_to_px(item.font_size, scale).max(6), item.bold);
             let old_font = SelectObject(mem_dc, font);
             SetTextColor(mem_dc, colorref(item.color));
             let wtext = wide(&item.text);
             let mut rc = RECT {
-                left: item.rect.x,
-                top: item.rect.y,
-                right: item.rect.x + item.rect.w,
-                bottom: item.rect.y + item.rect.h,
+                left: dip_to_px(item.rect.x, scale),
+                top: dip_to_px(item.rect.y, scale),
+                right: dip_to_px(item.rect.x + item.rect.w, scale),
+                bottom: dip_to_px(item.rect.y + item.rect.h, scale),
             };
             DrawTextW(
                 mem_dc,
@@ -1898,10 +1965,7 @@ unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip:
             y: win_rect.top,
         };
         let src_pt = POINT { x: 0, y: 0 };
-        let sz = SIZE {
-            cx: canvas.w,
-            cy: canvas.h,
-        };
+        let sz = SIZE { cx: pw, cy: ph };
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
@@ -2353,14 +2417,15 @@ fn compute_bubble_rect(
     h: i32,
     maximized: bool,
 ) -> (i32, i32, i32, i32) {
+    let scale = dpi_scale(portrait_hwnd);
     let area = work_area_rect_for(portrait_hwnd);
     let area_w = (area.right - area.left).max(320);
     let area_h = (area.bottom - area.top).max(320);
     if maximized {
         return (area.left, area.top, area_w, area_h);
     }
-    let bw = w.min(area_w);
-    let bh = h.min(area_h);
+    let bw = dip_to_px(w, scale).min(area_w);
+    let bh = dip_to_px(h, scale).min(area_h);
     let mut pr: RECT = unsafe { zeroed() };
     let has_pr = !portrait_hwnd.is_null() && unsafe { GetWindowRect(portrait_hwnd, &mut pr) != 0 };
     let (cx, cy, cw) = if has_pr && pr.right > pr.left && pr.bottom > pr.top {
@@ -2369,7 +2434,7 @@ fn compute_bubble_rect(
         (area.right - 240, area.bottom - 240, 240)
     };
     // Exact geometry.ts bubbleBounds: tail tip ends 8px above window bottom, 6px cap gap above portrait.
-    let panel_bottom = cy + 8 - 6;
+    let panel_bottom = cy + dip_to_px(2, scale);
     let x = (cx + cw - bw).clamp(area.left, area.right - bw);
     let y = (panel_bottom - bh).clamp(area.top, area.bottom - bh);
     (x, y, bw, bh)
@@ -2519,22 +2584,25 @@ fn create_bubble_window() -> Result<(), AssistantError> {
             null(),
         )
     };
-    let edit_font = create_ui_font(14, false);
+    let scale = dpi_scale(hwnd);
+    let edit_font = create_ui_font(dip_to_px(14, scale), false);
     let edit_bg_brush = unsafe { CreateSolidBrush(colorref(theme.input)) };
     unsafe {
         SendMessageW(edit_ctrl, WM_SETFONT, edit_font as WPARAM, 1);
     }
 
+    let logical_w = px_to_dip(w, scale).max(200);
+    let logical_h = px_to_dip(h, scale).max(200);
     let state = BubbleState {
         hwnd,
         edit_host,
         edit_ctrl,
         edit_font,
         edit_bg_brush,
-        width: w,
-        height: h,
-        normal_width: w,
-        normal_height: h,
+        width: logical_w,
+        height: logical_h,
+        normal_width: logical_w,
+        normal_height: logical_h,
         maximized: false,
         scroll_y: 0,
         max_scroll: 0,
@@ -2571,21 +2639,22 @@ fn reposition_bubble_above_portrait() {
         let ui = guard.as_mut()?;
         let portrait_hwnd = ui.portrait_hwnd;
         let b = ui.bubble.as_mut()?;
-        let (x, y, w, h) =
+        let (x, y, pw, ph) =
             compute_bubble_rect(portrait_hwnd, b.normal_width, b.normal_height, b.maximized);
-        b.width = w;
-        b.height = h;
-        Some((b.hwnd, b.edit_host, b.edit_ctrl, b.input_rect_in_win, x, y, w, h))
+        let scale = dpi_scale(b.hwnd);
+        b.width = px_to_dip(pw, scale).max(200);
+        b.height = px_to_dip(ph, scale).max(200);
+        Some((b.hwnd, b.edit_host, b.edit_ctrl, b.input_rect_in_win, x, y, pw, ph))
     });
-    if let Some((hwnd, edit_host, edit_ctrl, input_rect, x, y, w, h)) = geom {
+    if let Some((hwnd, edit_host, edit_ctrl, input_rect, x, y, pw, ph)) = geom {
         unsafe {
             SetWindowPos(
                 hwnd,
                 null_mut(),
                 x,
                 y,
-                w,
-                h,
+                pw,
+                ph,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
@@ -2604,27 +2673,31 @@ fn sync_edit_overlay_position_raw(
         unsafe { ShowWindow(edit_host, SW_HIDE) };
         return;
     };
+    let scale = dpi_scale(hwnd);
     let mut wr: RECT = unsafe { zeroed() };
     unsafe { GetWindowRect(hwnd, &mut wr) };
-    let sx = wr.left + r.x;
-    let sy = wr.top + r.y;
+    let sx = wr.left + dip_to_px(r.x, scale);
+    let sy = wr.top + dip_to_px(r.y, scale);
+    let sw = dip_to_px(r.w, scale).max(10);
+    let sh = dip_to_px(r.h, scale).max(10);
+    let pad = dip_to_px(4, scale).max(2);
     unsafe {
         SetWindowPos(
             edit_host,
             null_mut(),
             sx,
             sy,
-            r.w.max(10),
-            r.h.max(10),
+            sw,
+            sh,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
         SetWindowPos(
             edit_ctrl,
             null_mut(),
-            4,
-            4,
-            (r.w - 8).max(4),
-            (r.h - 8).max(4),
+            pad,
+            pad,
+            (sw - pad * 2).max(4),
+            (sh - pad * 2).max(4),
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
         if visible {
@@ -3293,8 +3366,9 @@ unsafe extern "system" fn bubble_wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_LBUTTONDOWN => {
-            let x = (lparam & 0xFFFF) as i16 as i32;
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let scale = dpi_scale(hwnd);
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let edge = UI.with(|cell| {
                 let guard = cell.borrow();
                 let b = guard.as_ref()?.bubble.as_ref()?;
@@ -3322,6 +3396,7 @@ unsafe extern "system" fn bubble_wnd_proc(
             0
         }
         WM_MOUSEMOVE => {
+            let scale = dpi_scale(hwnd);
             let resized = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let b = guard.as_mut()?.bubble.as_mut()?;
@@ -3333,15 +3408,17 @@ unsafe extern "system" fn bubble_wnd_proc(
                     edge,
                     cursor.x - b.resize_start_cursor.x,
                     cursor.y - b.resize_start_cursor.y,
-                    320,
-                    420,
+                    dip_to_px(320, scale),
+                    dip_to_px(420, scale),
                 );
                 let nw = next.right - next.left;
                 let nh = next.bottom - next.top;
-                b.width = nw;
-                b.height = nh;
-                b.normal_width = nw;
-                b.normal_height = nh;
+                let lw = px_to_dip(nw, scale).max(200);
+                let lh = px_to_dip(nh, scale).max(200);
+                b.width = lw;
+                b.height = lh;
+                b.normal_width = lw;
+                b.normal_height = lh;
                 Some((next.left, next.top, nw, nh))
             });
             if let Some((nx, ny, nw, nh)) = resized {
@@ -3359,8 +3436,8 @@ unsafe extern "system" fn bubble_wnd_proc(
                 redraw_bubble();
                 return 0;
             }
-            let x = (lparam & 0xFFFF) as i16 as i32;
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let (changed, over_btn, edge) = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let Some(b) = guard.as_mut().and_then(|ui| ui.bubble.as_mut()) else {
@@ -3412,8 +3489,9 @@ unsafe extern "system" fn bubble_wnd_proc(
                 unsafe { ReleaseCapture() };
                 return 0;
             }
-            let x = (lparam & 0xFFFF) as i16 as i32;
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let scale = dpi_scale(hwnd);
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let action = UI.with(|cell| {
                 let guard = cell.borrow();
                 let b = guard.as_ref()?.bubble.as_ref()?;
@@ -3530,11 +3608,18 @@ pub fn open_settings_window() {
         return;
     }
 
-    let area = work_area_rect();
-    let w = 520.min(area.right - area.left);
-    let h = 660.min(area.bottom - area.top);
-    let x = area.left + ((area.right - area.left) - w) / 2;
-    let y = area.top + ((area.bottom - area.top) - h) / 2;
+    let portrait_hwnd = UI.with(|cell| {
+        cell.try_borrow()
+            .ok()
+            .and_then(|g| g.as_ref().map(|ui| ui.portrait_hwnd))
+            .unwrap_or(null_mut())
+    });
+    let scale = dpi_scale(portrait_hwnd);
+    let area = work_area_rect_for(portrait_hwnd);
+    let pw = dip_to_px(520, scale).min(area.right - area.left);
+    let ph = dip_to_px(660, scale).min(area.bottom - area.top);
+    let x = area.left + ((area.right - area.left) - pw) / 2;
+    let y = area.top + ((area.bottom - area.top) - ph) / 2;
     let hinstance = unsafe { GetModuleHandleW(null()) };
     let class_w = wide(CLASS_SETTINGS);
     let mut wc: WNDCLASSW = unsafe { zeroed() };
@@ -3553,8 +3638,8 @@ pub fn open_settings_window() {
             WS_POPUP,
             x,
             y,
-            w,
-            h,
+            pw,
+            ph,
             null_mut(),
             null_mut(),
             hinstance,
@@ -3564,6 +3649,8 @@ pub fn open_settings_window() {
     if hwnd.is_null() {
         return;
     }
+    let w = px_to_dip(pw, dpi_scale(hwnd)).max(320);
+    let h = px_to_dip(ph, dpi_scale(hwnd)).max(320);
     UI.with(|cell| {
         if let Some(ui) = cell.borrow_mut().as_mut() {
             ui.settings = Some(SettingsState {
@@ -4433,8 +4520,9 @@ unsafe extern "system" fn settings_wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_LBUTTONDOWN => {
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
-            let x = (lparam & 0xFFFF) as i16 as i32;
+            let scale = dpi_scale(hwnd);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
             let (resize_edge, is_hit) = UI.with(|cell| {
                 let guard = cell.borrow();
                 let Some(s) = guard.as_ref().and_then(|ui| ui.settings.as_ref()) else {
@@ -4489,6 +4577,7 @@ unsafe extern "system" fn settings_wnd_proc(
             0
         }
         WM_MOUSEMOVE => {
+            let scale = dpi_scale(hwnd);
             let resized = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let s = guard.as_mut()?.settings.as_mut()?;
@@ -4500,13 +4589,13 @@ unsafe extern "system" fn settings_wnd_proc(
                     edge,
                     cursor.x - s.drag_start_cursor.x,
                     cursor.y - s.drag_start_cursor.y,
-                    360,
-                    360,
+                    dip_to_px(360, scale),
+                    dip_to_px(360, scale),
                 );
                 let nw = next.right - next.left;
                 let nh = next.bottom - next.top;
-                s.width = nw;
-                s.height = nh;
+                s.width = px_to_dip(nw, scale).max(300);
+                s.height = px_to_dip(nh, scale).max(300);
                 Some((next.left, next.top, nw, nh))
             });
             if let Some((nx, ny, nw, nh)) = resized {
@@ -4551,8 +4640,8 @@ unsafe extern "system" fn settings_wnd_proc(
                 }
                 return 0;
             }
-            let x = (lparam & 0xFFFF) as i16 as i32;
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let (changed, over_btn, edge) = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) else {
@@ -4602,8 +4691,9 @@ unsafe extern "system" fn settings_wnd_proc(
                 unsafe { ReleaseCapture() };
                 return 0;
             }
-            let x = (lparam & 0xFFFF) as i16 as i32;
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let scale = dpi_scale(hwnd);
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let action = UI.with(|cell| {
                 let guard = cell.borrow();
                 let s = guard.as_ref()?.settings.as_ref()?;
@@ -5097,11 +5187,18 @@ pub fn open_tools_window() {
         return;
     }
 
-    let area = work_area_rect();
-    let w = 580.min(area.right - area.left);
-    let h = 420.min(area.bottom - area.top);
-    let x = area.left + ((area.right - area.left) - w) / 2;
-    let y = area.top + ((area.bottom - area.top) - h) / 2;
+    let portrait_hwnd = UI.with(|cell| {
+        cell.try_borrow()
+            .ok()
+            .and_then(|g| g.as_ref().map(|ui| ui.portrait_hwnd))
+            .unwrap_or(null_mut())
+    });
+    let scale = dpi_scale(portrait_hwnd);
+    let area = work_area_rect_for(portrait_hwnd);
+    let pw = dip_to_px(580, scale).min(area.right - area.left);
+    let ph = dip_to_px(420, scale).min(area.bottom - area.top);
+    let x = area.left + ((area.right - area.left) - pw) / 2;
+    let y = area.top + ((area.bottom - area.top) - ph) / 2;
     let hinstance = unsafe { GetModuleHandleW(null()) };
     let class_w = wide(CLASS_TOOLS);
     let mut wc: WNDCLASSW = unsafe { zeroed() };
@@ -5120,8 +5217,8 @@ pub fn open_tools_window() {
             WS_POPUP,
             x,
             y,
-            w,
-            h,
+            pw,
+            ph,
             null_mut(),
             null_mut(),
             hinstance,
@@ -5131,6 +5228,8 @@ pub fn open_tools_window() {
     if hwnd.is_null() {
         return;
     }
+    let w = px_to_dip(pw, dpi_scale(hwnd)).max(320);
+    let h = px_to_dip(ph, dpi_scale(hwnd)).max(260);
     UI.with(|cell| {
         if let Some(ui) = cell.borrow_mut().as_mut() {
             ui.tools = Some(ToolsState {
@@ -5366,8 +5465,9 @@ unsafe extern "system" fn tools_wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_LBUTTONDOWN => {
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
-            let x = (lparam & 0xFFFF) as i16 as i32;
+            let scale = dpi_scale(hwnd);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
             let (resize_edge, is_hit) = UI.with(|cell| {
                 let guard = cell.borrow();
                 let Some(t) = guard.as_ref().and_then(|ui| ui.tools.as_ref()) else {
@@ -5414,6 +5514,7 @@ unsafe extern "system" fn tools_wnd_proc(
             0
         }
         WM_MOUSEMOVE => {
+            let scale = dpi_scale(hwnd);
             let resized = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let t = guard.as_mut()?.tools.as_mut()?;
@@ -5425,13 +5526,13 @@ unsafe extern "system" fn tools_wnd_proc(
                     edge,
                     cursor.x - t.drag_start_cursor.x,
                     cursor.y - t.drag_start_cursor.y,
-                    360,
-                    300,
+                    dip_to_px(360, scale),
+                    dip_to_px(300, scale),
                 );
                 let nw = next.right - next.left;
                 let nh = next.bottom - next.top;
-                t.width = nw;
-                t.height = nh;
+                t.width = px_to_dip(nw, scale).max(300);
+                t.height = px_to_dip(nh, scale).max(240);
                 Some((next.left, next.top, nw, nh))
             });
             if let Some((nx, ny, nw, nh)) = resized {
@@ -5476,8 +5577,8 @@ unsafe extern "system" fn tools_wnd_proc(
                 }
                 return 0;
             }
-            let x = (lparam & 0xFFFF) as i16 as i32;
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let (changed, over_btn, edge) = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) else {
@@ -5527,8 +5628,9 @@ unsafe extern "system" fn tools_wnd_proc(
                 unsafe { ReleaseCapture() };
                 return 0;
             }
-            let x = (lparam & 0xFFFF) as i16 as i32;
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let scale = dpi_scale(hwnd);
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let action = UI.with(|cell| {
                 let guard = cell.borrow();
                 let t = guard.as_ref()?.tools.as_ref()?;
@@ -5808,17 +5910,21 @@ pub fn show_notice_popup(title: &str, message: &str) {
             None => (null_mut(), Theme::dark(), true),
         }
     });
+    let scale = dpi_scale(portrait_hwnd);
     let area = work_area_rect_for(portrait_hwnd);
-    let w = 340.min(area.right - area.left);
-    let h = 156.min(area.bottom - area.top);
+    let pw = dip_to_px(340, scale).min(area.right - area.left);
+    let ph = dip_to_px(156, scale).min(area.bottom - area.top);
     let mut pr: RECT = unsafe { zeroed() };
     let (x, y) =
         if !portrait_hwnd.is_null() && unsafe { GetWindowRect(portrait_hwnd, &mut pr) != 0 } {
-            let nx = (pr.left - w - 8).clamp(area.left, area.right - w);
-            let ny = (pr.top + ((pr.bottom - pr.top) - h) / 2).clamp(area.top, area.bottom - h);
+            let nx = (pr.left - pw - dip_to_px(8, scale)).clamp(area.left, area.right - pw);
+            let ny = (pr.top + ((pr.bottom - pr.top) - ph) / 2).clamp(area.top, area.bottom - ph);
             (nx, ny)
         } else {
-            (area.right - w - 16, area.bottom - h - 16)
+            (
+                area.right - pw - dip_to_px(16, scale),
+                area.bottom - ph - dip_to_px(16, scale),
+            )
         };
 
     let existing = NOTICE_POPUP.with(|cell| cell.borrow().as_ref().map(|n| n.hwnd));
@@ -5826,7 +5932,7 @@ pub fn show_notice_popup(title: &str, message: &str) {
         && unsafe { IsWindow(h_ex) != 0 }
     {
         unsafe {
-            SetWindowPos(h_ex, null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(h_ex, null_mut(), x, y, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
         }
         h_ex
     } else {
@@ -5848,8 +5954,8 @@ pub fn show_notice_popup(title: &str, message: &str) {
                 WS_POPUP,
                 x,
                 y,
-                w,
-                h,
+                pw,
+                ph,
                 portrait_hwnd,
                 null_mut(),
                 hinstance,
@@ -5861,6 +5967,8 @@ pub fn show_notice_popup(title: &str, message: &str) {
         }
         h_new
     };
+    let w = px_to_dip(pw, dpi_scale(hwnd)).max(200);
+    let h = px_to_dip(ph, dpi_scale(hwnd)).max(100);
 
     let close_rc = HitRect {
         x: w - 38,
@@ -5952,8 +6060,9 @@ unsafe extern "system" fn notice_wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_LBUTTONUP => {
-            let x = (lparam & 0xFFFF) as i16 as i32;
-            let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+            let scale = dpi_scale(hwnd);
+            let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let hit = NOTICE_POPUP.with(|cell| {
                 let guard = cell.borrow();
                 let n = guard.as_ref()?;
