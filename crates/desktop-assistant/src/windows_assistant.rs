@@ -2698,12 +2698,24 @@ pub fn run_cli(args: &[String]) -> ExitCode {
                     "target run unavailable (expected running {run}, server reported {state_str} {live_run})"
                 )));
             }
-            let body = format!(
-                "ネイティブエージェント端末\nワークスペース: {workspace}\nペイン: {pane}\n実行 ID: {run}\n状態: {state_str}"
-            );
-            match win_gui::show_window(TITLE_TERMINAL, &body, false) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(err) => emit_error(&err),
+            #[cfg(target_os = "windows")]
+            {
+                match crate::windows_terminal_ui::run_terminal_window_blocking(
+                    url, session, workspace, pane, run,
+                ) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(err) => emit_error(&err),
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let body = format!(
+                    "ネイティブエージェント端末\nワークスペース: {workspace}\nペイン: {pane}\n実行 ID: {run}\n状態: {state_str}"
+                );
+                match win_gui::show_window(TITLE_TERMINAL, &body, false) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(err) => emit_error(&err),
+                }
             }
         }
         CliCommand::Conversation {

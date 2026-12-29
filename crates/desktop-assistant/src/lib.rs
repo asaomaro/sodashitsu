@@ -26,4 +26,6 @@ pub mod voice_profile;
 pub mod windows_assistant;
 #[cfg(target_os = "windows")]
 pub mod windows_native_ui;
+#[cfg(target_os = "windows")]
+pub mod windows_terminal_ui;
 pub mod windows_voice;

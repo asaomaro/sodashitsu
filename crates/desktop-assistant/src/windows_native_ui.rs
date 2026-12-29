@@ -5002,9 +5002,31 @@ unsafe extern "system" fn bubble_wnd_proc(
                         });
                         redraw_bubble();
                     }
-                    BubbleAction::OpenAgent(_idx) => {
-                        let url = UI.with(|cell| cell.borrow().as_ref().and_then(|ui| ui.prefs.server_url.clone()));
-                        if let Some(url) = url {
+                    BubbleAction::OpenAgent(idx) => {
+                        let url = UI.with(|cell| {
+                            cell.borrow()
+                                .as_ref()
+                                .and_then(|ui| ui.prefs.server_url.clone())
+                        });
+                        let agent = LIVE_SNAPSHOT.lock().ok().and_then(|g| {
+                            g.as_ref().and_then(|s| s.agents.get(idx).cloned())
+                        });
+                        if let (Some(url), Some(agent), Ok(session)) =
+                            (url.clone(), agent, std::env::var("SODA_SESSION"))
+                            && let (Ok(ws_id), Ok(pane_id)) = (
+                                uuid::Uuid::parse_str(&agent.workspace_id),
+                                uuid::Uuid::parse_str(&agent.pane_id),
+                            )
+                        {
+                            crate::windows_terminal_ui::open_terminal_window(
+                                url,
+                                session,
+                                ws_id,
+                                pane_id,
+                                None,
+                                agent.label,
+                            );
+                        } else if let Some(url) = url {
                             open_url_in_browser(&url);
                         }
                     }
