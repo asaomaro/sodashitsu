@@ -1920,11 +1920,15 @@ unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip:
 
 fn work_area_rect() -> RECT {
     let portrait_hwnd = UI.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .map(|ui| ui.portrait_hwnd)
+        cell.try_borrow()
+            .ok()
+            .and_then(|g| g.as_ref().map(|ui| ui.portrait_hwnd))
             .unwrap_or(null_mut())
     });
+    work_area_rect_for(portrait_hwnd)
+}
+
+fn work_area_rect_for(portrait_hwnd: HWND) -> RECT {
     if !portrait_hwnd.is_null() {
         let mut mi: windows_sys::Win32::Graphics::Gdi::MONITORINFO = unsafe { zeroed() };
         mi.cbSize = std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::MONITORINFO>() as u32;
@@ -2349,7 +2353,7 @@ fn compute_bubble_rect(
     h: i32,
     maximized: bool,
 ) -> (i32, i32, i32, i32) {
-    let area = work_area_rect();
+    let area = work_area_rect_for(portrait_hwnd);
     let area_w = (area.right - area.left).max(320);
     let area_h = (area.bottom - area.top).max(320);
     if maximized {
@@ -5804,7 +5808,7 @@ pub fn show_notice_popup(title: &str, message: &str) {
             None => (null_mut(), Theme::dark(), true),
         }
     });
-    let area = work_area_rect();
+    let area = work_area_rect_for(portrait_hwnd);
     let w = 340.min(area.right - area.left);
     let h = 156.min(area.bottom - area.top);
     let mut pr: RECT = unsafe { zeroed() };
