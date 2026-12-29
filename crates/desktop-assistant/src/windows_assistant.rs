@@ -688,16 +688,16 @@ mod win_gui {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CW_USEDEFAULT, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
         DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect,
-        GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowRect, HICON,
-        HWND_NOTOPMOST, HWND_TOPMOST, ICONINFO, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED,
-        MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-        SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer,
-        SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-        TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
-        WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
-        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
-        WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
+        GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowRect, HICON, HWND_NOTOPMOST,
+        HWND_TOPMOST, ICONINFO, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_SEPARATOR,
+        MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+        SPI_GETWORKAREA, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
+        SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu,
+        TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_CLOSE,
+        WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
     };
 
     const WM_TRAY: u32 = WM_APP + 1;
@@ -740,6 +740,11 @@ mod win_gui {
         character_size: u32,
         idle_floating: bool,
         hide_on_fullscreen: bool,
+        reduced_motion: bool,
+        icon_rotation: bool,
+        smooth_sx: f32,
+        smooth_sy: f32,
+        smooth_ty: f32,
         topmost: bool,
         visible: bool,
         width: i32,
@@ -783,8 +788,27 @@ mod win_gui {
         }
     }
 
-    /// Decode PNG to RGBA8 and resize cleanly to `(dst_w, dst_h)` as premultiplied BGRA.
+    /// Visible artwork crop frames matching TS `builtinCharacters.ts`.
+    fn builtin_crop_frame(character: &str) -> Option<(u32, u32, u32, u32)> {
+        match character {
+            "captain-male" => Some((105, 22, 735, 1501)),
+            "captain-female" => Some((133, 6, 732, 1521)),
+            "captain-robot" => Some((150, 10, 870, 1359)),
+            _ => None,
+        }
+    }
+
+    /// Decode PNG to RGBA8, optionally crop to visible artwork frame, and resize cleanly
+    /// fitting the longest side to `target_size` as premultiplied BGRA.
     fn decode_scaled_bgra(png_bytes: &[u8], target_h: u32) -> Result<(u32, u32, Vec<u8>), String> {
+        decode_scaled_bgra_cropped(png_bytes, target_h, None)
+    }
+
+    fn decode_scaled_bgra_cropped(
+        png_bytes: &[u8],
+        target_size: u32,
+        crop: Option<(u32, u32, u32, u32)>,
+    ) -> Result<(u32, u32, Vec<u8>), String> {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder
@@ -794,27 +818,27 @@ mod win_gui {
         let info = reader
             .next_frame(&mut buf)
             .map_err(|e| format!("png decode frame: {e}"))?;
-        let src_w = info.width;
-        let src_h = info.height;
+        let full_w = info.width;
+        let full_h = info.height;
         let bytes = &buf[..info.buffer_size()];
-        let rgba: Vec<u8> = match info.color_type {
+        let full_rgba: Vec<u8> = match info.color_type {
             png::ColorType::Rgba => bytes.to_vec(),
             png::ColorType::Rgb => {
-                let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+                let mut out = Vec::with_capacity((full_w * full_h * 4) as usize);
                 for px in bytes.chunks_exact(3) {
                     out.extend_from_slice(&[px[0], px[1], px[2], 255]);
                 }
                 out
             }
             png::ColorType::GrayscaleAlpha => {
-                let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+                let mut out = Vec::with_capacity((full_w * full_h * 4) as usize);
                 for px in bytes.chunks_exact(2) {
                     out.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
                 }
                 out
             }
             png::ColorType::Grayscale => {
-                let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+                let mut out = Vec::with_capacity((full_w * full_h * 4) as usize);
                 for &g in bytes {
                     out.extend_from_slice(&[g, g, g, 255]);
                 }
@@ -823,9 +847,38 @@ mod win_gui {
             _ => return Err("unsupported png color type".into()),
         };
 
-        let dst_h = target_h.max(16);
-        let dst_w =
-            (((src_w as f64) * (dst_h as f64) / (src_h.max(1) as f64)).round() as u32).max(16);
+        let (cx, cy, src_w, src_h) = match crop {
+            Some((x, y, w, h)) if x + w <= full_w && y + h <= full_h && w > 0 && h > 0 => {
+                (x, y, w, h)
+            }
+            _ => (0, 0, full_w, full_h),
+        };
+        let rgba: Vec<u8> = if cx == 0 && cy == 0 && src_w == full_w && src_h == full_h {
+            full_rgba
+        } else {
+            let mut cropped = vec![0u8; (src_w * src_h * 4) as usize];
+            for row in 0..src_h {
+                let src_off = (((cy + row) * full_w + cx) * 4) as usize;
+                let dst_off = ((row * src_w) * 4) as usize;
+                let row_bytes = (src_w * 4) as usize;
+                cropped[dst_off..dst_off + row_bytes]
+                    .copy_from_slice(&full_rgba[src_off..src_off + row_bytes]);
+            }
+            cropped
+        };
+
+        let long_side = target_size.max(16);
+        let (dst_w, dst_h) = if src_h >= src_w {
+            let dh = long_side;
+            let dw =
+                (((src_w as f64) * (dh as f64) / (src_h.max(1) as f64)).round() as u32).max(16);
+            (dw, dh)
+        } else {
+            let dw = long_side;
+            let dh =
+                (((src_h as f64) * (dw as f64) / (src_w.max(1) as f64)).round() as u32).max(16);
+            (dw, dh)
+        };
         let mut bgra = vec![0u8; (dst_w * dst_h * 4) as usize];
         let sx_scale = src_w as f64 / dst_w as f64;
         let sy_scale = src_h as f64 / dst_h as f64;
@@ -924,16 +977,22 @@ mod win_gui {
         if let Some(custom_png) = crate::windows_native_ui::custom_character_png_bytes(character) {
             return decode_scaled_bgra(&custom_png, target_h);
         }
-        decode_scaled_bgra(png_bytes_for(character), target_h)
+        decode_scaled_bgra_cropped(
+            png_bytes_for(character),
+            target_h,
+            builtin_crop_frame(character),
+        )
     }
 
-    /// Scales a premultiplied BGRA portrait with bottom-right feet anchored (matching `character.js`).
-    fn scale_anchored_bgra(
+    /// Scales a premultiplied BGRA portrait with bottom-right feet anchored and optional vertical
+    /// floating translation `ty_px` (matching TS `character.js`).
+    fn scale_anchored_bgra_offset(
         src: &[u8],
         w: i32,
         h: i32,
         sx: f32,
         sy: f32,
+        ty_px: f32,
         center_anchor: bool,
     ) -> Vec<u8> {
         let mut out = vec![0u8; (w * h * 4) as usize];
@@ -950,7 +1009,7 @@ mod win_gui {
         let inv_sx = 1.0 / sx.max(0.1);
         let inv_sy = 1.0 / sy.max(0.1);
         for dy in 0..h {
-            let fy = ay + (dy as f32 - ay) * inv_sy;
+            let fy = ay + ((dy as f32 - ty_px) - ay) * inv_sy;
             let sy_i = fy.round() as i32;
             if sy_i < 0 || sy_i >= h {
                 continue;
@@ -967,6 +1026,17 @@ mod win_gui {
             }
         }
         out
+    }
+
+    fn scale_anchored_bgra(
+        src: &[u8],
+        w: i32,
+        h: i32,
+        sx: f32,
+        sy: f32,
+        center_anchor: bool,
+    ) -> Vec<u8> {
+        scale_anchored_bgra_offset(src, w, h, sx, sy, 0.0, center_anchor)
     }
 
     unsafe fn upload_portrait_bgra(hwnd: HWND, w: i32, h: i32, bgra: &[u8], reset_pos: bool) {
@@ -1072,11 +1142,7 @@ mod win_gui {
         } else {
             1.0
         };
-        let logical_h = if character == "sodashitsu-icon" {
-            size_px.clamp(120, 320)
-        } else {
-            size_px.clamp(120, 360)
-        };
+        let logical_h = size_px.clamp(64, 512);
         let target_h = ((logical_h as f32) * scale).round().max(120.0) as u32;
         let (w, h, bgra) = decode_character_bgra(character, target_h, 0.0).ok()?;
         let w = w as i32;
@@ -1097,34 +1163,70 @@ mod win_gui {
     }
 
     fn is_other_app_fullscreen(self_hwnd: HWND) -> bool {
-        let fg = unsafe { GetForegroundWindow() };
-        if fg.is_null() || fg == self_hwnd {
-            return false;
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        static LAST_CHECK_MS: AtomicU64 = AtomicU64::new(0);
+        static CACHED_FS: AtomicBool = AtomicBool::new(false);
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let prev = LAST_CHECK_MS.load(Ordering::Relaxed);
+        if now_ms.saturating_sub(prev) < 2000 {
+            return CACHED_FS.load(Ordering::Relaxed);
         }
-        let mut class_buf = [0u16; 64];
-        let class_len = unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW(
-                fg,
-                class_buf.as_mut_ptr(),
-                class_buf.len() as i32,
-            )
-        };
-        if class_len > 0 {
-            let cname = String::from_utf16_lossy(&class_buf[..class_len as usize]);
-            if matches!(cname.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+        LAST_CHECK_MS.store(now_ms, Ordering::Relaxed);
+        let result = (|| {
+            let fg = unsafe { GetForegroundWindow() };
+            if fg.is_null() || fg == self_hwnd {
                 return false;
             }
-        }
-        let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-        let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-        if sw <= 0 || sh <= 0 {
-            return false;
-        }
-        let mut r: RECT = unsafe { zeroed() };
-        if unsafe { GetWindowRect(fg, &mut r) } == 0 {
-            return false;
-        }
-        r.left <= 0 && r.top <= 0 && r.right >= sw && r.bottom >= sh
+            let shell = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetShellWindow() };
+            if !shell.is_null() && fg == shell {
+                return false;
+            }
+            let mut class_buf = [0u16; 64];
+            let class_len = unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW(
+                    fg,
+                    class_buf.as_mut_ptr(),
+                    class_buf.len() as i32,
+                )
+            };
+            if class_len > 0 {
+                let cname = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+                if matches!(
+                    cname.as_str(),
+                    "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+                ) {
+                    return false;
+                }
+            }
+            let mon = unsafe {
+                windows_sys::Win32::Graphics::Gdi::MonitorFromWindow(
+                    fg,
+                    windows_sys::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST,
+                )
+            };
+            if mon.is_null() {
+                return false;
+            }
+            let mut mi: windows_sys::Win32::Graphics::Gdi::MONITORINFO = unsafe { zeroed() };
+            mi.cbSize =
+                std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::MONITORINFO>() as u32;
+            if unsafe { windows_sys::Win32::Graphics::Gdi::GetMonitorInfoW(mon, &mut mi) } == 0 {
+                return false;
+            }
+            let mut r: RECT = unsafe { zeroed() };
+            if unsafe { GetWindowRect(fg, &mut r) } == 0 {
+                return false;
+            }
+            r.left <= mi.rcMonitor.left
+                && r.top <= mi.rcMonitor.top
+                && r.right >= mi.rcMonitor.right
+                && r.bottom >= mi.rcMonitor.bottom
+        })();
+        CACHED_FS.store(result, Ordering::Relaxed);
+        result
     }
 
     fn tick_portrait_animation(hwnd: HWND) {
@@ -1176,11 +1278,15 @@ mod win_gui {
                 0.0
             };
             if st.character == "sodashitsu-icon" {
-                let angle = (t_ms / 16000.0) * std::f32::consts::TAU;
+                let angle = if st.icon_rotation && !st.reduced_motion {
+                    (t_ms / 16000.0) * std::f32::consts::TAU
+                } else {
+                    0.0
+                };
                 let rgba =
                     crate::windows_native_ui::render_sodashitsu_icon_rgba(st.width as u32, angle);
                 let mut bgra = rgba_to_premul_bgra(&rgba);
-                if bounce_beat > 0.001 {
+                if bounce_beat > 0.001 && !st.reduced_motion {
                     let s = 1.0 - 0.065 * bounce_beat;
                     bgra = scale_anchored_bgra(&bgra, st.width, st.height, s, s, true);
                 }
@@ -1189,35 +1295,50 @@ mod win_gui {
                 if st.base_bgra.is_empty() {
                     return None;
                 }
-                let (mut sx, mut sy) = if st.idle_floating {
-                    let phase = (t_ms / 1150.0 + 0.6).sin();
-                    (
-                        1.0 - 0.004 * (1.0 - phase) * 0.5,
-                        1.0 - 0.009 * (1.0 + phase) * 0.5,
-                    )
+                // Match TS `character.js:24-34`: subtle always-on breathing + optional vertical float
+                // + working-mode motion + exponential smoothing (0.3).
+                let (mut target_sx, mut target_sy, target_ty) = if st.reduced_motion {
+                    (1.0f32, 1.0f32, 0.0f32)
                 } else {
-                    (1.0, 1.0)
+                    let phase = (t_ms / 1150.0 + 0.6).sin();
+                    let sx = 1.0 - 0.004 * (1.0 - phase) * 0.5;
+                    let sy = 1.0 - 0.009 * (1.0 + phase) * 0.5;
+                    let ty = if st.idle_floating {
+                        4.0 * (1.0 + (t_ms / 1400.0).cos())
+                    } else {
+                        0.0
+                    };
+                    (sx, sy, ty)
                 };
+                if !st.reduced_motion && crate::windows_native_ui::any_agent_working() {
+                    target_sy -= 0.012 * (1.0 + (t_ms / 420.0).sin()) * 0.5;
+                    target_sx -= 0.006 * (1.0 + (t_ms / 640.0).sin()) * 0.5;
+                }
                 let mut use_talk = false;
-                if bounce_beat > 0.001 {
-                    sy -= 0.065 * bounce_beat;
-                    sx -= 0.012 * bounce_beat;
+                if bounce_beat > 0.001 && !st.reduced_motion {
+                    target_sy -= 0.065 * bounce_beat;
+                    target_sx -= 0.012 * bounce_beat;
                     use_talk = st.talk_bgra.is_some();
                 } else if crate::windows_native_ui::is_voice_speaking() {
                     let speak_wave = (t_ms / 110.0).sin();
                     let speak_beat = speak_wave.abs();
-                    sy -= 0.032 * speak_beat;
-                    sx -= 0.008 * speak_beat;
-                    use_talk = speak_wave > 0.0 && st.talk_bgra.is_some();
+                    if !st.reduced_motion {
+                        target_sy -= 0.032 * speak_beat;
+                        target_sx -= 0.008 * speak_beat;
+                    }
+                    use_talk = speak_wave > -0.15 && st.talk_bgra.is_some();
                 }
                 let emotion = crate::windows_native_ui::current_emotion();
-                if emotion != 0 && !use_talk {
+                if emotion != 0 && !use_talk && !st.reduced_motion {
                     let emo_wave = (t_ms / 180.0).sin().abs();
-                    sy -= 0.025 * emo_wave;
+                    target_sy -= 0.025 * emo_wave;
                     use_talk = st.talk_bgra.is_some();
                 }
+                st.smooth_sx += (target_sx - st.smooth_sx) * 0.3;
+                st.smooth_sy += (target_sy - st.smooth_sy) * 0.3;
+                st.smooth_ty += (target_ty - st.smooth_ty) * 0.3;
                 let is_blinking =
-                    !use_talk && st.blink_bgra.is_some() && ((t_ms as u64) % 4200) < 160;
+                    !use_talk && st.blink_bgra.is_some() && (((t_ms as u64) + 1100) % 3700) < 130;
                 let src = if use_talk {
                     st.talk_bgra.as_deref().unwrap_or(&st.base_bgra)
                 } else if is_blinking {
@@ -1225,7 +1346,15 @@ mod win_gui {
                 } else {
                     &st.base_bgra
                 };
-                let bgra = scale_anchored_bgra(src, st.width, st.height, sx, sy, false);
+                let bgra = scale_anchored_bgra_offset(
+                    src,
+                    st.width,
+                    st.height,
+                    st.smooth_sx,
+                    st.smooth_sy,
+                    st.smooth_ty,
+                    false,
+                );
                 Some((st.width, st.height, bgra))
             }
         });
@@ -1509,6 +1638,22 @@ mod win_gui {
             if let Some(st) = cell.borrow_mut().as_mut() {
                 st.idle_floating = prefs.idle_floating;
                 st.hide_on_fullscreen = prefs.hide_on_fullscreen;
+                st.reduced_motion = prefs.effective_reduced_motion();
+                st.icon_rotation = prefs.icon_rotation;
+                let should_show = prefs.enabled && prefs.mode != "tray";
+                if st.visible != should_show {
+                    st.visible = should_show;
+                    unsafe {
+                        ShowWindow(
+                            hwnd,
+                            if should_show {
+                                windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE
+                            } else {
+                                SW_HIDE
+                            },
+                        );
+                    }
+                }
             }
         });
         let next_top = prefs.window_layer == "front";
@@ -1693,15 +1838,7 @@ mod win_gui {
                 if ev == WM_RBUTTONUP {
                     unsafe { show_context_menu(hwnd) };
                 } else if ev == WM_LBUTTONDBLCLK || ev == WM_LBUTTONUP {
-                    PORTRAIT_STATE.with(|cell| {
-                        if let Some(st) = cell.borrow_mut().as_mut() {
-                            st.visible = true;
-                        }
-                    });
-                    unsafe {
-                        ShowWindow(hwnd, SW_SHOW);
-                        SetForegroundWindow(hwnd);
-                    }
+                    crate::windows_native_ui::open_bubble_window();
                 }
                 0
             }
@@ -1891,8 +2028,11 @@ mod win_gui {
             if RegisterClassW(&wc) == 0 {
                 return Err(AssistantError::Failed("RegisterClassW failed".into()));
             }
-            let ex_style =
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW | if always_on_top { WS_EX_TOPMOST } else { 0 };
+            const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+            let ex_style = WS_EX_LAYERED
+                | WS_EX_TOOLWINDOW
+                | WS_EX_NOACTIVATE
+                | if always_on_top { WS_EX_TOPMOST } else { 0 };
             let hwnd = CreateWindowExW(
                 ex_style,
                 class_name.as_ptr(),
@@ -1953,8 +2093,7 @@ mod win_gui {
             let tray_icon = create_tray_icon(&initial_char);
             set_tray_icon(hwnd, tray_icon, false);
             let talk_bgra = load_talk_variant_bgra(&initial_char, h.max(1) as u32, &base_bgra);
-            let blink_bgra =
-                load_blink_variant_bgra(&initial_char, h.max(1) as u32, &base_bgra);
+            let blink_bgra = load_blink_variant_bgra(&initial_char, h.max(1) as u32, &base_bgra);
             PORTRAIT_STATE.with(|cell| {
                 *cell.borrow_mut() = Some(PortraitState {
                     hwnd,
@@ -1962,8 +2101,13 @@ mod win_gui {
                     character_size: saved.character_size,
                     idle_floating: saved.idle_floating,
                     hide_on_fullscreen: saved.hide_on_fullscreen,
+                    reduced_motion: saved.effective_reduced_motion(),
+                    icon_rotation: saved.icon_rotation,
+                    smooth_sx: 1.0,
+                    smooth_sy: 1.0,
+                    smooth_ty: 0.0,
                     topmost: initial_topmost,
-                    visible: true,
+                    visible: saved.enabled && saved.mode != "tray",
                     width: w,
                     height: h,
                     base_bgra,
@@ -1986,7 +2130,12 @@ mod win_gui {
                 server_url,
                 apply_native_prefs_to_portrait,
             );
-            ShowWindow(hwnd, SW_SHOW);
+            if saved.enabled && saved.mode != "tray" {
+                ShowWindow(
+                    hwnd,
+                    windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE,
+                );
+            }
             SetTimer(hwnd, TIMER_ANIM_ID, 40, None);
             SetTimer(hwnd, TIMER_LIVE_SYNC_ID, 5000, None);
             crate::windows_native_ui::trigger_live_sync_async();

@@ -14,8 +14,12 @@ use std::{
     ffi::OsStr,
     fs,
     mem::zeroed,
-    os::windows::ffi::{OsStrExt, OsStringExt},
+    os::windows::{
+        ffi::{OsStrExt, OsStringExt},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
+    process::Command,
     ptr::{null, null_mut},
     sync::{
         Arc, Mutex,
@@ -135,12 +139,265 @@ impl Theme {
     }
 
     fn for_mode(mode: &str) -> Self {
-        if mode == "light" {
-            Self::light()
-        } else {
-            Self::dark()
+        match mode {
+            "light" => Self::light(),
+            "system" => {
+                if os_prefers_light_theme() {
+                    Self::light()
+                } else {
+                    Self::dark()
+                }
+            }
+            _ => Self::dark(),
         }
     }
+
+    fn for_prefs(prefs: &NativePreferences) -> Self {
+        let base = Self::for_mode(&prefs.appearance);
+        match prefs.color_theme.as_str() {
+            "catppuccin-mocha" => Self {
+                bg: [0x1E, 0x1E, 0x2E, 0xFF],
+                fg: [0xCD, 0xD6, 0xF4, 0xFF],
+                input: [0x31, 0x32, 0x44, 0xFF],
+                surface: [0x26, 0x26, 0x3A, 0xFF],
+                muted_surface: [0x18, 0x18, 0x25, 0xFF],
+                user_bubble: [0x45, 0x47, 0x5A, 0xFF],
+                border: [0x7F, 0x84, 0x9C, 0xFF],
+                gold: [0xF9, 0xE2, 0xAF, 0xFF],
+                line: [0x58, 0x5B, 0x70, 0xFF],
+                button_bg: [0x89, 0xB4, 0xFA, 0xFF],
+                button_fg: [0x1E, 0x1E, 0x2E, 0xFF],
+                strong_surface: [0x31, 0x32, 0x44, 0xFF],
+                close_hover: [0xF3, 0x8B, 0xA8, 0xFF],
+            },
+            "catppuccin-latte" => Self {
+                bg: [0xEF, 0xF1, 0xF5, 0xFF],
+                fg: [0x4C, 0x4F, 0x69, 0xFF],
+                input: [0xFF, 0xFF, 0xFF, 0xFF],
+                surface: [0xE6, 0xE9, 0xEF, 0xFF],
+                muted_surface: [0xDC, 0xE0, 0xE8, 0xFF],
+                user_bubble: [0xCC, 0xD0, 0xDA, 0xFF],
+                border: [0x8C, 0x8F, 0xA1, 0xFF],
+                gold: [0x1E, 0x66, 0xF5, 0xFF],
+                line: [0xBC, 0xC0, 0xCC, 0xFF],
+                button_bg: [0x1E, 0x66, 0xF5, 0xFF],
+                button_fg: [0xFF, 0xFF, 0xFF, 0xFF],
+                strong_surface: [0xCC, 0xD0, 0xDA, 0xFF],
+                close_hover: [0xD2, 0x0F, 0x39, 0xFF],
+            },
+            "tokyo-night" => Self {
+                bg: [0x1A, 0x1B, 0x26, 0xFF],
+                fg: [0xC0, 0xCA, 0xF5, 0xFF],
+                input: [0x24, 0x28, 0x3B, 0xFF],
+                surface: [0x24, 0x28, 0x3B, 0xFF],
+                muted_surface: [0x16, 0x16, 0x1E, 0xFF],
+                user_bubble: [0x41, 0x48, 0x68, 0xFF],
+                border: [0x56, 0x5F, 0x89, 0xFF],
+                gold: [0x7A, 0xA2, 0xF7, 0xFF],
+                line: [0x41, 0x48, 0x68, 0xFF],
+                button_bg: [0x7A, 0xA2, 0xF7, 0xFF],
+                button_fg: [0x1A, 0x1B, 0x26, 0xFF],
+                strong_surface: [0x29, 0x2E, 0x42, 0xFF],
+                close_hover: [0xF7, 0x76, 0x8E, 0xFF],
+            },
+            "tokyo-night-day" => Self {
+                bg: [0xE1, 0xE2, 0xE7, 0xFF],
+                fg: [0x37, 0x60, 0xBF, 0xFF],
+                input: [0xF5, 0xF6, 0xFA, 0xFF],
+                surface: [0xD5, 0xD6, 0xDB, 0xFF],
+                muted_surface: [0xE9, 0xE9, 0xED, 0xFF],
+                user_bubble: [0xC4, 0xC8, 0xDA, 0xFF],
+                border: [0x84, 0x8C, 0xB5, 0xFF],
+                gold: [0x2E, 0x7D, 0xE9, 0xFF],
+                line: [0xA8, 0xAE, 0xCB, 0xFF],
+                button_bg: [0x2E, 0x7D, 0xE9, 0xFF],
+                button_fg: [0xFF, 0xFF, 0xFF, 0xFF],
+                strong_surface: [0xC4, 0xC8, 0xDA, 0xFF],
+                close_hover: [0xF5, 0x2A, 0x65, 0xFF],
+            },
+            "dracula" => Self {
+                bg: [0x28, 0x2A, 0x36, 0xFF],
+                fg: [0xF8, 0xF8, 0xF2, 0xFF],
+                input: [0x34, 0x37, 0x46, 0xFF],
+                surface: [0x34, 0x37, 0x46, 0xFF],
+                muted_surface: [0x21, 0x22, 0x2C, 0xFF],
+                user_bubble: [0x44, 0x47, 0x5A, 0xFF],
+                border: [0x62, 0x72, 0xA4, 0xFF],
+                gold: [0xBD, 0x93, 0xF9, 0xFF],
+                line: [0x44, 0x47, 0x5A, 0xFF],
+                button_bg: [0xBD, 0x93, 0xF9, 0xFF],
+                button_fg: [0x28, 0x2A, 0x36, 0xFF],
+                strong_surface: [0x44, 0x47, 0x5A, 0xFF],
+                close_hover: [0xFF, 0x55, 0x55, 0xFF],
+            },
+            "nord" => Self {
+                bg: [0x2E, 0x34, 0x40, 0xFF],
+                fg: [0xEC, 0xEF, 0xF4, 0xFF],
+                input: [0x3B, 0x42, 0x52, 0xFF],
+                surface: [0x3B, 0x42, 0x52, 0xFF],
+                muted_surface: [0x27, 0x2C, 0x36, 0xFF],
+                user_bubble: [0x43, 0x4C, 0x5E, 0xFF],
+                border: [0x4C, 0x56, 0x6A, 0xFF],
+                gold: [0x88, 0xC0, 0xD0, 0xFF],
+                line: [0x4C, 0x56, 0x6A, 0xFF],
+                button_bg: [0x88, 0xC0, 0xD0, 0xFF],
+                button_fg: [0x2E, 0x34, 0x40, 0xFF],
+                strong_surface: [0x43, 0x4C, 0x5E, 0xFF],
+                close_hover: [0xBF, 0x61, 0x6A, 0xFF],
+            },
+            "gruvbox-dark" => Self {
+                bg: [0x28, 0x28, 0x28, 0xFF],
+                fg: [0xEB, 0xDB, 0xB2, 0xFF],
+                input: [0x3C, 0x38, 0x36, 0xFF],
+                surface: [0x3C, 0x38, 0x36, 0xFF],
+                muted_surface: [0x1D, 0x20, 0x21, 0xFF],
+                user_bubble: [0x50, 0x49, 0x45, 0xFF],
+                border: [0x92, 0x83, 0x74, 0xFF],
+                gold: [0xFA, 0xBD, 0x2F, 0xFF],
+                line: [0x66, 0x5C, 0x54, 0xFF],
+                button_bg: [0xD7, 0x99, 0x21, 0xFF],
+                button_fg: [0x28, 0x28, 0x28, 0xFF],
+                strong_surface: [0x50, 0x49, 0x45, 0xFF],
+                close_hover: [0xCC, 0x24, 0x1D, 0xFF],
+            },
+            "gruvbox-light" => Self {
+                bg: [0xFB, 0xF1, 0xC7, 0xFF],
+                fg: [0x3C, 0x38, 0x36, 0xFF],
+                input: [0xF9, 0xF5, 0xD7, 0xFF],
+                surface: [0xEB, 0xDB, 0xB2, 0xFF],
+                muted_surface: [0xF2, 0xE5, 0xBC, 0xFF],
+                user_bubble: [0xD5, 0xC4, 0xA1, 0xFF],
+                border: [0x92, 0x83, 0x74, 0xFF],
+                gold: [0xB5, 0x76, 0x14, 0xFF],
+                line: [0xBD, 0xAE, 0x93, 0xFF],
+                button_bg: [0xB5, 0x76, 0x14, 0xFF],
+                button_fg: [0xFB, 0xF1, 0xC7, 0xFF],
+                strong_surface: [0xD5, 0xC4, 0xA1, 0xFF],
+                close_hover: [0x9D, 0x00, 0x06, 0xFF],
+            },
+            "one-dark" => Self {
+                bg: [0x28, 0x2C, 0x34, 0xFF],
+                fg: [0xAB, 0xB2, 0xBF, 0xFF],
+                input: [0x21, 0x25, 0x2B, 0xFF],
+                surface: [0x31, 0x36, 0x40, 0xFF],
+                muted_surface: [0x21, 0x25, 0x2B, 0xFF],
+                user_bubble: [0x3E, 0x44, 0x51, 0xFF],
+                border: [0x5C, 0x63, 0x70, 0xFF],
+                gold: [0x61, 0xAF, 0xEF, 0xFF],
+                line: [0x4B, 0x52, 0x63, 0xFF],
+                button_bg: [0x61, 0xAF, 0xEF, 0xFF],
+                button_fg: [0x28, 0x2C, 0x34, 0xFF],
+                strong_surface: [0x3E, 0x44, 0x51, 0xFF],
+                close_hover: [0xE0, 0x6C, 0x75, 0xFF],
+            },
+            "one-light" => Self::light(),
+            "solarized-dark" => Self {
+                bg: [0x00, 0x2B, 0x36, 0xFF],
+                fg: [0x93, 0xA1, 0xA1, 0xFF],
+                input: [0x07, 0x36, 0x42, 0xFF],
+                surface: [0x07, 0x36, 0x42, 0xFF],
+                muted_surface: [0x00, 0x21, 0x2B, 0xFF],
+                user_bubble: [0x11, 0x48, 0x57, 0xFF],
+                border: [0x58, 0x6E, 0x75, 0xFF],
+                gold: [0x26, 0x8B, 0xD2, 0xFF],
+                line: [0x58, 0x6E, 0x75, 0xFF],
+                button_bg: [0x26, 0x8B, 0xD2, 0xFF],
+                button_fg: [0xFD, 0xF6, 0xE3, 0xFF],
+                strong_surface: [0x11, 0x48, 0x57, 0xFF],
+                close_hover: [0xDC, 0x32, 0x2F, 0xFF],
+            },
+            "solarized-light" => Self::light(),
+            "kanagawa" => Self {
+                bg: [0x1F, 0x1F, 0x28, 0xFF],
+                fg: [0xDC, 0xD7, 0xBA, 0xFF],
+                input: [0x2A, 0x2A, 0x37, 0xFF],
+                surface: [0x2A, 0x2A, 0x37, 0xFF],
+                muted_surface: [0x16, 0x16, 0x1D, 0xFF],
+                user_bubble: [0x36, 0x36, 0x46, 0xFF],
+                border: [0x72, 0x71, 0x69, 0xFF],
+                gold: [0x7E, 0x9C, 0xD8, 0xFF],
+                line: [0x54, 0x54, 0x6D, 0xFF],
+                button_bg: [0x7E, 0x9C, 0xD8, 0xFF],
+                button_fg: [0x1F, 0x1F, 0x28, 0xFF],
+                strong_surface: [0x36, 0x36, 0x46, 0xFF],
+                close_hover: [0xE8, 0x24, 0x24, 0xFF],
+            },
+            "kanagawa-lotus" => Self::light(),
+            "rose-pine" => Self {
+                bg: [0x19, 0x17, 0x24, 0xFF],
+                fg: [0xE0, 0xDE, 0xF4, 0xFF],
+                input: [0x1F, 0x1D, 0x2E, 0xFF],
+                surface: [0x26, 0x23, 0x3A, 0xFF],
+                muted_surface: [0x1F, 0x1D, 0x2E, 0xFF],
+                user_bubble: [0x40, 0x3D, 0x52, 0xFF],
+                border: [0x6E, 0x6A, 0x86, 0xFF],
+                gold: [0xC4, 0xA7, 0xE7, 0xFF],
+                line: [0x52, 0x4F, 0x67, 0xFF],
+                button_bg: [0xC4, 0xA7, 0xE7, 0xFF],
+                button_fg: [0x19, 0x17, 0x24, 0xFF],
+                strong_surface: [0x40, 0x3D, 0x52, 0xFF],
+                close_hover: [0xEB, 0x6F, 0x92, 0xFF],
+            },
+            "rose-pine-dawn" => Self::light(),
+            "vesper" => Self {
+                bg: [0x10, 0x10, 0x10, 0xFF],
+                fg: [0xFF, 0xFF, 0xFF, 0xFF],
+                input: [0x1C, 0x1C, 0x1C, 0xFF],
+                surface: [0x1C, 0x1C, 0x1C, 0xFF],
+                muted_surface: [0x14, 0x14, 0x14, 0xFF],
+                user_bubble: [0x34, 0x34, 0x34, 0xFF],
+                border: [0x7E, 0x7E, 0x7E, 0xFF],
+                gold: [0xFF, 0xC7, 0x99, 0xFF],
+                line: [0x44, 0x44, 0x44, 0xFF],
+                button_bg: [0xFF, 0xC7, 0x99, 0xFF],
+                button_fg: [0x10, 0x10, 0x10, 0xFF],
+                strong_surface: [0x34, 0x34, 0x34, 0xFF],
+                close_hover: [0xFF, 0x80, 0x80, 0xFF],
+            },
+            "sodashitsu-light" => Self::light(),
+            "sodashitsu-dark" => Self::dark(),
+            _ => base,
+        }
+    }
+}
+
+const COLOR_THEMES: [(&str, &str); 19] = [
+    ("default", "標準 (外観連動)"),
+    ("sodashitsu-dark", "Sodashitsu Dark"),
+    ("sodashitsu-light", "Sodashitsu Light"),
+    ("catppuccin-mocha", "Catppuccin Mocha"),
+    ("catppuccin-latte", "Catppuccin Latte"),
+    ("tokyo-night", "Tokyo Night"),
+    ("tokyo-night-day", "Tokyo Night Day"),
+    ("dracula", "Dracula"),
+    ("nord", "Nord"),
+    ("gruvbox-dark", "Gruvbox Dark"),
+    ("gruvbox-light", "Gruvbox Light"),
+    ("one-dark", "One Dark"),
+    ("one-light", "One Light"),
+    ("solarized-dark", "Solarized Dark"),
+    ("solarized-light", "Solarized Light"),
+    ("kanagawa", "Kanagawa"),
+    ("kanagawa-lotus", "Kanagawa Lotus"),
+    ("rose-pine", "Rosé Pine"),
+    ("vesper", "Vesper"),
+];
+
+fn os_prefers_light_theme() -> bool {
+    let output = Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "/v",
+            "AppsUseLightTheme",
+        ])
+        .creation_flags(0x0800_0000)
+        .output();
+    if let Ok(out) = output {
+        let s = String::from_utf8_lossy(&out.stdout);
+        return s.contains("0x1");
+    }
+    false
 }
 
 fn colorref(c: [u8; 4]) -> COLORREF {
@@ -169,35 +426,91 @@ struct ChatMessage {
 
 #[derive(Clone, Debug)]
 pub struct NativePreferences {
-    pub appearance: String,   // "dark" | "light"
+    pub enabled: bool,
+    pub mode: String,         // "character" | "tray"
+    pub appearance: String,   // "dark" | "light" | "system" | "sodashitsu"
+    pub color_theme: String,  // "default" or one of COLOR_THEMES
     pub window_layer: String, // "front" | "normal"
     pub character_id: String, // builtin or "custom:<id>"
-    pub character_size: u32,  // 160 | 220 | 280
+    pub character_size: u32,  // 64..=512
     pub idle_floating: bool,
+    pub icon_rotation: bool,
+    pub reduced_motion: bool,
+    pub follow_system_motion: bool,
     pub hide_on_fullscreen: bool,
+    pub quiet_fullscreen: bool,
+    pub mute: bool,
+    pub remote_notifications: bool,
     pub portrait_pos: Option<(i32, i32)>,
     pub server_url: Option<String>,
     pub voice_enabled: bool,
-    pub voice_engine: String, // "os" | "voicevox"
+    pub voice_engine: String, // "os" | "core" | "voicevox"
     pub voicevox_origin: String,
     pub voicevox_style_id: u32,
+    pub voice_follow_character: bool,
+    pub allow_plugin_characters: bool,
+    pub allow_plugin_views: bool,
+    pub allow_plugin_actions: bool,
+    pub transcription_provider: String, // "agent" | "local"
+    pub transcription_enabled: bool,
+    pub transcription_origin: String,
+    pub ocr_provider: String, // "agent" | "local"
+    pub ocr_enabled: bool,
+    pub ocr_executable: String,
+    pub ocr_language: String,
+}
+
+impl NativePreferences {
+    pub fn effective_reduced_motion(&self) -> bool {
+        if self.reduced_motion {
+            return true;
+        }
+        if self.follow_system_motion {
+            let mut anim: i32 = 1;
+            let ok = unsafe { SystemParametersInfoW(0x1042, 0, (&mut anim as *mut i32).cast(), 0) };
+            if ok != 0 && anim == 0 {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 impl Default for NativePreferences {
     fn default() -> Self {
         Self {
+            enabled: true,
+            mode: "character".to_owned(),
             appearance: "dark".to_owned(),
+            color_theme: "default".to_owned(),
             window_layer: "front".to_owned(),
             character_id: "captain-female".to_owned(),
             character_size: 220,
             idle_floating: false,
-            hide_on_fullscreen: true,
+            icon_rotation: true,
+            reduced_motion: false,
+            follow_system_motion: true,
+            hide_on_fullscreen: false,
+            quiet_fullscreen: true,
+            mute: false,
+            remote_notifications: false,
             portrait_pos: None,
             server_url: None,
             voice_enabled: false,
             voice_engine: "os".to_owned(),
             voicevox_origin: "http://127.0.0.1:50021".to_owned(),
             voicevox_style_id: 3,
+            voice_follow_character: true,
+            allow_plugin_characters: true,
+            allow_plugin_views: true,
+            allow_plugin_actions: true,
+            transcription_provider: "agent".to_owned(),
+            transcription_enabled: true,
+            transcription_origin: "http://127.0.0.1:8080".to_owned(),
+            ocr_provider: "local".to_owned(),
+            ocr_enabled: true,
+            ocr_executable: "tesseract".to_owned(),
+            ocr_language: "jpn+eng".to_owned(),
         }
     }
 }
@@ -205,6 +518,11 @@ impl Default for NativePreferences {
 #[derive(Clone, Debug)]
 pub struct LiveAgentItem {
     pub label: String,
+    pub state: String, // "working" | "blocked" | "idle" | "done"
+    pub workspace_id: String,
+    pub tab_id: String,
+    pub pane_id: String,
+    pub kind: String,
 }
 
 #[derive(Clone, Debug)]
@@ -212,6 +530,18 @@ pub struct LiveNoticeItem {
     pub id: String,
     pub title: String,
     pub message: String,
+    pub kind: String, // "attention" | "info" | "reminder"
+    pub pane_id: String,
+    pub summary: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LiveReminderItem {
+    pub id: String,
+    pub title: String,
+    pub message: String,
+    pub due_at_ms: u64,
+    pub fired: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -219,6 +549,21 @@ struct LiveSnapshot {
     connected: bool,
     agents: Vec<LiveAgentItem>,
     notices: Vec<LiveNoticeItem>,
+    reminders: Vec<LiveReminderItem>,
+    session_kind: Option<String>,
+    session_pane_id: Option<String>,
+    session_ready: bool,
+}
+
+pub fn any_agent_working() -> bool {
+    LIVE_SNAPSHOT
+        .lock()
+        .ok()
+        .and_then(|g| {
+            g.as_ref()
+                .map(|s| s.agents.iter().any(|a| a.state == "working"))
+        })
+        .unwrap_or(false)
 }
 
 static LIVE_SNAPSHOT: Mutex<Option<LiveSnapshot>> = Mutex::new(None);
@@ -256,6 +601,30 @@ fn trigger_emotion(code: u8, secs: u64) {
             std::time::Instant::now() + std::time::Duration::from_secs(secs),
             code,
         ));
+    }
+}
+
+fn read_clipboard_text() -> Option<String> {
+    let out = Command::new("powershell.exe")
+        .creation_flags(0x0800_0000)
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).into_owned();
+    let trimmed = s.trim_end_matches(&['\r', '\n'][..]);
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
     }
 }
 
@@ -697,14 +1066,45 @@ fn spawn_live_sync_worker(portrait_raw: usize, url: String, session: String) {
                             let tab_name =
                                 tab.get("label").and_then(Value::as_str).unwrap_or("tab");
                             if let Some(panes) = tab.get("panes").and_then(Value::as_array) {
+                                let ws_id = ws
+                                    .get("id")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned();
+                                let tab_id = tab
+                                    .get("id")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned();
                                 for pane in panes {
+                                    let p_id = pane
+                                        .get("id")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("")
+                                        .to_owned();
                                     let p_name = pane
                                         .get("label")
                                         .and_then(Value::as_str)
                                         .filter(|s| !s.is_empty())
                                         .unwrap_or("terminal");
+                                    let agent_obj = pane.get("agent");
+                                    let kind = agent_obj
+                                        .and_then(|a| a.get("kind"))
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("")
+                                        .to_owned();
+                                    let state = agent_obj
+                                        .and_then(|a| a.get("state"))
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("idle")
+                                        .to_owned();
                                     snap.agents.push(LiveAgentItem {
                                         label: format!("[{ws_name}] {tab_name} / {p_name}"),
+                                        state,
+                                        workspace_id: ws_id.clone(),
+                                        tab_id: tab_id.clone(),
+                                        pane_id: p_id,
+                                        kind,
                                     });
                                 }
                             }
@@ -734,8 +1134,31 @@ fn spawn_live_sync_worker(portrait_raw: usize, url: String, session: String) {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_owned();
+                    let kind = n
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("attention")
+                        .to_owned();
+                    let pane_id = n
+                        .get("pane_id")
+                        .or_else(|| n.get("paneId"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let summary = n
+                        .get("summary")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned);
                     if !id.is_empty() {
-                        snap.notices.push(LiveNoticeItem { id, title, message });
+                        snap.notices.push(LiveNoticeItem {
+                            id,
+                            title,
+                            message,
+                            kind,
+                            pane_id,
+                            summary,
+                        });
                     }
                 }
             }
@@ -752,7 +1175,7 @@ fn spawn_live_sync_worker(portrait_raw: usize, url: String, session: String) {
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
                     let due = r.get("dueAtMs").and_then(Value::as_u64).unwrap_or(u64::MAX);
-                    if !acked && due <= now_ms {
+                    if !acked {
                         let id = r.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
                         let title = r
                             .get("title")
@@ -765,17 +1188,24 @@ fn spawn_live_sync_worker(portrait_raw: usize, url: String, session: String) {
                             .unwrap_or("")
                             .to_owned();
                         if !id.is_empty() {
-                            snap.notices.push(LiveNoticeItem {
-                                id: format!("rem:{id}"),
-                                title,
-                                message,
+                            let fired = due <= now_ms;
+                            snap.reminders.push(LiveReminderItem {
+                                id: id.clone(),
+                                title: title.clone(),
+                                message: message.clone(),
+                                due_at_ms: due,
+                                fired,
                             });
-                            let _ = http_post_loopback_json(
-                                &url,
-                                &session,
-                                "/api/v1/assistant/reminders/ack",
-                                &serde_json::json!({ "id": id }),
-                            );
+                            if fired {
+                                snap.notices.push(LiveNoticeItem {
+                                    id: format!("rem:{id}"),
+                                    title,
+                                    message,
+                                    kind: "reminder".to_owned(),
+                                    pane_id: String::new(),
+                                    summary: None,
+                                });
+                            }
                         }
                     }
                 }
@@ -1292,10 +1722,23 @@ pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
     if let Ok(bytes) = fs::read(preferences_path())
         && let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(&bytes)
     {
+        if let Some(v) = map.get("enabled").and_then(Value::as_bool) {
+            prefs.enabled = v;
+        }
+        if let Some(v) = map.get("mode").and_then(Value::as_str)
+            && matches!(v, "character" | "tray")
+        {
+            prefs.mode = v.to_owned();
+        }
         if let Some(v) = map.get("appearance").and_then(Value::as_str)
-            && matches!(v, "dark" | "light")
+            && matches!(v, "dark" | "light" | "system" | "sodashitsu")
         {
             prefs.appearance = v.to_owned();
+        }
+        if let Some(v) = map.get("colorTheme").and_then(Value::as_str)
+            && !v.is_empty()
+        {
+            prefs.color_theme = v.to_owned();
         }
         if let Some(v) = map.get("windowLayer").and_then(Value::as_str)
             && matches!(v, "front" | "normal")
@@ -1308,15 +1751,33 @@ pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
             prefs.character_id = v.to_owned();
         }
         if let Some(v) = map.get("characterSize").and_then(Value::as_u64)
-            && (120..=360).contains(&v)
+            && (64..=512).contains(&v)
         {
             prefs.character_size = v as u32;
         }
         if let Some(v) = map.get("idleFloating").and_then(Value::as_bool) {
             prefs.idle_floating = v;
         }
+        if let Some(v) = map.get("iconRotation").and_then(Value::as_bool) {
+            prefs.icon_rotation = v;
+        }
+        if let Some(v) = map.get("reducedMotion").and_then(Value::as_bool) {
+            prefs.reduced_motion = v;
+        }
+        if let Some(v) = map.get("followSystemMotion").and_then(Value::as_bool) {
+            prefs.follow_system_motion = v;
+        }
         if let Some(v) = map.get("hideOnFullscreen").and_then(Value::as_bool) {
             prefs.hide_on_fullscreen = v;
+        }
+        if let Some(v) = map.get("quietFullscreen").and_then(Value::as_bool) {
+            prefs.quiet_fullscreen = v;
+        }
+        if let Some(v) = map.get("mute").and_then(Value::as_bool) {
+            prefs.mute = v;
+        }
+        if let Some(v) = map.get("remoteNotifications").and_then(Value::as_bool) {
+            prefs.remote_notifications = v;
         }
         if let Some(pos) = map.get("position").and_then(Value::as_object)
             && let (Some(px), Some(py)) = (
@@ -1335,7 +1796,7 @@ pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
             prefs.voice_enabled = v;
         }
         if let Some(v) = map.get("voiceEngine").and_then(Value::as_str)
-            && matches!(v, "os" | "voicevox")
+            && matches!(v, "os" | "core" | "voicevox")
         {
             prefs.voice_engine = v.to_owned();
         }
@@ -1348,6 +1809,49 @@ pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
             && let Ok(id32) = u32::try_from(v)
         {
             prefs.voicevox_style_id = id32;
+        }
+        if let Some(v) = map.get("voiceFollowCharacter").and_then(Value::as_bool) {
+            prefs.voice_follow_character = v;
+        }
+        if let Some(v) = map.get("allowPluginCharacters").and_then(Value::as_bool) {
+            prefs.allow_plugin_characters = v;
+        }
+        if let Some(v) = map.get("allowPluginViews").and_then(Value::as_bool) {
+            prefs.allow_plugin_views = v;
+        }
+        if let Some(v) = map.get("allowPluginActions").and_then(Value::as_bool) {
+            prefs.allow_plugin_actions = v;
+        }
+        if let Some(v) = map.get("transcriptionProvider").and_then(Value::as_str)
+            && matches!(v, "agent" | "local")
+        {
+            prefs.transcription_provider = v.to_owned();
+        }
+        if let Some(v) = map.get("transcriptionEnabled").and_then(Value::as_bool) {
+            prefs.transcription_enabled = v;
+        }
+        if let Some(v) = map.get("transcriptionOrigin").and_then(Value::as_str)
+            && !v.is_empty()
+        {
+            prefs.transcription_origin = v.to_owned();
+        }
+        if let Some(v) = map.get("ocrProvider").and_then(Value::as_str)
+            && matches!(v, "agent" | "local")
+        {
+            prefs.ocr_provider = v.to_owned();
+        }
+        if let Some(v) = map.get("ocrEnabled").and_then(Value::as_bool) {
+            prefs.ocr_enabled = v;
+        }
+        if let Some(v) = map.get("ocrExecutable").and_then(Value::as_str)
+            && !v.is_empty()
+        {
+            prefs.ocr_executable = v.to_owned();
+        }
+        if let Some(v) = map.get("ocrLanguage").and_then(Value::as_str)
+            && !v.is_empty()
+        {
+            prefs.ocr_language = v.to_owned();
         }
     }
     if let Some(url) = server_url {
@@ -1363,13 +1867,27 @@ pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> 
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
-    root.insert("enabled".into(), json!(true));
+    root.insert("enabled".into(), json!(prefs.enabled));
+    root.insert("mode".into(), json!(prefs.mode));
     root.insert("appearance".into(), json!(prefs.appearance));
+    root.insert("colorTheme".into(), json!(prefs.color_theme));
     root.insert("windowLayer".into(), json!(prefs.window_layer));
     root.insert("characterId".into(), json!(prefs.character_id));
     root.insert("characterSize".into(), json!(prefs.character_size));
     root.insert("idleFloating".into(), json!(prefs.idle_floating));
+    root.insert("iconRotation".into(), json!(prefs.icon_rotation));
+    root.insert("reducedMotion".into(), json!(prefs.reduced_motion));
+    root.insert(
+        "followSystemMotion".into(),
+        json!(prefs.follow_system_motion),
+    );
     root.insert("hideOnFullscreen".into(), json!(prefs.hide_on_fullscreen));
+    root.insert("quietFullscreen".into(), json!(prefs.quiet_fullscreen));
+    root.insert("mute".into(), json!(prefs.mute));
+    root.insert(
+        "remoteNotifications".into(),
+        json!(prefs.remote_notifications),
+    );
     if let Some((px, py)) = prefs.portrait_pos {
         root.insert("position".into(), json!({ "x": px, "y": py }));
     }
@@ -1377,6 +1895,35 @@ pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> 
     root.insert("voiceEngine".into(), json!(prefs.voice_engine));
     root.insert("voicevoxOrigin".into(), json!(prefs.voicevox_origin));
     root.insert("voicevoxStyleId".into(), json!(prefs.voicevox_style_id));
+    root.insert(
+        "voiceFollowCharacter".into(),
+        json!(prefs.voice_follow_character),
+    );
+    root.insert(
+        "allowPluginCharacters".into(),
+        json!(prefs.allow_plugin_characters),
+    );
+    root.insert("allowPluginViews".into(), json!(prefs.allow_plugin_views));
+    root.insert(
+        "allowPluginActions".into(),
+        json!(prefs.allow_plugin_actions),
+    );
+    root.insert(
+        "transcriptionProvider".into(),
+        json!(prefs.transcription_provider),
+    );
+    root.insert(
+        "transcriptionEnabled".into(),
+        json!(prefs.transcription_enabled),
+    );
+    root.insert(
+        "transcriptionOrigin".into(),
+        json!(prefs.transcription_origin),
+    );
+    root.insert("ocrProvider".into(), json!(prefs.ocr_provider));
+    root.insert("ocrEnabled".into(), json!(prefs.ocr_enabled));
+    root.insert("ocrExecutable".into(), json!(prefs.ocr_executable));
+    root.insert("ocrLanguage".into(), json!(prefs.ocr_language));
     if let Some(url) = &prefs.server_url {
         root.insert("serverOrigin".into(), json!(url));
     }
@@ -1939,6 +2486,16 @@ unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip:
                     continue;
                 }
             }
+            let saved_dc = windows_sys::Win32::Graphics::Gdi::SaveDC(mem_dc);
+            if let Some(c) = clip {
+                windows_sys::Win32::Graphics::Gdi::IntersectClipRect(
+                    mem_dc,
+                    dip_to_px(c.x, scale),
+                    dip_to_px(c.y, scale),
+                    dip_to_px(c.x + c.w, scale),
+                    dip_to_px(c.y + c.h, scale),
+                );
+            }
             let font = create_ui_font(dip_to_px(item.font_size, scale).max(6), item.bold);
             let old_font = SelectObject(mem_dc, font);
             SetTextColor(mem_dc, colorref(item.color));
@@ -1958,6 +2515,7 @@ unsafe fn present_layered(hwnd: HWND, canvas: &Canvas, texts: &[TextDraw], clip:
             );
             SelectObject(mem_dc, old_font);
             DeleteObject(font);
+            windows_sys::Win32::Graphics::Gdi::RestoreDC(mem_dc, saved_dc);
         }
 
         // Restore exact alpha channel so all text inside opaque cards has alpha=255
@@ -2057,9 +2615,24 @@ fn open_url_in_browser(url: &str) {
 enum BubbleAction {
     Close,
     ToggleMaximize,
+    StopVoice,
+    FocusNotices,
+    ToggleNotices,
+    NoticeSendKey(usize, u8), // (notice_idx, 0=Enter, 1=Esc, 2=y, 3=n)
+    NoticeOpen(usize),
     ToggleAgents,
+    AgentFilter(u8), // 0=all, 1=working, 2=blocked, 3=idle
+    OpenAgent(usize),
+    ToggleReminders,
+    AckReminder(usize),
     ToggleConversation,
     Send,
+    ToggleSession,
+    CycleSessionKind,
+    CycleSessionEffort,
+    SessionStart,
+    SessionStop,
+    ToggleConnection,
     OpenSettings,
     OpenTools,
     OpenBrowser,
@@ -2177,8 +2750,16 @@ fn compute_resized_rect(
 enum SettingsAction {
     Close,
     Minimize,
+    ToggleMaximize,
+    ToggleEnabled,
+    ModeCharacter,
+    ModeTray,
     ThemeDark,
     ThemeLight,
+    ThemeSystem,
+    ThemeSoda,
+    ColorThemePrev,
+    ColorThemeNext,
     CharFemale,
     CharMale,
     CharRobot,
@@ -2188,13 +2769,23 @@ enum SettingsAction {
     ImportPng,
     ImportFolder,
     RemoveCustomChar,
+    SizeDec,
     SizeSmall,
     SizeMedium,
     SizeLarge,
+    SizeInc,
     ToggleFloating,
+    ToggleIconRotation,
+    ToggleReducedMotion,
+    ToggleFollowSystemMotion,
+    ToggleQuietFullscreen,
     ToggleHideFullscreen,
+    ToggleMute,
+    ToggleRemoteNotifications,
+    ResetPosition,
     VoiceOff,
     VoiceOs,
+    VoiceCore,
     VoiceVoicevox,
     VoicePort50021,
     VoicePort50022,
@@ -2203,6 +2794,20 @@ enum SettingsAction {
     VoiceSpeakerPrev,
     VoiceSpeakerNext,
     VoiceTestSpeak,
+    VoiceStop,
+    ToggleVoiceFollowChar,
+    TogglePluginChars,
+    TogglePluginViews,
+    TogglePluginActions,
+    ToggleTranscriptionEnabled,
+    TranscriptionAgent,
+    TranscriptionLocal,
+    ToggleOcrEnabled,
+    OcrLocal,
+    OcrAgent,
+    CycleOcrLang,
+    PasteServerUrl,
+    OpenBrowser,
     LayerFront,
     LayerNormal,
     Save,
@@ -2212,14 +2817,23 @@ enum SettingsAction {
 enum ToolsAction {
     Close,
     Minimize,
+    ToggleMaximize,
     OpenBrowser,
     OpenSettings,
     OpenBubble,
+    LoadClipboard,
+    SummarizeToChat,
+    TranslateEnToChat,
+    TranslateJaToChat,
+    SpeakClipboard,
+    StopVoice,
     ToggleRecord,
     CaptureScreen,
     CaptureOcr,
+    OcrToChat,
     OpenNotes,
-    AddReminder5m,
+    AddReminderMins(u64),
+    AckReminder(usize),
     RefreshLive,
 }
 
@@ -2238,8 +2852,15 @@ struct BubbleState {
     max_scroll: i32,
     scrollbar_track: Option<(HitRect, i32)>,
     scrollbar_dragging: bool,
+    notices_open: bool,
     agents_open: bool,
+    agent_filter: u8, // 0=all, 1=working, 2=blocked, 3=idle
+    reminders_open: bool,
     conversation_open: bool,
+    session_open: bool,
+    session_kind_idx: usize,
+    session_effort_idx: usize,
+    connection_open: bool,
     messages: Vec<ChatMessage>,
     status_text: String,
     hits: Vec<(HitRect, BubbleAction)>,
@@ -2275,6 +2896,11 @@ struct ToolsState {
     hwnd: HWND,
     width: i32,
     height: i32,
+    scroll_y: i32,
+    max_scroll: i32,
+    scrollbar_track: Option<(HitRect, i32)>,
+    scrollbar_dragging: bool,
+    working_text: String,
     status_text: String,
     hits: Vec<(HitRect, ToolsAction)>,
     hover: Option<ToolsAction>,
@@ -2434,11 +3060,6 @@ fn compute_bubble_rect(
     let area = work_area_rect_for(portrait_hwnd);
     let area_w = (area.right - area.left).max(320);
     let area_h = (area.bottom - area.top).max(320);
-    if maximized {
-        return (area.left, area.top, area_w, area_h);
-    }
-    let bw = dip_to_px(w, scale).min(area_w);
-    let bh = dip_to_px(h, scale).min(area_h);
     let mut pr: RECT = unsafe { zeroed() };
     let has_pr = !portrait_hwnd.is_null() && unsafe { GetWindowRect(portrait_hwnd, &mut pr) != 0 };
     let (cx, cy, cw) = if has_pr && pr.right > pr.left && pr.bottom > pr.top {
@@ -2448,6 +3069,16 @@ fn compute_bubble_rect(
     };
     // Exact geometry.ts bubbleBounds: tail tip ends 8px above window bottom, 6px cap gap above portrait.
     let panel_bottom = cy + dip_to_px(2, scale);
+    if maximized {
+        // Match TS `main.ts:1271-1280`: expand top-left from bottom-right anchor above portrait
+        let max_right = (cx + cw).clamp(area.left + 320, area.right);
+        let max_bottom = panel_bottom.clamp(area.top + 320, area.bottom);
+        let bw = (max_right - area.left).max(320);
+        let bh = (max_bottom - area.top).max(320);
+        return (area.left, area.top, bw, bh);
+    }
+    let bw = dip_to_px(w, scale).min(area_w);
+    let bh = dip_to_px(h, scale).min(area_h);
     let x = (cx + cw - bw).clamp(area.left, area.right - bw);
     let y = (panel_bottom - bh).clamp(area.top, area.bottom - bh);
     (x, y, bw, bh)
@@ -2483,6 +3114,13 @@ pub fn hide_bubble_window() {
 }
 
 pub fn open_bubble_window() {
+    // Auto-close compact notice popup when Bubble opens (matching TS `main.ts:469`).
+    let notice_hwnd = NOTICE_POPUP.with(|cell| cell.borrow().as_ref().map(|n| n.hwnd));
+    if let Some(nh) = notice_hwnd
+        && unsafe { IsWindow(nh) != 0 }
+    {
+        unsafe { ShowWindow(nh, SW_HIDE) };
+    }
     let already_created =
         UI.with(|cell| cell.borrow().as_ref().is_some_and(|ui| ui.bubble.is_some()));
     if !already_created {
@@ -2496,7 +3134,12 @@ pub fn open_bubble_window() {
     let handles = UI.with(|cell| {
         let guard = cell.borrow();
         let b = guard.as_ref()?.bubble.as_ref()?;
-        Some((b.hwnd, b.edit_host, b.edit_ctrl, b.input_rect_in_win.is_some()))
+        Some((
+            b.hwnd,
+            b.edit_host,
+            b.edit_ctrl,
+            b.input_rect_in_win.is_some(),
+        ))
     });
     if let Some((hwnd, edit_host, edit_ctrl, has_input)) = handles {
         unsafe {
@@ -2517,7 +3160,7 @@ fn create_bubble_window() -> Result<(), AssistantError> {
         (
             ui.portrait_hwnd,
             ui.prefs.window_layer == "front",
-            Theme::for_mode(&ui.prefs.appearance),
+            Theme::for_prefs(&ui.prefs),
         )
     });
     let (x, y, w, h) = compute_bubble_rect(portrait_hwnd, 400, 640, false);
@@ -2621,8 +3264,15 @@ fn create_bubble_window() -> Result<(), AssistantError> {
         max_scroll: 0,
         scrollbar_track: None,
         scrollbar_dragging: false,
+        notices_open: true,
         agents_open: true,
+        agent_filter: 0,
+        reminders_open: false,
         conversation_open: true,
+        session_open: false,
+        session_kind_idx: 0,
+        session_effort_idx: 0,
+        connection_open: false,
         messages: vec![ChatMessage {
             is_user: false,
             text: "操舵室アシスタントです。ご用件をどうぞ。".to_owned(),
@@ -2659,7 +3309,16 @@ fn reposition_bubble_above_portrait() {
         let scale = dpi_scale(b.hwnd);
         b.width = px_to_dip(pw, scale).max(200);
         b.height = px_to_dip(ph, scale).max(200);
-        Some((b.hwnd, b.edit_host, b.edit_ctrl, b.input_rect_in_win, x, y, pw, ph))
+        Some((
+            b.hwnd,
+            b.edit_host,
+            b.edit_ctrl,
+            b.input_rect_in_win,
+            x,
+            y,
+            pw,
+            ph,
+        ))
     });
     if let Some((hwnd, edit_host, edit_ctrl, input_rect, x, y, pw, ph)) = geom {
         unsafe {
@@ -2762,7 +3421,7 @@ fn redraw_bubble() {
     let overlay = UI.with(|cell| {
         let mut guard = cell.borrow_mut();
         let ui = guard.as_mut()?;
-        let theme = Theme::for_mode(&ui.prefs.appearance);
+        let theme = Theme::for_prefs(&ui.prefs);
         let char_id = ui.prefs.character_id.clone();
         let b = ui.bubble.as_mut()?;
 
@@ -2782,6 +3441,15 @@ fn redraw_bubble() {
         let card_w = (w - pad_x * 2).max(100);
         let card_h = (h - pad_top - pad_bottom).max(120);
 
+        // Subtle drop shadow matching `.speech { box-shadow: 0 3px 6px #0006; }`
+        canvas.fill_rounded_rect(
+            card_x + 2,
+            card_y + 3,
+            card_w,
+            card_h,
+            20.0,
+            [0x00, 0x00, 0x00, 0x66],
+        );
         canvas.fill_rounded_rect(card_x, card_y, card_w, card_h, 20.0, theme.bg);
         canvas.stroke_rounded_rect(card_x, card_y, card_w, card_h, 20.0, 2.0, theme.gold);
 
@@ -2816,8 +3484,20 @@ fn redraw_bubble() {
             bold: true,
             flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
         });
+        let live_snap = LIVE_SNAPSHOT
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default();
+        let subtitle = match (&live_snap.session_kind, &live_snap.session_pane_id) {
+            (Some(k), Some(pid)) if !pid.is_empty() => {
+                let short: String = pid.chars().take(8).collect();
+                format!("専用アシスタント・{k}・{short}")
+            }
+            _ => "専用アシスタント".to_owned(),
+        };
         texts.push(TextDraw {
-            text: "専用アシスタント".to_owned(),
+            text: subtitle,
             rect: HitRect {
                 x: inner_x + 62,
                 y: header_y + 34,
@@ -2829,6 +3509,33 @@ fn redraw_bubble() {
             bold: false,
             flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
         });
+
+        // Optional `読み上げを止める` button when TTS is speaking
+        if is_voice_speaking() {
+            let stop_rc = HitRect {
+                x: inner_x + inner_w - 154,
+                y: header_y + 14,
+                w: 84,
+                h: 26,
+            };
+            canvas.fill_rounded_rect(
+                stop_rc.x,
+                stop_rc.y,
+                stop_rc.w,
+                stop_rc.h,
+                6.0,
+                theme.close_hover,
+            );
+            texts.push(TextDraw {
+                text: "■ 読上げ停止".to_owned(),
+                rect: stop_rc,
+                color: [0xFF, 0xFF, 0xFF, 0xFF],
+                font_size: 11,
+                bold: true,
+                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            b.hits.push((stop_rc, BubbleAction::StopVoice));
+        }
 
         // Window controls (□ and ×)
         let close_rc = HitRect {
@@ -2875,29 +3582,236 @@ fn redraw_bubble() {
         b.hits.push((max_rc, BubbleAction::ToggleMaximize));
         b.hits.push((close_rc, BubbleAction::Close));
 
+        // Gold `#notification-indicator` banner below header when notices are pending
+        let has_notice_banner = !live_snap.notices.is_empty();
+        let banner_h = if has_notice_banner { 28 } else { 0 };
+        if has_notice_banner {
+            let ban_rc = HitRect {
+                x: inner_x,
+                y: header_y + 66,
+                w: inner_w,
+                h: 24,
+            };
+            canvas.fill_rounded_rect(
+                ban_rc.x,
+                ban_rc.y,
+                ban_rc.w,
+                ban_rc.h,
+                8.0,
+                theme.strong_surface,
+            );
+            canvas
+                .stroke_rounded_rect(ban_rc.x, ban_rc.y, ban_rc.w, ban_rc.h, 8.0, 1.0, theme.gold);
+            texts.push(TextDraw {
+                text: format!(
+                    "🔔 新しい通知・確認待ちが {} 件あります（クリックで表示）",
+                    live_snap.notices.len()
+                ),
+                rect: HitRect {
+                    x: ban_rc.x + 8,
+                    y: ban_rc.y,
+                    w: ban_rc.w - 16,
+                    h: ban_rc.h,
+                },
+                color: theme.gold,
+                font_size: 12,
+                bold: true,
+                flags: DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+            b.hits.push((ban_rc, BubbleAction::FocusNotices));
+        }
+
         // Footer toolbar (fixed at bottom of card)
         let footer_h = 38;
         let footer_y = card_y + card_h - 14 - footer_h;
-        let content_top = header_y + 68;
+        let content_top = header_y + 68 + banner_h;
         let content_h = (footer_y - 8 - content_top).max(60);
         let content_w = inner_w - 12; // leave 12px for scrollbar
+        let content_clip = HitRect {
+            x: inner_x,
+            y: content_top,
+            w: content_w,
+            h: content_h,
+        };
 
         // Measure & draw scrollable sections
         let mut cy = content_top - b.scroll_y;
         let start_y = cy;
 
-        // --- Section 1: エージェント一覧 (live from server) ---
-        let live_snap = LIVE_SNAPSHOT
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-            .unwrap_or_default();
-        let agent_rows_count = live_snap.agents.len().min(6);
+        // --- Section 0: 通知・確認待ち (`#notice-section`) ---
+        if !live_snap.notices.is_empty() {
+            let shown_notices = live_snap.notices.len().min(4);
+            let sec0_h = if b.notices_open {
+                38 + shown_notices as i32 * 74 + 8
+            } else {
+                36
+            };
+            let sec0_rc = HitRect {
+                x: inner_x,
+                y: cy,
+                w: content_w,
+                h: sec0_h,
+            };
+            if sec0_rc.y + sec0_rc.h > content_top && sec0_rc.y < content_top + content_h {
+                canvas.fill_rounded_rect(
+                    sec0_rc.x,
+                    sec0_rc.y,
+                    sec0_rc.w,
+                    sec0_rc.h,
+                    10.0,
+                    theme.muted_surface,
+                );
+                canvas.stroke_rounded_rect(
+                    sec0_rc.x, sec0_rc.y, sec0_rc.w, sec0_rc.h, 10.0, 1.0, theme.gold,
+                );
+                let sum_rc = HitRect {
+                    x: sec0_rc.x + 10,
+                    y: sec0_rc.y + 8,
+                    w: sec0_rc.w - 20,
+                    h: 22,
+                };
+                texts.push(TextDraw {
+                    text: format!(
+                        "{} 通知・確認待ち ({}件)",
+                        if b.notices_open { "▾" } else { "▸" },
+                        live_snap.notices.len()
+                    ),
+                    rect: sum_rc,
+                    color: theme.gold,
+                    font_size: 13,
+                    bold: true,
+                    flags: DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                });
+                b.hits.push((sum_rc, BubbleAction::ToggleNotices));
+                if b.notices_open {
+                    for (idx, notice) in live_snap.notices.iter().take(shown_notices).enumerate() {
+                        let ny = sec0_rc.y + 36 + idx as i32 * 74;
+                        let item_rc = HitRect {
+                            x: sec0_rc.x + 8,
+                            y: ny,
+                            w: sec0_rc.w - 16,
+                            h: 68,
+                        };
+                        if item_rc.y + item_rc.h > content_top
+                            && item_rc.y < content_top + content_h
+                        {
+                            canvas.fill_rounded_rect(
+                                item_rc.x,
+                                item_rc.y,
+                                item_rc.w,
+                                item_rc.h,
+                                6.0,
+                                theme.surface,
+                            );
+                            texts.push(TextDraw {
+                                text: notice.title.clone(),
+                                rect: HitRect {
+                                    x: item_rc.x + 8,
+                                    y: item_rc.y + 4,
+                                    w: item_rc.w - 16,
+                                    h: 18,
+                                },
+                                color: theme.fg,
+                                font_size: 12,
+                                bold: true,
+                                flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                            });
+                            let body_txt = notice.summary.as_deref().unwrap_or(&notice.message);
+                            texts.push(TextDraw {
+                                text: body_txt.to_owned(),
+                                rect: HitRect {
+                                    x: item_rc.x + 8,
+                                    y: item_rc.y + 22,
+                                    w: item_rc.w - 16,
+                                    h: 18,
+                                },
+                                color: theme.border,
+                                font_size: 11,
+                                bold: false,
+                                flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                            });
+                            // Quick-key action buttons: Enter / Esc / y / n / 開く
+                            let mut qx = item_rc.x + 8;
+                            let qy = item_rc.y + 42;
+                            for (lbl, key_id, bw) in [
+                                ("Enter", 0u8, 46),
+                                ("Esc", 1u8, 36),
+                                ("y", 2u8, 26),
+                                ("n", 3u8, 26),
+                            ] {
+                                let qrc = HitRect {
+                                    x: qx,
+                                    y: qy,
+                                    w: bw,
+                                    h: 20,
+                                };
+                                canvas.fill_rounded_rect(
+                                    qrc.x,
+                                    qrc.y,
+                                    qrc.w,
+                                    qrc.h,
+                                    4.0,
+                                    theme.strong_surface,
+                                );
+                                texts.push(TextDraw {
+                                    text: lbl.to_owned(),
+                                    rect: qrc,
+                                    color: theme.fg,
+                                    font_size: 11,
+                                    bold: false,
+                                    flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                                });
+                                b.hits.push((qrc, BubbleAction::NoticeSendKey(idx, key_id)));
+                                qx += bw + 4;
+                            }
+                            let open_rc = HitRect {
+                                x: item_rc.x + item_rc.w - 58,
+                                y: qy,
+                                w: 50,
+                                h: 20,
+                            };
+                            canvas.fill_rounded_rect(
+                                open_rc.x,
+                                open_rc.y,
+                                open_rc.w,
+                                open_rc.h,
+                                4.0,
+                                theme.button_bg,
+                            );
+                            texts.push(TextDraw {
+                                text: "開く".to_owned(),
+                                rect: open_rc,
+                                color: theme.button_fg,
+                                font_size: 11,
+                                bold: true,
+                                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                            });
+                            b.hits.push((open_rc, BubbleAction::NoticeOpen(idx)));
+                        }
+                    }
+                }
+            }
+            cy += sec0_h + 10;
+        }
+
+        // --- Section 1: エージェント一覧 (`#agent-roster` with filter, state badges, clickable rows) ---
+        let filtered_agents: Vec<(usize, &LiveAgentItem)> = live_snap
+            .agents
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| match b.agent_filter {
+                1 => a.state == "working",
+                2 => a.state == "blocked",
+                3 => a.state == "idle" || a.state == "done",
+                _ => true,
+            })
+            .collect();
+        let agent_rows_count = filtered_agents.len().min(8);
         let sec1_h = if b.agents_open {
             if agent_rows_count == 0 {
-                86
+                104
             } else {
-                42 + agent_rows_count as i32 * 24 + 8
+                68 + agent_rows_count as i32 * 24 + 8
             }
         } else {
             36
@@ -2941,39 +3855,127 @@ fn redraw_bubble() {
             });
             b.hits.push((sum_rc, BubbleAction::ToggleAgents));
             if b.agents_open {
-                if live_snap.agents.is_empty() {
+                // State filter pills: すべて / 作業中 / 確認待ち / 待機中
+                let mut fx = sec1_rc.x + 10;
+                let fy = sec1_rc.y + 34;
+                for (f_id, flbl, fw) in [
+                    (0u8, "すべて", 50),
+                    (1u8, "作業中", 50),
+                    (2u8, "確認待ち", 60),
+                    (3u8, "待機中", 50),
+                ] {
+                    let frc = HitRect {
+                        x: fx,
+                        y: fy,
+                        w: fw,
+                        h: 22,
+                    };
+                    let active = b.agent_filter == f_id;
+                    canvas.fill_rounded_rect(
+                        frc.x,
+                        frc.y,
+                        frc.w,
+                        frc.h,
+                        6.0,
+                        if active {
+                            theme.button_bg
+                        } else {
+                            theme.surface
+                        },
+                    );
+                    texts.push(TextDraw {
+                        text: flbl.to_owned(),
+                        rect: frc,
+                        color: if active { theme.button_fg } else { theme.fg },
+                        font_size: 11,
+                        bold: active,
+                        flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                    });
+                    b.hits.push((frc, BubbleAction::AgentFilter(f_id)));
+                    fx += fw + 6;
+                }
+                if filtered_agents.is_empty() {
                     texts.push(TextDraw {
                         text: if live_snap.connected {
-                            "表示できるペイン・エージェントはありません。".to_owned()
+                            "該当するエージェントはありません。".to_owned()
                         } else {
                             "操舵室サーバーへ接続中...".to_owned()
                         },
                         rect: HitRect {
                             x: sec1_rc.x + 10,
-                            y: sec1_rc.y + 38,
+                            y: sec1_rc.y + 64,
                             w: sec1_rc.w - 20,
-                            h: 38,
+                            h: 30,
                         },
-                        color: theme.fg,
+                        color: theme.border,
                         font_size: 12,
                         bold: false,
                         flags: DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
                     });
                 } else {
-                    for (idx, item) in live_snap.agents.iter().take(6).enumerate() {
+                    for (row_i, (orig_idx, item)) in filtered_agents.iter().take(8).enumerate() {
+                        let ry = sec1_rc.y + 64 + row_i as i32 * 24;
+                        let row_rc = HitRect {
+                            x: sec1_rc.x + 8,
+                            y: ry,
+                            w: sec1_rc.w - 16,
+                            h: 22,
+                        };
+                        if b.hover == Some(BubbleAction::OpenAgent(*orig_idx)) {
+                            canvas.fill_rounded_rect(
+                                row_rc.x,
+                                row_rc.y,
+                                row_rc.w,
+                                row_rc.h,
+                                4.0,
+                                theme.surface,
+                            );
+                        }
+                        let (badge_txt, badge_bg, badge_fg) = match item.state.as_str() {
+                            "working" => {
+                                ("作業中", [0x24, 0x53, 0x4E, 0xFF], [0xB5, 0xF4, 0xDE, 0xFF])
+                            }
+                            "blocked" => {
+                                ("確認待", [0x69, 0x56, 0x29, 0xFF], [0xFF, 0xE5, 0xA0, 0xFF])
+                            }
+                            "done" => ("完了", [0x24, 0x4A, 0x35, 0xFF], [0xA8, 0xF0, 0xC6, 0xFF]),
+                            _ => ("待機", theme.strong_surface, theme.border),
+                        };
+                        let badge_rc = HitRect {
+                            x: row_rc.x + 2,
+                            y: ry + 2,
+                            w: 44,
+                            h: 18,
+                        };
+                        canvas.fill_rounded_rect(
+                            badge_rc.x, badge_rc.y, badge_rc.w, badge_rc.h, 4.0, badge_bg,
+                        );
                         texts.push(TextDraw {
-                            text: format!("• {}", item.label),
+                            text: badge_txt.to_owned(),
+                            rect: badge_rc,
+                            color: badge_fg,
+                            font_size: 10,
+                            bold: true,
+                            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                        });
+                        texts.push(TextDraw {
+                            text: item.label.clone(),
                             rect: HitRect {
-                                x: sec1_rc.x + 12,
-                                y: sec1_rc.y + 38 + idx as i32 * 24,
-                                w: sec1_rc.w - 24,
+                                x: row_rc.x + 52,
+                                y: ry,
+                                w: row_rc.w - 56,
                                 h: 22,
                             },
                             color: theme.fg,
                             font_size: 12,
                             bold: false,
-                            flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                            flags: DT_LEFT
+                                | DT_VCENTER
+                                | DT_SINGLELINE
+                                | DT_END_ELLIPSIS
+                                | DT_NOPREFIX,
                         });
+                        b.hits.push((row_rc, BubbleAction::OpenAgent(*orig_idx)));
                     }
                 }
             }
@@ -3151,6 +4153,346 @@ fn redraw_bubble() {
             }
         }
         cy += sec2_h + 10;
+
+        // --- Section 3: リマインダー (`#reminder-notices`) ---
+        let rem_count = live_snap.reminders.len().min(4);
+        let sec3_h = if b.reminders_open {
+            if rem_count == 0 {
+                68
+            } else {
+                38 + rem_count as i32 * 28 + 8
+            }
+        } else {
+            36
+        };
+        let sec3_rc = HitRect {
+            x: inner_x,
+            y: cy,
+            w: content_w,
+            h: sec3_h,
+        };
+        if sec3_rc.y + sec3_rc.h > content_top && sec3_rc.y < content_top + content_h {
+            canvas.fill_rounded_rect(
+                sec3_rc.x,
+                sec3_rc.y,
+                sec3_rc.w,
+                sec3_rc.h,
+                10.0,
+                theme.muted_surface,
+            );
+            canvas.stroke_rounded_rect(
+                sec3_rc.x, sec3_rc.y, sec3_rc.w, sec3_rc.h, 10.0, 1.0, theme.line,
+            );
+            let sum_rc = HitRect {
+                x: sec3_rc.x + 10,
+                y: sec3_rc.y + 8,
+                w: sec3_rc.w - 20,
+                h: 22,
+            };
+            texts.push(TextDraw {
+                text: format!(
+                    "{} リマインダー（{}件）",
+                    if b.reminders_open { "▼" } else { "▶" },
+                    live_snap.reminders.len()
+                ),
+                rect: sum_rc,
+                color: theme.gold,
+                font_size: 13,
+                bold: false,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            b.hits.push((sum_rc, BubbleAction::ToggleReminders));
+            if b.reminders_open {
+                if rem_count == 0 {
+                    texts.push(TextDraw {
+                        text: "予定・通知待ちのリマインダーはありません。".to_owned(),
+                        rect: HitRect {
+                            x: sec3_rc.x + 10,
+                            y: sec3_rc.y + 38,
+                            w: sec3_rc.w - 20,
+                            h: 22,
+                        },
+                        color: theme.border,
+                        font_size: 12,
+                        bold: false,
+                        flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+                    });
+                } else {
+                    for (idx, rem) in live_snap.reminders.iter().take(rem_count).enumerate() {
+                        let ry = sec3_rc.y + 38 + idx as i32 * 28;
+                        texts.push(TextDraw {
+                            text: format!(
+                                "{} {} - {}",
+                                if rem.fired { "🔔" } else { "⏰" },
+                                rem.title,
+                                rem.message
+                            ),
+                            rect: HitRect {
+                                x: sec3_rc.x + 10,
+                                y: ry,
+                                w: sec3_rc.w - 76,
+                                h: 24,
+                            },
+                            color: theme.fg,
+                            font_size: 12,
+                            bold: false,
+                            flags: DT_LEFT
+                                | DT_VCENTER
+                                | DT_SINGLELINE
+                                | DT_END_ELLIPSIS
+                                | DT_NOPREFIX,
+                        });
+                        let ack_rc = HitRect {
+                            x: sec3_rc.x + sec3_rc.w - 60,
+                            y: ry + 2,
+                            w: 50,
+                            h: 20,
+                        };
+                        canvas.fill_rounded_rect(
+                            ack_rc.x,
+                            ack_rc.y,
+                            ack_rc.w,
+                            ack_rc.h,
+                            4.0,
+                            theme.button_bg,
+                        );
+                        texts.push(TextDraw {
+                            text: "確認".to_owned(),
+                            rect: ack_rc,
+                            color: theme.button_fg,
+                            font_size: 11,
+                            bold: true,
+                            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                        });
+                        b.hits.push((ack_rc, BubbleAction::AckReminder(idx)));
+                    }
+                }
+            }
+        }
+        cy += sec3_h + 10;
+
+        // --- Section 4: 専用セッション (`#session-section`) ---
+        const SESSION_KINDS: [&str; 7] = [
+            "claude", "codex", "muse", "agy", "copilot", "grok", "cursor",
+        ];
+        const SESSION_EFFORTS: [&str; 4] = ["auto", "low", "medium", "high"];
+        let sec4_h = if b.session_open { 104 } else { 36 };
+        let sec4_rc = HitRect {
+            x: inner_x,
+            y: cy,
+            w: content_w,
+            h: sec4_h,
+        };
+        if sec4_rc.y + sec4_rc.h > content_top && sec4_rc.y < content_top + content_h {
+            canvas.fill_rounded_rect(
+                sec4_rc.x,
+                sec4_rc.y,
+                sec4_rc.w,
+                sec4_rc.h,
+                10.0,
+                theme.muted_surface,
+            );
+            canvas.stroke_rounded_rect(
+                sec4_rc.x, sec4_rc.y, sec4_rc.w, sec4_rc.h, 10.0, 1.0, theme.line,
+            );
+            let sum_rc = HitRect {
+                x: sec4_rc.x + 10,
+                y: sec4_rc.y + 8,
+                w: sec4_rc.w - 20,
+                h: 22,
+            };
+            texts.push(TextDraw {
+                text: format!(
+                    "{} 専用セッション管理",
+                    if b.session_open { "▼" } else { "▶" }
+                ),
+                rect: sum_rc,
+                color: theme.gold,
+                font_size: 13,
+                bold: false,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            b.hits.push((sum_rc, BubbleAction::ToggleSession));
+            if b.session_open {
+                let kind_lbl = SESSION_KINDS[b.session_kind_idx % SESSION_KINDS.len()];
+                let eff_lbl = SESSION_EFFORTS[b.session_effort_idx % SESSION_EFFORTS.len()];
+                let k_rc = HitRect {
+                    x: sec4_rc.x + 10,
+                    y: sec4_rc.y + 36,
+                    w: 120,
+                    h: 24,
+                };
+                canvas.fill_rounded_rect(k_rc.x, k_rc.y, k_rc.w, k_rc.h, 6.0, theme.surface);
+                texts.push(TextDraw {
+                    text: format!("種別: {kind_lbl} ▸"),
+                    rect: k_rc,
+                    color: theme.fg,
+                    font_size: 11,
+                    bold: false,
+                    flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                });
+                b.hits.push((k_rc, BubbleAction::CycleSessionKind));
+
+                let e_rc = HitRect {
+                    x: k_rc.x + 128,
+                    y: sec4_rc.y + 36,
+                    w: 110,
+                    h: 24,
+                };
+                canvas.fill_rounded_rect(e_rc.x, e_rc.y, e_rc.w, e_rc.h, 6.0, theme.surface);
+                texts.push(TextDraw {
+                    text: format!("推論: {eff_lbl} ▸"),
+                    rect: e_rc,
+                    color: theme.fg,
+                    font_size: 11,
+                    bold: false,
+                    flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                });
+                b.hits.push((e_rc, BubbleAction::CycleSessionEffort));
+
+                let start_rc = HitRect {
+                    x: sec4_rc.x + 10,
+                    y: sec4_rc.y + 68,
+                    w: 116,
+                    h: 26,
+                };
+                canvas.fill_rounded_rect(
+                    start_rc.x,
+                    start_rc.y,
+                    start_rc.w,
+                    start_rc.h,
+                    6.0,
+                    theme.button_bg,
+                );
+                texts.push(TextDraw {
+                    text: "専用セッション開始".to_owned(),
+                    rect: start_rc,
+                    color: theme.button_fg,
+                    font_size: 11,
+                    bold: true,
+                    flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                });
+                b.hits.push((start_rc, BubbleAction::SessionStart));
+
+                let stop_rc = HitRect {
+                    x: start_rc.x + 124,
+                    y: sec4_rc.y + 68,
+                    w: 84,
+                    h: 26,
+                };
+                canvas.fill_rounded_rect(
+                    stop_rc.x,
+                    stop_rc.y,
+                    stop_rc.w,
+                    stop_rc.h,
+                    6.0,
+                    theme.surface,
+                );
+                texts.push(TextDraw {
+                    text: "船長を停止".to_owned(),
+                    rect: stop_rc,
+                    color: theme.fg,
+                    font_size: 11,
+                    bold: false,
+                    flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                });
+                b.hits.push((stop_rc, BubbleAction::SessionStop));
+            }
+        }
+        cy += sec4_h + 10;
+
+        // --- Section 5: 接続・起動情報 (`#connection-section`) ---
+        let sec5_h = if b.connection_open { 86 } else { 36 };
+        let sec5_rc = HitRect {
+            x: inner_x,
+            y: cy,
+            w: content_w,
+            h: sec5_h,
+        };
+        if sec5_rc.y + sec5_rc.h > content_top && sec5_rc.y < content_top + content_h {
+            canvas.fill_rounded_rect(
+                sec5_rc.x,
+                sec5_rc.y,
+                sec5_rc.w,
+                sec5_rc.h,
+                10.0,
+                theme.muted_surface,
+            );
+            canvas.stroke_rounded_rect(
+                sec5_rc.x, sec5_rc.y, sec5_rc.w, sec5_rc.h, 10.0, 1.0, theme.line,
+            );
+            let sum_rc = HitRect {
+                x: sec5_rc.x + 10,
+                y: sec5_rc.y + 8,
+                w: sec5_rc.w - 20,
+                h: 22,
+            };
+            texts.push(TextDraw {
+                text: format!(
+                    "{} 接続・起動情報（{}）",
+                    if b.connection_open { "▼" } else { "▶" },
+                    if live_snap.connected {
+                        "接続済み"
+                    } else {
+                        "未接続"
+                    }
+                ),
+                rect: sum_rc,
+                color: theme.gold,
+                font_size: 13,
+                bold: false,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            b.hits.push((sum_rc, BubbleAction::ToggleConnection));
+            if b.connection_open {
+                let srv = ui.prefs.server_url.as_deref().unwrap_or("未設定");
+                texts.push(TextDraw {
+                    text: format!("接続先: {srv}"),
+                    rect: HitRect {
+                        x: sec5_rc.x + 10,
+                        y: sec5_rc.y + 36,
+                        w: sec5_rc.w - 20,
+                        h: 20,
+                    },
+                    color: theme.fg,
+                    font_size: 11,
+                    bold: false,
+                    flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                });
+                texts.push(TextDraw {
+                    text: format!(
+                        "外観: {} / テーマ: {} / 音声: {}",
+                        ui.prefs.appearance,
+                        ui.prefs.color_theme,
+                        if ui.prefs.voice_enabled {
+                            &ui.prefs.voice_engine
+                        } else {
+                            "オフ"
+                        }
+                    ),
+                    rect: HitRect {
+                        x: sec5_rc.x + 10,
+                        y: sec5_rc.y + 56,
+                        w: sec5_rc.w - 20,
+                        h: 20,
+                    },
+                    color: theme.border,
+                    font_size: 11,
+                    bold: false,
+                    flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                });
+            }
+        }
+        cy += sec5_h + 10;
+
+        // Prevent scrolled body text from bleeding onto header or footer
+        texts.retain(|t| {
+            let in_header = t.rect.y + t.rect.h <= content_top;
+            let in_footer = t.rect.y >= footer_y;
+            let in_viewport = t.rect.y >= content_top - 2 && t.rect.y + t.rect.h <= footer_y + 2;
+            in_header || in_footer || in_viewport
+        });
+        let _ = content_clip;
 
         let total_content_h = cy - start_y;
         b.max_scroll = (total_content_h - content_h).max(0);
@@ -3570,6 +4912,65 @@ unsafe extern "system" fn bubble_wnd_proc(
             if let Some(act) = action {
                 match act {
                     BubbleAction::Close => hide_bubble_window(),
+                    BubbleAction::StopVoice => {
+                        stop_voice_playback();
+                        redraw_bubble();
+                    }
+                    BubbleAction::FocusNotices => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.notices_open = true;
+                                b.scroll_y = 0;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::ToggleNotices => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.notices_open = !b.notices_open;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::NoticeSendKey(idx, key_id) => {
+                        let pane_id = LIVE_SNAPSHOT
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.as_ref().and_then(|s| s.notices.get(idx).map(|n| n.pane_id.clone())))
+                            .unwrap_or_default();
+                        let url = UI.with(|cell| cell.borrow().as_ref().and_then(|ui| ui.prefs.server_url.clone()));
+                        if !pane_id.is_empty()
+                            && let Some(url) = url
+                            && let Ok(session) = std::env::var("SODA_SESSION")
+                        {
+                            let data = match key_id {
+                                0 => "\r",
+                                1 => "\x1b",
+                                2 => "y\r",
+                                _ => "n\r",
+                            };
+                            let path = format!("/api/v1/panes/{pane_id}/input-raw");
+                            std::thread::spawn(move || {
+                                let _ = http_post_loopback_json(
+                                    &url,
+                                    &session,
+                                    &path,
+                                    &serde_json::json!({ "data": data }),
+                                );
+                            });
+                        }
+                    }
+                    BubbleAction::NoticeOpen(_idx) => {
+                        let url = UI.with(|cell| cell.borrow().as_ref().and_then(|ui| ui.prefs.server_url.clone()));
+                        if let Some(url) = url {
+                            open_url_in_browser(&url);
+                        }
+                    }
                     BubbleAction::ToggleMaximize => {
                         UI.with(|cell| {
                             if let Some(b) =
@@ -3591,6 +4992,54 @@ unsafe extern "system" fn bubble_wnd_proc(
                         });
                         redraw_bubble();
                     }
+                    BubbleAction::AgentFilter(f) => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.agent_filter = f;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::OpenAgent(_idx) => {
+                        let url = UI.with(|cell| cell.borrow().as_ref().and_then(|ui| ui.prefs.server_url.clone()));
+                        if let Some(url) = url {
+                            open_url_in_browser(&url);
+                        }
+                    }
+                    BubbleAction::ToggleReminders => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.reminders_open = !b.reminders_open;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::AckReminder(idx) => {
+                        let rem_id = LIVE_SNAPSHOT
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.as_ref().and_then(|s| s.reminders.get(idx).map(|r| r.id.clone())))
+                            .unwrap_or_default();
+                        let url = UI.with(|cell| cell.borrow().as_ref().and_then(|ui| ui.prefs.server_url.clone()));
+                        if !rem_id.is_empty()
+                            && let Some(url) = url
+                            && let Ok(session) = std::env::var("SODA_SESSION")
+                        {
+                            std::thread::spawn(move || {
+                                let _ = http_post_loopback_json(
+                                    &url,
+                                    &session,
+                                    "/api/v1/assistant/reminders/ack",
+                                    &serde_json::json!({ "id": rem_id }),
+                                );
+                            });
+                            trigger_live_sync_async();
+                        }
+                    }
                     BubbleAction::ToggleConversation => {
                         UI.with(|cell| {
                             if let Some(b) =
@@ -3602,6 +5051,92 @@ unsafe extern "system" fn bubble_wnd_proc(
                         redraw_bubble();
                     }
                     BubbleAction::Send => handle_bubble_send(),
+                    BubbleAction::ToggleSession => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.session_open = !b.session_open;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::CycleSessionKind => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.session_kind_idx = (b.session_kind_idx + 1) % 7;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::CycleSessionEffort => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.session_effort_idx = (b.session_effort_idx + 1) % 4;
+                            }
+                        });
+                        redraw_bubble();
+                    }
+                    BubbleAction::SessionStart => {
+                        const KINDS: [&str; 7] = ["claude", "codex", "muse", "agy", "copilot", "grok", "cursor"];
+                        const EFFORTS: [&str; 4] = ["auto", "low", "medium", "high"];
+                        let (kind, effort, url) = UI.with(|cell| {
+                            let guard = cell.borrow();
+                            let ui = guard.as_ref();
+                            let (ki, ei) = ui
+                                .and_then(|u| u.bubble.as_ref())
+                                .map(|b| (b.session_kind_idx, b.session_effort_idx))
+                                .unwrap_or((0, 0));
+                            (
+                                KINDS[ki % KINDS.len()].to_owned(),
+                                EFFORTS[ei % EFFORTS.len()].to_owned(),
+                                ui.and_then(|u| u.prefs.server_url.clone()),
+                            )
+                        });
+                        if let Some(url) = url
+                            && let Ok(session) = std::env::var("SODA_SESSION")
+                        {
+                            std::thread::spawn(move || {
+                                let _ = http_post_loopback_json(
+                                    &url,
+                                    &session,
+                                    "/api/v1/assistant/ensure",
+                                    &serde_json::json!({ "kind": kind, "effort": effort }),
+                                );
+                            });
+                            trigger_live_sync_async();
+                        }
+                    }
+                    BubbleAction::SessionStop => {
+                        let url = UI.with(|cell| cell.borrow().as_ref().and_then(|ui| ui.prefs.server_url.clone()));
+                        if let Some(url) = url
+                            && let Ok(session) = std::env::var("SODA_SESSION")
+                        {
+                            std::thread::spawn(move || {
+                                let _ = http_post_loopback_json(
+                                    &url,
+                                    &session,
+                                    "/api/v1/assistant/stop",
+                                    &serde_json::json!({}),
+                                );
+                            });
+                            trigger_live_sync_async();
+                        }
+                    }
+                    BubbleAction::ToggleConnection => {
+                        UI.with(|cell| {
+                            if let Some(b) =
+                                cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                            {
+                                b.connection_open = !b.connection_open;
+                            }
+                        });
+                        redraw_bubble();
+                    }
                     BubbleAction::OpenSettings => open_settings_window(),
                     BubbleAction::OpenTools => open_tools_window(),
                     BubbleAction::OpenBrowser => {
@@ -3640,7 +5175,29 @@ unsafe extern "system" fn bubble_wnd_proc(
             hide_bubble_window();
             0
         }
+        0x0100 /* WM_KEYDOWN */ if wparam == 0x1B /* VK_ESCAPE */ => {
+            hide_bubble_window();
+            0
+        }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// Hand off draft text from Tools (transcription/OCR/summary/translation) into Bubble's input box.
+pub fn send_draft_to_bubble(text: &str) {
+    open_bubble_window();
+    let edit_ctrl = UI.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|ui| ui.bubble.as_ref())
+            .map(|b| b.edit_ctrl)
+    });
+    if let Some(ctrl) = edit_ctrl {
+        let w = wide(text);
+        unsafe {
+            SetWindowTextW(ctrl, w.as_ptr());
+            SetFocus(ctrl);
+        }
     }
 }
 
@@ -3762,23 +5319,26 @@ fn redraw_settings() {
         let Some(s) = ui.settings.as_mut() else {
             return;
         };
-        let theme = Theme::for_mode(&s.draft.appearance);
+        let theme = Theme::for_prefs(&s.draft);
         let w = s.width;
         let h = s.height;
         let mut canvas = Canvas::new(w, h);
         let mut texts: Vec<TextDraw> = Vec::new();
         s.hits.clear();
 
+        canvas.fill_rounded_rect(6, 7, w - 8, h - 8, 20.0, [0x00, 0x00, 0x00, 0x66]);
         canvas.fill_rounded_rect(4, 4, w - 8, h - 8, 20.0, theme.bg);
         canvas.stroke_rounded_rect(4, 4, w - 8, h - 8, 20.0, 2.0, theme.gold);
 
-        // Header
+        // Header with icon + 3 window controls (−, □, ✕)
+        let icon_rgba = render_sodashitsu_icon_rgba(22, 0.0);
+        canvas.blit_rgba(18, 17, 22, 22, &icon_rgba);
         texts.push(TextDraw {
             text: "操舵室アシスタント設定".to_owned(),
             rect: HitRect {
-                x: 20,
+                x: 46,
                 y: 16,
-                w: w - 110,
+                w: w - 160,
                 h: 26,
             },
             color: theme.fg,
@@ -3792,14 +5352,23 @@ fn redraw_settings() {
             w: 28,
             h: 26,
         };
-        let min_rc = HitRect {
+        let max_rc = HitRect {
             x: close_rc.x - 32,
+            y: 14,
+            w: 28,
+            h: 26,
+        };
+        let min_rc = HitRect {
+            x: max_rc.x - 32,
             y: 14,
             w: 28,
             h: 26,
         };
         if s.hover == Some(SettingsAction::Minimize) {
             canvas.fill_rounded_rect(min_rc.x, min_rc.y, min_rc.w, min_rc.h, 6.0, theme.surface);
+        }
+        if s.hover == Some(SettingsAction::ToggleMaximize) {
+            canvas.fill_rounded_rect(max_rc.x, max_rc.y, max_rc.w, max_rc.h, 6.0, theme.surface);
         }
         if s.hover == Some(SettingsAction::Close) {
             canvas.fill_rounded_rect(
@@ -3820,6 +5389,14 @@ fn redraw_settings() {
             flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         });
         texts.push(TextDraw {
+            text: "□".to_owned(),
+            rect: max_rc,
+            color: theme.fg,
+            font_size: 14,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        texts.push(TextDraw {
             text: "✕".to_owned(),
             rect: close_rc,
             color: theme.fg,
@@ -3828,6 +5405,7 @@ fn redraw_settings() {
             flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         });
         s.hits.push((min_rc, SettingsAction::Minimize));
+        s.hits.push((max_rc, SettingsAction::ToggleMaximize));
         s.hits.push((close_rc, SettingsAction::Close));
 
         let inner_x = 20;
@@ -3914,21 +5492,205 @@ fn redraw_settings() {
             &mut canvas,
             &mut texts,
             &mut s.hits,
-            "外観テーマ",
+            "基本設定・表示モード",
+            &[
+                (
+                    if s.draft.enabled {
+                        "有効: ON"
+                    } else {
+                        "有効: OFF"
+                    },
+                    SettingsAction::ToggleEnabled,
+                    s.draft.enabled,
+                ),
+                (
+                    "立ち絵表示",
+                    SettingsAction::ModeCharacter,
+                    s.draft.mode != "tray",
+                ),
+                (
+                    "トレイのみ",
+                    SettingsAction::ModeTray,
+                    s.draft.mode == "tray",
+                ),
+            ],
+            cy,
+        );
+
+        cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
+            "外観モード",
             &[
                 (
                     "ダーク",
                     SettingsAction::ThemeDark,
-                    s.draft.appearance != "light",
+                    s.draft.appearance == "dark",
                 ),
                 (
                     "ライト",
                     SettingsAction::ThemeLight,
                     s.draft.appearance == "light",
                 ),
+                (
+                    "システム",
+                    SettingsAction::ThemeSystem,
+                    s.draft.appearance == "system",
+                ),
+                (
+                    "操舵室同期",
+                    SettingsAction::ThemeSoda,
+                    s.draft.appearance == "sodashitsu",
+                ),
             ],
             cy,
         );
+
+        // 19-theme color selector card
+        let ct_h = 78;
+        if cy + ct_h > content_top && cy < footer_y - 8 {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, ct_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, ct_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: "カラーテーマ（19種）".to_owned(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 10,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            let cur_lbl = COLOR_THEMES
+                .iter()
+                .find(|(id, _)| *id == s.draft.color_theme)
+                .map(|(_, l)| *l)
+                .unwrap_or("標準 (外観連動)");
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + 12,
+                    y: cy + 36,
+                    w: 42,
+                    h: 30,
+                },
+                "◀",
+                SettingsAction::ColorThemePrev,
+                false,
+            );
+            texts.push(TextDraw {
+                text: cur_lbl.to_owned(),
+                rect: HitRect {
+                    x: inner_x + 62,
+                    y: cy + 36,
+                    w: inner_w - 124,
+                    h: 30,
+                },
+                color: theme.fg,
+                font_size: 13,
+                bold: true,
+                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + inner_w - 54,
+                    y: cy + 36,
+                    w: 42,
+                    h: 30,
+                },
+                "▶",
+                SettingsAction::ColorThemeNext,
+                false,
+            );
+        }
+        cy += ct_h + 12;
+
+        // Character Preview + Persona Card (matching TS `#selected-character-preview`)
+        let prev_h = 98;
+        if cy + prev_h > content_top && cy < footer_y - 8 {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, prev_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, prev_h, 10.0, 1.0, theme.line);
+            if let Some((tw, th, rgba)) = decode_portrait_thumb(&s.draft.character_id, 64, 80) {
+                canvas.blit_rgba(
+                    inner_x + 12 + (64 - tw as i32) / 2,
+                    cy + 9 + (80 - th as i32) / 2,
+                    tw,
+                    th,
+                    &rgba,
+                );
+            }
+            let (credit, persona) = match s.draft.character_id.as_str() {
+                "captain-female" => (
+                    "内蔵キャラクター（操舵室標準）",
+                    "明るく落ち着いた案内役。作業の進捗と確認待ちをわかりやすく伝えます。",
+                ),
+                "captain-male" => (
+                    "内蔵キャラクター（操舵室標準）",
+                    "簡潔で頼れる船長役。重要な判断事項を要領よく報告します。",
+                ),
+                "captain-robot" => (
+                    "内蔵キャラクター（操舵室標準）",
+                    "論理的なサポートロボ。状態変化や異常を的確に通知します。",
+                ),
+                "sodashitsu-icon" => (
+                    "内蔵シンボル（操舵室ロゴ）",
+                    "シンプルなアイコン表示モード。アイコン回転の ON/OFF が可能です。",
+                ),
+                _ => (
+                    "カスタムキャラクター素材",
+                    "外部から取り込んだ立ち絵素材を使用中です。",
+                ),
+            };
+            texts.push(TextDraw {
+                text: format!("選択中: {}", captain_name(&s.draft.character_id)),
+                rect: HitRect {
+                    x: inner_x + 86,
+                    y: cy + 12,
+                    w: inner_w - 98,
+                    h: 22,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+            texts.push(TextDraw {
+                text: credit.to_owned(),
+                rect: HitRect {
+                    x: inner_x + 86,
+                    y: cy + 36,
+                    w: inner_w - 98,
+                    h: 18,
+                },
+                color: theme.border,
+                font_size: 11,
+                bold: false,
+                flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+            texts.push(TextDraw {
+                text: persona.to_owned(),
+                rect: HitRect {
+                    x: inner_x + 86,
+                    y: cy + 56,
+                    w: inner_w - 98,
+                    h: 36,
+                },
+                color: theme.fg,
+                font_size: 11,
+                bold: false,
+                flags: DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+        }
+        cy += prev_h + 12;
 
         // --- Character + External Portrait Import Section ---
         let char_sec_h = 166;
@@ -4354,33 +6116,182 @@ fn redraw_settings() {
             &mut canvas,
             &mut texts,
             &mut s.hits,
-            "キャラクターサイズ・モーション",
+            &format!(
+                "キャラクターサイズ（現在 {}px / 64-512）",
+                s.draft.character_size
+            ),
             &[
+                ("-16", SettingsAction::SizeDec, false),
                 (
-                    "小 (160)",
+                    "小 160",
                     SettingsAction::SizeSmall,
-                    s.draft.character_size <= 170,
+                    s.draft.character_size == 160,
                 ),
                 (
-                    "標準 (220)",
+                    "標準 220",
                     SettingsAction::SizeMedium,
-                    s.draft.character_size > 170 && s.draft.character_size <= 250,
+                    s.draft.character_size == 220,
                 ),
                 (
-                    "大 (280)",
+                    "大 280",
                     SettingsAction::SizeLarge,
-                    s.draft.character_size > 250,
+                    s.draft.character_size == 280,
                 ),
+                ("+16", SettingsAction::SizeInc, false),
+            ],
+            cy,
+        );
+
+        cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
+            "モーション・配置",
+            &[
                 (
                     "常時浮遊",
                     SettingsAction::ToggleFloating,
                     s.draft.idle_floating,
                 ),
                 (
-                    "全画面非表示",
+                    "ロゴ回転",
+                    SettingsAction::ToggleIconRotation,
+                    s.draft.icon_rotation,
+                ),
+                (
+                    "動きを抑える",
+                    SettingsAction::ToggleReducedMotion,
+                    s.draft.reduced_motion,
+                ),
+                (
+                    "OS設定追従",
+                    SettingsAction::ToggleFollowSystemMotion,
+                    s.draft.follow_system_motion,
+                ),
+                ("位置リセット", SettingsAction::ResetPosition, false),
+            ],
+            cy,
+        );
+
+        cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
+            "通知・全画面動作",
+            &[
+                (
+                    "全画面時通知抑制",
+                    SettingsAction::ToggleQuietFullscreen,
+                    s.draft.quiet_fullscreen,
+                ),
+                (
+                    "全画面時非表示",
                     SettingsAction::ToggleHideFullscreen,
                     s.draft.hide_on_fullscreen,
                 ),
+                ("通知ミュート", SettingsAction::ToggleMute, s.draft.mute),
+                (
+                    "他マシン通知",
+                    SettingsAction::ToggleRemoteNotifications,
+                    s.draft.remote_notifications,
+                ),
+            ],
+            cy,
+        );
+
+        cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
+            "ボイス追加設定",
+            &[
+                (
+                    "内蔵CORE",
+                    SettingsAction::VoiceCore,
+                    s.draft.voice_enabled && s.draft.voice_engine == "core",
+                ),
+                (
+                    "立ち絵連動",
+                    SettingsAction::ToggleVoiceFollowChar,
+                    s.draft.voice_follow_character,
+                ),
+                ("読上げ停止", SettingsAction::VoiceStop, false),
+            ],
+            cy,
+        );
+
+        cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
+            "プラグインの機能・権限",
+            &[
+                (
+                    "外部キャラ",
+                    SettingsAction::TogglePluginChars,
+                    s.draft.allow_plugin_characters,
+                ),
+                (
+                    "専用ビュー",
+                    SettingsAction::TogglePluginViews,
+                    s.draft.allow_plugin_views,
+                ),
+                (
+                    "プラグイン操作",
+                    SettingsAction::TogglePluginActions,
+                    s.draft.allow_plugin_actions,
+                ),
+            ],
+            cy,
+        );
+
+        cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
+            "音声入力・文字起こし",
+            &[
+                (
+                    "有効",
+                    SettingsAction::ToggleTranscriptionEnabled,
+                    s.draft.transcription_enabled,
+                ),
+                (
+                    "エージェント",
+                    SettingsAction::TranscriptionAgent,
+                    s.draft.transcription_provider == "agent",
+                ),
+                (
+                    "ローカル(Whisper)",
+                    SettingsAction::TranscriptionLocal,
+                    s.draft.transcription_provider == "local",
+                ),
+            ],
+            cy,
+        );
+
+        cy = draw_section(
+            &mut canvas,
+            &mut texts,
+            &mut s.hits,
+            &format!("画像理解・OCR（言語: {}）", s.draft.ocr_language),
+            &[
+                (
+                    "有効",
+                    SettingsAction::ToggleOcrEnabled,
+                    s.draft.ocr_enabled,
+                ),
+                (
+                    "ローカルOCR",
+                    SettingsAction::OcrLocal,
+                    s.draft.ocr_provider == "local",
+                ),
+                (
+                    "エージェント",
+                    SettingsAction::OcrAgent,
+                    s.draft.ocr_provider == "agent",
+                ),
+                ("言語切替", SettingsAction::CycleOcrLang, false),
             ],
             cy,
         );
@@ -4405,8 +6316,8 @@ fn redraw_settings() {
             cy,
         );
 
-        // Server info card
-        let info_h = 66;
+        // Server info card (with paste-URL edit button)
+        let info_h = 84;
         if cy + info_h > content_top && cy < footer_y - 8 {
             canvas.fill_rounded_rect(inner_x, cy, inner_w, info_h, 10.0, theme.muted_surface);
             canvas.stroke_rounded_rect(inner_x, cy, inner_w, info_h, 10.0, 1.0, theme.line);
@@ -4415,7 +6326,7 @@ fn redraw_settings() {
                 rect: HitRect {
                     x: inner_x + 12,
                     y: cy + 10,
-                    w: inner_w - 24,
+                    w: inner_w - 170,
                     h: 20,
                 },
                 color: theme.gold,
@@ -4423,13 +6334,27 @@ fn redraw_settings() {
                 bold: true,
                 flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
             });
+            draw_pill(
+                &mut canvas,
+                &mut texts,
+                &mut s.hits,
+                HitRect {
+                    x: inner_x + inner_w - 156,
+                    y: cy + 8,
+                    w: 144,
+                    h: 24,
+                },
+                "クリップボードからURL貼付",
+                SettingsAction::PasteServerUrl,
+                false,
+            );
             texts.push(TextDraw {
                 text: s.draft.server_url.as_deref().unwrap_or("未設定").to_owned(),
                 rect: HitRect {
                     x: inner_x + 12,
-                    y: cy + 34,
+                    y: cy + 40,
                     w: inner_w - 24,
-                    h: 22,
+                    h: 24,
                 },
                 color: theme.fg,
                 font_size: 13,
@@ -4438,6 +6363,14 @@ fn redraw_settings() {
             });
         }
         cy += info_h + 12;
+
+        // Clip scrolled body texts cleanly so they never bleed over header or footer
+        texts.retain(|t| {
+            let in_header = t.rect.y + t.rect.h <= content_top;
+            let in_footer = t.rect.y >= footer_y;
+            let in_viewport = t.rect.y >= content_top - 2 && t.rect.y + t.rect.h <= footer_y - 4;
+            in_header || in_footer || in_viewport
+        });
 
         let total_h = cy - start_y;
         s.max_scroll = (total_h - content_h).max(0);
@@ -4483,7 +6416,7 @@ fn redraw_settings() {
             s.scrollbar_track = None;
         }
 
-        // Footer Save + status
+        // Footer Save + 操舵室を開く + status
         let fy = footer_y;
         let save_rc = HitRect {
             x: inner_x,
@@ -4507,13 +6440,41 @@ fn redraw_settings() {
         });
         s.hits.push((save_rc, SettingsAction::Save));
 
+        let open_rc = HitRect {
+            x: save_rc.x + save_rc.w + 8,
+            y: fy,
+            w: 108,
+            h: 34,
+        };
+        canvas.fill_rounded_rect(
+            open_rc.x,
+            open_rc.y,
+            open_rc.w,
+            open_rc.h,
+            8.0,
+            if s.hover == Some(SettingsAction::OpenBrowser) {
+                theme.strong_surface
+            } else {
+                theme.surface
+            },
+        );
+        texts.push(TextDraw {
+            text: "操舵室を開く".to_owned(),
+            rect: open_rc,
+            color: theme.fg,
+            font_size: 12,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        s.hits.push((open_rc, SettingsAction::OpenBrowser));
+
         if !s.status_text.is_empty() {
             texts.push(TextDraw {
                 text: s.status_text.clone(),
                 rect: HitRect {
-                    x: save_rc.x + save_rc.w + 12,
+                    x: open_rc.x + open_rc.w + 10,
                     y: fy + 6,
-                    w: (w - 32 - save_rc.x - save_rc.w).max(60),
+                    w: (w - 32 - open_rc.x - open_rc.w).max(60),
                     h: 24,
                 },
                 color: theme.gold,
@@ -4542,7 +6503,7 @@ fn apply_settings_draft() {
                 ui.prefs = s.draft.clone();
                 s.status_text = "設定を保存しました。".to_owned();
                 if let Some(b) = ui.bubble.as_mut() {
-                    let theme = Theme::for_mode(&ui.prefs.appearance);
+                    let theme = Theme::for_prefs(&ui.prefs);
                     if !b.edit_bg_brush.is_null() {
                         unsafe { DeleteObject(b.edit_bg_brush) };
                     }
@@ -5228,6 +7189,373 @@ unsafe extern "system" fn settings_wnd_proc(
                         redraw_settings();
                     }
                     SettingsAction::Save => apply_settings_draft(),
+                    SettingsAction::ToggleMaximize => {
+                        let area = work_area_rect();
+                        let scale = dpi_scale(hwnd);
+                        let (nx, ny, nw, nh) = UI.with(|cell| {
+                            let mut guard = cell.borrow_mut();
+                            let Some(s) = guard.as_mut().and_then(|ui| ui.settings.as_mut()) else {
+                                return (
+                                    area.left,
+                                    area.top,
+                                    dip_to_px(520, scale),
+                                    dip_to_px(660, scale),
+                                );
+                            };
+                            let aw = area.right - area.left;
+                            let ah = area.bottom - area.top;
+                            if dip_to_px(s.width, scale) >= aw - 40 {
+                                let pw = dip_to_px(520, scale).min(aw);
+                                let ph = dip_to_px(660, scale).min(ah);
+                                s.width = px_to_dip(pw, scale);
+                                s.height = px_to_dip(ph, scale);
+                                (area.left + (aw - pw) / 2, area.top + (ah - ph) / 2, pw, ph)
+                            } else {
+                                s.width = px_to_dip(aw, scale);
+                                s.height = px_to_dip(ah, scale);
+                                (area.left, area.top, aw, ah)
+                            }
+                        });
+                        unsafe {
+                            SetWindowPos(
+                                hwnd,
+                                null_mut(),
+                                nx,
+                                ny,
+                                nw,
+                                nh,
+                                SWP_NOZORDER | SWP_NOACTIVATE,
+                            );
+                        }
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleEnabled => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.enabled = !s.draft.enabled;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ModeCharacter => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.mode = "character".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ModeTray => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.mode = "tray".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ThemeSystem => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.appearance = "system".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ThemeSoda => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.appearance = "sodashitsu".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ColorThemePrev | SettingsAction::ColorThemeNext => {
+                        let step: isize = if act == SettingsAction::ColorThemeNext {
+                            1
+                        } else {
+                            -1
+                        };
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                let len = COLOR_THEMES.len() as isize;
+                                let cur = COLOR_THEMES
+                                    .iter()
+                                    .position(|(id, _)| *id == s.draft.color_theme)
+                                    .unwrap_or(0)
+                                    as isize;
+                                let next = ((cur + step).rem_euclid(len)) as usize;
+                                s.draft.color_theme = COLOR_THEMES[next].0.to_owned();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::SizeDec => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.character_size =
+                                    s.draft.character_size.saturating_sub(16).max(64);
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::SizeInc => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.character_size = (s.draft.character_size + 16).min(512);
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleIconRotation => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.icon_rotation = !s.draft.icon_rotation;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleReducedMotion => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.reduced_motion = !s.draft.reduced_motion;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleFollowSystemMotion => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.follow_system_motion = !s.draft.follow_system_motion;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleQuietFullscreen => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.quiet_fullscreen = !s.draft.quiet_fullscreen;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleMute => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.mute = !s.draft.mute;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleRemoteNotifications => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.remote_notifications = !s.draft.remote_notifications;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ResetPosition => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.portrait_pos = None;
+                                s.status_text = "保存すると位置を右下へ戻します。".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::VoiceCore => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.voice_enabled = true;
+                                s.draft.voice_engine = "core".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::VoiceStop => {
+                        stop_voice_playback();
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleVoiceFollowChar => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.voice_follow_character = !s.draft.voice_follow_character;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::TogglePluginChars => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.allow_plugin_characters = !s.draft.allow_plugin_characters;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::TogglePluginViews => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.allow_plugin_views = !s.draft.allow_plugin_views;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::TogglePluginActions => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.allow_plugin_actions = !s.draft.allow_plugin_actions;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleTranscriptionEnabled => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.transcription_enabled = !s.draft.transcription_enabled;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::TranscriptionAgent => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.transcription_provider = "agent".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::TranscriptionLocal => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.transcription_provider = "local".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::ToggleOcrEnabled => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.ocr_enabled = !s.draft.ocr_enabled;
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::OcrLocal => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.ocr_provider = "local".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::OcrAgent => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.ocr_provider = "agent".into();
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::CycleOcrLang => {
+                        UI.with(|c| {
+                            if let Some(s) =
+                                c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                            {
+                                s.draft.ocr_language = match s.draft.ocr_language.as_str() {
+                                    "jpn+eng" => "jpn".into(),
+                                    "jpn" => "eng".into(),
+                                    _ => "jpn+eng".into(),
+                                };
+                            }
+                        });
+                        redraw_settings();
+                    }
+                    SettingsAction::PasteServerUrl => {
+                        if let Some(clip) = read_clipboard_text() {
+                            let trimmed = clip.trim().to_owned();
+                            if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                                UI.with(|c| {
+                                    if let Some(s) =
+                                        c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                                    {
+                                        s.draft.server_url = Some(trimmed);
+                                        s.status_text =
+                                            "URL を反映しました（保存して適用してください）".into();
+                                    }
+                                });
+                            } else {
+                                UI.with(|c| {
+                                    if let Some(s) =
+                                        c.borrow_mut().as_mut().and_then(|u| u.settings.as_mut())
+                                    {
+                                        s.status_text =
+                                            "http:// または https:// の URL をコピーしてください。"
+                                                .into();
+                                    }
+                                });
+                            }
+                            redraw_settings();
+                        }
+                    }
+                    SettingsAction::OpenBrowser => {
+                        let url = UI
+                            .with(|c| c.borrow().as_ref().and_then(|u| u.prefs.server_url.clone()));
+                        if let Some(url) = url {
+                            open_url_in_browser(&url);
+                        }
+                    }
                 }
             }
             0
@@ -5313,8 +7641,8 @@ pub fn open_tools_window() {
     });
     let scale = dpi_scale(portrait_hwnd);
     let area = work_area_rect_for(portrait_hwnd);
-    let pw = dip_to_px(580, scale).min(area.right - area.left);
-    let ph = dip_to_px(420, scale).min(area.bottom - area.top);
+    let pw = dip_to_px(640, scale).min(area.right - area.left);
+    let ph = dip_to_px(680, scale).min(area.bottom - area.top);
     let x = area.left + ((area.right - area.left) - pw) / 2;
     let y = area.top + ((area.bottom - area.top) - ph) / 2;
     let hinstance = unsafe { GetModuleHandleW(null()) };
@@ -5354,7 +7682,12 @@ pub fn open_tools_window() {
                 hwnd,
                 width: w,
                 height: h,
-                status_text: "録音・スクショ・OCR・メモ・リマインダーを利用できます。".to_owned(),
+                scroll_y: 0,
+                max_scroll: 0,
+                scrollbar_track: None,
+                scrollbar_dragging: false,
+                working_text: String::new(),
+                status_text: "文章・録音・スクショ・OCR・リマインダーを利用できます。".to_owned(),
                 hits: Vec::new(),
                 hover: None,
                 dragging: false,
@@ -5383,7 +7716,7 @@ fn redraw_tools() {
         let Some(ui) = guard.as_mut() else {
             return;
         };
-        let theme = Theme::for_mode(&ui.prefs.appearance);
+        let theme = Theme::for_prefs(&ui.prefs);
         let Some(t) = ui.tools.as_mut() else {
             return;
         };
@@ -5393,15 +7726,18 @@ fn redraw_tools() {
         let mut texts: Vec<TextDraw> = Vec::new();
         t.hits.clear();
 
+        canvas.fill_rounded_rect(6, 7, w - 8, h - 8, 20.0, [0x00, 0x00, 0x00, 0x66]);
         canvas.fill_rounded_rect(4, 4, w - 8, h - 8, 20.0, theme.bg);
         canvas.stroke_rounded_rect(4, 4, w - 8, h - 8, 20.0, 2.0, theme.gold);
 
+        let icon_rgba = render_sodashitsu_icon_rgba(22, 0.0);
+        canvas.blit_rgba(18, 17, 22, 22, &icon_rgba);
         texts.push(TextDraw {
-            text: "操舵室 ツール".to_owned(),
+            text: "アシスタントのツール".to_owned(),
             rect: HitRect {
-                x: 20,
+                x: 46,
                 y: 16,
-                w: w - 110,
+                w: w - 160,
                 h: 26,
             },
             color: theme.fg,
@@ -5415,14 +7751,23 @@ fn redraw_tools() {
             w: 28,
             h: 26,
         };
-        let min_rc = HitRect {
+        let max_rc = HitRect {
             x: close_rc.x - 32,
+            y: 14,
+            w: 28,
+            h: 26,
+        };
+        let min_rc = HitRect {
+            x: max_rc.x - 32,
             y: 14,
             w: 28,
             h: 26,
         };
         if t.hover == Some(ToolsAction::Minimize) {
             canvas.fill_rounded_rect(min_rc.x, min_rc.y, min_rc.w, min_rc.h, 6.0, theme.surface);
+        }
+        if t.hover == Some(ToolsAction::ToggleMaximize) {
+            canvas.fill_rounded_rect(max_rc.x, max_rc.y, max_rc.w, max_rc.h, 6.0, theme.surface);
         }
         if t.hover == Some(ToolsAction::Close) {
             canvas.fill_rounded_rect(
@@ -5443,6 +7788,14 @@ fn redraw_tools() {
             flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         });
         texts.push(TextDraw {
+            text: "□".to_owned(),
+            rect: max_rc,
+            color: theme.fg,
+            font_size: 14,
+            bold: false,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+        texts.push(TextDraw {
             text: "✕".to_owned(),
             rect: close_rc,
             color: theme.fg,
@@ -5451,125 +7804,419 @@ fn redraw_tools() {
             flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         });
         t.hits.push((min_rc, ToolsAction::Minimize));
+        t.hits.push((max_rc, ToolsAction::ToggleMaximize));
         t.hits.push((close_rc, ToolsAction::Close));
 
         let inner_x = 20;
-        let inner_w = w - 40;
+        let inner_w = w - 48;
         let is_recording = RECORD_CTRL.lock().ok().is_some_and(|g| g.is_some());
         if let Ok(mut st) = LAST_RECORD_STATUS.lock()
             && let Some(msg) = st.take()
         {
             t.status_text = msg;
         }
-        canvas.fill_rounded_rect(inner_x, 60, inner_w, 168, 10.0, theme.muted_surface);
-        canvas.stroke_rounded_rect(inner_x, 60, inner_w, 168, 10.0, 1.0, theme.line);
-        texts.push(TextDraw {
-            text: "アシスタントツール".to_owned(),
-            rect: HitRect {
-                x: inner_x + 12,
-                y: 70,
-                w: inner_w - 24,
-                h: 20,
-            },
-            color: theme.gold,
-            font_size: 13,
-            bold: true,
-            flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
-        });
-
-        let row1 = [
-            ("会話を開く", ToolsAction::OpenBubble, 100),
-            ("設定を開く", ToolsAction::OpenSettings, 100),
-            ("操舵室をブラウザで開く", ToolsAction::OpenBrowser, 166),
-        ];
-        let mut bx = inner_x + 12;
-        for (label, act, bw) in row1 {
-            let rc = HitRect {
-                x: bx,
-                y: 100,
-                w: bw,
-                h: 34,
+        let rec_banner_h = if is_recording { 32 } else { 0 };
+        if is_recording {
+            let brc = HitRect {
+                x: inner_x,
+                y: 50,
+                w: inner_w,
+                h: 26,
             };
-            let bg = if t.hover == Some(act) {
-                theme.gold
-            } else {
-                theme.button_bg
-            };
-            canvas.fill_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, bg);
+            canvas.fill_rounded_rect(brc.x, brc.y, brc.w, brc.h, 6.0, theme.close_hover);
             texts.push(TextDraw {
-                text: label.to_owned(),
-                rect: rc,
-                color: theme.button_fg,
+                text: "● マイクを録音しています（クリックで停止）".to_owned(),
+                rect: brc,
+                color: [0xFF, 0xFF, 0xFF, 0xFF],
                 font_size: 12,
                 bold: true,
                 flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
             });
-            t.hits.push((rc, act));
-            bx += bw + 8;
+            t.hits.push((brc, ToolsAction::ToggleRecord));
         }
+        let content_top = 56 + rec_banner_h;
+        let footer_y = h - 20;
+        let content_h = (footer_y - content_top).max(120);
+        let mut cy = content_top - t.scroll_y;
+        let start_y = cy;
 
-        let row2 = [
-            (
-                if is_recording {
-                    "■ 録音停止"
+        let draw_btn = |canvas: &mut Canvas,
+                        texts: &mut Vec<TextDraw>,
+                        hits: &mut Vec<(HitRect, ToolsAction)>,
+                        rc: HitRect,
+                        label: &str,
+                        act: ToolsAction,
+                        accent: bool| {
+            let bg = if accent {
+                if t.hover == Some(act) {
+                    theme.gold
                 } else {
-                    "● 音声録音"
-                },
-                ToolsAction::ToggleRecord,
-                104,
-            ),
-            ("スクショ撮影", ToolsAction::CaptureScreen, 104),
-            ("画面OCR", ToolsAction::CaptureOcr, 84),
-            ("5分リマインド", ToolsAction::AddReminder5m, 104),
-            ("メモ", ToolsAction::OpenNotes, 64),
-            ("更新", ToolsAction::RefreshLive, 56),
-        ];
-        bx = inner_x + 12;
-        for (label, act, bw) in row2 {
-            let rc = HitRect {
-                x: bx,
-                y: 146,
-                w: bw,
-                h: 34,
-            };
-            let bg = if act == ToolsAction::ToggleRecord && is_recording {
-                theme.close_hover
+                    theme.button_bg
+                }
             } else if t.hover == Some(act) {
-                theme.gold
+                theme.strong_surface
             } else {
-                theme.button_bg
+                theme.surface
             };
-            let fg = if act == ToolsAction::ToggleRecord && is_recording {
-                theme.fg
-            } else {
-                theme.button_fg
-            };
+            let fg = if accent { theme.button_fg } else { theme.fg };
             canvas.fill_rounded_rect(rc.x, rc.y, rc.w, rc.h, 8.0, bg);
             texts.push(TextDraw {
                 text: label.to_owned(),
                 rect: rc,
                 color: fg,
                 font_size: 12,
-                bold: true,
-                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                bold: accent,
+                flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
             });
-            t.hits.push((rc, act));
-            bx += bw + 8;
-        }
+            if rc.y + rc.h > content_top && rc.y < footer_y {
+                hits.push((rc, act));
+            }
+        };
 
-        texts.push(TextDraw {
-            text: t.status_text.clone(),
-            rect: HitRect {
-                x: inner_x + 4,
-                y: 242,
-                w: inner_w - 8,
-                h: (h - 260).max(60),
-            },
-            color: theme.fg,
-            font_size: 13,
-            bold: false,
-            flags: DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
+        // 1. クイックナビゲーション
+        let nav_h = 74;
+        if cy + nav_h > content_top && cy < footer_y {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, nav_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, nav_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: "クイック移動".to_owned(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 8,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            let mut bx = inner_x + 12;
+            for (lbl, act, bw, acc) in [
+                ("会話を開く", ToolsAction::OpenBubble, 100, true),
+                ("設定を開く", ToolsAction::OpenSettings, 100, false),
+                (
+                    "操舵室をブラウザで開く",
+                    ToolsAction::OpenBrowser,
+                    166,
+                    false,
+                ),
+                ("更新", ToolsAction::RefreshLive, 64, false),
+            ] {
+                draw_btn(
+                    &mut canvas,
+                    &mut texts,
+                    &mut t.hits,
+                    HitRect {
+                        x: bx,
+                        y: cy + 32,
+                        w: bw,
+                        h: 32,
+                    },
+                    lbl,
+                    act,
+                    acc,
+                );
+                bx += bw + 8;
+            }
+        }
+        cy += nav_h + 10;
+
+        // 2. 文章・メモ（クリップボード・要約・翻訳・読上げ）
+        let txt_h = 114;
+        if cy + txt_h > content_top && cy < footer_y {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, txt_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, txt_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: "文章・メモ（クリップボード連携・要約・翻訳・読上げ）".to_owned(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 8,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            let mut bx = inner_x + 12;
+            for (lbl, act, bw, acc) in [
+                ("コピー文章を読込", ToolsAction::LoadClipboard, 126, false),
+                ("要約文面→会話", ToolsAction::SummarizeToChat, 114, true),
+                ("英語翻訳→会話", ToolsAction::TranslateEnToChat, 114, false),
+                ("日本語訳→会話", ToolsAction::TranslateJaToChat, 114, false),
+            ] {
+                draw_btn(
+                    &mut canvas,
+                    &mut texts,
+                    &mut t.hits,
+                    HitRect {
+                        x: bx,
+                        y: cy + 32,
+                        w: bw,
+                        h: 32,
+                    },
+                    lbl,
+                    act,
+                    acc,
+                );
+                bx += bw + 8;
+            }
+            bx = inner_x + 12;
+            for (lbl, act, bw, acc) in [
+                ("メモ帳を開く", ToolsAction::OpenNotes, 110, false),
+                ("文章を読み上げ", ToolsAction::SpeakClipboard, 120, false),
+                ("読み上げ停止", ToolsAction::StopVoice, 106, false),
+            ] {
+                draw_btn(
+                    &mut canvas,
+                    &mut texts,
+                    &mut t.hits,
+                    HitRect {
+                        x: bx,
+                        y: cy + 72,
+                        w: bw,
+                        h: 30,
+                    },
+                    lbl,
+                    act,
+                    acc,
+                );
+                bx += bw + 8;
+            }
+        }
+        cy += txt_h + 10;
+
+        // 3. 録音・スクショ・OCR
+        let cap_h = 74;
+        if cy + cap_h > content_top && cy < footer_y {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, cap_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, cap_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: "音声録音・スクリーンショット・画像OCR".to_owned(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 8,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            let mut bx = inner_x + 12;
+            for (lbl, act, bw, acc) in [
+                (
+                    if is_recording {
+                        "■ 録音停止"
+                    } else {
+                        "● 音声録音"
+                    },
+                    ToolsAction::ToggleRecord,
+                    104,
+                    true,
+                ),
+                ("スクショ撮影", ToolsAction::CaptureScreen, 104, false),
+                ("画面OCR実行", ToolsAction::CaptureOcr, 104, true),
+                ("OCR結果→会話", ToolsAction::OcrToChat, 118, false),
+            ] {
+                draw_btn(
+                    &mut canvas,
+                    &mut texts,
+                    &mut t.hits,
+                    HitRect {
+                        x: bx,
+                        y: cy + 32,
+                        w: bw,
+                        h: 32,
+                    },
+                    lbl,
+                    act,
+                    acc,
+                );
+                bx += bw + 8;
+            }
+        }
+        cy += cap_h + 10;
+
+        // 4. リマインダー管理
+        let live_snap = LIVE_SNAPSHOT
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default();
+        let rem_rows = live_snap.reminders.len().min(4);
+        let rem_h = 78
+            + if rem_rows > 0 {
+                rem_rows as i32 * 28 + 8
+            } else {
+                24
+            };
+        if cy + rem_h > content_top && cy < footer_y {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, rem_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, rem_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: format!("リマインダー（予定 {}件）", live_snap.reminders.len()),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 8,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            let mut bx = inner_x + 12;
+            for (lbl, mins, bw) in [
+                ("5分後", 5u64, 84),
+                ("15分後", 15, 84),
+                ("30分後", 30, 84),
+                ("60分後", 60, 84),
+            ] {
+                draw_btn(
+                    &mut canvas,
+                    &mut texts,
+                    &mut t.hits,
+                    HitRect {
+                        x: bx,
+                        y: cy + 32,
+                        w: bw,
+                        h: 30,
+                    },
+                    lbl,
+                    ToolsAction::AddReminderMins(mins),
+                    false,
+                );
+                bx += bw + 8;
+            }
+            if rem_rows == 0 {
+                texts.push(TextDraw {
+                    text: "登録中のリマインダーはありません。".to_owned(),
+                    rect: HitRect {
+                        x: inner_x + 12,
+                        y: cy + 70,
+                        w: inner_w - 24,
+                        h: 20,
+                    },
+                    color: theme.border,
+                    font_size: 12,
+                    bold: false,
+                    flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+                });
+            } else {
+                for (i, r) in live_snap.reminders.iter().take(rem_rows).enumerate() {
+                    let ry = cy + 70 + i as i32 * 28;
+                    texts.push(TextDraw {
+                        text: format!(
+                            "{} {} - {}",
+                            if r.fired { "🔔" } else { "⏰" },
+                            r.title,
+                            r.message
+                        ),
+                        rect: HitRect {
+                            x: inner_x + 12,
+                            y: ry,
+                            w: inner_w - 86,
+                            h: 24,
+                        },
+                        color: theme.fg,
+                        font_size: 12,
+                        bold: false,
+                        flags: DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                    });
+                    draw_btn(
+                        &mut canvas,
+                        &mut texts,
+                        &mut t.hits,
+                        HitRect {
+                            x: inner_x + inner_w - 66,
+                            y: ry + 1,
+                            w: 54,
+                            h: 22,
+                        },
+                        "確認",
+                        ToolsAction::AckReminder(i),
+                        true,
+                    );
+                }
+            }
+        }
+        cy += rem_h + 10;
+
+        // 5. ステータス・直近結果
+        let st_h = 120;
+        if cy + st_h > content_top && cy < footer_y {
+            canvas.fill_rounded_rect(inner_x, cy, inner_w, st_h, 10.0, theme.muted_surface);
+            canvas.stroke_rounded_rect(inner_x, cy, inner_w, st_h, 10.0, 1.0, theme.line);
+            texts.push(TextDraw {
+                text: "実行結果・作業テキスト".to_owned(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 8,
+                    w: inner_w - 24,
+                    h: 20,
+                },
+                color: theme.gold,
+                font_size: 13,
+                bold: true,
+                flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+            });
+            texts.push(TextDraw {
+                text: t.status_text.clone(),
+                rect: HitRect {
+                    x: inner_x + 12,
+                    y: cy + 32,
+                    w: inner_w - 24,
+                    h: st_h - 40,
+                },
+                color: theme.fg,
+                font_size: 12,
+                bold: false,
+                flags: DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX,
+            });
+        }
+        cy += st_h + 10;
+
+        texts.retain(|td| {
+            let in_header = td.rect.y + td.rect.h <= content_top;
+            let in_viewport = td.rect.y >= content_top - 2 && td.rect.y + td.rect.h <= footer_y + 2;
+            in_header || in_viewport
         });
+
+        let total_h = cy - start_y;
+        t.max_scroll = (total_h - content_h).max(0);
+        t.scroll_y = t.scroll_y.clamp(0, t.max_scroll);
+
+        // Mask header over scrolled content
+        canvas.fill_rounded_rect(6, 6, w - 12, content_top - 8, 18.0, theme.bg);
+        canvas.blit_rgba(18, 17, 22, 22, &icon_rgba);
+        // Scrollbar
+        let sb_x = w - 18;
+        canvas.fill_rounded_rect(sb_x, content_top, 6, content_h, 3.0, theme.input);
+        if t.max_scroll > 0 {
+            let ratio = content_h as f32 / total_h.max(1) as f32;
+            let thumb_h = ((content_h as f32 * ratio).round() as i32).clamp(28, content_h);
+            let thumb_y = content_top
+                + ((content_h - thumb_h) as f32 * (t.scroll_y as f32 / t.max_scroll as f32)).round()
+                    as i32;
+            canvas.fill_rounded_rect(sb_x, thumb_y, 6, thumb_h, 3.0, theme.button_bg);
+            t.scrollbar_track = Some((
+                HitRect {
+                    x: sb_x - 4,
+                    y: content_top,
+                    w: 14,
+                    h: content_h,
+                },
+                thumb_h,
+            ));
+        } else {
+            t.scrollbar_track = None;
+        }
+        canvas.stroke_rounded_rect(4, 4, w - 8, h - 8, 20.0, 2.0, theme.gold);
 
         unsafe { present_layered(t.hwnd, &canvas, &texts, None) };
     });
@@ -5586,6 +8233,26 @@ unsafe extern "system" fn tools_wnd_proc(
             let scale = dpi_scale(hwnd);
             let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
             let x = px_to_dip((lparam & 0xFFFF) as i16 as i32, scale);
+            let started_scroll = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) else {
+                    return false;
+                };
+                if t.max_scroll > 0
+                    && let Some((track, thumb_h)) = t.scrollbar_track
+                    && track.contains(x, y)
+                {
+                    t.scrollbar_dragging = true;
+                    t.scroll_y = scroll_y_from_pointer(y, track, thumb_h, t.max_scroll);
+                    return true;
+                }
+                false
+            });
+            if started_scroll {
+                unsafe { SetCapture(hwnd) };
+                redraw_tools();
+                return 0;
+            }
             let (resize_edge, is_hit) = UI.with(|cell| {
                 let guard = cell.borrow();
                 let Some(t) = guard.as_ref().and_then(|ui| ui.tools.as_ref()) else {
@@ -5633,6 +8300,24 @@ unsafe extern "system" fn tools_wnd_proc(
         }
         WM_MOUSEMOVE => {
             let scale = dpi_scale(hwnd);
+            let y_dip = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
+            let scrolled = UI.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) else {
+                    return false;
+                };
+                if t.scrollbar_dragging
+                    && let Some((track, thumb_h)) = t.scrollbar_track
+                {
+                    t.scroll_y = scroll_y_from_pointer(y_dip, track, thumb_h, t.max_scroll);
+                    return true;
+                }
+                false
+            });
+            if scrolled {
+                redraw_tools();
+                return 0;
+            }
             let resized = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 let t = guard.as_mut()?.tools.as_mut()?;
@@ -5735,8 +8420,9 @@ unsafe extern "system" fn tools_wnd_proc(
             let was_dragging = UI.with(|cell| {
                 let mut guard = cell.borrow_mut();
                 if let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) {
-                    let d = t.dragging || t.resizing.take().is_some();
+                    let d = t.dragging || t.scrollbar_dragging || t.resizing.take().is_some();
                     t.dragging = false;
+                    t.scrollbar_dragging = false;
                     d
                 } else {
                     false
@@ -5766,6 +8452,176 @@ unsafe extern "system" fn tools_wnd_proc(
                     ToolsAction::Minimize => unsafe {
                         ShowWindow(hwnd, SW_MINIMIZE);
                     },
+                    ToolsAction::ToggleMaximize => {
+                        let area = work_area_rect();
+                        let scale = dpi_scale(hwnd);
+                        let (nx, ny, nw, nh) = UI.with(|cell| {
+                            let mut guard = cell.borrow_mut();
+                            let Some(t) = guard.as_mut().and_then(|ui| ui.tools.as_mut()) else {
+                                return (
+                                    area.left,
+                                    area.top,
+                                    dip_to_px(640, scale),
+                                    dip_to_px(680, scale),
+                                );
+                            };
+                            let aw = area.right - area.left;
+                            let ah = area.bottom - area.top;
+                            if dip_to_px(t.width, scale) >= aw - 40 {
+                                let pw = dip_to_px(640, scale).min(aw);
+                                let ph = dip_to_px(680, scale).min(ah);
+                                t.width = px_to_dip(pw, scale);
+                                t.height = px_to_dip(ph, scale);
+                                (area.left + (aw - pw) / 2, area.top + (ah - ph) / 2, pw, ph)
+                            } else {
+                                t.width = px_to_dip(aw, scale);
+                                t.height = px_to_dip(ah, scale);
+                                (area.left, area.top, aw, ah)
+                            }
+                        });
+                        unsafe {
+                            SetWindowPos(
+                                hwnd,
+                                null_mut(),
+                                nx,
+                                ny,
+                                nw,
+                                nh,
+                                SWP_NOZORDER | SWP_NOACTIVATE,
+                            );
+                        }
+                        redraw_tools();
+                    }
+                    ToolsAction::LoadClipboard => {
+                        let txt = read_clipboard_text().unwrap_or_default();
+                        UI.with(|c| {
+                            if let Some(t) = c.borrow_mut().as_mut().and_then(|u| u.tools.as_mut())
+                            {
+                                if txt.is_empty() {
+                                    t.status_text = "クリップボードにテキストがありません。".into();
+                                } else {
+                                    t.working_text = txt.clone();
+                                    let preview: String = txt.chars().take(160).collect();
+                                    t.status_text = format!("読込済み: {preview}");
+                                }
+                            }
+                        });
+                        redraw_tools();
+                    }
+                    ToolsAction::SummarizeToChat => {
+                        let src = UI.with(|c| {
+                            c.borrow()
+                                .as_ref()
+                                .and_then(|u| u.tools.as_ref())
+                                .map(|t| t.working_text.clone())
+                                .unwrap_or_default()
+                        });
+                        let body = if src.is_empty() {
+                            read_clipboard_text().unwrap_or_default()
+                        } else {
+                            src
+                        };
+                        if !body.is_empty() {
+                            send_draft_to_bubble(&format!(
+                                "以下の文章を簡潔に要約してください:\n\n{body}"
+                            ));
+                        }
+                    }
+                    ToolsAction::TranslateEnToChat => {
+                        let src = UI.with(|c| {
+                            c.borrow()
+                                .as_ref()
+                                .and_then(|u| u.tools.as_ref())
+                                .map(|t| t.working_text.clone())
+                                .unwrap_or_default()
+                        });
+                        let body = if src.is_empty() {
+                            read_clipboard_text().unwrap_or_default()
+                        } else {
+                            src
+                        };
+                        if !body.is_empty() {
+                            send_draft_to_bubble(&format!(
+                                "以下の文章を自然な英語に翻訳してください:\n\n{body}"
+                            ));
+                        }
+                    }
+                    ToolsAction::TranslateJaToChat => {
+                        let src = UI.with(|c| {
+                            c.borrow()
+                                .as_ref()
+                                .and_then(|u| u.tools.as_ref())
+                                .map(|t| t.working_text.clone())
+                                .unwrap_or_default()
+                        });
+                        let body = if src.is_empty() {
+                            read_clipboard_text().unwrap_or_default()
+                        } else {
+                            src
+                        };
+                        if !body.is_empty() {
+                            send_draft_to_bubble(&format!(
+                                "以下の文章を自然な日本語に翻訳してください:\n\n{body}"
+                            ));
+                        }
+                    }
+                    ToolsAction::SpeakClipboard => {
+                        let (src, prefs) = UI.with(|c| {
+                            let g = c.borrow();
+                            let txt = g
+                                .as_ref()
+                                .and_then(|u| u.tools.as_ref())
+                                .map(|t| t.working_text.clone())
+                                .unwrap_or_default();
+                            let p = g.as_ref().map(|u| u.prefs.clone()).unwrap_or_default();
+                            (txt, p)
+                        });
+                        let body = if src.is_empty() {
+                            read_clipboard_text().unwrap_or_default()
+                        } else {
+                            src
+                        };
+                        if !body.is_empty() {
+                            let mut p = prefs;
+                            p.voice_enabled = true;
+                            speak_text_async(body, p);
+                        }
+                    }
+                    ToolsAction::StopVoice => {
+                        stop_voice_playback();
+                    }
+                    ToolsAction::OcrToChat => {
+                        let body = read_clipboard_text().unwrap_or_default();
+                        if !body.is_empty() {
+                            send_draft_to_bubble(&body);
+                        }
+                    }
+                    ToolsAction::AckReminder(idx) => {
+                        let rem_id = LIVE_SNAPSHOT
+                            .lock()
+                            .ok()
+                            .and_then(|g| {
+                                g.as_ref()
+                                    .and_then(|s| s.reminders.get(idx).map(|r| r.id.clone()))
+                            })
+                            .unwrap_or_default();
+                        let url = UI
+                            .with(|c| c.borrow().as_ref().and_then(|u| u.prefs.server_url.clone()));
+                        if !rem_id.is_empty()
+                            && let Some(url) = url
+                            && let Ok(session) = std::env::var("SODA_SESSION")
+                        {
+                            std::thread::spawn(move || {
+                                let _ = http_post_loopback_json(
+                                    &url,
+                                    &session,
+                                    "/api/v1/assistant/reminders/ack",
+                                    &serde_json::json!({ "id": rem_id }),
+                                );
+                            });
+                            trigger_live_sync_async();
+                        }
+                    }
                     ToolsAction::OpenBubble => open_bubble_window(),
                     ToolsAction::OpenSettings => open_settings_window(),
                     ToolsAction::OpenBrowser => {
@@ -5901,27 +8757,32 @@ unsafe extern "system" fn tools_wnd_proc(
                         });
                         redraw_tools();
                     }
-                    ToolsAction::AddReminder5m => {
+                    ToolsAction::AddReminderMins(mins) => {
                         let server_url = UI.with(|cell| {
                             cell.borrow()
                                 .as_ref()
                                 .and_then(|ui| ui.prefs.server_url.clone())
                         });
+                        let label = format!("{mins}分リマインダー");
+                        let text = format!("{mins}分が経過しました。");
+                        let secs = mins * 60;
                         if let (Some(url), Ok(session)) =
                             (server_url, std::env::var("SODA_SESSION"))
                         {
                             let due_at_ms = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_millis() as u64 + 300_000)
-                                .unwrap_or(300_000);
+                                .map(|d| d.as_millis() as u64 + secs * 1000)
+                                .unwrap_or(secs * 1000);
+                            let label_c = label.clone();
+                            let text_c = text.clone();
                             std::thread::spawn(move || {
                                 let ok = http_post_loopback_json(
                                     &url,
                                     &session,
                                     "/api/v1/assistant/reminders",
                                     &serde_json::json!({
-                                        "title": "5分リマインダー",
-                                        "message": "5分が経過しました。",
+                                        "title": label_c,
+                                        "message": text_c,
                                         "dueAtMs": due_at_ms
                                     }),
                                 )
@@ -5929,24 +8790,25 @@ unsafe extern "system" fn tools_wnd_proc(
                                 if !ok && let Ok(mut list) = LOCAL_REMINDERS.lock() {
                                     list.push((
                                         std::time::Instant::now()
-                                            + std::time::Duration::from_secs(300),
-                                        "5分が経過しました。".to_owned(),
+                                            + std::time::Duration::from_secs(secs),
+                                        text_c,
                                     ));
                                 }
                             });
+                            trigger_live_sync_async();
                         } else if let Ok(mut list) = LOCAL_REMINDERS.lock() {
                             list.push((
-                                std::time::Instant::now() + std::time::Duration::from_secs(300),
-                                "5分が経過しました。".to_owned(),
+                                std::time::Instant::now() + std::time::Duration::from_secs(secs),
+                                text,
                             ));
                         }
                         UI.with(|cell| {
                             if let Some(t) =
                                 cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut())
                             {
-                                t.status_text =
-                                    "5分後のリマインダーを登録しました（サーバー同期＋通知＋音声）。"
-                                        .to_owned();
+                                t.status_text = format!(
+                                    "{mins}分後のリマインダーを登録しました（サーバー同期＋通知＋音声）。"
+                                );
                             }
                         });
                         redraw_tools();
@@ -5965,6 +8827,16 @@ unsafe extern "system" fn tools_wnd_proc(
                     }
                 }
             }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) & 0xFFFF) as i16 as i32;
+            UI.with(|cell| {
+                if let Some(t) = cell.borrow_mut().as_mut().and_then(|ui| ui.tools.as_mut()) {
+                    t.scroll_y = (t.scroll_y - delta / 3).clamp(0, t.max_scroll);
+                }
+            });
+            redraw_tools();
             0
         }
         WM_CAPTURECHANGED => {
@@ -6010,6 +8882,7 @@ struct NoticePopupState {
     message: String,
     close_rc: HitRect,
     open_rc: HitRect,
+    stop_voice_rc: Option<HitRect>,
 }
 
 thread_local! {
@@ -6017,25 +8890,47 @@ thread_local! {
 }
 
 pub fn show_notice_popup(title: &str, message: &str) {
-    let (portrait_hwnd, theme, topmost) = UI.with(|cell| {
+    let (portrait_hwnd, theme, topmost, suppressed) = UI.with(|cell| {
         let guard = cell.borrow();
         match guard.as_ref() {
-            Some(ui) => (
-                ui.portrait_hwnd,
-                Theme::for_mode(&ui.prefs.appearance),
-                ui.prefs.window_layer == "front",
-            ),
-            None => (null_mut(), Theme::dark(), true),
+            Some(ui) => {
+                let bubble_open = ui
+                    .bubble
+                    .as_ref()
+                    .is_some_and(|b| unsafe { IsWindowVisible(b.hwnd) != 0 });
+                let quiet = ui.prefs.mute
+                    || (ui.prefs.quiet_fullscreen && FULLSCREEN_SUPPRESS.load(Ordering::Acquire))
+                    || bubble_open;
+                (
+                    ui.portrait_hwnd,
+                    Theme::for_prefs(&ui.prefs),
+                    ui.prefs.window_layer == "front",
+                    quiet,
+                )
+            }
+            None => (null_mut(), Theme::dark(), true, false),
         }
     });
+    if suppressed {
+        return;
+    }
     let scale = dpi_scale(portrait_hwnd);
     let area = work_area_rect_for(portrait_hwnd);
-    let pw = dip_to_px(340, scale).min(area.right - area.left);
-    let ph = dip_to_px(156, scale).min(area.bottom - area.top);
+    let logical_w = 356i32;
+    let body_w = logical_w - 46; // leave 14px right tail + 32px padding
+    let title_h = measure_wrapped_height(title, body_w, 13, true).clamp(20, 56);
+    let full_msg_h = measure_wrapped_height(message, body_w, 12, false).max(20);
+    let clamped = full_msg_h > 130;
+    let msg_h = full_msg_h.min(130);
+    let more_h = if clamped { 18 } else { 0 };
+    let logical_h = (42 + title_h + 6 + msg_h + more_h + 48).clamp(164, 320);
+
+    let pw = dip_to_px(logical_w, scale).min(area.right - area.left);
+    let ph = dip_to_px(logical_h, scale).min(area.bottom - area.top);
     let mut pr: RECT = unsafe { zeroed() };
     let (x, y) =
         if !portrait_hwnd.is_null() && unsafe { GetWindowRect(portrait_hwnd, &mut pr) != 0 } {
-            let nx = (pr.left - pw - dip_to_px(8, scale)).clamp(area.left, area.right - pw);
+            let nx = (pr.left - pw - dip_to_px(4, scale)).clamp(area.left, area.right - pw);
             let ny = (pr.top + ((pr.bottom - pr.top) - ph) / 2).clamp(area.top, area.bottom - ph);
             (nx, ny)
         } else {
@@ -6050,7 +8945,15 @@ pub fn show_notice_popup(title: &str, message: &str) {
         && unsafe { IsWindow(h_ex) != 0 }
     {
         unsafe {
-            SetWindowPos(h_ex, null_mut(), x, y, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(
+                h_ex,
+                null_mut(),
+                x,
+                y,
+                pw,
+                ph,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
         }
         h_ex
     } else {
@@ -6062,7 +8965,11 @@ pub fn show_notice_popup(title: &str, message: &str) {
         wc.hCursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
         wc.lpszClassName = class_w.as_ptr();
         unsafe { RegisterClassW(&wc) };
-        let ex_style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | if topmost { WS_EX_TOPMOST } else { 0 };
+        const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+        let ex_style = WS_EX_LAYERED
+            | WS_EX_TOOLWINDOW
+            | WS_EX_NOACTIVATE
+            | if topmost { WS_EX_TOPMOST } else { 0 };
         let title_w = wide("操舵室 通知");
         let h_new = unsafe {
             CreateWindowExW(
@@ -6085,20 +8992,33 @@ pub fn show_notice_popup(title: &str, message: &str) {
         }
         h_new
     };
-    let w = px_to_dip(pw, dpi_scale(hwnd)).max(200);
-    let h = px_to_dip(ph, dpi_scale(hwnd)).max(100);
+    let w = px_to_dip(pw, dpi_scale(hwnd)).max(220);
+    let h = px_to_dip(ph, dpi_scale(hwnd)).max(120);
+    let card_w = w - 18; // leave 14px on right for speech tail pointing at portrait
+    let card_h = h - 8;
 
     let close_rc = HitRect {
-        x: w - 38,
+        x: card_w - 28,
         y: 12,
         w: 24,
         h: 24,
     };
     let open_rc = HitRect {
-        x: w - 106,
-        y: h - 42,
-        w: 88,
+        x: card_w - 102,
+        y: h - 40,
+        w: 92,
         h: 28,
+    };
+    let speaking = is_voice_speaking();
+    let stop_voice_rc = if speaking {
+        Some(HitRect {
+            x: 16,
+            y: h - 40,
+            w: 112,
+            h: 28,
+        })
+    } else {
+        None
     };
     NOTICE_POPUP.with(|cell| {
         *cell.borrow_mut() = Some(NoticePopupState {
@@ -6107,25 +9027,43 @@ pub fn show_notice_popup(title: &str, message: &str) {
             message: message.to_owned(),
             close_rc,
             open_rc,
+            stop_voice_rc,
         });
     });
 
     let mut canvas = Canvas::new(w, h);
     let mut texts = Vec::new();
-    canvas.fill_rounded_rect(4, 4, w - 8, h - 8, 16.0, theme.bg);
-    canvas.stroke_rounded_rect(4, 4, w - 8, h - 8, 16.0, 2.0, theme.gold);
+    // Drop shadow
+    canvas.fill_rounded_rect(6, 7, card_w, card_h, 16.0, [0x00, 0x00, 0x00, 0x66]);
+    canvas.fill_rounded_rect(4, 4, card_w, card_h, 16.0, theme.bg);
+    canvas.stroke_rounded_rect(4, 4, card_w, card_h, 16.0, 2.0, theme.gold);
+    // Right-pointing speech tail toward portrait
+    let tail_cy = h / 2;
+    let tail_x0 = 4 + card_w - 2;
+    for dy in -12..=12i32 {
+        let span = 12 - dy.abs();
+        for dx in 0..=span {
+            let px = tail_x0 + dx;
+            let py = tail_cy + dy;
+            if px >= 0 && px < w && py >= 0 && py < h {
+                let col = if dx >= span - 1 { theme.gold } else { theme.bg };
+                canvas.blend_pixel(px, py, col, 1.0);
+            }
+        }
+    }
+    // Header label: 新しいお知らせ
     texts.push(TextDraw {
-        text: title.to_owned(),
+        text: "新しいお知らせ".to_owned(),
         rect: HitRect {
             x: 16,
-            y: 14,
-            w: w - 62,
-            h: 22,
+            y: 12,
+            w: card_w - 50,
+            h: 20,
         },
         color: theme.gold,
-        font_size: 13,
+        font_size: 12,
         bold: true,
-        flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        flags: DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
     });
     texts.push(TextDraw {
         text: "✕".to_owned(),
@@ -6136,18 +9074,57 @@ pub fn show_notice_popup(title: &str, message: &str) {
         flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
     });
     texts.push(TextDraw {
+        text: title.to_owned(),
+        rect: HitRect {
+            x: 16,
+            y: 34,
+            w: card_w - 28,
+            h: title_h,
+        },
+        color: theme.fg,
+        font_size: 13,
+        bold: true,
+        flags: DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX,
+    });
+    texts.push(TextDraw {
         text: message.to_owned(),
         rect: HitRect {
             x: 16,
-            y: 42,
-            w: w - 32,
-            h: h - 92,
+            y: 38 + title_h,
+            w: card_w - 28,
+            h: msg_h,
         },
         color: theme.fg,
         font_size: 12,
         bold: false,
         flags: DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX,
     });
+    if clamped {
+        texts.push(TextDraw {
+            text: "続きは「内容を開く」で確認できます。".to_owned(),
+            rect: HitRect {
+                x: 16,
+                y: 40 + title_h + msg_h,
+                w: card_w - 28,
+                h: 18,
+            },
+            color: theme.border,
+            font_size: 11,
+            bold: false,
+            flags: DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        });
+    }
+    if let Some(src) = stop_voice_rc {
+        canvas.fill_rounded_rect(src.x, src.y, src.w, src.h, 8.0, theme.close_hover);
+        texts.push(TextDraw {
+            text: "読み上げを止める".to_owned(),
+            rect: src,
+            color: [0xFF, 0xFF, 0xFF, 0xFF],
+            font_size: 11,
+            bold: true,
+            flags: DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        });
+    }
     canvas.fill_rounded_rect(
         open_rc.x,
         open_rc.y,
@@ -6157,7 +9134,7 @@ pub fn show_notice_popup(title: &str, message: &str) {
         theme.button_bg,
     );
     texts.push(TextDraw {
-        text: "開く".to_owned(),
+        text: "内容を開く".to_owned(),
         rect: open_rc,
         color: theme.button_fg,
         font_size: 12,
@@ -6166,7 +9143,7 @@ pub fn show_notice_popup(title: &str, message: &str) {
     });
     unsafe {
         present_layered(hwnd, &canvas, &texts, None);
-        ShowWindow(hwnd, SW_SHOW);
+        ShowWindow(hwnd, 4 /* SW_SHOWNOACTIVATE */);
     }
 }
 
@@ -6188,6 +9165,8 @@ unsafe extern "system" fn notice_wnd_proc(
                     Some(0)
                 } else if n.open_rc.contains(x, y) {
                     Some(1)
+                } else if n.stop_voice_rc.is_some_and(|rc| rc.contains(x, y)) {
+                    Some(2)
                 } else {
                     None
                 }
@@ -6199,6 +9178,18 @@ unsafe extern "system" fn notice_wnd_proc(
                 Some(1) => {
                     unsafe { ShowWindow(hwnd, SW_HIDE) };
                     open_bubble_window();
+                    UI.with(|cell| {
+                        if let Some(b) =
+                            cell.borrow_mut().as_mut().and_then(|ui| ui.bubble.as_mut())
+                        {
+                            b.notices_open = true;
+                            b.scroll_y = 0;
+                        }
+                    });
+                    redraw_bubble();
+                }
+                Some(2) => {
+                    stop_voice_playback();
                 }
                 _ => {}
             }
