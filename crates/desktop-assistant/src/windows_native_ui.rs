@@ -2629,6 +2629,27 @@ pub fn current_terminal_chrome_theme() -> TerminalChromeTheme {
     }
 }
 
+pub(crate) fn open_sodashitsu_webview_or_browser(url: &str) {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let webview = dir.join("soda-desktop-webview.exe");
+        if webview.is_file() {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            if std::process::Command::new(&webview)
+                .args(["--url", url])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .is_ok()
+            {
+                return;
+            }
+        }
+    }
+    open_url_in_browser(url);
+}
+
 pub(crate) fn open_url_in_browser(url: &str) {
     let open_w = wide("open");
     let url_w = wide(url);
@@ -5005,7 +5026,7 @@ unsafe extern "system" fn bubble_wnd_proc(
                     BubbleAction::NoticeOpen(_idx) => {
                         let url = UI.with(|cell| cell.borrow().as_ref().and_then(|ui| ui.prefs.server_url.clone()));
                         if let Some(url) = url {
-                            open_url_in_browser(&url);
+                            open_sodashitsu_webview_or_browser(&url);
                         }
                     }
                     BubbleAction::ToggleMaximize => {
@@ -5205,7 +5226,7 @@ unsafe extern "system" fn bubble_wnd_proc(
                                 .and_then(|ui| ui.prefs.server_url.clone())
                         });
                         if let Some(url) = url {
-                            open_url_in_browser(&url);
+                            open_sodashitsu_webview_or_browser(&url);
                         }
                     }
                 }
@@ -7613,7 +7634,7 @@ unsafe extern "system" fn settings_wnd_proc(
                         let url = UI
                             .with(|c| c.borrow().as_ref().and_then(|u| u.prefs.server_url.clone()));
                         if let Some(url) = url {
-                            open_url_in_browser(&url);
+                            open_sodashitsu_webview_or_browser(&url);
                         }
                     }
                 }
@@ -8691,7 +8712,7 @@ unsafe extern "system" fn tools_wnd_proc(
                                 .and_then(|ui| ui.prefs.server_url.clone())
                         });
                         if let Some(url) = url {
-                            open_url_in_browser(&url);
+                            open_sodashitsu_webview_or_browser(&url);
                         }
                     }
                     ToolsAction::ToggleRecord => {

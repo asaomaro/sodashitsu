@@ -716,6 +716,7 @@ mod win_gui {
     const IDM_OPEN_BUBBLE: usize = 1018;
     const IDM_OPEN_TOOLS: usize = 1019;
     const IDM_OPEN_SETTINGS: usize = 1020;
+    const IDM_OPEN_WEBVIEW: usize = 1022;
     const IDM_OPEN_BROWSER: usize = 1021;
     const IDM_EXIT: usize = 1099;
 
@@ -1602,6 +1603,7 @@ mod win_gui {
         add_item(MF_STRING, IDM_OPEN_TOOLS, "ツールを開く...");
         add_item(MF_STRING, IDM_OPEN_SETTINGS, "設定を開く...");
         if has_url {
+            add_item(MF_STRING, IDM_OPEN_WEBVIEW, "操舵室を開く (WebView)");
             add_item(MF_STRING, IDM_OPEN_BROWSER, "操舵室をブラウザで開く");
         }
         unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
@@ -1953,6 +1955,14 @@ mod win_gui {
                     }
                     IDM_OPEN_SETTINGS => {
                         crate::windows_native_ui::open_settings_window();
+                    }
+                    IDM_OPEN_WEBVIEW => {
+                        let url = PORTRAIT_STATE.with(|cell| {
+                            cell.borrow().as_ref().and_then(|st| st.server_url.clone())
+                        });
+                        if let Some(url) = url {
+                            crate::windows_native_ui::open_sodashitsu_webview_or_browser(&url);
+                        }
                     }
                     IDM_OPEN_BROWSER => {
                         let url = PORTRAIT_STATE.with(|cell| {

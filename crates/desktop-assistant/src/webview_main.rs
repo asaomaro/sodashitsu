@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 #[cfg(target_os = "linux")]
 mod webview_clipboard;
 
@@ -375,19 +377,25 @@ mod windows {
     use std::{num::NonZeroIsize, path::PathBuf, process::ExitCode, ptr};
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, S_FALSE, S_OK, WPARAM},
-        Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+        Graphics::Gdi::{CreateSolidBrush, DeleteObject, HBRUSH},
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
             LibraryLoader::GetModuleHandleW,
         },
-        UI::WindowsAndMessaging::{
-            CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-            DispatchMessageW, GetMessageW, IsWindow, MSG, PostQuitMessage, RegisterClassExW,
-            SW_SHOW, ShowWindow, TranslateMessage, WM_DESTROY, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
-            WS_VISIBLE,
+        UI::{
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem,
+                SetProcessDpiAwarenessContext,
+            },
+            WindowsAndMessaging::{
+                CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
+                DestroyWindow, DispatchMessageW, GetMessageW, IsWindow, MSG, PostQuitMessage,
+                RegisterClassExW, SW_SHOW, ShowWindow, TranslateMessage, WM_DESTROY, WNDCLASSEXW,
+                WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+            },
         },
     };
-    use wry::{NewWindowResponse, PermissionResponse, WebContext, WebViewBuilder};
+    use wry::{NewWindowResponse, PermissionKind, PermissionResponse, WebContext, WebViewBuilder};
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -420,6 +428,7 @@ mod windows {
 
     struct WindowGuard {
         hwnd: HWND,
+        bg_brush: HBRUSH,
     }
 
     impl WindowGuard {
@@ -429,6 +438,11 @@ mod windows {
             // SAFETY: Registering a simple top-level Win32 window class and creating one window
             // owned by this thread. `wnd_proc` only forwards messages and posts quit on WM_DESTROY.
             unsafe {
+                let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                let dpi = GetDpiForSystem().max(96);
+                let width = ((1280u32 * dpi) / 96) as i32;
+                let height = ((860u32 * dpi) / 96) as i32;
+                let bg_brush = CreateSolidBrush(0x0022_1612);
                 let hinstance = GetModuleHandleW(ptr::null());
                 let wc = WNDCLASSEXW {
                     cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -439,7 +453,7 @@ mod windows {
                     hInstance: hinstance,
                     hIcon: ptr::null_mut(),
                     hCursor: ptr::null_mut(),
-                    hbrBackground: (COLOR_WINDOW + 1) as HBRUSH,
+                    hbrBackground: bg_brush,
                     lpszMenuName: ptr::null(),
                     lpszClassName: class_name.as_ptr(),
                     hIconSm: ptr::null_mut(),
@@ -453,18 +467,21 @@ mod windows {
                     WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                     CW_USEDEFAULT,
                     CW_USEDEFAULT,
-                    960,
-                    680,
+                    width,
+                    height,
                     ptr::null_mut(),
                     ptr::null_mut(),
                     hinstance,
                     ptr::null(),
                 );
                 if hwnd.is_null() {
+                    if !bg_brush.is_null() {
+                        DeleteObject(bg_brush as _);
+                    }
                     return Err("could not create the Windows WebView window");
                 }
                 ShowWindow(hwnd, SW_SHOW);
-                Ok(Self { hwnd })
+                Ok(Self { hwnd, bg_brush })
             }
         }
     }
@@ -475,6 +492,9 @@ mod windows {
             unsafe {
                 if !self.hwnd.is_null() && IsWindow(self.hwnd) != 0 {
                     DestroyWindow(self.hwnd);
+                }
+                if !self.bg_brush.is_null() {
+                    DeleteObject(self.bg_brush as _);
                 }
             }
         }
@@ -545,11 +565,17 @@ mod windows {
         let locked_location = launch.target.as_ref().map(|_| location.clone());
         let mut web_context = WebContext::new(user_data_dir());
         let host = Win32Window(window.hwnd);
-        let view = WebViewBuilder::new_with_web_context(&mut web_context)
-            .with_url(location.as_str())
-            .with_incognito(true)
+        let session_token = std::env::var("SODA_SESSION")
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
+        let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
+            .with_incognito(false)
+            .with_background_color((18, 22, 34, 255))
+            .with_autoplay(true)
+            .with_clipboard(true)
             .with_navigation_handler(move |url| {
-                permits_navigation(endpoint, locked_location.as_ref(), &url)
+                url == "about:blank" || permits_navigation(endpoint, locked_location.as_ref(), &url)
             })
             .with_new_window_req_handler(|url, _| {
                 if url.starts_with("https://") || url.starts_with("http://") {
@@ -569,15 +595,34 @@ mod windows {
                 NewWindowResponse::Deny
             })
             .with_permission_handler(|req| {
-                if matches!(req.kind, wry::PermissionKind::ClipboardRead) {
+                if matches!(
+                    req,
+                    PermissionKind::ClipboardRead
+                        | PermissionKind::Microphone
+                        | PermissionKind::Notifications
+                ) {
                     PermissionResponse::Allow
                 } else {
                     PermissionResponse::Deny
                 }
             })
-            .with_devtools(false)
+            .with_devtools(false);
+        if session_token.is_none() {
+            builder = builder.with_url(location.as_str());
+        }
+        let view = builder
             .build(&host)
             .map_err(|error| format!("could not start the Windows WebView: {error}"))?;
+        if let Some(token) = session_token {
+            let cookie = wry::cookie::Cookie::build(("soda_rust_session", token))
+                .domain(endpoint.address().ip().to_string())
+                .path("/")
+                .http_only(true)
+                .build();
+            let _ = view.set_cookie(&cookie);
+            view.load_url(location.as_str())
+                .map_err(|error| format!("could not navigate the Windows WebView: {error}"))?;
+        }
 
         // SAFETY: Standard Win32 STA message loop on the thread that created `window.hwnd`.
         // `GetMessageW` returns > 0 for messages, 0 on WM_QUIT, and -1 on error.
