@@ -1111,7 +1111,7 @@ fn assistant_event_notify() -> &'static tokio::sync::Notify {
     NOTIFY.get_or_init(tokio::sync::Notify::new)
 }
 
-fn bump_assistant_event() {
+pub(in crate::runtime) fn bump_assistant_event() {
     assistant_event_rev().fetch_add(1, std::sync::atomic::Ordering::Release);
     assistant_event_notify().notify_waiters();
 }
@@ -3512,6 +3512,8 @@ async fn post_machine_reverse_connections(
     save_json_store(&shared, MACHINE_REVERSE_FILE, body).await
 }
 
+static VIEWER_TABS_REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 async fn list_viewer_tabs(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -3520,7 +3522,8 @@ async fn list_viewer_tabs(State(shared): State<Arc<Shared>>, headers: HeaderMap)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    Json(json!({ "tabs": tabs })).into_response()
+    let rev = VIEWER_TABS_REV.load(std::sync::atomic::Ordering::Acquire);
+    Json(json!({ "tabs": tabs, "rev": rev })).into_response()
 }
 
 async fn upsert_viewer_tab(
@@ -3544,12 +3547,37 @@ async fn upsert_viewer_tab(
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    tabs.retain(|t| t.get("id").and_then(Value::as_str) != Some(id.as_str()));
-    tabs.push(item.clone());
+    let merged = if let Some(pos) = tabs
+        .iter()
+        .position(|t| t.get("id").and_then(Value::as_str) == Some(id.as_str()))
+    {
+        let mut existing = tabs.remove(pos);
+        if let (Some(dst), Some(src)) = (existing.as_object_mut(), item.as_object()) {
+            for (k, v) in src {
+                if k != "position" {
+                    dst.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        let target_idx = item
+            .get("position")
+            .and_then(Value::as_u64)
+            .map(|p| (p as usize).min(tabs.len()))
+            .unwrap_or(pos.min(tabs.len()));
+        tabs.insert(target_idx, existing.clone());
+        existing
+    } else {
+        if let Some(obj) = item.as_object_mut() {
+            obj.remove("position");
+        }
+        tabs.push(item.clone());
+        item
+    };
     if let Ok(bytes) = serde_json::to_vec(&tabs) {
         let _ = atomic_write_json(shared.files.directory(), VIEWER_TABS_FILE, &bytes);
     }
-    Json(json!({ "tab": item, "tabs": tabs })).into_response()
+    let rev = VIEWER_TABS_REV.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+    Json(json!({ "tab": merged, "tabs": tabs, "rev": rev })).into_response()
 }
 
 async fn remove_viewer_tab(
@@ -3568,7 +3596,8 @@ async fn remove_viewer_tab(
     if let Ok(bytes) = serde_json::to_vec(&tabs) {
         let _ = atomic_write_json(shared.files.directory(), VIEWER_TABS_FILE, &bytes);
     }
-    Json(json!({ "ok": true, "tabs": tabs })).into_response()
+    let rev = VIEWER_TABS_REV.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+    Json(json!({ "ok": true, "tabs": tabs, "rev": rev })).into_response()
 }
 
 async fn desktop_agent_action(
