@@ -72,7 +72,7 @@ const props = defineProps<{ machineId: string; label: string; embedded?: boolean
 // This native lane has no endpoint side channels. Keep the existing UI's
 // capability-dependent paths inert until such a lane is explicitly provided.
 const desktopSockets={encrypted:false,dispose(){},open(_url:URL,_protocol:string):WebSocket{throw Error("desktop lane unavailable");}};
-const nativeCapabilities={endpoint:false,shared:false,protected:false,virtual:false,agent:false,delta:false,cursor:false,keyframe:false} as const;
+const nativeCapabilities={endpoint:false,shared:false,protected:false,virtual:false,agent:true,delta:false,cursor:false,keyframe:false} as const;
 const endpointEncrypted=ref(false);
 const endpointAgentAvailable=ref(false),endpointAgentPeers=ref<{fingerprint:string;label:string}[]>([]),endpointAgentSelected=ref(""),endpointAgentNotice=ref(""),endpointAgentBusy=ref(false);
 function usePlainDesktop(){stop();endpointEncrypted.value=false;connect();}

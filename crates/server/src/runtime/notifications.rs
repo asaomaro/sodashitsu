@@ -125,6 +125,7 @@ impl Broker {
         }
         let published = effect();
         drop(committed);
+        super::web_extras::bump_assistant_event();
         Ok(published)
     }
 

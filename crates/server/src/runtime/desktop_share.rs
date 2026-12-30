@@ -247,10 +247,25 @@ pub(super) async fn websocket(
     if upgrade.selected_protocol().map(|p| p.as_bytes()) != Some(b"soda.v1") {
         return fail(StatusCode::BAD_REQUEST);
     }
-    if !remote && is_wsl_windows_host() {
-        let Ok(permit) = shared.desktop_owner.source.clone().try_acquire_owned() else {
+    if is_wsl_windows_host() {
+        let settings = shared.desktop_settings.observe_current();
+        let snapshot = settings.borrow().clone();
+        let Some((gate, permit)) = worker::SourceGate::admit(
+            grant.clone(),
+            shared.actor.as_ref().map(|v| v.downgrade()),
+            settings,
+            snapshot,
+            shared.desktop_settings.observe_availability(),
+            shared.desktop_settings.observe_source_generation(),
+            || shared.desktop_owner.source.clone().try_acquire_owned().ok(),
+        ) else {
             return fail(StatusCode::CONFLICT);
         };
+        if let Some(axum::Extension(slot)) = desktop_slot {
+            if !slot.arm(gate) {
+                return fail(StatusCode::CONFLICT);
+            }
+        }
         return upgrade.on_upgrade(move |socket| async move {
             windows::run_windows(socket, shared, grant, permit).await;
             drop(lease);

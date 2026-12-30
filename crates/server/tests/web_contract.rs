@@ -240,5 +240,62 @@ async fn real_server_web_and_cli_vertical_contracts() {
         .unwrap();
     assert_eq!(machines.status(), StatusCode::OK);
 
+    // 8. viewer-tabs partial update preserves existing fields and returns rev
+    let created_tab: Value = http
+        .post(format!("{}/api/v1/viewer-tabs", server.url()))
+        .header("cookie", &cookie)
+        .header("origin", server.url())
+        .json(&json!({
+            "id": "tab-contract-1",
+            "machineId": "local",
+            "workspaceId": "ws-1",
+            "kind": "terminal",
+            "label": "Initial"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rev1 = created_tab["rev"].as_u64().unwrap();
+    assert!(rev1 >= 1);
+    let updated_tab: Value = http
+        .post(format!("{}/api/v1/viewer-tabs", server.url()))
+        .header("cookie", &cookie)
+        .header("origin", server.url())
+        .json(&json!({
+            "id": "tab-contract-1",
+            "label": "Renamed",
+            "position": 0
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(updated_tab["rev"].as_u64().unwrap() > rev1);
+    assert_eq!(updated_tab["tab"]["machineId"], json!("local"));
+    assert_eq!(updated_tab["tab"]["workspaceId"], json!("ws-1"));
+    assert_eq!(updated_tab["tab"]["kind"], json!("terminal"));
+    assert_eq!(updated_tab["tab"]["label"], json!("Renamed"));
+    assert!(updated_tab["tab"].get("position").is_none());
+
+    // 9. Un-shadowed /api/v1/work/agent/poll must not be 404
+    let work_poll = http
+        .post(format!("{}/api/v1/work/agent/poll", server.url()))
+        .header("cookie", &cookie)
+        .header("origin", server.url())
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_ne!(work_poll.status(), StatusCode::NOT_FOUND);
+
     let _ = server.shutdown().await;
 }
