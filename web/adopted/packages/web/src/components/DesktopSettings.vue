@@ -9,7 +9,7 @@ import {OperationError} from "../../../../../src/client";
 const props=withDefaults(defineProps<{active?:boolean}>(),{active:true});
 const port=inject(NativeDesktopKey,undefined),machines=useMachinesStore();
 const capabilities={monitors:false,virtual:false,resize:false,protected:false,microphone:false,audio:false,files:false,endpoint:false} as const;
-const state=ref<DesktopSettingsResult>(),revision=ref<UUID|null>(null);
+const state=ref<Omit<DesktopSettingsResult,"nativePlatform">&{nativePlatform?:DesktopSettingsResult["nativePlatform"]|"windows"}>(),revision=ref<UUID|null>(null);
 const draft=ref<DesktopPermissions>({enabled:false,allowInput:false,allowClipboard:false,allowDisplayResize:false,allowAudio:false});
 const busy=ref(false),message=ref("");let generation=0;
 onBeforeUnmount(()=>{generation++;});
@@ -67,7 +67,7 @@ async function save(){
       <label
         ><input v-model="draft.allowInput" type="checkbox" />マウス・キーボードの操作を許可</label
       >
-      <label><input :title="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11') ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11')" v-model="draft.allowClipboard" type="checkbox" />クリップボードを許可</label>
+      <label><input :title="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11' && state?.nativePlatform!=='windows') ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11' && state?.nativePlatform!=='windows')" v-model="draft.allowClipboard" type="checkbox" />クリップボードを許可</label>
       <label><input :title="!state?.supported || state?.nativePlatform!=='linux-x11' ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || state?.nativePlatform!=='linux-x11'" v-model="draft.allowAudio" type="checkbox" />システム音声の共有を許可</label>
       <label><input title="この接続では利用できません" :disabled="!capabilities.monitors" v-model="draft.allowMonitors" type="checkbox" />{{state?.nativePlatform?"OSで許可したモニターの一覧・切替を許可":"全モニターの共有と切替を許可"}}</label>
       <label v-if="state?.nativePlatform==='linux-portal'"><input title="この接続では利用できません" :disabled="!capabilities.virtual" v-model="draft.allowVirtualDisplay" type="checkbox" />OS Portalによる一時仮想画面の作成を許可</label>
