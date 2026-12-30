@@ -2173,6 +2173,28 @@ fn send_paste_to_terminal(hwnd: HWND) {
     });
 }
 
+fn send_image_paste_or_fallback(hwnd: HWND, fallback: Vec<u8>) {
+    let cmd_tx = TERM_WINDOWS.with(|map| {
+        map.borrow()
+            .get(&(hwnd as isize))
+            .map(|st| st.cmd_tx.clone())
+    });
+    let Some(cmd_tx) = cmd_tx else {
+        return;
+    };
+    let hwnd_raw = hwnd as usize;
+    std::thread::spawn(move || {
+        if let Some(png_bytes) = read_clipboard_image_png() {
+            let _ = cmd_tx.blocking_send(TermCommand::UploadClipboardImage(png_bytes));
+            unsafe {
+                PostMessageW(hwnd_raw as HWND, WM_APP_TERM_UPDATE, 0, 0);
+            }
+        } else if !fallback.is_empty() {
+            let _ = cmd_tx.blocking_send(TermCommand::Input(fallback));
+        }
+    });
+}
+
 fn handle_dropped_files(hwnd: HWND, hdrop: HDROP) {
     let mut paths = Vec::new();
     unsafe {
@@ -2823,9 +2845,14 @@ unsafe extern "system" fn terminal_wnd_proc(
                 let _ = copy_selection_to_clipboard(hwnd);
                 return 0;
             }
-            // Ctrl+Shift+V => paste text or image from clipboard
-            if mods.ctrl && mods.shift && vk == b'V' as u16 {
+            // Ctrl+Shift+V or Ctrl+V => paste text or image from clipboard
+            if mods.ctrl && !mods.alt && vk == b'V' as u16 {
                 send_paste_to_terminal(hwnd);
+                return 0;
+            }
+            // Alt+V => paste clipboard image (or pass through ESC+'v' when no image)
+            if mods.alt && !mods.ctrl && !mods.shift && vk == b'V' as u16 {
+                send_image_paste_or_fallback(hwnd, b"\x1bv".to_vec());
                 return 0;
             }
             // Shift+PageUp / Shift+PageDown => local scrollback

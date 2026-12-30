@@ -286,6 +286,19 @@ export class KeyInputController {
       });
       return false;
     }
+    if (
+      ev.type === "keydown" &&
+      !ev.isComposing &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      !ev.shiftKey &&
+      ev.altKey &&
+      ev.key.toLowerCase() === "v" &&
+      this.imagePaste
+    ) {
+      this.imagePaste.fromKey(paneId, "\x1bv", ev);
+      return false;
+    }
     if (ev.type === "keydown" && ev.ctrlKey && ev.shiftKey && !ev.altKey && !ev.metaKey && !ev.isComposing) {
       if (ev.code === "KeyF") {
         return this.dispatch({ kind: "action", action: { type: "copy", cmd: { op: "searchStart", dir: 1 } } }, paneId);
