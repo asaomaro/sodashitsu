@@ -48,12 +48,12 @@ export class NotificationController {
   get #settings(){return useSettingsStore(this.#opts.pinia);}
   onOpened(remote=false):void { this.#connected=true;this.#remote=remote;if(remote){this.#summaryEnabled=false;this.#screen.select(this.#view.workspaceId,++this.#epoch,true);}else{this.#screen.selectInbox(++this.#epoch,true);} }
   onClosed():void { const wasRemote=this.#remote;this.#connected=false;this.#remote=false;++this.#epoch;++this.#move;if(wasRemote)this.#screen.select(null,this.#epoch,false);else this.#screen.selectInbox(this.#epoch,false);this.#clearRoutes();this.#summaries.reset(); }
-  resetForMachineSwitch():void { this.onClosed();this.#baseline=false;this.#judged.clear();this.#agentBaseline=false;this.#seenCompletionSeq.clear();this.#seenBlockedKey.clear();this.#store.reconcileHistory(()=>false); }
+  resetForMachineSwitch():void { this.onClosed();this.#baseline=false;this.#judged.clear();this.#agentBaseline=false;this.#seenCompletionSeq.clear();this.#seenBlockedKey.clear();this.#recentLocal.clear();this.#store.reconcileHistory(()=>false); }
+  #recentLocal=new Map<string,number>();
   observeAgentDisplay(panes:Iterable<{id:string;agent?:{instanceId:string;kind:string;state:string;since:number;completionSeq:number;serverSeenSeq?:number}|null}>):void {
     const list=[...panes];
     const withAgent=list.filter((p):p is {id:string;agent:NonNullable<typeof p.agent>}=>Boolean(p.agent));
     if(!this.#agentBaseline){
-      if(withAgent.length===0)return;
       for(const p of withAgent){
         this.#seenCompletionSeq.set(p.id,p.agent.completionSeq);
         if(p.agent.state==='blocked')this.#seenBlockedKey.add(`blocked:${p.agent.instanceId}:${p.agent.since}`);
@@ -90,15 +90,18 @@ export class NotificationController {
     const pane=this.#session.panes.get(paneId);
     if(!pane)return;
     const tab=this.#session.tabs.get(pane.tabId);
+    this.#view.setScreen('base');
     if(tab){
       this.#view.selectWorkspace(tab.workspaceId);
       this.#view.tabId=tab.id;
     }
     this.#view.focusPane(paneId);
+    try { window.focus(); } catch {}
   }
   async #deliverLocalAgentNotice(paneId:string,kind:NotifyKind,key:string):Promise<void> {
     if(this.#judged.has(key))return;
     this.#judged.add(key);
+    this.#recentLocal.set(`${paneId}:${kind}`,Date.now());
     this.#armHint();
     await nextTick();
     const audience={windowFocused:(this.#opts.hasFocus??(()=>document.hasFocus()))(),paneVisible:this.#opts.isPaneVisible(paneId)};
@@ -128,7 +131,7 @@ export class NotificationController {
   #adopt(state:NotificationView):void {
     this.#state=state; if(state.phase!=='ready')return;
     const currentIds=new Set(state.live.map(n=>n.notice_id));
-    for(const id of this.#judged)if(!currentIds.has(id))this.#judged.delete(id);
+    for(const id of this.#judged)if(!id.startsWith('local:') && !currentIds.has(id))this.#judged.delete(id);
     const actionable=[...state.waiting,...state.deferred];
     for(const q of [...this.#store.queue]) if(!q.key.startsWith('local:') && !actionable.some(n=>n.notice_id===q.key))this.#drop(q.key);
     for(const [id,timer] of this.#pending) if(!state.waiting.some(n=>n.notice_id===id)){(this.#opts.clearTimeoutFn??clearTimeout)(timer);this.#pending.delete(id);}
@@ -140,7 +143,10 @@ export class NotificationController {
     this.#updateDemand();
   }
   #consider(n:Notice):void {
-    if(this.#judged.has(n.notice_id))return;this.#judged.add(n.notice_id);this.#armHint();
+    if(this.#judged.has(n.notice_id))return;this.#judged.add(n.notice_id);
+    const localAt=this.#recentLocal.get(`${n.pane_id}:${this.#kind(n)}`);
+    if(localAt!==undefined && Date.now()-localAt<5000)return;
+    this.#armHint();
     const epoch=this.#epoch;
     const send=()=>{this.#pending.delete(n.notice_id);void this.#deliverAfterTick(n,epoch);};
     if(n.kind==='waiting')this.#pending.set(n.notice_id,(this.#opts.setTimeoutFn??setTimeout)(send,1000));else send();

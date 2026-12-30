@@ -519,7 +519,7 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                         (
                             "POST",
                             "api/v1/machines/pairing-requests/approve".into(),
-                            Some(json!({ "id": id })),
+                            Some(json!({ "requestId": id })),
                             &rest[2..],
                         )
                     }
@@ -531,21 +531,30 @@ fn parse(args: &[OsString]) -> Result<Parsed, Failure> {
                         (
                             "POST",
                             "api/v1/machines/pairing-requests/reject".into(),
-                            Some(json!({ "id": id })),
+                            Some(json!({ "requestId": id })),
                             &rest[2..],
                         )
                     }
                     "request-delegation" => {
-                        let target = rest
-                            .get(1)
-                            .and_then(|a| a.to_str())
-                            .ok_or_else(|| Failure::input("TARGET_URL is required"))?;
-                        (
-                            "POST",
-                            "api/v1/machines/delegations/request".into(),
-                            Some(json!({ "url": target })),
-                            &rest[2..],
-                        )
+                        if rest.get(1).and_then(|a| a.to_str()) == Some("--invitation") {
+                            (
+                                "POST",
+                                "api/v1/machines/delegations/request".into(),
+                                None,
+                                &rest[1..],
+                            )
+                        } else {
+                            let target = rest
+                                .get(1)
+                                .and_then(|a| a.to_str())
+                                .ok_or_else(|| Failure::input("TARGET_URL is required"))?;
+                            (
+                                "POST",
+                                "api/v1/machines/delegations/request".into(),
+                                Some(json!({ "url": target })),
+                                &rest[2..],
+                            )
+                        }
                     }
                     "confirm-delegation" => {
                         let code = rest

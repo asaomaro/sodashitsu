@@ -5,7 +5,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sodashitsu_protocol::desktop_view::{
-    ClipboardOperation, FrameInfo, Input, JPEG_BYTES, PointerEvent, ViewerMessage,
+    CLIPBOARD_UTF16, ClipboardOperation, FrameInfo, Input, JPEG_BYTES, PointerEvent, ViewerMessage,
 };
 use std::{
     process::Stdio,
@@ -26,6 +26,7 @@ pub(super) const WSL_POWERSHELL: &str =
 
 const HELPER_SCRIPT: &str = r#"
 $ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @"
 using System;
@@ -43,6 +44,10 @@ $screenW = [int]$bounds.Width
 $screenH = [int]$bounds.Height
 $targetW = [Math]::Min($screenW, [Math]::Max(320, [int]$env:SODA_DS_WIDTH))
 $targetH = [Math]::Max(1, [int][Math]::Round($screenH * ($targetW / [double]$screenW)))
+if ($targetH -gt 2400) {
+    $targetH = 2400
+    $targetW = [Math]::Max(1, [int][Math]::Round($screenW * ($targetH / [double]$screenH)))
+}
 $fps = [Math]::Min(30, [Math]::Max(1, [int]$env:SODA_DS_FPS))
 $quality = [long][Math]::Min(90, [Math]::Max(20, [int]$env:SODA_DS_QUALITY))
 $intervalMs = [int][Math]::Max(33, [Math]::Round(1000.0 / $fps))
@@ -58,6 +63,24 @@ $stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [Syst
 $readTask = $stdin.ReadLineAsync()
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $nextCapture = 0L
+$heldKeys = New-Object System.Collections.Generic.HashSet[int]
+$heldButtons = New-Object System.Collections.Generic.HashSet[int]
+
+function Release-WinInput() {
+    foreach ($btn in @($heldButtons)) {
+        $flag = if ($btn -eq 2) { 0x0010 } elseif ($btn -eq 1) { 0x0040 } else { 0x0004 }
+        [SodaWinInput]::mouse_event($flag, 0, 0, 0, [UIntPtr]::Zero)
+    }
+    $heldButtons.Clear()
+    foreach ($entry in @($heldKeys)) {
+        $vk = $entry -band 0xFF
+        $ext = ($entry -band 0x100) -ne 0
+        $flags = 2
+        if ($ext) { $flags = $flags -bor 1 }
+        [SodaWinInput]::keybd_event([byte]$vk, 0, [uint32]$flags, [UIntPtr]::Zero)
+    }
+    $heldKeys.Clear()
+}
 
 function Invoke-WinInput($msg) {
     $kind = $msg.kind
@@ -69,18 +92,24 @@ function Invoke-WinInput($msg) {
         $btn = [int]$msg.button
         if ($ev -eq 'down') {
             $flag = if ($btn -eq 2) { 0x0008 } elseif ($btn -eq 1) { 0x0020 } else { 0x0002 }
+            [void]$heldButtons.Add($btn)
             [SodaWinInput]::mouse_event($flag, 0, 0, 0, [UIntPtr]::Zero)
         } elseif ($ev -eq 'up') {
             $flag = if ($btn -eq 2) { 0x0010 } elseif ($btn -eq 1) { 0x0040 } else { 0x0004 }
+            [void]$heldButtons.Remove($btn)
             [SodaWinInput]::mouse_event($flag, 0, 0, 0, [UIntPtr]::Zero)
         }
     } elseif ($kind -eq 'wheel') {
         $delta = [int]$msg.delta
-        [SodaWinInput]::mouse_event(0x0800, 0, 0, (-$delta * 120), [UIntPtr]::Zero)
+        [SodaWinInput]::mouse_event(0x0800, 0, 0, $delta, [UIntPtr]::Zero)
     } elseif ($kind -eq 'key') {
         $vk = [int]$msg.vk
         if ($vk -gt 0 -and $vk -lt 256) {
+            $ext = [bool]$msg.ext
             $flags = if ($msg.down) { 0 } else { 2 }
+            if ($ext) { $flags = $flags -bor 1 }
+            $entry = $vk -bor ($(if ($ext) { 0x100 } else { 0 }))
+            if ($msg.down) { [void]$heldKeys.Add($entry) } else { [void]$heldKeys.Remove($entry) }
             [SodaWinInput]::keybd_event([byte]$vk, 0, [uint32]$flags, [UIntPtr]::Zero)
         }
     } elseif ($kind -eq 'text') {
@@ -107,8 +136,10 @@ try {
             if ($line.Length -gt 0) {
                 try {
                     $cmd = $line | ConvertFrom-Json
-                    if ($cmd.type -eq 'stop') { return }
-                    elseif ($cmd.type -eq 'input') {
+                    if ($cmd.type -eq 'stop') { Release-WinInput; return }
+                    elseif ($cmd.type -eq 'release') {
+                        Release-WinInput
+                    } elseif ($cmd.type -eq 'input') {
                         Invoke-WinInput $cmd.input
                     } elseif ($cmd.type -eq 'clipboard_read') {
                         $txt = ''
@@ -118,7 +149,15 @@ try {
                         [Console]::Out.Flush()
                     } elseif ($cmd.type -eq 'clipboard_write') {
                         $ok = $false
-                        try { [System.Windows.Forms.Clipboard]::SetText([string]$cmd.text); $ok = $true } catch {}
+                        try {
+                            $txt = [string]$cmd.text
+                            if ([string]::IsNullOrEmpty($txt)) {
+                                [System.Windows.Forms.Clipboard]::Clear()
+                            } else {
+                                [System.Windows.Forms.Clipboard]::SetText($txt)
+                            }
+                            $ok = $true
+                        } catch {}
                         $resp = @{ type = 'clipboard_result'; id = [long]$cmd.id; ok = $ok } | ConvertTo-Json -Compress
                         [Console]::Out.WriteLine($resp)
                         [Console]::Out.Flush()
@@ -146,6 +185,7 @@ try {
         }
     }
 } finally {
+    Release-WinInput
     $dstG.Dispose(); $dstBmp.Dispose(); $srcG.Dispose(); $srcBmp.Dispose()
 }
 "#;
@@ -173,62 +213,163 @@ enum HelperEvent {
     },
 }
 
-fn dom_code_to_vk(code: &str) -> u8 {
+fn dom_code_to_vk(code: &str) -> (u8, bool) {
     if code.len() == 4 && code.starts_with("Key") {
         let ch = code.as_bytes()[3];
         if ch.is_ascii_uppercase() {
-            return ch;
+            return (ch, false);
         }
     }
     if code.len() == 6 && code.starts_with("Digit") {
         let ch = code.as_bytes()[5];
         if ch.is_ascii_digit() {
-            return ch;
+            return (ch, false);
+        }
+    }
+    if code.len() == 7 && code.starts_with("Numpad") {
+        let ch = code.as_bytes()[6];
+        if ch.is_ascii_digit() {
+            return (0x60 + (ch - b'0'), false);
         }
     }
     if let Some(num) = code.strip_prefix('F').and_then(|s| s.parse::<u8>().ok())
         && (1..=24).contains(&num)
     {
-        return 0x6F + num;
+        return (0x6F + num, false);
     }
     match code {
-        "Backspace" => 0x08,
-        "Tab" => 0x09,
-        "Enter" | "NumpadEnter" => 0x0D,
-        "ShiftLeft" | "ShiftRight" => 0x10,
-        "ControlLeft" | "ControlRight" => 0x11,
-        "AltLeft" | "AltRight" => 0x12,
-        "Pause" => 0x13,
-        "CapsLock" => 0x14,
-        "Escape" => 0x1B,
-        "Space" => 0x20,
-        "PageUp" => 0x21,
-        "PageDown" => 0x22,
-        "End" => 0x23,
-        "Home" => 0x24,
-        "ArrowLeft" => 0x25,
-        "ArrowUp" => 0x26,
-        "ArrowRight" => 0x27,
-        "ArrowDown" => 0x28,
-        "PrintScreen" => 0x2C,
-        "Insert" => 0x2D,
-        "Delete" => 0x2E,
-        "MetaLeft" => 0x5B,
-        "MetaRight" => 0x5C,
-        "ContextMenu" => 0x5D,
-        "Minus" => 0xBD,
-        "Equal" => 0xBB,
-        "BracketLeft" => 0xDB,
-        "BracketRight" => 0xDD,
-        "Backslash" => 0xDC,
-        "Semicolon" => 0xBA,
-        "Quote" => 0xDE,
-        "Backquote" => 0xC0,
-        "Comma" => 0xBC,
-        "Period" => 0xBE,
-        "Slash" => 0xBF,
-        _ => 0,
+        "Backspace" => (0x08, false),
+        "Tab" => (0x09, false),
+        "Enter" => (0x0D, false),
+        "NumpadEnter" => (0x0D, true),
+        "ShiftLeft" => (0x10, false),
+        "ShiftRight" => (0x10, true),
+        "ControlLeft" => (0x11, false),
+        "ControlRight" => (0x11, true),
+        "AltLeft" => (0x12, false),
+        "AltRight" => (0x12, true),
+        "Pause" => (0x13, false),
+        "CapsLock" => (0x14, false),
+        "Escape" => (0x1B, false),
+        "Space" => (0x20, false),
+        "PageUp" => (0x21, true),
+        "PageDown" => (0x22, true),
+        "End" => (0x23, true),
+        "Home" => (0x24, true),
+        "ArrowLeft" => (0x25, true),
+        "ArrowUp" => (0x26, true),
+        "ArrowRight" => (0x27, true),
+        "ArrowDown" => (0x28, true),
+        "PrintScreen" => (0x2C, true),
+        "Insert" => (0x2D, true),
+        "Delete" => (0x2E, true),
+        "MetaLeft" => (0x5B, true),
+        "MetaRight" => (0x5C, true),
+        "ContextMenu" => (0x5D, true),
+        "NumpadMultiply" => (0x6A, false),
+        "NumpadAdd" => (0x6B, false),
+        "NumpadSubtract" => (0x6D, false),
+        "NumpadDecimal" => (0x6E, false),
+        "NumpadDivide" => (0x6F, true),
+        "NumLock" => (0x90, true),
+        "ScrollLock" => (0x91, false),
+        "Semicolon" => (0xBA, false),
+        "Equal" => (0xBB, false),
+        "Comma" => (0xBC, false),
+        "Minus" => (0xBD, false),
+        "Period" => (0xBE, false),
+        "Slash" => (0xBF, false),
+        "Backquote" => (0xC0, false),
+        "BracketLeft" => (0xDB, false),
+        "Backslash" => (0xDC, false),
+        "BracketRight" => (0xDD, false),
+        "Quote" => (0xDE, false),
+        "IntlRo" => (0xE2, false),
+        "IntlYen" => (0xDC, false),
+        "Convert" => (0x1C, false),
+        "NonConvert" => (0x1D, false),
+        "KanaMode" => (0x15, false),
+        _ => (0, false),
     }
+}
+
+fn supported_dom_codes() -> Vec<String> {
+    let mut keys = Vec::with_capacity(110);
+    for ch in b'A'..=b'Z' {
+        keys.push(format!("Key{}", ch as char));
+    }
+    for ch in b'0'..=b'9' {
+        keys.push(format!("Digit{}", ch as char));
+        keys.push(format!("Numpad{}", ch as char));
+    }
+    for n in 1..=24 {
+        keys.push(format!("F{n}"));
+    }
+    for &name in &[
+        "Backspace",
+        "Tab",
+        "Enter",
+        "NumpadEnter",
+        "ShiftLeft",
+        "ShiftRight",
+        "ControlLeft",
+        "ControlRight",
+        "AltLeft",
+        "AltRight",
+        "Pause",
+        "CapsLock",
+        "Escape",
+        "Space",
+        "PageUp",
+        "PageDown",
+        "End",
+        "Home",
+        "ArrowLeft",
+        "ArrowUp",
+        "ArrowRight",
+        "ArrowDown",
+        "PrintScreen",
+        "Insert",
+        "Delete",
+        "MetaLeft",
+        "MetaRight",
+        "ContextMenu",
+        "NumpadMultiply",
+        "NumpadAdd",
+        "NumpadSubtract",
+        "NumpadDecimal",
+        "NumpadDivide",
+        "NumLock",
+        "ScrollLock",
+        "Semicolon",
+        "Equal",
+        "Comma",
+        "Minus",
+        "Period",
+        "Slash",
+        "Backquote",
+        "BracketLeft",
+        "Backslash",
+        "BracketRight",
+        "Quote",
+        "IntlRo",
+        "IntlYen",
+        "Convert",
+        "NonConvert",
+        "KanaMode",
+    ] {
+        keys.push(name.to_owned());
+    }
+    keys
+}
+
+async fn write_helper_line(stdin: &mut tokio::process::ChildStdin, line: &str) -> Result<(), ()> {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        stdin.write_all(line.as_bytes()).await.map_err(|_| ())?;
+        stdin.flush().await.map_err(|_| ())
+    })
+    .await
+    .map_err(|_| ())?
 }
 
 async fn send_json(socket: &mut WebSocket, value: serde_json::Value) -> Result<(), ()> {
@@ -269,8 +410,11 @@ pub(super) async fn run_windows(
         return;
     }
     let settings_rx = shared.desktop_settings.observe_current();
+    let availability_rx = shared.desktop_settings.observe_availability();
+    let generation_rx = shared.desktop_settings.observe_source_generation();
+    let initial_generation = generation_rx.borrow().0;
     let snapshot = settings_rx.borrow().clone();
-    if !snapshot.policy.enabled || grant.check().is_err() {
+    if !*availability_rx.borrow() || !snapshot.policy.enabled || grant.check().is_err() {
         let _ = send_json(
             &mut socket,
             serde_json::json!({"type":"error","message":"接続先のデスクトップ共有は利用できないか使用中です"}),
@@ -278,6 +422,7 @@ pub(super) async fn run_windows(
         .await;
         return;
     }
+    let initial_policy = snapshot.policy;
     let allow_input = snapshot.policy.allow_input;
     let allow_clipboard = snapshot.policy.allow_clipboard;
 
@@ -353,12 +498,20 @@ pub(super) async fn run_windows(
     let mut last_input_seq = 0u64;
     let mut control_enabled = false;
     let mut clipboard_enabled = false;
+    let mut in_flight = false;
+    let mut pending_frame: Option<Vec<u8>> = None;
     let mut tick = tokio::time::interval(Duration::from_millis(500));
 
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                if grant.check().is_err() || !settings_rx.borrow().policy.enabled {
+                let current_policy = settings_rx.borrow().policy;
+                if grant.check().is_err()
+                    || !*availability_rx.borrow()
+                    || generation_rx.borrow().0 != initial_generation
+                    || !current_policy.enabled
+                    || current_policy != initial_policy
+                {
                     break;
                 }
             }
@@ -366,14 +519,30 @@ pub(super) async fn run_windows(
                 let Some(Ok(Message::Text(text))) = next else { break };
                 let Ok(input) = ViewerMessage::parse(text.as_bytes()) else { break };
                 match input {
-                    ViewerMessage::Ack { .. } => {}
+                    ViewerMessage::Ack { .. } => {
+                        if let Some(packet) = pending_frame.take() {
+                            if send_binary(&mut socket, packet).await.is_err() {
+                                break;
+                            }
+                            in_flight = true;
+                        } else {
+                            in_flight = false;
+                        }
+                    }
                     ViewerMessage::Control { enabled } => {
-                        control_enabled = enabled && allow_input;
+                        let next_enabled = enabled && allow_input;
+                        if control_enabled && !next_enabled {
+                            let _ = write_helper_line(&mut stdin, "{\"type\":\"release\"}\n").await;
+                        }
+                        control_enabled = next_enabled;
                         if send_json(&mut socket, serde_json::json!({"type":"control","enabled":control_enabled})).await.is_err() {
                             break;
                         }
                     }
                     ViewerMessage::Release => {
+                        if control_enabled {
+                            let _ = write_helper_line(&mut stdin, "{\"type\":\"release\"}\n").await;
+                        }
                         control_enabled = false;
                         if send_json(&mut socket, serde_json::json!({"type":"control","enabled":false})).await.is_err() {
                             break;
@@ -395,8 +564,8 @@ pub(super) async fn run_windows(
                                     serde_json::json!({"type":"input","input":{"kind":"wheel","delta":delta}})
                                 }
                                 Input::Key { code, down } => {
-                                    let vk = dom_code_to_vk(&code);
-                                    serde_json::json!({"type":"input","input":{"kind":"key","vk":vk,"down":down}})
+                                    let (vk, ext) = dom_code_to_vk(&code);
+                                    serde_json::json!({"type":"input","input":{"kind":"key","vk":vk,"ext":ext,"down":down}})
                                 }
                                 Input::Text { text } => {
                                     serde_json::json!({"type":"input","input":{"kind":"text","text":text}})
@@ -404,10 +573,9 @@ pub(super) async fn run_windows(
                             };
                             let mut line = payload.to_string();
                             line.push('\n');
-                            if stdin.write_all(line.as_bytes()).await.is_err() {
+                            if write_helper_line(&mut stdin, &line).await.is_err() {
                                 break;
                             }
-                            let _ = stdin.flush().await;
                         }
                         if send_json(&mut socket, serde_json::json!({"type":"input_ack","seq":in_seq})).await.is_err() {
                             break;
@@ -420,7 +588,10 @@ pub(super) async fn run_windows(
                         }
                     }
                     ViewerMessage::Clipboard { id, operation, text } => {
-                        if !clipboard_enabled || !allow_clipboard {
+                        if !clipboard_enabled
+                            || !allow_clipboard
+                            || (matches!(operation, ClipboardOperation::Write) && !allow_input)
+                        {
                             if send_json(&mut socket, serde_json::json!({"type":"clipboard_result","id":id,"ok":false})).await.is_err() {
                                 break;
                             }
@@ -438,10 +609,9 @@ pub(super) async fn run_windows(
                         if let Some(cmd) = cmd {
                             let mut line = cmd.to_string();
                             line.push('\n');
-                            if stdin.write_all(line.as_bytes()).await.is_err() {
+                            if write_helper_line(&mut stdin, &line).await.is_err() {
                                 break;
                             }
-                            let _ = stdin.flush().await;
                         }
                     }
                     ViewerMessage::AudioControl { enabled } => {
@@ -463,15 +633,15 @@ pub(super) async fn run_windows(
                             "title": "Windows Desktop",
                             "width": width,
                             "height": height,
-                            "backend": "win32-gdi",
+                            "backend": "windows-gdi",
                             "allowInput": allow_input,
                             "allowClipboard": allow_clipboard,
                             "allowAudio": false,
                             "inputCapabilities": {
-                                "pointer": allow_input,
-                                "wheel": allow_input,
-                                "key": allow_input,
-                                "text": allow_input
+                                "keys": if allow_input { supported_dom_codes() } else { Vec::new() },
+                                "text": allow_input,
+                                "pointerButtons": if allow_input { vec![0u8, 1, 2] } else { Vec::new() },
+                                "wheel": allow_input
                             },
                             "extendedInput": false
                         });
@@ -495,17 +665,32 @@ pub(super) async fn run_windows(
                             timing: Some("measured".to_owned()),
                             source_input_seq: Some(last_input_seq),
                         };
-                        if let Ok(packet) = info.packet(&jpeg, options.width)
-                            && send_binary(&mut socket, packet).await.is_err()
-                        {
-                            break;
+                        if let Ok(packet) = info.packet(&jpeg, options.width) {
+                            if in_flight {
+                                pending_frame = Some(packet);
+                            } else {
+                                if send_binary(&mut socket, packet).await.is_err() {
+                                    break;
+                                }
+                                in_flight = true;
+                            }
                         }
                     }
                     HelperEvent::ClipboardResult { id, ok, text } => {
-                        let msg = if let Some(text) = text {
-                            serde_json::json!({"type":"clipboard_result","id":id,"ok":ok,"text":text})
+                        let msg = if ok {
+                            match text {
+                                Some(text) if text.encode_utf16().count() <= CLIPBOARD_UTF16 => {
+                                    serde_json::json!({"type":"clipboard_result","id":id,"ok":true,"text":text})
+                                }
+                                Some(_) => {
+                                    serde_json::json!({"type":"clipboard_result","id":id,"ok":false})
+                                }
+                                None => {
+                                    serde_json::json!({"type":"clipboard_result","id":id,"ok":true})
+                                }
+                            }
                         } else {
-                            serde_json::json!({"type":"clipboard_result","id":id,"ok":ok})
+                            serde_json::json!({"type":"clipboard_result","id":id,"ok":false})
                         };
                         if send_json(&mut socket, msg).await.is_err() {
                             break;
@@ -516,7 +701,7 @@ pub(super) async fn run_windows(
         }
     }
 
-    let _ = stdin.write_all(b"{\"type\":\"stop\"}\n").await;
+    let _ = write_helper_line(&mut stdin, "{\"type\":\"stop\"}\n").await;
     let _ = child.kill().await;
     let _ = Instant::now();
 }

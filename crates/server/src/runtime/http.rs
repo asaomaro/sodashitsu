@@ -104,8 +104,9 @@ fn valid_origin(request: &Request, shared: &Shared) -> bool {
     }
     if request.uri().query().is_some()
         && !(request.method() == axum::http::Method::GET
-            && ((request.uri().path() == "/desktop-cdp"
-                && request.uri().query() == Some("role=bridge"))
+            && (request.uri().path() == "/"
+                || (request.uri().path() == "/desktop-cdp"
+                    && request.uri().query() == Some("role=bridge"))
                 || request.uri().path() == "/api/v1/metadata/report"))
     {
         return false;
@@ -331,6 +332,9 @@ async fn receive_body(request: Request, next: Next) -> Response {
                 | "/api/v1/machines/reverse-connections"
                 | "/api/v1/metadata/report"
                 | "/api/v1/state/edit"
+                | "/api/v1/work/file-transfer"
+                | "/api/v1/work/agent-terminal"
+                | "/api/v1/tui/layout-drag"
         )
     {
         128 * 1024

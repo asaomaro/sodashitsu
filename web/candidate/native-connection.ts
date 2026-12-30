@@ -269,7 +269,22 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
           : method === 'assistant.reminder_ack'
             ? 'ack'
             : 'remove';
-      return (await client.assistantReminders(action, params)) as ResultOf<M>;
+      let body: unknown = params;
+      if (action === 'save' && params && typeof params === 'object') {
+        const p = params as Record<string, unknown>;
+        const out: Record<string, unknown> = {
+          title: typeof p.title === 'string' ? p.title : String(p.label ?? p.text ?? ''),
+          dueAtMs: typeof p.dueAtMs === 'number' ? p.dueAtMs : Number(p.at ?? Date.now()),
+        };
+        if (typeof p.id === 'string' && p.id.length > 0) out.id = p.id;
+        if (typeof p.message === 'string') out.message = p.message;
+        else if (typeof p.text === 'string') out.message = p.text;
+        body = out;
+      } else if ((action === 'ack' || action === 'remove') && params && typeof params === 'object') {
+        const p = params as Record<string, unknown>;
+        body = { id: String(p.id ?? '') };
+      }
+      return (await client.assistantReminders(action, body)) as ResultOf<M>;
     }
     if (method === 'work.agent_requests' || method === 'work.agent_launch' || method === 'work.agent_reject') {
       const action = method === 'work.agent_requests' ? 'list' : method === 'work.agent_launch' ? 'launch' : 'reject';
@@ -304,8 +319,13 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       return (await client.apiJson('POST', '/api/v1/assistant/stop')) as ResultOf<M>;
     }
     if (method === 'assistant.reply' || method === 'assistant.reply_key') {
-      const route = method === 'assistant.reply' ? '/api/v1/assistant/chat' : '/api/v1/assistant/reply-key';
-      return (await client.apiJson('POST', route, params ?? {})) as ResultOf<M>;
+      if (method === 'assistant.reply') {
+        const p = (params ?? {}) as Record<string, unknown>;
+        const body: Record<string, unknown> = { text: String(p.text ?? '') };
+        if (typeof p.paneId === 'string' && p.paneId.length > 0) body.paneId = p.paneId;
+        return (await client.apiJson('POST', '/api/v1/assistant/chat', body)) as ResultOf<M>;
+      }
+      return (await client.apiJson('POST', '/api/v1/assistant/reply-key', params ?? {})) as ResultOf<M>;
     }
     if (method === 'assistant.voice_core') {
       return (await client.getAssistantSettings()) as ResultOf<M>;
@@ -347,18 +367,19 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
         client.apiJson('GET', '/api/v1/desktop-settings').catch(() => ({})),
         client.apiJson('GET', '/api/v1/desktop/endpoint/status').catch(() => ({})),
       ]);
-      const ds = ((settingsRes as Record<string, unknown>)?.settings ?? settingsRes ?? {}) as Record<string, unknown>;
+      const raw = (settingsRes ?? {}) as Record<string, unknown>;
+      const ds = ((raw.policy ?? raw.settings ?? raw) ?? {}) as Record<string, unknown>;
       const ep = (endpointRes ?? {}) as Record<string, unknown>;
       return {
-        available: Boolean(ds.enabled ?? true),
+        available: Boolean(ds.enabled ?? false),
         allowInput: Boolean(ds.allowInput ?? false),
         endpointRequired: Boolean(ep.required ?? false),
         deltas: true,
         screen: true,
         input: Boolean(ds.allowInput ?? false),
         clipboard: Boolean(ds.allowClipboard ?? false),
-        audio: Boolean(ds.allowSystemAudio ?? ds.allowMicrophone ?? false),
-        agent: Boolean(ds.enabled ?? true),
+        audio: Boolean(ds.allowAudio ?? ds.allowSystemAudio ?? ds.allowMicrophone ?? false),
+        agent: Boolean(ds.enabled ?? false),
       } as ResultOf<M>;
     }
     if (method === 'work.export_start') {

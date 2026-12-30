@@ -6496,6 +6496,8 @@ impl Viewer<'_> {
         let sound_on = crate::screen::notify_sound_enabled();
 
         let mut agent_msgs: Vec<String> = Vec::new();
+        let mut agent_notified_panes: std::collections::HashSet<Uuid> =
+            std::collections::HashSet::new();
         {
             use crate::screen::AgentDisplayState;
             let states: Vec<(Uuid, AgentDisplayState)> = self
@@ -6505,12 +6507,10 @@ impl Viewer<'_> {
                 .map(|(&id, &st)| (id, st))
                 .collect();
             if !self.agent_notify_initialized {
-                if !states.is_empty() {
-                    for (id, st) in states {
-                        self.prev_agent_notify_states.insert(id, st);
-                    }
-                    self.agent_notify_initialized = true;
+                for (id, st) in states {
+                    self.prev_agent_notify_states.insert(id, st);
                 }
+                self.agent_notify_initialized = true;
             } else {
                 for (pane_id, state) in states {
                     let prev = self.prev_agent_notify_states.insert(pane_id, state);
@@ -6524,10 +6524,12 @@ impl Viewer<'_> {
                         .unwrap_or_else(|| self.pane_heading_text(pane_id));
                     if state == AgentDisplayState::Done && prev != Some(AgentDisplayState::Done) {
                         agent_msgs.push(format!("完了: {label}"));
+                        agent_notified_panes.insert(pane_id);
                     } else if state == AgentDisplayState::Blocked
                         && prev != Some(AgentDisplayState::Blocked)
                     {
                         agent_msgs.push(format!("入力待ち: {label}"));
+                        agent_notified_panes.insert(pane_id);
                     }
                 }
             }
@@ -6557,20 +6559,25 @@ impl Viewer<'_> {
         }
         let rows = self.connection.visible_waiting_rows();
         let active = self.active;
-        let events = self.outer_notify.observe_events(
-            &rows,
-            |row| self.connection.waiting_status(*row).is_none(),
-            active,
-            |pane_id| {
-                self.connection
-                    .waiting_label(pane_id)
-                    .and_then(|label| label.pane.clone())
-                    .unwrap_or_else(|| pane_id.to_string()[..8].to_owned())
-            },
-            std::time::Instant::now(),
-        );
+        let events: Vec<_> = self
+            .outer_notify
+            .observe_events(
+                &rows,
+                |row| self.connection.waiting_status(*row).is_none(),
+                active,
+                |pane_id| {
+                    self.connection
+                        .waiting_label(pane_id)
+                        .and_then(|label| label.pane.clone())
+                        .unwrap_or_else(|| pane_id.to_string()[..8].to_owned())
+                },
+                std::time::Instant::now(),
+            )
+            .into_iter()
+            .filter(|ev| !agent_notified_panes.contains(&ev.pane_id))
+            .collect();
         if toast_on && let Some(input) = self.signals.input.as_mut() {
-            if !events.is_empty() {
+            if !events.is_empty() && agent_msgs.is_empty() {
                 input.set_priority_notice(Some(Cow::Owned(format!(
                     "待機中のエージェント ({} 件) — Ctrl-B o で移動",
                     rows.len().max(1)

@@ -970,9 +970,6 @@ fn device_identity_fingerprint() -> String {
 
 pub fn start_sse_listener() {
     static SSE_STARTED: AtomicBool = AtomicBool::new(false);
-    if SSE_STARTED.swap(true, Ordering::AcqRel) {
-        return;
-    }
     let (portrait_raw, server_url) = UI.with(|cell| {
         let guard = cell.borrow();
         match guard.as_ref() {
@@ -986,6 +983,9 @@ pub fn start_sse_listener() {
     let Ok(session) = std::env::var("SODA_SESSION") else {
         return;
     };
+    if SSE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let device_id = device_identity_fingerprint();
     std::thread::spawn(move || {
         use std::io::{BufRead, Write};
@@ -1450,12 +1450,16 @@ pub fn handle_live_sync_message() {
         let prefs = UI.with(|cell| cell.borrow().as_ref().map(|ui| ui.prefs.clone()));
         if let Some(notice) = unseen {
             trigger_emotion(2, 4);
-            let suppress = prefs.as_ref().is_some_and(|p| p.hide_on_fullscreen)
-                && FULLSCREEN_SUPPRESS.load(Ordering::Acquire);
-            if !suppress {
+            let fs = FULLSCREEN_SUPPRESS.load(Ordering::Acquire);
+            let suppress_popup = prefs.as_ref().is_some_and(|p| p.hide_on_fullscreen) && fs;
+            let suppress_voice = prefs
+                .as_ref()
+                .is_some_and(|p| p.mute || (p.quiet_fullscreen && fs));
+            if !suppress_popup {
                 show_notice_popup(&notice.title, &notice.message);
                 if let Some(p) = prefs
                     && p.voice_enabled
+                    && !suppress_voice
                 {
                     speak_text_async(format!("{}。{}", notice.title, notice.message), p);
                 }
@@ -5334,8 +5338,8 @@ unsafe extern "system" fn bubble_wnd_proc(
                                     "/api/v1/assistant/reminders/ack",
                                     &serde_json::json!({ "id": rem_id }),
                                 );
+                                trigger_live_sync_async();
                             });
-                            trigger_live_sync_async();
                         }
                     }
                     BubbleAction::ToggleConversation => {
@@ -5403,10 +5407,10 @@ unsafe extern "system" fn bubble_wnd_proc(
                                     &url,
                                     &session,
                                     "/api/v1/assistant/ensure",
-                                    &serde_json::json!({ "kind": kind, "effort": effort }),
+                                    &serde_json::json!({ "engine": kind, "kind": kind, "effort": effort }),
                                 );
+                                trigger_live_sync_async();
                             });
-                            trigger_live_sync_async();
                         }
                     }
                     BubbleAction::SessionStop => {
@@ -5421,8 +5425,8 @@ unsafe extern "system" fn bubble_wnd_proc(
                                     "/api/v1/assistant/stop",
                                     &serde_json::json!({}),
                                 );
+                                trigger_live_sync_async();
                             });
-                            trigger_live_sync_async();
                         }
                     }
                     BubbleAction::ToggleConnection => {
@@ -8919,8 +8923,8 @@ unsafe extern "system" fn tools_wnd_proc(
                                     "/api/v1/assistant/reminders/ack",
                                     &serde_json::json!({ "id": rem_id }),
                                 );
+                                trigger_live_sync_async();
                             });
-                            trigger_live_sync_async();
                         }
                     }
                     ToolsAction::OpenBubble => open_bubble_window(),

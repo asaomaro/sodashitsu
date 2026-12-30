@@ -9,7 +9,7 @@ import {OperationError} from "../../../../../src/client";
 const props=withDefaults(defineProps<{active?:boolean}>(),{active:true});
 const port=inject(NativeDesktopKey,undefined),machines=useMachinesStore();
 const capabilities={monitors:false,virtual:false,resize:false,protected:false,microphone:false,audio:false,files:false,endpoint:false} as const;
-const state=ref<Omit<DesktopSettingsResult,"nativePlatform">&{nativePlatform?:DesktopSettingsResult["nativePlatform"]|"windows"}>(),revision=ref<UUID|null>(null);
+const state=ref<Omit<DesktopSettingsResult,"nativePlatform">&{nativePlatform?:DesktopSettingsResult["nativePlatform"]|"windows"|"unsupported"}>(),revision=ref<UUID|null>(null);
 const draft=ref<DesktopPermissions>({enabled:false,allowInput:false,allowClipboard:false,allowDisplayResize:false,allowAudio:false});
 const busy=ref(false),message=ref("");let generation=0;
 onBeforeUnmount(()=>{generation++;});
