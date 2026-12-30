@@ -1,7 +1,8 @@
 //! Read one local clipboard image using the native Linux session helper.
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sodashitsu_protocol::clipboard_image::MAX_IMAGE_BYTES;
-use std::{env, ffi::OsString, process::Stdio, time::Duration};
+use std::{env, ffi::OsString, path::Path, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::{Child, Command},
@@ -10,6 +11,8 @@ use tokio::{
 };
 
 const READ_TIME: Duration = Duration::from_secs(2);
+const WSL_READ_TIME: Duration = Duration::from_secs(5);
+const WSL_POWERSHELL: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 const WRITE_TIME: Duration = Duration::from_secs(2);
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 const TARGET_BYTES: usize = 4096;
@@ -94,6 +97,11 @@ async fn read_local_image(
     requested: Option<Source>,
     cancel: &mut Receiver<()>,
 ) -> Result<Option<Image>, ReadError> {
+    if requested.is_none() && wsl_powershell_available(|key| env::var_os(key)) {
+        if let Some(image) = read_wsl_windows_image(cancel).await? {
+            return Ok(Some(image));
+        }
+    }
     let Some(source) = local_source(requested, |key| env::var_os(key)) else {
         return Ok(None);
     };
@@ -109,6 +117,52 @@ async fn read_local_image(
         return Ok(None);
     }
     Ok(result)
+}
+
+fn wsl_powershell_available(get: impl Fn(&str) -> Option<OsString>) -> bool {
+    let set = |name| get(name).is_some_and(|value| !value.is_empty());
+    if ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]
+        .into_iter()
+        .any(set)
+    {
+        return false;
+    }
+    ["WSL_INTEROP", "WSL_DISTRO_NAME"].into_iter().any(set) && Path::new(WSL_POWERSHELL).is_file()
+}
+
+async fn read_wsl_windows_image(cancel: &mut Receiver<()>) -> Result<Option<Image>, ReadError> {
+    let mut command = Command::new(WSL_POWERSHELL);
+    command.args([
+        "-STA",
+        "-NoProfile",
+        "-NonInteractive",
+        "-InputFormat",
+        "None",
+        "-Command",
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $img = [System.Windows.Forms.Clipboard]::GetImage(); if ($img -ne $null) { $ms = New-Object System.IO.MemoryStream; $img.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); [Console]::Out.Write([Convert]::ToBase64String($ms.ToArray())) }",
+    ]);
+    let b64_limit = MAX_IMAGE_BYTES.saturating_mul(4) / 3 + 64;
+    let deadline = Instant::now() + WSL_READ_TIME;
+    let Some(raw) = capture(command, b64_limit, deadline, cancel).await? else {
+        return Ok(None);
+    };
+    let trimmed = std::str::from_utf8(&raw)
+        .map_err(|_| ReadError::Invalid)?
+        .trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let bytes = STANDARD.decode(trimmed).map_err(|_| ReadError::Invalid)?;
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(ReadError::Limit);
+    }
+    Ok(Some(Image {
+        mime: "image/png",
+        bytes,
+    }))
 }
 
 fn local_source(

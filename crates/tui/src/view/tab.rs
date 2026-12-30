@@ -172,7 +172,14 @@ fn read_os_clipboard_text() -> Option<String> {
         &[
             (
                 "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
-                &["-NoProfile", "-Command", "Get-Clipboard -Raw"],
+                &[
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-InputFormat",
+                    "None",
+                    "-Command",
+                    "Get-Clipboard -Raw",
+                ],
             ),
             ("wl-paste", &["--no-newline"]),
             ("xclip", &["-o", "-selection", "clipboard"]),
@@ -2961,20 +2968,24 @@ impl Viewer<'_> {
         }
         match (kind, idx) {
             (ContextMenuKind::Pane, 0) => {
-                if let Some(text) = read_os_clipboard_text()
+                let pending = self
+                    .signals
+                    .input
+                    .as_ref()
+                    .is_some_and(|input| input.reply_by().is_some());
+                let action = if let Some(text) = read_os_clipboard_text()
                     && !text.is_empty()
                 {
-                    let pending = self
-                        .signals
-                        .input
-                        .as_ref()
-                        .is_some_and(|input| input.reply_by().is_some());
-                    let local = self.signals.input.as_mut().and_then(|input| {
-                        input.route_batch_action(Action::Paste(text.into_bytes()))
-                    });
-                    return Ok(self.signals.handle_action(local, pending));
-                }
-                return Ok(None);
+                    Action::Paste(text.into_bytes())
+                } else {
+                    Action::Clipboard
+                };
+                let local = self
+                    .signals
+                    .input
+                    .as_mut()
+                    .and_then(|input| input.route_batch_action(action));
+                return Ok(self.signals.handle_action(local, pending));
             }
             (ContextMenuKind::Pane, 1) => {
                 return self
