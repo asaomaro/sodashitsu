@@ -18,7 +18,11 @@ use tokio::{
     sync::OwnedSemaphorePermit,
 };
 
+#[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(target_os = "linux")]
+pub(super) const WSL_POWERSHELL: &str =
+    "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 
 const HELPER_SCRIPT: &str = r#"
 $ErrorActionPreference = 'SilentlyContinue'
@@ -284,7 +288,30 @@ pub(super) async fn run_windows(
             .collect();
         STANDARD.encode(utf16)
     };
-    let mut child = match Command::new("powershell.exe")
+    let mut cmd = {
+        #[cfg(target_os = "windows")]
+        {
+            let mut c = Command::new("powershell.exe");
+            c.creation_flags(CREATE_NO_WINDOW);
+            c
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let mut c = Command::new(WSL_POWERSHELL);
+            let mut wslenv = std::env::var("WSLENV").unwrap_or_default();
+            for entry in ["SODA_DS_WIDTH/w", "SODA_DS_FPS/w", "SODA_DS_QUALITY/w"] {
+                if !wslenv.split(':').any(|item| item == entry) {
+                    if !wslenv.is_empty() {
+                        wslenv.push(':');
+                    }
+                    wslenv.push_str(entry);
+                }
+            }
+            c.env("WSLENV", wslenv);
+            c
+        }
+    };
+    let mut child = match cmd
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -295,7 +322,6 @@ pub(super) async fn run_windows(
         .env("SODA_DS_WIDTH", options.width.to_string())
         .env("SODA_DS_FPS", options.fps.to_string())
         .env("SODA_DS_QUALITY", options.quality.to_string())
-        .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

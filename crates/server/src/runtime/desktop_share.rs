@@ -12,7 +12,7 @@ mod session;
 pub(in crate::runtime) mod settings;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) mod slot;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod windows;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) mod worker;
@@ -74,9 +74,20 @@ struct SettingsReply {
     #[serde(rename = "nativePlatform")]
     native_platform: &'static str,
 }
+#[cfg(target_os = "linux")]
+fn is_wsl_windows_host() -> bool {
+    let is_wsl = std::env::var_os("WSL_DISTRO_NAME").is_some_and(|v| !v.is_empty())
+        || std::env::var_os("WSL_INTEROP").is_some_and(|v| !v.is_empty());
+    is_wsl && std::path::Path::new(windows::WSL_POWERSHELL).is_file()
+}
+
 fn settings_reply(snapshot: SettingsSnapshot, can_configure: bool) -> Response {
     #[cfg(target_os = "linux")]
-    let native_platform = worker::native_platform();
+    let native_platform = if is_wsl_windows_host() {
+        "windows"
+    } else {
+        worker::native_platform()
+    };
     #[cfg(target_os = "windows")]
     let native_platform = "windows";
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -235,6 +246,15 @@ pub(super) async fn websocket(
         .max_write_buffer_size(maximum + 8192);
     if upgrade.selected_protocol().map(|p| p.as_bytes()) != Some(b"soda.v1") {
         return fail(StatusCode::BAD_REQUEST);
+    }
+    if !remote && is_wsl_windows_host() {
+        let Ok(permit) = shared.desktop_owner.source.clone().try_acquire_owned() else {
+            return fail(StatusCode::CONFLICT);
+        };
+        return upgrade.on_upgrade(move |socket| async move {
+            windows::run_windows(socket, shared, grant, permit).await;
+            drop(lease);
+        });
     }
     upgrade.on_upgrade(move |socket| async move {
         run(socket, shared, grant, desktop_slot.map(|v| v.0)).await;
