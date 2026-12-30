@@ -12,6 +12,22 @@ export interface DesktopPolicy {
 }
 export interface DesktopSettings {revision:UUID|null;policy:DesktopPolicy;canConfigure:boolean;supported:boolean;nativePlatform:'linux-portal'|'linux-x11'|'windows'|'unsupported'}
 const POLICY_KEYS=new Set(['enabled','allowInput','allowClipboard','allowAudio','allowMonitors','allowMicrophone','microphoneEndpoint','allowSystemAudio','fileRoot']);
+export function isValidDesktopPolicy(policy:unknown):policy is DesktopPolicy {
+ if(!policy||typeof policy!=='object'||Array.isArray(policy))return false;
+ const p=policy as Record<string,unknown>;
+ return (
+  typeof p.enabled==='boolean'&&
+  typeof p.allowInput==='boolean'&&
+  typeof p.allowClipboard==='boolean'&&
+  (p.allowAudio===undefined||typeof p.allowAudio==='boolean')&&
+  (p.allowMonitors===undefined||typeof p.allowMonitors==='boolean')&&
+  (p.allowMicrophone===undefined||typeof p.allowMicrophone==='boolean')&&
+  (p.microphoneEndpoint===undefined||typeof p.microphoneEndpoint==='string')&&
+  (p.allowSystemAudio===undefined||typeof p.allowSystemAudio==='boolean')&&
+  (p.fileRoot===undefined||typeof p.fileRoot==='string')&&
+  Object.keys(p).every(k=>POLICY_KEYS.has(k))
+ );
+}
 export function desktopSettings(value:unknown):DesktopSettings {
  const r=object(value,['revision','policy','canConfigure','supported','nativePlatform']);
  const rawPolicy=r.policy;

@@ -1251,7 +1251,10 @@ function move(e: PointerEvent) {
 function visibility() {
   if (document.hidden) relinquish();
 }
-watch(()=>desktopPort?.stamp.value,()=>{if(desktopLease && !desktopLease.current()){freshControlRequired.value=true;stop();status.value="停止";error.value="接続先が変わりました。閲覧で接続し直してください。";}});
+watch(()=>desktopPort?.stamp.value,()=>{
+  if(desktopLease && !desktopLease.current()){freshControlRequired.value=true;stop();status.value="停止";error.value="接続先が変わりました。閲覧で接続し直してください。";}
+  else if(!desktopLease && !dead && !ready.value && status.value==="停止" && error.value==="この接続先ではデスクトップ共有を利用できません。" && desktopPort?.available(props.machineId)){connect(true);}
+});
 onMounted(() => {
   if (screenElement.value && typeof ResizeObserver !== "undefined") {
     displayObserver = new ResizeObserver(() => {

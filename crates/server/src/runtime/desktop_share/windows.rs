@@ -205,7 +205,6 @@ $readyJson = $readyObj | ConvertTo-Json -Compress -Depth 5
 [Console]::Out.WriteLine($readyJson)
 [Console]::Out.Flush()
 
-$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8)
 $readTask = $stdin.ReadLineAsync()
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $nextCapture = 0L
@@ -614,13 +613,16 @@ pub(super) async fn run_windows(
     let allow_monitors = snapshot.policy.allow_monitors;
     let allow_audio = snapshot.policy.allow_audio || snapshot.policy.allow_system_audio;
 
-    let encoded_script = {
-        let utf16: Vec<u8> = HELPER_SCRIPT
+    let encoded_boot = {
+        const BOOT: &str = "$stdin = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8); $script = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($stdin.ReadLine())); Invoke-Expression $script";
+        let utf16: Vec<u8> = BOOT
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect();
         STANDARD.encode(utf16)
     };
+    let mut script_line = STANDARD.encode(HELPER_SCRIPT.as_bytes());
+    script_line.push('\n');
     let mut cmd = {
         #[cfg(target_os = "windows")]
         {
@@ -656,7 +658,7 @@ pub(super) async fn run_windows(
             "-NonInteractive",
             "-STA",
             "-EncodedCommand",
-            &encoded_script,
+            &encoded_boot,
         ])
         .env("SODA_DS_WIDTH", options.width.to_string())
         .env("SODA_DS_FPS", options.fps.to_string())
@@ -690,6 +692,10 @@ pub(super) async fn run_windows(
         Some(s) => s,
         None => return,
     };
+    if write_helper_line(&mut stdin, &script_line).await.is_err() {
+        let _ = child.kill().await;
+        return;
+    }
     let stdout = match child.stdout.take() {
         Some(s) => s,
         None => return,

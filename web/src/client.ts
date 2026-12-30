@@ -1,5 +1,5 @@
 import {graphRemoteCatalog,graphRemoteObservations,type GraphRemoteObservation,type GraphRemoteCatalog} from './graph-remote-catalog';
-import {desktopSettings,type DesktopSettings,type DesktopPolicy} from './desktop-settings';
+import {desktopSettings,isValidDesktopPolicy,type DesktopSettings,type DesktopPolicy} from './desktop-settings';
 import type { MachineTransport } from './machine-scope';
 import { packageCandidates, packageReceipt, type PackageCandidate, type PackageReceipt, type PackageTarget } from './extension-packages';
 import { usageReportParams, usageReportReply, type NativeReportRequest } from './usage-report';
@@ -483,20 +483,7 @@ export class Client {
     const generation=this.machineOperatorGeneration;
     if(generation===null)throw new OperationError('stale_connection');
     if(revision!==null)uuid(revision);
-    const allowedKeys=new Set(['enabled','allowInput','allowClipboard','allowAudio','allowMonitors','allowMicrophone','microphoneEndpoint','allowSystemAudio','fileRoot']);
-    const keys=Object.keys(policy);
-    if(
-      typeof policy.enabled!=='boolean'||
-      typeof policy.allowInput!=='boolean'||
-      typeof policy.allowClipboard!=='boolean'||
-      (policy.allowAudio!==undefined&&typeof policy.allowAudio!=='boolean')||
-      (policy.allowMonitors!==undefined&&typeof policy.allowMonitors!=='boolean')||
-      (policy.allowMicrophone!==undefined&&typeof policy.allowMicrophone!=='boolean')||
-      (policy.microphoneEndpoint!==undefined&&typeof policy.microphoneEndpoint!=='string')||
-      (policy.allowSystemAudio!==undefined&&typeof policy.allowSystemAudio!=='boolean')||
-      (policy.fileRoot!==undefined&&typeof policy.fileRoot!=='string')||
-      keys.some(k=>!allowedKeys.has(k))
-    )throw new OperationError('invalid_input');
+    if(!isValidDesktopPolicy(policy))throw new OperationError('invalid_input');
     let raw:unknown;
     try {raw=await this.http('/api/v1/desktop-settings',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:revision,policy})},undefined,{maximum:4096,expectedStatus:200});}
     catch(error){if(error instanceof ProtocolError)throw new OperationError('outcome_unknown');throw error;}

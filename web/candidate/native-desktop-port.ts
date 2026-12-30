@@ -1,7 +1,7 @@
 import {ref,type Ref} from 'vue';
 import {uuid,type UUID} from '../src/protocol';
 import {OperationError,type Client} from '../src/client';
-import type {DesktopSettings,DesktopPolicy} from '../src/desktop-settings';
+import {isValidDesktopPolicy,type DesktopSettings,type DesktopPolicy} from '../src/desktop-settings';
 export type {DesktopSettings,DesktopPolicy} from '../src/desktop-settings';
 export interface DesktopRemote {machine_id:string;scope_id:string;connection_id:string;current:()=>boolean}
 export interface DesktopLease {socket:WebSocket;current:()=>boolean;release:()=>void}
@@ -21,7 +21,6 @@ export function createNativeDesktopPort(opts:{selected:()=>string;root:()=>{clie
  const capture=(machine:string)=>{
   const root=opts.root();if(!root||machine!==opts.selected())return;
   const remote=machine==='local'?undefined:opts.remote();if(machine!=='local'&&(!remote||remote.machine_id!==machine))return;
-  if(machine==='local'&&!localSupported)return;
   const epoch=generation,current=()=>generation===epoch&&opts.selected()===machine&&root.current()&&(!remote||remote.current());
   return current()?{remote,current}:undefined;
  };
@@ -29,7 +28,7 @@ export function createNativeDesktopPort(opts:{selected:()=>string;root:()=>{clie
   let root=opts.root();if(!root||opts.selected()!=='local'||!root.current())throw new OperationError('stale_connection');
   if(method==='POST'){
    if(revision!==null)uuid(revision);
-   if(!policy || typeof policy.enabled!=='boolean'||typeof policy.allowInput!=='boolean'||typeof policy.allowClipboard!=='boolean'||(policy.allowAudio!==undefined&&typeof policy.allowAudio!=='boolean')||Object.keys(policy).some(k=>k!=='enabled'&&k!=='allowInput'&&k!=='allowClipboard'&&k!=='allowAudio'))throw new OperationError('invalid_input');
+   if(!isValidDesktopPolicy(policy))throw new OperationError('invalid_input');
    generation++;for(const lease of [...leases])lease.release();stamp.value++;
    root=opts.root();if(!root||opts.selected()!=='local'||!root.current())throw new OperationError('stale_connection');
   }
