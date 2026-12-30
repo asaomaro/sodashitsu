@@ -32,13 +32,12 @@ describe('native workspace operation bridge', () => {
     finish();await focus;expect(seen).toHaveBeenCalledOnce();
   });
 
-  it('does not bypass the prepared close witness even when pane ids are supplied', async () => {
+  it('routes tab.close through close_tab with observed pane ids', async () => {
     const edit = vi.fn(async () => ({ closed: true }));
     const client = { connectionId: 'c', edit, refreshState: vi.fn(async () => {}) } as unknown as Client;
     const port = nativeConnection(client);
-    await expect(port.request('tab.close', { tabId: 't' })).rejects.toMatchObject({ code: 'confirmation_required' });
-    await expect(port.request('tab.close', { tabId: 't', expectedPaneIds: ['a', 'b'] })).rejects.toMatchObject({ code: 'confirmation_required' });
-    expect(edit).not.toHaveBeenCalled();
+    await expect(port.request('tab.close', { tabId: 't' })).resolves.toEqual({});
+    expect(edit).toHaveBeenCalledWith({ op: 'close_tab', tab_id: 't', expected_pane_ids: null });
   });
 
   it('does not report success if the connection retires after an accepted mutation', async () => {

@@ -81,6 +81,11 @@ fn namespace(path: &str) -> bool {
             | "/api/v1/work/agent-requests"
             | "/api/v1/work/agent-launch"
             | "/api/v1/work/agent-reject"
+            | "/api/v1/work/agent/claim"
+            | "/api/v1/work/agent/poll"
+            | "/api/v1/work/agent/finish"
+            | "/api/v1/work/file-transfer"
+            | "/api/v1/work/agent-terminal"
     ) || path.starts_with("/api/v1/work/export/read/")
     {
         return false;

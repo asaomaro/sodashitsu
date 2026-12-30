@@ -506,10 +506,12 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
         let agyStatusLine: { state: string } | undefined;
         const agents = { ...projected.agents } as Record<string, { cliDetected: boolean | null; installed: boolean | null; needsUpdate: boolean | null }>;
         let mutableHooks: string[] = [...projected.mutableHooks];
-        const [arRes, extraRes] = await Promise.all([
-          client.apiJson('GET', '/api/v1/agents/integrations/auto-resume').catch(() => null),
-          client.apiJson('GET', '/api/v1/agents/integrations/extra').catch(() => null),
-        ]);
+        const [arRes, extraRes] = typeof client.apiJson === 'function'
+          ? await Promise.all([
+              client.apiJson('GET', '/api/v1/agents/integrations/auto-resume').catch(() => null),
+              client.apiJson('GET', '/api/v1/agents/integrations/extra').catch(() => null),
+            ])
+          : [null, null];
         if (arRes && typeof (arRes as { enabled?: unknown }).enabled === 'boolean') {
           autoResumeEnabled = (arRes as { enabled: boolean }).enabled;
         }

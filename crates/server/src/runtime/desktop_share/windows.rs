@@ -5,7 +5,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sodashitsu_protocol::desktop_view::{
-    CLIPBOARD_UTF16, ClipboardOperation, FrameInfo, Input, JPEG_BYTES, PointerEvent, ViewerMessage,
+    AUDIO_MAX_BYTES, AudioPacket, CLIPBOARD_UTF16, ClipboardOperation, FrameInfo, Input,
+    JPEG_BYTES, PointerEvent, ViewerMessage,
 };
 use std::{
     process::Stdio,
@@ -36,6 +37,103 @@ public static class SodaWinInput {
     [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
     [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+[StructLayout(LayoutKind.Sequential)]
+public struct WAVEFORMATEX {
+    public ushort wFormatTag;
+    public ushort nChannels;
+    public uint nSamplesPerSec;
+    public uint nAvgBytesPerSec;
+    public ushort nBlockAlign;
+    public ushort wBitsPerSample;
+    public ushort cbSize;
+}
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+class MMDeviceEnumeratorComObject {}
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+    int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
+}
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+    int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+}
+[ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioClient {
+    int Initialize(int ShareMode, uint StreamFlags, long hnsBufferDuration, long hnsPeriodicity, ref WAVEFORMATEX pFormat, IntPtr AudioSessionGuid);
+    int GetBufferSize(out uint pNumBufferFrames);
+    int GetStreamLatency(out long phnsLatency);
+    int GetCurrentPadding(out uint pNumPaddingFrames);
+    int IsFormatSupported(int ShareMode, ref WAVEFORMATEX pFormat, out IntPtr ppClosestMatch);
+    int GetMixFormat(out IntPtr ppDeviceFormat);
+    int GetDevicePeriod(out long phnsDefaultDevicePeriod, out long phnsMinimumDevicePeriod);
+    int Start();
+    int Stop();
+    int Reset();
+    int SetEventHandle(IntPtr eventHandle);
+    int GetService(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+}
+[ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioCaptureClient {
+    int GetBuffer(out IntPtr ppData, out uint pNumFramesToRead, out uint pdwFlags, out ulong pu64DevicePosition, out ulong pu64QPCPosition);
+    int ReleaseBuffer(uint NumFramesRead);
+    int GetNextPacketSize(out uint pNumFramesInNextPacket);
+}
+public class SodaWinAudio : IDisposable {
+    private IAudioClient client;
+    private IAudioCaptureClient capture;
+    private bool started;
+    public bool Start() {
+        try {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            IMMDevice device;
+            if (enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device == null) return false;
+            var iidClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
+            object obj;
+            if (device.Activate(ref iidClient, 23, IntPtr.Zero, out obj) != 0 || obj == null) return false;
+            client = (IAudioClient)obj;
+            var fmt = new WAVEFORMATEX {
+                wFormatTag = 1, nChannels = 2, nSamplesPerSec = 48000,
+                wBitsPerSample = 16, nBlockAlign = 4, nAvgBytesPerSec = 48000 * 4, cbSize = 0
+            };
+            uint flags = 0x00020000u | 0x80000000u | 0x08000000u;
+            if (client.Initialize(0, flags, 2000000, 0, ref fmt, IntPtr.Zero) != 0) return false;
+            var iidCap = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+            object capObj;
+            if (client.GetService(ref iidCap, out capObj) != 0 || capObj == null) return false;
+            capture = (IAudioCaptureClient)capObj;
+            if (client.Start() != 0) return false;
+            started = true;
+            return true;
+        } catch {
+            Dispose();
+            return false;
+        }
+    }
+    public byte[] ReadChunk(int maxBytes) {
+        if (!started || capture == null) return null;
+        uint nextFrames;
+        if (capture.GetNextPacketSize(out nextFrames) != 0 || nextFrames == 0) return null;
+        IntPtr data; uint frames; uint flags; ulong pos, qpc;
+        if (capture.GetBuffer(out data, out frames, out flags, out pos, out qpc) != 0) return null;
+        try {
+            int bytes = (int)frames * 4;
+            if (bytes <= 0) return null;
+            if (bytes > maxBytes) bytes = maxBytes - (maxBytes % 4);
+            byte[] buf = new byte[bytes];
+            if ((flags & 0x2u) == 0 && data != IntPtr.Zero) {
+                Marshal.Copy(data, buf, 0, bytes);
+            }
+            return buf;
+        } finally {
+            capture.ReleaseBuffer(frames);
+        }
+    }
+    public void Dispose() {
+        if (started && client != null) { try { client.Stop(); } catch {} }
+        started = false; capture = null; client = null;
+    }
 }
 "@
 [void][SodaWinInput]::SetProcessDPIAware()
@@ -174,6 +272,7 @@ $srcG = [System.Drawing.Graphics]::FromImage($srcBmp)
 $dstBmp = New-Object System.Drawing.Bitmap($targetW, $targetH)
 $dstG = [System.Drawing.Graphics]::FromImage($dstBmp)
 $dstG.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::Bilinear
+$audio = $null
 
 try {
     while ($true) {
@@ -187,6 +286,22 @@ try {
                     if ($cmd.type -eq 'stop') { Release-WinInput; return }
                     elseif ($cmd.type -eq 'release') {
                         Release-WinInput
+                    } elseif ($cmd.type -eq 'audio_control') {
+                        if ($null -ne $audio) { $audio.Dispose(); $audio = $null }
+                        if ([bool]$cmd.enabled) {
+                            $a = New-Object SodaWinAudio
+                            if ($a.Start()) {
+                                $audio = $a
+                                $resp = @{ type = 'audio_status'; state = 'running' } | ConvertTo-Json -Compress
+                            } else {
+                                $a.Dispose()
+                                $resp = @{ type = 'audio_status'; state = 'unavailable' } | ConvertTo-Json -Compress
+                            }
+                        } else {
+                            $resp = @{ type = 'audio_status'; state = 'stopped' } | ConvertTo-Json -Compress
+                        }
+                        [Console]::Out.WriteLine($resp)
+                        [Console]::Out.Flush()
                     } elseif ($cmd.type -eq 'input') {
                         Invoke-WinInput $cmd.input
                     } elseif ($cmd.type -eq 'clipboard_read') {
@@ -213,6 +328,15 @@ try {
                 } catch {}
             }
         }
+        if ($null -ne $audio) {
+            for ($ai = 0; $ai -lt 4; $ai++) {
+                $achunk = $audio.ReadChunk(7680)
+                if ($null -eq $achunk) { break }
+                $audioJson = @{ type = 'audio'; data = [Convert]::ToBase64String($achunk) } | ConvertTo-Json -Compress
+                [Console]::Out.WriteLine($audioJson)
+                [Console]::Out.Flush()
+            }
+        }
         $now = $sw.ElapsedMilliseconds
         if ($now -ge $nextCapture) {
             $t0 = $sw.ElapsedMilliseconds
@@ -229,10 +353,12 @@ try {
             [Console]::Out.Flush()
             $nextCapture = $sw.ElapsedMilliseconds + $intervalMs
         } else {
-            [System.Threading.Thread]::Sleep([Math]::Min(15, [int]($nextCapture - $now)))
+            $sleepMs = if ($null -ne $audio) { 8 } else { 15 }
+            [System.Threading.Thread]::Sleep([Math]::Min($sleepMs, [int]($nextCapture - $now)))
         }
     }
 } finally {
+    if ($null -ne $audio) { $audio.Dispose() }
     Release-WinInput
     $dstG.Dispose(); $dstBmp.Dispose(); $srcG.Dispose(); $srcBmp.Dispose()
 }
@@ -264,6 +390,12 @@ enum HelperEvent {
         id: u64,
         ok: bool,
         text: Option<String>,
+    },
+    AudioStatus {
+        state: String,
+    },
+    Audio {
+        data: String,
     },
 }
 
@@ -480,6 +612,7 @@ pub(super) async fn run_windows(
     let allow_input = snapshot.policy.allow_input;
     let allow_clipboard = snapshot.policy.allow_clipboard;
     let allow_monitors = snapshot.policy.allow_monitors;
+    let allow_audio = snapshot.policy.allow_audio || snapshot.policy.allow_system_audio;
 
     let encoded_script = {
         let utf16: Vec<u8> = HELPER_SCRIPT
@@ -567,6 +700,10 @@ pub(super) async fn run_windows(
     let mut last_input_seq = 0u64;
     let mut control_enabled = false;
     let mut clipboard_enabled = false;
+    let mut audio_enabled = false;
+    let mut audio_generation = 0u32;
+    let mut audio_seq = 0u32;
+    let started_at = Instant::now();
     let mut in_flight = false;
     let mut pending_frame: Option<Vec<u8>> = None;
     let mut tick = tokio::time::interval(Duration::from_millis(500));
@@ -684,8 +821,20 @@ pub(super) async fn run_windows(
                         }
                     }
                     ViewerMessage::AudioControl { enabled } => {
-                        let state = if enabled { "unavailable" } else { "stopped" };
-                        if send_json(&mut socket, serde_json::json!({"type":"audio_status","state":state})).await.is_err() {
+                        if enabled && !allow_audio {
+                            if send_json(&mut socket, serde_json::json!({"type":"audio_status","state":"unavailable"})).await.is_err() {
+                                break;
+                            }
+                            continue;
+                        }
+                        audio_enabled = enabled;
+                        if enabled {
+                            audio_generation = audio_generation.saturating_add(1).max(1);
+                            audio_seq = 0;
+                        }
+                        let mut line = serde_json::json!({"type":"audio_control","enabled":enabled}).to_string();
+                        line.push('\n');
+                        if write_helper_line(&mut stdin, &line).await.is_err() {
                             break;
                         }
                     }
@@ -711,7 +860,7 @@ pub(super) async fn run_windows(
                             "backend": "windows-gdi",
                             "allowInput": allow_input,
                             "allowClipboard": allow_clipboard,
-                            "allowAudio": false,
+                            "allowAudio": allow_audio,
                             "inputCapabilities": {
                                 "keys": if allow_input { supported_dom_codes() } else { Vec::new() },
                                 "text": allow_input,
@@ -791,6 +940,32 @@ pub(super) async fn run_windows(
                             serde_json::json!({"type":"clipboard_result","id":id,"ok":false})
                         };
                         if send_json(&mut socket, msg).await.is_err() {
+                            break;
+                        }
+                    }
+                    HelperEvent::AudioStatus { state } => {
+                        if state != "running" {
+                            audio_enabled = false;
+                        }
+                        if send_json(&mut socket, serde_json::json!({"type":"audio_status","state":state})).await.is_err() {
+                            break;
+                        }
+                    }
+                    HelperEvent::Audio { data } => {
+                        if !audio_enabled || !allow_audio || audio_generation == 0 {
+                            continue;
+                        }
+                        let Ok(pcm) = STANDARD.decode(data.as_bytes()) else {
+                            continue;
+                        };
+                        if pcm.is_empty() || pcm.len() > AUDIO_MAX_BYTES || pcm.len() % 4 != 0 {
+                            continue;
+                        }
+                        audio_seq = audio_seq.saturating_add(1).max(1);
+                        let ts_ms = started_at.elapsed().as_millis() as u64;
+                        if let Ok(packet) = AudioPacket::encode(audio_generation, audio_seq, ts_ms, &pcm)
+                            && send_binary(&mut socket, packet).await.is_err()
+                        {
                             break;
                         }
                     }

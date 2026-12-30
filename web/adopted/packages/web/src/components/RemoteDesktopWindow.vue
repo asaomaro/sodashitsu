@@ -733,7 +733,7 @@ function connect(automatic = false) {
       if (event.data instanceof ArrayBuffer) {
         if(isDesktopAudio(new Uint8Array(event.data))){
           const raw=new Uint8Array(event.data);
-          if(platformBackend.value==="linux-x11"){
+          if(platformBackend.value==="linux-x11" || directAudioAllowed.value){
             playDirectAudioChunk(raw);
           } else {
             receiver?.audioChunk(raw);
@@ -1320,7 +1320,7 @@ onBeforeUnmount(() => {
           :title="imeKeys ? '接続先のIMEをOFFにする' : '接続先をIMEキー対応版に更新してください'"
           @pointerdown.prevent @click="sendIme('ImeOff')">IME OFF</button>
         <button data-assistant-action
-          v-if="platformBackend === 'linux-x11' && directAudioAllowed"
+          v-if="directAudioAllowed"
           data-desktop-audio-toggle
           :data-audio-status="directAudioStatus"
           :data-audio-chunks="directAudioChunks"
