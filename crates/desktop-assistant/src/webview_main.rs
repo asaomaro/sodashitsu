@@ -377,7 +377,10 @@ mod windows {
     use std::{num::NonZeroIsize, path::PathBuf, process::ExitCode, ptr};
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, S_FALSE, S_OK, WPARAM},
-        Graphics::Gdi::{CreateSolidBrush, DeleteObject, HBRUSH},
+        Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, CreateSolidBrush,
+            DIB_RGB_COLORS, DeleteObject, GetDC, HBRUSH, ReleaseDC,
+        },
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
             LibraryLoader::GetModuleHandleW,
@@ -388,14 +391,137 @@ mod windows {
                 SetProcessDpiAwarenessContext,
             },
             WindowsAndMessaging::{
-                CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
-                DestroyWindow, DispatchMessageW, GetMessageW, IsWindow, MSG, PostQuitMessage,
-                RegisterClassExW, SW_SHOW, ShowWindow, TranslateMessage, WM_DESTROY, WNDCLASSEXW,
-                WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+                CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateIconIndirect, CreateWindowExW,
+                DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, GetMessageW, HICON,
+                ICON_BIG, ICON_SMALL, ICONINFO, IsWindow, MSG, PostQuitMessage, RegisterClassExW,
+                SW_SHOW, SendMessageW, ShowWindow, TranslateMessage, WM_DESTROY, WM_SETICON,
+                WNDCLASSEXW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
             },
         },
     };
     use wry::{NewWindowResponse, PermissionKind, PermissionResponse, WebContext, WebViewBuilder};
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: HWND,
+            dw_attribute: u32,
+            pv_attribute: *const std::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    const DWMWA_TEXT_COLOR: u32 = 36;
+
+    unsafe fn create_sodashitsu_icon(side: u32) -> HICON {
+        let rgba =
+            sodashitsu_desktop_assistant::windows_native_ui::render_sodashitsu_icon_rgba(side, 0.0);
+        let mut bgra = vec![0u8; rgba.len()];
+        for (src, dst) in rgba.chunks_exact(4).zip(bgra.chunks_exact_mut(4)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = src[3];
+        }
+        let screen_dc = unsafe { GetDC(ptr::null_mut()) };
+        if screen_dc.is_null() {
+            return ptr::null_mut();
+        }
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: side as i32,
+                biHeight: -(side as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [unsafe { std::mem::zeroed() }],
+        };
+        let mut bits: *mut std::ffi::c_void = ptr::null_mut();
+        let color_bmp = unsafe {
+            CreateDIBSection(
+                screen_dc,
+                &bmi,
+                DIB_RGB_COLORS,
+                &mut bits,
+                ptr::null_mut(),
+                0,
+            )
+        };
+        unsafe { ReleaseDC(ptr::null_mut(), screen_dc) };
+        if color_bmp.is_null() || bits.is_null() {
+            if !color_bmp.is_null() {
+                unsafe { DeleteObject(color_bmp as _) };
+            }
+            return ptr::null_mut();
+        }
+        unsafe {
+            ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
+        }
+        let mask_bmp = unsafe { CreateBitmap(side as i32, side as i32, 1, 1, ptr::null()) };
+        let icon = if !mask_bmp.is_null() {
+            let info = ICONINFO {
+                fIcon: 1,
+                xHotspot: 0,
+                yHotspot: 0,
+                hbmMask: mask_bmp,
+                hbmColor: color_bmp,
+            };
+            let h = unsafe { CreateIconIndirect(&info) };
+            unsafe { DeleteObject(mask_bmp as _) };
+            h
+        } else {
+            ptr::null_mut()
+        };
+        unsafe { DeleteObject(color_bmp as _) };
+        icon
+    }
+
+    unsafe fn apply_sodashitsu_titlebar_style(hwnd: HWND) {
+        let dark: u32 = 1;
+        // COLORREF is 0x00BBGGRR:
+        // Caption: #161A24 (Sodashitsu dark navy header)
+        // Text:    #E8C675 (Sodashitsu gold)
+        // Border:  #C4944D (Sodashitsu warm gold accent)
+        let caption_color: u32 = 0x0024_1A16;
+        let text_color: u32 = 0x0075_C6E8;
+        let border_color: u32 = 0x004D_94C4;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark as *const u32 as *const std::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CAPTION_COLOR,
+                &caption_color as *const u32 as *const std::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TEXT_COLOR,
+                &text_color as *const u32 as *const std::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border_color as *const u32 as *const std::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -429,6 +555,8 @@ mod windows {
     struct WindowGuard {
         hwnd: HWND,
         bg_brush: HBRUSH,
+        icon_big: HICON,
+        icon_small: HICON,
     }
 
     impl WindowGuard {
@@ -442,7 +570,9 @@ mod windows {
                 let dpi = GetDpiForSystem().max(96);
                 let width = ((1280u32 * dpi) / 96) as i32;
                 let height = ((860u32 * dpi) / 96) as i32;
-                let bg_brush = CreateSolidBrush(0x0022_1612);
+                let bg_brush = CreateSolidBrush(0x0024_1A16);
+                let icon_big = create_sodashitsu_icon(64);
+                let icon_small = create_sodashitsu_icon(32);
                 let hinstance = GetModuleHandleW(ptr::null());
                 let wc = WNDCLASSEXW {
                     cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -451,12 +581,12 @@ mod windows {
                     cbClsExtra: 0,
                     cbWndExtra: 0,
                     hInstance: hinstance,
-                    hIcon: ptr::null_mut(),
+                    hIcon: icon_big,
                     hCursor: ptr::null_mut(),
                     hbrBackground: bg_brush,
                     lpszMenuName: ptr::null(),
                     lpszClassName: class_name.as_ptr(),
-                    hIconSm: ptr::null_mut(),
+                    hIconSm: icon_small,
                 };
                 // Ignore ERROR_CLASS_ALREADY_EXISTS if re-registered in the same process.
                 let _ = RegisterClassExW(&wc);
@@ -478,10 +608,28 @@ mod windows {
                     if !bg_brush.is_null() {
                         DeleteObject(bg_brush as _);
                     }
+                    if !icon_big.is_null() {
+                        DestroyIcon(icon_big);
+                    }
+                    if !icon_small.is_null() {
+                        DestroyIcon(icon_small);
+                    }
                     return Err("could not create the Windows WebView window");
                 }
+                if !icon_big.is_null() {
+                    SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, icon_big as LPARAM);
+                }
+                if !icon_small.is_null() {
+                    SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, icon_small as LPARAM);
+                }
+                apply_sodashitsu_titlebar_style(hwnd);
                 ShowWindow(hwnd, SW_SHOW);
-                Ok(Self { hwnd, bg_brush })
+                Ok(Self {
+                    hwnd,
+                    bg_brush,
+                    icon_big,
+                    icon_small,
+                })
             }
         }
     }
@@ -495,6 +643,12 @@ mod windows {
                 }
                 if !self.bg_brush.is_null() {
                     DeleteObject(self.bg_brush as _);
+                }
+                if !self.icon_big.is_null() {
+                    DestroyIcon(self.icon_big);
+                }
+                if !self.icon_small.is_null() {
+                    DestroyIcon(self.icon_small);
                 }
             }
         }
@@ -559,7 +713,12 @@ mod windows {
 
     fn display(launch: Launch) -> Result<(), String> {
         let com = ComGuard::init_sta().map_err(str::to_owned)?;
-        let window = WindowGuard::create(launch.title()).map_err(str::to_owned)?;
+        let caption = if launch.target.is_some() {
+            "操舵室 - エージェント端末"
+        } else {
+            "操舵室"
+        };
+        let window = WindowGuard::create(caption).map_err(str::to_owned)?;
         let location = launch.location();
         let endpoint = launch.endpoint;
         let locked_location = launch.target.as_ref().map(|_| location.clone());
