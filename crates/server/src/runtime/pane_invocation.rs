@@ -398,6 +398,23 @@ mod linux_endpoint {
             Ok(Self { listener, name })
         }
 
+        pub(in crate::runtime) fn adopt(name: String, fd: std::os::fd::OwnedFd) -> Result<Self> {
+            let std_listener = std::os::unix::net::UnixListener::from(fd);
+            std_listener
+                .set_nonblocking(true)
+                .map_err(|_| Error::Bind)?;
+            let listener = UnixListener::from_std(std_listener).map_err(|_| Error::Bind)?;
+            Ok(Self { listener, name })
+        }
+
+        pub(in crate::runtime) fn clone_handle(&self) -> Option<(String, std::os::fd::OwnedFd)> {
+            use std::os::fd::{FromRawFd, OwnedFd};
+            let raw =
+                nix::fcntl::fcntl(&self.listener, nix::fcntl::FcntlArg::F_DUPFD_CLOEXEC(3)).ok()?;
+            // SAFETY: `F_DUPFD_CLOEXEC` returns a fresh owned file descriptor.
+            Some((self.name.clone(), unsafe { OwnedFd::from_raw_fd(raw) }))
+        }
+
         pub(in crate::runtime) fn name(&self) -> &str {
             &self.name
         }

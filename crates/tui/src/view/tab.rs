@@ -1918,6 +1918,9 @@ impl Viewer<'_> {
                 }
                 Event::Socket(TabEvent::MetadataChanged) => {
                     self.observe_workspace_owner();
+                    if let Some(exit) = self.deliver_outer_notifications().await? {
+                        return Ok(exit);
+                    }
                     if self.connection.has_untracked_terminal_pane() {
                         self.refresh_cross_workspace_runs().await;
                     }
@@ -5654,7 +5657,13 @@ impl Viewer<'_> {
                 }
             } => match event? {
                 TabEvent::QuestionChanged => Ok(OverlayEvent::Activity),
-                TabEvent::MetadataChanged => { self.observe_workspace_owner(); Ok(OverlayEvent::WaitingChanged) },
+                TabEvent::MetadataChanged => {
+                    self.observe_workspace_owner();
+                    if let Some(exit) = self.deliver_outer_notifications().await? {
+                        return Ok(OverlayEvent::Exit(exit));
+                    }
+                    Ok(OverlayEvent::WaitingChanged)
+                }
                 TabEvent::WaitingChanged => {
                     if let Some(exit) = self.deliver_outer_notifications().await? {
                         return Ok(OverlayEvent::Exit(exit));

@@ -415,7 +415,16 @@ impl Server {
             .map_err(|_| Error::Bind)?;
         let address = listener.local_addr().map_err(|_| Error::Bind)?;
         #[cfg(target_os = "linux")]
-        let invocation_endpoint = pane_invocation::Endpoint::bind()?;
+        let handoff_pane_socket = match &mut taken_handoff {
+            handoff::TakenHandoff::Taken { pane_socket, .. } => pane_socket.take(),
+            _ => None,
+        };
+        #[cfg(target_os = "linux")]
+        let invocation_endpoint = match handoff_pane_socket {
+            Some((name, fd)) => pane_invocation::Endpoint::adopt(name, fd)
+                .or_else(|_| pane_invocation::Endpoint::bind())?,
+            None => pane_invocation::Endpoint::bind()?,
+        };
         let document = files.initialize_domain(existing).await?;
         let auth = AuthService::start(files.clone(), Options::default(), clients.clone())
             .map_err(|_| Error::Internal)?;
@@ -664,12 +673,15 @@ impl Server {
         #[cfg(target_os = "linux")]
         let handoff_result = initial_handoff.clone();
         #[cfg(target_os = "linux")]
+        let pane_socket_handle = invocation_endpoint.clone_handle();
+        #[cfg(target_os = "linux")]
         let handoff_socket = handoff::start_control_socket(
             state_dir_for_handoff,
             address,
             shared.clone(),
             Arc::new(std::sync::Mutex::new(initial_handoff)),
             handoff::ExecSpec::from_current_process(),
+            pane_socket_handle,
         )
         .ok();
         let manager = tokio::spawn(async move {

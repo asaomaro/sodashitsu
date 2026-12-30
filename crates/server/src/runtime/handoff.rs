@@ -56,6 +56,10 @@ struct HandoffPaneEntry {
     cols: u16,
     rows: u16,
     screen: String,
+    #[serde(default)]
+    run_id: Option<Uuid>,
+    #[serde(default)]
+    capability: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -66,6 +70,10 @@ struct HandoffManifest {
     pid: u32,
     created_at_ms: u64,
     listen: String,
+    #[serde(default)]
+    pane_socket_name: Option<String>,
+    #[serde(default)]
+    pane_socket_fd: Option<RawFd>,
     panes: Vec<HandoffPaneEntry>,
 }
 
@@ -75,6 +83,7 @@ pub(super) enum TakenHandoff {
     Taken {
         id: String,
         listen: SocketAddr,
+        pane_socket: Option<(String, OwnedFd)>,
         panes: Vec<AdoptedPane>,
         dropped: usize,
     },
@@ -184,8 +193,32 @@ pub(super) fn take_handoff(state_dir: &Path, expected_nonce: Option<&str>) -> Ta
             fd,
             pid: entry.pid,
             screen: entry.screen,
+            run_id: entry.run_id,
+            capability: entry.capability,
         });
     }
+
+    let pane_socket = if valid_header && listen.is_some() {
+        match (manifest.pane_socket_name, manifest.pane_socket_fd) {
+            (Some(name), Some(raw)) if !name.is_empty() && raw >= 3 && seen_fds.insert(raw) => {
+                let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+                let is_sock = std::fs::read_link(format!("/proc/self/fd/{raw}"))
+                    .ok()
+                    .and_then(|p| p.to_str().map(str::to_owned))
+                    .is_some_and(|s| s.starts_with("socket:["));
+                if is_sock { Some((name, fd)) } else { None }
+            }
+            _ => None,
+        }
+    } else {
+        if let Some(raw) = manifest.pane_socket_fd
+            && raw >= 3
+            && seen_fds.insert(raw)
+        {
+            drop(unsafe { OwnedFd::from_raw_fd(raw) });
+        }
+        None
+    };
 
     if !valid_header {
         return TakenHandoff::Broken("handoff manifest validation failed".to_owned());
@@ -196,6 +229,7 @@ pub(super) fn take_handoff(state_dir: &Path, expected_nonce: Option<&str>) -> Ta
     TakenHandoff::Taken {
         id: manifest.id,
         listen,
+        pane_socket,
         panes: adopted,
         dropped,
     }
@@ -239,12 +273,14 @@ pub(super) fn start_control_socket(
     shared: Arc<Shared>,
     last_handoff: Arc<Mutex<Option<LastHandoff>>>,
     exec_spec: ExecSpec,
+    pane_socket_handle: Option<(String, OwnedFd)>,
 ) -> std::io::Result<ControlSocket> {
     let sock_path = state_dir.join(HANDOFF_SOCK);
     let _ = fs::remove_file(&sock_path);
     let listener = UnixListener::bind(&sock_path)?;
     fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600))?;
     let busy = Arc::new(AtomicBool::new(false));
+    let pane_socket_handle = Arc::new(pane_socket_handle);
     let path_for_task = sock_path.clone();
 
     let task = tokio::spawn(async move {
@@ -257,6 +293,7 @@ pub(super) fn start_control_socket(
             let last_handoff = last_handoff.clone();
             let exec_spec = exec_spec.clone();
             let busy = busy.clone();
+            let pane_socket_handle = pane_socket_handle.clone();
             tokio::spawn(async move {
                 let (read_half, mut write_half) = stream.into_split();
                 let mut reader = TokioBufReader::new(read_half);
@@ -330,6 +367,15 @@ pub(super) fn start_control_socket(
                         let id = Uuid::new_v4().to_string();
                         let nonce = generate_nonce();
                         let pane_count = prepared.len();
+                        let inherited_pane_sock: Option<(String, OwnedFd)> =
+                            pane_socket_handle.as_ref().as_ref().and_then(|(name, fd)| {
+                                let dup_fd = nix::unistd::dup(fd).ok()?;
+                                let _ = nix::fcntl::fcntl(
+                                    &dup_fd,
+                                    nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::empty()),
+                                );
+                                Some((name.clone(), dup_fd))
+                            });
                         let manifest = HandoffManifest {
                             format: HANDOFF_FORMAT_VERSION,
                             id: id.clone(),
@@ -337,19 +383,29 @@ pub(super) fn start_control_socket(
                             pid: std::process::id(),
                             created_at_ms: now_ms(),
                             listen: listen.to_string(),
+                            pane_socket_name: inherited_pane_sock
+                                .as_ref()
+                                .map(|(name, _)| name.clone()),
+                            pane_socket_fd: inherited_pane_sock.as_ref().map(|(_, fd)| {
+                                use std::os::fd::AsRawFd;
+                                fd.as_raw_fd()
+                            }),
                             panes: prepared
                                 .iter()
-                                .map(|(pane_id, fd, screen)| HandoffPaneEntry {
-                                    pane_id: *pane_id,
-                                    fd: fd.raw_fd(),
-                                    pid: fd.pid(),
-                                    cols: fd.geometry().cols,
-                                    rows: fd.geometry().rows,
-                                    screen: screen.clone(),
+                                .map(|item| HandoffPaneEntry {
+                                    pane_id: item.pane_id,
+                                    fd: item.fd.raw_fd(),
+                                    pid: item.fd.pid(),
+                                    cols: item.fd.geometry().cols,
+                                    rows: item.fd.geometry().rows,
+                                    screen: item.screen.clone(),
+                                    run_id: item.run_id,
+                                    capability: item.capability.clone(),
                                 })
                                 .collect(),
                         };
                         if let Err(e) = write_manifest_atomic(&state_dir, &manifest) {
+                            drop(inherited_pane_sock);
                             drop(prepared);
                             shared.panes.resume_handoff().await;
                             busy.store(false, Ordering::Release);
@@ -380,6 +436,7 @@ pub(super) fn start_control_socket(
 
                         // exec() only returns on failure: roll back cleanly.
                         let _ = fs::remove_file(state_dir.join(HANDOFF_FILE));
+                        drop(inherited_pane_sock);
                         drop(prepared);
                         shared.panes.resume_handoff().await;
                         *last_handoff.lock().unwrap_or_else(|e| e.into_inner()) =

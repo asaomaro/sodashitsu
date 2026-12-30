@@ -373,11 +373,22 @@ impl Drop for GraphRemoteGuard {
 }
 
 #[cfg(target_os = "linux")]
+pub(in crate::runtime) struct PreparedHandoffPane {
+    pub pane_id: Uuid,
+    pub fd: sodashitsu_pty::HandoffFd,
+    pub screen: String,
+    pub run_id: Option<Uuid>,
+    pub capability: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) struct AdoptedPane {
     pub pane_id: Uuid,
     pub fd: std::os::fd::OwnedFd,
     pub pid: u32,
     pub screen: String,
+    pub run_id: Option<Uuid>,
+    pub capability: Option<String>,
 }
 
 pub(in crate::runtime) struct ViewModelPaneRun {
@@ -582,7 +593,7 @@ enum Job {
         oneshot::Sender<Option<sodashitsu_pty::ExitObserver>>,
     ),
     #[cfg(target_os = "linux")]
-    PrepareHandoff(oneshot::Sender<Result<Vec<(Uuid, sodashitsu_pty::HandoffFd, String)>>>),
+    PrepareHandoff(oneshot::Sender<Result<Vec<PreparedHandoffPane>>>),
     #[cfg(target_os = "linux")]
     ResumeHandoff(oneshot::Sender<()>),
     #[cfg(target_os = "linux")]
@@ -917,9 +928,7 @@ impl Hub {
         self.send.capacity()
     }
     #[cfg(target_os = "linux")]
-    pub(in crate::runtime) async fn prepare_handoff(
-        &self,
-    ) -> Result<Vec<(Uuid, sodashitsu_pty::HandoffFd, String)>> {
+    pub(in crate::runtime) async fn prepare_handoff(&self) -> Result<Vec<PreparedHandoffPane>> {
         let (reply, receive) = oneshot::channel();
         self.send
             .send(Job::PrepareHandoff(reply))

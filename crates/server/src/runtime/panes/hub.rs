@@ -4092,10 +4092,18 @@ impl State {
                     let Some(handle) = slot.handle.as_ref() else {
                         continue;
                     };
+                    let run_id = slot.run_id;
+                    let capability = slot.capability.as_ref().map(Capability::encode);
                     match handle.prepare_handoff().await {
                         Ok((fd, screen)) => {
                             paused.push(pane_id);
-                            prepared.push((pane_id, fd, screen));
+                            prepared.push(super::PreparedHandoffPane {
+                                pane_id,
+                                fd,
+                                screen,
+                                run_id,
+                                capability,
+                            });
                         }
                         Err(e) => {
                             err = Some(e);
@@ -4148,13 +4156,22 @@ impl State {
                         dropped += 1;
                         continue;
                     }
-                    let run = match self.prepare_run() {
-                        Ok(run) => run,
-                        Err(_) => {
-                            drop(item.fd);
-                            dropped += 1;
-                            continue;
-                        }
+                    let run = match (
+                        item.run_id,
+                        item.capability.as_deref().and_then(Capability::parse),
+                    ) {
+                        (Some(id), Some(cap)) if !id.is_nil() => PaneRun {
+                            id,
+                            capability: Some(cap),
+                        },
+                        _ => match self.prepare_run() {
+                            Ok(run) => run,
+                            Err(_) => {
+                                drop(item.fd);
+                                dropped += 1;
+                                continue;
+                            }
+                        },
                     };
                     let prepared =
                         match owner::prepare_start(self.spawns.clone(), self.render_budget.clone())

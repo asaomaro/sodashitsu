@@ -49,24 +49,26 @@ export class NotificationController {
   onOpened(remote=false):void { this.#connected=true;this.#remote=remote;if(remote){this.#summaryEnabled=false;this.#screen.select(this.#view.workspaceId,++this.#epoch,true);}else{this.#screen.selectInbox(++this.#epoch,true);} }
   onClosed():void { const wasRemote=this.#remote;this.#connected=false;this.#remote=false;++this.#epoch;++this.#move;if(wasRemote)this.#screen.select(null,this.#epoch,false);else this.#screen.selectInbox(this.#epoch,false);this.#clearRoutes();this.#summaries.reset(); }
   resetForMachineSwitch():void { this.onClosed();this.#baseline=false;this.#judged.clear();this.#agentBaseline=false;this.#seenCompletionSeq.clear();this.#seenBlockedKey.clear();this.#store.reconcileHistory(()=>false); }
-  observeAgentDisplay(panes:Iterable<{id:string;agent?:{instanceId:string;kind:string;state:string;since:number;completionSeq:number}|null}>):void {
+  observeAgentDisplay(panes:Iterable<{id:string;agent?:{instanceId:string;kind:string;state:string;since:number;completionSeq:number;serverSeenSeq?:number}|null}>):void {
     const list=[...panes];
+    const withAgent=list.filter((p):p is {id:string;agent:NonNullable<typeof p.agent>}=>Boolean(p.agent));
     if(!this.#agentBaseline){
-      if(list.length===0)return;
-      for(const p of list){
-        if(!p.agent)continue;
+      if(withAgent.length===0)return;
+      for(const p of withAgent){
         this.#seenCompletionSeq.set(p.id,p.agent.completionSeq);
         if(p.agent.state==='blocked')this.#seenBlockedKey.add(`blocked:${p.agent.instanceId}:${p.agent.since}`);
       }
       this.#agentBaseline=true;
       return;
     }
-    for(const p of list){
+    for(const p of withAgent){
       const ag=p.agent;
-      if(!ag)continue;
       const prevSeq=this.#seenCompletionSeq.get(p.id);
       this.#seenCompletionSeq.set(p.id,ag.completionSeq);
-      if(prevSeq!==undefined && ag.completionSeq>prevSeq){
+      const completed =
+        (prevSeq!==undefined && ag.completionSeq>prevSeq) ||
+        (prevSeq===undefined && ag.completionSeq>0 && ag.completionSeq>(ag.serverSeenSeq??0));
+      if(completed){
         const hasServerNotice=this.#state.live.some(n=>n.pane_id===p.id && n.kind==='completed');
         if(!hasServerNotice){
           void this.#deliverLocalAgentNotice(p.id,'done',`local:done:${ag.instanceId}:${ag.completionSeq}`);
@@ -102,12 +104,12 @@ export class NotificationController {
     const audience={windowFocused:(this.#opts.hasFocus??(()=>document.hasFocus()))(),paneVisible:this.#opts.isPaneVisible(paneId)};
     if(!shouldQueue(audience))return;
     const store=this.#store,label=describeTarget({panes:this.#session.panes,tabs:this.#session.tabs,workspaces:this.#session.workspaces},paneId),routes=routesFor(audience,store.prefs);
-    if(routes.toast){
-      this.#view.toast(`${label}${suffix[kind]}`,{kind:'sticky',notification:{paneId,key},actions:[{label:'移動',run:()=>this.#jumpToPane(paneId)}]});
-    }
+    const toastId=routes.toast?this.#view.toast(`${label}${suffix[kind]}`,{kind:'sticky',notification:{paneId,key},actions:[{label:'移動',run:()=>{this.#drop(key);this.#jumpToPane(paneId);}}]}):null;
+    const q:QueuedNotification={key,kind,paneId,label,at:Date.now(),toastId};
+    for(const old of store.push(q)){this.#cleanup(old);}
     if(routes.desktop&&store.desktopUsable&&this.#opts.desktop.permission()==='granted'){
       const parts=describeParts({panes:this.#session.panes,tabs:this.#session.tabs,workspaces:this.#session.workspaces},paneId);
-      if(!this.#opts.desktop.show({title:`${title[kind]}: ${parts.paneName}`,body:parts.place,tag:paneId,onClick:()=>this.#jumpToPane(paneId)}))store.desktopUsable=false;
+      if(!this.#opts.desktop.show({title:`${title[kind]}: ${parts.paneName}`,body:parts.place,tag:paneId,onClick:()=>{this.#drop(key);this.#jumpToPane(paneId);}}))store.desktopUsable=false;
     }
     if(routes.sound){
       const result=this.#opts.sound.play(kind);
@@ -128,7 +130,7 @@ export class NotificationController {
     const currentIds=new Set(state.live.map(n=>n.notice_id));
     for(const id of this.#judged)if(!currentIds.has(id))this.#judged.delete(id);
     const actionable=[...state.waiting,...state.deferred];
-    for(const q of [...this.#store.queue]) if(!actionable.some(n=>n.notice_id===q.key))this.#drop(q.key);
+    for(const q of [...this.#store.queue]) if(!q.key.startsWith('local:') && !actionable.some(n=>n.notice_id===q.key))this.#drop(q.key);
     for(const [id,timer] of this.#pending) if(!state.waiting.some(n=>n.notice_id===id)){(this.#opts.clearTimeoutFn??clearTimeout)(timer);this.#pending.delete(id);}
     for(const [id,job] of this.#os) if(!actionable.some(n=>sameNotice(n,job.notice)))this.#cancelOs(id);
     this.#reconcile();
@@ -189,8 +191,11 @@ export class NotificationController {
   async focusHistoryEntry(id:string):Promise<boolean> {const n=this.#notice(id);return n?this.#focus(n):false;}
   dismissHistoryEntry(id:string):Promise<boolean> {const n=this.#notice(id);return n?this.#decide(n,'resolved'):Promise.resolve(false);}
   clearHistory():void {for(const row of [...this.#store.history]){const n=this.#notice(row.key);if(n)void this.#decide(n,'resolved');}}
-  focusNotification(id:string):void {const n=this.#notice(id);if(n)void this.#focus(n);}
-  focusNext():void {let skipped=false;while(this.#state.phase==='ready'&&this.#store.queue.length&&!this.#notice(this.#store.queue[0]!.key)){this.#drop(this.#store.queue[0]!.key);skipped=true;}if(skipped)this.#view.toast('知らせの対象はすでに閉じられていました。');const q=this.#store.queue[0];if(!q){if(!skipped)this.#view.toast('未処理の知らせはありません。');return;}this.focusNotification(q.key);}
+  focusNotification(id:string):void {
+    if(id.startsWith('local:')){const q=this.#store.queue.find(item=>item.key===id);this.#drop(id);if(q)this.#jumpToPane(q.paneId);return;}
+    const n=this.#notice(id);if(n)void this.#focus(n);
+  }
+  focusNext():void {let skipped=false;while(this.#state.phase==='ready'&&this.#store.queue.length&&!this.#store.queue[0]!.key.startsWith('local:')&&!this.#notice(this.#store.queue[0]!.key)){this.#drop(this.#store.queue[0]!.key);skipped=true;}if(skipped)this.#view.toast('知らせの対象はすでに閉じられていました。');const q=this.#store.queue[0];if(!q){if(!skipped)this.#view.toast('未処理の知らせはありません。');return;}this.focusNotification(q.key);}
   async #focus(n:Notice,fromDesktop=false):Promise<boolean> {const epoch=this.#epoch,move=++this.#move;const current=()=>epoch===this.#epoch&&move===this.#move&&this.#actionable(n);if(!current())return false;
     let success=false;try{success=await this.#opts.openTarget(n,current,fromDesktop);}catch{}if(!success||!current()){if(current())this.#view.toast('知らせの対象はすでに閉じられていました。');return false;}return this.#decide(n,'resolved');}
   #armHint(): void {
