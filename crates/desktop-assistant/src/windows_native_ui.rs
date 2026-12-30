@@ -566,9 +566,23 @@ pub fn any_agent_working() -> bool {
         .unwrap_or(false)
 }
 
+#[derive(Default)]
+struct AgentNoticeTracker {
+    initialized: bool,
+    completion_seq: std::collections::BTreeMap<String, u64>,
+    prev_state: std::collections::BTreeMap<String, String>,
+    blocked_round: std::collections::BTreeMap<String, u64>,
+}
+
 static LIVE_SNAPSHOT: Mutex<Option<LiveSnapshot>> = Mutex::new(None);
 static LIVE_POLLING: AtomicBool = AtomicBool::new(false);
 static SEEN_NOTICE_IDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static AGENT_NOTICE_TRACKER: Mutex<AgentNoticeTracker> = Mutex::new(AgentNoticeTracker {
+    initialized: false,
+    completion_seq: std::collections::BTreeMap::new(),
+    prev_state: std::collections::BTreeMap::new(),
+    blocked_round: std::collections::BTreeMap::new(),
+});
 static RECORD_CTRL: Mutex<Option<crate::audio_recording::RecordControl>> = Mutex::new(None);
 static LAST_RECORD_STATUS: Mutex<Option<String>> = Mutex::new(None);
 static PENDING_CHAT_REPLIES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -1110,6 +1124,136 @@ fn spawn_live_sync_worker(portrait_raw: usize, url: String, session: String) {
                             }
                         }
                     }
+                }
+            }
+        }
+        if let Some(vm) = http_get_loopback_json(&url, &session, "/api/v1/view-model") {
+            snap.connected = true;
+            if let Some(arr) = vm.get("agents").and_then(Value::as_array) {
+                let mut tracker = AGENT_NOTICE_TRACKER.lock().ok();
+                let is_baseline = tracker.as_ref().is_some_and(|t| !t.initialized);
+                for ag in arr {
+                    let pane_id = ag
+                        .get("paneId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    if pane_id.is_empty() {
+                        continue;
+                    }
+                    let ws_id = ag
+                        .get("workspaceId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let tab_id = ag
+                        .get("tabId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let pane_label = ag
+                        .get("paneLabel")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("terminal")
+                        .to_owned();
+                    let kind = ag
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let kind_label = ag
+                        .get("kindLabel")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(if kind.is_empty() {
+                            "エージェント"
+                        } else {
+                            kind.as_str()
+                        })
+                        .to_owned();
+                    let state = ag
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .unwrap_or("idle")
+                        .to_owned();
+                    let completion_seq =
+                        ag.get("completionSeq").and_then(Value::as_u64).unwrap_or(0);
+                    let seen_seq = ag.get("seenSeq").and_then(Value::as_u64).unwrap_or(0);
+
+                    if let Some(existing) = snap.agents.iter_mut().find(|a| a.pane_id == pane_id) {
+                        existing.state = state.clone();
+                        if !kind.is_empty() {
+                            existing.kind = kind.clone();
+                        }
+                        if !pane_label.is_empty() {
+                            existing.label = pane_label.clone();
+                        }
+                    } else {
+                        snap.agents.push(LiveAgentItem {
+                            label: pane_label.clone(),
+                            state: state.clone(),
+                            workspace_id: ws_id,
+                            tab_id,
+                            pane_id: pane_id.clone(),
+                            kind: kind.clone(),
+                        });
+                    }
+
+                    if let Some(t) = tracker.as_mut() {
+                        let prev_seq = t.completion_seq.get(&pane_id).copied().unwrap_or(0);
+                        let prev_st = t.prev_state.get(&pane_id).cloned().unwrap_or_default();
+                        if state == "blocked" && prev_st != "blocked" {
+                            let round = t.blocked_round.entry(pane_id.clone()).or_insert(0);
+                            *round += 1;
+                        }
+                        let round = t.blocked_round.get(&pane_id).copied().unwrap_or(0);
+                        t.completion_seq.insert(pane_id.clone(), completion_seq);
+                        t.prev_state.insert(pane_id.clone(), state.clone());
+
+                        if is_baseline {
+                            if let Ok(mut seen) = SEEN_NOTICE_IDS.lock() {
+                                if completion_seq > 0 {
+                                    let done_id = format!("agent-done:{pane_id}:{completion_seq}");
+                                    if !seen.contains(&done_id) {
+                                        seen.push(done_id);
+                                    }
+                                }
+                                if state == "blocked" && round > 0 {
+                                    let blk_id = format!("agent-blocked:{pane_id}:{round}");
+                                    if !seen.contains(&blk_id) {
+                                        seen.push(blk_id);
+                                    }
+                                }
+                            }
+                        } else {
+                            if state == "blocked" && round > 0 {
+                                snap.notices.push(LiveNoticeItem {
+                                    id: format!("agent-blocked:{pane_id}:{round}"),
+                                    title: format!("入力待ち: {pane_label}"),
+                                    message: format!("{kind_label} が確認・入力を待っています"),
+                                    kind: "blocked".to_owned(),
+                                    pane_id: pane_id.clone(),
+                                    summary: None,
+                                });
+                            }
+                            if (completion_seq > prev_seq && completion_seq > 0)
+                                || (state == "done" && completion_seq > seen_seq)
+                            {
+                                snap.notices.push(LiveNoticeItem {
+                                    id: format!("agent-done:{pane_id}:{completion_seq}"),
+                                    title: format!("完了: {pane_label}"),
+                                    message: format!("{kind_label} の操作が完了しました"),
+                                    kind: "done".to_owned(),
+                                    pane_id: pane_id.clone(),
+                                    summary: None,
+                                });
+                            }
+                        }
+                    }
+                }
+                if let Some(t) = tracker.as_mut() {
+                    t.initialized = true;
                 }
             }
         }

@@ -320,6 +320,8 @@ fn new_viewer<'a>(
         layout_pending: None,
         arrangement_stopped_selection: None,
         outer_notify: crate::notify::Tracker::from_env(),
+        agent_notify_initialized: false,
+        prev_agent_notify_states: std::collections::BTreeMap::new(),
         tab_scroll: 0,
         sidebar_dragging: false,
         agents_divider_drag: None,
@@ -438,6 +440,8 @@ struct Viewer<'a> {
     layout_pending: Option<layout_restore::Pending>,
     arrangement_stopped_selection: Option<Uuid>,
     outer_notify: crate::notify::Tracker,
+    agent_notify_initialized: bool,
+    prev_agent_notify_states: std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
     tab_scroll: usize,
     sidebar_dragging: bool,
     agents_divider_drag: Option<(usize, bool)>,
@@ -6478,12 +6482,70 @@ impl Viewer<'_> {
     }
 
     async fn deliver_outer_notifications(&mut self) -> Result<Option<Exit>, Error> {
-        if !self.connection.waiting_ready() {
-            return Ok(None);
-        }
         let toast_on = crate::screen::notify_toast_enabled();
         let desktop_on = crate::screen::notify_desktop_enabled();
         let sound_on = crate::screen::notify_sound_enabled();
+
+        let mut agent_msgs: Vec<String> = Vec::new();
+        {
+            use crate::screen::AgentDisplayState;
+            let states: Vec<(Uuid, AgentDisplayState)> = self
+                .connection
+                .agent_display_states()
+                .iter()
+                .map(|(&id, &st)| (id, st))
+                .collect();
+            if !self.agent_notify_initialized {
+                if !states.is_empty() {
+                    for (id, st) in states {
+                        self.prev_agent_notify_states.insert(id, st);
+                    }
+                    self.agent_notify_initialized = true;
+                }
+            } else {
+                for (pane_id, state) in states {
+                    let prev = self.prev_agent_notify_states.insert(pane_id, state);
+                    if self.terminal_focused && self.active == Some(pane_id) {
+                        continue;
+                    }
+                    let label = self
+                        .connection
+                        .agent_display_label(pane_id)
+                        .map(ToOwned::to_owned)
+                        .unwrap_or_else(|| self.pane_heading_text(pane_id));
+                    if state == AgentDisplayState::Done && prev != Some(AgentDisplayState::Done) {
+                        agent_msgs.push(format!("完了: {label}"));
+                    } else if state == AgentDisplayState::Blocked
+                        && prev != Some(AgentDisplayState::Blocked)
+                    {
+                        agent_msgs.push(format!("入力待ち: {label}"));
+                    }
+                }
+            }
+        }
+        if !agent_msgs.is_empty() {
+            if toast_on
+                && let Some(input) = self.signals.input.as_mut()
+                && let Some(last) = agent_msgs.last()
+            {
+                input.set_priority_notice(Some(Cow::Owned(last.clone())));
+            }
+            for msg in &agent_msgs {
+                if desktop_on {
+                    let seq = format!("\x1b]9;{msg}\x07");
+                    if let Some(exit) = self.write(&seq, None).await? {
+                        return Ok(Some(exit));
+                    }
+                }
+                if sound_on && let Some(exit) = self.write("\x07", None).await? {
+                    return Ok(Some(exit));
+                }
+            }
+        }
+
+        if !self.connection.waiting_ready() {
+            return Ok(None);
+        }
         let rows = self.connection.visible_waiting_rows();
         let active = self.active;
         let events = self.outer_notify.observe_events(

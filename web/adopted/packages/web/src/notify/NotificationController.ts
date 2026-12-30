@@ -31,6 +31,7 @@ export class NotificationController {
   readonly summaryVersion=ref(0);
   #state:NotificationView=emptyNotificationView;
   #epoch=0; #connected=false; #remote=false; #baseline=false; #judged=new Set<string>();
+  #agentBaseline=false; #seenCompletionSeq=new Map<string,number>(); #seenBlockedKey=new Set<string>();
   #summaryEnabled=false;
   #decisions:Promise<void>=Promise.resolve(); #move=0;
   constructor(opts:NotificationControllerOptions) {
@@ -47,7 +48,73 @@ export class NotificationController {
   get #settings(){return useSettingsStore(this.#opts.pinia);}
   onOpened(remote=false):void { this.#connected=true;this.#remote=remote;if(remote){this.#summaryEnabled=false;this.#screen.select(this.#view.workspaceId,++this.#epoch,true);}else{this.#screen.selectInbox(++this.#epoch,true);} }
   onClosed():void { const wasRemote=this.#remote;this.#connected=false;this.#remote=false;++this.#epoch;++this.#move;if(wasRemote)this.#screen.select(null,this.#epoch,false);else this.#screen.selectInbox(this.#epoch,false);this.#clearRoutes();this.#summaries.reset(); }
-  resetForMachineSwitch():void { this.onClosed();this.#baseline=false;this.#judged.clear();this.#store.reconcileHistory(()=>false); }
+  resetForMachineSwitch():void { this.onClosed();this.#baseline=false;this.#judged.clear();this.#agentBaseline=false;this.#seenCompletionSeq.clear();this.#seenBlockedKey.clear();this.#store.reconcileHistory(()=>false); }
+  observeAgentDisplay(panes:Iterable<{id:string;agent?:{instanceId:string;kind:string;state:string;since:number;completionSeq:number}|null}>):void {
+    const list=[...panes];
+    if(!this.#agentBaseline){
+      if(list.length===0)return;
+      for(const p of list){
+        if(!p.agent)continue;
+        this.#seenCompletionSeq.set(p.id,p.agent.completionSeq);
+        if(p.agent.state==='blocked')this.#seenBlockedKey.add(`blocked:${p.agent.instanceId}:${p.agent.since}`);
+      }
+      this.#agentBaseline=true;
+      return;
+    }
+    for(const p of list){
+      const ag=p.agent;
+      if(!ag)continue;
+      const prevSeq=this.#seenCompletionSeq.get(p.id);
+      this.#seenCompletionSeq.set(p.id,ag.completionSeq);
+      if(prevSeq!==undefined && ag.completionSeq>prevSeq){
+        const hasServerNotice=this.#state.live.some(n=>n.pane_id===p.id && n.kind==='completed');
+        if(!hasServerNotice){
+          void this.#deliverLocalAgentNotice(p.id,'done',`local:done:${ag.instanceId}:${ag.completionSeq}`);
+        }
+      }
+      if(ag.state==='blocked'){
+        const blkKey=`blocked:${ag.instanceId}:${ag.since}`;
+        if(!this.#seenBlockedKey.has(blkKey)){
+          this.#seenBlockedKey.add(blkKey);
+          const hasServerNotice=this.#state.live.some(n=>n.pane_id===p.id && n.kind==='waiting');
+          if(!hasServerNotice){
+            void this.#deliverLocalAgentNotice(p.id,'blocked',`local:${blkKey}`);
+          }
+        }
+      }
+    }
+  }
+  #jumpToPane(paneId:string):void {
+    const pane=this.#session.panes.get(paneId);
+    if(!pane)return;
+    const tab=this.#session.tabs.get(pane.tabId);
+    if(tab){
+      this.#view.selectWorkspace(tab.workspaceId);
+      this.#view.tabId=tab.id;
+    }
+    this.#view.focusPane(paneId);
+  }
+  async #deliverLocalAgentNotice(paneId:string,kind:NotifyKind,key:string):Promise<void> {
+    if(this.#judged.has(key))return;
+    this.#judged.add(key);
+    this.#armHint();
+    await nextTick();
+    const audience={windowFocused:(this.#opts.hasFocus??(()=>document.hasFocus()))(),paneVisible:this.#opts.isPaneVisible(paneId)};
+    if(!shouldQueue(audience))return;
+    const store=this.#store,label=describeTarget({panes:this.#session.panes,tabs:this.#session.tabs,workspaces:this.#session.workspaces},paneId),routes=routesFor(audience,store.prefs);
+    if(routes.toast){
+      this.#view.toast(`${label}${suffix[kind]}`,{kind:'sticky',notification:{paneId,key},actions:[{label:'移動',run:()=>this.#jumpToPane(paneId)}]});
+    }
+    if(routes.desktop&&store.desktopUsable&&this.#opts.desktop.permission()==='granted'){
+      const parts=describeParts({panes:this.#session.panes,tabs:this.#session.tabs,workspaces:this.#session.workspaces},paneId);
+      if(!this.#opts.desktop.show({title:`${title[kind]}: ${parts.paneName}`,body:parts.place,tag:paneId,onClick:()=>this.#jumpToPane(paneId)}))store.desktopUsable=false;
+    }
+    if(routes.sound){
+      const result=this.#opts.sound.play(kind);
+      if(result==='unsupported')store.soundUsable=false;
+      else {store.soundBlocked=result==='blocked';if(result==='blocked')this.#unlockSound();}
+    }
+  }
   onPacket(packet:NotificationPacket):void {this.#screen.receive(packet);}
   summarySettings(revision:UUID|null|undefined,enabled:boolean):void {this.#summaryEnabled=enabled&&revision!==undefined;this.#summaries.setRevision(revision,enabled);this.#updateDemand();}
   sourceChanged(watchId:UUID):void {this.#summaries.sourceChanged(watchId);}

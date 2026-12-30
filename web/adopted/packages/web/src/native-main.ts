@@ -1148,8 +1148,14 @@ function markVisibleAgentsSeen(): void {
   });
 }
 watch(
-  () => [...session.panes.values()].map((p) => p.agent?.completionSeq ?? -1),
-  markVisibleAgentsSeen,
+  () =>
+    [...session.panes.values()].map(
+      (p) => `${p.id}:${p.agent?.state ?? ""}:${p.agent?.completionSeq ?? -1}`,
+    ),
+  () => {
+    markVisibleAgentsSeen();
+    notifications.observeAgentDisplay(session.panes.values());
+  },
   { deep: true },
 );
 window.addEventListener("focus", markVisibleAgentsSeen);
