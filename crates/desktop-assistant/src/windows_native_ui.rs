@@ -22,7 +22,7 @@ use std::{
     process::Command,
     ptr::{null, null_mut},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -30,12 +30,12 @@ use windows_sys::Win32::{
     Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
     Graphics::Gdi::{
         AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
-        BLENDFUNCTION, BitBlt, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC,
-        CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS,
-        DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
-        DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, FF_SWISS, FW_NORMAL, FW_SEMIBOLD, GetDC,
-        GetDIBits, HBRUSH, HDC, HFONT, OUT_DEFAULT_PRECIS, ReleaseDC, SRCCOPY, SelectObject,
-        SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+        BLENDFUNCTION, BitBlt, CLIP_DEFAULT_PRECIS, CreateBitmap, CreateCompatibleBitmap,
+        CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
+        DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
+        DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, FF_SWISS,
+        FW_NORMAL, FW_SEMIBOLD, GetDC, GetDIBits, HBRUSH, HDC, HFONT, OUT_DEFAULT_PRECIS,
+        ReleaseDC, SRCCOPY, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
     },
     System::{Com::CoTaskMemFree, LibraryLoader::GetModuleHandleW},
     UI::{
@@ -48,17 +48,17 @@ use windows_sys::Win32::{
             SHGetPathFromIDListW, ShellExecuteW,
         },
         WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetSystemMetrics,
-            GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HWND_NOTOPMOST, HWND_TOPMOST,
-            IDC_ARROW, IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IsWindow,
-            IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
-            SPI_GETWORKAREA, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor,
-            SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW,
-            ULW_ALPHA, UpdateLayeredWindow, WM_CAPTURECHANGED, WM_CLOSE, WM_CTLCOLOREDIT,
-            WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETFONT,
-            WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-            WS_VISIBLE, WS_VSCROLL,
+            CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos,
+            GetSystemMetrics, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HICON,
+            HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL, ICONINFO, IDC_ARROW, IDC_HAND,
+            IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IsWindow, IsWindowVisible,
+            LoadCursorW, PostMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
+            SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos,
+            SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow,
+            WM_CAPTURECHANGED, WM_CLOSE, WM_CTLCOLOREDIT, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP,
+            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SETFONT, WM_SETICON, WNDCLASSW, WS_CHILD,
+            WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE, WS_VSCROLL,
         },
     },
 };
@@ -2626,6 +2626,80 @@ pub fn current_terminal_chrome_theme() -> TerminalChromeTheme {
         gold: [t.gold[0], t.gold[1], t.gold[2]],
         line: [t.line[0], t.line[1], t.line[2]],
         close_hover: [t.close_hover[0], t.close_hover[1], t.close_hover[2]],
+    }
+}
+
+fn create_sodashitsu_hicon(side: u32) -> isize {
+    let rgba = render_sodashitsu_icon_rgba(side, 0.0);
+    let mut bgra = vec![0u8; rgba.len()];
+    for (src, dst) in rgba.chunks_exact(4).zip(bgra.chunks_exact_mut(4)) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        dst[3] = src[3];
+    }
+    unsafe {
+        let screen_dc = GetDC(null_mut());
+        if screen_dc.is_null() {
+            return 0;
+        }
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: side as i32,
+                biHeight: -(side as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [zeroed()],
+        };
+        let mut bits: *mut std::ffi::c_void = null_mut();
+        let color_bmp = CreateDIBSection(screen_dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        ReleaseDC(null_mut(), screen_dc);
+        if color_bmp.is_null() || bits.is_null() {
+            if !color_bmp.is_null() {
+                DeleteObject(color_bmp as _);
+            }
+            return 0;
+        }
+        std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
+        let mask_bmp = CreateBitmap(side as i32, side as i32, 1, 1, null());
+        let icon: HICON = if !mask_bmp.is_null() {
+            let info = ICONINFO {
+                fIcon: 1,
+                xHotspot: 0,
+                yHotspot: 0,
+                hbmMask: mask_bmp,
+                hbmColor: color_bmp,
+            };
+            let h = CreateIconIndirect(&info);
+            DeleteObject(mask_bmp as _);
+            h
+        } else {
+            null_mut()
+        };
+        DeleteObject(color_bmp as _);
+        icon as isize
+    }
+}
+
+pub(crate) fn apply_sodashitsu_window_icon(hwnd: HWND) {
+    static ICONS: OnceLock<(isize, isize)> = OnceLock::new();
+    let &(big, small) =
+        ICONS.get_or_init(|| (create_sodashitsu_hicon(64), create_sodashitsu_hicon(32)));
+    unsafe {
+        if big != 0 {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, big as LPARAM);
+        }
+        if small != 0 {
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, small as LPARAM);
+        }
     }
 }
 
@@ -5335,7 +5409,7 @@ pub fn open_settings_window() {
     let title_w = wide("操舵室アシスタント設定");
     let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_LAYERED,
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW,
             class_w.as_ptr(),
             title_w.as_ptr(),
             WS_POPUP,
@@ -5352,6 +5426,7 @@ pub fn open_settings_window() {
     if hwnd.is_null() {
         return;
     }
+    apply_sodashitsu_window_icon(hwnd);
     let w = px_to_dip(pw, dpi_scale(hwnd)).max(320);
     let h = px_to_dip(ph, dpi_scale(hwnd)).max(320);
     UI.with(|cell| {
@@ -7738,7 +7813,7 @@ pub fn open_tools_window() {
     let title_w = wide("操舵室 ツール");
     let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_LAYERED,
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW,
             class_w.as_ptr(),
             title_w.as_ptr(),
             WS_POPUP,
@@ -7755,6 +7830,7 @@ pub fn open_tools_window() {
     if hwnd.is_null() {
         return;
     }
+    apply_sodashitsu_window_icon(hwnd);
     let w = px_to_dip(pw, dpi_scale(hwnd)).max(320);
     let h = px_to_dip(ph, dpi_scale(hwnd)).max(260);
     UI.with(|cell| {
@@ -9334,7 +9410,7 @@ fn open_in_app_notes_window(path: &Path) {
     let ny = wa.top + ((wa.bottom - wa.top - nh) / 2).max(20);
     let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_TOPMOST,
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class_name.as_ptr(),
             title.as_ptr(),
             0x00CF_0000 | WS_VISIBLE,
@@ -9351,6 +9427,7 @@ fn open_in_app_notes_window(path: &Path) {
     if hwnd.is_null() {
         return;
     }
+    apply_sodashitsu_window_icon(hwnd);
     let edit_class = wide("EDIT");
     let mut content = fs::read_to_string(path).unwrap_or_default();
     let clip_path = app_data_dir().join("clipboard-history.json");

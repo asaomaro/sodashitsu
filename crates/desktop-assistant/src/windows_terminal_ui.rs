@@ -855,6 +855,7 @@ fn create_terminal_window_inner(
                 "failed to create native terminal window".to_owned(),
             ));
         }
+        crate::windows_native_ui::apply_sodashitsu_window_icon(hwnd);
 
         // Re-scale initial window size cleanly for HiDPI monitors (e.g. 150% / 200%).
         let scale = dpi_scale(hwnd);
