@@ -8,7 +8,7 @@ import type {UUID} from "../../../../../src/protocol";
 import {OperationError} from "../../../../../src/client";
 const props=withDefaults(defineProps<{active?:boolean}>(),{active:true});
 const port=inject(NativeDesktopKey,undefined),machines=useMachinesStore();
-const capabilities={monitors:false,virtual:false,resize:false,protected:false,microphone:false,audio:false,files:false,endpoint:false} as const;
+const capabilities={monitors:true,virtual:false,resize:false,protected:false,microphone:true,audio:true,files:true,endpoint:true} as const;
 const state=ref<Omit<DesktopSettingsResult,"nativePlatform">&{nativePlatform?:DesktopSettingsResult["nativePlatform"]|"windows"|"unsupported"}>(),revision=ref<UUID|null>(null);
 const draft=ref<DesktopPermissions>({enabled:false,allowInput:false,allowClipboard:false,allowDisplayResize:false,allowAudio:false});
 const busy=ref(false),message=ref("");let generation=0;
@@ -30,7 +30,17 @@ async function save(){
  if(busy.value||!state.value?.canConfigure||!port||machines.selectedId!=="local")return;
  busy.value=true;const current=generation;message.value="";
  try{
-  const result=await port.setSettings(revision.value,{enabled:draft.value.enabled,allowInput:draft.value.allowInput,allowClipboard:draft.value.allowClipboard,allowAudio:draft.value.allowAudio===true});
+  const result=await port.setSettings(revision.value,{
+   enabled:draft.value.enabled,
+   allowInput:draft.value.allowInput,
+   allowClipboard:draft.value.allowClipboard,
+   allowAudio:draft.value.allowAudio===true,
+   allowMonitors:draft.value.allowMonitors===true,
+   allowMicrophone:draft.value.allowMicrophone===true,
+   ...(draft.value.microphoneEndpoint?.trim()?{microphoneEndpoint:draft.value.microphoneEndpoint.trim()}:{}),
+   allowSystemAudio:draft.value.allowSystemAudio===true,
+   ...(draft.value.fileRoot?.trim()?{fileRoot:draft.value.fileRoot.trim()}:{}),
+  });
   if(current!==generation)return;revision.value=result.revision;
   draft.value={...result.policy,allowDisplayResize:false};
   state.value={...state.value,permissions:draft.value,canConfigure:result.canConfigure,supported:result.supported,nativePlatform:result.nativePlatform};
@@ -68,8 +78,8 @@ async function save(){
         ><input v-model="draft.allowInput" type="checkbox" />マウス・キーボードの操作を許可</label
       >
       <label><input :title="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11' && state?.nativePlatform!=='windows') ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || (state?.nativePlatform!=='linux-portal' && state?.nativePlatform!=='linux-x11' && state?.nativePlatform!=='windows')" v-model="draft.allowClipboard" type="checkbox" />クリップボードを許可</label>
-      <label><input :title="!state?.supported || state?.nativePlatform!=='linux-x11' ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || state?.nativePlatform!=='linux-x11'" v-model="draft.allowAudio" type="checkbox" />システム音声の共有を許可</label>
-      <label><input title="この接続では利用できません" :disabled="!capabilities.monitors" v-model="draft.allowMonitors" type="checkbox" />{{state?.nativePlatform?"OSで許可したモニターの一覧・切替を許可":"全モニターの共有と切替を許可"}}</label>
+      <label><input :title="!state?.supported || (state?.nativePlatform!=='linux-x11' && state?.nativePlatform!=='windows') ? 'この接続では利用できません' : undefined" :disabled="!state?.supported || (state?.nativePlatform!=='linux-x11' && state?.nativePlatform!=='windows')" v-model="draft.allowAudio" type="checkbox" />システム音声の共有を許可</label>
+      <label><input :disabled="!capabilities.monitors" v-model="draft.allowMonitors" type="checkbox" />{{state?.nativePlatform?"OSで許可したモニターの一覧・切替を許可":"全モニターの共有と切替を許可"}}</label>
       <label v-if="state?.nativePlatform==='linux-portal'"><input title="この接続では利用できません" :disabled="!capabilities.virtual" v-model="draft.allowVirtualDisplay" type="checkbox" />OS Portalによる一時仮想画面の作成を許可</label>
       <p v-if="state?.nativePlatform==='linux-portal'&&draft.allowVirtualDisplay">VIRTUAL sourceに対応するPortalが必要です。OSの選択・許可画面で承認した仮想画面だけを共有し、通常画面へ代替しません。</p>
       <label v-if="state?.nativePlatform==='macos-sck'"><input title="この接続では利用できません" :disabled="!capabilities.resize" v-model="draft.allowDisplayResize" type="checkbox" />選択したディスプレイの解像度変更を許可</label>
@@ -91,12 +101,12 @@ async function save(){
         />ディスプレイ解像度の変更を許可</label
       >
       </template>
-      <label><input title="この接続では利用できません" :disabled="!capabilities.microphone" v-model="draft.allowMicrophone" type="checkbox" />接続元からのマイク転送を許可</label>
-      <label>マイク転送先の仮想オーディオ出力ID<input title="この接続では利用できません" :disabled="!capabilities.microphone" v-model="draft.microphoneEndpoint" type="text" maxlength="512" placeholder="仮想ケーブルの再生側のデバイスID" /></label>
+      <label><input :disabled="!capabilities.microphone" v-model="draft.allowMicrophone" type="checkbox" />接続元からのマイク転送を許可</label>
+      <label>マイク転送先の仮想オーディオ出力ID<input :disabled="!capabilities.microphone" v-model="draft.microphoneEndpoint" type="text" maxlength="512" placeholder="仮想ケーブルの再生側のデバイスID" /></label>
       <p>仮想オーディオケーブルを別途導入し、Windowsは再生デバイスID、Linuxは仮想sink名、macOSは仮想デバイスUIDを指定してください。アプリでは対応する録音側をマイクとして選びます。</p>
-      <label><input title="この接続では利用できません" :disabled="!capabilities.audio" v-model="draft.allowSystemAudio" type="checkbox" />システム音声の送信を許可</label>
+      <label><input :disabled="!capabilities.audio" v-model="draft.allowSystemAudio" type="checkbox" />システム音声の送信を許可</label>
       <p>共有するPCの通常デスクトップの音を送ります。接続側でも音声共有と再生を開始してください。</p>
-      <label>ファイル共有フォルダ（空欄で無効）<input title="この接続では利用できません" :disabled="!capabilities.files" v-model="draft.fileRoot" type="text" maxlength="4096" placeholder="このサーバーOSの絶対パス" /></label>
+      <label>ファイル共有フォルダ（空欄で無効）<input :disabled="!capabilities.files" v-model="draft.fileRoot" type="text" maxlength="4096" placeholder="このサーバーOSの絶対パス" /></label>
       <p>このフォルダの中だけを送受信します。既存ファイルは上書きしません。WSLサーバーでは/mnt/c等のパスを指定します。</p>
       <button data-assistant-action type="button" @click="save">共有設定を保存</button>
     </fieldset>

@@ -490,7 +490,7 @@ mod tests {
 }
 
 /// Locally managed default-off source policy. A remote viewer cannot set it.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
     pub enabled: bool,
@@ -500,6 +500,16 @@ pub struct Policy {
     pub allow_clipboard: bool,
     #[serde(rename = "allowAudio", default)]
     pub allow_audio: bool,
+    #[serde(rename = "allowMonitors", default)]
+    pub allow_monitors: bool,
+    #[serde(rename = "allowMicrophone", default)]
+    pub allow_microphone: bool,
+    #[serde(rename = "microphoneEndpoint", default, skip_serializing_if = "Option::is_none")]
+    pub microphone_endpoint: Option<String>,
+    #[serde(rename = "allowSystemAudio", default)]
+    pub allow_system_audio: bool,
+    #[serde(rename = "fileRoot", default, skip_serializing_if = "Option::is_none")]
+    pub file_root: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -525,12 +535,41 @@ fn required_policy<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
         allow_clipboard: bool,
         #[serde(rename = "allowAudio", default)]
         allow_audio: bool,
+        #[serde(rename = "allowMonitors", default)]
+        allow_monitors: bool,
+        #[serde(rename = "allowMicrophone", default)]
+        allow_microphone: bool,
+        #[serde(rename = "microphoneEndpoint", default)]
+        microphone_endpoint: Option<String>,
+        #[serde(rename = "allowSystemAudio", default)]
+        allow_system_audio: bool,
+        #[serde(rename = "fileRoot", default)]
+        file_root: Option<String>,
     }
     let value = UpdatedPolicy::deserialize(deserializer)?;
+    let microphone_endpoint = match value.microphone_endpoint {
+        Some(s) if s.trim().is_empty() => None,
+        Some(s) if s.len() > 512 => {
+            return Err(serde::de::Error::custom("microphoneEndpoint too long"));
+        }
+        other => other,
+    };
+    let file_root = match value.file_root {
+        Some(s) if s.trim().is_empty() => None,
+        Some(s) if s.len() > 4096 => {
+            return Err(serde::de::Error::custom("fileRoot too long"));
+        }
+        other => other,
+    };
     Ok(Policy {
         enabled: value.enabled,
         allow_input: value.allow_input,
         allow_clipboard: value.allow_clipboard,
         allow_audio: value.allow_audio,
+        allow_monitors: value.allow_monitors,
+        allow_microphone: value.allow_microphone,
+        microphone_endpoint,
+        allow_system_audio: value.allow_system_audio,
+        file_root,
     })
 }

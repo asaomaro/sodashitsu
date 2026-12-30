@@ -422,7 +422,7 @@ pub(super) async fn run_windows(
         .await;
         return;
     }
-    let initial_policy = snapshot.policy;
+    let initial_policy = snapshot.policy.clone();
     let allow_input = snapshot.policy.allow_input;
     let allow_clipboard = snapshot.policy.allow_clipboard;
 
@@ -505,7 +505,7 @@ pub(super) async fn run_windows(
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                let current_policy = settings_rx.borrow().policy;
+                let current_policy = settings_rx.borrow().policy.clone();
                 if grant.check().is_err()
                     || !*availability_rx.borrow()
                     || generation_rx.borrow().0 != initial_generation

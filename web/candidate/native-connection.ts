@@ -501,22 +501,56 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
       if (!current()) throw new OperationError('stale_connection');
       if (method === 'agent_integration.status') {
         const projected = projectStatus(await client.readIntegrations(current));
-        try {
-          const ar = (await client.apiJson('GET', '/api/v1/agents/integrations/auto-resume')) as { enabled?: unknown };
-          if (typeof ar?.enabled === 'boolean') {
-            return { ...projected, autoResumeEnabled: ar.enabled } as ResultOf<M>;
-          }
-        } catch {
-          // keep null when endpoint is unavailable
+        const extraMutable = ['devin', 'droid', 'qwen', 'qodercli', 'bob'] as const;
+        let autoResumeEnabled: boolean | null = projected.autoResumeEnabled;
+        let agyStatusLine: { state: string } | undefined;
+        const agents = { ...projected.agents } as Record<string, { cliDetected: boolean | null; installed: boolean | null; needsUpdate: boolean | null }>;
+        let mutableHooks: string[] = [...projected.mutableHooks];
+        const [arRes, extraRes] = await Promise.all([
+          client.apiJson('GET', '/api/v1/agents/integrations/auto-resume').catch(() => null),
+          client.apiJson('GET', '/api/v1/agents/integrations/extra').catch(() => null),
+        ]);
+        if (arRes && typeof (arRes as { enabled?: unknown }).enabled === 'boolean') {
+          autoResumeEnabled = (arRes as { enabled: boolean }).enabled;
         }
-        return projected as ResultOf<M>;
+        if (extraRes && typeof extraRes === 'object') {
+          const ex = extraRes as { agents?: Record<string, { hook?: string }>; agyStatusLine?: { state?: string } };
+          if (ex.agents) {
+            for (const kind of extraMutable) {
+              const hk = ex.agents[kind]?.hook;
+              if (hk === 'installed' || hk === 'not_installed') {
+                agents[kind] = { cliDetected: true, installed: hk === 'installed', needsUpdate: false };
+                if (!mutableHooks.includes(kind)) mutableHooks.push(kind);
+              }
+            }
+          }
+          if (ex.agyStatusLine && typeof ex.agyStatusLine.state === 'string') {
+            agyStatusLine = { state: ex.agyStatusLine.state };
+          }
+        }
+        return {
+          ...projected,
+          autoResumeEnabled,
+          mutableHooks,
+          agents,
+          ...(agyStatusLine ? { agyStatusLine } : {}),
+        } as ResultOf<M>;
       }
       const hooks = method === 'agent_integration.install' || method === 'agent_integration.uninstall';
       const input = params as { kind?: string };
-      const supportedHookKinds = ['claude', 'codex', 'copilot', 'agy', 'muse', 'grok', 'cursor'];
-      if (hooks ? !input.kind || !supportedHookKinds.includes(input.kind) : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
+      const nativeHookKinds = ['claude', 'codex', 'copilot', 'agy', 'muse', 'grok', 'cursor'];
+      const extraHookKinds = ['devin', 'droid', 'qwen', 'qodercli', 'bob'];
+      const action = method === 'agent_integration.statusline_install' || method === 'agent_integration.install' ? 'install' : 'uninstall';
+      if (hooks && input.kind && extraHookKinds.includes(input.kind)) {
+        const res = (await client.apiJson('POST', '/api/v1/agents/integrations/extra', { kind: input.kind, action })) as { ok?: boolean; message?: string };
+        return { ok: res?.ok !== false, message: res?.message ?? null } as ResultOf<M>;
+      }
+      if (!hooks && input.kind === 'agy') {
+        const res = (await client.apiJson('POST', '/api/v1/agents/integrations/extra', { kind: 'agy-statusline', action })) as { ok?: boolean; message?: string };
+        return { ok: res?.ok !== false, message: res?.message ?? null } as ResultOf<M>;
+      }
+      if (hooks ? !input.kind || !nativeHookKinds.includes(input.kind) : input.kind && input.kind !== 'claude') throw new OperationError('unavailable');
       try {
-        const action = method === 'agent_integration.statusline_install' || method === 'agent_integration.install' ? 'install' : 'uninstall';
         const result = hooks ? await client.changeAgentHook(input.kind as 'claude'|'codex'|'copilot'|'agy'|'muse'|'grok'|'cursor', action, current) : await client.changeStatusline(action, current);
         if (result === 'outcome_unknown') return {ok:false, message:'変更結果は不明です。状態を確認してください。'} as ResultOf<M>;
         if (result === 'partial') return {ok:false, message:'一部の操作が完了しました。状態を確認してください。'} as ResultOf<M>;

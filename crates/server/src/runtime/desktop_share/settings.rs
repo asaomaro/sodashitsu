@@ -106,7 +106,7 @@ fn snapshot(disk: &Option<Disk>) -> SettingsSnapshot {
     match disk {
         Some(d) => SettingsSnapshot {
             revision: Some(d.document.revision),
-            policy: d.document.policy,
+            policy: d.document.policy.clone(),
         },
         None => SettingsSnapshot {
             revision: None,

@@ -483,8 +483,20 @@ export class Client {
     const generation=this.machineOperatorGeneration;
     if(generation===null)throw new OperationError('stale_connection');
     if(revision!==null)uuid(revision);
+    const allowedKeys=new Set(['enabled','allowInput','allowClipboard','allowAudio','allowMonitors','allowMicrophone','microphoneEndpoint','allowSystemAudio','fileRoot']);
     const keys=Object.keys(policy);
-    if(typeof policy.enabled!=='boolean'||typeof policy.allowInput!=='boolean'||typeof policy.allowClipboard!=='boolean'||(policy.allowAudio!==undefined&&typeof policy.allowAudio!=='boolean')||keys.some(k=>k!=='enabled'&&k!=='allowInput'&&k!=='allowClipboard'&&k!=='allowAudio'))throw new OperationError('invalid_input');
+    if(
+      typeof policy.enabled!=='boolean'||
+      typeof policy.allowInput!=='boolean'||
+      typeof policy.allowClipboard!=='boolean'||
+      (policy.allowAudio!==undefined&&typeof policy.allowAudio!=='boolean')||
+      (policy.allowMonitors!==undefined&&typeof policy.allowMonitors!=='boolean')||
+      (policy.allowMicrophone!==undefined&&typeof policy.allowMicrophone!=='boolean')||
+      (policy.microphoneEndpoint!==undefined&&typeof policy.microphoneEndpoint!=='string')||
+      (policy.allowSystemAudio!==undefined&&typeof policy.allowSystemAudio!=='boolean')||
+      (policy.fileRoot!==undefined&&typeof policy.fileRoot!=='string')||
+      keys.some(k=>!allowedKeys.has(k))
+    )throw new OperationError('invalid_input');
     let raw:unknown;
     try {raw=await this.http('/api/v1/desktop-settings',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:revision,policy})},undefined,{maximum:4096,expectedStatus:200});}
     catch(error){if(error instanceof ProtocolError)throw new OperationError('outcome_unknown');throw error;}
