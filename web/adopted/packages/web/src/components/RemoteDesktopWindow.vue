@@ -725,7 +725,7 @@ function connect(automatic = false) {
   ws=socket;endpointEncrypted.value=false;socket.binaryType="arraybuffer";
   socket.onopen = () => {
     if (version === epoch && lease.current()) send({type:"start",machineId:props.machineId,
-      options:{width:options.width,fps:options.fps,quality:options.quality}});
+      options:{width:options.width,fps:options.fps,quality:options.quality,...(monitorDevice.value?{monitor:monitorDevice.value}:{})}});
   };
   socket.onmessage = async (event) => {
     if (dead || version !== epoch || !lease.current()) return;
@@ -778,7 +778,7 @@ function connect(automatic = false) {
         const m = JSON.parse(String(event.data));
         if(!m || !["ready","control","input_ack","error","clipboard_state","clipboard_result","audio_status"].includes(m.type))throw Error("未対応のデスクトップ応答です");
         const keys=Object.keys(m);
-        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard","allowAudio"].includes(key)) || (m.backend!=="linux-portal" && m.backend!=="linux-x11" && m.backend!=="windows-gdi") || typeof m.allowClipboard!=="boolean" || ("allowAudio" in m && typeof m.allowAudio!=="boolean")))throw Error("未対応のデスクトップ機能です");
+        if(m.type==="ready" && (keys.some(key=>!["type","title","width","height","backend","allowInput","inputCapabilities","extendedInput","allowClipboard","allowAudio","monitorLayout"].includes(key)) || (m.backend!=="linux-portal" && m.backend!=="linux-x11" && m.backend!=="windows-gdi") || typeof m.allowClipboard!=="boolean" || ("allowAudio" in m && typeof m.allowAudio!=="boolean")))throw Error("未対応のデスクトップ機能です");
         if(m.type==="audio_status" && (keys.length!==2 || !["starting","running","unavailable","stopped"].includes(m.state)))throw Error("音声状態が不正です");
         if(m.type==="clipboard_state" && (keys.length!==2 || typeof m.enabled!=="boolean"))throw Error("クリップボード状態が不正です");
         if(m.type==="clipboard_result" && (keys.some(key=>!["type","id","ok","text"].includes(key)) || !Number.isSafeInteger(m.id) || m.id<=0 || typeof m.ok!=="boolean" || ("text" in m && (typeof m.text!=="string" || !m.ok || m.text.length>DESKTOP_CLIPBOARD_LIMIT))))throw Error("クリップボード応答が不正です");

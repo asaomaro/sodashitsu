@@ -39,7 +39,45 @@ public static class SodaWinInput {
 }
 "@
 [void][SodaWinInput]::SetProcessDPIAware()
+$allScreens = @([System.Windows.Forms.Screen]::AllScreens)
+$monitors = @()
+$idx = 0
+$primaryId = 'DISPLAY1'
+foreach ($sc in $allScreens) {
+    $idx++
+    $rawId = ($sc.DeviceName -replace '^\\\\\.\\', '')
+    if ([string]::IsNullOrWhiteSpace($rawId) -or $rawId -eq 'all') { $rawId = "DISPLAY$idx" }
+    $b = $sc.Bounds
+    $monitors += @{
+        id = $rawId
+        x = [int]$b.X
+        y = [int]$b.Y
+        width = [int]$b.Width
+        height = [int]$b.Height
+        primary = [bool]$sc.Primary
+    }
+    if ($sc.Primary) { $primaryId = $rawId }
+}
+$allowMon = ($env:SODA_DS_ALLOW_MONITORS -eq '1')
+$reqMon = [string]$env:SODA_DS_MONITOR
+$selectedId = $primaryId
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+if ($allowMon -and -not [string]::IsNullOrWhiteSpace($reqMon)) {
+    if ($reqMon -eq 'all' -and $monitors.Count -gt 0) {
+        $minX = ($monitors | ForEach-Object { $_.x } | Measure-Object -Minimum).Minimum
+        $minY = ($monitors | ForEach-Object { $_.y } | Measure-Object -Minimum).Minimum
+        $maxR = ($monitors | ForEach-Object { $_.x + $_.width } | Measure-Object -Maximum).Maximum
+        $maxB = ($monitors | ForEach-Object { $_.y + $_.height } | Measure-Object -Maximum).Maximum
+        $bounds = New-Object System.Drawing.Rectangle([int]$minX, [int]$minY, [int]($maxR - $minX), [int]($maxB - $minY))
+        $selectedId = 'all'
+    } else {
+        $matched = $monitors | Where-Object { $_.id -eq $reqMon } | Select-Object -First 1
+        if ($null -ne $matched) {
+            $bounds = New-Object System.Drawing.Rectangle([int]$matched.x, [int]$matched.y, [int]$matched.width, [int]$matched.height)
+            $selectedId = [string]$matched.id
+        }
+    }
+}
 $screenW = [int]$bounds.Width
 $screenH = [int]$bounds.Height
 $targetW = [Math]::Min($screenW, [Math]::Max(320, [int]$env:SODA_DS_WIDTH))
@@ -55,7 +93,17 @@ $jpegCodec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where
 $encParams = New-Object System.Drawing.Imaging.EncoderParameters(1)
 $encParams.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, $quality)
 
-$readyJson = @{ type = 'ready'; width = $targetW; height = $targetH; screenW = $screenW; screenH = $screenH } | ConvertTo-Json -Compress
+$readyObj = @{
+    type = 'ready'
+    width = $targetW
+    height = $targetH
+    screenW = $screenW
+    screenH = $screenH
+    selected = $selectedId
+    bounds = @{ x = [int]$bounds.X; y = [int]$bounds.Y; width = $screenW; height = $screenH }
+    monitors = $monitors
+}
+$readyJson = $readyObj | ConvertTo-Json -Compress -Depth 5
 [Console]::Out.WriteLine($readyJson)
 [Console]::Out.Flush()
 
@@ -85,8 +133,8 @@ function Release-WinInput() {
 function Invoke-WinInput($msg) {
     $kind = $msg.kind
     if ($kind -eq 'pointer') {
-        $x = [int][Math]::Round([double]$msg.x * ($screenW - 1))
-        $y = [int][Math]::Round([double]$msg.y * ($screenH - 1))
+        $x = [int]$bounds.X + [int][Math]::Round([double]$msg.x * ($screenW - 1))
+        $y = [int]$bounds.Y + [int][Math]::Round([double]$msg.y * ($screenH - 1))
         [void][SodaWinInput]::SetCursorPos($x, $y)
         $ev = $msg.event
         $btn = [int]$msg.button
@@ -196,6 +244,12 @@ enum HelperEvent {
     Ready {
         width: u16,
         height: u16,
+        #[serde(default)]
+        selected: Option<String>,
+        #[serde(default)]
+        bounds: Option<serde_json::Value>,
+        #[serde(default)]
+        monitors: Option<serde_json::Value>,
     },
     Frame {
         width: u16,
@@ -425,6 +479,7 @@ pub(super) async fn run_windows(
     let initial_policy = snapshot.policy.clone();
     let allow_input = snapshot.policy.allow_input;
     let allow_clipboard = snapshot.policy.allow_clipboard;
+    let allow_monitors = snapshot.policy.allow_monitors;
 
     let encoded_script = {
         let utf16: Vec<u8> = HELPER_SCRIPT
@@ -444,7 +499,13 @@ pub(super) async fn run_windows(
         {
             let mut c = Command::new(WSL_POWERSHELL);
             let mut wslenv = std::env::var("WSLENV").unwrap_or_default();
-            for entry in ["SODA_DS_WIDTH/w", "SODA_DS_FPS/w", "SODA_DS_QUALITY/w"] {
+            for entry in [
+                "SODA_DS_WIDTH/w",
+                "SODA_DS_FPS/w",
+                "SODA_DS_QUALITY/w",
+                "SODA_DS_ALLOW_MONITORS/w",
+                "SODA_DS_MONITOR/w",
+            ] {
                 if !wslenv.split(':').any(|item| item == entry) {
                     if !wslenv.is_empty() {
                         wslenv.push(':');
@@ -467,6 +528,14 @@ pub(super) async fn run_windows(
         .env("SODA_DS_WIDTH", options.width.to_string())
         .env("SODA_DS_FPS", options.fps.to_string())
         .env("SODA_DS_QUALITY", options.quality.to_string())
+        .env(
+            "SODA_DS_ALLOW_MONITORS",
+            if allow_monitors { "1" } else { "0" },
+        )
+        .env(
+            "SODA_DS_MONITOR",
+            options.monitor.as_deref().unwrap_or_default(),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -627,8 +696,14 @@ pub(super) async fn run_windows(
                 let Ok(Some(line)) = line else { break };
                 let Ok(event) = serde_json::from_str::<HelperEvent>(&line) else { continue };
                 match event {
-                    HelperEvent::Ready { width, height } => {
-                        let ready = serde_json::json!({
+                    HelperEvent::Ready {
+                        width,
+                        height,
+                        selected,
+                        bounds,
+                        monitors,
+                    } => {
+                        let mut ready = serde_json::json!({
                             "type": "ready",
                             "title": "Windows Desktop",
                             "width": width,
@@ -645,6 +720,29 @@ pub(super) async fn run_windows(
                             },
                             "extendedInput": false
                         });
+                        if allow_monitors
+                            && let (Some(selected), Some(bounds), Some(monitors_val)) =
+                                (selected, bounds, monitors)
+                        {
+                            let list = match monitors_val {
+                                serde_json::Value::Array(arr) => arr,
+                                single @ serde_json::Value::Object(_) => vec![single],
+                                _ => Vec::new(),
+                            };
+                            if !list.is_empty()
+                                && let Some(obj) = ready.as_object_mut()
+                            {
+                                obj.insert(
+                                    "monitorLayout".to_owned(),
+                                    serde_json::json!({
+                                        "selected": selected,
+                                        "bounds": bounds,
+                                        "allSupported": true,
+                                        "monitors": list,
+                                    }),
+                                );
+                            }
+                        }
                         if send_json(&mut socket, ready).await.is_err() {
                             break;
                         }

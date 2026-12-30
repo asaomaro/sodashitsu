@@ -25,12 +25,18 @@ pub struct Options {
     pub width: u16,
     pub fps: u8,
     pub quality: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<String>,
 }
 impl Options {
     pub fn valid(&self) -> bool {
         (320..=1920).contains(&self.width)
             && (1..=30).contains(&self.fps)
             && (20..=90).contains(&self.quality)
+            && self
+                .monitor
+                .as_deref()
+                .is_none_or(|m| !m.is_empty() && m.len() <= 128 && !m.contains('\0'))
     }
 }
 
