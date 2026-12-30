@@ -2217,7 +2217,7 @@ impl Viewer<'_> {
             {
                 true
             }
-            Action::Key(_) | Action::Paste(_) | Action::Clipboard if matches!(&self.browse, BrowsePhase::Open(session) if session.wheel_view) => {
+            Action::Key(_) | Action::Paste(_) | Action::Clipboard | Action::ClipboardAlt if matches!(&self.browse, BrowsePhase::Open(session) if session.wheel_view) => {
                 false
             }
             Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
@@ -2234,6 +2234,7 @@ impl Viewer<'_> {
             | Action::PasteLimit
             | Action::PasteInvalid
             | Action::Clipboard
+            | Action::ClipboardAlt
             | Action::FocusChanged(_) => false,
             _ => true,
         }
@@ -2673,7 +2674,9 @@ impl Viewer<'_> {
                     _ => return Ok(None),
                 }
             }
-            Action::Paste(_) | Action::Clipboard if self.modal_mode != ModalMode::Normal => {
+            Action::Paste(_) | Action::Clipboard | Action::ClipboardAlt
+                if self.modal_mode != ModalMode::Normal =>
+            {
                 return Ok(None);
             }
             Action::Key(bytes) if self.context_menu.is_some() => {
@@ -2708,7 +2711,7 @@ impl Viewer<'_> {
                     }
                 }
             }
-            Action::Key(_) | Action::Paste(_) | Action::Clipboard if matches!(&self.browse, BrowsePhase::Open(session) if session.wheel_view) =>
+            Action::Key(_) | Action::Paste(_) | Action::Clipboard | Action::ClipboardAlt if matches!(&self.browse, BrowsePhase::Open(session) if session.wheel_view) =>
             {
                 // TS Sodashitsu / herdr: typing while scrolled back returns to the live
                 // view and the input reaches the pane (no copy mode is involved).
@@ -2728,6 +2731,10 @@ impl Viewer<'_> {
                     .input
                     .as_mut()
                     .and_then(|input| input.route_batch_action(action));
+                if let Some(exit) = self.redraw().await? {
+                    return Ok(Some(exit));
+                }
+                self.resume_input()?;
                 return Ok(self.signals.handle_action(local, pending));
             }
             Action::Key(bytes) if matches!(self.browse, BrowsePhase::Open(_)) => {
@@ -2759,6 +2766,7 @@ impl Viewer<'_> {
                         Action::Key(_)
                             | Action::Paste(_)
                             | Action::Clipboard
+                            | Action::ClipboardAlt
                             | Action::PasteInvalid
                             | Action::PasteLimit
                     ) {
@@ -2777,6 +2785,10 @@ impl Viewer<'_> {
                     .input
                     .as_mut()
                     .and_then(|input| input.route_batch_action(action));
+                if let Some(exit) = self.redraw().await? {
+                    return Ok(Some(exit));
+                }
+                self.resume_input()?;
                 return Ok(self.signals.handle_action(local, pending));
             }
         }
@@ -2985,6 +2997,10 @@ impl Viewer<'_> {
                     .input
                     .as_mut()
                     .and_then(|input| input.route_batch_action(action));
+                if let Some(exit) = self.redraw().await? {
+                    return Ok(Some(exit));
+                }
+                self.resume_input()?;
                 return Ok(self.signals.handle_action(local, pending));
             }
             (ContextMenuKind::Pane, 1) => {
@@ -6693,7 +6709,7 @@ impl Viewer<'_> {
                 self.start_file();
             }
             Job::Mouse(_) => unreachable!(),
-            Job::Clipboard => {
+            Job::Clipboard | Job::ClipboardAlt => {
                 let scope = self.connection.clipboard_target(target)?;
                 self.clipboard = Some(ClipboardUpload {
                     owner: ScopedTarget {

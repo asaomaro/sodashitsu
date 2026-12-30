@@ -33,6 +33,7 @@ pub(crate) enum Action {
     BrowseOpen,
     Paste(Vec<u8>),
     Clipboard,
+    ClipboardAlt,
     FileToggle,
     PasteLimit,
     PasteInvalid,
@@ -1049,6 +1050,7 @@ fn route_key(
     }
     eligible.then(|| match key {
         [CLIPBOARD_KEY] if local => Action::Clipboard,
+        b"\x1bv" | b"\x1bV" if local => Action::ClipboardAlt,
         _ => Action::Key(key.to_vec()),
     })
 }

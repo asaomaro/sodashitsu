@@ -47,6 +47,7 @@ pub(crate) enum Job {
     Keys(Vec<u8>),
     Paste(Vec<u8>),
     Clipboard,
+    ClipboardAlt,
     FilePaste,
     Mouse(PaneMouse),
 }
@@ -55,7 +56,7 @@ impl Job {
     fn bytes(&self) -> usize {
         match self {
             Self::Keys(bytes) | Self::Paste(bytes) => bytes.len(),
-            Self::Clipboard => MAX_PATH_BYTES + PASTE_OVERHEAD,
+            Self::Clipboard | Self::ClipboardAlt => MAX_PATH_BYTES + PASTE_OVERHEAD,
             Self::FilePaste => INPUT_REQUEST_BYTES,
             Self::Mouse(_) => 128,
         }
@@ -96,6 +97,7 @@ pub(crate) struct Interactive {
     bytes: usize,
     working_bytes: usize,
     working_mouse: bool,
+    working_clipboard_alt: bool,
     waiting: Option<(PendingInput, Instant)>,
     workspace_tabs: bool,
     file_opening: bool,
@@ -120,6 +122,7 @@ impl Interactive {
             bytes: 0,
             working_bytes: 0,
             working_mouse: false,
+            working_clipboard_alt: false,
             waiting: None,
             workspace_tabs: false,
             file_opening: false,
@@ -655,6 +658,7 @@ impl Interactive {
                 Action::Mouse(_) | Action::BrowseOpen => (),
                 Action::Paste(bytes) => self.enqueue(Job::Paste(bytes)),
                 Action::Clipboard => self.enqueue(Job::Clipboard),
+                Action::ClipboardAlt => self.enqueue(Job::ClipboardAlt),
                 Action::PasteLimit => self.set_notice(Some("paste too large")),
                 Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
                 Action::Quit | Action::FileToggle => unreachable!("local action was consumed"),
@@ -733,6 +737,7 @@ impl Interactive {
             Action::Key(bytes) => self.enqueue(Job::Keys(bytes)),
             Action::Paste(bytes) => self.enqueue(Job::Paste(bytes)),
             Action::Clipboard => self.enqueue(Job::Clipboard),
+            Action::ClipboardAlt => self.enqueue(Job::ClipboardAlt),
             Action::PasteLimit => self.set_notice(Some("paste too large")),
             Action::PasteInvalid => self.set_notice(Some("invalid paste text")),
             _ => (),
@@ -803,7 +808,11 @@ impl Interactive {
         let job = self.queue.pop_front()?;
         self.working_bytes = job.bytes();
         self.working_mouse = matches!(job, Job::Mouse(_));
-        Some(job)
+        self.working_clipboard_alt = matches!(job, Job::ClipboardAlt);
+        Some(match job {
+            Job::ClipboardAlt => Job::Clipboard,
+            other => other,
+        })
     }
 
     pub(crate) fn clipboard_input(&mut self, path: Option<String>) -> Vec<u8> {
@@ -818,7 +827,13 @@ impl Interactive {
                 };
                 bytes
             }
-            None => vec![CLIPBOARD_KEY],
+            None => {
+                if self.working_clipboard_alt {
+                    b"\x1bv".to_vec()
+                } else {
+                    vec![CLIPBOARD_KEY]
+                }
+            }
         };
         self.bytes -= self.working_bytes - bytes.len();
         self.working_bytes = bytes.len();
@@ -881,6 +896,7 @@ impl Interactive {
     fn finish_input(&mut self) {
         self.bytes -= std::mem::take(&mut self.working_bytes);
         self.working_mouse = false;
+        self.working_clipboard_alt = false;
         self.next_input = Instant::now() + INPUT_DELAY;
     }
 
@@ -2202,5 +2218,11 @@ mod tests {
         input.finish_input();
         input.next_input = Instant::now();
         assert_eq!(input.take(), Some(Job::Keys(vec![b'b'])));
+        input.finish_input();
+        input.next_input = Instant::now();
+        input.enqueue(Job::ClipboardAlt);
+        assert_eq!(input.take(), Some(Job::Clipboard));
+        assert_eq!(input.clipboard_input(None), b"\x1bv".to_vec());
+        input.finish_input();
     }
 }

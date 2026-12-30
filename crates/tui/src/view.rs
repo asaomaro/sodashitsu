@@ -961,7 +961,7 @@ impl Viewer<'_> {
                                 input.drop_taken();
                             }
                         }
-                        Some(Job::Clipboard) => {
+                        Some(Job::Clipboard | Job::ClipboardAlt) => {
                             *clipboard = Some(ClipboardJob::start(
                                 *self.endpoint,
                                 self.session,
