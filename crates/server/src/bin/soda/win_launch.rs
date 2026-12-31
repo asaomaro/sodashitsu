@@ -1,10 +1,14 @@
-//! Windows default `soda` launcher: starts (or reuses) the local background server
-//! on default port 127.0.0.1:7780 and attaches the native Windows console TUI.
+//! Windows `soda` launcher (Option B):
+//! - `soda` (from console): start/reuse background server on 127.0.0.1:7780 and print URL (+ initial token on first run).
+//! - `soda --gui` / `soda gui` (or double-clicking `soda.exe`): start/reuse background server and open Win32 WebView (`soda-desktop-webview.exe`).
+//! - `soda --tui` / `soda tui`: start/reuse background server and attach the native Windows console TUI.
+//! - `soda token` / `soda --token`: issue and print a one-time login code (OTP) from the local server.
+//! - `soda kill` / `soda --kill` / `soda stop` / `soda --stop`: stop the local background server.
 
 use hyper::{
     Method, Request,
     client::conn::http1,
-    header::{COOKIE, HOST},
+    header::{CONTENT_TYPE, COOKIE, HOST},
 };
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
@@ -26,24 +30,51 @@ const SESSION_FILE: &str = "win-tui-session.json";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetConsoleProcessList(lpdw_process_list: *mut u32, dw_process_count: u32) -> u32;
+    fn FreeConsole() -> i32;
+}
+
+fn is_standalone_console() -> bool {
+    let mut pids = [0u32; 4];
+    let count = unsafe { GetConsoleProcessList(pids.as_mut_ptr(), pids.len() as u32) };
+    count <= 1
+}
+
 #[derive(Serialize, Deserialize)]
 struct ReadyFrame {
     url: String,
     session: String,
     #[serde(default)]
     token: Option<String>,
+    #[serde(default)]
+    pid: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct SavedSession {
     url: String,
     session: String,
+    #[serde(default)]
+    pid: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    ServerOnly,
+    Gui,
+    Tui,
+    Token,
+    Kill,
 }
 
 pub(super) fn announce(state_dir: &Path, url: &str, session: &str, token: Option<&str>) {
+    let pid = Some(std::process::id());
     let saved = SavedSession {
         url: url.to_owned(),
         session: session.to_owned(),
+        pid,
     };
     if let Ok(bytes) = serde_json::to_vec(&saved) {
         let _ = std::fs::write(state_dir.join(SESSION_FILE), bytes);
@@ -52,6 +83,7 @@ pub(super) fn announce(state_dir: &Path, url: &str, session: &str, token: Option
         url: url.to_owned(),
         session: session.to_owned(),
         token: token.map(str::to_owned),
+        pid,
     };
     if let Ok(mut bytes) = serde_json::to_vec(&frame) {
         bytes.push(b'\n');
@@ -74,19 +106,82 @@ fn default_state_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(r"C:\Sodashitsu\state"))
 }
 
-fn parse_state_dir(args: &[OsString]) -> Result<PathBuf, &'static str> {
-    match args {
-        [] => Ok(default_state_dir()),
-        [flag, dir] if flag == "--state-dir" => {
-            let p = PathBuf::from(dir);
-            if p.is_absolute() {
-                Ok(p)
-            } else {
-                Err("Usage: soda [--state-dir ABS]")
+pub(super) fn handles_args(args: &[OsString]) -> bool {
+    if args.is_empty() {
+        return true;
+    }
+    let first = args[0].to_string_lossy();
+    match first.as_ref() {
+        "--state-dir" | "--gui" | "gui" | "--tui" | "--token" | "kill" | "--kill" | "stop"
+        | "--stop" => true,
+        "tui" => !args.iter().skip(1).any(|a| {
+            let s = a.to_string_lossy();
+            s == "--url" || s == "--pane" || s == "--tab" || s == "--input"
+        }),
+        "token" => args.get(1).is_none_or(|a| a != "reset"),
+        _ => false,
+    }
+}
+
+fn parse_mode_and_state_dir(args: &[OsString]) -> Result<(Mode, PathBuf), &'static str> {
+    let mut mode: Option<Mode> = None;
+    let mut state_dir: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].to_string_lossy();
+        match arg.as_ref() {
+            "--gui" | "gui" => {
+                if mode.replace(Mode::Gui).is_some() {
+                    return Err("Usage: soda [--gui|--tui|--token|--kill] [--state-dir ABS]");
+                }
+            }
+            "--tui" | "tui" => {
+                if mode.replace(Mode::Tui).is_some() {
+                    return Err("Usage: soda [--gui|--tui|--token|--kill] [--state-dir ABS]");
+                }
+            }
+            "--token" | "token" => {
+                if mode.replace(Mode::Token).is_some() {
+                    return Err("Usage: soda [--gui|--tui|--token|--kill] [--state-dir ABS]");
+                }
+            }
+            "kill" | "--kill" | "stop" | "--stop" => {
+                if mode.replace(Mode::Kill).is_some() {
+                    return Err("Usage: soda [--gui|--tui|--token|--kill] [--state-dir ABS]");
+                }
+            }
+            "--state-dir" => {
+                let Some(dir) = args.get(i + 1) else {
+                    return Err("Usage: soda [--gui|--tui|--token|--kill] [--state-dir ABS]");
+                };
+                let p = PathBuf::from(dir);
+                if !p.is_absolute() {
+                    return Err("soda: --state-dir must be an absolute path");
+                }
+                state_dir = Some(p);
+                i += 1;
+            }
+            _ => {
+                return Err("Usage: soda [--gui|--tui|--token|--kill] [--state-dir ABS]");
             }
         }
-        _ => Err("Usage: soda [--state-dir ABS]"),
+        i += 1;
     }
+
+    let resolved_mode = match mode {
+        Some(m) => m,
+        None => {
+            if is_standalone_console() {
+                unsafe {
+                    let _ = FreeConsole();
+                }
+                Mode::Gui
+            } else {
+                Mode::ServerOnly
+            }
+        }
+    };
+    Ok((resolved_mode, state_dir.unwrap_or_else(default_state_dir)))
 }
 
 fn extract_first_pane(doc: &Value) -> Option<Uuid> {
@@ -115,7 +210,13 @@ fn extract_first_pane(doc: &Value) -> Option<Uuid> {
     None
 }
 
-async fn fetch_state_once(url: &str, session: &str) -> Option<Value> {
+async fn api_request(
+    url: &str,
+    session: &str,
+    method: Method,
+    path: &str,
+    json_body: Option<&str>,
+) -> Option<Value> {
     let parsed = Url::parse(url).ok()?;
     let host = parsed.host_str()?;
     let port = parsed.port_or_known_default()?;
@@ -134,13 +235,18 @@ async fn fetch_state_once(url: &str, session: &str) -> Option<Value> {
         Some(p) => format!("{host}:{p}"),
         None => host.to_owned(),
     };
-    let req = Request::builder()
-        .method(Method::GET)
-        .uri("/api/v1/state")
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
         .header(HOST, authority)
-        .header(COOKIE, format!("soda_rust_session={session}"))
-        .body(axum::body::Body::empty())
-        .ok()?;
+        .header(COOKIE, format!("soda_rust_session={session}"));
+    let body = if let Some(raw) = json_body {
+        builder = builder.header(CONTENT_TYPE, "application/json");
+        axum::body::Body::from(raw.to_owned())
+    } else {
+        axum::body::Body::empty()
+    };
+    let req = builder.body(body).ok()?;
     let resp = tokio::time::timeout(Duration::from_secs(5), sender.send_request(req))
         .await
         .ok()?
@@ -160,12 +266,24 @@ async fn fetch_state_once(url: &str, session: &str) -> Option<Value> {
 
 async fn fetch_state(url: &str, session: &str) -> Option<Value> {
     for _ in 0..10 {
-        if let Some(doc) = fetch_state_once(url, session).await {
+        if let Some(doc) = api_request(url, session, Method::GET, "/api/v1/state", None).await {
             return Some(doc);
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     None
+}
+
+async fn issue_otp(url: &str, session: &str) -> Option<String> {
+    let val = api_request(
+        url,
+        session,
+        Method::POST,
+        "/api/v1/login-settings",
+        Some(r#"{"action":"issue"}"#),
+    )
+    .await?;
+    val.get("code").and_then(Value::as_str).map(str::to_owned)
 }
 
 fn spawn_detached(state_dir: &Path) -> Result<ReadyFrame, String> {
@@ -200,14 +318,136 @@ fn spawn_detached(state_dir: &Path) -> Result<ReadyFrame, String> {
         .map_err(|_| "invalid readiness response from soda server".to_owned())
 }
 
+fn kill_server(state_dir: &Path) -> ExitCode {
+    let mut pids: Vec<u32> = Vec::new();
+    if let Ok(bytes) = std::fs::read(state_dir.join(SESSION_FILE))
+        && let Ok(saved) = serde_json::from_slice::<SavedSession>(&bytes)
+        && let Some(pid) = saved.pid
+    {
+        pids.push(pid);
+    }
+    if let Ok(bytes) = std::fs::read(state_dir.join("serve.json"))
+        && let Ok(val) = serde_json::from_slice::<Value>(&bytes)
+        && let Some(pid) = val.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok())
+        && !pids.contains(&pid)
+    {
+        pids.push(pid);
+    }
+
+    let mut stopped_any = false;
+    for pid in &pids {
+        let status = Command::new("taskkill.exe")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if status.is_ok_and(|s| s.success()) {
+            stopped_any = true;
+            println!("soda: stopped server (pid {pid})");
+        }
+    }
+    // Also stop companion desktop assistant if running so state dir is released cleanly.
+    let _ = Command::new("taskkill.exe")
+        .args(["/F", "/IM", "soda-desktop-assistant-win.exe"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+
+    let _ = std::fs::remove_file(state_dir.join(SESSION_FILE));
+    let _ = std::fs::remove_file(state_dir.join("serve.json"));
+
+    if !stopped_any {
+        println!("soda: no running server found for {}", state_dir.display());
+    }
+    ExitCode::SUCCESS
+}
+
+fn launch_gui(url: &str) -> Result<(), String> {
+    let webview_exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("soda-desktop-webview.exe")));
+    if let Some(exe) = webview_exe.filter(|p| p.is_file()) {
+        Command::new(exe)
+            .arg("--url")
+            .arg(url)
+            .creation_flags(DETACHED_PROCESS)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("failed to launch soda-desktop-webview.exe: {e}"))?;
+        return Ok(());
+    }
+    // Fallback to default Windows browser if webview binary is absent.
+    Command::new("cmd.exe")
+        .args(["/c", "start", "", url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("failed to open browser for {url}: {e}"))?;
+    Ok(())
+}
+
+struct ActiveServer {
+    url: String,
+    session: String,
+    doc: Value,
+    initial_token: Option<String>,
+    pid: Option<u32>,
+    reused: bool,
+}
+
+fn ensure_server(rt: &tokio::runtime::Runtime, state_dir: &Path) -> Result<ActiveServer, String> {
+    if let Ok(bytes) = std::fs::read(state_dir.join(SESSION_FILE))
+        && let Ok(saved) = serde_json::from_slice::<SavedSession>(&bytes)
+        && let Some(doc) = rt.block_on(fetch_state(&saved.url, &saved.session))
+    {
+        return Ok(ActiveServer {
+            url: saved.url,
+            session: saved.session,
+            doc,
+            initial_token: None,
+            pid: saved.pid,
+            reused: true,
+        });
+    }
+
+    let ready = spawn_detached(state_dir)?;
+    let Some(doc) = rt.block_on(fetch_state(&ready.url, &ready.session)) else {
+        return Err(format!(
+            "server started at {} but state could not be read",
+            ready.url
+        ));
+    };
+    Ok(ActiveServer {
+        url: ready.url,
+        session: ready.session,
+        doc,
+        initial_token: ready.token,
+        pid: ready.pid,
+        reused: false,
+    })
+}
+
 pub(super) fn run(args: &[OsString]) -> ExitCode {
-    let state_dir = match parse_state_dir(args) {
-        Ok(dir) => dir,
+    let (mode, state_dir) = match parse_mode_and_state_dir(args) {
+        Ok(parsed) => parsed,
         Err(msg) => {
             eprintln!("{msg}");
             return ExitCode::from(2);
         }
     };
+
+    if mode == Mode::Kill {
+        return kill_server(&state_dir);
+    }
+
     if let Err(e) = std::fs::create_dir_all(&state_dir) {
         eprintln!("soda: failed to create state directory: {e}");
         return ExitCode::from(1);
@@ -221,53 +461,72 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
         return ExitCode::from(1);
     };
 
-    // 1. Try reusing an already-running local server from win-tui-session.json
-    let mut active: Option<(String, String, Value, Option<String>)> = None;
-    if let Ok(bytes) = std::fs::read(state_dir.join(SESSION_FILE))
-        && let Ok(saved) = serde_json::from_slice::<SavedSession>(&bytes)
-        && let Some(doc) = rt.block_on(fetch_state(&saved.url, &saved.session))
-    {
-        active = Some((saved.url, saved.session, doc, None));
-    }
-
-    // 2. Otherwise start the background server on default port 127.0.0.1:7780
-    let (url, session, doc, initial_token) = match active {
-        Some(found) => found,
-        None => {
-            let ready = match spawn_detached(&state_dir) {
-                Ok(r) => r,
-                Err(err) => {
-                    eprintln!("soda: {err}");
-                    return ExitCode::from(1);
-                }
-            };
-            let Some(doc) = rt.block_on(fetch_state(&ready.url, &ready.session)) else {
-                eprintln!("soda: server started at {} but state could not be read", ready.url);
-                return ExitCode::from(1);
-            };
-            (ready.url, ready.session, doc, ready.token)
+    let active = match ensure_server(&rt, &state_dir) {
+        Ok(a) => a,
+        Err(err) => {
+            eprintln!("soda: {err}");
+            return ExitCode::from(1);
         }
     };
 
-    let Some(pane_id) = extract_first_pane(&doc) else {
-        eprintln!("soda: no terminal pane available (Web UI: {url})");
-        return ExitCode::from(1);
-    };
-
-    drop(rt);
-    // SAFETY: single-threaded right before launching win_tui::run_cli.
-    unsafe {
-        std::env::set_var("SODA_SESSION", &session);
+    match mode {
+        Mode::ServerOnly => {
+            let status = if active.reused { "running" } else { "started" };
+            match active.pid {
+                Some(pid) => println!("soda: server {status} at {} (pid {pid})", active.url),
+                None => println!("soda: server {status} at {}", active.url),
+            }
+            if let Some(tok) = active.initial_token {
+                println!("soda: initial login token: {tok}");
+                println!("soda: (localhost/127.0.0.1 requires no login; run 'soda token' for a one-time code)");
+            }
+            ExitCode::SUCCESS
+        }
+        Mode::Gui => {
+            if let Err(err) = launch_gui(&active.url) {
+                eprintln!("soda: {err}");
+                return ExitCode::from(1);
+            }
+            ExitCode::SUCCESS
+        }
+        Mode::Token => {
+            if let Some(tok) = active.initial_token {
+                println!("soda: initial login token: {tok}");
+            }
+            match rt.block_on(issue_otp(&active.url, &active.session)) {
+                Some(code) => {
+                    println!("soda: one-time login code (OTP): {code}");
+                    println!("soda: URL: {}", active.url);
+                    ExitCode::SUCCESS
+                }
+                None => {
+                    eprintln!("soda: failed to issue one-time login code from {}", active.url);
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Mode::Tui => {
+            let Some(pane_id) = extract_first_pane(&active.doc) else {
+                eprintln!("soda: no terminal pane available (Web UI: {})", active.url);
+                return ExitCode::from(1);
+            };
+            drop(rt);
+            // SAFETY: single-threaded right before launching win_tui::run_cli.
+            unsafe {
+                std::env::set_var("SODA_SESSION", &active.session);
+            }
+            let code = super::win_tui::run_cli(vec![
+                "--url".to_owned(),
+                active.url.clone(),
+                "--pane".to_owned(),
+                pane_id.to_string(),
+            ]);
+            eprintln!("soda: detached (background server is still running at {})", active.url);
+            if let Some(tok) = active.initial_token {
+                eprintln!("soda: initial login token: {tok}");
+            }
+            code
+        }
+        Mode::Kill => unreachable!(),
     }
-    let code = super::win_tui::run_cli(vec![
-        "--url".to_owned(),
-        url.clone(),
-        "--pane".to_owned(),
-        pane_id.to_string(),
-    ]);
-    eprintln!("soda: detached (background server is still running at {url})");
-    if let Some(tok) = initial_token {
-        eprintln!("soda: Web UI initial login token: {tok}");
-    }
-    code
 }

@@ -21,7 +21,7 @@ mod win_tui;
 #[path = "soda/win_launch.rs"]
 mod win_launch;
 
-const USAGE: &str = "Usage: soda [--state-dir ABS]\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--allow-lan-http] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN unless --allow-lan-http is set.";
+const USAGE: &str = "Usage: soda [--gui|--tui|--token|--kill] [--state-dir ABS]\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--allow-lan-http] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token [reset --state-dir ABS]\n       soda kill [--state-dir ABS]\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN unless --allow-lan-http is set.";
 struct ServeOverrides {
     allow_lan_http: bool,
     extra_origins: Vec<String>,
@@ -799,6 +799,51 @@ fn main() -> ExitCode {
             return voice::run(options);
         }
     }
+    #[cfg(unix)]
+    if let Some((command, options)) = args.split_first()
+        && (command == "kill" || command == "--kill" || command == "stop" || command == "--stop")
+    {
+        let state_dir = match options {
+            [] => std::env::var_os("XDG_STATE_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .filter(|v| !v.is_empty())
+                        .map(|h| PathBuf::from(h).join(".local/state"))
+                })
+                .map(|b| b.join("sodashitsu-rust"))
+                .unwrap_or_else(|| PathBuf::from("/tmp/sodashitsu-rust")),
+            [flag, dir] if flag == "--state-dir" => PathBuf::from(dir),
+            _ => {
+                eprintln!("Usage: soda kill [--state-dir ABS]");
+                return ExitCode::from(2);
+            }
+        };
+        let serve_path = state_dir.join("serve.json");
+        let pid = std::fs::read(&serve_path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .and_then(|v| v.get("pid").and_then(serde_json::Value::as_i64))
+            .and_then(|p| i32::try_from(p).ok())
+            .filter(|&p| p > 0);
+        if let Some(pid) = pid
+            && nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid),
+                nix::sys::signal::Signal::SIGTERM,
+            )
+            .is_ok()
+        {
+            println!("soda: stopped server (pid {pid})");
+            return ExitCode::SUCCESS;
+        }
+        println!("soda: no running server found for {}", state_dir.display());
+        return ExitCode::SUCCESS;
+    }
+    #[cfg(windows)]
+    if win_launch::handles_args(&args) {
+        return win_launch::run(&args);
+    }
     #[cfg(windows)]
     if let Some((command, options)) = args.split_first() {
         if command == "tui" {
@@ -811,10 +856,6 @@ fn main() -> ExitCode {
         if command == "voice" {
             return voice::run(options);
         }
-    }
-    #[cfg(windows)]
-    if args.is_empty() || args.first().is_some_and(|flag| flag == "--state-dir") {
-        return win_launch::run(&args);
     }
     let action = match parse(&args) {
         Ok(Action::Help) => {
