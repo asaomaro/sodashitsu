@@ -623,6 +623,7 @@ pub enum VoiceSource {
     Legacy,
     Aivoice1,
     Aivoice2,
+    Voiceroid2,
     Voicevox,
 }
 
@@ -632,7 +633,20 @@ impl VoiceSource {
             Self::Direct | Self::Voicevox => "VOICEVOX",
             Self::Legacy | Self::Aivoice2 => "A.I.VOICE2",
             Self::Aivoice1 => "A.I.VOICE",
+            Self::Voiceroid2 => "VOICEROID2",
         }
+    }
+
+    pub fn available_engines(catalog: &[ExternalSpeaker]) -> Vec<Self> {
+        [
+            Self::Aivoice1,
+            Self::Aivoice2,
+            Self::Voicevox,
+            Self::Voiceroid2,
+        ]
+        .into_iter()
+        .filter(|&source| catalog.iter().any(|entry| entry.source == source))
+        .collect()
     }
 
     pub fn unified(self) -> bool {
@@ -984,23 +998,28 @@ fn checked_source(
         ))
 }
 
-// Keep shared A.I.VOICE2 requests short enough for the HTTP timeout and
+// Keep GUI-based synthesis requests short enough for the HTTP timeout and
 // check cancellation between requests. The Hub further splits each request
 // into Editor blocks. Walk scalar boundaries, counting surrogate pairs as two.
 #[cfg(any(windows, test))]
-fn editor_requests(mut text: &str) -> Vec<String> {
+fn editor_requests(mut text: &str, source: VoiceSource) -> Vec<String> {
     let mut parts = Vec::new();
+    let limit = if source == VoiceSource::Voiceroid2 {
+        28
+    } else {
+        84
+    };
     while !text.is_empty() {
         let mut used = 0;
         let mut end = text.len();
         let mut preferred = None;
         for (index, ch) in text.char_indices() {
             used += ch.len_utf16();
-            if used > 84 {
+            if used > limit {
                 end = preferred.unwrap_or(index);
                 break;
             }
-            if used >= 42
+            if used >= limit / 2
                 && matches!(
                     ch,
                     '。' | '！' | '？' | '!' | '?' | '、' | '，' | ',' | '」' | '』' | ' '
@@ -1082,8 +1101,8 @@ pub fn play_external_http(
         )?
         .success()?;
         bridge_parts(text, &reply)?
-    } else if source == VoiceSource::Aivoice2 {
-        editor_requests(text)
+    } else if matches!(source, VoiceSource::Aivoice2 | VoiceSource::Voiceroid2) {
+        editor_requests(text, source)
     } else {
         vec![text.to_owned()]
     };
@@ -1806,11 +1825,22 @@ mod tests {
             {"name":"葵","engine":"aivoice1","id":42},
             {"name":"茜","engine":"aivoice2","id":10},
             {"name":"葵","engine":"aivoice2","id":11},
-            {"name":"ノーマル","engine":"voicevox","id":20003}
+            {"name":"ノーマル","engine":"voicevox","id":20003},
+            {"name":"茜","engine":"voiceroid2","id":4000},
+            {"name":"葵","engine":"voiceroid2","id":4001}
         ]);
         let list = parse_hub_voices(&serde_json::to_vec(&rows).unwrap()).unwrap();
         assert_eq!(list[0].label, "茜");
-        assert_eq!(list.len(), 5);
+        assert_eq!(list.len(), 7);
+        assert_eq!(
+            VoiceSource::available_engines(&list),
+            [Aivoice1, Aivoice2, Voicevox, Voiceroid2]
+        );
+        assert_eq!(
+            VoiceSource::available_engines(&list[..5]),
+            [Aivoice1, Aivoice2, Voicevox]
+        );
+        assert_eq!(Voiceroid2.label(), "VOICEROID2");
         let mut choices = VoiceChoices::direct();
         let origin = "http://127.0.0.1:17862";
         let local = "http://127.0.0.1:50021";
@@ -1824,10 +1854,15 @@ mod tests {
         choices.remember(origin, 20003);
         assert_eq!(choices.select(origin, Aivoice2, &list), Some(10));
         choices.remember(origin, 11);
+        assert_eq!(choices.select(origin, Voiceroid2, &list), Some(4000));
+        choices.remember(origin, 4001);
         choices.active = None;
         let mut restored: VoiceChoices =
             serde_json::from_str(&serde_json::to_string(&choices).unwrap()).unwrap();
-        assert_eq!(restored.preferred(origin), Some(Aivoice2));
+        assert_eq!(restored.preferred(origin), Some(Voiceroid2));
+        assert_eq!(restored.select(origin, Voiceroid2, &list), Some(4001));
+        assert!(checked_source(&list, Some(Aivoice2), 4001).is_err());
+        assert!(checked_source(&list, Some(Voiceroid2), 11).is_err());
         assert_eq!(restored.select(origin, Aivoice2, &list), Some(11));
         assert_eq!(restored.select(origin, Aivoice1, &list), Some(42));
         assert_eq!(restored.restore(local, Direct), Some(3));
@@ -1977,6 +2012,33 @@ mod tests {
     }
 
     #[test]
+    fn voiceroid2_uses_its_own_engine_in_hub_synthesis() {
+        let (listener, endpoint) = fixture_endpoint();
+        let worker = thread::spawn(move || {
+            serve_fixture(
+                &listener,
+                "POST /api/v1/synthesis",
+                Some(serde_json::json!({"engine":"voiceroid2","speaker_id":4001,"text":"葵"})),
+                200,
+                b"fixture",
+            );
+        });
+        assert_eq!(
+            synthesize_chunk(
+                &endpoint,
+                VoiceSource::Voiceroid2,
+                4001,
+                "葵",
+                &AtomicBool::new(false)
+            )
+            .unwrap()
+            .unwrap(),
+            b"fixture"
+        );
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn standalone_fallback_only_for_missing_voices_route() {
         let (listener, endpoint) = fixture_endpoint();
         let worker = thread::spawn(move || {
@@ -2021,14 +2083,17 @@ mod tests {
     #[test]
     fn shared_editor_chunks_respect_utf16_boundaries() {
         let exactly = "🍜".repeat(42);
-        assert_eq!(editor_requests(&exactly), [exactly]);
+        assert_eq!(editor_requests(&exactly, VoiceSource::Aivoice2), [exactly]);
         let line = format!(
             "{}🍜{}。{}",
             "猫".repeat(83),
             "合".repeat(43),
             "明日の予定です。".repeat(55)
         );
-        let chunks = editor_requests(&line);
+        let vr = editor_requests(&line, VoiceSource::Voiceroid2);
+        assert_eq!(vr.concat(), line);
+        assert!(vr.iter().all(|s| s.encode_utf16().count() <= 28));
+        let chunks = editor_requests(&line, VoiceSource::Aivoice2);
         assert_eq!(chunks[0], "猫".repeat(83));
         assert!(chunks[1].ends_with('。'));
         assert!(
@@ -2037,7 +2102,10 @@ mod tests {
                 .all(|s| !s.trim().is_empty() && s.encode_utf16().count() <= 84)
         );
         assert_eq!(chunks.concat(), line);
-        assert_eq!(editor_requests(&format!("{}終", " ".repeat(168))), ["終"]);
+        assert_eq!(
+            editor_requests(&format!("{}終", " ".repeat(168)), VoiceSource::Aivoice2),
+            ["終"]
+        );
     }
 
     #[test]

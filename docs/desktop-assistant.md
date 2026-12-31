@@ -196,18 +196,20 @@ Linuxでは `soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-pr
 - **4 種ネイティブ Win32 窓**: `portrait`（`"操舵室の立ち絵"`、`--always-on-top` 時 `WS_EX_TOPMOST`）、`notices`（`"操舵室の待機通知"`、`SODA_SESSION` 認証済み `/api/v1/extension-notices` 取得）、`conversation`（`"操舵室の会話"`、`SODA_SESSION` 認証済み `/api/v1/panes/{pane}/status` の `run_id` 照合）、`settings`（`"操舵室の設定"`、schema 1 `desktop.json` の厳格 fail-closed 読込／原子的保存）。
 - **境界と非対象**: 不正引数・非ループバック URL・未設定 `SODA_SESSION` は exit `2`、認証拒否は exit `3`、未知 schema / 破損設定 / `run_id` 不一致は exit `1`（元ファイル不変更）、`WM_CLOSE` で exit `0`。macOS（`T10.01.macos`）および Windows タスクトレイ常駐アイコン本体は別範囲です。
 
-### Windows で通知・返信を A.I.VOICE、A.I.VOICE2、VOICEVOX に読み上げてもらう
+### Windows で通知・返信を A.I.VOICE、A.I.VOICE2、VOICEVOX、VOICEROID2 に読み上げてもらう
 
-1. 各エンジンの利用条件と動作を確認し、Windows で環境変数 `AIV_TOKEN` に空白なしの印字可能 ASCII 24 文字以上のランダムな値を設定します。その環境で共通 CLI の `aivctl.exe hub --config voices.json --port 17863` を起動します。設定ファイルの `voices` に、各話者の `engine`（`aivoice1`、`aivoice2`、`voicevox`）、表示名 `name`、エンジン側の `speaker` と、全エンジンで重複しない整数 `id` を指定します。一度使った ID を別の話者に割り当てないでください。話者一覧は登録内容を示します。合成可能かどうかは試聴で確認します。
+1. 各エンジンの利用条件と動作を確認し、Windows で環境変数 `AIV_TOKEN` に空白なしの印字可能 ASCII 24 文字以上のランダムな値を設定します。その環境で共通 CLI の `aivctl.exe hub --config voices.json --port 17863` を起動します。設定ファイルの `voices` に、各話者の `engine`（`aivoice1`、`aivoice2`、`voicevox`、`voiceroid2`）、表示名 `name`、エンジン側の `speaker` と、全エンジンで重複しない整数 `id` を指定します。一度使った ID を別の話者に割り当てないでください。話者一覧は登録内容を示します。合成可能かどうかは試聴で確認します。
 2. Windows アシスタントの起動環境に `SODA_AIV_PORT`（例 `17863`）と `SODA_AIV_TOKEN`（Hub の `AIV_TOKEN` と同じランダムな値、空白なしの印字可能 ASCII 24 文字以上）を渡します。接続はループバック限定です。Bearer 認証を付けるのは指定ポートだけです。このポートを他サービスと共用しないでください。トークンは設定に保存されないので、再起動時も同じ環境変数を指定します。
 3. 設定の「外部音声」→「Bridge :17863」→「話者取得」を選びます。登録されているエンジンのボタンが表示されます。エンジンを選び、◀ と ▶ で話者を切り替えます。「テスト再生」で聞き、結果表示を確認してから設定を保存します。「ボイス追加設定」の「読上げ停止」で試聴も止められます。
 4. 接続先、選択中のエンジン、話者 ID と切り替え前の各エンジンの話者 ID が保存されます。再起動後の自動読み上げには保存済みの選択を使います。別の声を選ぶときは「話者取得」をもう一度押します。Hub を通さず VOICEVOX に接続するには「:50021」などの専用ポートを選びます。
+
+VOICEROID2 は A.I.VOICE2 と別のエンジンとして扱います。同名の声にも別の ID を割り当ててください。VOICEROID2 では専用の空の Editor を起動し、Hub の設定で `voiceroid2` に対象プロセスの `pid` と入力欄の `text_id` などの自動操作情報、`jobs` に作業フォルダーの絶対パスを指定します。Editor を起動し直した場合は PID を再確認してください。製品版での合成・再生は未検証です。
 
 共通 Hub は API v1 対応版を利用してください。「話者取得」は認証付きの `GET /api/v1/voices` から `id`、`engine`、`name` の一覧を読み取ります。試聴と通常の読み上げでは、選択したエンジンと話者 ID をこの一覧と照合し、`POST /api/v1/synthesis` へ `{"engine":"aivoice2","speaker_id":2000,"text":"こんにちは。"}` のような JSON を送り、返された WAV を再生します。本文は URL に含めません。VOICEVOX への直接接続では引き続き `/speakers`、`/audio_query`、`/synthesis` を使います。
 
 設定変更などで不一致になったときは話者を再取得して選択を確認し、保存し直してください。接続に失敗したらポート、トークン、各エンジンの起動状態を確認します。失敗時に別のエンジンで読み直すことはありません。
 
-Markdown 除去と 400 文字制限を適用し、共通 Hub の A.I.VOICE2 に限り、HTTP 待機時間を抑えるため UTF-16 で最大84単位ずつに分け、順に合成して再生します。共通 Hub の初代と VOICEVOX にはまとめて渡します。A.I.VOICE2 専用の `aivctl.exe serve`（通常は 17862 番）でも再生できます。専用サーバーの識別は認証付き話者一覧が HTTP 404 を返し、`/speakers` にエンジン指定がない場合に限ります。専用サーバーでは UTF-16 で 28 単位を超える文章を `POST /api/v1/script/split` で分割して順に合成します。「読上げ停止」や次の発話で再生が止まります。処理中の HTTP 要求や合成は完了することがありますが、その音声は破棄されます。WAV を返せない VOICEPEAK 体験版は対象外です。
+Markdown 除去と 400 文字制限を適用し、共通 Hub は、HTTP 待機時間を抑えるため UTF-16 で A.I.VOICE2 は最大84単位、VOICEROID2 は最大28単位ずつに分け、順に合成して再生します。共通 Hub の初代と VOICEVOX にはまとめて渡します。A.I.VOICE2 専用の `aivctl.exe serve`（通常は 17862 番）でも再生できます。専用サーバーの識別は認証付き話者一覧が HTTP 404 を返し、`/speakers` にエンジン指定がない場合に限ります。専用サーバーでは UTF-16 で 28 単位を超える文章を `POST /api/v1/script/split` で分割して順に合成します。「読上げ停止」や次の発話で再生が止まります。処理中の HTTP 要求や合成は完了することがありますが、その音声は破棄されます。WAV を返せない VOICEPEAK 体験版は対象外です。
 
 ## Linux 追加 Wayland 環境・IME と画像貼付（`soda-desktop-webview`、`T10.02.wayland-input`）
 - **Sway + IBus/Mozc（純 Wayland、`GDK_BACKEND=wayland`, `GTK_IM_MODULE=ibus`, `DISPLAY` 未設定）**: 実 Sway 1.9 headless 上で `soda-desktop-webview` を起動し、IBus/Mozc のローマ字→漢字変換（`nihon ` → `日本` → `Return` 確定）において preedit 中は PTY へ漏洩せず、確定時に DOM `compositionend`（`日本`）が 1 回だけ発火して `a日本` が単一ペイン・単一 `run_id` へ送信されること、および実 Wayland クリップボード（`wl-copy`）からの PNG 貼付・保存・PTY パス送信・通常閉鎖後のペイン継続を検証済みです（`scripts/smoke_desktop_webview_wayland_input.py`）。

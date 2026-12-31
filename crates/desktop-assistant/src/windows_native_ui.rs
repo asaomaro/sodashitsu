@@ -6352,12 +6352,12 @@ fn redraw_settings() {
         cy += char_sec_h + 12;
 
         // --- Voice / External TTS Section ---
-        let unified = s
-            .voicevox_speakers
-            .iter()
-            .any(|entry| entry.source.unified());
+        let engines = VoiceSource::available_engines(&s.voicevox_speakers);
+        // Keep the fourth engine inside the scrollable card at narrow widths.
+        let columns = if engines.len() > 3 { 2 } else { 3 };
+        let engine_rows = engines.len().div_ceil(columns) as i32;
         let voice_sec_h = if s.draft.voice_enabled && s.draft.voice_engine == "voicevox" {
-            if unified { 250 } else { 210 }
+            210 + 40 * engine_rows
         } else {
             124
         };
@@ -6488,38 +6488,24 @@ fn redraw_settings() {
                     false,
                 );
 
-                let mut r3y = cy + 118;
-                if unified {
-                    for (i, source) in [
-                        VoiceSource::Aivoice1,
-                        VoiceSource::Aivoice2,
-                        VoiceSource::Voicevox,
-                    ]
-                    .into_iter()
-                    .filter(|source| {
-                        s.voicevox_speakers
-                            .iter()
-                            .any(|entry| entry.source == *source)
-                    })
-                    .enumerate()
-                    {
-                        draw_pill(
-                            &mut canvas,
-                            &mut texts,
-                            &mut s.hits,
-                            HitRect {
-                                x: inner_x + 12 + (vw + 6) * i as i32,
-                                y: r3y,
-                                w: vw,
-                                h: 30,
-                            },
-                            source.label(),
-                            SettingsAction::VoiceSource(source),
-                            s.draft.voice_choices.active == Some(source),
-                        );
-                    }
-                    r3y += 40;
+                let engine_width = (inner_w - 24 + 6) / columns as i32 - 6;
+                for (i, source) in engines.into_iter().enumerate() {
+                    draw_pill(
+                        &mut canvas,
+                        &mut texts,
+                        &mut s.hits,
+                        HitRect {
+                            x: inner_x + 12 + (engine_width + 6) * (i % columns) as i32,
+                            y: cy + 118 + 40 * (i / columns) as i32,
+                            w: engine_width,
+                            h: 30,
+                        },
+                        source.label(),
+                        SettingsAction::VoiceSource(source),
+                        s.draft.voice_choices.active == Some(source),
+                    );
                 }
+                let r3y = cy + 118 + 40 * engine_rows;
                 let aw = 34;
                 let sp_prev = HitRect {
                     x: inner_x + 12,
