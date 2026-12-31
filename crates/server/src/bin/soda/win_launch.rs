@@ -90,7 +90,11 @@ fn parse_state_dir(args: &[OsString]) -> Result<PathBuf, &'static str> {
 }
 
 fn extract_first_pane(doc: &Value) -> Option<Uuid> {
-    let workspaces = doc.get("workspaces")?.as_array()?;
+    let workspaces = doc
+        .get("snapshot")
+        .and_then(|s| s.get("workspaces"))
+        .or_else(|| doc.get("workspaces"))?
+        .as_array()?;
     for ws in workspaces {
         if let Some(tabs) = ws.get("tabs").and_then(Value::as_array) {
             for tab in tabs {
