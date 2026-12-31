@@ -7074,10 +7074,38 @@ impl Viewer<'_> {
             .connection
             .pane_labels
             .get(&pane)
-            .and_then(Option::as_deref);
-        match name {
-            Some(name) => format!("{lead}{} {label} — {name}", &pane.simple().to_string()[..8]),
-            None => format!("{lead}{} {label}", &pane.simple().to_string()[..8]),
+            .and_then(Option::as_deref)
+            .filter(|s| !s.trim().is_empty());
+        let osc_title = self
+            .panes
+            .get(&pane)
+            .and_then(|p| p.projection.current())
+            .map(|s| s.header.title().trim())
+            .filter(|s| !s.is_empty());
+        let fallback_cwd = self
+            .connection
+            .graph_metadata()
+            .snapshot()
+            .workspaces
+            .iter()
+            .flat_map(|w| w.tabs.iter())
+            .flat_map(|t| t.panes.iter())
+            .find(|p| p.id == pane)
+            .and_then(|p| p.content.terminal())
+            .map(|(cwd, _)| cwd)
+            .filter(|s| !s.is_empty());
+        if let Some(name) = name {
+            if let Some(title) = osc_title {
+                format!("{name} · {title}")
+            } else {
+                name.to_owned()
+            }
+        } else if let Some(title) = osc_title {
+            title.to_owned()
+        } else if let Some(cwd) = fallback_cwd {
+            cwd.to_owned()
+        } else {
+            format!("{lead}{} {label}", &pane.simple().to_string()[..8])
         }
     }
 

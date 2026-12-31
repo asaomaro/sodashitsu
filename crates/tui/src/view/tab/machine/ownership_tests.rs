@@ -65,7 +65,7 @@ fn packets(target: Target, text: &[u8]) -> [Value; 3] {
 fn signals() -> Signals {
     Signals {
         stop: Stop::new().unwrap(),
-        resize: signal(SignalKind::window_change()).unwrap(),
+        resize: crate::view::ResizeSignal(signal(SignalKind::window_change()).unwrap()),
         quit_prefix: false,
         input: Some(Interactive::new()),
         cycle: None,

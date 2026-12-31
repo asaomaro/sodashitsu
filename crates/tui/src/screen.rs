@@ -78,8 +78,24 @@ pub(crate) fn is_single_pane_tab() -> bool {
     SINGLE_PANE_TAB.load(AtomicOrdering::Relaxed)
 }
 static STATUS_SYMBOLS: AtomicBool = AtomicBool::new(true);
-static PANE_STATUSLINE: AtomicBool = AtomicBool::new(true);
-static SYSTEM_FOOTER: AtomicBool = AtomicBool::new(true);
+static PANE_STATUSLINE: AtomicBool = AtomicBool::new(false);
+static SYSTEM_FOOTER: AtomicBool = AtomicBool::new(false);
+static ONBOARDING_SEEN: AtomicBool = AtomicBool::new(false);
+pub(crate) fn onboarding_seen() -> bool {
+    ensure_tui_state_loaded();
+    ONBOARDING_SEEN.load(AtomicOrdering::Relaxed)
+}
+pub(crate) fn mark_onboarding_seen() {
+    ensure_tui_state_loaded();
+    if !ONBOARDING_SEEN.swap(true, AtomicOrdering::Relaxed) {
+        save_tui_state();
+    }
+}
+pub(crate) fn is_light_theme() -> bool {
+    ensure_tui_state_loaded();
+    let idx = ACTIVE_THEME.load(AtomicOrdering::Relaxed) % THEME_COUNT;
+    matches!(idx, 10..=16 | 18)
+}
 static SPACES_COLLAPSED: AtomicBool = AtomicBool::new(false);
 static AGENTS_COLLAPSED: AtomicBool = AtomicBool::new(false);
 static WORKSPACE_SORT_NAME: AtomicBool = AtomicBool::new(false);
@@ -181,7 +197,7 @@ static COPY_ON_SELECT: AtomicBool = AtomicBool::new(true);
 static CONFIRM_CLOSE: AtomicBool = AtomicBool::new(true);
 static TAB_BAR_BOTTOM: AtomicBool = AtomicBool::new(false);
 static HIDE_TAB_BAR_SINGLE: AtomicBool = AtomicBool::new(false);
-static TAB_BAR_RIGHT_CLOCK: AtomicBool = AtomicBool::new(true);
+static TAB_BAR_RIGHT_CLOCK: AtomicBool = AtomicBool::new(false);
 static FORWARD_BELL: AtomicBool = AtomicBool::new(true);
 static TUI_STATE_LOADED: AtomicBool = AtomicBool::new(false);
 
@@ -329,6 +345,9 @@ fn ensure_tui_state_loaded() {
         if let Some(v) = val.get("agent_sort_priority").and_then(serde_json::Value::as_bool) {
             AGENT_SORT_PRIORITY.store(v, AtomicOrdering::Relaxed);
         }
+        if let Some(v) = val.get("onboarding_seen").and_then(serde_json::Value::as_bool) {
+            ONBOARDING_SEEN.store(v, AtomicOrdering::Relaxed);
+        }
     }
     if let Some(ov_path) = path.parent().map(|p| p.join("tui-theme-overrides.json"))
         && let Ok(bytes) = std::fs::read(ov_path)
@@ -383,6 +402,7 @@ fn save_tui_state() {
         "sidebar_spaces_rows": SPACES_ROWS.load(AtomicOrdering::Relaxed),
         "workspace_sort_name": WORKSPACE_SORT_NAME.load(AtomicOrdering::Relaxed),
         "agent_sort_priority": AGENT_SORT_PRIORITY.load(AtomicOrdering::Relaxed),
+        "onboarding_seen": ONBOARDING_SEEN.load(AtomicOrdering::Relaxed),
     });
     if let Ok(bytes) = serde_json::to_vec(&body) {
         let tmp = path.with_extension("json.tmp");
@@ -1238,6 +1258,17 @@ pub(crate) enum TabBarHit {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+fn tab_bar_x_start(columns: usize) -> usize {
+    if columns >= 80 && sidebar_enabled() {
+        sidebar_width().min(columns.saturating_sub(40)).max(14)
+    } else if columns >= 60 && !sidebar_enabled() {
+        crate::tab_layout::COLLAPSED_SIDEBAR_WIDTH
+    } else {
+        0
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn tab_bar_hit(
     columns: usize,
     chrome: &TabBarChrome<'_>,
@@ -1253,27 +1284,23 @@ pub(crate) fn tab_bar_hit(
         }
         return None;
     }
-    let mut used = 0usize;
-    if columns >= 60 && columns < 80 && !sidebar_enabled() {
-        // Collapsed 3-col strip has its own `»` button; only narrow screens put `»` in tab bar.
+    let x_start = tab_bar_x_start(columns);
+    if x < x_start {
+        return None;
     }
+    let local_x = x - x_start;
+    let bar_cols = columns.saturating_sub(x_start);
+    let mut used = 0usize;
     if let Some(mode) = chrome.mode_badge {
         let badge = format!(" {mode} ");
         let badge_w = width_of(&badge);
-        if columns >= badge_w + 6 {
+        if bar_cols >= badge_w + 6 {
             used += badge_w + 1;
         }
     } else if chrome.zoomed {
         let badge_w = width_of(" ZOOM ");
-        if columns >= badge_w + 6 {
+        if bar_cols >= badge_w + 6 {
             used += badge_w + 1;
-        }
-    }
-    if !chrome.workspace_label.is_empty() && used + 6 < columns {
-        let ws_text = format!("[{}] ", chrome.workspace_label);
-        let ws_w = width_of(&ws_text);
-        if used + ws_w + 8 < columns {
-            used += ws_w;
         }
     }
     let clock_str = if TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed) {
@@ -1281,37 +1308,25 @@ pub(crate) fn tab_bar_hit(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        // UTC+9 fallback if localtime unavailable; use chrono/jiff-free HH:MM from TZ or UTC
         let mins = (secs / 60) % (24 * 60);
         format!(" {:02}:{:02} ", mins / 60, mins % 60)
     } else {
         String::new()
     };
-    let right_text = if chrome.status.is_empty() {
-        if clock_str.is_empty() {
-            " Ctrl-B ? ヘルプ ".to_owned()
-        } else {
-            format!(" Ctrl-B ? ヘルプ │{clock_str}")
-        }
-    } else if clock_str.is_empty() {
-        format!(" {} ", chrome.status)
-    } else {
-        format!(" {} │{clock_str}", chrome.status)
-    };
-    let right_budget = (columns / 3).min(width_of(&right_text));
-    let mut right_start = columns.saturating_sub(right_budget + 1);
+    let right_budget = width_of(&clock_str);
+    let mut right_start = bar_cols.saturating_sub(right_budget + 1);
     let add_view_label = "[ ＋作業ビュー ]";
     let add_view_w = width_of(add_view_label);
-    if right_start.saturating_sub(used) >= add_view_w + 20 {
+    if right_start.saturating_sub(used) >= add_view_w + 12 {
         let vx = right_start.saturating_sub(add_view_w + 1);
-        if x >= vx && x < vx + add_view_w {
+        if local_x >= vx && local_x < vx + add_view_w {
             return Some(TabBarHit::AddView);
         }
         right_start = vx;
     }
     let first = chrome.tab_scroll.min(chrome.tabs.len().saturating_sub(1));
     if first > 0 {
-        if x >= used && x < used + 2 {
+        if local_x >= used && local_x < used + 2 {
             return Some(TabBarHit::ScrollLeft);
         }
         used += 2;
@@ -1319,24 +1334,29 @@ pub(crate) fn tab_bar_hit(
     let tab_limit = right_start.saturating_sub(5);
     let mut overflow_right = false;
     for (idx, (tab_id, label)) in chrome.tabs.iter().enumerate().skip(first) {
-        let item = format!(" {}:{} ", idx + 1, label);
+        let num = (idx + 1).to_string();
+        let item = if label == &num {
+            format!(" {label} ")
+        } else {
+            format!(" {num}:{label} ")
+        };
         let w = width_of(&item);
         if used + w > tab_limit {
             overflow_right = true;
             break;
         }
-        if x >= used && x < used + w {
+        if local_x >= used && local_x < used + w {
             return Some(TabBarHit::Tab(*tab_id));
         }
         used += w;
     }
     if overflow_right {
-        if x >= used && x < used + 2 {
+        if local_x >= used && local_x < used + 2 {
             return Some(TabBarHit::ScrollRight);
         }
         used += 2;
     }
-    if used + 3 <= right_start && x >= used && x < used + 3 {
+    if used + 3 <= right_start && local_x >= used && local_x < used + 3 {
         return Some(TabBarHit::AddTab);
     }
     None
@@ -1429,45 +1449,23 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
         }
     }
 
-    // Workspace pill
-    if !chrome.workspace_label.is_empty() && used + 6 < columns {
-        let ws_text = format!("[{}] ", chrome.workspace_label);
-        let ws_w = width_of(&ws_text);
-        if used + ws_w + 8 < columns {
-            output.push_str(pal.idle_fg);
-            output.push_str(&ws_text);
-            used += ws_w;
-        }
-    }
-
-    // Right-side status / hint budget
+    // Right-side status / hint budget (TS `tabBar.ts`: clean `[ ＋作業ビュー ]` + optional clock)
     let clock_str = if TAB_BAR_RIGHT_CLOCK.load(AtomicOrdering::Relaxed) {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        // UTC+9 fallback if localtime unavailable; use chrono/jiff-free HH:MM from TZ or UTC
         let mins = (secs / 60) % (24 * 60);
         format!(" {:02}:{:02} ", mins / 60, mins % 60)
     } else {
         String::new()
     };
-    let right_text = if chrome.status.is_empty() {
-        if clock_str.is_empty() {
-            " Ctrl-B ? ヘルプ ".to_owned()
-        } else {
-            format!(" Ctrl-B ? ヘルプ │{clock_str}")
-        }
-    } else if clock_str.is_empty() {
-        format!(" {} ", chrome.status)
-    } else {
-        format!(" {} │{clock_str}", chrome.status)
-    };
-    let right_budget = (columns / 3).min(width_of(&right_text));
+    let right_text = clock_str;
+    let right_budget = width_of(&right_text);
     let mut right_start = columns.saturating_sub(right_budget + 1);
     let add_view_label = "[ ＋作業ビュー ]";
     let add_view_w = width_of(add_view_label);
-    let show_add_view = right_start.saturating_sub(used) >= add_view_w + 20;
+    let show_add_view = right_start.saturating_sub(used) >= add_view_w + 12;
     if show_add_view {
         right_start = right_start.saturating_sub(add_view_w + 1);
     }
@@ -1486,7 +1484,12 @@ fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &Tab
     let mut overflow_right = false;
     // Horizontal tab strip (matching TS `tabBar.ts`)
     for (idx, (tab_id, label)) in chrome.tabs.iter().enumerate().skip(first) {
-        let item = format!(" {}:{} ", idx + 1, label);
+        let num = (idx + 1).to_string();
+        let item = if label == &num {
+            format!(" {label} ")
+        } else {
+            format!(" {num}:{label} ")
+        };
         let w = width_of(&item);
         if used + w > tab_limit {
             overflow_right = true;
@@ -1630,20 +1633,24 @@ pub(crate) fn clear_and_tab_bar_chrome(
     } else {
         let _ = write!(output, "\x1b[0m{}{}\x1b[H", pal.bg, pal.fg);
     }
-    position(&mut output, 0, 0);
-    write_styled_tab_bar_chrome(&mut output, size.columns, chrome);
+    let x_start = tab_bar_x_start(size.columns);
+    position(&mut output, x_start, 0);
+    write_styled_tab_bar_chrome(&mut output, size.columns.saturating_sub(x_start), chrome);
     output
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn refresh_tab_bar_chrome(size: Size, chrome: &TabBarChrome<'_>) -> String {
-    let mut output = String::from("\x1b7\x1b[0m\x1b[1;1H\x1b[2K");
+    let x_start = tab_bar_x_start(size.columns);
+    let mut output = String::from("\x1b7\x1b[0m");
     write_window_title_if_changed(
         &mut output,
         chrome.workspace_label,
         HAS_WAITING_NOTIFICATIONS.load(AtomicOrdering::Relaxed),
     );
-    write_styled_tab_bar_chrome(&mut output, size.columns, chrome);
+    position(&mut output, x_start, 0);
+    output.push_str("\x1b[K");
+    write_styled_tab_bar_chrome(&mut output, size.columns.saturating_sub(x_start), chrome);
     output.push_str("\x1b8");
     output
 }
@@ -2402,10 +2409,13 @@ pub(crate) fn paint_sidebar(
                 }
             }
         } else if area.height >= 8 && r == area.height - 2 {
-            // Footer controls matching TS `sidebar.ts:311-320`: ` ＋新規  ⋯     🔔0`
+            // Footer controls matching TS `sidebar.ts:311-320`: ` ＋新規 ⋯   暗 🔔 0`
             output.push_str(pal.menu_bg);
             output.push_str(pal.fg);
-            let bell = if inner_w >= 16 {
+            let mode_glyph = if is_light_theme() { "明" } else { "暗" };
+            let bell = if inner_w >= 20 {
+                format!("{mode_glyph} 🔔 {notification_count}")
+            } else if inner_w >= 16 {
                 format!("🔔{notification_count}")
             } else {
                 "🔔".into()

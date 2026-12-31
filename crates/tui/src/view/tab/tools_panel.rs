@@ -31,6 +31,7 @@ struct GotoEntry {
     workspace_label: String,
     tab_label: String,
     pane_label: String,
+    cwd: String,
     tab_id: Uuid,
     pane_id: Uuid,
     state: Option<crate::screen::AgentDisplayState>,
@@ -215,7 +216,9 @@ impl PanelState {
     fn handle_key(&mut self, key: ToolsPanelKey) -> bool {
         match key {
             ToolsPanelKey::Cancel => {
-                if self.kind == ToolsPanelKind::Help && (!self.filter.is_empty() || self.help_searching) {
+                if self.kind == ToolsPanelKind::Help
+                    && (!self.filter.is_empty() || self.help_searching)
+                {
                     self.help_searching = false;
                     self.filter.clear();
                     self.lines = help_lines();
@@ -296,12 +299,14 @@ impl PanelState {
                             return false;
                         }
                         b"b" if !self.goto_searching => {
-                            self.goto_state_filter = Some(crate::screen::AgentDisplayState::Blocked);
+                            self.goto_state_filter =
+                                Some(crate::screen::AgentDisplayState::Blocked);
                             self.selected = 0;
                             return false;
                         }
                         b"w" if !self.goto_searching => {
-                            self.goto_state_filter = Some(crate::screen::AgentDisplayState::Working);
+                            self.goto_state_filter =
+                                Some(crate::screen::AgentDisplayState::Working);
                             self.selected = 0;
                             return false;
                         }
@@ -445,13 +450,15 @@ impl PanelState {
                         }
                     }
                     b"\x1b[D" | b"\x1bOD" | b"h" if self.kind == ToolsPanelKind::Settings => {
-                        self.settings_section = (self.settings_section + SETTINGS_SECTIONS.len() - 1)
+                        self.settings_section = (self.settings_section + SETTINGS_SECTIONS.len()
+                            - 1)
                             % SETTINGS_SECTIONS.len();
                         self.selected = 0;
                         self.scroll = 0;
                     }
                     b"\x1b[C" | b"\x1bOC" | b"l" if self.kind == ToolsPanelKind::Settings => {
-                        self.settings_section = (self.settings_section + 1) % SETTINGS_SECTIONS.len();
+                        self.settings_section =
+                            (self.settings_section + 1) % SETTINGS_SECTIONS.len();
                         self.selected = 0;
                         self.scroll = 0;
                     }
@@ -473,8 +480,10 @@ impl PanelState {
                         self.scroll = self.scroll.saturating_add(10);
                     }
                     b"\r" | b"\n" | b" " if self.kind == ToolsPanelKind::Settings => {
-                        self.pending_action =
-                            Some(PendingAction::ToggleSetting(self.settings_section, self.selected));
+                        self.pending_action = Some(PendingAction::ToggleSetting(
+                            self.settings_section,
+                            self.selected,
+                        ));
                         self.notice = "設定を更新中...".into();
                     }
                     b"\r" | b"\n" | b" " if self.kind == ToolsPanelKind::Extensions => {
@@ -501,11 +510,7 @@ impl PanelState {
 
     /// Handle mouse clicks/scroll inside ToolsPanel (left sidebar switcher, top panel tabs,
     /// body rows, and mouse wheel). Returns `true` when the overlay should close.
-    fn handle_mouse(
-        &mut self,
-        mouse: crate::input::scrollback::OuterMouse,
-        size: Size,
-    ) -> bool {
+    fn handle_mouse(&mut self, mouse: crate::input::scrollback::OuterMouse, size: Size) -> bool {
         use crate::input::scrollback::MouseKind;
         let (sidebar, main, _) = crate::tab_layout::chrome_regions(size);
         if mouse.kind == MouseKind::Wheel && matches!(mouse.button, 64 | 65) {
@@ -721,24 +726,51 @@ impl PanelState {
             let filter_bar = format!(
                 "{} {} {} {} {}",
                 chip(self.goto_state_filter.is_none(), "a:全て"),
-                chip(self.goto_state_filter == Some(AgentDisplayState::Blocked), "b:承認待ち"),
-                chip(self.goto_state_filter == Some(AgentDisplayState::Working), "w:作業中"),
-                chip(self.goto_state_filter == Some(AgentDisplayState::Done), "d:完了"),
-                chip(self.goto_state_filter == Some(AgentDisplayState::Idle), "i:待機"),
+                chip(
+                    self.goto_state_filter == Some(AgentDisplayState::Blocked),
+                    "b:承認待ち"
+                ),
+                chip(
+                    self.goto_state_filter == Some(AgentDisplayState::Working),
+                    "w:作業中"
+                ),
+                chip(
+                    self.goto_state_filter == Some(AgentDisplayState::Done),
+                    "d:完了"
+                ),
+                chip(
+                    self.goto_state_filter == Some(AgentDisplayState::Idle),
+                    "i:待機"
+                ),
             );
             let search_line = if self.goto_searching {
-                format!("検索(/): {}_", self.filter)
+                format!("/ {}_", self.filter)
             } else if self.filter.is_empty() {
-                "検索: / を押して入力".to_owned()
+                "/ で絞り込み・b/w/i/d で状態・a で解除".to_owned()
             } else {
-                format!("検索: {} (/ で編集・Esc で解除)", self.filter)
+                format!("/ {} (Esc で解除)", self.filter)
             };
-            let mut v = vec![filter_bar, search_line, String::new()];
+            let mut v = vec![search_line, filter_bar, String::new()];
             let filtered = self.filtered_goto();
             if filtered.is_empty() {
                 v.push("該当するタブ・ペインがありません。".into());
             } else {
+                let mut last_ws = String::new();
+                let mut last_tab: Option<Uuid> = None;
                 for (i, e) in filtered.iter().enumerate() {
+                    if e.workspace_label != last_ws {
+                        v.push(format!("  {}", e.workspace_label));
+                        last_ws = e.workspace_label.clone();
+                        last_tab = None;
+                    }
+                    if last_tab != Some(e.tab_id) {
+                        let tab_panes = filtered
+                            .iter()
+                            .filter(|x| x.tab_id == e.tab_id)
+                            .count();
+                        v.push(format!("    {}  ({tab_panes} pane)", e.tab_label));
+                        last_tab = Some(e.tab_id);
+                    }
                     let marker = if i == self.selected { ">" } else { " " };
                     let glyph = match e.state {
                         Some(AgentDisplayState::Blocked) => "!",
@@ -748,28 +780,17 @@ impl PanelState {
                         Some(AgentDisplayState::Unknown) => "·",
                         None => " ",
                     };
-                    v.push(format!(
-                        "{marker} {glyph} [{}] {} / {}",
-                        e.workspace_label, e.tab_label, e.pane_label
-                    ));
+                    if e.cwd.is_empty() {
+                        v.push(format!("{marker}     {glyph} {}", e.pane_label));
+                    } else {
+                        v.push(format!("{marker}     {glyph} {}  {}", e.pane_label, e.cwd));
+                    }
                 }
             }
             v
         } else if self.kind == ToolsPanelKind::Settings {
             let on_off = |b: bool| if b { "ON " } else { "OFF" };
             let cur_pal = crate::screen::current_palette();
-            let section_bar: String = SETTINGS_SECTIONS
-                .iter()
-                .enumerate()
-                .map(|(i, s)| {
-                    if i == self.settings_section {
-                        format!("[{s}]")
-                    } else {
-                        format!(" {s} ")
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
             let rows_spec: Vec<String> = match self.settings_section % SETTINGS_SECTIONS.len() {
                 0 => vec![
                     format!(
@@ -807,7 +828,11 @@ impl PanelState {
                     ),
                     format!(
                         "タブバー位置 (上/下):         [{}]",
-                        if crate::screen::tab_bar_bottom_enabled() { "下" } else { "上" }
+                        if crate::screen::tab_bar_bottom_enabled() {
+                            "下"
+                        } else {
+                            "上"
+                        }
                     ),
                     format!(
                         "単一タブ時にタブバーを隠す:   [{}]",
@@ -830,30 +855,90 @@ impl PanelState {
                     v
                 }
                 2 => vec![
-                    format!("画面内トースト通知:           [{}]", on_off(crate::screen::notify_toast_enabled())),
-                    format!("デスクトップ通知:             [{}]", on_off(crate::screen::notify_desktop_enabled())),
-                    format!("通知サウンド:                 [{}]", on_off(crate::screen::notify_sound_enabled())),
-                    format!("マウス選択時に自動コピー:     [{}]", on_off(crate::screen::copy_on_select_enabled())),
-                    format!("閉じる前に確認する:           [{}]", on_off(crate::screen::confirm_close_enabled())),
-                    format!("ペインのベル転送 (forwardBell):[{}]", on_off(crate::screen::forward_bell_enabled())),
+                    format!(
+                        "画面内トースト通知:           [{}]",
+                        on_off(crate::screen::notify_toast_enabled())
+                    ),
+                    format!(
+                        "デスクトップ通知:             [{}]",
+                        on_off(crate::screen::notify_desktop_enabled())
+                    ),
+                    format!(
+                        "通知サウンド:                 [{}]",
+                        on_off(crate::screen::notify_sound_enabled())
+                    ),
+                    format!(
+                        "マウス選択時に自動コピー:     [{}]",
+                        on_off(crate::screen::copy_on_select_enabled())
+                    ),
+                    format!(
+                        "閉じる前に確認する:           [{}]",
+                        on_off(crate::screen::confirm_close_enabled())
+                    ),
+                    format!(
+                        "ペインのベル転送 (forwardBell):[{}]",
+                        on_off(crate::screen::forward_bell_enabled())
+                    ),
                 ],
                 3 => vec![
-                    format!("デスクトップ共有 有効:        [{}]", on_off(self.settings.desktop_enabled)),
-                    format!("マウス・キーボード入力許可:   [{}]", on_off(self.settings.desktop_allow_input)),
-                    format!("管理者権限ウィンドウ操作:     [{}]", on_off(self.settings.desktop_allow_elevated)),
-                    format!("マルチモニター切替:           [{}]", on_off(self.settings.desktop_allow_monitors)),
-                    format!("仮想ディスプレイ:             [{}]", on_off(self.settings.desktop_allow_virtual_display)),
-                    format!("マイク音声転送:               [{}]", on_off(self.settings.desktop_allow_microphone)),
-                    format!("システム音声転送:             [{}]", on_off(self.settings.desktop_allow_system_audio)),
-                    format!("クリップボード同期:           [{}]", on_off(self.settings.desktop_allow_clipboard)),
-                    format!("解像度リサイズ許可:           [{}]", on_off(self.settings.desktop_allow_display_resize)),
-                    format!("ロック解除許可:               [{}]", on_off(self.settings.desktop_allow_unlock)),
-                    format!("リモートデスクトップ認証必須: [{}]", on_off(self.settings.endpoint_required)),
+                    format!(
+                        "デスクトップ共有 有効:        [{}]",
+                        on_off(self.settings.desktop_enabled)
+                    ),
+                    format!(
+                        "マウス・キーボード入力許可:   [{}]",
+                        on_off(self.settings.desktop_allow_input)
+                    ),
+                    format!(
+                        "管理者権限ウィンドウ操作:     [{}]",
+                        on_off(self.settings.desktop_allow_elevated)
+                    ),
+                    format!(
+                        "マルチモニター切替:           [{}]",
+                        on_off(self.settings.desktop_allow_monitors)
+                    ),
+                    format!(
+                        "仮想ディスプレイ:             [{}]",
+                        on_off(self.settings.desktop_allow_virtual_display)
+                    ),
+                    format!(
+                        "マイク音声転送:               [{}]",
+                        on_off(self.settings.desktop_allow_microphone)
+                    ),
+                    format!(
+                        "システム音声転送:             [{}]",
+                        on_off(self.settings.desktop_allow_system_audio)
+                    ),
+                    format!(
+                        "クリップボード同期:           [{}]",
+                        on_off(self.settings.desktop_allow_clipboard)
+                    ),
+                    format!(
+                        "解像度リサイズ許可:           [{}]",
+                        on_off(self.settings.desktop_allow_display_resize)
+                    ),
+                    format!(
+                        "ロック解除許可:               [{}]",
+                        on_off(self.settings.desktop_allow_unlock)
+                    ),
+                    format!(
+                        "リモートデスクトップ認証必須: [{}]",
+                        on_off(self.settings.endpoint_required)
+                    ),
                 ],
                 4 => vec![
-                    format!("VS Code 端末共有 有効:        [{}]", on_off(self.settings.vscode_enabled)),
-                    format!("VS Code 端末共有 入力許可:    [{}]", on_off(self.settings.vscode_allow_input)),
-                    format!("VS Code 端末共有 自動fit:     [{}]", on_off(self.settings.vscode_allow_fit)),
+                    format!(
+                        "VS Code 端末共有 有効:        [{}]",
+                        on_off(self.settings.vscode_enabled)
+                    ),
+                    format!(
+                        "VS Code 端末共有 入力許可:    [{}]",
+                        on_off(self.settings.vscode_allow_input)
+                    ),
+                    format!(
+                        "VS Code 端末共有 自動fit:     [{}]",
+                        on_off(self.settings.vscode_allow_fit)
+                    ),
                 ],
                 _ => {
                     let mut rows = vec![
@@ -864,7 +949,11 @@ impl PanelState {
                         format!(
                             "デスクトップアシスタント:         [{}] (対応: {})",
                             on_off(self.settings.assistant_enabled),
-                            if self.settings.assistant_supported { "あり" } else { "なし" }
+                            if self.settings.assistant_supported {
+                                "あり"
+                            } else {
+                                "なし"
+                            }
                         ),
                     ];
                     const HOOK_LABELS: [(&str, &str); 7] = [
@@ -894,17 +983,43 @@ impl PanelState {
                     rows
                 }
             };
-            let mut v = vec![
-                format!("セクション (←/→・h/l): {section_bar}"),
-                String::new(),
-            ];
-            for (i, text) in rows_spec.iter().enumerate() {
-                let marker = if i == self.selected { ">" } else { " " };
-                v.push(format!("{marker} {text}"));
-            }
+            // 2-column Settings layout matching TypeScript `SettingsDialog.ts`:
+            // Left 20-col section list │ Right items list
+            let mut right_rows: Vec<String> = rows_spec
+                .iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let marker = if i == self.selected { ">" } else { " " };
+                    format!("{marker} {text}")
+                })
+                .collect();
             if !self.lines.is_empty() {
-                v.push(String::new());
-                v.extend(self.lines.iter().cloned());
+                right_rows.push(String::new());
+                right_rows.extend(self.lines.iter().cloned());
+            }
+            let total_rows = SETTINGS_SECTIONS.len().max(right_rows.len());
+            let mut v = Vec::with_capacity(total_rows);
+            let left_w = 20usize;
+            for r in 0..total_rows {
+                let left_raw = SETTINGS_SECTIONS
+                    .get(r)
+                    .map(|s| {
+                        if r == self.settings_section {
+                            format!("▸ {s}")
+                        } else {
+                            format!("  {s}")
+                        }
+                    })
+                    .unwrap_or_default();
+                let left_clipped = clip_display_width(&left_raw, left_w);
+                let left_pad = left_w.saturating_sub(display_width(&left_clipped));
+                let right = right_rows.get(r).map(String::as_str).unwrap_or("");
+                let lead = if right.starts_with("> ") { "> " } else { "  " };
+                let right_body = right.strip_prefix("> ").or_else(|| right.strip_prefix("  ")).unwrap_or(right);
+                v.push(format!(
+                    "{lead}{left_clipped}{} │ {right_body}",
+                    " ".repeat(left_pad)
+                ));
             }
             v
         } else if self.kind == ToolsPanelKind::Extensions {
@@ -986,7 +1101,11 @@ impl PanelState {
                 let _ = write!(
                     out,
                     "{}{sb_ch}",
-                    if sb_ch == '█' { accent_fg } else { pal.border_fg }
+                    if sb_ch == '█' {
+                        accent_fg
+                    } else {
+                        pal.border_fg
+                    }
                 );
             }
             let _ = write!(out, " {accent_fg}│");
@@ -1100,7 +1219,8 @@ fn help_lines() -> Vec<String> {
         "  ペイン上辺ドラッグ  別ペインの端(30%)へ分割移動 / 中央で入替 / タブ・WSへ移動".into(),
         "  タブバードラッグ    タブ並べ替え (タブバー上でホイール: 前後タブ切替)".into(),
         "  サイドバー右端      ドラッグで幅変更 / ダブルクリックで初期幅へリセット".into(),
-        "  右クリック          コンテキストメニュー (Shift+右クリックでアプリ転送をバイパス)".into(),
+        "  右クリック          コンテキストメニュー (Shift+右クリックでアプリ転送をバイパス)"
+            .into(),
         String::new(),
         "[コピーモード (Ctrl-B [)]".into(),
         "  h/j/k/l, w/b/e, W/B/E, {/}, 0/^/$, g/G, Ctrl-u/d/f  カーソル移動".into(),
@@ -1111,7 +1231,8 @@ fn help_lines() -> Vec<String> {
         "  Ctrl-B g            クイック移動 (Goto: a/b/w/d/i 状態絞込・/ 検索)".into(),
         "  Ctrl-B o / O        待機中エージェント・通知一覧へジャンプ".into(),
         "  Ctrl-B r            リサイズモード (h/j/k/l でペイン分割比率を調整)".into(),
-        "  Ctrl-B e            ナビゲートモード (↑↓ WS移動 / h/j/k/l ペイン移動 / b サイドバー)".into(),
+        "  Ctrl-B e            ナビゲートモード (↑↓ WS移動 / h/j/k/l ペイン移動 / b サイドバー)"
+            .into(),
         "  Ctrl-B R            システムリソース監視 (CPU / メモリ / 負荷)".into(),
         "  Ctrl-B $            エージェント利用状況・コスト".into(),
         "  Ctrl-B s            設定画面 (外観・テーマ・通知・共有・連携)".into(),
@@ -1280,10 +1401,18 @@ async fn fetch_panel(
                                                 .filter(|s| !s.is_empty())
                                                 .unwrap_or("terminal")
                                                 .to_owned();
+                                            let cwd = p
+                                                .get("content")
+                                                .and_then(|c| c.get("cwd"))
+                                                .and_then(Value::as_str)
+                                                .or_else(|| ws.get("cwd").and_then(Value::as_str))
+                                                .unwrap_or("")
+                                                .to_owned();
                                             entries.push(GotoEntry {
                                                 workspace_label: ws_label.clone(),
                                                 tab_label: tab_label.clone(),
                                                 pane_label,
+                                                cwd,
                                                 tab_id,
                                                 pane_id,
                                                 state: pane_states.get(&pane_id).copied(),
@@ -1367,7 +1496,12 @@ async fn fetch_panel(
                     let bar = |pct: f64| -> String {
                         let clamped = pct.clamp(0.0, 100.0);
                         let filled = ((clamped / 10.0).round() as usize).min(10);
-                        format!("[{}{}] {:>5.1}%", "█".repeat(filled), "░".repeat(10 - filled), clamped)
+                        format!(
+                            "[{}{}] {:>5.1}%",
+                            "█".repeat(filled),
+                            "░".repeat(10 - filled),
+                            clamped
+                        )
                     };
                     if let Some(entries) = val
                         .get("panes")
@@ -1379,17 +1513,35 @@ async fn fetch_panel(
                             lines.push("稼働中のエージェント利用状況はまだありません。".into());
                         }
                         for entry in entries {
-                            let kind_str = entry.get("kind").and_then(Value::as_str).unwrap_or("agent");
+                            let kind_str =
+                                entry.get("kind").and_then(Value::as_str).unwrap_or("agent");
                             let model = entry.get("model").and_then(Value::as_str).unwrap_or("-");
-                            let in_tok = entry.get("inputTokens").or_else(|| entry.get("input_tokens")).and_then(Value::as_u64).unwrap_or(0);
-                            let out_tok = entry.get("outputTokens").or_else(|| entry.get("output_tokens")).and_then(Value::as_u64).unwrap_or(0);
-                            let cost = entry.get("costUsd").or_else(|| entry.get("cost_usd")).and_then(Value::as_f64);
+                            let in_tok = entry
+                                .get("inputTokens")
+                                .or_else(|| entry.get("input_tokens"))
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0);
+                            let out_tok = entry
+                                .get("outputTokens")
+                                .or_else(|| entry.get("output_tokens"))
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0);
+                            let cost = entry
+                                .get("costUsd")
+                                .or_else(|| entry.get("cost_usd"))
+                                .and_then(Value::as_f64);
                             lines.push(format!("● {kind_str}  model: {model}"));
-                            if let Some(pct) = entry.get("contextPercent").or_else(|| entry.get("context_percent")).and_then(Value::as_f64) {
+                            if let Some(pct) = entry
+                                .get("contextPercent")
+                                .or_else(|| entry.get("context_percent"))
+                                .and_then(Value::as_f64)
+                            {
                                 lines.push(format!("    context: {}", bar(pct)));
                             }
-                            let cost_str = cost.map(|c| format!("  cost: ${c:.4}")).unwrap_or_default();
-                            lines.push(format!("    tokens: in={in_tok} / out={out_tok}{cost_str}"));
+                            let cost_str =
+                                cost.map(|c| format!("  cost: ${c:.4}")).unwrap_or_default();
+                            lines
+                                .push(format!("    tokens: in={in_tok} / out={out_tok}{cost_str}"));
                             lines.push(String::new());
                         }
                     } else if let Some(obj) = val.as_object() {
@@ -1491,9 +1643,11 @@ async fn fetch_panel(
                 .await
                 && let Some(agents) = val.get("agents")
             {
-                for (i, key) in ["claude", "codex", "copilot", "agy", "muse", "grok", "cursor"]
-                    .iter()
-                    .enumerate()
+                for (i, key) in [
+                    "claude", "codex", "copilot", "agy", "muse", "grok", "cursor",
+                ]
+                .iter()
+                .enumerate()
                 {
                     let st = agents
                         .get(*key)
@@ -1508,7 +1662,10 @@ async fn fetch_panel(
                 .api_json(Method::GET, "/api/v1/desktop-settings", &session, None)
                 .await
             {
-                let ds = val.get("settings").unwrap_or(&val);
+                let ds = val
+                    .get("policy")
+                    .or_else(|| val.get("settings"))
+                    .unwrap_or(&val);
                 let b = |k: &str| ds.get(k).and_then(Value::as_bool).unwrap_or(false);
                 settings.desktop_enabled = b("enabled");
                 settings.desktop_allow_input = b("allowInput");
@@ -1516,7 +1673,7 @@ async fn fetch_panel(
                 settings.desktop_allow_monitors = b("allowMonitors");
                 settings.desktop_allow_virtual_display = b("allowVirtualDisplay");
                 settings.desktop_allow_microphone = b("allowMicrophone");
-                settings.desktop_allow_system_audio = b("allowSystemAudio");
+                settings.desktop_allow_system_audio = b("allowAudio") || b("allowSystemAudio");
                 settings.desktop_allow_clipboard = b("allowClipboard");
                 settings.desktop_allow_display_resize = b("allowDisplayResize");
                 settings.desktop_allow_unlock = b("allowUnlock");
@@ -1548,13 +1705,20 @@ async fn fetch_panel(
                         .and_then(Value::as_array)
                         .or_else(|| val.as_array());
                     if let Some(arr) = sessions {
-                        lines.push(format!("[検出されたエージェントセッション: {} 件]", arr.len()));
+                        lines.push(format!(
+                            "[検出されたエージェントセッション: {} 件]",
+                            arr.len()
+                        ));
                         if arr.is_empty() {
                             lines.push("  (アクティブなエージェントセッションはありません)".into());
                         }
                         for item in arr {
-                            let kind_str = item.get("kind").and_then(Value::as_str).unwrap_or("agent");
-                            let st = item.get("state").and_then(Value::as_str).unwrap_or("unknown");
+                            let kind_str =
+                                item.get("kind").and_then(Value::as_str).unwrap_or("agent");
+                            let st = item
+                                .get("state")
+                                .and_then(Value::as_str)
+                                .unwrap_or("unknown");
                             let glyph = match st {
                                 "blocked" => "!",
                                 "working" => "⠋",
@@ -1573,7 +1737,9 @@ async fn fetch_panel(
                             } else {
                                 format!("  [{model}]")
                             };
-                            lines.push(format!("  {glyph} {kind_str} ({st}){model_part}  id: {sid}"));
+                            lines.push(format!(
+                                "  {glyph} {kind_str} ({st}){model_part}  id: {sid}"
+                            ));
                             if let Some(summary) = item.get("summary").and_then(Value::as_str)
                                 && !summary.is_empty()
                             {
@@ -1752,9 +1918,7 @@ pub(super) enum OverlayScreen {
 
 enum ToolsOutcome {
     Exit(Exit),
-    ResumeTab {
-        jump_target: Option<(Uuid, Uuid)>,
-    },
+    ResumeTab { jump_target: Option<(Uuid, Uuid)> },
     OpenGraph,
 }
 
@@ -1884,257 +2048,347 @@ impl Viewer<'_> {
                 let session = self.session.to_owned();
                 match action {
                     PendingAction::ToggleSetting(section, idx) => {
-                        let res: Result<&str, String> = match (section % SETTINGS_SECTIONS.len(), idx) {
-                            (0, 0) | (1, 0) => {
-                                let on = crate::screen::toggle_transparent_bg();
-                                state.notice = if on {
-                                    "背景透過を ON にしました".into()
-                                } else {
-                                    "背景透過を OFF にしました".into()
-                                };
-                                Ok("")
-                            }
-                            (0, 1) => {
-                                let name = crate::screen::cycle_theme();
-                                state.notice = format!("TUI テーマを {name} へ切り替えました");
-                                Ok("")
-                            }
-                            (0, 2) => {
-                                let mode = crate::screen::cycle_color_mode();
-                                state.notice = format!("色の出し方を {mode} へ切り替えました");
-                                Ok("")
-                            }
-                            (0, 3) => {
-                                let on = crate::screen::toggle_sidebar();
-                                state.notice = if on {
-                                    "左サイドバーを展開表示にしました".into()
-                                } else {
-                                    "左サイドバーを折りたたみ表示にしました".into()
-                                };
-                                Ok("")
-                            }
-                            (0, 4) => {
-                                let mode = crate::screen::cycle_pane_borders_mode();
-                                state.notice = format!(
-                                    "ペイン枠表示を {} へ切り替えました",
-                                    crate::screen::pane_borders_label(mode)
-                                );
-                                Ok("")
-                            }
-                            (0, 5) => {
-                                let on = crate::screen::toggle_pane_gaps();
-                                state.notice = format!(
-                                    "ペイン間の隙間を {} にしました",
-                                    if on { "ON" } else { "OFF" }
-                                );
-                                Ok("")
-                            }
-                            (0, 6) => {
-                                let on = crate::screen::toggle_status_symbols();
-                                state.notice = format!(
-                                    "状態記号表示を {} にしました",
-                                    if on { "ON" } else { "OFF" }
-                                );
-                                Ok("")
-                            }
-                            (0, 7) => {
-                                let on = crate::screen::toggle_pane_statusline();
-                                state.notice = format!(
-                                    "ペインステータスラインを {} にしました",
-                                    if on { "ON" } else { "OFF" }
-                                );
-                                Ok("")
-                            }
-                            (0, 8) => {
-                                let on = crate::screen::toggle_system_footer();
-                                state.notice = format!(
-                                    "システムフッターを {} にしました",
-                                    if on { "ON" } else { "OFF" }
-                                );
-                                Ok("")
-                            }
-                            (0, 9) => {
-                                let bottom = crate::screen::toggle_tab_bar_bottom();
-                                state.notice = format!(
-                                    "タブバー位置を {} にしました",
-                                    if bottom { "下" } else { "上" }
-                                );
-                                Ok("")
-                            }
-                            (0, 10) => {
-                                let on = crate::screen::toggle_hide_tab_bar_single();
-                                state.notice = format!(
-                                    "単一タブ時のタブバー非表示を {} にしました",
-                                    if on { "ON" } else { "OFF" }
-                                );
-                                Ok("")
-                            }
-                            (0, _) => {
-                                let on = crate::screen::toggle_tab_bar_right_clock();
-                                state.notice = format!(
-                                    "タブバー右端の時計を {} にしました",
-                                    if on { "ON" } else { "OFF" }
-                                );
-                                Ok("")
-                            }
-                            (1, theme_row) => {
-                                if let Some((id, _)) = THEME_IDS.get(theme_row.saturating_sub(1))
-                                    && let Some(name) = crate::screen::set_theme_by_name(id)
-                                {
-                                    state.notice = format!("テーマを {name} に変更しました");
+                        let res: Result<&str, String> =
+                            match (section % SETTINGS_SECTIONS.len(), idx) {
+                                (0, 0) | (1, 0) => {
+                                    let on = crate::screen::toggle_transparent_bg();
+                                    state.notice = if on {
+                                        "背景透過を ON にしました".into()
+                                    } else {
+                                        "背景透過を OFF にしました".into()
+                                    };
+                                    Ok("")
                                 }
-                                Ok("")
-                            }
-                            (2, n_idx) => {
-                                let (label, on) = match n_idx {
-                                    0 => ("画面内トースト通知", crate::screen::toggle_notify_toast()),
-                                    1 => ("デスクトップ通知", crate::screen::toggle_notify_desktop()),
-                                    2 => ("通知サウンド", crate::screen::toggle_notify_sound()),
-                                    3 => ("マウス選択時自動コピー", crate::screen::toggle_copy_on_select()),
-                                    4 => ("閉じる前の確認", crate::screen::toggle_confirm_close()),
-                                    _ => ("ペインのベル転送", crate::screen::toggle_forward_bell()),
-                                };
-                                state.notice = format!(
-                                    "{label}を {} にしました",
-                                    if on { "ON" } else { "OFF" }
-                                );
-                                Ok("")
-                            }
-                            (3, 10) => {
-                                let next = !state.settings.endpoint_required;
-                                let body = serde_json::to_vec(&json!({ "required": next })).ok();
-                                endpoint
-                                    .api_json(
-                                        Method::POST,
-                                        "/api/v1/desktop/endpoint/required",
-                                        &session,
-                                        body,
-                                    )
-                                    .await
-                                    .map(|_| {
-                                        state.settings.endpoint_required = next;
-                                        "リモートデスクトップ認証必須設定を更新しました"
-                                    })
-                            }
-                            (3, field_idx) => {
-                                let (key, next) = match field_idx {
-                                    0 => ("enabled", !state.settings.desktop_enabled),
-                                    1 => ("allowInput", !state.settings.desktop_allow_input),
-                                    2 => ("allowElevated", !state.settings.desktop_allow_elevated),
-                                    3 => ("allowMonitors", !state.settings.desktop_allow_monitors),
-                                    4 => ("allowVirtualDisplay", !state.settings.desktop_allow_virtual_display),
-                                    5 => ("allowMicrophone", !state.settings.desktop_allow_microphone),
-                                    6 => ("allowSystemAudio", !state.settings.desktop_allow_system_audio),
-                                    7 => ("allowClipboard", !state.settings.desktop_allow_clipboard),
-                                    8 => ("allowDisplayResize", !state.settings.desktop_allow_display_resize),
-                                    _ => ("allowUnlock", !state.settings.desktop_allow_unlock),
-                                };
-                                let body = serde_json::to_vec(&json!({ key: next })).ok();
-                                endpoint
-                                    .api_json(Method::POST, "/api/v1/desktop-settings", &session, body)
-                                    .await
-                                    .map(|_| "デスクトップ共有設定を更新しました")
-                            }
-                            (4, field_idx) => {
-                                let mut next = state.settings.clone();
-                                match field_idx {
-                                    0 => next.vscode_enabled = !next.vscode_enabled,
-                                    1 => {
-                                        next.vscode_allow_input = !next.vscode_allow_input;
-                                        if !next.vscode_allow_input {
-                                            next.vscode_allow_fit = false;
-                                        }
+                                (0, 1) => {
+                                    let name = crate::screen::cycle_theme();
+                                    state.notice = format!("TUI テーマを {name} へ切り替えました");
+                                    Ok("")
+                                }
+                                (0, 2) => {
+                                    let mode = crate::screen::cycle_color_mode();
+                                    state.notice = format!("色の出し方を {mode} へ切り替えました");
+                                    Ok("")
+                                }
+                                (0, 3) => {
+                                    let on = crate::screen::toggle_sidebar();
+                                    state.notice = if on {
+                                        "左サイドバーを展開表示にしました".into()
+                                    } else {
+                                        "左サイドバーを折りたたみ表示にしました".into()
+                                    };
+                                    Ok("")
+                                }
+                                (0, 4) => {
+                                    let mode = crate::screen::cycle_pane_borders_mode();
+                                    state.notice = format!(
+                                        "ペイン枠表示を {} へ切り替えました",
+                                        crate::screen::pane_borders_label(mode)
+                                    );
+                                    Ok("")
+                                }
+                                (0, 5) => {
+                                    let on = crate::screen::toggle_pane_gaps();
+                                    state.notice = format!(
+                                        "ペイン間の隙間を {} にしました",
+                                        if on { "ON" } else { "OFF" }
+                                    );
+                                    Ok("")
+                                }
+                                (0, 6) => {
+                                    let on = crate::screen::toggle_status_symbols();
+                                    state.notice = format!(
+                                        "状態記号表示を {} にしました",
+                                        if on { "ON" } else { "OFF" }
+                                    );
+                                    Ok("")
+                                }
+                                (0, 7) => {
+                                    let on = crate::screen::toggle_pane_statusline();
+                                    state.notice = format!(
+                                        "ペインステータスラインを {} にしました",
+                                        if on { "ON" } else { "OFF" }
+                                    );
+                                    Ok("")
+                                }
+                                (0, 8) => {
+                                    let on = crate::screen::toggle_system_footer();
+                                    state.notice = format!(
+                                        "システムフッターを {} にしました",
+                                        if on { "ON" } else { "OFF" }
+                                    );
+                                    Ok("")
+                                }
+                                (0, 9) => {
+                                    let bottom = crate::screen::toggle_tab_bar_bottom();
+                                    state.notice = format!(
+                                        "タブバー位置を {} にしました",
+                                        if bottom { "下" } else { "上" }
+                                    );
+                                    Ok("")
+                                }
+                                (0, 10) => {
+                                    let on = crate::screen::toggle_hide_tab_bar_single();
+                                    state.notice = format!(
+                                        "単一タブ時のタブバー非表示を {} にしました",
+                                        if on { "ON" } else { "OFF" }
+                                    );
+                                    Ok("")
+                                }
+                                (0, _) => {
+                                    let on = crate::screen::toggle_tab_bar_right_clock();
+                                    state.notice = format!(
+                                        "タブバー右端の時計を {} にしました",
+                                        if on { "ON" } else { "OFF" }
+                                    );
+                                    Ok("")
+                                }
+                                (1, theme_row) => {
+                                    if let Some((id, _)) =
+                                        THEME_IDS.get(theme_row.saturating_sub(1))
+                                        && let Some(name) = crate::screen::set_theme_by_name(id)
+                                    {
+                                        state.notice = format!("テーマを {name} に変更しました");
                                     }
-                                    _ => next.vscode_allow_fit = !next.vscode_allow_fit,
+                                    Ok("")
                                 }
-                                let body = serde_json::to_vec(&json!({
-                                    "enabled": next.vscode_enabled,
-                                    "allowInput": next.vscode_allow_input,
-                                    "allowFit": next.vscode_allow_fit,
-                                }))
-                                .ok();
-                                endpoint
-                                    .api_json(
-                                        Method::POST,
-                                        "/api/v1/vscode/settings",
-                                        &session,
-                                        body,
-                                    )
-                                    .await
-                                    .map(|_| {
-                                        state.settings = next;
-                                        "VS Code 共有設定を更新しました"
-                                    })
-                            }
-                            (_, 0) => {
-                                let next = !state.settings.auto_resume_enabled;
-                                let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
-                                endpoint
-                                    .api_json(
-                                        Method::POST,
-                                        "/api/v1/agents/integrations/auto-resume",
-                                        &session,
-                                        body,
-                                    )
-                                    .await
-                                    .map(|_| {
-                                        state.settings.auto_resume_enabled = next;
-                                        "エージェント自動再開設定を更新しました"
-                                    })
-                            }
-                            (_, 1) => {
-                                let next = !state.settings.assistant_enabled;
-                                let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
-                                endpoint
-                                    .api_json(
-                                        Method::POST,
-                                        "/api/v1/assistant/settings",
-                                        &session,
-                                        body,
-                                    )
-                                    .await
-                                    .map(|_| {
-                                        state.settings.assistant_enabled = next;
-                                        "デスクトップアシスタント設定を更新しました"
-                                    })
-                            }
-                            (_, hook_row) => {
-                                const HOOK_KINDS: [&str; 7] = [
-                                    "claude", "codex", "copilot", "agy", "muse", "grok", "cursor",
-                                ];
-                                let h_idx = hook_row.saturating_sub(2).min(HOOK_KINDS.len() - 1);
-                                let kind = HOOK_KINDS[h_idx];
-                                let cur = state
-                                    .settings
-                                    .hooks
-                                    .get(h_idx)
-                                    .map(|(_, s)| s.as_str())
-                                    .unwrap_or("not_installed");
-                                let action = if cur == "installed" {
-                                    "uninstall"
-                                } else {
-                                    "install"
-                                };
-                                let body =
-                                    serde_json::to_vec(&json!({ "kind": kind, "action": action }))
-                                        .ok();
-                                endpoint
-                                    .api_json(
-                                        Method::POST,
-                                        "/api/v1/agents/integrations/hook",
-                                        &session,
-                                        body,
-                                    )
-                                    .await
-                                    .map(|_| {
-                                        if action == "install" {
-                                            "CLI エージェントフックを導入しました"
-                                        } else {
-                                            "CLI エージェントフックを解除しました"
+                                (2, n_idx) => {
+                                    let (label, on) = match n_idx {
+                                        0 => (
+                                            "画面内トースト通知",
+                                            crate::screen::toggle_notify_toast(),
+                                        ),
+                                        1 => (
+                                            "デスクトップ通知",
+                                            crate::screen::toggle_notify_desktop(),
+                                        ),
+                                        2 => ("通知サウンド", crate::screen::toggle_notify_sound()),
+                                        3 => (
+                                            "マウス選択時自動コピー",
+                                            crate::screen::toggle_copy_on_select(),
+                                        ),
+                                        4 => (
+                                            "閉じる前の確認",
+                                            crate::screen::toggle_confirm_close(),
+                                        ),
+                                        _ => (
+                                            "ペインのベル転送",
+                                            crate::screen::toggle_forward_bell(),
+                                        ),
+                                    };
+                                    state.notice = format!(
+                                        "{label}を {} にしました",
+                                        if on { "ON" } else { "OFF" }
+                                    );
+                                    Ok("")
+                                }
+                                (3, 10) => {
+                                    let next = !state.settings.endpoint_required;
+                                    let body =
+                                        serde_json::to_vec(&json!({ "required": next })).ok();
+                                    endpoint
+                                        .api_json(
+                                            Method::POST,
+                                            "/api/v1/desktop/endpoint/required",
+                                            &session,
+                                            body,
+                                        )
+                                        .await
+                                        .map(|_| {
+                                            state.settings.endpoint_required = next;
+                                            "リモートデスクトップ認証必須設定を更新しました"
+                                        })
+                                }
+                                (3, field_idx) => {
+                                    let (key, next) = match field_idx {
+                                        0 => ("enabled", !state.settings.desktop_enabled),
+                                        1 => ("allowInput", !state.settings.desktop_allow_input),
+                                        2 => (
+                                            "allowElevated",
+                                            !state.settings.desktop_allow_elevated,
+                                        ),
+                                        3 => (
+                                            "allowMonitors",
+                                            !state.settings.desktop_allow_monitors,
+                                        ),
+                                        4 => (
+                                            "allowVirtualDisplay",
+                                            !state.settings.desktop_allow_virtual_display,
+                                        ),
+                                        5 => (
+                                            "allowMicrophone",
+                                            !state.settings.desktop_allow_microphone,
+                                        ),
+                                        6 => (
+                                            "allowAudio",
+                                            !state.settings.desktop_allow_system_audio,
+                                        ),
+                                        7 => (
+                                            "allowClipboard",
+                                            !state.settings.desktop_allow_clipboard,
+                                        ),
+                                        8 => (
+                                            "allowDisplayResize",
+                                            !state.settings.desktop_allow_display_resize,
+                                        ),
+                                        _ => ("allowUnlock", !state.settings.desktop_allow_unlock),
+                                    };
+                                    let current = endpoint
+                                        .api_json(
+                                            Method::GET,
+                                            "/api/v1/desktop-settings",
+                                            &session,
+                                            None,
+                                        )
+                                        .await;
+                                    match current {
+                                        Ok(cur) => {
+                                            let rev = cur.get("revision").cloned().unwrap_or(Value::Null);
+                                            let mut policy = cur
+                                                .get("policy")
+                                                .cloned()
+                                                .unwrap_or_else(|| json!({
+                                                    "enabled": state.settings.desktop_enabled,
+                                                    "allowInput": state.settings.desktop_allow_input,
+                                                    "allowClipboard": state.settings.desktop_allow_clipboard,
+                                                }));
+                                            if let Some(obj) = policy.as_object_mut() {
+                                                if matches!(
+                                                    key,
+                                                    "enabled"
+                                                        | "allowInput"
+                                                        | "allowClipboard"
+                                                        | "allowAudio"
+                                                        | "allowMonitors"
+                                                        | "allowMicrophone"
+                                                        | "allowSystemAudio"
+                                                ) {
+                                                    obj.insert(key.to_owned(), Value::Bool(next));
+                                                    if key == "allowAudio" {
+                                                        obj.insert("allowSystemAudio".to_owned(), Value::Bool(next));
+                                                    }
+                                                }
+                                            }
+                                            let body = serde_json::to_vec(&json!({
+                                                "expected_revision": rev,
+                                                "policy": policy,
+                                            }))
+                                            .ok();
+                                            endpoint
+                                                .api_json(
+                                                    Method::POST,
+                                                    "/api/v1/desktop-settings",
+                                                    &session,
+                                                    body,
+                                                )
+                                                .await
+                                                .map(|_| "デスクトップ共有設定を更新しました")
                                         }
-                                    })
-                            }
-                        };
+                                        Err(e) => Err(e),
+                                    }
+                                }
+                                (4, field_idx) => {
+                                    let mut next = state.settings.clone();
+                                    match field_idx {
+                                        0 => next.vscode_enabled = !next.vscode_enabled,
+                                        1 => {
+                                            next.vscode_allow_input = !next.vscode_allow_input;
+                                            if !next.vscode_allow_input {
+                                                next.vscode_allow_fit = false;
+                                            }
+                                        }
+                                        _ => next.vscode_allow_fit = !next.vscode_allow_fit,
+                                    }
+                                    let body = serde_json::to_vec(&json!({
+                                        "enabled": next.vscode_enabled,
+                                        "allowInput": next.vscode_allow_input,
+                                        "allowFit": next.vscode_allow_fit,
+                                    }))
+                                    .ok();
+                                    endpoint
+                                        .api_json(
+                                            Method::POST,
+                                            "/api/v1/vscode/settings",
+                                            &session,
+                                            body,
+                                        )
+                                        .await
+                                        .map(|_| {
+                                            state.settings = next;
+                                            "VS Code 共有設定を更新しました"
+                                        })
+                                }
+                                (_, 0) => {
+                                    let next = !state.settings.auto_resume_enabled;
+                                    let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
+                                    endpoint
+                                        .api_json(
+                                            Method::POST,
+                                            "/api/v1/agents/integrations/auto-resume",
+                                            &session,
+                                            body,
+                                        )
+                                        .await
+                                        .map(|_| {
+                                            state.settings.auto_resume_enabled = next;
+                                            "エージェント自動再開設定を更新しました"
+                                        })
+                                }
+                                (_, 1) => {
+                                    let next = !state.settings.assistant_enabled;
+                                    let body = serde_json::to_vec(&json!({ "enabled": next })).ok();
+                                    endpoint
+                                        .api_json(
+                                            Method::POST,
+                                            "/api/v1/assistant/settings",
+                                            &session,
+                                            body,
+                                        )
+                                        .await
+                                        .map(|_| {
+                                            state.settings.assistant_enabled = next;
+                                            "デスクトップアシスタント設定を更新しました"
+                                        })
+                                }
+                                (_, hook_row) => {
+                                    const HOOK_KINDS: [&str; 7] = [
+                                        "claude", "codex", "copilot", "agy", "muse", "grok",
+                                        "cursor",
+                                    ];
+                                    let h_idx =
+                                        hook_row.saturating_sub(2).min(HOOK_KINDS.len() - 1);
+                                    let kind = HOOK_KINDS[h_idx];
+                                    let cur = state
+                                        .settings
+                                        .hooks
+                                        .get(h_idx)
+                                        .map(|(_, s)| s.as_str())
+                                        .unwrap_or("not_installed");
+                                    let action = if cur == "installed" {
+                                        "uninstall"
+                                    } else {
+                                        "install"
+                                    };
+                                    let body = serde_json::to_vec(
+                                        &json!({ "kind": kind, "action": action }),
+                                    )
+                                    .ok();
+                                    endpoint
+                                        .api_json(
+                                            Method::POST,
+                                            "/api/v1/agents/integrations/hook",
+                                            &session,
+                                            body,
+                                        )
+                                        .await
+                                        .map(|_| {
+                                            if action == "install" {
+                                                "CLI エージェントフックを導入しました"
+                                            } else {
+                                                "CLI エージェントフックを解除しました"
+                                            }
+                                        })
+                                }
+                            };
                         match res {
                             Ok(msg) => {
                                 if !msg.is_empty() {
@@ -2210,7 +2464,10 @@ impl Viewer<'_> {
                 let kind = state.kind;
                 let mut live_states = self.connection.agent_display_states().clone();
                 for row in self.connection.visible_waiting_rows() {
-                    live_states.insert(row.target.pane_id, crate::screen::AgentDisplayState::Blocked);
+                    live_states.insert(
+                        row.target.pane_id,
+                        crate::screen::AgentDisplayState::Blocked,
+                    );
                 }
                 pending = Some(tokio::spawn(fetch_panel(
                     endpoint,
@@ -2356,6 +2613,7 @@ mod tests {
                 workspace_label: "alpha".into(),
                 tab_label: "main".into(),
                 pane_label: "shell".into(),
+                cwd: "/tmp/alpha".into(),
                 tab_id: t1,
                 pane_id: p1,
                 state: Some(crate::screen::AgentDisplayState::Idle),
@@ -2364,6 +2622,7 @@ mod tests {
                 workspace_label: "beta".into(),
                 tab_label: "build".into(),
                 pane_label: "cargo".into(),
+                cwd: "/tmp/beta".into(),
                 tab_id: t2,
                 pane_id: p2,
                 state: Some(crate::screen::AgentDisplayState::Working),
@@ -2410,13 +2669,21 @@ mod tests {
         assert!(!state.handle_key(ToolsPanelKey::Key(b"j".to_vec())));
         assert_eq!(state.selected, 1);
         assert!(!state.handle_key(ToolsPanelKey::Key(b"\r".to_vec())));
-        assert_eq!(state.pending_action, Some(PendingAction::ToggleSetting(0, 1)));
+        assert_eq!(
+            state.pending_action,
+            Some(PendingAction::ToggleSetting(0, 1))
+        );
     }
 
     #[test]
     fn tools_panel_mouse_handles_sidebar_tabs_top_bar_and_wheel() {
-        use crate::input::scrollback::{DrawEpoch, Modifiers as MouseModifiers, MouseKind, OuterMouse};
-        let size = Size { columns: 100, rows: 30 };
+        use crate::input::scrollback::{
+            DrawEpoch, Modifiers as MouseModifiers, MouseKind, OuterMouse,
+        };
+        let size = Size {
+            columns: 100,
+            rows: 30,
+        };
         let (sidebar, main, _) = crate::tab_layout::chrome_regions(size);
         let sb = sidebar.expect("sidebar visible at 100x30");
         let mut state = PanelState::new(ToolsPanelKind::Help);

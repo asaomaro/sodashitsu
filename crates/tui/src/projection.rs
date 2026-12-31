@@ -161,6 +161,10 @@ impl Begin {
         }
     }
 
+    pub(crate) fn title(&self) -> &str {
+        &self.metadata.title
+    }
+
     fn valid(&self) -> bool {
         let limits = &self.limits;
         let dimensions_valid = limits.min_columns == 2
