@@ -279,7 +279,7 @@ async fn local_login_probe(url: &str) -> Option<String> {
     let host = parsed.host_str()?;
     let port = parsed.port_or_known_default()?;
     let tcp = tokio::time::timeout(
-        Duration::from_secs(2),
+        Duration::from_millis(300),
         TcpStream::connect((host, port)),
     )
     .await

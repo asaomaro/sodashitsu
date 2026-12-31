@@ -413,8 +413,8 @@ mod console {
     use windows_sys::Win32::System::Console::{
         CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT,
         ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode,
-        GetConsoleScreenBufferInfo, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-        SetConsoleMode,
+        GetConsoleOutputCP, GetConsoleScreenBufferInfo, GetStdHandle, STD_INPUT_HANDLE,
+        STD_OUTPUT_HANDLE, SetConsoleMode, SetConsoleOutputCP,
     };
 
     pub struct ConsoleGuard {
@@ -422,6 +422,7 @@ mod console {
         stdout_handle: HANDLE,
         orig_in: Option<u32>,
         orig_out: Option<u32>,
+        orig_cp: Option<u32>,
     }
 
     impl ConsoleGuard {
@@ -431,6 +432,13 @@ mod console {
                 let stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE);
                 let mut orig_in = None;
                 let mut orig_out = None;
+                let prev_cp = GetConsoleOutputCP();
+                let orig_cp = if prev_cp != 0 && prev_cp != 65001 {
+                    let _ = SetConsoleOutputCP(65001);
+                    Some(prev_cp)
+                } else {
+                    None
+                };
 
                 if !stdin_handle.is_null() && stdin_handle != INVALID_HANDLE_VALUE {
                     let mut mode: u32 = 0;
@@ -452,11 +460,15 @@ mod console {
                         );
                     }
                 }
+                let mut out = io::stdout();
+                let _ = out.write_all(b"\x1b[?1049h\x1b[H");
+                let _ = out.flush();
                 Self {
                     stdin_handle,
                     stdout_handle,
                     orig_in,
                     orig_out,
+                    orig_cp,
                 }
             }
         }
@@ -487,7 +499,7 @@ mod console {
     impl Drop for ConsoleGuard {
         fn drop(&mut self) {
             let mut out = io::stdout();
-            let _ = out.write_all(b"\x1b[?25h\x1b[0m");
+            let _ = out.write_all(b"\x1b[?25h\x1b[0m\x1b[?1049l");
             let _ = out.flush();
             unsafe {
                 if let Some(mode) = self.orig_in {
@@ -495,6 +507,9 @@ mod console {
                 }
                 if let Some(mode) = self.orig_out {
                     let _ = SetConsoleMode(self.stdout_handle, mode);
+                }
+                if let Some(cp) = self.orig_cp {
+                    let _ = SetConsoleOutputCP(cp);
                 }
             }
         }
@@ -587,6 +602,72 @@ fn write_stdout(text: &str) -> io::Result<()> {
     out.flush()
 }
 
+#[cfg(windows)]
+fn spawn_stdin_reader() -> mpsc::Receiver<Vec<u8>> {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::{
+        ERROR_OPERATION_ABORTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn ReadFile(
+            h_file: HANDLE,
+            lp_buffer: *mut u8,
+            n_number_of_bytes_to_read: u32,
+            lp_number_of_bytes_read: *mut u32,
+            lp_overlapped: *mut core::ffi::c_void,
+        ) -> i32;
+    }
+
+    let (tx, rx) = mpsc::channel::<Vec<u8>>(32);
+    std::thread::spawn(move || {
+        let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return;
+        }
+        let mut mode: u32 = 0;
+        let is_console = unsafe { GetConsoleMode(handle, &mut mode) != 0 };
+        let mut buf = [0u8; 1024];
+        loop {
+            let mut read_bytes: u32 = 0;
+            let ok = unsafe {
+                ReadFile(
+                    handle,
+                    buf.as_mut_ptr(),
+                    buf.len() as u32,
+                    &mut read_bytes,
+                    null_mut(),
+                )
+            };
+            if ok != 0 {
+                if read_bytes == 0 {
+                    if is_console {
+                        // Windows console handles can return 0 bytes on non-character
+                        // events (focus/resize); never treat that as EOF.
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    break;
+                }
+                if tx.blocking_send(buf[..read_bytes as usize].to_vec()).is_err() {
+                    break;
+                }
+            } else {
+                let err = unsafe { GetLastError() };
+                if is_console && err == ERROR_OPERATION_ABORTED {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                break;
+            }
+        }
+    });
+    rx
+}
+
+#[cfg(not(windows))]
 fn spawn_stdin_reader() -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel::<Vec<u8>>(32);
     std::thread::spawn(move || {
