@@ -1,6 +1,6 @@
 //! Paint a committed projection into the outer terminal.
 use crate::projection::{Begin, Buffer, Error, Row, RowKey, Snapshot};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::tab_layout::Area;
 use sodashitsu_terminal::render::{RenderColor, Shape, Style, Underline};
 use std::fmt::Write;
@@ -50,7 +50,7 @@ fn safe_heading(output: &mut String, heading: &str, columns: usize) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn refresh_heading(size: Size, heading: &str) -> String {
     let mut output = String::from("\x1b7\x1b[0m\x1b[1;1H\x1b[2K");
     safe_heading(&mut output, heading, size.columns);
@@ -510,13 +510,13 @@ pub fn set_theme_by_name(name: &str) -> Option<&'static str> {
     Some(theme_palette_spec(idx).name)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn sidebar_enabled() -> bool {
     ensure_tui_state_loaded();
     SIDEBAR_ENABLED.load(AtomicOrdering::Relaxed)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn toggle_sidebar() -> bool {
     ensure_tui_state_loaded();
     let next = !SIDEBAR_ENABLED.load(AtomicOrdering::Relaxed);
@@ -525,32 +525,32 @@ pub(crate) fn toggle_sidebar() -> bool {
     next
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn sidebar_width() -> usize {
     ensure_tui_state_loaded();
     SIDEBAR_COLS.load(AtomicOrdering::Relaxed).clamp(14, 48)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn set_sidebar_width_preview(cols: usize) {
     ensure_tui_state_loaded();
     SIDEBAR_COLS.store(cols.clamp(14, 48), AtomicOrdering::Relaxed);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn set_sidebar_width(cols: usize) {
     ensure_tui_state_loaded();
     SIDEBAR_COLS.store(cols.clamp(14, 48), AtomicOrdering::Relaxed);
     save_tui_state();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_borders_mode() -> u8 {
     ensure_tui_state_loaded();
     PANE_BORDERS_MODE.load(AtomicOrdering::Relaxed) % 3
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn cycle_pane_borders_mode() -> u8 {
     ensure_tui_state_loaded();
     let next = (PANE_BORDERS_MODE.load(AtomicOrdering::Relaxed) + 1) % 3;
@@ -559,7 +559,7 @@ pub(crate) fn cycle_pane_borders_mode() -> u8 {
     next
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_borders_label(mode: u8) -> &'static str {
     match mode % 3 {
         1 => "auto",
@@ -568,13 +568,13 @@ pub(crate) fn pane_borders_label(mode: u8) -> &'static str {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn status_symbols_enabled() -> bool {
     ensure_tui_state_loaded();
     STATUS_SYMBOLS.load(AtomicOrdering::Relaxed)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn toggle_status_symbols() -> bool {
     ensure_tui_state_loaded();
     let next = !STATUS_SYMBOLS.load(AtomicOrdering::Relaxed);
@@ -583,13 +583,13 @@ pub(crate) fn toggle_status_symbols() -> bool {
     next
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_statusline_enabled() -> bool {
     ensure_tui_state_loaded();
     PANE_STATUSLINE.load(AtomicOrdering::Relaxed)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn toggle_pane_statusline() -> bool {
     ensure_tui_state_loaded();
     let next = !PANE_STATUSLINE.load(AtomicOrdering::Relaxed);
@@ -598,13 +598,13 @@ pub(crate) fn toggle_pane_statusline() -> bool {
     next
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn system_footer_enabled() -> bool {
     ensure_tui_state_loaded();
     SYSTEM_FOOTER.load(AtomicOrdering::Relaxed)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn toggle_system_footer() -> bool {
     ensure_tui_state_loaded();
     let next = !SYSTEM_FOOTER.load(AtomicOrdering::Relaxed);
@@ -613,13 +613,13 @@ pub(crate) fn toggle_system_footer() -> bool {
     next
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn spaces_collapsed() -> bool {
     ensure_tui_state_loaded();
     SPACES_COLLAPSED.load(AtomicOrdering::Relaxed)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn toggle_spaces_collapsed() -> bool {
     ensure_tui_state_loaded();
     let next = !SPACES_COLLAPSED.load(AtomicOrdering::Relaxed);
@@ -633,7 +633,7 @@ pub(crate) fn agents_collapsed() -> bool {
     AGENTS_COLLAPSED.load(AtomicOrdering::Relaxed)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn toggle_agents_collapsed() -> bool {
     ensure_tui_state_loaded();
     let next = !AGENTS_COLLAPSED.load(AtomicOrdering::Relaxed);
@@ -664,7 +664,7 @@ pub fn forward_bell_enabled() -> bool { ensure_tui_state_loaded(); FORWARD_BELL.
 pub fn toggle_forward_bell() -> bool { ensure_tui_state_loaded(); let n = !FORWARD_BELL.load(AtomicOrdering::Relaxed); FORWARD_BELL.store(n, AtomicOrdering::Relaxed); save_tui_state(); n }
 
 /// Auto-scroll Spaces list so `active_idx` stays visible (`fitScroll`).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn fit_spaces_scroll(active_idx: usize, visible_rows: usize) {
     if visible_rows == 0 {
         return;
@@ -678,7 +678,7 @@ pub(crate) fn fit_spaces_scroll(active_idx: usize, visible_rows: usize) {
 }
 
 /// Paint a clickable top-right floating toast notification box.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn paint_floating_toast(output: &mut String, size: Size, message: &str) {
     use unicode_width::UnicodeWidthStr;
     if size.columns < 24 || size.rows < 4 || message.is_empty() {
@@ -722,7 +722,7 @@ pub(crate) fn paint_floating_toast(output: &mut String, size: Size, message: &st
 }
 
 /// Hit-test a mouse click against the top-right floating toast box.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn floating_toast_hit_test(size: Size, x: usize, y: usize, message: &str) -> bool {
     use unicode_width::UnicodeWidthStr;
     if size.columns < 24 || size.rows < 4 || message.is_empty() {
@@ -736,7 +736,7 @@ pub(crate) fn floating_toast_hit_test(size: Size, x: usize, y: usize, message: &
 }
 
 /// Compute bounded top-left `(col, row, width, height)` for a floating context menu.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn context_menu_rect(
     size: Size,
     anchor_x: usize,
@@ -753,7 +753,7 @@ pub(crate) fn context_menu_rect(
 }
 
 /// Hit-test a click against a floating context menu; returns item index if inside.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn context_menu_hit_test(
     size: Size,
     anchor_x: usize,
@@ -773,7 +773,7 @@ pub(crate) fn context_menu_hit_test(
 }
 
 /// Paint a solid floating Unicode-bordered context menu (`TS ContextMenu.ts` style).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn paint_context_menu(
     output: &mut String,
     size: Size,
@@ -857,7 +857,7 @@ pub(crate) fn paint_context_menu(
     output.push_str("\x1b[0m");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn current_spinner_frame() -> usize {
     let ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -866,7 +866,7 @@ pub(crate) fn current_spinner_frame() -> usize {
     ((ms / 90) as usize) % WORKING_SPINNER_FRAMES.len()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) const WORKING_SPINNER_FRAMES: [char; 10] =
     ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
@@ -879,7 +879,7 @@ pub(crate) enum AgentDisplayState {
     Unknown,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn agent_state_glyph(state: AgentDisplayState, frame: usize) -> char {
     if !status_symbols_enabled() {
         return '●';
@@ -893,7 +893,7 @@ pub(crate) fn agent_state_glyph(state: AgentDisplayState, frame: usize) -> char 
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn agent_state_color(pal: &TuiPalette, state: AgentDisplayState) -> &'static str {
     match state {
         AgentDisplayState::Blocked => pal.blocked_fg,
@@ -1146,7 +1146,7 @@ const SODA_ACTIVE_BG: &str = "\x1b[48;2;68;71;90m"; // --soda-menu-active-bg #44
 const SODA_IDLE_FG: &str = "\x1b[38;2;138;154;208m"; // --soda-state-idle #8a9ad0
 const SODA_DONE_FG: &str = "\x1b[38;2;80;250;123m"; // --soda-state-done #50fa7b
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn write_styled_tab_bar(output: &mut String, columns: usize, heading: &str) {
     use unicode_width::UnicodeWidthChar;
     let pal = current_palette();
@@ -1215,7 +1215,7 @@ fn write_styled_tab_bar(output: &mut String, columns: usize, heading: &str) {
     output.push_str("\x1b[0m");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) struct TabBarChrome<'a> {
     pub workspace_label: &'a str,
     pub tabs: &'a [(uuid::Uuid, String)],
@@ -1226,7 +1226,7 @@ pub(crate) struct TabBarChrome<'a> {
     pub status: &'a str,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) enum TabBarHit {
     Tab(uuid::Uuid),
     AddTab,
@@ -1237,7 +1237,7 @@ pub(crate) enum TabBarHit {
     Switch,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn tab_bar_hit(
     columns: usize,
     chrome: &TabBarChrome<'_>,
@@ -1342,7 +1342,7 @@ pub(crate) fn tab_bar_hit(
     None
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn write_styled_tab_bar_chrome(output: &mut String, columns: usize, chrome: &TabBarChrome<'_>) {
     use unicode_width::UnicodeWidthChar;
     let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
@@ -1581,7 +1581,7 @@ fn stripped_window_title(raw: &str) -> String {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn clear_and_tab_bar_chrome(
     size: Size,
     chrome: &TabBarChrome<'_>,
@@ -1607,7 +1607,7 @@ pub(crate) fn clear_and_tab_bar_chrome(
     output
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn refresh_tab_bar_chrome(size: Size, chrome: &TabBarChrome<'_>) -> String {
     let mut output = String::from("\x1b7\x1b[0m\x1b[1;1H\x1b[2K");
     write_styled_tab_bar_chrome(&mut output, size.columns, chrome);
@@ -1615,7 +1615,7 @@ pub(crate) fn refresh_tab_bar_chrome(size: Size, chrome: &TabBarChrome<'_>) -> S
     output
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn clear_and_tab_bar(size: Size, heading: &str, cursor_mode: CursorMode) -> String {
     let mut output = String::new();
     if matches!(cursor_mode, CursorMode::Terminal) {
@@ -1627,7 +1627,7 @@ pub(crate) fn clear_and_tab_bar(size: Size, heading: &str, cursor_mode: CursorMo
     output
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn refresh_tab_bar(size: Size, heading: &str) -> String {
     let mut output = String::from("\x1b7\x1b[0m\x1b[1;1H\x1b[2K");
     write_styled_tab_bar(&mut output, size.columns, heading);
@@ -1637,7 +1637,7 @@ pub(crate) fn refresh_tab_bar(size: Size, heading: &str) -> String {
 
 /// Paint a TypeScript `frame.ts`-style 4-sided box border and top header bar for a pane
 /// (`┌─ ● title ─── [⋮][+][│][─][□][×]─┐`, `│ ... │`, `└────────┘`).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_frame_heading(
     output: &mut String,
     area: Area,
@@ -1770,7 +1770,7 @@ pub(crate) fn pane_frame_heading(
     output.push_str("\x1b[0m");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn paint_drop_zone(
     output: &mut String,
     area: crate::tab_layout::Area,
@@ -1828,7 +1828,7 @@ pub(crate) fn paint_drop_zone(
     output.push_str("\x1b[0m");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SidebarHit {
     ScreenTerminal,
@@ -1877,7 +1877,7 @@ pub(crate) fn switcher_rows(inner_w: usize) -> usize {
 
 /// Shared hit-test for sidebar screen switcher buttons (`端末`, `グラフ`, `状況`, `他 ▾`/`その他 ▾`)
 /// and the collapse toggle (`«`/`»`), used by both main tab view and overlays (`GraphView`, `ToolsPanel`).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn sidebar_switcher_hit(area: Area, x: usize, y: usize) -> Option<SidebarHit> {
     if area.width == 0 || area.height == 0 {
         return None;
@@ -1944,7 +1944,7 @@ pub(crate) fn sidebar_switcher_hit(area: Area, x: usize, y: usize) -> Option<Sid
 /// Matches TS `sidebar.ts:563-577`: when Agents are present and neither section is folded,
 /// uses `SPACES_ROWS` (or `ws_len + 1` by default) clamped to `1..=body_h-2` so the divider
 /// can be freely dragged both UP and DOWN even when `ws_len` is small.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn spaces_section_height(
     body_end: usize,
     spaces_start: usize,
@@ -1967,7 +1967,7 @@ fn spaces_section_height(
     desired.clamp(1, max_h)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn spaces_divider_row(area: Area, ws_len: usize, has_agents: bool) -> usize {
     let body_end = if area.height >= 8 {
         area.height - 2
@@ -2001,7 +2001,7 @@ fn scrollbar_glyph(row_in_view: usize, visible: usize, total: usize, scroll: usi
 }
 
 /// Hit-test a click at screen coordinates `(x, y)` inside the left sidebar (expanded or 3-col collapsed strip).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn sidebar_hit_test(
     area: Area,
     x: usize,
@@ -2170,7 +2170,7 @@ pub(crate) fn sidebar_hit_test(
 /// Paint TypeScript `sidebar.ts`-style left sidebar (both 3-col collapsed strip and expanded view):
 /// - Collapsed (width <= 3): `▣` `◇` `%` `▾` + state glyphs + `＋` `⋯` `🔔` `»`
 /// - Expanded: Row 0 switcher, `▾ Spaces` + `＋`, `▾ Agents`, footer `＋新規 ⋯設定 🔔N`, bottom `«`
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn paint_sidebar(
     output: &mut String,
     area: Area,
@@ -2625,7 +2625,7 @@ pub(crate) fn paint_sidebar(
 }
 
 /// Paint vertical split border dividers only for tiny panes that cannot render full 4-sided frames.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn paint_pane_dividers(
     output: &mut String,
     boxes: &[crate::tab_layout::PaneBox],
@@ -2663,7 +2663,7 @@ pub(crate) fn paint_pane_dividers(
 }
 
 /// Paint TypeScript `PaneStatuslines`-style per-pane bottom statusline (inside the pane frame).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn paint_pane_statusline(
     output: &mut String,
     area: Area,
@@ -2716,7 +2716,7 @@ pub(crate) fn paint_pane_statusline(
 }
 
 /// Paint TypeScript `systemFooter`-style bottom bar (clickable `⋮`, CPU load, RAM, theme, key hints).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn paint_system_footer(
     output: &mut String,
     size: Size,
@@ -2778,7 +2778,7 @@ pub(crate) fn paint_system_footer(
     output.push_str("\x1b[0m");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -2787,7 +2787,7 @@ pub(crate) fn pane_heading(output: &mut String, area: Area, heading: &str) {
     safe_heading(output, heading, area.width);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_text(output: &mut String, area: Area, text: &str) {
     use unicode_width::UnicodeWidthChar;
     if area.width == 0 || area.height == 0 {
@@ -2807,7 +2807,7 @@ pub(crate) fn pane_text(output: &mut String, area: Area, text: &str) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn workspace_picker(
     size: Size,
     choices: &[crate::navigation::WorkspaceChoice],
@@ -2834,19 +2834,19 @@ pub(crate) fn workspace_picker(
     output
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy)]
 pub(crate) enum Viewport<'a> {
     Live { rail: bool },
     Browse(crate::scrollback::BrowseDraw<'a>),
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BodyHit {
     Body { row: usize, col: usize },
     Rail { row: usize },
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BodyGeometry {
     pub(crate) body: Area,
@@ -2858,7 +2858,7 @@ pub(crate) struct BodyGeometry {
     pub(crate) thumb_top: usize,
     pub(crate) thumb_len: usize,
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl BodyGeometry {
     pub(crate) fn hit(&self, x: usize, y: usize) -> Option<BodyHit> {
         if let Some(r) = self.rail {
@@ -2877,7 +2877,7 @@ impl BodyGeometry {
         }
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) struct VisibleBody<'a> {
     pub(crate) snapshot: &'a Snapshot,
     pub(crate) area: Area,
@@ -2889,17 +2889,17 @@ pub(crate) struct VisibleBody<'a> {
     geometry: BodyGeometry,
     browse: bool,
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl VisibleBody<'_> {
     pub(crate) fn geometry(&self) -> BodyGeometry {
         self.geometry
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn visible_body(snapshot: &Snapshot, area: Area) -> VisibleBody<'_> {
     visible_body_with_viewport(snapshot, area, Viewport::Live { rail: false })
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn visible_body_with_viewport<'a>(
     snapshot: &'a Snapshot,
     area: Area,
@@ -2998,7 +2998,7 @@ pub(crate) fn visible_body_with_viewport<'a>(
         browse,
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_body(
     output: &mut String,
     snapshot: &Snapshot,
@@ -3012,7 +3012,7 @@ pub(crate) fn pane_body(
     pane_body_visible(output, &body, highlight_cursor)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_body_visible(
     output: &mut String,
     body: &VisibleBody<'_>,
@@ -3071,7 +3071,7 @@ fn cursor_shape_seq(shape: &sodashitsu_terminal::render::Shape) -> &'static str 
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_cursor_visible(output: &mut String, body: &VisibleBody<'_>) {
     if !body.browse {
         if let Some((x, y)) = body.cursor {
@@ -3082,7 +3082,7 @@ pub(crate) fn pane_cursor_visible(output: &mut String, body: &VisibleBody<'_>) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_cursor(output: &mut String, snapshot: &Snapshot, area: Area) {
     if !area.can_show_content() {
         return;
@@ -3107,7 +3107,7 @@ pub fn paint(
     let mut output = clear_and_heading(size, heading, cursor_mode);
 
     let header = &snapshot.header;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     let body = visible_body(
         snapshot,
         Area {
@@ -3117,10 +3117,10 @@ pub fn paint(
             height: size.rows.saturating_sub(1),
         },
     );
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     let (columns, height, visible, cursor) =
         (body.columns, body.area.height, body.rows, body.cursor);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let (columns, height, visible, cursor) = {
         let columns = size.columns.min(header.cols);
         let height = size.rows.saturating_sub(1);

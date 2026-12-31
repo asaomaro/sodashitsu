@@ -19,6 +19,15 @@ use serde_json::{json, value::RawValue};
 use sodashitsu_domain::SessionDocument;
 #[cfg(target_os = "linux")]
 use sodashitsu_management_client::local_tui::LocalSocket;
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+pub struct LocalSocket(SocketAddr);
+#[cfg(windows)]
+impl LocalSocket {
+    pub(crate) async fn http(&self) -> Result<TcpStream, Error> {
+        TcpStream::connect(self.0).await.map_err(|_| Error::Transport)
+    }
+}
 use sodashitsu_management_client::loopback::{self, Loopback, WebSocket as Socket};
 use sodashitsu_protocol::pane_invocation::{Target, parse_id};
 use std::{fmt, net::SocketAddr, time::Duration};
@@ -31,38 +40,38 @@ use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use uuid::Uuid;
 
 mod clipboard;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod dropped_file;
 pub use clipboard::{ClipboardTarget, UploadError};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod fork;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod git;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod history;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod local_work;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod local_workspace;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod machine;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod pane_arrangement;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod pane_management;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod pane_transfer;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod schedules;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod session_tools;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod tab;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod tab_management;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod workspace_management;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod workspace_organization;
 
 // Match the existing browser's pacing and stay within the server's 60s idle lease.
@@ -125,9 +134,9 @@ impl From<loopback::Error> for Error {
 pub struct Endpoint {
     loopback: Loopback,
     inline_images: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     local: Option<LocalSocket>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     remote: Option<(LocalSocket, machine::RemoteBinding)>,
 }
 
@@ -146,9 +155,9 @@ impl Endpoint {
         Ok(Self {
             loopback: Loopback::parse(value)?,
             inline_images: false,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             local: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             remote: None,
         })
     }
@@ -163,7 +172,19 @@ impl Endpoint {
         })
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(windows)]
+    pub fn local_loopback(value: &str) -> Result<Self, Error> {
+        let loopback = Loopback::parse(value)?;
+        let address = loopback.address();
+        Ok(Self {
+            loopback,
+            inline_images: false,
+            local: Some(LocalSocket(address)),
+            remote: None,
+        })
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn is_remote(&self) -> bool {
         self.remote.is_some()
     }
@@ -198,11 +219,11 @@ impl Endpoint {
     }
 
     async fn connect_http(&self) -> Result<Box<dyn SocketIo>, Error> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if self.remote.is_some() {
             return Err(Error::RemoteUnsupported);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if let Some(local) = self.local {
             return Ok(Box::new(local.http().await?));
         }
@@ -213,7 +234,7 @@ impl Endpoint {
         ))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub async fn initial_tab(&self, session: &str, cwd: &str, shell: &str) -> Result<Uuid, Error> {
         use sodashitsu_protocol::local_tui::INITIAL_TAB_PATH;
 
@@ -244,7 +265,7 @@ impl Endpoint {
         .map_err(|_| Error::Transport)?
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) async fn save_tab_focus(
         &self,
         session: &str,
@@ -261,7 +282,7 @@ impl Endpoint {
         .map(|_| ())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) async fn toggle_tab_zoom(
         &self,
         session: &str,
@@ -278,7 +299,7 @@ impl Endpoint {
         .map(|_| ())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) async fn split_tab(
         &self,
         session: &str,
@@ -304,7 +325,7 @@ impl Endpoint {
         .map_err(|_| Error::Transport)?
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     async fn edit_displayed_tab(
         &self,
         path: &str,
@@ -331,7 +352,7 @@ impl Endpoint {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) async fn tui_layout_drag(
         &self,
         session: &str,
@@ -350,7 +371,7 @@ impl Endpoint {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) async fn resize_pane(
         &self,
         session: &str,
@@ -396,7 +417,7 @@ impl Endpoint {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn local_json_post(
         &self,
         path: &str,
@@ -552,7 +573,7 @@ impl Endpoint {
     }
 
     pub(crate) async fn current_run(&self, pane: Uuid, session: &str) -> Result<Target, Error> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if let Some((_, binding)) = self.remote {
             let path = format!(
                 "/api/v1/machine-channels/{}/api/v1/panes/{pane}/status",
@@ -646,7 +667,7 @@ impl Endpoint {
     }
 
     async fn send(&self, request: Request<Full<Bytes>>) -> Result<Response<Incoming>, Error> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if self.remote.is_some() {
             return Err(Error::RemoteUnsupported);
         }
@@ -712,7 +733,7 @@ pub enum IncomingFrame {
 }
 
 impl Reader {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn accept_confirmation(&mut self, text: &Utf8Bytes) -> Result<(), Error> {
         let document = parse_document(response(text, CONFIRM_ID)?.get())?;
         self.navigation
@@ -722,7 +743,7 @@ impl Reader {
         check_neighbor(&document, &self.navigation, self.neighbor)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn finish_selection(&mut self) {
         self.neighbor = None;
     }
@@ -788,7 +809,7 @@ pub struct Writer {
 }
 
 impl Writer {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) async fn unsubscribe(&mut self) -> Result<u32, Error> {
         self.acknowledged = None;
         let id = self.next_input_id;
@@ -800,7 +821,7 @@ impl Writer {
         .await?;
         Ok(id)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) async fn confirm(&mut self, sequence: u64) -> Result<(), Error> {
         send_json(&mut self.sink, json!({
             "id":CONFIRM_ID,"method":"pane_confirm",

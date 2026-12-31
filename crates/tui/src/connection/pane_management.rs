@@ -332,7 +332,7 @@ mod tests {
             });
         assert!(!matches_before(&w, &f));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[tokio::test]
     async fn real_pane_http_preserves_grant_and_nullable_and_bounds_response() {
         use sodashitsu_protocol::local_tui::{ACCEPTED, REQUEST_BYTES, Scope, socket_name};

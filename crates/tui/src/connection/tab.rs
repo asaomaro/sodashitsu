@@ -1719,7 +1719,7 @@ impl TabConnection {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn verify_zoomed(&self, replacement: &Self, pane: Uuid) -> Result<(), Error> {
         let before = &self.selection;
         let after = &replacement.selection;

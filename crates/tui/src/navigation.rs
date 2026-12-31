@@ -1,5 +1,5 @@
 //! Read the selected tab's terminal traversal from the current session.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 use sodashitsu_domain::Direction;
 use sodashitsu_domain::{Layout, SessionDocument};
 use std::collections::HashSet;
@@ -17,7 +17,7 @@ pub(crate) enum Cycle {
     Previous,
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PaneDirection {
     Left,
@@ -26,28 +26,28 @@ pub(crate) enum PaneDirection {
     Right,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabMove {
     Relative(Cycle),
     Number(u8),
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabEdit {
     Zoom,
     Split(Direction),
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct WorkspaceChoice {
     pub(crate) id: Uuid,
     pub(crate) title: String,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn workspace_choices(document: &SessionDocument, current: Uuid) -> Vec<WorkspaceChoice> {
     use std::path::Path;
 
@@ -165,14 +165,14 @@ pub(crate) fn collect(layout: &Layout, terminals: &HashSet<Uuid>, order: &mut Ve
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 struct SplitBranch<'a> {
     axis: Direction,
     from_first: bool,
     sibling: &'a Layout,
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(crate) fn pane_in_direction(
     layout: &Layout,
     pane: Uuid,
@@ -198,7 +198,7 @@ pub(crate) fn pane_in_direction(
         .find_map(|branch| first_running(branch.sibling, running))
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 fn split_ancestors<'a>(layout: &'a Layout, pane: Uuid, path: &mut Vec<SplitBranch<'a>>) -> bool {
     match layout {
         Layout::Pane { pane_id } => *pane_id == pane,
@@ -225,7 +225,7 @@ fn split_ancestors<'a>(layout: &'a Layout, pane: Uuid, path: &mut Vec<SplitBranc
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 fn first_running(layout: &Layout, running: &HashSet<Uuid>) -> Option<Uuid> {
     match layout {
         Layout::Pane { pane_id } => running.contains(pane_id).then_some(*pane_id),

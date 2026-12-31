@@ -1,26 +1,32 @@
 //! Native client for the current terminal projection stream.
-#![forbid(unsafe_code)]
+#![cfg_attr(not(windows), forbid(unsafe_code))]
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod clipboard;
 pub mod connection;
 #[cfg(target_os = "linux")]
 pub mod file_source;
-#[cfg(target_os = "linux")]
+#[cfg(windows)]
+#[path = "file_source_windows.rs"]
+pub mod file_source;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod graphics;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod input;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod interactive;
 mod navigation;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod notify;
 pub mod projection;
 pub mod screen;
 pub(crate) mod scrollback;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod tab_layout;
 #[cfg(target_os = "linux")]
 mod tty;
-#[cfg(target_os = "linux")]
+#[cfg(windows)]
+#[path = "tty_windows.rs"]
+mod tty;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod view;

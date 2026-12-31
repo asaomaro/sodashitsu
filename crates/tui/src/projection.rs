@@ -402,13 +402,13 @@ struct Commit<'a> {
     exit: Option<Exit>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     error: Option<String>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[serde(default, borrow, rename = "graphics")]
     graphics: Option<&'a serde_json::value::RawValue>,
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     #[serde(default, rename = "graphics")]
     _graphics: Option<serde::de::IgnoredAny>,
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     #[serde(skip)]
     _lifetime: std::marker::PhantomData<&'a ()>,
 }
@@ -460,16 +460,16 @@ pub struct Snapshot {
     finished: bool,
     failed: bool,
     retained_bytes: usize,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     graphics: Option<crate::graphics::GraphicsSnapshot>,
 }
 
 impl Snapshot {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn graphics(&self) -> Option<&crate::graphics::GraphicsSnapshot> {
         self.graphics.as_ref()
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn target(&self) -> Target {
         self.header.owner()
     }
@@ -513,7 +513,7 @@ pub struct Projection {
     owner: Target,
     pending: Option<Pending>,
     current: Option<Snapshot>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     graphics_budget: Option<Arc<crate::graphics::GraphicsBudget>>,
 }
 
@@ -523,12 +523,12 @@ impl Projection {
             owner,
             current: None,
             pending: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             graphics_budget: None,
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn with_graphics(
         owner: Target,
         budget: Arc<crate::graphics::GraphicsBudget>,
@@ -557,7 +557,7 @@ impl Projection {
         self.complete(result)
     }
 
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(target_os = "linux", target_os = "windows", test))]
     pub(crate) fn receive_kind(
         &mut self,
         kind: FrameKind,
@@ -711,7 +711,7 @@ impl Projection {
         if pending.missing_rows != 0 || pending.wrong_width {
             return Err(Error::Invalid);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let graphics = self.graphics_budget.as_ref().and_then(|budget| {
             commit.graphics.and_then(|raw| {
                 crate::graphics::parse(
@@ -729,7 +729,7 @@ impl Projection {
             finished: commit.exit.is_some() || commit.error.is_some(),
             failed: commit.error.is_some(),
             retained_bytes: pending.snapshot_bytes,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             graphics,
         });
         Ok(())

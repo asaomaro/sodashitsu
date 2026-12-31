@@ -39,10 +39,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::{
-    signal::unix::Signal,
-    time::{Instant, Interval, MissedTickBehavior, interval_at, sleep_until, timeout},
-};
+use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at, sleep_until, timeout};
 use uuid::Uuid;
 
 mod file_transfer;
@@ -82,7 +79,7 @@ pub(super) async fn run(
     terminal: &Terminal,
     connection: TabConnection,
     stop: Stop,
-    resize: Signal,
+    resize: super::ResizeSignal,
     quit_prefix: bool,
     cursor_mode: CursorMode,
     input: Option<Interactive>,
@@ -512,7 +509,7 @@ struct WorktreeOrigin {
 
 struct Signals {
     stop: Stop,
-    resize: Signal,
+    resize: super::ResizeSignal,
     quit_prefix: bool,
     input: Option<Interactive>,
     cycle: Option<Cycle>,
@@ -6386,7 +6383,7 @@ impl Viewer<'_> {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     async fn edit_displayed_tab(&mut self, edit: TabEdit) -> Result<Option<Exit>, Error> {
         let Some(pane) = self.active.filter(|_| self.connection.is_settled()) else {
             self.resume_input()?;

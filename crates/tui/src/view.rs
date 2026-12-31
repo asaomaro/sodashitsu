@@ -16,8 +16,9 @@ use crate::{
 use futures_util::FutureExt;
 use sodashitsu_protocol::pane_invocation::Target;
 use std::{borrow::Cow, fmt, future::pending, time::Duration};
+#[cfg(unix)]
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::{
-    signal::unix::{Signal, SignalKind, signal},
     sync::oneshot,
     task::JoinHandle,
     time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, timeout},
@@ -176,12 +177,14 @@ impl From<projection::Error> for Error {
     }
 }
 
+#[cfg(unix)]
 struct Stop {
     interrupt: Signal,
     terminate: Signal,
     hangup: Signal,
 }
 
+#[cfg(unix)]
 impl Stop {
     fn new() -> Result<Self, Error> {
         Ok(Self {
@@ -196,6 +199,67 @@ impl Stop {
             _ = self.interrupt.recv() => {},
             _ = self.terminate.recv() => {},
             _ = self.hangup.recv() => {},
+        }
+    }
+}
+
+#[cfg(windows)]
+struct Stop;
+
+#[cfg(windows)]
+impl Stop {
+    fn new() -> Result<Self, Error> {
+        Ok(Self)
+    }
+
+    async fn wait(&mut self) {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+#[cfg(unix)]
+pub(super) struct ResizeSignal(Signal);
+
+#[cfg(unix)]
+impl ResizeSignal {
+    fn new() -> Result<Self, Error> {
+        Ok(Self(
+            signal(SignalKind::window_change()).map_err(|_| Error::TerminalIo)?,
+        ))
+    }
+
+    async fn recv(&mut self) -> Option<()> {
+        self.0.recv().await
+    }
+}
+
+#[cfg(windows)]
+pub(super) struct ResizeSignal {
+    last: crate::screen::Size,
+    tick: tokio::time::Interval,
+}
+
+#[cfg(windows)]
+impl ResizeSignal {
+    fn new() -> Result<Self, Error> {
+        let last = crate::tty::console_size_now().unwrap_or(crate::screen::Size {
+            columns: 120,
+            rows: 36,
+        });
+        let mut tick = tokio::time::interval(Duration::from_millis(150));
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        Ok(Self { last, tick })
+    }
+
+    async fn recv(&mut self) -> Option<()> {
+        loop {
+            self.tick.tick().await;
+            if let Ok(now) = crate::tty::console_size_now()
+                && now != self.last
+            {
+                self.last = now;
+                return Some(());
+            }
         }
     }
 }
@@ -251,7 +315,7 @@ async fn run_target(
     let mut source = crate::file_source::FileSourceHost::default();
     let mut terminal = Terminal::open().map_err(|_| Error::NotTerminal)?;
     let mut stop = Stop::new()?;
-    let resize = signal(SignalKind::window_change()).map_err(|_| Error::TerminalIo)?;
+    let resize = ResizeSignal::new()?;
     let workspace_tabs = matches!(&target, ViewTarget::WorkspaceTab(_));
     let mut quit_prefix = false;
     let mut input = interactive.then(Interactive::new);
@@ -385,7 +449,7 @@ struct TerminalSession<'a> {
     endpoint: &'a Endpoint,
     session: &'a str,
     stop: Stop,
-    resize: Signal,
+    resize: ResizeSignal,
     quit_prefix: bool,
     input: Option<Interactive>,
     cursor_mode: CursorMode,
@@ -652,7 +716,7 @@ struct Viewer<'a> {
     controls: Controls<'a>,
     writer: Writer,
     target: Target,
-    resize: &'a mut Signal,
+    resize: &'a mut ResizeSignal,
     cursor_mode: CursorMode,
     heading: String,
     short_pane: String,

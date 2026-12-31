@@ -732,7 +732,7 @@ async fn create_workspace(
     })
     .await
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 async fn initial_terminal_tab(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -746,7 +746,7 @@ async fn initial_terminal_tab(
     })
     .await
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 async fn focus_terminal_tab(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -754,7 +754,7 @@ async fn focus_terminal_tab(
 ) -> Response {
     edit_displayed_terminal_tab(&shared, headers, body, super::panes::TerminalTabEdit::Focus).await
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 async fn zoom_terminal_tab(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -768,7 +768,7 @@ async fn zoom_terminal_tab(
     )
     .await
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 async fn split_terminal_tab(
     State(shared): State<Arc<Shared>>,
     Path(direction): Path<sodashitsu_domain::Direction>,
@@ -783,7 +783,7 @@ async fn split_terminal_tab(
     )
     .await
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 async fn edit_displayed_terminal_tab(
     shared: &Shared,
     headers: HeaderMap,
@@ -1135,6 +1135,39 @@ pub(super) fn router(shared: Arc<Shared>) -> Router {
         sodashitsu_protocol::worktree_management::PATH,
         post(worktree_management::manage),
     );
+    #[cfg(windows)]
+    let router = router
+        .route(
+            sodashitsu_protocol::local_tui::MANAGE_PANE_PATH,
+            post(pane_management::manage),
+        )
+        .route(
+            sodashitsu_protocol::local_tui::MANAGE_WORKSPACE_PATH,
+            post(workspace_management::manage),
+        )
+        .route(
+            sodashitsu_protocol::local_tui::MANAGE_TAB_PATH,
+            post(tab_management::manage),
+        )
+        .route(
+            sodashitsu_protocol::local_tui::INITIAL_TAB_PATH,
+            post(initial_terminal_tab),
+        )
+        .route(
+            sodashitsu_protocol::local_tui::FOCUS_TAB_PATH,
+            post(focus_terminal_tab),
+        )
+        .route(
+            sodashitsu_protocol::local_tui::ZOOM_TAB_PATH,
+            post(zoom_terminal_tab),
+        )
+        .route(
+            &format!(
+                "{}/{{direction}}",
+                sodashitsu_protocol::local_tui::SPLIT_TAB_PATH
+            ),
+            post(split_terminal_tab),
+        );
     complete_router(router, shared)
 }
 

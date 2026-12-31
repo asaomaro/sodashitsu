@@ -594,34 +594,54 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
             }
         }
         Mode::Tui => {
-            let pane_id = match extract_first_pane(&active.doc) {
-                Some(id) => id,
-                None => match rt.block_on(create_default_workspace(&active.url, &active.session)) {
-                    Some(id) => id,
-                    None => {
-                        eprintln!("soda: no terminal pane available (Web UI: {})", active.url);
-                        if is_standalone_console() {
-                            eprint!("Press Enter to close...");
-                            let _ = io::stderr().flush();
-                            let mut line = String::new();
-                            let _ = io::stdin().read_line(&mut line);
-                        }
-                        return ExitCode::from(1);
-                    }
-                },
+            let endpoint = match sodashitsu_tui::connection::Endpoint::local_loopback(&active.url) {
+                Ok(ep) => ep,
+                Err(err) => {
+                    eprintln!("soda: invalid server URL {}: {err}", active.url);
+                    return ExitCode::from(1);
+                }
             };
-            drop(rt);
-            // SAFETY: single-threaded right before launching win_tui::run_cli.
-            unsafe {
-                std::env::set_var("SODA_SESSION", &active.session);
-            }
-            let code = super::win_tui::run_cli(vec![
-                "--url".to_owned(),
-                active.url.clone(),
-                "--pane".to_owned(),
-                pane_id.to_string(),
-            ]);
-            eprintln!("soda: detached (background server is still running at {})", active.url);
+            let cwd = std::env::var("USERPROFILE").unwrap_or_else(|_| r"C:\".to_owned());
+            let shell = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+            let tab = match rt.block_on(endpoint.initial_tab(&active.session, &cwd, shell)) {
+                Ok(t) => t,
+                Err(err) => {
+                    eprintln!("soda: failed to initialize TUI tab: {err}");
+                    if is_standalone_console() {
+                        eprint!("Press Enter to close...");
+                        let _ = io::stderr().flush();
+                        let mut line = String::new();
+                        let _ = io::stdin().read_line(&mut line);
+                    }
+                    return ExitCode::from(1);
+                }
+            };
+            let result = rt.block_on(sodashitsu_tui::view::run_workspace_tab(
+                &endpoint,
+                tab,
+                &active.session,
+            ));
+            let code = match result {
+                Ok(reason) => {
+                    if !matches!(
+                        reason,
+                        sodashitsu_tui::view::Exit::Quit | sodashitsu_tui::view::Exit::Signal
+                    ) {
+                        eprintln!("soda: {reason}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("soda: {err}");
+                    if is_standalone_console() {
+                        eprint!("Press Enter to close...");
+                        let _ = io::stderr().flush();
+                        let mut line = String::new();
+                        let _ = io::stdin().read_line(&mut line);
+                    }
+                    ExitCode::from(1)
+                }
+            };
             if let Some(tok) = active.initial_token {
                 eprintln!("soda: initial login token: {tok}");
             }
