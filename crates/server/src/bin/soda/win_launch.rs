@@ -134,7 +134,7 @@ async fn fetch_state_once(url: &str, session: &str) -> Option<Value> {
         .method(Method::GET)
         .uri("/api/v1/state")
         .header(HOST, authority)
-        .header(COOKIE, format!("soda_session={session}"))
+        .header(COOKIE, format!("soda_rust_session={session}"))
         .body(axum::body::Body::empty())
         .ok()?;
     let resp = tokio::time::timeout(Duration::from_secs(5), sender.send_request(req))
