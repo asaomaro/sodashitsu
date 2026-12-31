@@ -1,6 +1,7 @@
 //! Dedicated CDP relay; external companion is a user-run client, never a child.
 pub(in crate::runtime) mod authority;
 pub(in crate::runtime) mod devices;
+pub(in crate::runtime) mod launcher;
 pub(in crate::runtime) mod owner;
 use crate::runtime::{Shared, http};
 use axum::{
@@ -25,9 +26,17 @@ pub(super) struct Service {
     pub(in crate::runtime) owner: Arc<owner::Owner>,
 }
 impl Service {
-    pub async fn load(files: Arc<super::storage::StateFiles>) -> super::Result<Arc<Self>> {
+    pub async fn load(
+        files: Arc<super::storage::StateFiles>,
+        soda_origin: String,
+    ) -> super::Result<Arc<Self>> {
+        let state_dir = files.directory().to_owned();
+        let launcher = launcher::Launcher::new(state_dir, soda_origin);
         Ok(Arc::new(Self {
-            owner: owner::Owner::new(devices::Store::load(files).await?),
+            owner: owner::Owner::new_with_launcher(
+                devices::Store::load(files).await?,
+                Some(launcher),
+            ),
         }))
     }
     pub fn stop(&self) {
@@ -35,6 +44,7 @@ impl Service {
     }
     pub async fn shutdown(&self) -> super::Result<()> {
         self.stop();
+        self.owner.stop_all_bridges().await;
         self.owner.store.shutdown().await?;
         let _permits = self
             .owner
@@ -105,6 +115,9 @@ pub(super) async fn viewer(
         ) else {
             return;
         };
+        if !bridged {
+            owner.probe_launch_targets(id);
+        }
         run_viewer(socket, owner.clone(), id, life, local_slot, bridged, rx).await;
         owner.remove_viewer(id);
         drop(permit);

@@ -2,6 +2,7 @@
 use super::{
     authority::{ControlGeneration, ControlProof, ShareLife, ViewerLife, WriteSlot},
     devices::{self, Store},
+    launcher::Launcher,
 };
 use crate::runtime::{
     Error, Result,
@@ -126,12 +127,15 @@ struct State {
     viewers: BTreeMap<Uuid, ViewerState>,
     bridges: BTreeMap<Uuid, BridgeState>,
     invites: BTreeMap<String, Invite>,
+    launcher_busy: bool,
+    launch_pending_viewer: Option<Uuid>,
 }
 pub(in crate::runtime) struct Owner {
     state: Mutex<State>,
     pub store: Store,
     pub peers: Arc<Semaphore>,
     pub pending: Arc<Semaphore>,
+    launcher: Option<Arc<Launcher>>,
 }
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -159,12 +163,135 @@ fn queue(tx: &Tx, proof: Proof, value: Value) -> bool {
 }
 impl Owner {
     pub fn new(store: Store) -> Arc<Self> {
+        Self::new_with_launcher(store, None)
+    }
+    pub fn new_with_launcher(store: Store, launcher: Option<Arc<Launcher>>) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(State::default()),
             store,
             peers: Arc::new(Semaphore::new(MAX_PEERS)),
             pending: Arc::new(Semaphore::new(MAX_PENDING)),
+            launcher,
         })
+    }
+    pub async fn stop_all_bridges(&self) {
+        if let Some(launcher) = &self.launcher {
+            launcher.stop_all_bridges().await;
+        }
+    }
+    pub fn probe_launch_targets(self: &Arc<Self>, id: Uuid) {
+        let Some(launcher) = self.launcher.clone() else {
+            return;
+        };
+        if !launcher.available() {
+            return;
+        }
+        let owner = self.clone();
+        tokio::spawn(async move {
+            let targets = launcher.list_targets().await;
+            if let Ok(state) = owner.lock() {
+                if let Some(v) = state.viewers.get(&id) {
+                    if !v.remote && v.bridge.is_none() {
+                        let _ = queue(
+                            &v.tx,
+                            Proof::Viewer(v.life.clone()),
+                            json!({"type":"launchTargets","targets":targets}),
+                        );
+                    }
+                }
+            }
+        });
+    }
+    fn clear_launch_pending_locked(state: &mut State, id: Uuid) {
+        if state.launch_pending_viewer == Some(id) {
+            state.launch_pending_viewer = None;
+            state.launcher_busy = false;
+        }
+    }
+    fn send_viewer_error(self: &Arc<Self>, id: Uuid, message: &str) {
+        if let Ok(mut state) = self.lock() {
+            Self::clear_launch_pending_locked(&mut state, id);
+            if let Some(v) = state.viewers.get(&id) {
+                let _ = queue(
+                    &v.tx,
+                    Proof::Viewer(v.life.clone()),
+                    json!({"type":"error","message":message}),
+                );
+            }
+            self.broadcast_locked(&state);
+        }
+    }
+    async fn connect_launch_target(
+        self: Arc<Self>,
+        id: Uuid,
+        epoch: u64,
+        target_id: String,
+        allow_input: bool,
+        allow_fit: bool,
+    ) {
+        let Some(launcher) = self.launcher.clone() else {
+            self.send_viewer_error(id, "Windows側の自動起動は利用できません");
+            return;
+        };
+        let key = {
+            let Ok(mut state) = self.lock() else {
+                return;
+            };
+            let valid = state.viewers.get(&id).is_some_and(|v| {
+                !v.remote
+                    && !v.used
+                    && v.bridge.is_none()
+                    && v.epoch == epoch
+                    && v.life.publish(|| ()).is_some()
+            });
+            if !valid {
+                Self::clear_launch_pending_locked(&mut state, id);
+                self.broadcast_locked(&state);
+                return;
+            }
+            let Ok(key) = token() else {
+                Self::clear_launch_pending_locked(&mut state, id);
+                self.broadcast_locked(&state);
+                return;
+            };
+            state.invites.retain(|_, i| i.viewer != id);
+            state.invites.insert(
+                key.clone(),
+                Invite {
+                    viewer: id,
+                    epoch,
+                    expires: Instant::now() + INVITE,
+                },
+            );
+            key
+        };
+        if let Err(err) = launcher
+            .spawn_bridge(id, &key, &target_id, allow_input, allow_fit)
+            .await
+        {
+            if let Ok(mut state) = self.lock() {
+                state.invites.remove(&key);
+            }
+            self.send_viewer_error(id, &err);
+            return;
+        }
+        for _ in 0..75 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let done = self.lock().map_or(true, |state| {
+                match state.viewers.get(&id) {
+                    None => true,
+                    Some(v) => v.bridge.is_some() || v.epoch != epoch,
+                }
+            });
+            if done {
+                return;
+            }
+        }
+        launcher.stop_bridge_only(id).await;
+        if let Ok(mut state) = self.lock() {
+            state.invites.remove(&key);
+        }
+        self.send_viewer_error(id, "VSCodeへの接続がタイムアウトしました");
     }
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, State>> {
         self.state.lock().map_err(|_| Error::Internal)
@@ -245,10 +372,14 @@ impl Owner {
         let devices=self.store.list()?.into_iter().map(|d|{
             let b=state.bridges.values().find(|b|b.device==Some(d.id));json!({"id":d.id,"title":b.map_or(d.title.as_str(),|b|b.title.as_str()),"online":b.is_some(),"busy":b.is_some_and(|b|b.share.is_some()||b.stopping)})
         }).collect::<Vec<_>>();
+        let launcher_available =
+            !v.remote && self.launcher.as_ref().is_some_and(|l| l.available());
+        let launcher_busy = launcher_available && state.launcher_busy;
+        let launch_pending = launcher_available && state.launch_pending_viewer == Some(id);
         if !queue(
             &v.tx,
             Proof::Viewer(v.life.clone()),
-            json!({"type":"status","connected":v.bridge.is_some(),"title":v.title,"allowInput":v.allow_input,"allowFit":v.allow_fit,"control":v.control,"launcherAvailable":false,"launcherBusy":false,"launchPending":false,"devices":devices}),
+            json!({"type":"status","connected":v.bridge.is_some(),"title":v.title,"allowInput":v.allow_input,"allowFit":v.allow_fit,"control":v.control,"launcherAvailable":launcher_available,"launcherBusy":launcher_busy,"launchPending":launch_pending,"devices":devices}),
         ) {
             return Err(Error::Closed);
         }
@@ -303,11 +434,19 @@ impl Owner {
     }
     pub fn remove_viewer(&self, id: Uuid) {
         if let Ok(mut state) = self.lock() {
+            Self::clear_launch_pending_locked(&mut state, id);
             self.detach_locked(&mut state, id);
             if let Some(v) = state.viewers.remove(&id) {
                 v.life.retire()
             }
             self.broadcast_locked(&state)
+        }
+        // Tab close (WS disconnect without explicit Viewer::Stop): stop only the
+        // server-spawned bridge child and leave VSCode running for reconnection.
+        if let Some(launcher) = self.launcher.clone() {
+            tokio::spawn(async move {
+                launcher.stop_bridge_only(id).await;
+            });
         }
     }
     pub fn remove_bridge(&self, id: Uuid) {
@@ -392,15 +531,151 @@ impl Owner {
             return Err(Error::Unauthorized);
         }
         match message {
-            Viewer::Launch | Viewer::LaunchConnect { .. } => {
-                let v = state.viewers.get(&id).ok_or(Error::Closed)?;
-                if !queue(
-                    &v.tx,
-                    Proof::Viewer(life),
-                    json!({"type":"error","message":"Windows側の自動起動は利用できません"}),
-                ) {
-                    return Err(Error::Closed);
+            Viewer::LaunchTargets => {
+                if !v.remote && v.bridge.is_none() {
+                    drop(state);
+                    self.probe_launch_targets(id);
                 }
+            }
+            Viewer::Launch => {
+                let Some(launcher) = self.launcher.clone().filter(|l| l.available()) else {
+                    let v = state.viewers.get(&id).ok_or(Error::Closed)?;
+                    if !queue(
+                        &v.tx,
+                        Proof::Viewer(life),
+                        json!({"type":"error","message":"Windows側の自動起動は利用できません"}),
+                    ) {
+                        return Err(Error::Closed);
+                    }
+                    return Ok(true);
+                };
+                if v.remote || v.used || v.bridge.is_some() {
+                    return Err(Error::Unauthorized);
+                }
+                if state.launcher_busy {
+                    let v = state.viewers.get(&id).ok_or(Error::Closed)?;
+                    let _ = queue(
+                        &v.tx,
+                        Proof::Viewer(life),
+                        json!({"type":"error","message":"起動・接続処理が使用中です。終了を待ってください"}),
+                    );
+                    return Ok(true);
+                }
+                let perms = crate::runtime::web_extras::load_vscode_permissions(launcher.state_dir());
+                if !perms.enabled {
+                    let v = state.viewers.get(&id).ok_or(Error::Closed)?;
+                    let _ = queue(
+                        &v.tx,
+                        Proof::Viewer(life),
+                        json!({"type":"error","message":"VSCode共有が無効です。設定画面で有効にしてください"}),
+                    );
+                    return Ok(true);
+                }
+                let epoch = v.epoch;
+                state.launcher_busy = true;
+                state.launch_pending_viewer = Some(id);
+                self.broadcast_locked(&state);
+                let owner = self.clone();
+                tokio::spawn(async move {
+                    let mut targets = launcher.list_targets().await;
+                    let mut launched = false;
+                    if targets.is_empty() {
+                        if let Err(err) = launcher.launch_vscode().await {
+                            owner.send_viewer_error(id, &err);
+                            return;
+                        }
+                        launched = true;
+                        for _ in 0..40 {
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                            targets = launcher.list_targets().await;
+                            if !targets.is_empty() {
+                                break;
+                            }
+                        }
+                        if targets.is_empty() {
+                            owner.send_viewer_error(
+                                id,
+                                "VSCodeの起動を確認できませんでした。VSCodeがインストールされているか確認してください",
+                            );
+                            return;
+                        }
+                    }
+                    if !launched && targets.len() > 1 {
+                        if let Ok(mut state) = owner.lock() {
+                            Self::clear_launch_pending_locked(&mut state, id);
+                            if let Some(v) = state.viewers.get(&id) {
+                                let _ = queue(
+                                    &v.tx,
+                                    Proof::Viewer(v.life.clone()),
+                                    json!({"type":"launchTargets","targets":targets}),
+                                );
+                            }
+                            owner.broadcast_locked(&state);
+                        }
+                        return;
+                    }
+                    let target_id = targets[0].id.clone();
+                    owner
+                        .connect_launch_target(
+                            id,
+                            epoch,
+                            target_id,
+                            perms.allow_input,
+                            perms.allow_fit,
+                        )
+                        .await;
+                });
+            }
+            Viewer::LaunchConnect { target_id } => {
+                let Some(launcher) = self.launcher.clone().filter(|l| l.available()) else {
+                    let v = state.viewers.get(&id).ok_or(Error::Closed)?;
+                    if !queue(
+                        &v.tx,
+                        Proof::Viewer(life),
+                        json!({"type":"error","message":"Windows側の自動起動は利用できません"}),
+                    ) {
+                        return Err(Error::Closed);
+                    }
+                    return Ok(true);
+                };
+                if v.remote || v.used || v.bridge.is_some() {
+                    return Err(Error::Unauthorized);
+                }
+                if state.launcher_busy {
+                    let v = state.viewers.get(&id).ok_or(Error::Closed)?;
+                    let _ = queue(
+                        &v.tx,
+                        Proof::Viewer(life),
+                        json!({"type":"error","message":"起動・接続処理が使用中です。終了を待ってください"}),
+                    );
+                    return Ok(true);
+                }
+                let perms = crate::runtime::web_extras::load_vscode_permissions(launcher.state_dir());
+                if !perms.enabled {
+                    let v = state.viewers.get(&id).ok_or(Error::Closed)?;
+                    let _ = queue(
+                        &v.tx,
+                        Proof::Viewer(life),
+                        json!({"type":"error","message":"VSCode共有が無効です。設定画面で有効にしてください"}),
+                    );
+                    return Ok(true);
+                }
+                let epoch = v.epoch;
+                state.launcher_busy = true;
+                state.launch_pending_viewer = Some(id);
+                self.broadcast_locked(&state);
+                let owner = self.clone();
+                tokio::spawn(async move {
+                    owner
+                        .connect_launch_target(
+                            id,
+                            epoch,
+                            target_id,
+                            perms.allow_input,
+                            perms.allow_fit,
+                        )
+                        .await;
+                });
             }
             Viewer::Invite => {
                 if v.remote || v.used || v.bridge.is_some() {
@@ -497,7 +772,19 @@ impl Owner {
                 }
             }
             Viewer::Stop => {
+                let stop_vscode = !v.remote;
+                Self::clear_launch_pending_locked(&mut state, id);
                 self.detach_locked(&mut state, id);
+                // Explicit disconnect from the sharing UI: terminate both the
+                // server-spawned bridge and the dedicated vscode-cdp-profile VSCode.
+                if stop_vscode {
+                    if let Some(launcher) = self.launcher.clone().filter(|l| l.available()) {
+                        tokio::spawn(async move {
+                            launcher.stop_bridge_only(id).await;
+                            launcher.stop_managed_vscode().await;
+                        });
+                    }
+                }
                 return Ok(false);
             }
             Viewer::Control { enabled } => {
@@ -754,6 +1041,7 @@ impl Owner {
                     if !queue(&b.tx, Proof::Share(shared), json!({"type":"paired"})) {
                         return Err(Error::Closed);
                     }
+                    Self::clear_launch_pending_locked(&mut state, invite.viewer);
                     self.broadcast_locked(&state);
                     Ok(())
                 }

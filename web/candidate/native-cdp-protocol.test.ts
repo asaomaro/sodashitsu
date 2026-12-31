@@ -3,7 +3,8 @@ import {CdpFrameUrls,CdpServerMessage,jpegBytes} from './native-cdp-protocol';
 const base={type:'status',connected:false,title:'',allowInput:false,allowFit:false,control:false,launcherAvailable:false,launcherBusy:false,launchPending:false,devices:[]};
 it('accepts only the implemented status and rejects unsupported or malformed metadata',()=>{
  expect(CdpServerMessage.parse(base)).toEqual(base);
- expect(()=>CdpServerMessage.parse({...base,launcherAvailable:true})).toThrow();
+ expect(CdpServerMessage.parse({...base,launcherAvailable:true})).toEqual({...base,launcherAvailable:true});
+ expect(CdpServerMessage.parse({type:'launchTargets',targets:[{id:'T1',title:'VSCode'}]})).toEqual({type:'launchTargets',targets:[{id:'T1',title:'VSCode'}]});
  expect(()=>CdpServerMessage.parse({...base,extra:true})).toThrow();
  expect(()=>CdpServerMessage.parse({...base,devices:[{id:'bad',title:'x',online:true,busy:false}]})).toThrow();
 });

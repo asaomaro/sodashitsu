@@ -406,7 +406,6 @@ impl Server {
         let assistant_settings = Arc::new(assistant_settings::Service::load(
             files.directory().to_owned(),
         ));
-        let cdp = cdp_share::Service::load(files.clone()).await?;
         if let Some(document) = &existing {
             panes::preflight(document)?;
         }
@@ -414,6 +413,11 @@ impl Server {
             .await
             .map_err(|_| Error::Bind)?;
         let address = listener.local_addr().map_err(|_| Error::Bind)?;
+        let cdp = cdp_share::Service::load(
+            files.clone(),
+            format!("http://localhost:{}", address.port()),
+        )
+        .await?;
         #[cfg(target_os = "linux")]
         let handoff_pane_socket = match &mut taken_handoff {
             handoff::TakenHandoff::Taken { pane_socket, .. } => pane_socket.take(),

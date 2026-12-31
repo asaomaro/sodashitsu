@@ -74,14 +74,29 @@ const title = ref(""),
 const remember = ref(true);
 const launcherAvailable = ref(false), launcherBusy = ref(false), launchPending = ref(false);
 const launchTargets = ref<{id:string;title:string}[]>([]), launchTarget = ref("");
+const stoppedExplicitly = ref(false);
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 function launchWindows(): void {
-  focusSurface(); relinquish(); launchTargets.value = []; launchPending.value = true;
+  focusSurface(); relinquish(); launchPending.value = true;
   send({type:"launch"});
+}
+function refreshLaunchTargets(): void {
+  focusSurface();
+  send({type:"launchTargets"});
 }
 function connectLaunched(): void {
   if (!launchTarget.value) return;
   focusSurface(); launchPending.value = true;
   send({type:"launchConnect",targetId:launchTarget.value});
+}
+function disconnectAndStop(): void {
+  focusSurface();
+  relinquish();
+  stoppedExplicitly.value = true;
+  send({ type: "stop" });
+  invitationToken.value = "";
+  launchTargets.value = [];
+  launchPending.value = false;
 }
 const invitation = computed(() => !remote.value && invitationToken.value ?
   `sodactl cdp-bridge --soda ${JSON.stringify(location.origin)} --token ${invitationToken.value}${remember.value ? " --remember" : ""} --allow-input --allow-fit` : "");
@@ -152,7 +167,7 @@ function send(value: unknown): void {
   if(!parsed.success||!lease?.current()||socket.value?.readyState!==WebSocket.OPEN)return;
   const message=parsed.data;
   if(socket.value.bufferedAmount>=16384){note.value="接続の送信待ちが大きすぎます。再接続してください";retire();return;}
-  if(message.type==='launch'||message.type==='launchConnect'||remote.value&&message.type==='invite')return;
+  if(remote.value&&(message.type==='launch'||message.type==='launchConnect'||message.type==='launchTargets'||message.type==='invite'))return;
   if(message.type==='forget' && forgetting.value)return;
   try{socket.value.send(JSON.stringify(message));}catch{retire();return;}
   if(message.type==='forget'){forgetting.value=message.deviceId;forgetWasActive=connected.value && selectedDevice.value===message.deviceId;forgetNotice="";}
@@ -185,6 +200,9 @@ function attachRegistered(): void {
   send({ type: "connect", deviceId: selectedDevice.value });
 }
 function connect(): void {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
+  stoppedExplicitly.value = false;
   const epoch = ++generation;
   forgetNotice="";
   transportError.value = "";
@@ -228,13 +246,25 @@ function connect(): void {
         ? control.value
           ? "操作中"
           : "閲覧中"
-        : "共有元が接続されていません";
+        : launchTargets.value.length > 0
+          ? `起動済みのVSCodeが ${launchTargets.value.length} 件あります。選択して接続できます`
+          : "共有元が接続されていません";
       if (!connected.value) {
         ++frameEpoch;decoding=false;lastSeq=0;revokeFrames();
         width = height = 0;
         canvas.value?.getContext("2d")?.clearRect(0, 0, canvas.value.width, canvas.value.height);
       } else invitationToken.value = "";
       if(confirmed){note.value=forgetNotice;if(forgetWasActive)retire();forgetWasActive=false;}
+    } else if (m.type === "launchTargets") {
+      launchTargets.value = m.targets;
+      if (!launchTargets.value.some(t => t.id === launchTarget.value)) {
+        launchTarget.value = launchTargets.value[0]?.id ?? "";
+      }
+      if (!connected.value && !launchPending.value) {
+        note.value = launchTargets.value.length > 0
+          ? `起動済みのVSCodeが ${launchTargets.value.length} 件あります。選択して接続できます`
+          : "起動済みのVSCodeは見つかりませんでした。「VSCodeを起動・接続」から開始できます";
+      }
     } else if (m.type === "invitation") {
       invitationToken.value = m.token;
       note.value =
@@ -274,7 +304,16 @@ function connect(): void {
     ++frameEpoch;
     width = height = 0;
     canvas.value?.getContext("2d")?.clearRect(0, 0, canvas.value.width, canvas.value.height);
-    note.value = forgetting.value ? "登録解除の結果を確認できません。再接続して一覧を確認してください。" : forgetNotice || transportError.value || "接続が終了しました。再接続してください";
+    if (stoppedExplicitly.value) {
+      note.value = launcherAvailable.value
+        ? "共有を停止し、VSCodeを終了しました"
+        : "共有を停止しました";
+      reconnectTimer = setTimeout(() => {
+        if (epoch === generation) connect();
+      }, 1500);
+    } else {
+      note.value = forgetting.value ? "登録解除の結果を確認できません。再接続して一覧を確認してください。" : forgetNotice || transportError.value || "接続が終了しました。再接続してください";
+    }
     forgetting.value="";forgetWasActive=false;
   };
   ws.onerror = () => {
@@ -385,7 +424,7 @@ function hidden(): void {
 watch(
   () => props.enabled,
   (enabled) => {
-    if (!enabled) { relinquish(); send({type:"stop"}); retire(); leaveMaximized(); }
+    if (!enabled) { relinquish(); leaveMaximized(); }
   },
 );
 watch(fit, active => {
@@ -419,8 +458,8 @@ onMounted(() => {
   window.addEventListener("blur", relinquish);
 });
 onBeforeUnmount(() => {
+  clearTimeout(reconnectTimer);
   relinquish();
-  send({type:"stop"});
   ++generation;
   retire();
   clearTimeout(fitTimer);
@@ -447,22 +486,30 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="machineLabel" class="connection-tools">接続先: {{ machineLabel }}</p>
     <p v-if="remote && !launcherAvailable && socket?.readyState === 1" class="connection-tools">この接続では自動起動を利用できません。共有するPCで先に共有元を登録してください。</p>
-    <div v-if="launcherAvailable" class="connection-tools">
-      <button data-assistant-action :disabled="!enabled || connected || launchPending || launcherBusy || socket?.readyState !== 1" @click="launchWindows">VSCodeを起動・接続</button>
-      <p>このSodashitsuサーバー側のVSCodeを共有します。起動済みなら再利用します。</p>
+    <div v-if="launcherAvailable" class="connection-tools launcher-panel">
+      <div class="toolbar">
+        <button data-assistant-action :disabled="!enabled || connected || launchPending || launcherBusy || socket?.readyState !== 1" @click="launchWindows">VSCodeを起動・接続</button>
+        <button data-assistant-action :disabled="!enabled || connected || launchPending || socket?.readyState !== 1" @click="refreshLaunchTargets">一覧を更新</button>
+      </div>
+      <p>このタブ内でVSCodeの起動・接続・終了まで完結します。タブを閉じるだけではVSCodeは終了せず、再度タブを開いて再接続できます。</p>
       <p v-if="launcherBusy && !connected && !launchPending">起動・接続処理が使用中です。終了を待ってください。</p>
-      <template v-if="launchTargets.length > 1 && !connected">
-        <select v-model="launchTarget" aria-label="起動・接続するVSCode" :disabled="launchPending">
-          <option v-for="target in launchTargets" :key="target.id" :value="target.id">{{ target.title }}</option>
+      <div v-if="launchTargets.length > 0 && !connected" class="toolbar">
+        <select v-model="launchTarget" aria-label="接続可能なVSCode" :disabled="launchPending">
+          <option v-for="target in launchTargets" :key="target.id" :value="target.id">{{ target.title || target.id }}</option>
         </select>
         <button data-assistant-action :disabled="!enabled || launchPending || !launchTarget || socket?.readyState !== 1" @click="connectLaunched">選択したVSCodeに接続</button>
-      </template>
+      </div>
     </div>
-    <label v-if="!remote" class="fit-toggle connection-tools"><input v-model="remember" type="checkbox" />共有元を登録する（次回は一覧から接続）</label>
+    <details v-if="!remote && launcherAvailable && !connected" class="connection-tools manual-invite">
+      <summary>手動コマンドで共有元を接続（上級者向け）</summary>
+      <label class="fit-toggle"><input v-model="remember" type="checkbox" />共有元を登録する（次回は一覧から接続）</label>
+      <button data-assistant-action :disabled="!enabled || socket?.readyState !== 1" @click="focusSurface(); relinquish(); send({ type: 'invite' });">接続コマンドを発行</button>
+    </details>
+    <label v-if="!remote && !launcherAvailable" class="fit-toggle connection-tools"><input v-model="remember" type="checkbox" />共有元を登録する（次回は一覧から接続）</label>
     <div class="toolbar viewer-toolbar" :class="{ 'toolbar-collapsed': toolbarCollapsed && connected }">
       <div v-show="!toolbarCollapsed || !connected" class="viewer-toolbar-content">
       <button data-assistant-action
-        v-if="!remote"
+        v-if="!remote && !launcherAvailable"
         class="connection-tools"
         :disabled="!enabled || socket?.readyState !== 1"
         @click="
@@ -484,17 +531,10 @@ onBeforeUnmount(() => {
         {{ control ? "閲覧に戻る" : "操作する" }}
       </button>
       <button data-assistant-action
-        v-if="connected || invitation || launchPending || launchTargets.length"
-        @click="
-          focusSurface();
-          relinquish();
-          send({ type: 'stop' });
-          invitationToken = '';
-          launchTargets = [];
-          launchPending = false;
-        "
+        v-if="connected || invitation || launchPending"
+        @click="disconnectAndStop"
       >
-        共有を停止
+        {{ launcherAvailable && connected ? "切断（VSCode終了）" : "共有を停止" }}
       </button>
       <button data-assistant-feature v-if="connected" :aria-expanded="infoOpen" @click="infoOpen = !infoOpen">情報・設定</button>
       <button data-assistant-action v-if="connected" :disabled="!enabled" title="ブラウザのタブ内全体へ最大化。Escでも元に戻せます"

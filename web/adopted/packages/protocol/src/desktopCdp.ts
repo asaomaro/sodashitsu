@@ -37,6 +37,7 @@ export const DesktopViewport = z.object({
 export const DesktopViewerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("invite") }).strict(),
   z.object({ type: z.literal("launch") }).strict(),
+  z.object({ type: z.literal("launchTargets") }).strict(),
   z.object({ type: z.literal("launchConnect"), targetId: z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/) }).strict(),
   z.object({ type: z.literal("connect"), deviceId: z.string().uuid() }).strict(),
   z.object({ type: z.literal("forget"), deviceId: z.string().uuid() }).strict(),

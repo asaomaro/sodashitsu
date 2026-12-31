@@ -1,7 +1,9 @@
 import {z} from 'zod';
 const device=z.object({id:z.uuid(),title:z.string().max(256),online:z.boolean(),busy:z.boolean()}).strict();
+const launchTarget=z.object({id:z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/),title:z.string().max(256)}).strict();
 export const CdpServerMessage=z.discriminatedUnion('type',[
- z.object({type:z.literal('status'),connected:z.boolean(),title:z.string().max(256),allowInput:z.boolean(),allowFit:z.boolean(),control:z.boolean(),launcherAvailable:z.literal(false),launcherBusy:z.literal(false),launchPending:z.literal(false),devices:z.array(device).max(64)}).strict(),
+ z.object({type:z.literal('status'),connected:z.boolean(),title:z.string().max(256),allowInput:z.boolean(),allowFit:z.boolean(),control:z.boolean(),launcherAvailable:z.boolean(),launcherBusy:z.boolean(),launchPending:z.boolean(),devices:z.array(device).max(64)}).strict(),
+ z.object({type:z.literal('launchTargets'),targets:z.array(launchTarget).max(32)}).strict(),
  z.object({type:z.literal('invitation'),token:z.string().regex(/^[a-f0-9]{64}$/),expires:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)}).strict(),
  z.object({type:z.literal('error'),message:z.string().max(1024)}).strict(),
  z.object({type:z.literal('frame'),seq:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),width:z.number().int().positive().max(32768),height:z.number().int().positive().max(32768),data:z.string().min(4).max(3*1024*1024).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict(),

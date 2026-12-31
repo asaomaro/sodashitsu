@@ -146,6 +146,8 @@ pub enum Viewer {
     Invite,
     #[serde(rename = "launch")]
     Launch,
+    #[serde(rename = "launchTargets")]
+    LaunchTargets,
     #[serde(rename = "launchConnect")]
     LaunchConnect {
         #[serde(rename = "targetId")]
