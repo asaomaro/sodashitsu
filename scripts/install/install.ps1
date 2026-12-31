@@ -44,6 +44,7 @@ Write-Host "Installed: $($installed -join ', ') -> $InstallDir"
 Write-Host "State dir: $StateDir"
 if ($installed -contains "soda.exe") {
     Write-Host ""
-    Write-Host "Quick start (local / firewalled PC):"
-    Write-Host "  & `"$InstallDir\soda.exe`" serve --state-dir `"$StateDir`" --listen 127.0.0.1:7780"
+    Write-Host "Quick start (starts background server on 127.0.0.1:7780 + TUI):"
+    Write-Host "  soda"
+    Write-Host "  (or without reopening PowerShell: & `"$InstallDir\soda.exe`")"
 }

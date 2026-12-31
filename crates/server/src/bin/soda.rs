@@ -17,6 +17,9 @@ mod voice;
 #[path = "../../../tui/src/bin/soda_tui.rs"]
 #[allow(dead_code, unused_imports)]
 mod win_tui;
+#[cfg(windows)]
+#[path = "soda/win_launch.rs"]
+mod win_launch;
 
 const USAGE: &str = "Usage: soda [--state-dir ABS]\n       soda serve --state-dir ABS [--session NAME] [--listen IP:PORT] [--allow-lan-http] [--origin URL ...] [--shell PATH] [--scrollback N] [--worktree-dir ABS] [--pane-history] [--desktop] [--desktop-input] [--desktop-clipboard] [--desktop-resize] [--desktop-unlock] [--tls-cert ABS --tls-key ABS --tls-host HOST ...]\n       soda handoff --state-dir ABS (Linux)\n       soda token reset --state-dir ABS\n       soda bridge\n       soda tui [--input] --url http://IP:PORT --pane UUID (SODA_SESSION)\n       soda tui [--input] --url http://IP:PORT --tab UUID (SODA_SESSION)\n       soda tui [--input] --state-dir ABS (--pane|--tab) UUID (Linux)\n       soda voice --help (Linux)\n       soda --help\nTLS is required for LAN unless --allow-lan-http is set.";
 struct ServeOverrides {
@@ -58,6 +61,10 @@ fn parse(args: &[OsString]) -> Result<Action, ()> {
         [command, rest @ ..] if command == "serve" => (true, false, rest),
         #[cfg(target_os = "linux")]
         [command, flag, _] if command == launch::DAEMON_COMMAND && flag == "--state-dir" => {
+            (true, true, &args[1..])
+        }
+        #[cfg(windows)]
+        [command, flag, _] if command == win_launch::DAEMON_COMMAND && flag == "--state-dir" => {
             (true, true, &args[1..])
         }
         [command, reset, rest @ ..] if command == "token" && reset == "reset" => {
@@ -318,6 +325,7 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
             } else {
                 let _ = std::fs::remove_file(&cli_flags_path);
             }
+            let serve_state_dir = config.state_dir.clone();
             let serve_record_path = config.state_dir.join("serve.json");
             let operator_cli = std::env::current_exe()
                 .ok()
@@ -367,6 +375,17 @@ async fn run(action: Action, handoff_nonce: Option<String>) -> Result<(), Error>
                     if detached {
                         #[cfg(target_os = "linux")]
                         launch::announce(&server.url(), server.take_initial_token().as_ref());
+                        #[cfg(windows)]
+                        {
+                            let session = server.issue_local_session().await?;
+                            let initial = server.take_initial_token();
+                            win_launch::announce(
+                                &serve_state_dir,
+                                &server.url(),
+                                session.expose(),
+                                initial.as_ref().map(|t| t.expose()),
+                            );
+                        }
                     } else {
                         if let Some(token) = server.take_initial_token() {
                             writeln!(io::stderr().lock(),"{}",serde_json::json!({"event":"token_created","token":token.expose()})).map_err(|_| Error::Internal)?;
@@ -794,29 +813,9 @@ fn main() -> ExitCode {
         }
     }
     #[cfg(windows)]
-    let args = if args.is_empty() || args.first().is_some_and(|flag| flag == "--state-dir") {
-        let mut expanded = vec![OsString::from("serve")];
-        if args.is_empty() {
-            let default_dir = std::env::var_os("LOCALAPPDATA")
-                .map(|base| PathBuf::from(base).join("sodashitsu-rust"))
-                .or_else(|| {
-                    std::env::var_os("USERPROFILE").map(|base| {
-                        PathBuf::from(base)
-                            .join(".local")
-                            .join("state")
-                            .join("sodashitsu-rust")
-                    })
-                })
-                .unwrap_or_else(|| PathBuf::from(r"C:\sodashitsu-rust"));
-            expanded.push(OsString::from("--state-dir"));
-            expanded.push(default_dir.into_os_string());
-        } else {
-            expanded.extend(args);
-        }
-        expanded
-    } else {
-        args
-    };
+    if args.is_empty() || args.first().is_some_and(|flag| flag == "--state-dir") {
+        return win_launch::run(&args);
+    }
     let action = match parse(&args) {
         Ok(Action::Help) => {
             println!("{USAGE}");

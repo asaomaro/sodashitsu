@@ -817,6 +817,20 @@ impl ServerHandle {
     pub fn take_initial_token(&mut self) -> Option<Secret> {
         self.token.take()
     }
+    #[cfg(windows)]
+    pub async fn issue_local_session(&self) -> Result<Secret> {
+        match auth_command(
+            &self.shared.auth,
+            Command::IssueSession {
+                expected_version: None,
+            },
+        )
+        .await?
+        {
+            Reply::Session { session_id } => Ok(session_id),
+            _ => Err(Error::Internal),
+        }
+    }
     #[cfg(target_os = "linux")]
     pub fn handoff_result(&self) -> Option<&handoff::LastHandoff> {
         self.handoff_result.as_ref()
