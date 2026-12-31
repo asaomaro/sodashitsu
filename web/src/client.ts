@@ -357,6 +357,7 @@ export class Client {
   private targetTransport: MachineTransport | null = null;
   private realmGeneration = 0;
   private retiring: object | null = null;
+  private localLoggedOut = false;
   constructor(private readonly hooks: Hooks, env?: Environment, private readonly terminalTarget?: DesktopAgentTarget) {
     this.env = env ?? defaultEnvironment();
     this.rootEnvironment = this.env;
@@ -460,6 +461,7 @@ export class Client {
     if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
     const result = object(raw, ['authenticated']);
     if (result.authenticated !== true) throw new ProtocolError();
+    this.localLoggedOut = false;
   }
   async browserContext(): Promise<BrowserContext> {
     this.requireReady();
@@ -743,6 +745,7 @@ export class Client {
     if (realm !== this.realmGeneration || env !== this.env) throw new OperationError('outcome_unknown');
     const result = object(raw, ['authenticated']);
     if (result.authenticated !== false) throw new ProtocolError();
+    this.localLoggedOut = true;
     this.stopped = true; this.clear('outcome_unknown'); this.state = null; this.phaseTo('auth_required');
   }
   private async http(path: string, init: RequestInit = {}, cancelled?: Promise<void>, observation: { maximum?:number; readOnly?:boolean; parse?:(raw:string,maximum:number)=>unknown; expectedStatus?:number; error?:(status:number,raw:string)=>OperationError; errorMaximum?:number; busyCode?:ObservationBusy; timeout?:number; loginStatus?:boolean } = {}): Promise<unknown> {
@@ -799,10 +802,32 @@ export class Client {
       throw new OperationError(uncertain);
     } finally { finished = true; clearTimeout(timer); }
   }
+  private shouldAttemptLocalLogin(): boolean {
+    if (this.localLoggedOut || this.env.binding || this.hooks.machineMonitor) return false;
+    if (typeof window === 'undefined' || !window.location) return false;
+    const host = window.location.hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  }
   private async open(epoch: number): Promise<void> {
     const env = this.env, realm = this.realmGeneration;
     try {
-      const auth = object(await this.http('/api/v1/session'), ['authenticated']);
+      let auth: Record<string, unknown>;
+      try {
+        auth = object(await this.http('/api/v1/session'), ['authenticated']);
+      } catch (error) {
+        if (error instanceof OperationError && error.code === 'unauthorized' && this.shouldAttemptLocalLogin()) {
+          try {
+            auth = object(await this.http('/api/v1/local-login', { method: 'POST' }), ['authenticated']);
+          } catch (localError) {
+            if (localError instanceof OperationError && (localError.code === 'unauthorized' || localError.code === 'forbidden')) {
+              throw error;
+            }
+            throw localError;
+          }
+        } else {
+          throw error;
+        }
+      }
       if (auth.authenticated !== true) throw new ProtocolError();
       if (epoch !== this.epoch || realm !== this.realmGeneration || env !== this.env || this.stopped) return;
       const binding = env.binding?.();

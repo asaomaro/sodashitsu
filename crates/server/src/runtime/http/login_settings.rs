@@ -54,9 +54,10 @@ struct Login {
 pub(super) async fn local_login(
     State(shared): State<Arc<Shared>>,
     peer: Option<Extension<super::super::transport::AcceptedIp>>,
+    preview_peer: Option<Extension<preview_origin::AcceptedPeer>>,
     headers: HeaderMap,
 ) -> Response {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if shared.actor.is_some() {
         return failure(StatusCode::FORBIDDEN);
     }
@@ -66,7 +67,12 @@ pub(super) async fn local_login(
     let Some(Extension(peer)) = peer else {
         return failure(StatusCode::FORBIDDEN);
     };
-    if !peer.0.is_loopback()
+    let local_peer_ok = preview_peer
+        .as_ref()
+        .map(|Extension(p)| p.is_local_settings(&headers))
+        .unwrap_or_else(|| peer.0.is_loopback());
+    if !local_peer_ok
+        || !peer.0.is_loopback()
         || headers.contains_key("x-forwarded-for")
         || headers.contains_key("forwarded")
         || headers.contains_key("x-real-ip")
@@ -111,7 +117,7 @@ pub(super) async fn login(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if shared.actor.is_some() {
         return failure(StatusCode::FORBIDDEN);
     }
@@ -177,8 +183,7 @@ async fn login_owned(
             shared
                 .auth
                 .with_normal_session(&id, version, || {
-                    let Ok(cookie) = shared.auth.cookies().build_set(&id, secure)
-                    else {
+                    let Ok(cookie) = shared.auth.cookies().build_set(&id, secure) else {
                         return failure(StatusCode::SERVICE_UNAVAILABLE);
                     };
                     let Ok(cookie) = cookie.parse::<axum::http::HeaderValue>() else {
@@ -209,7 +214,7 @@ enum Settings {
     Remove { id: String },
 }
 fn owner(shared: &Shared, headers: &HeaderMap) -> Option<(Secret, uuid::Uuid)> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if shared.actor.is_some() {
         return None;
     }
