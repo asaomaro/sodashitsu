@@ -1253,8 +1253,15 @@ async fn run_resident(
             eprintln!("登録が解除されました。ブラウザで新しい接続コマンドを発行してください");
             return Ok(());
         }
-        if stopping || profile.is_none() {
+        if stopping {
             return Ok(());
+        }
+        if profile.is_none() {
+            return Err(Failure {
+                name: "AuthFailed",
+                code: 1,
+                message: "接続トークンが無効または期限切れです。ブラウザで「共有元を接続」を押し、最新のコマンドをコピーして再実行してください".to_owned(),
+            });
         }
         let delay = Duration::from_secs((1u64 << attempts.min(4)).min(10));
         attempts = attempts.saturating_add(1);
