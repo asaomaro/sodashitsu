@@ -475,15 +475,45 @@ fn bridge_token(
     Ok(Some(token))
 }
 
-fn http_request_loopback(
+// Bind credentials to the validated loopback port once per operation.
+// A saved engine and ID must be rechecked against the same endpoint.
+struct VoiceEndpoint {
     port: u16,
+    token: Option<String>,
+}
+
+impl VoiceEndpoint {
+    fn new(origin: &str) -> Result<Self, VoiceError> {
+        let port = parse_loopback_voicevox_port(origin)?;
+        let token = bridge_token(port, aiv_port(), || std::env::var("SODA_AIV_TOKEN").ok())?;
+        Ok(Self { port, token })
+    }
+}
+
+struct VoiceReply {
+    status: u16,
+    body: Vec<u8>,
+}
+
+impl VoiceReply {
+    fn success(self) -> Result<Vec<u8>, VoiceError> {
+        if self.status != 200 {
+            return Err(VoiceError::Failed(format!("外部音声 HTTP {}", self.status)));
+        }
+        Ok(self.body)
+    }
+}
+
+fn http_request_loopback(
+    endpoint: &VoiceEndpoint,
     method: &str,
     path_and_query: &str,
     body: Option<&[u8]>,
     content_type: Option<&str>,
     max_reply_bytes: usize,
-) -> Result<Vec<u8>, VoiceError> {
-    let token = bridge_token(port, aiv_port(), || std::env::var("SODA_AIV_TOKEN").ok())?;
+) -> Result<VoiceReply, VoiceError> {
+    let port = endpoint.port;
+    let token = endpoint.token.as_deref();
     let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| {
         VoiceError::Failed(format!("外部音声に接続できません (127.0.0.1:{port}): {e}"))
@@ -504,7 +534,7 @@ fn http_request_loopback(
     );
     if let Some(token) = token {
         req.push_str("Authorization: Bearer ");
-        req.push_str(&token);
+        req.push_str(token);
         req.push_str("\r\n");
     }
     if let Some(ct) = content_type {
@@ -538,20 +568,27 @@ fn http_request_loopback(
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| VoiceError::Failed("VOICEVOX HTTPステータス不正".into()))?;
     if status_code != 200 {
-        return Err(VoiceError::Failed(format!("外部音声 HTTP {status_code}")));
+        return Ok(VoiceReply {
+            status: status_code,
+            body: Vec::new(),
+        });
     }
     let is_chunked = header_text.lines().skip(1).any(|line| {
         let lower = line.to_ascii_lowercase();
         lower.starts_with("transfer-encoding:") && lower.contains("chunked")
     });
     let body_slice = &raw[header_end + 4..];
-    if is_chunked {
-        decode_chunked(body_slice, max_reply_bytes)
+    let body = if is_chunked {
+        decode_chunked(body_slice, max_reply_bytes)?
     } else if body_slice.len() > max_reply_bytes {
-        Err(VoiceError::Failed("外部音声応答本文サイズ超過".into()))
+        return Err(VoiceError::Failed("外部音声応答本文サイズ超過".into()));
     } else {
-        Ok(body_slice.to_vec())
-    }
+        body_slice.to_vec()
+    };
+    Ok(VoiceReply {
+        status: status_code,
+        body,
+    })
 }
 
 /// Parses a loopback VOICEVOX origin (`http://127.0.0.1:50021` or `http://localhost:50021`) into its TCP port.
@@ -706,9 +743,58 @@ pub fn voicevox_speakers_http(origin: &str) -> Result<Vec<(u32, String)>, VoiceE
 }
 
 pub fn external_speakers(origin: &str) -> Result<Vec<ExternalSpeaker>, VoiceError> {
-    let port = parse_loopback_voicevox_port(origin)?;
-    let bytes = http_request_loopback(port, "GET", "/speakers", None, None, MAX_JSON_BYTES)?;
-    parse_speakers(&bytes, Some(port) == aiv_port())
+    catalog(&VoiceEndpoint::new(origin)?)
+}
+
+fn catalog(endpoint: &VoiceEndpoint) -> Result<Vec<ExternalSpeaker>, VoiceError> {
+    let bridge = endpoint.token.is_some();
+    if bridge {
+        let reply = http_request_loopback(
+            endpoint,
+            "GET",
+            "/api/v1/voices",
+            None,
+            None,
+            MAX_JSON_BYTES,
+        )?;
+        // Only the standalone A.I.VOICE2 server lacks this route.
+        // Don't downgrade a broken or unauthenticated Hub response.
+        if reply.status != 404 {
+            return parse_hub_voices(&reply.success()?);
+        }
+    }
+    let bytes = http_request_loopback(endpoint, "GET", "/speakers", None, None, MAX_JSON_BYTES)?
+        .success()?;
+    parse_speakers(&bytes, bridge)
+}
+
+fn parse_hub_voices(bytes: &[u8]) -> Result<Vec<ExternalSpeaker>, VoiceError> {
+    #[derive(Deserialize)]
+    struct HubVoice {
+        id: u32,
+        engine: VoiceSource,
+        name: String,
+    }
+    let voices: Vec<HubVoice> = serde_json::from_slice(bytes)
+        .map_err(|_| VoiceError::Input("共通音声の話者一覧が不正です"))?;
+    let mut ids = std::collections::BTreeSet::new();
+    let mut out = Vec::with_capacity(voices.len());
+    for v in voices {
+        if !v.engine.unified()
+            || v.id > i32::MAX as u32
+            || v.name.trim().is_empty()
+            || v.name.chars().any(char::is_control)
+            || !ids.insert(v.id)
+        {
+            return Err(VoiceError::Input("共通音声の話者またはIDが不正です"));
+        }
+        out.push(ExternalSpeaker {
+            source: v.engine,
+            id: v.id,
+            label: v.name,
+        });
+    }
+    Ok(out)
 }
 
 fn parse_speakers(bytes: &[u8], bridge: bool) -> Result<Vec<ExternalSpeaker>, VoiceError> {
@@ -718,21 +804,18 @@ fn parse_speakers(bytes: &[u8], bridge: bool) -> Result<Vec<ExternalSpeaker>, Vo
         .as_array()
         .ok_or_else(|| VoiceError::Failed("話者一覧の形式が不正です".into()))?;
     let mut out = Vec::new();
-    let unified = bridge && arr.iter().any(|s| s.get("engine").is_some());
+    let source = if bridge {
+        VoiceSource::Legacy
+    } else {
+        VoiceSource::Direct
+    };
     let mut ids = std::collections::BTreeSet::new();
     for speaker in arr {
-        let source = if !bridge {
-            VoiceSource::Direct
-        } else if !unified {
-            VoiceSource::Legacy
-        } else {
-            match speaker.get("engine").and_then(|v| v.as_str()) {
-                Some("aivoice1") => VoiceSource::Aivoice1,
-                Some("aivoice2") => VoiceSource::Aivoice2,
-                Some("voicevox") => VoiceSource::Voicevox,
-                _ => return Err(VoiceError::Input("共通音声のエンジンが不正です")),
-            }
-        };
+        if bridge && speaker.get("engine").is_some() {
+            return Err(VoiceError::Input(
+                "共通音声の Hub を API v1 対応版に更新してください",
+            ));
+        }
         let Some(name) = speaker.get("name").and_then(serde_json::Value::as_str) else {
             continue;
         };
@@ -776,13 +859,38 @@ pub fn voicevox_synthesize_http(
     text: &str,
 ) -> Result<Vec<u8>, VoiceError> {
     validate_text_and_speaker(speaker, text)?;
-    let port = parse_loopback_voicevox_port(origin)?;
-    synthesize_chunk(port, speaker, text, &AtomicBool::new(false))?
+    let endpoint = VoiceEndpoint::new(origin)?;
+    let source = if endpoint.token.is_some() {
+        checked_source(&catalog(&endpoint)?, None, speaker)?
+    } else {
+        VoiceSource::Direct
+    };
+    synthesize_chunk(&endpoint, source, speaker, text, &AtomicBool::new(false))?
+        .ok_or(VoiceError::Input("読み上げを停止しました"))
+}
+
+/// A single synthesis request with an explicitly selected Hub engine.
+pub fn hub_synthesize_http(
+    origin: &str,
+    source: VoiceSource,
+    id: u32,
+    text: &str,
+) -> Result<Vec<u8>, VoiceError> {
+    validate_text_and_speaker(id, text)?;
+    let endpoint = VoiceEndpoint::new(origin)?;
+    if !source.unified() || endpoint.token.is_none() {
+        return Err(VoiceError::Input(
+            "共通音声のエンジンと接続先を指定してください",
+        ));
+    }
+    checked_source(&catalog(&endpoint)?, Some(source), id)?;
+    synthesize_chunk(&endpoint, source, id, text, &AtomicBool::new(false))?
         .ok_or(VoiceError::Input("読み上げを停止しました"))
 }
 
 fn synthesize_chunk(
-    port: u16,
+    endpoint: &VoiceEndpoint,
+    source: VoiceSource,
     speaker: u32,
     text: &str,
     stop: &AtomicBool,
@@ -790,23 +898,50 @@ fn synthesize_chunk(
     if stop.load(Ordering::Acquire) {
         return Ok(None);
     }
+    if source.unified() {
+        if endpoint.token.is_none() {
+            return Err(VoiceError::Input("共通音声には認証が必要です"));
+        }
+        let body = serde_json::to_vec(
+            &serde_json::json!({"engine":source,"speaker_id":speaker,"text":text}),
+        )
+        .map_err(|e| VoiceError::Failed(e.to_string()))?;
+        return http_request_loopback(
+            endpoint,
+            "POST",
+            "/api/v1/synthesis",
+            Some(&body),
+            Some("application/json"),
+            MAX_WAV_BYTES,
+        )?
+        .success()
+        .map(Some);
+    }
     let query_path = format!(
         "/audio_query?text={}&speaker={speaker}",
         percent_encode_query(text)
     );
-    let query_json =
-        http_request_loopback(port, "POST", &query_path, Some(&[]), None, MAX_JSON_BYTES)?;
+    let query_json = http_request_loopback(
+        endpoint,
+        "POST",
+        &query_path,
+        Some(&[]),
+        None,
+        MAX_JSON_BYTES,
+    )?
+    .success()?;
     if stop.load(Ordering::Acquire) {
         return Ok(None);
     }
     http_request_loopback(
-        port,
+        endpoint,
         "POST",
         &format!("/synthesis?speaker={speaker}"),
         Some(&query_json),
         Some("application/json"),
         MAX_WAV_BYTES,
-    )
+    )?
+    .success()
     .map(Some)
 }
 
@@ -835,7 +970,6 @@ fn bridge_parts(text: &str, body: &[u8]) -> Result<Vec<String>, VoiceError> {
     Ok(parts)
 }
 
-#[cfg(any(windows, test))]
 fn checked_source(
     catalog: &[ExternalSpeaker],
     expected: Option<VoiceSource>,
@@ -910,15 +1044,15 @@ pub fn play_external_http(
     if stop.load(Ordering::Acquire) {
         return Ok(());
     }
-    let port = parse_loopback_voicevox_port(origin)?;
-    let is_bridge = Some(port) == aiv_port();
+    let endpoint = VoiceEndpoint::new(origin)?;
+    let is_bridge = endpoint.token.is_some();
     if expected.is_some_and(|s| (s == VoiceSource::Direct) == is_bridge) {
         return Err(VoiceError::Input(
             "外部音声の接続先が変わりました。話者を再取得してください。",
         ));
     }
     let source = if is_bridge {
-        let catalog = external_speakers(origin)?;
+        let catalog = catalog(&endpoint)?;
         checked_source(&catalog, expected, speaker)?
     } else {
         VoiceSource::Direct
@@ -939,13 +1073,14 @@ pub fn play_external_http(
         )
         .map_err(|e| VoiceError::Failed(e.to_string()))?;
         let reply = http_request_loopback(
-            port,
+            &endpoint,
             "POST",
             "/api/v1/script/split",
             Some(&body),
             Some("application/json"),
             MAX_JSON_BYTES,
-        )?;
+        )?
+        .success()?;
         bridge_parts(text, &reply)?
     } else if source == VoiceSource::Aivoice2 {
         editor_requests(text)
@@ -953,7 +1088,7 @@ pub fn play_external_http(
         vec![text.to_owned()]
     };
     for part in parts {
-        let Some(wav) = synthesize_chunk(port, speaker, &part, stop)? else {
+        let Some(wav) = synthesize_chunk(&endpoint, source, speaker, &part, stop)? else {
             break;
         };
         if stop.load(Ordering::Acquire) {
@@ -1667,11 +1802,14 @@ mod tests {
     fn grouped_speakers_keep_selections_across_engines_and_ports() {
         use VoiceSource::*;
         let rows = serde_json::json!([
-            {"name":"Classic","engine":"aivoice1","styles":[{"id":41,"name":"茜"},{"id":42,"name":"葵"}]},
-            {"name":"Editor 2","engine":"aivoice2","styles":[{"id":10,"name":"茜"},{"id":11,"name":"葵"}]},
-            {"name":"VOICEVOX","engine":"voicevox","styles":[{"id":20003,"name":"ノーマル","type":"talk"},{"id":30000,"name":"歌","type":"sing"}]}
+            {"name":"茜","engine":"aivoice1","id":41},
+            {"name":"葵","engine":"aivoice1","id":42},
+            {"name":"茜","engine":"aivoice2","id":10},
+            {"name":"葵","engine":"aivoice2","id":11},
+            {"name":"ノーマル","engine":"voicevox","id":20003}
         ]);
-        let list = parse_speakers(&serde_json::to_vec(&rows).unwrap(), true).unwrap();
+        let list = parse_hub_voices(&serde_json::to_vec(&rows).unwrap()).unwrap();
+        assert_eq!(list[0].label, "茜");
         assert_eq!(list.len(), 5);
         let mut choices = VoiceChoices::direct();
         let origin = "http://127.0.0.1:17862";
@@ -1720,6 +1858,144 @@ mod tests {
         }
         tagged["engine"] = serde_json::json!("unknown");
         assert!(parse_speakers(&serde_json::to_vec(&[&tagged]).unwrap(), true).is_err());
+    }
+
+    #[test]
+    fn reject_invalid_hub_routes_and_duplicate_ids() {
+        for bad in [
+            r#"[{"engine":"aivoice1","id":1,"name":"a"},{"engine":"voicevox","id":1,"name":"b"}]"#,
+            r#"[{"engine":"direct","id":1,"name":"a"}]"#,
+            r#"[{"engine":"legacy","id":1,"name":"a"}]"#,
+            r#"[{"engine":"unknown","id":1,"name":"a"}]"#,
+            r#"[{"engine":"voicevox","id":1,"name":" "}]"#,
+            r#"[{"engine":"aivoice2","id":2147483648,"name":"a"}]"#,
+            r#"[{"engine":"aivoice1","name":"a","styles":[{"id":1,"name":"標準"}]}]"#,
+        ] {
+            assert!(parse_hub_voices(bad.as_bytes()).is_err());
+        }
+    }
+
+    fn fixture_endpoint() -> (std::net::TcpListener, VoiceEndpoint) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        (
+            listener,
+            VoiceEndpoint {
+                port,
+                token: Some("test-only-placeholder-token".into()),
+            },
+        )
+    }
+
+    fn serve_fixture(
+        listener: &std::net::TcpListener,
+        path: &str,
+        expected: Option<serde_json::Value>,
+        status: u16,
+        response: &[u8],
+    ) {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(&socket);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(line, format!("{path} HTTP/1.1\r\n"));
+        let headers = reader
+            .by_ref()
+            .lines()
+            .map(Result::unwrap)
+            .take_while(|l| !l.is_empty())
+            .collect::<Vec<_>>();
+        assert!(
+            headers
+                .iter()
+                .any(|l| l == "Authorization: Bearer test-only-placeholder-token")
+        );
+        if let Some(expected) = expected {
+            assert!(
+                headers
+                    .iter()
+                    .any(|l| l == "Content-Type: application/json")
+            );
+            let size = headers
+                .iter()
+                .find_map(|l| l.strip_prefix("Content-Length: "))
+                .unwrap()
+                .parse()
+                .unwrap();
+            let mut data = vec![0; size];
+            reader.read_exact(&mut data).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&data).unwrap(),
+                expected
+            );
+        }
+        write!(
+            socket,
+            "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\n\r\n",
+            response.len()
+        )
+        .unwrap();
+        socket.write_all(response).unwrap();
+    }
+
+    #[test]
+    fn hub_uses_authenticated_flat_catalog_and_single_json_post() {
+        let (listener, endpoint) = fixture_endpoint();
+        let text = "引用「茜」 & ?= \"test\"";
+        let worker = thread::spawn(move || {
+            serve_fixture(
+                &listener,
+                "GET /api/v1/voices",
+                None,
+                200,
+                r#"[{"id":2000,"name":"茜","engine":"aivoice2"}]"#.as_bytes(),
+            );
+            serve_fixture(
+                &listener,
+                "POST /api/v1/synthesis",
+                Some(serde_json::json!({"engine":"aivoice2","speaker_id":2000,"text":text})),
+                200,
+                b"fixture",
+            );
+        });
+        let voices = catalog(&endpoint).unwrap();
+        let source = checked_source(&voices, Some(VoiceSource::Aivoice2), 2000).unwrap();
+        let stop = AtomicBool::new(true);
+        assert!(
+            synthesize_chunk(&endpoint, source, 2000, text, &stop)
+                .unwrap()
+                .is_none()
+        );
+        stop.store(false, Ordering::Release);
+        assert_eq!(
+            synthesize_chunk(&endpoint, source, 2000, text, &stop)
+                .unwrap()
+                .unwrap(),
+            b"fixture"
+        );
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn standalone_fallback_only_for_missing_voices_route() {
+        let (listener, endpoint) = fixture_endpoint();
+        let worker = thread::spawn(move || {
+            serve_fixture(&listener, "GET /api/v1/voices", None, 401, b"");
+            serve_fixture(&listener, "GET /api/v1/voices", None, 404, b"");
+            serve_fixture(
+                &listener,
+                "GET /speakers",
+                None,
+                200,
+                r#"[{"name":"茜","styles":[{"id":0,"name":"標準"}]}]"#.as_bytes(),
+            );
+        });
+        assert_eq!(
+            catalog(&endpoint).unwrap_err().message(),
+            "外部音声 HTTP 401"
+        );
+        assert_eq!(catalog(&endpoint).unwrap()[0].source, VoiceSource::Legacy);
+        worker.join().unwrap();
     }
 
     #[test]
@@ -1809,7 +2085,20 @@ mod tests {
     #[test]
     fn stop_before_or_during_query_prevents_synthesis() {
         let stop = Arc::new(AtomicBool::new(true));
-        assert!(synthesize_chunk(0, 0, "猫", &stop).unwrap().is_none());
+        assert!(
+            synthesize_chunk(
+                &VoiceEndpoint {
+                    port: 0,
+                    token: None
+                },
+                VoiceSource::Direct,
+                0,
+                "猫",
+                &stop
+            )
+            .unwrap()
+            .is_none()
+        );
         stop.store(false, Ordering::Release);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1831,7 +2120,17 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
                 .unwrap();
         });
-        assert!(synthesize_chunk(port, 0, "猫", &stop).unwrap().is_none());
+        assert!(
+            synthesize_chunk(
+                &VoiceEndpoint { port, token: None },
+                VoiceSource::Direct,
+                0,
+                "猫",
+                &stop
+            )
+            .unwrap()
+            .is_none()
+        );
         worker.join().unwrap();
     }
 

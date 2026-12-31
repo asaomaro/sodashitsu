@@ -203,9 +203,11 @@ Linuxでは `soda-desktop-assistant reminders [--url http://IP:PORT] [--voice-pr
 3. 設定の「外部音声」→「Bridge :17863」→「話者取得」を選びます。登録されているエンジンのボタンが表示されます。エンジンを選び、◀ と ▶ で話者を切り替えます。「テスト再生」で聞き、結果表示を確認してから設定を保存します。「ボイス追加設定」の「読上げ停止」で試聴も止められます。
 4. 接続先、選択中のエンジン、話者 ID と切り替え前の各エンジンの話者 ID が保存されます。再起動後の自動読み上げには保存済みの選択を使います。別の声を選ぶときは「話者取得」をもう一度押します。Hub を通さず VOICEVOX に接続するには「:50021」などの専用ポートを選びます。
 
-通常の読み上げと試聴は同じ経路です。Bridge 利用時は本文の送信前に話者 ID とエンジンを再照合します。設定変更などで不一致になったときは話者を再取得して選択を確認し、保存し直してください。接続に失敗したらポート、トークン、各エンジンの起動状態を確認します。失敗時に別のエンジンで読み直すことはありません。
+共通 Hub は API v1 対応版を利用してください。「話者取得」は認証付きの `GET /api/v1/voices` から `id`、`engine`、`name` の一覧を読み取ります。試聴と通常の読み上げでは、選択したエンジンと話者 ID をこの一覧と照合し、`POST /api/v1/synthesis` へ `{"engine":"aivoice2","speaker_id":2000,"text":"こんにちは。"}` のような JSON を送り、返された WAV を再生します。本文は URL に含めません。VOICEVOX への直接接続では引き続き `/speakers`、`/audio_query`、`/synthesis` を使います。
 
-Markdown 除去と 400 文字制限を適用し、共通 Hub の A.I.VOICE2 に限り、HTTP 待機時間を抑えるため UTF-16 で最大84単位ずつに分け、順に合成して再生します。共通 Hub の初代と VOICEVOX にはまとめて渡します。A.I.VOICE2 専用の `aivctl.exe serve`（通常は 17862 番）でも再生できます。この場合は従来どおり UTF-16 で 28 単位を超える文章を `POST /api/v1/script/split` で分割して順に合成します。「読上げ停止」や次の発話で再生が止まります。処理中の HTTP 要求や合成は完了することがありますが、その音声は破棄されます。WAV を返せない VOICEPEAK 体験版は対象外です。
+設定変更などで不一致になったときは話者を再取得して選択を確認し、保存し直してください。接続に失敗したらポート、トークン、各エンジンの起動状態を確認します。失敗時に別のエンジンで読み直すことはありません。
+
+Markdown 除去と 400 文字制限を適用し、共通 Hub の A.I.VOICE2 に限り、HTTP 待機時間を抑えるため UTF-16 で最大84単位ずつに分け、順に合成して再生します。共通 Hub の初代と VOICEVOX にはまとめて渡します。A.I.VOICE2 専用の `aivctl.exe serve`（通常は 17862 番）でも再生できます。専用サーバーの識別は認証付き話者一覧が HTTP 404 を返し、`/speakers` にエンジン指定がない場合に限ります。専用サーバーでは UTF-16 で 28 単位を超える文章を `POST /api/v1/script/split` で分割して順に合成します。「読上げ停止」や次の発話で再生が止まります。処理中の HTTP 要求や合成は完了することがありますが、その音声は破棄されます。WAV を返せない VOICEPEAK 体験版は対象外です。
 
 ## Linux 追加 Wayland 環境・IME と画像貼付（`soda-desktop-webview`、`T10.02.wayland-input`）
 - **Sway + IBus/Mozc（純 Wayland、`GDK_BACKEND=wayland`, `GTK_IM_MODULE=ibus`, `DISPLAY` 未設定）**: 実 Sway 1.9 headless 上で `soda-desktop-webview` を起動し、IBus/Mozc のローマ字→漢字変換（`nihon ` → `日本` → `Return` 確定）において preedit 中は PTY へ漏洩せず、確定時に DOM `compositionend`（`日本`）が 1 回だけ発火して `a日本` が単一ペイン・単一 `run_id` へ送信されること、および実 Wayland クリップボード（`wl-copy`）からの PNG 貼付・保存・PTY パス送信・通常閉鎖後のペイン継続を検証済みです（`scripts/smoke_desktop_webview_wayland_input.py`）。
