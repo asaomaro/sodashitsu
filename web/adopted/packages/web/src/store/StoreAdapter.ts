@@ -153,8 +153,9 @@ export class StoreAdapter implements StorePort {
     // グラフ画面（20260927-agent-graph）もダイアログと同じく、開いている間は「閉じたときに戻す先」を差し替える。
     const dialogOpen = view.modalOpen;
     const focused = dialogOpen ? (view.preDialogFocusPaneId ?? view.preGraphFocusPaneId ?? view.preAskFocusPaneId ?? view.preExtensionApprovalFocusPaneId ?? view.focusedPaneId) : view.focusedPaneId;
-    if(session.normal.hiddenPaneIds.size && !session.normal.tabs.size) {view.clearNormalView();return;}
-    const next = repairView({ workspaceId: view.workspaceId, tabId: view.tabId, focusedPaneId: focused }, useNormalSessionStore(this.opts.pinia), successorHint);
+    const normal = useNormalSessionStore(this.opts.pinia);
+    if (!normal.tabs.size) { view.clearNormalView(); return; }
+    const next = repairView({ workspaceId: view.workspaceId, tabId: view.tabId, focusedPaneId: focused }, normal, successorHint);
     if (!next) return;
     if (!next.workspaceId || !next.tabId) {view.clearNormalView();return;}
     if (next.workspaceId && next.tabId && (next.workspaceId !== view.workspaceId || next.tabId !== view.tabId)) view.setView(next.workspaceId, next.tabId);

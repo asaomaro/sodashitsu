@@ -1352,10 +1352,12 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
 
   /** herdr の `prompt_new_workspace_name`（既定 false）：名前を尋ねずすぐ作る（design「ダイアログ」）。 */
   private newWorkspace(onCreated?: (workspaceId: string) => void): void {
-    const hold = this.input?.holdInput(this.view.focusedPaneId); // D99：応答までに打った文字は新しい pane へ
+    const focusedId = this.view.focusedPaneId;
+    const liveSourcePaneId = focusedId && this.session.panes.has(focusedId) ? focusedId : null;
+    const hold = this.input?.holdInput(liveSourcePaneId); // D99：応答までに打った文字は新しい pane へ
     // 「引き継ぐ」の元は**このブラウザの焦点の pane**（サーバはクライアントごとの焦点を知らない。design D7）。
     this.conn
-      .request("workspace.create", { newCwd: this.newCwdFor(this.view.focusedPaneId) })
+      .request("workspace.create", { newCwd: this.newCwdFor(liveSourcePaneId) })
       .then((r) => {
         this.view.setView(r.workspace.id, r.tab.id);
         this.view.focusPane(r.pane.id);

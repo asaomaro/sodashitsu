@@ -182,8 +182,11 @@ export function nativeConnection(client: Client, view?: NativeViewFacts): Connec
     else if (newCwd?.policy === 'path') cwd = { policy: 'path', path: newCwd.path };
     else if (newCwd?.policy === 'home' || newCwd?.policy === 'current') cwd = { policy: newCwd.policy };
     else {
-      const sourceId = intent.kind === 'split_pane' ? intent.pane_id : newCwd?.policy === 'follow' ? newCwd.sourcePaneId : undefined;
-      if (sourceId && !initial.panes.some(p => p.id === sourceId)) throw new OperationError('stale_connection');
+      let sourceId = intent.kind === 'split_pane' ? intent.pane_id : newCwd?.policy === 'follow' ? newCwd.sourcePaneId : undefined;
+      if (sourceId && !initial.panes.some(p => p.id === sourceId)) {
+        if (intent.kind === 'create_workspace') sourceId = undefined;
+        else throw new OperationError('stale_connection');
+      }
       if (sourceId && intent.kind === 'add_tab') {
         const sourcePane = initial.panes.find(p => p.id === sourceId);
         if (!initial.tabs.some(t => t.id === sourcePane?.tabId && t.workspaceId === intent.workspace_id)) throw new OperationError('stale_connection');
