@@ -443,9 +443,9 @@ pub(in crate::runtime) fn auto_resume_enabled(state_dir: &Path) -> bool {
 fn is_safe_session_id(sid: &str) -> bool {
     !sid.is_empty()
         && sid.len() <= 512
-        && sid.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-' | b':')
-        })
+        && sid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-' | b':'))
 }
 
 pub(in crate::runtime) fn record_pane_agent_session(
@@ -568,10 +568,7 @@ pub(in crate::runtime) fn resume_command_for_pane(
     Some(cmd)
 }
 
-async fn get_agent_integrations(
-    State(shared): State<Arc<Shared>>,
-    headers: HeaderMap,
-) -> Response {
+async fn get_agent_integrations(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -641,15 +638,17 @@ async fn post_agent_integration_hook(
             }
             None => Err("unavailable"),
         },
-        sodashitsu_protocol::agent_integrations::HookKind::Copilot => match service.copilot_path() {
-            Some(p) => {
-                super::agent_integrations::change_core_hook(pool, p, req.kind, grant, install)
-                    .await
-                    .map(|_| "updated")
-                    .map_err(|_| "hook_change_failed")
+        sodashitsu_protocol::agent_integrations::HookKind::Copilot => {
+            match service.copilot_path() {
+                Some(p) => {
+                    super::agent_integrations::change_core_hook(pool, p, req.kind, grant, install)
+                        .await
+                        .map(|_| "updated")
+                        .map_err(|_| "hook_change_failed")
+                }
+                None => Err("unavailable"),
             }
-            None => Err("unavailable"),
-        },
+        }
         sodashitsu_protocol::agent_integrations::HookKind::Agy => match service.agy_path() {
             Some(p) => super::agent_integrations::agy_hooks::change(pool, p, grant, install)
                 .await
@@ -903,7 +902,8 @@ async fn desktop_native_helper_start(
                     .filter(|o| access.allows_origin(o))
                     .map(str::to_owned);
                 if req_origin.is_some() && allowed_origin.is_none() {
-                    let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let resp =
+                        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                     let _ = stream.write_all(resp.as_bytes()).await;
                     return;
                 }
@@ -1028,10 +1028,27 @@ async fn list_pairing_requests(State(shared): State<Arc<Shared>>, headers: Heade
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     let requests: Vec<Value> = fs::read(shared.files.directory().join(PAIRING_REQUESTS_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|item| {
+            item.get("expiresAtMs")
+                .and_then(Value::as_u64)
+                .is_none_or(|exp| exp > now_ms)
+        })
+        .map(|mut item| {
+            if let Some(obj) = item.as_object_mut() {
+                obj.remove("pollToken");
+            }
+            item
+        })
+        .collect();
     Json(json!({ "requests": requests })).into_response()
 }
 
@@ -2147,23 +2164,17 @@ async fn report_metadata(
         .filter(|s| !s.is_empty())
         .unwrap_or("default")
         .to_owned();
-    let clear = body
-        .get("clear")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+    let clear = body.get("clear").and_then(Value::as_bool).unwrap_or(false)
         || body.get("metadata").is_some_and(Value::is_null);
     let clear_token = body
         .get("clearToken")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let ttl_ms = body
-        .get("ttlMs")
-        .and_then(Value::as_u64)
-        .or_else(|| {
-            body.get("ttlSeconds")
-                .and_then(Value::as_u64)
-                .map(|s| s.saturating_mul(1000))
-        });
+    let ttl_ms = body.get("ttlMs").and_then(Value::as_u64).or_else(|| {
+        body.get("ttlSeconds")
+            .and_then(Value::as_u64)
+            .map(|s| s.saturating_mul(1000))
+    });
 
     let now_ms = now_unix_ms();
     let mut store = load_metadata_store(shared.files.directory());
@@ -2198,7 +2209,9 @@ async fn report_metadata(
             return StatusCode::FORBIDDEN.into_response();
         }
         let metadata = body.get("metadata").cloned().unwrap_or_else(|| json!({}));
-        let expires_at_ms = ttl_ms.filter(|&ms| ms > 0).map(|ms| now_ms.saturating_add(ms));
+        let expires_at_ms = ttl_ms
+            .filter(|&ms| ms > 0)
+            .map(|ms| now_ms.saturating_add(ms));
         target.sources.insert(
             source,
             ReportedMetadataSource {
@@ -3091,7 +3104,11 @@ async fn assistant_events_sse(State(shared): State<Arc<Shared>>, headers: Header
     let Some(secret) = http::session(&headers, &shared) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    if shared.clients.register(&shared.auth, secret.clone()).is_err() {
+    if shared
+        .clients
+        .register(&shared.auth, secret.clone())
+        .is_err()
+    {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let clients = shared.clients.clone();
@@ -3246,9 +3263,7 @@ fn authorize_normal(shared: &Shared, headers: &HeaderMap) -> bool {
     let Ok(lease) = shared.clients.register(&shared.auth, secret) else {
         return false;
     };
-    lease
-        .grant(&shared.auth)
-        .is_ok_and(|g| g.normal_session())
+    lease.grant(&shared.auth).is_ok_and(|g| g.normal_session())
 }
 
 async fn apply_desktop_monitor_restore(
@@ -3281,7 +3296,8 @@ async fn apply_desktop_monitor_restore(
         !s.is_empty()
             && !s.starts_with('-')
             && s.len() <= 32
-            && s.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'x' | b'X'))
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'x' | b'X'))
     };
     let cfg: Value = if body.get("monitors").is_some() {
         body
@@ -3460,7 +3476,332 @@ async fn get_machine_reverse_connections(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    get_json_store(&shared, MACHINE_REVERSE_FILE, json!({ "connections": [] })).await
+    let mut root: Value = fs::read(shared.files.directory().join(MACHINE_REVERSE_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({ "connections": [], "delegations": [] }));
+    if let Some(arr) = root.get_mut("delegations").and_then(Value::as_array_mut) {
+        for item in arr.iter_mut() {
+            if let Some(obj) = item.as_object_mut() {
+                obj.remove("secret");
+                obj.remove("pollToken");
+            }
+        }
+    }
+    Json(root).into_response()
+}
+
+fn random_hex64() -> Option<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 15) as usize] as char);
+    }
+    Some(out)
+}
+
+fn random_8digit_code() -> Option<String> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).ok()?;
+    let mut out = String::with_capacity(8);
+    for b in bytes {
+        out.push((b'0' + (b % 10)) as char);
+    }
+    Some(out)
+}
+
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Controller-side (Server A) public endpoint: receives a pairing request from a remote PC.
+async fn post_reverse_pair_request(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if shared.actor.is_some() || headers.contains_key("origin") || headers.contains_key("cookie") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let label = body
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if label.is_empty()
+        || label.len() > 128
+        || label.chars().any(char::is_control)
+        || label.eq_ignore_ascii_case("local")
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid label" })),
+        )
+            .into_response();
+    }
+    let fingerprint = body
+        .get("fingerprint")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(128)
+        .collect::<String>();
+    let Some(code) = random_8digit_code() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Some(poll_token) = random_hex64() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let now_ms = now_epoch_ms();
+    let expires_at_ms = now_ms.saturating_add(5 * 60 * 1000);
+    let request_id = Uuid::new_v4().to_string();
+
+    let mut requests: Vec<Value> = fs::read(shared.files.directory().join(PAIRING_REQUESTS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|item| {
+            item.get("expiresAtMs")
+                .and_then(Value::as_u64)
+                .is_none_or(|exp| exp > now_ms)
+        })
+        .collect();
+    if requests.len() >= 16 {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    }
+    let entry = json!({
+        "id": request_id,
+        "label": label,
+        "fingerprint": fingerprint,
+        "code": code,
+        "pollToken": poll_token,
+        "attempts": 0,
+        "expiresAtMs": expires_at_ms,
+        "expiresAt": format!("5分以内"),
+    });
+    requests.push(entry);
+    if let Ok(bytes) = serde_json::to_vec(&requests) {
+        let _ = atomic_write_json(shared.files.directory(), PAIRING_REQUESTS_FILE, &bytes);
+    }
+    Json(json!({
+        "requestId": request_id,
+        "pollToken": poll_token,
+        "expiresAt": expires_at_ms,
+    }))
+    .into_response()
+}
+
+/// Controller-side (Server A) public endpoint: verifies 8-digit code + pollToken and registers reverse machine.
+async fn post_reverse_pair_confirm(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if shared.actor.is_some() || headers.contains_key("origin") || headers.contains_key("cookie") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(machines) = shared.machines.get() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let req_id = body
+        .get("requestId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let poll_token = body
+        .get("pollToken")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let code = body
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if req_id.is_empty() || poll_token.len() != 64 || code.len() != 8 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid request" })),
+        )
+            .into_response();
+    }
+
+    let now_ms = now_epoch_ms();
+    let mut requests: Vec<Value> = fs::read(shared.files.directory().join(PAIRING_REQUESTS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|item| {
+            item.get("expiresAtMs")
+                .and_then(Value::as_u64)
+                .is_none_or(|exp| exp > now_ms)
+        })
+        .collect();
+
+    let Some(pos) = requests
+        .iter()
+        .position(|item| item.get("id").and_then(Value::as_str) == Some(req_id))
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "pairing request not found or expired" })),
+        )
+            .into_response();
+    };
+
+    let stored_poll = requests[pos]
+        .get("pollToken")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let stored_code = requests[pos]
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let poll_ok = stored_poll.len() == poll_token.len()
+        && bool::from(subtle::ConstantTimeEq::ct_eq(
+            stored_poll.as_bytes(),
+            poll_token.as_bytes(),
+        ));
+    if !poll_ok {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let code_ok = stored_code.len() == code.len()
+        && bool::from(subtle::ConstantTimeEq::ct_eq(
+            stored_code.as_bytes(),
+            code.as_bytes(),
+        ));
+    if !code_ok {
+        let attempts = requests[pos]
+            .get("attempts")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            + 1;
+        if attempts >= 5 {
+            requests.remove(pos);
+        } else if let Some(obj) = requests[pos].as_object_mut() {
+            obj.insert("attempts".into(), json!(attempts));
+        }
+        if let Ok(bytes) = serde_json::to_vec(&requests) {
+            let _ = atomic_write_json(shared.files.directory(), PAIRING_REQUESTS_FILE, &bytes);
+        }
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "code mismatch" })),
+        )
+            .into_response();
+    }
+
+    let matched = requests.remove(pos);
+    if let Ok(bytes) = serde_json::to_vec(&requests) {
+        let _ = atomic_write_json(shared.files.directory(), PAIRING_REQUESTS_FILE, &bytes);
+    }
+
+    let label = matched
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("remote")
+        .to_owned();
+    let fingerprint = matched
+        .get("fingerprint")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let machine_id = Uuid::new_v4();
+    let Some(secret) = random_hex64() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Ok(target) = sodashitsu_machines::Target::parse(&format!("reverse.{machine_id}")) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Ok(dir) = sodashitsu_machines::RemoteDirectory::parse("/reverse") else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Ok(profile) = sodashitsu_machines::Profile::new(machine_id, &label, target, dir, true)
+    else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if machines
+        .reverse
+        .register_peer(machine_id, secret.clone(), label.clone(), fingerprint, now_ms)
+        .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    if machines.register_reverse_profile(profile).await.is_err() {
+        machines.reverse.remove_peer(machine_id);
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+
+    Json(json!({
+        "machineId": machine_id,
+        "secret": secret,
+        "label": label,
+    }))
+    .into_response()
+}
+
+/// Controller-side (Server A) WebSocket endpoint: accepts authenticated reverse tunnels from paired target PCs.
+async fn get_reverse_tunnel(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    upgrade: axum::extract::ws::WebSocketUpgrade,
+) -> Response {
+    if shared.actor.is_some() || headers.contains_key("origin") || headers.contains_key("cookie") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(machines) = shared.machines.get() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Some(machine_id) = headers
+        .get("x-soda-machine-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| Uuid::parse_str(s.trim()).ok())
+    else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let Some(secret) = headers
+        .get("x-soda-reverse-secret")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| s.len() == 64)
+    else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !machines.reverse.verify_peer(machine_id, secret) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    // Verify the machine still exists and is enabled in the catalog
+    let allowed = machines
+        .store
+        .current()
+        .ok()
+        .and_then(|cat| {
+            cat.machines()
+                .iter()
+                .find(|p| p.id() == machine_id && p.enabled())
+                .cloned()
+        })
+        .is_some();
+    if !allowed {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let hub = machines.reverse.clone();
+    upgrade
+        .max_message_size(4 * 1024 * 1024)
+        .max_frame_size(4 * 1024 * 1024)
+        .on_upgrade(move |socket| async move {
+            let io = super::machines::reverse::axum_ws_to_io(socket);
+            let _ = hub.deliver(machine_id, io);
+        })
 }
 
 async fn post_machine_request_delegation(
@@ -3471,21 +3812,96 @@ async fn post_machine_request_delegation(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let url = body
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let label = body
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("remote-pc")
+        .trim()
+        .to_owned();
+    if url.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "url is required" })),
+        )
+            .into_response();
+    }
+    let fingerprint = format!(
+        "soda-{}",
+        shared
+            .machines
+            .get()
+            .map(|m| m.runtime.simple().to_string())
+            .unwrap_or_else(|| Uuid::new_v4().simple().to_string())
+    );
+    let (status, remote_reply) = match super::machines::reverse::http_post_json(
+        &url,
+        "/api/v1/machines/reverse/pair/request",
+        &json!({ "label": label, "fingerprint": fingerprint }),
+    )
+    .await
+    {
+        Ok(res) => res,
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": err })),
+            )
+                .into_response();
+        }
+    };
+    if !status.is_success() {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("相手サーバーが申請を拒否しました (HTTP {})", status.as_u16()), "detail": remote_reply })),
+        )
+            .into_response();
+    }
+    let Some(remote_req_id) = remote_reply
+        .get("requestId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": "相手サーバーの応答に requestId がありません" })),
+        )
+            .into_response();
+    };
+    let Some(poll_token) = remote_reply
+        .get("pollToken")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": "相手サーバーの応答に pollToken がありません" })),
+        )
+            .into_response();
+    };
+    let expires_at = remote_reply
+        .get("expiresAt")
+        .and_then(Value::as_u64)
+        .unwrap_or_else(|| now_epoch_ms().saturating_add(5 * 60 * 1000));
+
     let mut root: Value = fs::read(shared.files.directory().join(MACHINE_REVERSE_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_else(|| json!({ "connections": [], "delegations": [] }));
     let id = Uuid::new_v4().to_string();
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    let expires_at = now_ms.saturating_add(5 * 60 * 1000);
     let entry = json!({
         "id": id,
+        "url": url,
+        "label": label,
+        "remoteRequestId": remote_req_id,
+        "pollToken": poll_token,
         "status": "pending",
         "expiresAt": expires_at,
-        "request": body,
     });
     if let Some(obj) = root.as_object_mut() {
         let list = obj
@@ -3498,7 +3914,13 @@ async fn post_machine_request_delegation(
     if let Ok(bytes) = serde_json::to_vec(&root) {
         let _ = atomic_write_json(shared.files.directory(), MACHINE_REVERSE_FILE, &bytes);
     }
-    Json(json!({ "id": id, "expiresAt": expires_at, "delegation": entry })).into_response()
+    Json(json!({
+        "id": id,
+        "requestId": id,
+        "expiresAt": expires_at,
+        "delegation": { "id": id, "url": url, "label": label, "status": "pending", "expiresAt": expires_at },
+    }))
+    .into_response()
 }
 
 async fn post_machine_reverse_connections(
@@ -4068,7 +4490,9 @@ async fn list_worktrees(
         }
         _ => (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": { "code": "git_error", "message": "failed to list worktrees" } })),
+            Json(
+                json!({ "error": { "code": "git_error", "message": "failed to list worktrees" } }),
+            ),
         )
             .into_response(),
     }
@@ -4106,11 +4530,19 @@ async fn create_worktree(
     let _ = fs::create_dir_all(&managed_root);
     let safe_dir: String = branch
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let target = managed_root.join(format!("{}-{}", safe_dir, Uuid::new_v4().simple()));
     let branch_owned = branch.to_owned();
-    let base_owned = req.base_branch.filter(|b| !b.trim().is_empty() && !b.starts_with('-'));
+    let base_owned = req
+        .base_branch
+        .filter(|b| !b.trim().is_empty() && !b.starts_with('-'));
     let target_for_git = target.clone();
     let out = tokio::task::spawn_blocking(move || {
         let branch_exists = Command::new("git")
@@ -4156,7 +4588,9 @@ async fn create_worktree(
             .into_response(),
         _ => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": { "code": "git_error", "message": "failed to create worktree" } })),
+            Json(
+                json!({ "error": { "code": "git_error", "message": "failed to create worktree" } }),
+            ),
         )
             .into_response(),
     }
@@ -4314,6 +4748,13 @@ async fn confirm_machine_delegation(
         .unwrap_or("")
         .trim()
         .to_owned();
+    if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "8桁のコードを入力してください" })),
+        )
+            .into_response();
+    }
     let mut store: Value = fs::read(shared.files.directory().join(MACHINE_REVERSE_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -4321,19 +4762,96 @@ async fn confirm_machine_delegation(
     if !store.get("delegations").is_some_and(Value::is_array) {
         store["delegations"] = json!([]);
     }
-    let id = if !req_id.is_empty() {
-        req_id
-    } else {
-        Uuid::new_v4().to_string()
+    let pending_entry = store
+        .get("delegations")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            if !req_id.is_empty() {
+                arr.iter()
+                    .find(|d| d.get("id").and_then(Value::as_str) == Some(req_id.as_str()))
+                    .cloned()
+            } else {
+                arr.iter()
+                    .rev()
+                    .find(|d| d.get("status").and_then(Value::as_str) == Some("pending"))
+                    .cloned()
+            }
+        });
+    let Some(pending) = pending_entry else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "対象の申請が見つかりません" })),
+        )
+            .into_response();
     };
+    let id = pending
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let url = pending
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let label = pending
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("remote-pc")
+        .to_owned();
+    let remote_req_id = pending
+        .get("remoteRequestId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let poll_token = pending
+        .get("pollToken")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+
+    let (status, remote_reply) = match super::machines::reverse::http_post_json(
+        &url,
+        "/api/v1/machines/reverse/pair/confirm",
+        &json!({ "requestId": remote_req_id, "pollToken": poll_token, "code": code }),
+    )
+    .await
+    {
+        Ok(res) => res,
+        Err(err) => {
+            return (StatusCode::BAD_GATEWAY, Json(json!({ "error": err }))).into_response();
+        }
+    };
+    if !status.is_success() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "コード確認に失敗しました", "detail": remote_reply })),
+        )
+            .into_response();
+    }
+    let Some(machine_id) = remote_reply
+        .get("machineId")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+    else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let Some(secret) = remote_reply
+        .get("secret")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+
     let entry = json!({
         "id": id,
-        "code": code,
+        "url": url,
+        "label": label,
+        "machineId": machine_id,
+        "secret": secret,
         "status": "active",
-        "confirmedAtMs": std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0),
+        "confirmedAtMs": now_epoch_ms(),
     });
     if let Some(arr) = store.get_mut("delegations").and_then(Value::as_array_mut) {
         arr.retain(|d| d.get("id").and_then(Value::as_str) != Some(id.as_str()));
@@ -4342,7 +4860,14 @@ async fn confirm_machine_delegation(
     if let Ok(bytes) = serde_json::to_vec(&store) {
         let _ = atomic_write_json(shared.files.directory(), MACHINE_REVERSE_FILE, &bytes);
     }
-    Json(json!({ "ok": true, "delegation": entry })).into_response()
+    if let Some(outbound) = shared.outbound_delegations.get() {
+        outbound.spawn_worker(id.clone(), url.clone(), machine_id, secret);
+    }
+    Json(json!({
+        "ok": true,
+        "delegation": { "id": id, "url": url, "label": label, "machineId": machine_id, "status": "active" },
+    }))
+    .into_response()
 }
 
 async fn revoke_machine_delegation(
@@ -4358,6 +4883,9 @@ async fn revoke_machine_delegation(
         .or_else(|| body.get("id"))
         .and_then(Value::as_str)
         .unwrap_or("");
+    if let Some(outbound) = shared.outbound_delegations.get() {
+        outbound.stop_worker(target_id);
+    }
     let mut store: Value = fs::read(shared.files.directory().join(MACHINE_REVERSE_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -4553,9 +5081,7 @@ async fn post_extra_agent_integration(
             } else {
                 let cmd = format!("sodactl agent report-hook --engine {}", req.kind);
                 let root = doc.as_object_mut().unwrap();
-                let hooks = root
-                    .entry("hooks")
-                    .or_insert_with(|| json!({}));
+                let hooks = root.entry("hooks").or_insert_with(|| json!({}));
                 let Some(hooks_obj) = hooks.as_object_mut() else {
                     return (
                         StatusCode::CONFLICT,
@@ -4599,10 +5125,7 @@ async fn post_extra_agent_integration(
         )
             .into_response();
     };
-    let Some((parent, name)) = path
-        .parent()
-        .zip(path.file_name().and_then(|n| n.to_str()))
-    else {
+    let Some((parent, name)) = path.parent().zip(path.file_name().and_then(|n| n.to_str())) else {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": { "code": "config_write_failed" } })),
@@ -4711,7 +5234,9 @@ async fn post_client_size_authority(
                 )
                     .into_response();
             }
-            let entry = clients.entry(req.client_id.clone()).or_insert((80, 24, None));
+            let entry = clients
+                .entry(req.client_id.clone())
+                .or_insert((80, 24, None));
             if let Some(c) = req.cols {
                 entry.0 = c;
             }
@@ -4788,10 +5313,7 @@ async fn post_work_agent_claim(
     Json(json!({ "ok": true, "id": req.id, "claimed": true })).into_response()
 }
 
-async fn post_work_agent_poll(
-    State(shared): State<Arc<Shared>>,
-    headers: HeaderMap,
-) -> Response {
+async fn post_work_agent_poll(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -4834,11 +5356,7 @@ async fn post_work_file_transfer(
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let bytes = req
-        .content_base64
-        .as_deref()
-        .map(str::len)
-        .unwrap_or(0);
+    let bytes = req.content_base64.as_deref().map(str::len).unwrap_or(0);
     Json(json!({
         "ok": true,
         "transferId": Uuid::new_v4().to_string(),
@@ -4902,10 +5420,7 @@ async fn get_desktop_session_info(
     .into_response()
 }
 
-async fn get_desktop_model_info(
-    State(shared): State<Arc<Shared>>,
-    headers: HeaderMap,
-) -> Response {
+async fn get_desktop_model_info(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
     if !authorize(&shared, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -4938,7 +5453,10 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             post(post_graph_node_action).layer(DefaultBodyLimit::max(4096)),
         )
         .route("/api/v1/usage", get(get_usage_summary))
-        .route("/api/v1/panes/{pane}/history-ansi", get(get_pane_history_ansi))
+        .route(
+            "/api/v1/panes/{pane}/history-ansi",
+            get(get_pane_history_ansi),
+        )
         .route(
             "/api/v1/client/size-authority",
             post(post_client_size_authority).layer(DefaultBodyLimit::max(4096)),
@@ -5173,6 +5691,15 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             "/api/v1/machines/invite",
             post(post_machine_invite).layer(DefaultBodyLimit::max(4096)),
         )
+        .route(
+            "/api/v1/machines/reverse/pair/request",
+            post(post_reverse_pair_request).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/api/v1/machines/reverse/pair/confirm",
+            post(post_reverse_pair_confirm).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route("/api/v1/machines/reverse/tunnel", get(get_reverse_tunnel))
         .route(
             "/api/v1/machines/reverse-connections",
             get(get_machine_reverse_connections)

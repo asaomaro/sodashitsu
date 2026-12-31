@@ -8,6 +8,7 @@ pub(super) mod manager;
 pub(super) mod metadata;
 mod operations;
 pub(super) mod proxy;
+pub(super) mod reverse;
 pub(super) mod scope;
 mod ssh;
 pub(super) mod terminal_file_download;
@@ -25,6 +26,7 @@ pub(super) struct Handle {
     pub relay: Arc<proxy::Relay>,
     pub metadata: Arc<metadata::Metadata>,
     pub terminal_file_download: Arc<terminal_file_download::Manager>,
+    pub reverse: Arc<reverse::ReverseHub>,
 }
 impl Handle {
     pub fn pin_current(
@@ -40,6 +42,22 @@ impl Handle {
             return Err(Error::Conflict);
         }
         Ok(scope)
+    }
+    pub async fn register_reverse_profile(
+        &self,
+        profile: sodashitsu_machines::Profile,
+    ) -> Result<()> {
+        let current = self.store.current()?;
+        let expected = current.revision();
+        let next_rev = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+        let mut list = current.machines().to_vec();
+        list.push(profile);
+        let next = sodashitsu_machines::Catalog::new(next_rev, list)
+            .map_err(|_| Error::InvalidInput)?;
+        let pub_slot = self.manager.reserve_publication()?;
+        let saved = self.store.save_internal(expected, next).await?;
+        pub_slot.publish(expected, saved, None).wait().await?;
+        Ok(())
     }
 }
 pub(super) struct Owner {
@@ -87,10 +105,16 @@ pub(super) async fn start(
     runtime: Uuid,
     store: Arc<catalog::Store>,
     clients: Arc<Clients>,
+    state_dir: std::path::PathBuf,
 ) -> Result<(Handle, Owner)> {
+    let reverse = reverse::ReverseHub::load(state_dir);
     let (scopes, scope_owner) = scope::Registry::new(runtime, clients.clone())?;
-    let (manager, manager_owner) =
-        manager::Handle::start(store.current()?, scopes.clone(), clients.clone())?;
+    let (manager, manager_owner) = manager::Handle::start_with_reverse(
+        store.current()?,
+        scopes.clone(),
+        clients.clone(),
+        Some(reverse.clone()),
+    )?;
     let (operations, operations_owner) =
         match operations::Handle::start(runtime, clients.clone(), store.clone(), manager.clone()) {
             Ok(services) => services,
@@ -119,6 +143,7 @@ pub(super) async fn start(
             relay: relay.clone(),
             metadata: metadata.clone(),
             terminal_file_download: terminal_file_download.clone(),
+            reverse,
         },
         Owner {
             store,

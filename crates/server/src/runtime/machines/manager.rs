@@ -4,7 +4,7 @@ use super::super::{
     lifecycle::{Clients, Status},
 };
 use super::{
-    link,
+    link, reverse,
     scope::{Epoch, Registry},
     ssh,
 };
@@ -176,6 +176,7 @@ struct Inner {
     table: Mutex<Table>,
     serial: Arc<tokio::sync::Mutex<()>>,
     pool: Arc<ssh::Pool>,
+    reverse: Option<Arc<reverse::ReverseHub>>,
     scopes: Registry,
     clients: Arc<Clients>,
     stop: watch::Sender<bool>,
@@ -466,6 +467,22 @@ impl Handle {
             catalog,
             scopes,
             clients,
+            None,
+            #[cfg(test)]
+            None,
+        )
+    }
+    pub fn start_with_reverse(
+        catalog: Catalog,
+        scopes: Registry,
+        clients: Arc<Clients>,
+        reverse: Option<Arc<reverse::ReverseHub>>,
+    ) -> Result<(Self, Owner)> {
+        Self::build(
+            catalog,
+            scopes,
+            clients,
+            reverse,
             #[cfg(test)]
             None,
         )
@@ -474,6 +491,7 @@ impl Handle {
         catalog: Catalog,
         scopes: Registry,
         clients: Arc<Clients>,
+        reverse: Option<Arc<reverse::ReverseHub>>,
         #[cfg(test)] commands: Option<
             BTreeMap<Uuid, std::collections::VecDeque<std::process::Command>>,
         >,
@@ -486,6 +504,7 @@ impl Handle {
             }),
             serial: Arc::new(tokio::sync::Mutex::new(())),
             pool: Arc::new(ssh::Pool::new()),
+            reverse,
             scopes,
             clients,
             stop: watch::channel(false).0,
@@ -909,6 +928,12 @@ async fn apply(
         .machines()
         .iter()
         .filter(|p| {
+            let removed = catalog.machines().iter().find(|n| n.id() == p.id()).is_none();
+            if removed && p.target().is_reverse() {
+                if let Some(hub) = &inner.reverse {
+                    hub.remove_peer(p.id());
+                }
+            }
             catalog
                 .machines()
                 .iter()
@@ -1091,6 +1116,44 @@ async fn run(
         let connection = if let Some(pending) = proven.take() {
             flight = pending.flight;
             Ok((pending.proof.handle, pending.proof.owner))
+        } else if profile.target().is_reverse() {
+            cell.publish_phase(Phase::Waiting);
+            let Some(hub) = inner.reverse.as_ref() else {
+                tokio::select! { biased; _=stop.changed()=>(), _=status.changed()=>(), _=desired.changed()=>() }
+                continue;
+            };
+            let mut incoming_rx = hub.wait_incoming(profile.id());
+            let stream = tokio::select! { biased;
+                _=stop.changed()=>continue,
+                _=status.changed()=>continue,
+                _=desired.changed()=>continue,
+                incoming=incoming_rx.recv()=>match incoming {
+                    Some(stream)=>stream,
+                    None=>continue,
+                },
+            };
+            if interrupted(inner, cell) || desired.has_changed().unwrap_or(true) {
+                continue;
+            }
+            let Some(started) = cell.begin_flight(Some(intent)) else {
+                continue;
+            };
+            flight = started;
+            cell.publish_phase(Phase::Connecting);
+            let handshaked = tokio::select! { biased;
+                _=desired.changed()=>Err(Error::Closed),
+                _=status.changed()=>Err(Error::Closed),
+                res=reverse::handshake_and_start_link(profile, stream, stop.clone())=>res,
+            };
+            if let Err(error) = handshaked {
+                if *desired.borrow() != intent || interrupted(inner, cell) {
+                    flight.finish();
+                    continue;
+                }
+                Err(error)
+            } else {
+                handshaked
+            }
         } else {
             cell.publish_phase(Phase::Waiting);
             let reservation = tokio::select! { biased;

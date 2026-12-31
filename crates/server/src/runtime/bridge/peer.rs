@@ -110,5 +110,28 @@ pub(super) fn authenticate(
     ))
 }
 
+pub(super) fn authenticate_in_process(
+    root: &RootSnapshot,
+    instance: Uuid,
+) -> Result<(VerifiedUnixPeer, Lifetime)> {
+    let current = sodashitsu_persist::file::current_uid().map_err(|_| Error::Unsupported)?;
+    if current != root.uid || instance.is_nil() {
+        return Err(Error::Unauthorized);
+    }
+    let live = Arc::new(PeerState {
+        open: AtomicBool::new(true),
+        gate: Mutex::new(()),
+        closed: watch::channel(false).0,
+    });
+    Ok((
+        VerifiedUnixPeer {
+            uid: current,
+            instance,
+            live: Arc::downgrade(&live),
+        },
+        Lifetime(live),
+    ))
+}
+
 #[cfg(test)]
 pub(crate) mod fixture;

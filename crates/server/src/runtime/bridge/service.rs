@@ -66,7 +66,11 @@ impl Drop for Owner {
 }
 pub(in crate::runtime) async fn start(
     shared: Arc<Shared>,
-) -> Result<(Owner, Option<super::local_tui::Endpoint>)> {
+) -> Result<(
+    Owner,
+    Option<super::local_tui::Endpoint>,
+    tokio::sync::mpsc::Sender<io::BoxIo>,
+)> {
     let instance = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
     let realms = Realms::new(shared.clone(), instance)?;
     let local = super::local_tui::bind(instance, &shared)?;
@@ -76,10 +80,19 @@ pub(in crate::runtime) async fn start(
     let (stop, shutdown) = watch::channel(false);
     let (finish, finished) = watch::channel(false);
     let (drained, drained_state) = watch::channel(None);
+    let (in_process_tx, in_process_rx) = tokio::sync::mpsc::channel(PHYSICAL);
     let owned_stop = stop.clone();
     let task = tokio::spawn(async move {
         run(
-            listener, published, shared, realms, owned_stop, shutdown, drained, finished,
+            listener,
+            in_process_rx,
+            published,
+            shared,
+            realms,
+            owned_stop,
+            shutdown,
+            drained,
+            finished,
         )
         .await
     });
@@ -93,6 +106,7 @@ pub(in crate::runtime) async fn start(
             outcome: None,
         },
         local,
+        in_process_tx,
     ))
 }
 async fn accept(
@@ -169,8 +183,70 @@ async fn accepted(
     )
     .await
 }
+async fn accepted_in_process(
+    mut stream: io::BoxIo,
+    permit: OwnedSemaphorePermit,
+    published: Arc<Published>,
+    shared: Arc<Shared>,
+    instance: Uuid,
+    realms: Realms,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<()> {
+    let _permit = permit;
+    let bootstrap = async {
+        let root = published.current_root().await?;
+        let mut decoder = Decoder::new();
+        let mut encoder = Encoder::new();
+        let frame = io::read(&mut stream, &mut decoder)
+            .await?
+            .ok_or(Error::InvalidInput)?;
+        match frame.control().map_err(|_| Error::InvalidInput)? {
+            Control::Connect { .. } | Control::Attach { .. } => {}
+            _ => return Err(Error::InvalidInput),
+        }
+        let (proof, lifetime) = peer::authenticate_in_process(&root, instance)?;
+        let nonce = frame.channel_id();
+        let hello = Control::Hello {
+            server_instance_id: instance,
+            capabilities: CAPABILITIES
+                .into_iter()
+                .filter(|value| {
+                    (*value != OPERATOR_REQUESTS_CAPABILITY || shared.extensions.tasks().is_some())
+                        && (*value != GRAPH_AGENT_CAPABILITY || cfg!(target_os = "linux"))
+                        && (*value != GRAPH_APPROVAL_DELEGATE_CAPABILITY
+                            || cfg!(target_os = "linux"))
+                })
+                .map(str::to_owned)
+                .collect(),
+        };
+        io::write(
+            &mut stream,
+            &mut encoder,
+            hello.kind(),
+            nonce,
+            &hello.encode().map_err(|_| Error::Internal)?,
+        )
+        .await?;
+        Ok((decoder, encoder, proof, lifetime, nonce))
+    };
+    if *shutdown.borrow() || shared.clients.status() != Status::Running {
+        return Err(Error::Closed);
+    }
+    let mut status = shared.clients.subscribe();
+    let (decoder, encoder, proof, lifetime, nonce) = tokio::select! { biased;
+        _ = shutdown.changed() => return Err(Error::Closed),
+        _ = status.changed() => return Err(Error::Closed),
+        result = tokio::time::timeout(Duration::from_secs(10), bootstrap) => result.map_err(|_| Error::Unavailable)??,
+    };
+    let (handle, owner, incoming) = mux::start(stream, nonce, decoder, encoder)?;
+    link::run(
+        shared, realms, proof, lifetime, handle, owner, incoming, shutdown,
+    )
+    .await
+}
 async fn run(
     listener: UnixListener,
+    mut in_process_rx: tokio::sync::mpsc::Receiver<io::BoxIo>,
     published: Arc<Published>,
     shared: Arc<Shared>,
     realms: Realms,
@@ -199,6 +275,13 @@ async fn run(
                 },
                 done = links.join_next(), if !links.is_empty() => {
                     complete &= !matches!(done, Some(Err(_)) | Some(Ok(Err(Error::ShutdownIncomplete))));
+                },
+                incoming = in_process_rx.recv() => {
+                    if let Some(stream) = incoming {
+                        if let Ok(permit) = slots.clone().try_acquire_owned() {
+                            links.spawn(accepted_in_process(stream, permit, published.clone(), shared.clone(), instance, realms.clone(), shutdown.clone()));
+                        }
+                    }
                 },
                 socket = accept(&listener, slots.clone()) => {
                     let (stream, permit) = socket?;

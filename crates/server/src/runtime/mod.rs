@@ -212,6 +212,7 @@ struct Shared {
     #[cfg(all(test, target_os = "linux"))]
     ws_output_test: Arc<ws::publication::TestOutput>,
     machines: Arc<std::sync::OnceLock<machines::Handle>>,
+    outbound_delegations: Arc<std::sync::OnceLock<Arc<machines::reverse::OutboundDelegations>>>,
     #[cfg(all(test, target_os = "linux"))]
     bridge_realms: Arc<std::sync::OnceLock<bridge::realm::WeakRealms>>,
 }
@@ -622,15 +623,25 @@ impl Server {
             #[cfg(all(test, target_os = "linux"))]
             ws_output_test: Arc::default(),
             machines: Arc::new(std::sync::OnceLock::new()),
+            outbound_delegations: Arc::new(std::sync::OnceLock::new()),
             #[cfg(all(test, target_os = "linux"))]
             bridge_realms: Arc::new(std::sync::OnceLock::new()),
         });
         shared.panes.bind_auto_shared(&shared)?;
         #[cfg(target_os = "linux")]
-        let (bridge, local_tui) = match bridge::service::start(shared.clone()).await {
+        let (bridge, local_tui, bridge_in_process_tx) = match bridge::service::start(shared.clone()).await {
             Ok(bridge) => bridge,
             Err(error) => return Err(failed_machine_start(shared.clone(), None, None, error).await),
         };
+        #[cfg(target_os = "linux")]
+        {
+            let outbound = machines::reverse::OutboundDelegations::new(
+                shared.files.directory().to_owned(),
+                bridge_in_process_tx,
+            );
+            let _ = shared.outbound_delegations.set(outbound.clone());
+            outbound.start_from_disk();
+        }
         #[cfg(target_os = "linux")]
         let machine_start = {
             #[cfg(test)]
@@ -638,11 +649,23 @@ impl Server {
                 let _ = name.send(invocation_endpoint.name().to_owned());
                 Err(Error::Internal)
             } else {
-                machines::start(bridge.instance(), machine_store, clients.clone()).await
+                machines::start(
+                    bridge.instance(),
+                    machine_store,
+                    clients.clone(),
+                    shared.files.directory().to_owned(),
+                )
+                .await
             }
             #[cfg(not(test))]
             {
-                machines::start(bridge.instance(), machine_store, clients.clone()).await
+                machines::start(
+                    bridge.instance(),
+                    machine_store,
+                    clients.clone(),
+                    shared.files.directory().to_owned(),
+                )
+                .await
             }
         };
         #[cfg(target_os = "linux")]
@@ -714,8 +737,13 @@ impl Server {
             }
             #[cfg(not(target_os = "linux"))]
             {
-                let (machine_handle, machine_owner) =
-                    machines::start(uuid::Uuid::new_v4(), machine_store, clients.clone()).await?;
+                let (machine_handle, machine_owner) = machines::start(
+                    uuid::Uuid::new_v4(),
+                    machine_store,
+                    clients.clone(),
+                    owned.files.directory().to_owned(),
+                )
+                .await?;
                 let _ = owned.machines.set(machine_handle);
                 let schedules = tokio::spawn(scheduler.run());
                 let reminders = tokio::spawn(reminder_owner.run());

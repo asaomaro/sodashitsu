@@ -275,6 +275,69 @@ impl Store {
         drop(loaded);
         Ok(Ticket(observer))
     }
+    pub async fn save_internal(
+        self: &Arc<Self>,
+        expected: Uuid,
+        next: Catalog,
+    ) -> Result<Catalog> {
+        let _serial = self.serial.lock().await;
+        let (before, disk, known, stopping) = {
+            let loaded = self.loaded.lock().map_err(|_| Error::Internal)?;
+            (
+                loaded.catalog.clone(),
+                loaded.disk.clone(),
+                loaded.known,
+                loaded.stopping,
+            )
+        };
+        if !known {
+            return Err(Error::OutcomeUnknown);
+        }
+        if stopping || self.clients.status() != Status::Running {
+            return Err(Error::Closed);
+        }
+        if before.revision() != expected || next.revision() == expected {
+            return Err(Error::Conflict);
+        }
+        let store = self.clone();
+        let candidate = next.clone();
+        let operation = self
+            .files
+            .pool
+            .start(TIMEOUT, move |ctx| {
+                let root = parent(&store.files, ctx)?;
+                if read(ctx, &root)? != disk {
+                    return Err(error(Kind::IdentityChanged, Stage::Read));
+                }
+                let bytes = candidate
+                    .encode()
+                    .map_err(|_| error(Kind::ConditionChanged, Stage::Prepare))?;
+                let prepared = PreparedWrite::prepare(ctx, &root, Path::new(FILE), &bytes)?;
+                prepared.commit_with_check(
+                    ctx,
+                    None,
+                    if disk.is_none() {
+                        CommitMode::CreateOnly
+                    } else {
+                        CommitMode::Replace
+                    },
+                    || Ok(()),
+                )?;
+                let updated = read(ctx, &root)?;
+                Ok(updated)
+            })
+            .map_err(|_| Error::Busy)?;
+        let updated = match operation.wait().await {
+            Outcome::Finished(Ok(updated)) => updated,
+            _ => return Err(Error::Persistence),
+        };
+        let mut loaded = self.loaded.lock().map_err(|_| Error::Internal)?;
+        loaded.catalog = next.clone();
+        loaded.disk = updated;
+        loaded.known = true;
+        self.changed.send_replace(next.revision());
+        Ok(next)
+    }
     pub async fn drain(&self) {
         self.loaded
             .lock()

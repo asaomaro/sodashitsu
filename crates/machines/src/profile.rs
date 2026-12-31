@@ -51,6 +51,9 @@ impl Target {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+    pub fn is_reverse(&self) -> bool {
+        self.0.starts_with("reverse.")
+    }
 }
 fn atom(value: &str) -> bool {
     !value.is_empty()

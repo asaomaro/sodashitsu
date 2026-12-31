@@ -129,7 +129,7 @@ const operationState = (state: string) => ({accepted:'受付済み',checking:'�
       <article v-for="item in connections" :key="item.id" :data-connection-id="item.id">
         <strong>{{ item.label }}</strong
         ><span
-          >SSH · {{ stateName(item.status) }}</span
+          >{{ item.target?.startsWith('reverse.') ? 'リバース接続' : 'SSH' }} · {{ stateName(item.status) }}</span
         >
         <small>{{ item.target }} {{ item.error }}</small>
         <div>
@@ -153,6 +153,7 @@ const operationState = (state: string) => ({accepted:'受付済み',checking:'�
       <p v-if="!delegations.length">委譲中の接続はありません。</p>
       <article v-for="item in delegations" :key="item.id">
         <strong>{{ item.label || item.id }}</strong>
+        <small v-if="item.url">{{ item.url }}</small>
         <span>{{ item.status || "active" }}</span>
         <button data-assistant-action type="button" @click="revokeDelegation(item.id)">解除</button>
       </article>

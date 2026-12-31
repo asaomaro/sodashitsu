@@ -248,7 +248,10 @@ async fn receive_body(request: Request, next: Next) -> Response {
     let limit = if request.method() == axum::http::Method::GET
         && matches!(
             request.uri().path(),
-            "/api/v1/desktop-share" | "/api/v1/cdp-view" | "/desktop-cdp"
+            "/api/v1/desktop-share"
+                | "/api/v1/cdp-view"
+                | "/desktop-cdp"
+                | "/api/v1/machines/reverse/tunnel"
         ) {
         0
     } else if request.method() == axum::http::Method::POST

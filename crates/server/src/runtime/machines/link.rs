@@ -337,20 +337,30 @@ impl Drop for WireOwner {
 }
 pub(in crate::runtime) struct Owner {
     wire: WireOwner,
-    process: ssh::ProcessOwner,
+    process: Option<ssh::ProcessOwner>,
 }
 impl Owner {
+    pub(super) fn from_wire(wire: WireOwner) -> Self {
+        Self {
+            wire,
+            process: None,
+        }
+    }
     pub fn stop(&self) {
         self.wire.handle.stop();
-        self.process.stop();
+        if let Some(process) = &self.process {
+            process.stop();
+        }
     }
     pub async fn wait(&mut self) -> Exit {
         let mut exit = self.wire.wait().await;
-        self.process.stop();
-        let child = self.process.wait().await;
-        exit.complete &= child.complete;
-        if let Some(error) = child.error {
-            exit.error = error;
+        if let Some(process) = &mut self.process {
+            process.stop();
+            let child = process.wait().await;
+            exit.complete &= child.complete;
+            if let Some(error) = child.error {
+                exit.error = error;
+            }
         }
         if !exit.complete {
             exit.error = Error::ShutdownIncomplete;
@@ -396,9 +406,14 @@ pub(super) async fn start_owned(mut transport: ssh::Transport) -> Result<(Handle
         incoming,
         connection,
     );
-    Ok((handle, Owner { wire, process }))
+    Ok((
+        handle,
+        Owner {
+            wire,
+            process: Some(process),
+        },
+    ))
 }
-#[cfg(test)]
 pub(super) fn start_wire(
     peer: Uuid,
     capabilities: Vec<String>,
