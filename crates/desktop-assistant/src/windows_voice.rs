@@ -6,10 +6,14 @@
 
 use crate::audio_recording::{RecordError, save_wav_exclusive, validate_out_wav_target};
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "macos")]
+use std::path::Path;
+#[cfg(any(windows, target_os = "macos"))]
+use std::time::Instant;
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Child, ChildStdin, Command, ExitCode, Stdio},
     sync::{
         Arc,
@@ -17,7 +21,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 pub const MAX_TEXT_BYTES: usize = 4096;
@@ -447,6 +451,30 @@ impl WorkerGuard {
     }
 }
 
+/// The port alone may be used by the settings UI. Never put the token in preferences.
+pub fn aiv_port() -> Option<u16> {
+    std::env::var("SODA_AIV_PORT")
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|&p| p != 0)
+}
+
+fn bridge_token(
+    port: u16,
+    configured: Option<u16>,
+    read: impl FnOnce() -> Option<String>,
+) -> Result<Option<String>, VoiceError> {
+    if configured != Some(port) {
+        return Ok(None);
+    }
+    let token = read().ok_or(VoiceError::Input("SODA_AIV_TOKEN が必要です"))?;
+    if token.len() < 24 || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(VoiceError::Input("SODA_AIV_TOKEN が不正です"));
+    }
+    Ok(Some(token))
+}
+
 fn http_request_loopback(
     port: u16,
     method: &str,
@@ -455,17 +483,30 @@ fn http_request_loopback(
     content_type: Option<&str>,
     max_reply_bytes: usize,
 ) -> Result<Vec<u8>, VoiceError> {
+    let token = bridge_token(port, aiv_port(), || std::env::var("SODA_AIV_TOKEN").ok())?;
     let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| {
         VoiceError::Failed(format!("VOICEVOXに接続できません (127.0.0.1:{port}): {e}"))
     })?;
-    let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
+    let timeout = if token.is_some() {
+        Duration::from_secs(120)
+    } else {
+        HTTP_TIMEOUT
+    };
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| VoiceError::Failed(e.to_string()))?;
     let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
     let payload = body.unwrap_or(&[]);
     let mut req = format!(
         "{method} {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
         payload.len()
     );
+    if let Some(token) = token {
+        req.push_str("Authorization: Bearer ");
+        req.push_str(&token);
+        req.push_str("\r\n");
+    }
     if let Some(ct) = content_type {
         req.push_str(&format!("Content-Type: {ct}\r\n"));
     }
@@ -586,21 +627,113 @@ pub fn voicevox_synthesize_http(
 ) -> Result<Vec<u8>, VoiceError> {
     validate_text_and_speaker(speaker, text)?;
     let port = parse_loopback_voicevox_port(origin)?;
+    synthesize_chunk(port, speaker, text, &AtomicBool::new(false))?
+        .ok_or(VoiceError::Input("読み上げを停止しました"))
+}
+
+fn synthesize_chunk(
+    port: u16,
+    speaker: u32,
+    text: &str,
+    stop: &AtomicBool,
+) -> Result<Option<Vec<u8>>, VoiceError> {
+    if stop.load(Ordering::Acquire) {
+        return Ok(None);
+    }
     let query_path = format!(
         "/audio_query?text={}&speaker={speaker}",
         percent_encode_query(text)
     );
     let query_json =
         http_request_loopback(port, "POST", &query_path, Some(&[]), None, MAX_JSON_BYTES)?;
-    let synth_path = format!("/synthesis?speaker={speaker}");
+    if stop.load(Ordering::Acquire) {
+        return Ok(None);
+    }
     http_request_loopback(
         port,
         "POST",
-        &synth_path,
+        &format!("/synthesis?speaker={speaker}"),
         Some(&query_json),
         Some("application/json"),
         MAX_WAV_BYTES,
     )
+    .map(Some)
+}
+
+#[cfg(any(test, windows))]
+fn bridge_parts(text: &str, body: &[u8]) -> Result<Vec<String>, VoiceError> {
+    #[derive(Deserialize)]
+    struct Part {
+        text: String,
+    }
+    #[derive(Deserialize)]
+    struct Reply {
+        script: Vec<Part>,
+    }
+    let invalid = VoiceError::Input("A.I.VOICE2 の分割応答が不正です");
+    let reply: Reply = serde_json::from_slice(body).map_err(|_| invalid.clone())?;
+    let parts: Vec<_> = reply.script.into_iter().map(|row| row.text).collect();
+    if parts.is_empty()
+        || parts.len() > 400
+        || parts
+            .iter()
+            .any(|s| s.trim().is_empty() || s.encode_utf16().count() > 28)
+        || parts.concat() != text
+    {
+        return Err(invalid);
+    }
+    Ok(parts)
+}
+
+/// Used by the native assistant. An in-flight Editor job may finish after stop;
+/// discard its output and do not submit any subsequent segments.
+#[cfg(windows)]
+pub fn play_voicevox_http(
+    origin: &str,
+    speaker: u32,
+    text: &str,
+    stop: &Arc<AtomicBool>,
+) -> Result<(), VoiceError> {
+    validate_text_and_speaker(speaker, text)?;
+    if stop.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    let port = parse_loopback_voicevox_port(origin)?;
+    let is_bridge = Some(port) == aiv_port();
+    let normalized;
+    let text = if is_bridge {
+        normalized = text.replace(['\r', '\n', '\t'], " ");
+        normalized.trim()
+    } else {
+        text
+    };
+    let parts = if is_bridge && text.encode_utf16().count() > 28 {
+        let body = serde_json::to_vec(
+            &serde_json::json!([{"block":1,"character":speaker.to_string(),"text":text}]),
+        )
+        .map_err(|e| VoiceError::Failed(e.to_string()))?;
+        let reply = http_request_loopback(
+            port,
+            "POST",
+            "/api/v1/script/split",
+            Some(&body),
+            Some("application/json"),
+            MAX_JSON_BYTES,
+        )?;
+        bridge_parts(text, &reply)?
+    } else {
+        vec![text.to_owned()]
+    };
+    for part in parts {
+        let Some(wav) = synthesize_chunk(port, speaker, &part, stop)? else {
+            break;
+        };
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
+        play_wav_bytes(&wav, stop)?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
@@ -779,6 +912,9 @@ mod playback {
             )));
         }
         guard.prepared = true;
+        if stop.load(Ordering::Acquire) {
+            return Ok(("stopped", chosen, 0));
+        }
 
         let started = Instant::now();
         let write_rc = unsafe {
@@ -1298,6 +1434,77 @@ pub fn run_cli(args: &[String]) -> ExitCode {
 mod tests {
     use super::*;
     use crate::audio_recording::encode_wav_pcm16_mono;
+
+    #[test]
+    fn bridge_auth_is_bound_to_explicit_port() {
+        for configured in [None, Some(50021)] {
+            assert_eq!(bridge_token(50700, configured, || panic!()).unwrap(), None);
+        }
+        let token = "a".repeat(24);
+        let auth = |value| bridge_token(50700, Some(50700), || value);
+        assert_eq!(auth(Some(token.clone())).unwrap(), Some(token.clone()));
+        assert!(auth(None).is_err());
+        for bad in [
+            "x".repeat(23),
+            format!("{token}\r\nInjected"),
+            format!("{token} "),
+        ] {
+            assert!(auth(Some(bad)).is_err());
+        }
+    }
+
+    #[test]
+    fn bridge_split_must_preserve_text_and_fit_utf16() {
+        let first = "🍜".repeat(14);
+        let body = |parts: &[&str]| {
+            serde_json::to_vec(&serde_json::json!({
+                "script": parts.iter().map(|text| serde_json::json!({"text":text})).collect::<Vec<_>>()
+            })).unwrap()
+        };
+        let text = format!("{first}猫");
+        assert_eq!(
+            bridge_parts(&text, &body(&[&first, "猫"])).unwrap(),
+            [first.as_str(), "猫"]
+        );
+        for bad in [
+            body(&[]),
+            body(&[&text]),
+            body(&["猫", &first]),
+            body(&[&first, "", "猫"]),
+            vec![],
+        ] {
+            assert!(bridge_parts(&text, &bad).is_err());
+        }
+    }
+
+    #[test]
+    fn stop_before_or_during_query_prevents_synthesis() {
+        let stop = Arc::new(AtomicBool::new(true));
+        assert!(synthesize_chunk(0, 0, "猫", &stop).unwrap().is_none());
+        stop.store(false, Ordering::Release);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let cancel = stop.clone();
+        let worker = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            drop(listener);
+            let mut request = BufReader::new(&socket).lines();
+            assert!(
+                request
+                    .next()
+                    .unwrap()
+                    .unwrap()
+                    .starts_with("POST /audio_query?")
+            );
+            while !request.next().unwrap().unwrap().is_empty() {}
+            cancel.store(true, Ordering::Release);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .unwrap();
+        });
+        assert!(synthesize_chunk(port, 0, "猫", &stop).unwrap().is_none());
+        worker.join().unwrap();
+    }
 
     fn s(items: &[&str]) -> Vec<String> {
         items.iter().map(|v| (*v).to_string()).collect()

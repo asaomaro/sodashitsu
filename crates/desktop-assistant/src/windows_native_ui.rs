@@ -74,6 +74,10 @@ const CLASS_TOOLS: &str = "SodashitsuNative_Tools";
 const CLASS_NOTICE: &str = "SodashitsuNative_Notice";
 
 pub const WM_LIVE_SYNC: u32 = 0x8000 + 20;
+const WM_SPEAKERS_READY: u32 = 0x8000 + 21;
+const WM_TEST_VOICE_DONE: u32 = 0x8000 + 22;
+const VOICE_TEST_PENDING: &str = "テスト音声の再生を要求しました。";
+static VOICE_TEST_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 const PNG_FEMALE: &[u8] = include_bytes!("../assets/captain-female.png");
 const PNG_MALE: &[u8] = include_bytes!("../assets/captain-male.png");
@@ -385,6 +389,7 @@ const COLOR_THEMES: [(&str, &str); 19] = [
 
 fn os_prefers_light_theme() -> bool {
     let output = Command::new("reg")
+        .env_remove("SODA_AIV_TOKEN")
         .args([
             "query",
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
@@ -589,7 +594,15 @@ static PENDING_CHAT_REPLIES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LAST_CHAT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static EMOTION_STATE: Mutex<Option<(std::time::Instant, u8)>> = Mutex::new(None);
 static FULLSCREEN_SUPPRESS: AtomicBool = AtomicBool::new(false);
+static SPEAKERS_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PENDING_SPEAKERS: Mutex<Option<Result<Vec<(u32, String)>, String>>> = Mutex::new(None);
+
+fn invalidate_speaker_request() -> u64 {
+    let mut pending = PENDING_SPEAKERS.lock().unwrap_or_else(|e| e.into_inner());
+    pending.take();
+    SPEAKERS_GEN.fetch_add(1, Ordering::AcqRel) + 1
+}
+
 static LOCAL_REMINDERS: Mutex<Vec<(std::time::Instant, String)>> = Mutex::new(Vec::new());
 
 pub fn set_fullscreen_active(active: bool) {
@@ -620,6 +633,7 @@ fn trigger_emotion(code: u8, secs: u64) {
 
 fn read_clipboard_text() -> Option<String> {
     let out = Command::new("powershell.exe")
+        .env_remove("SODA_AIV_TOKEN")
         .creation_flags(0x0800_0000)
         .args([
             "-NoProfile",
@@ -1393,10 +1407,9 @@ pub fn save_portrait_position(x: i32, y: i32) {
     });
 }
 
-pub fn handle_live_sync_message() {
-    if let Ok(mut sp) = PENDING_SPEAKERS.lock()
-        && let Some(res) = sp.take()
-    {
+fn handle_speakers_ready() {
+    let reply = PENDING_SPEAKERS.lock().ok().and_then(|mut sp| sp.take());
+    if let Some(res) = reply {
         UI.with(|cell| {
             if let Some(s) = cell
                 .borrow_mut()
@@ -1408,11 +1421,11 @@ pub fn handle_live_sync_message() {
                         if !list.iter().any(|(id, _)| *id == s.draft.voicevox_style_id) {
                             s.draft.voicevox_style_id = list[0].0;
                         }
-                        s.status_text = format!("VOICEVOX話者を{}件取得しました。", list.len());
+                        s.status_text = format!("外部音声の話者を{}件取得しました。", list.len());
                         s.voicevox_speakers = list;
                     }
                     Ok(_) => {
-                        s.status_text = "VOICEVOX話者が見つかりませんでした。".to_owned();
+                        s.status_text = "外部音声の話者が見つかりませんでした。".to_owned();
                     }
                     Err(msg) => {
                         s.status_text = msg;
@@ -1422,6 +1435,9 @@ pub fn handle_live_sync_message() {
         });
         redraw_settings();
     }
+}
+
+pub fn handle_live_sync_message() {
     if let Ok(mut rec_st) = LAST_RECORD_STATUS.lock()
         && let Some(status) = rec_st.take()
     {
@@ -1507,16 +1523,13 @@ pub struct CustomCharacter {
     pub file_name: String,
 }
 
-static VOICE_SPEAKING: AtomicBool = AtomicBool::new(false);
 static VOICE_STOP: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
-static VOICE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn is_voice_speaking() -> bool {
-    VOICE_SPEAKING.load(Ordering::Acquire)
+    VOICE_STOP.lock().is_ok_and(|active| active.is_some())
 }
 
 pub fn stop_voice_playback() {
-    VOICE_GEN.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut guard) = VOICE_STOP.lock()
         && let Some(flag) = guard.take()
     {
@@ -1525,31 +1538,36 @@ pub fn stop_voice_playback() {
 }
 
 pub fn speak_text_async(text: String, prefs: NativePreferences) {
+    speak_with_feedback(text, prefs, None);
+}
+
+fn speak_with_feedback(text: String, prefs: NativePreferences, test: Option<(usize, usize)>) {
     if !prefs.voice_enabled || text.trim().is_empty() {
         return;
-    }
-    stop_voice_playback();
-    let voice_gen = VOICE_GEN.fetch_add(1, Ordering::AcqRel) + 1;
-    let stop = Arc::new(AtomicBool::new(false));
-    if let Ok(mut guard) = VOICE_STOP.lock() {
-        *guard = Some(stop.clone());
     }
     let clean_text = strip_markdown_for_tts(&text);
     if clean_text.is_empty() {
         return;
     }
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let Ok(mut active) = VOICE_STOP.lock() else {
+            return;
+        };
+        if let Some(previous) = active.replace(stop.clone()) {
+            previous.store(true, Ordering::Release);
+        }
+    }
     std::thread::spawn(move || {
-        VOICE_SPEAKING.store(true, Ordering::Release);
-        if prefs.voice_engine == "voicevox" {
-            if let Ok(wav) = crate::windows_voice::voicevox_synthesize_http(
+        let success = if prefs.voice_engine == "voicevox" {
+            crate::windows_voice::play_voicevox_http(
                 &prefs.voicevox_origin,
                 prefs.voicevox_style_id,
                 &clean_text,
-            ) && !stop.load(Ordering::Acquire)
-            {
-                let _ = crate::windows_voice::play_wav_bytes(&wav, &stop);
-            }
-        } else {
+                &stop,
+            )
+            .is_ok()
+        } else if !stop.load(Ordering::Acquire) {
             let req = crate::os_speech::SpeechRequest {
                 text: clean_text,
                 voice: None,
@@ -1558,10 +1576,25 @@ pub fn speak_text_async(text: String, prefs: NativePreferences) {
                 out_wav: None,
                 timeout_ms: crate::os_speech::DEFAULT_TIMEOUT_MS,
             };
-            let _ = crate::os_speech::speak(&req, &stop);
+            crate::os_speech::speak(&req, &stop).is_ok()
+        } else {
+            false
+        };
+        // A superseded worker must never clear the next utterance.
+        if let Ok(mut active) = VOICE_STOP.lock()
+            && active.as_ref().is_some_and(|flag| Arc::ptr_eq(flag, &stop))
+        {
+            active.take();
         }
-        if VOICE_GEN.load(Ordering::Acquire) == voice_gen {
-            VOICE_SPEAKING.store(false, Ordering::Release);
+        if let Some((window, id)) = test {
+            let status = if stop.load(Ordering::Acquire) {
+                2
+            } else {
+                success as isize
+            };
+            unsafe {
+                PostMessageW(window as HWND, WM_TEST_VOICE_DONE, id, status);
+            }
         }
     });
 }
@@ -2860,6 +2893,7 @@ pub(crate) fn open_sodashitsu_webview_or_browser(url: &str) {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             if std::process::Command::new(&webview)
+                .env_remove("SODA_AIV_TOKEN")
                 .args(["--url", url])
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
@@ -3070,6 +3104,7 @@ enum SettingsAction {
     VoicePort50021,
     VoicePort50022,
     VoicePort50121,
+    VoicePortAiv,
     VoiceFetchSpeakers,
     VoiceSpeakerPrev,
     VoiceSpeakerNext,
@@ -5669,6 +5704,7 @@ pub fn open_settings_window() {
     let h = px_to_dip(ph, dpi_scale(hwnd)).max(320);
     UI.with(|cell| {
         if let Some(ui) = cell.borrow_mut().as_mut() {
+            invalidate_speaker_request();
             ui.settings = Some(SettingsState {
                 hwnd,
                 width: w,
@@ -6334,7 +6370,11 @@ fn redraw_settings() {
                     w: vw,
                     h: 32,
                 },
-                "VOICEVOX (外部)",
+                if crate::windows_voice::aiv_port().is_some() {
+                    "外部音声"
+                } else {
+                    "VOICEVOX (外部)"
+                },
                 SettingsAction::VoiceVoicevox,
                 s.draft.voice_enabled && s.draft.voice_engine == "voicevox",
             );
@@ -6486,6 +6526,22 @@ fn redraw_settings() {
                     SettingsAction::VoiceTestSpeak,
                     false,
                 );
+                if let Some(port) = crate::windows_voice::aiv_port() {
+                    draw_pill(
+                        &mut canvas,
+                        &mut texts,
+                        &mut s.hits,
+                        HitRect {
+                            x: inner_x + 148,
+                            y: cy + 162,
+                            w: 158,
+                            h: 32,
+                        },
+                        &format!("A.I.VOICE2 :{port}"),
+                        SettingsAction::VoicePortAiv,
+                        s.draft.voicevox_origin.ends_with(&format!(":{port}")),
+                    );
+                }
             } else {
                 draw_pill(
                     &mut canvas,
@@ -6953,6 +7009,30 @@ unsafe extern "system" fn settings_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_TEST_VOICE_DONE => {
+            UI.with(|cell| {
+                if let Some(s) = cell
+                    .borrow_mut()
+                    .as_mut()
+                    .and_then(|ui| ui.settings.as_mut())
+                    && wparam == VOICE_TEST_ID.load(Ordering::Acquire)
+                    && s.status_text == VOICE_TEST_PENDING
+                {
+                    s.status_text = match lparam {
+                        1 => "テスト再生が完了しました。",
+                        2 => "テスト再生を停止しました。",
+                        _ => "テスト再生に失敗しました。話者・接続先・音声出力を確認してください。",
+                    }
+                    .to_owned();
+                }
+            });
+            redraw_settings();
+            0
+        }
+        WM_SPEAKERS_READY => {
+            handle_speakers_ready();
+            0
+        }
         WM_LBUTTONDOWN => {
             let scale = dpi_scale(hwnd);
             let y = px_to_dip(((lparam >> 16) & 0xFFFF) as i16 as i32, scale);
@@ -7453,10 +7533,14 @@ unsafe extern "system" fn settings_wnd_proc(
                     }
                     SettingsAction::VoicePort50021
                     | SettingsAction::VoicePort50022
-                    | SettingsAction::VoicePort50121 => {
+                    | SettingsAction::VoicePort50121
+                    | SettingsAction::VoicePortAiv => {
                         let port = match act {
                             SettingsAction::VoicePort50022 => 50022,
                             SettingsAction::VoicePort50121 => 50121,
+                            SettingsAction::VoicePortAiv => {
+                                crate::windows_voice::aiv_port().unwrap_or(0)
+                            }
                             _ => 50021,
                         };
                         UI.with(|cell| {
@@ -7464,45 +7548,39 @@ unsafe extern "system" fn settings_wnd_proc(
                                 .borrow_mut()
                                 .as_mut()
                                 .and_then(|ui| ui.settings.as_mut())
+                                && port != 0
+                                && !s.draft.voicevox_origin.ends_with(&format!(":{port}"))
                             {
                                 s.draft.voicevox_origin = format!("http://127.0.0.1:{port}");
+                                invalidate_speaker_request();
+                                s.voicevox_speakers.clear();
+                                s.draft.voicevox_style_id = 0;
+                                s.status_text = "接続先の話者を取得してください。".to_owned();
                             }
                         });
                         redraw_settings();
                     }
                     SettingsAction::VoiceFetchSpeakers => {
-                        let (origin, portrait_raw) = UI.with(|cell| {
-                            let guard = cell.borrow();
-                            let o = guard
-                                .as_ref()
-                                .and_then(|ui| ui.settings.as_ref())
-                                .map(|s| s.draft.voicevox_origin.clone());
-                            let h = guard
-                                .as_ref()
-                                .map(|ui| ui.portrait_hwnd as usize)
-                                .unwrap_or(0);
-                            (o, h)
+                        // A standalone settings window has no portrait to relay the reply.
+                        let settings_raw = hwnd as usize;
+                        let origin = UI.with(|cell| {
+                            let mut guard = cell.borrow_mut();
+                            let s = guard.as_mut()?.settings.as_mut()?;
+                            s.status_text = "外部音声の話者を取得しています...".to_owned();
+                            Some(s.draft.voicevox_origin.clone())
                         });
                         if let Some(origin) = origin {
-                            UI.with(|cell| {
-                                if let Some(s) = cell
-                                    .borrow_mut()
-                                    .as_mut()
-                                    .and_then(|ui| ui.settings.as_mut())
-                                {
-                                    s.status_text = "VOICEVOX話者を取得しています...".to_owned();
-                                }
-                            });
                             redraw_settings();
+                            let generation = invalidate_speaker_request();
                             std::thread::spawn(move || {
                                 let res = crate::windows_voice::voicevox_speakers_http(&origin)
                                     .map_err(|e| e.message().to_owned());
-                                if let Ok(mut sp) = PENDING_SPEAKERS.lock() {
+                                if let Ok(mut sp) = PENDING_SPEAKERS.lock()
+                                    && SPEAKERS_GEN.load(Ordering::Acquire) == generation
+                                {
                                     *sp = Some(res);
-                                }
-                                if portrait_raw != 0 {
                                     unsafe {
-                                        PostMessageW(portrait_raw as HWND, WM_LIVE_SYNC, 0, 0);
+                                        PostMessageW(settings_raw as HWND, WM_SPEAKERS_READY, 0, 0);
                                     }
                                 }
                             });
@@ -7547,14 +7625,16 @@ unsafe extern "system" fn settings_wnd_proc(
                                     "ボイスをオンにしてからテスト再生してください。".to_owned();
                                 return None;
                             }
-                            s.status_text = "テスト音声を再生しています...".to_owned();
+                            s.status_text = VOICE_TEST_PENDING.to_owned();
                             Some(s.draft.clone())
                         });
                         redraw_settings();
                         if let Some(prefs) = draft {
-                            speak_text_async(
+                            let id = VOICE_TEST_ID.fetch_add(1, Ordering::AcqRel) + 1;
+                            speak_with_feedback(
                                 "操舵室アシスタントです。音声テストです。".to_owned(),
                                 prefs,
+                                Some((hwnd as usize, id)),
                             );
                         }
                     }
@@ -7800,6 +7880,15 @@ unsafe extern "system" fn settings_wnd_proc(
                     }
                     SettingsAction::VoiceStop => {
                         stop_voice_playback();
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.status_text = "読み上げを停止しました。".to_owned();
+                            }
+                        });
                         redraw_settings();
                     }
                     SettingsAction::ToggleVoiceFollowChar => {
@@ -9086,6 +9175,7 @@ unsafe extern "system" fn tools_wnd_proc(
                                 std::thread::spawn(move || {
                                     use std::os::windows::process::CommandExt as _;
                                     let res = std::process::Command::new("powershell.exe")
+                                        .env_remove("SODA_AIV_TOKEN")
                                         .creation_flags(0x0800_0000)
                                         .args([
                                             "-NoProfile",
