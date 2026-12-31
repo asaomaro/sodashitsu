@@ -7,6 +7,7 @@
 #![cfg(target_os = "windows")]
 
 use crate::windows_assistant::AssistantError;
+use crate::windows_voice::{ExternalSpeaker, VoiceChoices, VoiceSource};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -452,6 +453,7 @@ pub struct NativePreferences {
     pub voice_engine: String, // "os" | "core" | "voicevox"
     pub voicevox_origin: String,
     pub voicevox_style_id: u32,
+    pub voice_choices: VoiceChoices,
     pub voice_follow_character: bool,
     pub allow_plugin_characters: bool,
     pub allow_plugin_views: bool,
@@ -505,6 +507,7 @@ impl Default for NativePreferences {
             voice_engine: "os".to_owned(),
             voicevox_origin: "http://127.0.0.1:50021".to_owned(),
             voicevox_style_id: 3,
+            voice_choices: VoiceChoices::direct(),
             voice_follow_character: true,
             allow_plugin_characters: true,
             allow_plugin_views: true,
@@ -595,7 +598,7 @@ static LAST_CHAT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 static EMOTION_STATE: Mutex<Option<(std::time::Instant, u8)>> = Mutex::new(None);
 static FULLSCREEN_SUPPRESS: AtomicBool = AtomicBool::new(false);
 static SPEAKERS_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PENDING_SPEAKERS: Mutex<Option<Result<Vec<(u32, String)>, String>>> = Mutex::new(None);
+static PENDING_SPEAKERS: Mutex<Option<Result<Vec<ExternalSpeaker>, String>>> = Mutex::new(None);
 
 fn invalidate_speaker_request() -> u64 {
     let mut pending = PENDING_SPEAKERS.lock().unwrap_or_else(|e| e.into_inner());
@@ -1418,11 +1421,19 @@ fn handle_speakers_ready() {
             {
                 match res {
                     Ok(list) if !list.is_empty() => {
-                        if !list.iter().any(|(id, _)| *id == s.draft.voicevox_style_id) {
-                            s.draft.voicevox_style_id = list[0].0;
-                        }
-                        s.status_text = format!("外部音声の話者を{}件取得しました。", list.len());
+                        let source = s
+                            .draft
+                            .voice_choices
+                            .preferred(&s.draft.voicevox_origin)
+                            .filter(|source| list.iter().any(|entry| entry.source == *source))
+                            .unwrap_or(list[0].source);
                         s.voicevox_speakers = list;
+                        s.select_engine(source);
+                        s.status_text = format!(
+                            "{}件取得。{} を選択中です。",
+                            s.voicevox_speakers.len(),
+                            source.label()
+                        );
                     }
                     Ok(_) => {
                         s.status_text = "外部音声の話者が見つかりませんでした。".to_owned();
@@ -1560,13 +1571,15 @@ fn speak_with_feedback(text: String, prefs: NativePreferences, test: Option<(usi
     }
     std::thread::spawn(move || {
         let success = if prefs.voice_engine == "voicevox" {
-            crate::windows_voice::play_voicevox_http(
-                &prefs.voicevox_origin,
-                prefs.voicevox_style_id,
-                &clean_text,
-                &stop,
-            )
-            .is_ok()
+            prefs.voice_choices.active.is_some()
+                && crate::windows_voice::play_external_http(
+                    &prefs.voicevox_origin,
+                    prefs.voice_choices.active,
+                    prefs.voicevox_style_id,
+                    &clean_text,
+                    &stop,
+                )
+                .is_ok()
         } else if !stop.load(Ordering::Acquire) {
             let req = crate::os_speech::SpeechRequest {
                 text: clean_text,
@@ -1991,6 +2004,13 @@ pub fn load_native_preferences(server_url: Option<&str>) -> NativePreferences {
         {
             prefs.voicevox_style_id = id32;
         }
+        if let Some(value) = map.get("voiceChoices") {
+            prefs.voice_choices = serde_json::from_value(value.clone()).unwrap_or_default();
+        } else if crate::windows_voice::aiv_port()
+            .is_some_and(|port| prefs.voicevox_origin.ends_with(&format!(":{port}")))
+        {
+            prefs.voice_choices.active = Some(VoiceSource::Legacy);
+        }
         if let Some(v) = map.get("voiceFollowCharacter").and_then(Value::as_bool) {
             prefs.voice_follow_character = v;
         }
@@ -2076,6 +2096,7 @@ pub fn save_native_preferences(prefs: &NativePreferences) -> Result<(), String> 
     root.insert("voiceEngine".into(), json!(prefs.voice_engine));
     root.insert("voicevoxOrigin".into(), json!(prefs.voicevox_origin));
     root.insert("voicevoxStyleId".into(), json!(prefs.voicevox_style_id));
+    root.insert("voiceChoices".into(), json!(prefs.voice_choices));
     root.insert(
         "voiceFollowCharacter".into(),
         json!(prefs.voice_follow_character),
@@ -3105,6 +3126,7 @@ enum SettingsAction {
     VoicePort50022,
     VoicePort50121,
     VoicePortAiv,
+    VoiceSource(VoiceSource),
     VoiceFetchSpeakers,
     VoiceSpeakerPrev,
     VoiceSpeakerNext,
@@ -3196,7 +3218,7 @@ struct SettingsState {
     scrollbar_dragging: bool,
     draft: NativePreferences,
     custom_chars: Vec<CustomCharacter>,
-    voicevox_speakers: Vec<(u32, String)>,
+    voicevox_speakers: Vec<ExternalSpeaker>,
     status_text: String,
     hits: Vec<(HitRect, SettingsAction)>,
     hover: Option<SettingsAction>,
@@ -3205,6 +3227,20 @@ struct SettingsState {
     drag_start_win: POINT,
     resizing: Option<ResizeEdge>,
     resize_start_rect: RECT,
+}
+
+impl SettingsState {
+    fn select_engine(&mut self, source: VoiceSource) {
+        let prefs = &mut self.draft;
+        let choices = &mut prefs.voice_choices;
+        choices.remember(&prefs.voicevox_origin, prefs.voicevox_style_id);
+        if let Some(id) = choices.select(&prefs.voicevox_origin, source, &self.voicevox_speakers) {
+            prefs.voicevox_style_id = id;
+            self.status_text = format!("{} の話者を選んでください。", source.label());
+        } else {
+            self.status_text = "このエンジンの話者がありません。".to_owned();
+        }
+    }
 }
 
 struct ToolsState {
@@ -4869,10 +4905,16 @@ fn redraw_bubble() {
                         "外観: {} / テーマ: {} / 音声: {}",
                         ui.prefs.appearance,
                         ui.prefs.color_theme,
-                        if ui.prefs.voice_enabled {
-                            &ui.prefs.voice_engine
-                        } else {
+                        if !ui.prefs.voice_enabled {
                             "オフ"
+                        } else if ui.prefs.voice_engine == "voicevox" {
+                            ui.prefs
+                                .voice_choices
+                                .active
+                                .map(VoiceSource::label)
+                                .unwrap_or("未設定")
+                        } else {
+                            &ui.prefs.voice_engine
                         }
                     ),
                     rect: HitRect {
@@ -6310,8 +6352,12 @@ fn redraw_settings() {
         cy += char_sec_h + 12;
 
         // --- Voice / External TTS Section ---
+        let unified = s
+            .voicevox_speakers
+            .iter()
+            .any(|entry| entry.source.unified());
         let voice_sec_h = if s.draft.voice_enabled && s.draft.voice_engine == "voicevox" {
-            210
+            if unified { 250 } else { 210 }
         } else {
             124
         };
@@ -6394,7 +6440,8 @@ fn redraw_settings() {
                     },
                     ":50021",
                     SettingsAction::VoicePort50021,
-                    s.draft.voicevox_origin.ends_with(":50021"),
+                    s.draft.voice_choices.active == Some(VoiceSource::Direct)
+                        && s.draft.voicevox_origin.ends_with(":50021"),
                 );
                 draw_pill(
                     &mut canvas,
@@ -6408,7 +6455,8 @@ fn redraw_settings() {
                     },
                     ":50022",
                     SettingsAction::VoicePort50022,
-                    s.draft.voicevox_origin.ends_with(":50022"),
+                    s.draft.voice_choices.active == Some(VoiceSource::Direct)
+                        && s.draft.voicevox_origin.ends_with(":50022"),
                 );
                 draw_pill(
                     &mut canvas,
@@ -6422,7 +6470,8 @@ fn redraw_settings() {
                     },
                     ":50121",
                     SettingsAction::VoicePort50121,
-                    s.draft.voicevox_origin.ends_with(":50121"),
+                    s.draft.voice_choices.active == Some(VoiceSource::Direct)
+                        && s.draft.voicevox_origin.ends_with(":50121"),
                 );
                 draw_pill(
                     &mut canvas,
@@ -6439,7 +6488,38 @@ fn redraw_settings() {
                     false,
                 );
 
-                let r3y = cy + 118;
+                let mut r3y = cy + 118;
+                if unified {
+                    for (i, source) in [
+                        VoiceSource::Aivoice1,
+                        VoiceSource::Aivoice2,
+                        VoiceSource::Voicevox,
+                    ]
+                    .into_iter()
+                    .filter(|source| {
+                        s.voicevox_speakers
+                            .iter()
+                            .any(|entry| entry.source == *source)
+                    })
+                    .enumerate()
+                    {
+                        draw_pill(
+                            &mut canvas,
+                            &mut texts,
+                            &mut s.hits,
+                            HitRect {
+                                x: inner_x + 12 + (vw + 6) * i as i32,
+                                y: r3y,
+                                w: vw,
+                                h: 30,
+                            },
+                            source.label(),
+                            SettingsAction::VoiceSource(source),
+                            s.draft.voice_choices.active == Some(source),
+                        );
+                    }
+                    r3y += 40;
+                }
                 let aw = 34;
                 let sp_prev = HitRect {
                     x: inner_x + 12,
@@ -6471,13 +6551,18 @@ fn redraw_settings() {
                 let sp_label = s
                     .voicevox_speakers
                     .iter()
-                    .find(|(id, _)| *id == s.draft.voicevox_style_id)
-                    .map(|(id, name)| format!("#{id} {name}"))
-                    .unwrap_or_else(|| {
-                        format!(
-                            "話者 ID: {}（話者取得で一覧読込）",
+                    .find(|entry| {
+                        entry.id == s.draft.voicevox_style_id
+                            && Some(entry.source) == s.draft.voice_choices.active
+                    })
+                    .map(|entry| format!("{}  #{}", entry.label, entry.id))
+                    .unwrap_or_else(|| match s.draft.voice_choices.active {
+                        Some(source) => format!(
+                            "{} #{}（話者取得で一覧読込）",
+                            source.label(),
                             s.draft.voicevox_style_id
-                        )
+                        ),
+                        None => "話者を取得してください".to_owned(),
                     });
                 canvas.fill_rounded_rect(sp_mid.x, sp_mid.y, sp_mid.w, sp_mid.h, 8.0, theme.input);
                 canvas.stroke_rounded_rect(
@@ -6518,7 +6603,7 @@ fn redraw_settings() {
                     &mut s.hits,
                     HitRect {
                         x: inner_x + 12,
-                        y: cy + 162,
+                        y: r3y + 44,
                         w: 130,
                         h: 32,
                     },
@@ -6533,13 +6618,14 @@ fn redraw_settings() {
                         &mut s.hits,
                         HitRect {
                             x: inner_x + 148,
-                            y: cy + 162,
+                            y: r3y + 44,
                             w: 158,
                             h: 32,
                         },
-                        &format!("A.I.VOICE2 :{port}"),
+                        &format!("Bridge :{port}"),
                         SettingsAction::VoicePortAiv,
-                        s.draft.voicevox_origin.ends_with(&format!(":{port}")),
+                        s.draft.voice_choices.active != Some(VoiceSource::Direct)
+                            && s.draft.voicevox_origin.ends_with(&format!(":{port}")),
                     );
                 }
             } else {
@@ -6947,6 +7033,20 @@ fn apply_settings_draft() {
         let Some(s) = ui.settings.as_mut() else {
             return (None, None);
         };
+        if s.draft.voice_enabled && s.draft.voice_engine == "voicevox" {
+            if let Err(e) = s
+                .draft
+                .voice_choices
+                .validate_origin(&s.draft.voicevox_origin, crate::windows_voice::aiv_port())
+            {
+                s.status_text = e.message().to_owned();
+                return (None, None);
+            }
+            if s.draft.voice_choices.active.is_none() {
+                s.status_text = "保存前に話者を取得してください。".to_owned();
+                return (None, None);
+            }
+        }
         match save_native_preferences(&s.draft) {
             Ok(()) => {
                 ui.prefs = s.draft.clone();
@@ -7548,13 +7648,15 @@ unsafe extern "system" fn settings_wnd_proc(
                                 .borrow_mut()
                                 .as_mut()
                                 .and_then(|ui| ui.settings.as_mut())
-                                && port != 0
-                                && !s.draft.voicevox_origin.ends_with(&format!(":{port}"))
+                                && s.draft.voice_choices.switch_port(
+                                    &mut s.draft.voicevox_origin,
+                                    &mut s.draft.voicevox_style_id,
+                                    port,
+                                    crate::windows_voice::aiv_port(),
+                                )
                             {
-                                s.draft.voicevox_origin = format!("http://127.0.0.1:{port}");
                                 invalidate_speaker_request();
                                 s.voicevox_speakers.clear();
-                                s.draft.voicevox_style_id = 0;
                                 s.status_text = "接続先の話者を取得してください。".to_owned();
                             }
                         });
@@ -7566,14 +7668,21 @@ unsafe extern "system" fn settings_wnd_proc(
                         let origin = UI.with(|cell| {
                             let mut guard = cell.borrow_mut();
                             let s = guard.as_mut()?.settings.as_mut()?;
+                            if let Err(e) = s.draft.voice_choices.validate_origin(
+                                &s.draft.voicevox_origin,
+                                crate::windows_voice::aiv_port(),
+                            ) {
+                                s.status_text = e.message().to_owned();
+                                return None;
+                            }
                             s.status_text = "外部音声の話者を取得しています...".to_owned();
                             Some(s.draft.voicevox_origin.clone())
                         });
+                        redraw_settings();
                         if let Some(origin) = origin {
-                            redraw_settings();
                             let generation = invalidate_speaker_request();
                             std::thread::spawn(move || {
-                                let res = crate::windows_voice::voicevox_speakers_http(&origin)
+                                let res = crate::windows_voice::external_speakers(&origin)
                                     .map_err(|e| e.message().to_owned());
                                 if let Ok(mut sp) = PENDING_SPEAKERS.lock()
                                     && SPEAKERS_GEN.load(Ordering::Acquire) == generation
@@ -7585,6 +7694,18 @@ unsafe extern "system" fn settings_wnd_proc(
                                 }
                             });
                         }
+                    }
+                    SettingsAction::VoiceSource(source) => {
+                        UI.with(|cell| {
+                            if let Some(s) = cell
+                                .borrow_mut()
+                                .as_mut()
+                                .and_then(|ui| ui.settings.as_mut())
+                            {
+                                s.select_engine(source);
+                            }
+                        });
+                        redraw_settings();
                     }
                     SettingsAction::VoiceSpeakerPrev | SettingsAction::VoiceSpeakerNext => {
                         let step: isize = if act == SettingsAction::VoiceSpeakerNext {
@@ -7598,19 +7719,32 @@ unsafe extern "system" fn settings_wnd_proc(
                                 .as_mut()
                                 .and_then(|ui| ui.settings.as_mut())
                             {
-                                if s.voicevox_speakers.is_empty() {
-                                    let next = (s.draft.voicevox_style_id as isize + step).max(0);
-                                    s.draft.voicevox_style_id = next as u32;
+                                let active = s.draft.voice_choices.active;
+                                let ids: Vec<_> = s
+                                    .voicevox_speakers
+                                    .iter()
+                                    .filter(|entry| Some(entry.source) == active)
+                                    .map(|entry| entry.id)
+                                    .collect();
+                                if ids.is_empty() {
+                                    if active == Some(VoiceSource::Direct) {
+                                        s.draft.voicevox_style_id = s
+                                            .draft
+                                            .voicevox_style_id
+                                            .saturating_add_signed(step as i32)
+                                            .min(i32::MAX as u32);
+                                    } else {
+                                        s.status_text = "先に話者を取得してください。".to_owned();
+                                    }
                                 } else {
-                                    let len = s.voicevox_speakers.len() as isize;
-                                    let cur = s
-                                        .voicevox_speakers
+                                    let cur = ids
                                         .iter()
-                                        .position(|(id, _)| *id == s.draft.voicevox_style_id)
-                                        .map(|i| i as isize)
+                                        .position(|id| *id == s.draft.voicevox_style_id)
                                         .unwrap_or(0);
-                                    let idx = (cur + step).rem_euclid(len) as usize;
-                                    s.draft.voicevox_style_id = s.voicevox_speakers[idx].0;
+                                    let idx = (cur as isize + step).rem_euclid(ids.len() as isize)
+                                        as usize;
+                                    s.draft.voicevox_style_id = ids[idx];
+                                    s.status_text = "選択した話者をテスト再生できます。".to_owned();
                                 }
                             }
                         });
@@ -7623,6 +7757,12 @@ unsafe extern "system" fn settings_wnd_proc(
                             if !s.draft.voice_enabled {
                                 s.status_text =
                                     "ボイスをオンにしてからテスト再生してください。".to_owned();
+                                return None;
+                            }
+                            if s.draft.voice_engine == "voicevox"
+                                && s.draft.voice_choices.active.is_none()
+                            {
+                                s.status_text = "先に話者を取得してください。".to_owned();
                                 return None;
                             }
                             s.status_text = VOICE_TEST_PENDING.to_owned();

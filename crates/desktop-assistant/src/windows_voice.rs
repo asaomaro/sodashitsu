@@ -486,7 +486,7 @@ fn http_request_loopback(
     let token = bridge_token(port, aiv_port(), || std::env::var("SODA_AIV_TOKEN").ok())?;
     let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| {
-        VoiceError::Failed(format!("VOICEVOXに接続できません (127.0.0.1:{port}): {e}"))
+        VoiceError::Failed(format!("外部音声に接続できません (127.0.0.1:{port}): {e}"))
     })?;
     let timeout = if token.is_some() {
         Duration::from_secs(120)
@@ -515,15 +515,15 @@ fn http_request_loopback(
         .write_all(req.as_bytes())
         .and_then(|_| stream.write_all(payload))
         .and_then(|_| stream.flush())
-        .map_err(|e| VoiceError::Failed(format!("VOICEVOX通信エラー: {e}")))?;
+        .map_err(|e| VoiceError::Failed(format!("外部音声通信エラー: {e}")))?;
     let mut raw = Vec::new();
     let limit = max_reply_bytes + 16 * 1024;
     stream
         .take(limit as u64 + 1)
         .read_to_end(&mut raw)
-        .map_err(|e| VoiceError::Failed(format!("VOICEVOX応答読込エラー: {e}")))?;
+        .map_err(|e| VoiceError::Failed(format!("外部音声応答読込エラー: {e}")))?;
     if raw.len() > limit {
-        return Err(VoiceError::Failed("VOICEVOX応答サイズ超過".into()));
+        return Err(VoiceError::Failed("外部音声応答サイズ超過".into()));
     }
     let header_end = raw
         .windows(4)
@@ -538,9 +538,7 @@ fn http_request_loopback(
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| VoiceError::Failed("VOICEVOX HTTPステータス不正".into()))?;
     if status_code != 200 {
-        return Err(VoiceError::Failed(format!(
-            "VOICEVOX returned HTTP {status_code}"
-        )));
+        return Err(VoiceError::Failed(format!("外部音声 HTTP {status_code}")));
     }
     let is_chunked = header_text.lines().skip(1).any(|line| {
         let lower = line.to_ascii_lowercase();
@@ -550,7 +548,7 @@ fn http_request_loopback(
     if is_chunked {
         decode_chunked(body_slice, max_reply_bytes)
     } else if body_slice.len() > max_reply_bytes {
-        Err(VoiceError::Failed("VOICEVOX応答本文サイズ超過".into()))
+        Err(VoiceError::Failed("外部音声応答本文サイズ超過".into()))
     } else {
         Ok(body_slice.to_vec())
     }
@@ -579,17 +577,162 @@ pub fn parse_loopback_voicevox_port(origin: &str) -> Result<u16, VoiceError> {
     Ok(port)
 }
 
-/// Fetches speaker `(style_id, label)` pairs from a local VOICEVOX HTTP engine.
+/// The shared bridge and a direct VOICEVOX endpoint can assign different
+/// meanings to the same numeric ID. Persist the route independently of the ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceSource {
+    Direct,
+    Legacy,
+    Aivoice1,
+    Aivoice2,
+    Voicevox,
+}
+
+impl VoiceSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Direct | Self::Voicevox => "VOICEVOX",
+            Self::Legacy | Self::Aivoice2 => "A.I.VOICE2",
+            Self::Aivoice1 => "A.I.VOICE",
+        }
+    }
+
+    pub fn unified(self) -> bool {
+        !matches!(self, Self::Direct | Self::Legacy)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalSpeaker {
+    pub source: VoiceSource,
+    pub id: u32,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VoiceChoices {
+    // None while waiting for the selected bridge's catalog.
+    pub active: Option<VoiceSource>,
+    remembered: std::collections::BTreeMap<String, std::collections::BTreeMap<VoiceSource, u32>>,
+    last_bridge: std::collections::BTreeMap<String, VoiceSource>,
+}
+
+impl VoiceChoices {
+    pub fn direct() -> Self {
+        Self {
+            active: Some(VoiceSource::Direct),
+            ..Self::default()
+        }
+    }
+
+    pub fn remember(&mut self, origin: &str, id: u32) {
+        if let Some(source) = self.active {
+            self.remembered
+                .entry(origin.to_owned())
+                .or_default()
+                .insert(source, id);
+            if source != VoiceSource::Direct {
+                self.last_bridge.insert(origin.to_owned(), source);
+            }
+        }
+    }
+
+    pub fn restore(&self, origin: &str, source: VoiceSource) -> Option<u32> {
+        self.remembered.get(origin)?.get(&source).copied()
+    }
+
+    pub fn preferred(&self, origin: &str) -> Option<VoiceSource> {
+        self.active
+            .or_else(|| self.last_bridge.get(origin).copied())
+    }
+
+    pub fn validate_origin(&self, origin: &str, configured: Option<u16>) -> Result<(), VoiceError> {
+        let is_bridge = Some(parse_loopback_voicevox_port(origin)?) == configured;
+        if (self.active == Some(VoiceSource::Direct)) == is_bridge {
+            return Err(VoiceError::Input(
+                "接続先が変わりました。ポートと SODA_AIV_PORT を確認してください。",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Re-selecting an unchanged port must still clear the old catalog if
+    /// SODA_AIV_PORT reassigned that port between sessions.
+    pub fn switch_port(
+        &mut self,
+        origin: &mut String,
+        style: &mut u32,
+        port: u16,
+        configured: Option<u16>,
+    ) -> bool {
+        if port == 0
+            || (parse_loopback_voicevox_port(origin).ok() == Some(port)
+                && self.validate_origin(origin, configured).is_ok())
+        {
+            return false;
+        }
+        self.remember(origin, *style);
+        *origin = format!("http://127.0.0.1:{port}");
+        self.active = (Some(port) != configured).then_some(VoiceSource::Direct);
+        *style = self
+            .active
+            .and_then(|source| self.restore(origin, source))
+            .unwrap_or(0);
+        true
+    }
+
+    /// Only select speakers actually present on this endpoint.
+    pub fn select(
+        &mut self,
+        origin: &str,
+        source: VoiceSource,
+        catalog: &[ExternalSpeaker],
+    ) -> Option<u32> {
+        let previous = self.restore(origin, source);
+        let mut entries = catalog.iter().filter(|s| s.source == source);
+        let first = entries.next()?;
+        let id = entries.find(|s| Some(s.id) == previous).unwrap_or(first).id;
+        self.active = Some(source);
+        Some(id)
+    }
+}
+
 pub fn voicevox_speakers_http(origin: &str) -> Result<Vec<(u32, String)>, VoiceError> {
+    Ok(external_speakers(origin)?
+        .into_iter()
+        .map(|s| (s.id, s.label))
+        .collect())
+}
+
+pub fn external_speakers(origin: &str) -> Result<Vec<ExternalSpeaker>, VoiceError> {
     let port = parse_loopback_voicevox_port(origin)?;
     let bytes = http_request_loopback(port, "GET", "/speakers", None, None, MAX_JSON_BYTES)?;
-    let val: serde_json::Value = serde_json::from_slice(&bytes)
+    parse_speakers(&bytes, Some(port) == aiv_port())
+}
+
+fn parse_speakers(bytes: &[u8], bridge: bool) -> Result<Vec<ExternalSpeaker>, VoiceError> {
+    let val: serde_json::Value = serde_json::from_slice(bytes)
         .map_err(|e| VoiceError::Failed(format!("話者一覧JSON不正: {e}")))?;
     let arr = val
         .as_array()
         .ok_or_else(|| VoiceError::Failed("話者一覧の形式が不正です".into()))?;
     let mut out = Vec::new();
-    for speaker in arr.iter().take(512) {
+    let unified = bridge && arr.iter().any(|s| s.get("engine").is_some());
+    let mut ids = std::collections::BTreeSet::new();
+    for speaker in arr {
+        let source = if !bridge {
+            VoiceSource::Direct
+        } else if !unified {
+            VoiceSource::Legacy
+        } else {
+            match speaker.get("engine").and_then(|v| v.as_str()) {
+                Some("aivoice1") => VoiceSource::Aivoice1,
+                Some("aivoice2") => VoiceSource::Aivoice2,
+                Some("voicevox") => VoiceSource::Voicevox,
+                _ => return Err(VoiceError::Input("共通音声のエンジンが不正です")),
+            }
+        };
         let Some(name) = speaker.get("name").and_then(serde_json::Value::as_str) else {
             continue;
         };
@@ -611,7 +754,14 @@ pub fn voicevox_speakers_http(origin: &str) -> Result<Vec<(u32, String)>, VoiceE
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("talk");
                 if ty == "talk" || ty == "streaming_talk" {
-                    out.push((id32, format!("{name}（{style_name}）")));
+                    if !ids.insert(id32) {
+                        return Err(VoiceError::Input("話者IDが重複しています"));
+                    }
+                    out.push(ExternalSpeaker {
+                        source,
+                        id: id32,
+                        label: format!("{name}（{style_name}）"),
+                    });
                 }
             }
         }
@@ -685,11 +835,73 @@ fn bridge_parts(text: &str, body: &[u8]) -> Result<Vec<String>, VoiceError> {
     Ok(parts)
 }
 
+#[cfg(any(windows, test))]
+fn checked_source(
+    catalog: &[ExternalSpeaker],
+    expected: Option<VoiceSource>,
+    id: u32,
+) -> Result<VoiceSource, VoiceError> {
+    catalog
+        .iter()
+        .find(|s| s.id == id && expected.is_none_or(|e| s.source == e))
+        .map(|s| s.source)
+        .ok_or(VoiceError::Input(
+            "保存済みの話者がありません。話者を再取得してください。",
+        ))
+}
+
+// Keep shared A.I.VOICE2 requests short enough for the HTTP timeout and
+// check cancellation between requests. The Hub further splits each request
+// into Editor blocks. Walk scalar boundaries, counting surrogate pairs as two.
+#[cfg(any(windows, test))]
+fn editor_requests(mut text: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    while !text.is_empty() {
+        let mut used = 0;
+        let mut end = text.len();
+        let mut preferred = None;
+        for (index, ch) in text.char_indices() {
+            used += ch.len_utf16();
+            if used > 84 {
+                end = preferred.unwrap_or(index);
+                break;
+            }
+            if used >= 42
+                && matches!(
+                    ch,
+                    '。' | '！' | '？' | '!' | '?' | '、' | '，' | ',' | '」' | '』' | ' '
+                )
+            {
+                preferred = Some(index + ch.len_utf8());
+            }
+        }
+        let (part, next) = text.split_at(end);
+        if !part.trim().is_empty() {
+            parts.push(part.to_owned());
+        }
+        text = next;
+    }
+    parts
+}
+
 /// Used by the native assistant. An in-flight Editor job may finish after stop;
 /// discard its output and do not submit any subsequent segments.
 #[cfg(windows)]
 pub fn play_voicevox_http(
     origin: &str,
+    speaker: u32,
+    text: &str,
+    stop: &Arc<AtomicBool>,
+) -> Result<(), VoiceError> {
+    play_external_http(origin, None, speaker, text, stop)
+}
+
+/// Validate saved routes against the authenticated catalog before disclosing
+/// text. The shared bridge splits and rejoins long text for each engine.
+#[cfg(windows)]
+pub fn play_external_http(
+    origin: &str,
+    expected: Option<VoiceSource>,
     speaker: u32,
     text: &str,
     stop: &Arc<AtomicBool>,
@@ -700,6 +912,20 @@ pub fn play_voicevox_http(
     }
     let port = parse_loopback_voicevox_port(origin)?;
     let is_bridge = Some(port) == aiv_port();
+    if expected.is_some_and(|s| (s == VoiceSource::Direct) == is_bridge) {
+        return Err(VoiceError::Input(
+            "外部音声の接続先が変わりました。話者を再取得してください。",
+        ));
+    }
+    let source = if is_bridge {
+        let catalog = external_speakers(origin)?;
+        checked_source(&catalog, expected, speaker)?
+    } else {
+        VoiceSource::Direct
+    };
+    if stop.load(Ordering::Acquire) {
+        return Ok(());
+    }
     let normalized;
     let text = if is_bridge {
         normalized = text.replace(['\r', '\n', '\t'], " ");
@@ -707,7 +933,7 @@ pub fn play_voicevox_http(
     } else {
         text
     };
-    let parts = if is_bridge && text.encode_utf16().count() > 28 {
+    let parts = if source == VoiceSource::Legacy && text.encode_utf16().count() > 28 {
         let body = serde_json::to_vec(
             &serde_json::json!([{"block":1,"character":speaker.to_string(),"text":text}]),
         )
@@ -721,6 +947,8 @@ pub fn play_voicevox_http(
             MAX_JSON_BYTES,
         )?;
         bridge_parts(text, &reply)?
+    } else if source == VoiceSource::Aivoice2 {
+        editor_requests(text)
     } else {
         vec![text.to_owned()]
     };
@@ -1434,6 +1662,107 @@ pub fn run_cli(args: &[String]) -> ExitCode {
 mod tests {
     use super::*;
     use crate::audio_recording::encode_wav_pcm16_mono;
+
+    #[test]
+    fn grouped_speakers_keep_selections_across_engines_and_ports() {
+        use VoiceSource::*;
+        let rows = serde_json::json!([
+            {"name":"Classic","engine":"aivoice1","styles":[{"id":41,"name":"茜"},{"id":42,"name":"葵"}]},
+            {"name":"Editor 2","engine":"aivoice2","styles":[{"id":10,"name":"茜"},{"id":11,"name":"葵"}]},
+            {"name":"VOICEVOX","engine":"voicevox","styles":[{"id":20003,"name":"ノーマル","type":"talk"},{"id":30000,"name":"歌","type":"sing"}]}
+        ]);
+        let list = parse_speakers(&serde_json::to_vec(&rows).unwrap(), true).unwrap();
+        assert_eq!(list.len(), 5);
+        let mut choices = VoiceChoices::direct();
+        let origin = "http://127.0.0.1:17862";
+        let local = "http://127.0.0.1:50021";
+        assert!(choices.validate_origin(origin, Some(17862)).is_err());
+        choices.remember(local, 3);
+        choices.active = None;
+        assert!(choices.validate_origin(origin, Some(17862)).is_ok());
+        assert_eq!(choices.select(origin, Aivoice1, &list), Some(41));
+        choices.remember(origin, 42);
+        assert_eq!(choices.select(origin, Voicevox, &list), Some(20003));
+        choices.remember(origin, 20003);
+        assert_eq!(choices.select(origin, Aivoice2, &list), Some(10));
+        choices.remember(origin, 11);
+        choices.active = None;
+        let mut restored: VoiceChoices =
+            serde_json::from_str(&serde_json::to_string(&choices).unwrap()).unwrap();
+        assert_eq!(restored.preferred(origin), Some(Aivoice2));
+        assert_eq!(restored.select(origin, Aivoice2, &list), Some(11));
+        assert_eq!(restored.select(origin, Aivoice1, &list), Some(42));
+        assert_eq!(restored.restore(local, Direct), Some(3));
+        assert_eq!(restored.restore(local, Aivoice1), None);
+        assert!(restored.validate_origin(origin, None).is_err());
+        assert!(checked_source(&list, Some(Aivoice2), 42).is_err());
+        assert_eq!(checked_source(&list, Some(Aivoice1), 42), Ok(Aivoice1));
+        assert!(checked_source(&list, Some(Aivoice2), 99).is_err());
+        assert_eq!(restored.select(origin, Aivoice1, &list[..1]), Some(41));
+    }
+
+    #[test]
+    fn reject_ambiguous_bridge_catalog_and_keep_direct_voicevox() {
+        let row = serde_json::json!({"name":"茜","styles":[{"id":1,"name":"標準"}]});
+        let bytes = serde_json::to_vec(&[&row]).unwrap();
+        assert_eq!(
+            parse_speakers(&bytes, true).unwrap()[0].source,
+            VoiceSource::Legacy
+        );
+        assert_eq!(
+            parse_speakers(&bytes, false).unwrap()[0].source,
+            VoiceSource::Direct
+        );
+        let mut tagged = row.clone();
+        tagged["engine"] = serde_json::json!("aivoice1");
+        for invalid in [[&tagged, &row], [&tagged, &tagged]] {
+            assert!(parse_speakers(&serde_json::to_vec(&invalid).unwrap(), true).is_err());
+        }
+        tagged["engine"] = serde_json::json!("unknown");
+        assert!(parse_speakers(&serde_json::to_vec(&[&tagged]).unwrap(), true).is_err());
+    }
+
+    #[test]
+    fn same_port_reselection_repairs_route_and_recovers_direct_id() {
+        let mut origin = String::from("http://127.0.0.1:50021");
+        let mut id = 3;
+        let mut c = VoiceChoices::direct();
+        assert!(!c.switch_port(&mut origin, &mut id, 50021, None));
+        assert!(c.validate_origin(&origin, Some(50021)).is_err());
+        assert!(c.switch_port(&mut origin, &mut id, 50021, Some(50021)));
+        assert_eq!((c.active, id), (None, 0));
+        c.active = Some(VoiceSource::Voicevox);
+        id = 20003;
+        assert!(c.validate_origin(&origin, None).is_err());
+        assert!(c.switch_port(&mut origin, &mut id, 50021, None));
+        assert_eq!((c.active, id), (Some(VoiceSource::Direct), 3));
+        assert!(c.validate_origin(&origin, None).is_ok());
+        c.active = None;
+        assert!(c.switch_port(&mut origin, &mut id, 50021, None));
+        assert_eq!(c.active, Some(VoiceSource::Direct));
+    }
+
+    #[test]
+    fn shared_editor_chunks_respect_utf16_boundaries() {
+        let exactly = "🍜".repeat(42);
+        assert_eq!(editor_requests(&exactly), [exactly]);
+        let line = format!(
+            "{}🍜{}。{}",
+            "猫".repeat(83),
+            "合".repeat(43),
+            "明日の予定です。".repeat(55)
+        );
+        let chunks = editor_requests(&line);
+        assert_eq!(chunks[0], "猫".repeat(83));
+        assert!(chunks[1].ends_with('。'));
+        assert!(
+            chunks
+                .iter()
+                .all(|s| !s.trim().is_empty() && s.encode_utf16().count() <= 84)
+        );
+        assert_eq!(chunks.concat(), line);
+        assert_eq!(editor_requests(&format!("{}終", " ".repeat(168))), ["終"]);
+    }
 
     #[test]
     fn bridge_auth_is_bound_to_explicit_port() {
