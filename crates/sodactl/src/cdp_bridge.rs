@@ -678,9 +678,22 @@ async fn run_cdp_capture_task(
     let mut control = false;
     let mut viewport_applied = false;
     let mut tick = tokio::time::interval(Duration::from_millis(50));
+    let mut cdp_ping = tokio::time::interval(Duration::from_secs(2));
+    cdp_ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
         tokio::select! {
+            _ = cdp_ping.tick() => {
+                if tokio::time::timeout(
+                    Duration::from_secs(2),
+                    cdp_ws.send(Message::Ping(Vec::new().into())),
+                )
+                .await
+                .map_or(true, |r| r.is_err())
+                {
+                    break;
+                }
+            }
             _ = tick.tick() => {
                 if !pending_ack && last_sent.elapsed() >= Duration::from_millis(100)
                     && let Some((data, w, h)) = latest_frame.take()
@@ -777,6 +790,9 @@ async fn run_cdp_capture_task(
             }
             msg = cdp_ws.next() => {
                 let Some(Ok(msg)) = msg else { break; };
+                if matches!(msg, Message::Close(_)) {
+                    break;
+                }
                 let Message::Text(text) = msg else { continue; };
                 let Ok(val) = serde_json::from_str::<Value>(&text) else { continue; };
                 let Some(method) = val.get("method").and_then(Value::as_str) else { continue; };
@@ -966,6 +982,7 @@ async fn run_oneshot(
         .map_err(|_| client::network())?;
 
     let (tx_out, mut rx_out) = mpsc::channel::<Value>(16);
+    let mut tx_out = Some(tx_out);
     let mut tx_action: Option<mpsc::Sender<CdpAction>> = None;
     let mut paired = false;
     let auth_deadline = tokio::time::sleep(Duration::from_secs(10));
@@ -978,7 +995,10 @@ async fn run_oneshot(
                 eprintln!("共有元を接続できませんでした");
                 break;
             }
-            Some(out_msg) = rx_out.recv() => {
+            out = rx_out.recv(), if paired => {
+                let Some(out_msg) = out else {
+                    break;
+                };
                 if ws.send(Message::Text(out_msg.to_string().into())).await.is_err() {
                     break;
                 }
@@ -998,14 +1018,16 @@ async fn run_oneshot(
                                 }
                                 let (atx, arx) = mpsc::channel::<CdpAction>(32);
                                 tx_action = Some(atx);
-                                tokio::spawn(run_cdp_capture_task(
-                                    cdp_http.clone(),
-                                    None,
-                                    allow_input,
-                                    allow_fit,
-                                    tx_out.clone(),
-                                    arx,
-                                ));
+                                if let Some(sender) = tx_out.take() {
+                                    tokio::spawn(run_cdp_capture_task(
+                                        cdp_http.clone(),
+                                        None,
+                                        allow_input,
+                                        allow_fit,
+                                        sender,
+                                        arx,
+                                    ));
+                                }
                             }
                             Some("ack") if paired => {
                                 if let (Some(tx), Some(s)) = (&tx_action, val.get("seq").and_then(Value::as_u64)) {

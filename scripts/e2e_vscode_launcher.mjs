@@ -41,7 +41,7 @@ function countManagedCodeProcs() {
 function killTestCodeProcs() {
   try {
     runPwsh(
-      `Get-CimInstance Win32_Process -Filter "Name='Code.exe'" | Where-Object { $_.CommandLine -like '*vscode-cdp-profile*' -or $_.CommandLine -like '*soda-vscode-cdp-test*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+      `Get-CimInstance Win32_Process -Filter "Name='Code.exe'" | Where-Object { $_.CommandLine -like '*vscode-cdp-profile*' -or $_.CommandLine -like '*soda-vscode-cdp-test*' } | ForEach-Object { & taskkill.exe /T /F /PID $_.ProcessId 2>$null | Out-Null }`
     );
   } catch {}
 }
@@ -201,6 +201,51 @@ async function main() {
 
     await waitFor(async () => countManagedCodeProcs() === 0, 15000, "VSCode termination after explicit disconnect");
     pass("explicit disconnect terminates dedicated VSCode", "Code.exe count=0");
+
+    // 5. Re-launch VSCode, then exit VSCode directly from the Windows side ->
+    //    sharing tab must automatically end sharing and return to ready state!
+    const launchBtn2 = p2.getByRole("button", { name: "VSCodeを起動・接続" });
+    await launchBtn2.waitFor({ state: "visible", timeout: 10000 });
+    await waitFor(() => launchBtn2.isEnabled(), 5000, "launch button re-enabled after disconnect");
+    await launchBtn2.click();
+
+    const frame3 = await waitFor(async () => {
+      const info = await p2.evaluate(() => {
+        const root = document.querySelector("[data-desktop-cdp]");
+        const c = document.querySelector("[data-desktop-cdp] canvas");
+        if (!root?.classList.contains("connected") || !c) return null;
+        return { frame: Number(c.dataset.frame || 0), w: c.width, h: c.height };
+      });
+      return info && info.frame >= 1 && info.w > 100 && info.h > 100 ? info : null;
+    }, 35000, "VSCode frame before external close");
+
+    // Close VSCode directly from Windows side (simulating user clicking VSCode's X button)
+    killTestCodeProcs();
+    await waitFor(async () => countManagedCodeProcs() === 0, 10000, "VSCode exited externally");
+
+    let lastState = null;
+    await waitFor(async () => {
+      const state = await p2.evaluate(() => {
+        const root = document.querySelector("[data-desktop-cdp]");
+        const status = document.querySelector("[data-desktop-cdp] .cdp-status")?.textContent?.trim() ?? "";
+        const btn = Array.from(document.querySelectorAll("[data-desktop-cdp] button")).find(
+          (b) => b.textContent?.trim() === "VSCodeを起動・接続"
+        );
+        return {
+          connected: root?.classList.contains("connected") ?? false,
+          canRelaunch: !!btn && !btn.disabled,
+          status,
+        };
+      });
+      lastState = state;
+      return !state.connected && state.canRelaunch;
+    }, 15000, `sharing ends automatically when VSCode exits externally`).catch((e) => {
+      const bridgeCount = runPwsh(`(Get-CimInstance Win32_Process -Filter "Name='sodactl.exe'" | Measure-Object).Count`);
+      const anyCode = runPwsh(`(Get-Process Code -ErrorAction SilentlyContinue | Measure-Object).Count`);
+      const port9222 = runPwsh(`(Get-NetTCPConnection -LocalPort 9222 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty State) -join ','`);
+      throw new Error(`${e.message}; lastState=${JSON.stringify(lastState)}; sodactl.exe=${bridgeCount}; anyCode=${anyCode}; port9222=${port9222}`);
+    });
+    pass("VSCode-side exit automatically ends sharing and restores ready state", `was ${frame3.w}x${frame3.h}`);
 
     if (err1.length || err2.length) {
       throw new Error(`Browser pageerrors: ${[...err1, ...err2].join("; ")}`);

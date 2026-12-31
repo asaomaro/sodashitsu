@@ -296,6 +296,7 @@ function connect(): void {
   };
   ws.onclose = () => {
     if (epoch !== generation) return;
+    const wasConnected = connected.value;
     retire();
     connected.value = control.value = false;
     launchPending.value = launcherBusy.value = false;
@@ -308,6 +309,11 @@ function connect(): void {
       note.value = launcherAvailable.value
         ? "共有を停止し、VSCodeを終了しました"
         : "共有を停止しました";
+      reconnectTimer = setTimeout(() => {
+        if (epoch === generation) connect();
+      }, 1500);
+    } else if (wasConnected && launcherAvailable.value) {
+      note.value = "VSCode側が終了したため共有を終了しました";
       reconnectTimer = setTimeout(() => {
         if (epoch === generation) connect();
       }, 1500);

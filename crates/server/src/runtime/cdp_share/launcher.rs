@@ -323,7 +323,7 @@ Start-Process -FilePath $code -ArgumentList @(
 $ErrorActionPreference = 'SilentlyContinue'
 $procs = Get-CimInstance Win32_Process -Filter "Name='Code.exe'" | Where-Object {{ $_.CommandLine -like '*{marker}*' }}
 foreach ($p in $procs) {{
-  Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+  & taskkill.exe /T /F /PID $p.ProcessId 2>$null | Out-Null
 }}
 "#,
             marker = CDP_PROFILE_MARKER
