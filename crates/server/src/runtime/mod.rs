@@ -218,11 +218,11 @@ struct Shared {
 }
 impl Shared {
     pub(super) fn is_actor(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             self.actor.is_some()
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             false
         }
@@ -737,8 +737,24 @@ impl Server {
             }
             #[cfg(not(target_os = "linux"))]
             {
+                #[cfg(target_os = "windows")]
+                let (mut win_bridge, bridge_in_process_tx) =
+                    bridge::service::start_in_process(owned.clone()).await?;
+                #[cfg(target_os = "windows")]
+                {
+                    let outbound = machines::reverse::OutboundDelegations::new(
+                        owned.files.directory().to_owned(),
+                        bridge_in_process_tx,
+                    );
+                    let _ = owned.outbound_delegations.set(outbound.clone());
+                    outbound.start_from_disk();
+                }
+                #[cfg(target_os = "windows")]
+                let runtime_id = win_bridge.instance();
+                #[cfg(not(target_os = "windows"))]
+                let runtime_id = uuid::Uuid::new_v4();
                 let (machine_handle, machine_owner) = machines::start(
-                    uuid::Uuid::new_v4(),
+                    runtime_id,
                     machine_store,
                     clients.clone(),
                     owned.files.directory().to_owned(),
@@ -750,6 +766,11 @@ impl Server {
                 let report =
                     transport::run(listener, owned, tls.map(|tls| tls.acceptor), machine_owner)
                         .await;
+                #[cfg(target_os = "windows")]
+                {
+                    win_bridge.stop();
+                    let _ = win_bridge.wait().await;
+                }
                 schedules.abort();
                 reminders.abort();
                 report

@@ -1,23 +1,23 @@
 //! Private OS-authenticated bridge, owned by the actual server startup and drain.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod dispatch;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(in crate::runtime) use dispatch::path_allowed;
 #[cfg(target_os = "linux")]
 mod endpoint;
 #[cfg(target_os = "linux")]
 mod graph_agent;
 pub(in crate::runtime) mod io;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod link;
 #[cfg(target_os = "linux")]
 pub(in crate::runtime) mod local_tui;
 pub(in crate::runtime) mod mux;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod peer;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(in crate::runtime) mod realm;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 #[allow(dead_code)]
 pub(in crate::runtime) mod realm {
     use crate::auth::Secret;
@@ -77,19 +77,19 @@ pub(in crate::runtime) mod realm {
         }
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(in crate::runtime) mod service;
 #[cfg(all(test, target_os = "linux"))]
 mod service_tests;
 #[cfg(target_os = "linux")]
 pub(super) mod stdio;
 pub(in crate::runtime) mod stream;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod summary;
 #[cfg(all(test, target_os = "linux"))]
 pub(in crate::runtime) mod test_client;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(in crate::runtime) fn path_allowed(
     method: &axum::http::Method,
     path: &str,

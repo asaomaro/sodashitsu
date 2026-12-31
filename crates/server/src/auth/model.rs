@@ -78,7 +78,7 @@ pub(crate) struct Memo {
     pub last_seen: u64,
     pub last_persisted: u64,
 }
-#[cfg(all(feature = "runtime", target_os = "linux"))]
+#[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
 pub(crate) struct BridgeMemo {
     pub secret: Secret,
     pub normal_verifier: Verifier,
@@ -91,9 +91,9 @@ pub(crate) struct BridgeMemo {
 pub(crate) struct State {
     #[cfg(all(feature = "runtime", target_os = "linux"))]
     pub local_terminal_sessions: HashMap<Verifier, std::sync::Arc<Secret>>,
-    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    #[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
     pub bridges: HashMap<Verifier, BridgeMemo>,
-    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    #[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
     pub bridge_instance: Option<Uuid>,
     pub loaded: bool,
     pub closing: bool,
@@ -106,7 +106,7 @@ pub(crate) struct State {
     pub live_index: HashSet<Secret>,
 }
 impl State {
-    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    #[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
     pub fn bridge_raw_collision(&self, normal_verifier: &Verifier) -> bool {
         self.bridges
             .values()
@@ -116,9 +116,9 @@ impl State {
         Self {
             #[cfg(all(feature = "runtime", target_os = "linux"))]
             local_terminal_sessions: HashMap::new(),
-            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            #[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
             bridges: HashMap::new(),
-            #[cfg(all(feature = "runtime", target_os = "linux"))]
+            #[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
             bridge_instance: None,
             loaded: false,
             closing: false,
@@ -147,10 +147,11 @@ impl State {
             .into_iter()
             .map(|(id, _)| id)
             .collect();
-        #[cfg(all(feature = "runtime", target_os = "linux"))]
+        #[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
         let ids = {
             let mut ids = ids;
             ids.extend(self.bridges.drain().map(|(_, memo)| memo.secret));
+            #[cfg(target_os = "linux")]
             ids.extend(
                 self.local_terminal_sessions
                     .drain()

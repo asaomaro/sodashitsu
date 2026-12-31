@@ -1944,6 +1944,7 @@ pub(crate) fn sidebar_switcher_hit(area: Area, x: usize, y: usize) -> Option<Sid
 /// Matches TS `sidebar.ts:563-577`: when Agents are present and neither section is folded,
 /// uses `SPACES_ROWS` (or `ws_len + 1` by default) clamped to `1..=body_h-2` so the divider
 /// can be freely dragged both UP and DOWN even when `ws_len` is small.
+#[cfg(target_os = "linux")]
 fn spaces_section_height(
     body_end: usize,
     spaces_start: usize,
@@ -1966,6 +1967,7 @@ fn spaces_section_height(
     desired.clamp(1, max_h)
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn spaces_divider_row(area: Area, ws_len: usize, has_agents: bool) -> usize {
     let body_end = if area.height >= 8 {
         area.height - 2

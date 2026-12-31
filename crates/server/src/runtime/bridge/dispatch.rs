@@ -22,6 +22,7 @@ use tokio::{
     sync::{OwnedSemaphorePermit, watch},
 };
 
+#[cfg(target_os = "linux")]
 mod operator;
 use uuid::Uuid;
 
@@ -243,7 +244,14 @@ fn router(
     cdp_slot: crate::runtime::cdp_share::authority::WriteSlot,
 ) -> Router {
     let routes = if kind == ChannelKind::OperatorRequests {
-        operator::router(shared.clone())
+        #[cfg(target_os = "linux")]
+        {
+            operator::router(shared.clone())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Router::new()
+        }
     } else {
         http::router(shared.clone())
     };

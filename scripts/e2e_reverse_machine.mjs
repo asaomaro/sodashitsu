@@ -22,6 +22,8 @@ const { chromium } = require("@playwright/test");
 
 const REPO = "/workspaces/sodashitsu-rust";
 const SODA = path.join(REPO, "target/release/soda");
+const SODA_WIN = path.join(REPO, "target/release/soda.exe");
+const TARGET_WIN = process.env.SODA_TARGET_WIN === "1";
 
 async function waitFor(fn, timeoutMs, label) {
   const start = Date.now();
@@ -33,25 +35,37 @@ async function waitFor(fn, timeoutMs, label) {
   throw new Error(`Timeout waiting for ${label} (${timeoutMs}ms)`);
 }
 
-function startIsolatedSoda(name) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), `soda-rev-${name}-`));
-  const stateDir = path.join(root, "state");
-  const homeDir = path.join(root, "home");
-  fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-  fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
-  const env = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (!k.startsWith("SODA_") && k !== "DISPLAY" && k !== "WAYLAND_DISPLAY") env[k] = v;
-  }
-  env.HOME = homeDir;
-  env.XDG_CONFIG_HOME = path.join(root, "cfg");
-  env.XDG_STATE_HOME = path.join(root, "st");
-  env.XDG_DATA_HOME = path.join(root, "dat");
+function startIsolatedSoda(name, isWindows = false) {
+  let root, stateDir, proc;
+  if (isWindows) {
+    const winTag = `soda-win-rev-${Date.now()}`;
+    root = `/mnt/c/Users/makku/AppData/Local/Temp/${winTag}`;
+    stateDir = `${root}/state`;
+    fs.mkdirSync(stateDir, { recursive: true });
+    const winStateDir = `C:\\Users\\makku\\AppData\\Local\\Temp\\${winTag}\\state`;
+    proc = spawn(SODA_WIN, ["serve", "--state-dir", winStateDir, "--listen", "127.0.0.1:0"], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } else {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), `soda-rev-${name}-`));
+    stateDir = path.join(root, "state");
+    const homeDir = path.join(root, "home");
+    fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+    const env = {};
+    for (const [k, v] of Object.entries(process.env)) {
+      if (!k.startsWith("SODA_") && k !== "DISPLAY" && k !== "WAYLAND_DISPLAY") env[k] = v;
+    }
+    env.HOME = homeDir;
+    env.XDG_CONFIG_HOME = path.join(root, "cfg");
+    env.XDG_STATE_HOME = path.join(root, "st");
+    env.XDG_DATA_HOME = path.join(root, "dat");
 
-  const proc = spawn(SODA, ["serve", "--state-dir", stateDir, "--listen", "127.0.0.1:0"], {
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+    proc = spawn(SODA, ["serve", "--state-dir", stateDir, "--listen", "127.0.0.1:0"], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
   let log = "";
   let url = "";
   let token = "";
@@ -109,8 +123,8 @@ async function main() {
     results.push({ name, ok: true });
   };
 
-  const serverA = startIsolatedSoda("controller");
-  const serverB = startIsolatedSoda("target");
+  const serverA = startIsolatedSoda("controller", false);
+  const serverB = startIsolatedSoda("target", TARGET_WIN);
   let browser;
   try {
     const [a, b] = await Promise.all([serverA.ready(), serverB.ready()]);
@@ -127,7 +141,7 @@ async function main() {
     // 1. Server B requests delegation to Server A
     const urlInput = pageB.locator('section.connections-screen input[placeholder*="soda.example.com"]');
     const labelInput = pageB.locator('section.connections-screen label:has-text("このPCの名前") input');
-    await urlInput.fill(a.url);
+    await urlInput.fill(TARGET_WIN ? a.url.replace("127.0.0.1", "localhost") : a.url);
     await labelInput.fill("Office-PC");
     await pageB.getByRole("button", { name: "接続を申請" }).click();
 

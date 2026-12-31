@@ -31,7 +31,7 @@ impl Secret {
     pub(crate) fn is_bridge(&self) -> bool {
         self.bridge
     }
-    #[cfg(all(feature = "runtime", target_os = "linux"))]
+    #[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
     pub(super) fn bridge_from_bytes(bytes: [u8; 32]) -> Self {
         Self {
             value: URL_SAFE_NO_PAD.encode(bytes),

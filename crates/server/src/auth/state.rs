@@ -238,7 +238,7 @@ impl AuthService {
         let Ok(now) = self.0.env.now_ms() else {
             return false;
         };
-        #[cfg(all(feature = "runtime", target_os = "linux"))]
+        #[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
         if id.is_bridge() {
             return self.verify_bridge(id, now);
         }
@@ -333,7 +333,7 @@ impl AuthService {
                 if state.local_terminal_sessions.contains_key(*owner) {
                     return true;
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 if state
                     .bridges
                     .get(*owner)
@@ -492,7 +492,7 @@ mod worker_join_tests {
     }
 }
 
-#[cfg(all(feature = "runtime", target_os = "linux"))]
+#[cfg(all(feature = "runtime", any(target_os = "linux", target_os = "windows")))]
 mod bridge;
 #[cfg(all(feature = "runtime", target_os = "linux"))]
 mod local_terminal;

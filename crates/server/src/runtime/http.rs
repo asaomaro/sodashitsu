@@ -120,7 +120,7 @@ fn valid_origin(request: &Request, shared: &Shared) -> bool {
     true
 }
 pub(super) fn session(headers: &HeaderMap, shared: &Shared) -> Option<Secret> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if let Some(actor) = &shared.actor {
         return actor.secret();
     }

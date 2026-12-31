@@ -1,12 +1,13 @@
-use super::{
-    super::{Error, Result},
-    endpoint::RootSnapshot,
-};
+use super::super::{Error, Result};
+#[cfg(target_os = "linux")]
+use super::endpoint::RootSnapshot;
 use std::sync::{
     Arc, Mutex, Weak,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::{net::UnixStream, sync::watch};
+#[cfg(target_os = "linux")]
+use tokio::net::UnixStream;
+use tokio::sync::watch;
 use uuid::Uuid;
 /// Provenance comes from a real accepted Unix socket plus checked root/Attach.
 /// No Deserialize, wire constructor, or client-controlled uid/pid.
@@ -84,6 +85,7 @@ impl Drop for Lifetime {
         self.close();
     }
 }
+#[cfg(target_os = "linux")]
 pub(super) fn authenticate(
     stream: &UnixStream,
     root: &RootSnapshot,
@@ -110,6 +112,7 @@ pub(super) fn authenticate(
     ))
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn authenticate_in_process(
     root: &RootSnapshot,
     instance: Uuid,
@@ -133,5 +136,27 @@ pub(super) fn authenticate_in_process(
     ))
 }
 
-#[cfg(test)]
+#[cfg(not(target_os = "linux"))]
+pub(super) fn authenticate_in_process_non_linux(
+    instance: Uuid,
+) -> Result<(VerifiedUnixPeer, Lifetime)> {
+    if instance.is_nil() {
+        return Err(Error::Unauthorized);
+    }
+    let live = Arc::new(PeerState {
+        open: AtomicBool::new(true),
+        gate: Mutex::new(()),
+        closed: watch::channel(false).0,
+    });
+    Ok((
+        VerifiedUnixPeer {
+            uid: 0,
+            instance,
+            live: Arc::downgrade(&live),
+        },
+        Lifetime(live),
+    ))
+}
+
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) mod fixture;

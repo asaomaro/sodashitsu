@@ -10,7 +10,7 @@ pub(in crate::runtime) mod line_writer;
 #[cfg(target_os = "linux")]
 mod session;
 pub(in crate::runtime) mod settings;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(in crate::runtime) mod slot;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod windows;

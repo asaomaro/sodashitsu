@@ -1,17 +1,21 @@
 //! Bind the admitted source to the desktop mux's actual physical writes.
 //! The unarmed interval carries only the HTTP upgrade; the handler arms the
 //! slot before it can enqueue any source payload.
+#[cfg(target_os = "linux")]
 use super::worker::SourceGate;
+#[cfg(target_os = "linux")]
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Default)]
 pub(in crate::runtime) struct WriteSlot {
     gate: Arc<Mutex<Option<SourceGate>>>,
     armed: Arc<AtomicBool>,
 }
+#[cfg(target_os = "linux")]
 impl WriteSlot {
     pub(in crate::runtime) fn arm(&self, gate: SourceGate) -> bool {
         let Ok(mut slot) = self.gate.lock() else {
@@ -38,5 +42,18 @@ impl WriteSlot {
             Some(gate) => gate.publish(poll),
             None => Some(poll()),
         }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Clone, Default)]
+pub(in crate::runtime) struct WriteSlot;
+#[cfg(not(target_os = "linux"))]
+impl WriteSlot {
+    pub(in crate::runtime) fn armed(&self) -> bool {
+        false
+    }
+    pub(in crate::runtime) fn authorize<T>(&self, poll: impl FnOnce() -> T) -> Option<T> {
+        Some(poll())
     }
 }

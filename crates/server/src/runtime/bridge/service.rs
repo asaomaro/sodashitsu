@@ -1,7 +1,8 @@
 //! Owned B listener, bootstrap and realm timer; activated by server startup in T5.
+#[cfg(target_os = "linux")]
+use super::endpoint::{self, Published};
 use super::{
     super::{Error, Result, Shared, lifecycle::Status},
-    endpoint::{self, Published},
     io, link, mux, peer,
     realm::Realms,
 };
@@ -13,8 +14,9 @@ use sodashitsu_machines::{
     wire::{Decoder, Encoder},
 };
 use std::{sync::Arc, time::Duration};
+#[cfg(target_os = "linux")]
+use tokio::net::{UnixListener, UnixStream};
 use tokio::{
-    net::{UnixListener, UnixStream},
     sync::{OwnedSemaphorePermit, Semaphore, watch},
     task::{JoinHandle, JoinSet},
 };
@@ -64,6 +66,7 @@ impl Drop for Owner {
         self.stop();
     }
 }
+#[cfg(target_os = "linux")]
 pub(in crate::runtime) async fn start(
     shared: Arc<Shared>,
 ) -> Result<(
@@ -109,6 +112,7 @@ pub(in crate::runtime) async fn start(
         in_process_tx,
     ))
 }
+#[cfg(target_os = "linux")]
 async fn accept(
     listener: &UnixListener,
     slots: Arc<Semaphore>,
@@ -117,6 +121,7 @@ async fn accept(
     let (stream, _) = listener.accept().await.map_err(|_| Error::Unavailable)?;
     Ok((stream, permit))
 }
+#[cfg(target_os = "linux")]
 async fn accepted(
     mut stream: UnixStream,
     permit: OwnedSemaphorePermit,
@@ -183,6 +188,7 @@ async fn accepted(
     )
     .await
 }
+#[cfg(target_os = "linux")]
 async fn accepted_in_process(
     mut stream: io::BoxIo,
     permit: OwnedSemaphorePermit,
@@ -244,6 +250,7 @@ async fn accepted_in_process(
     )
     .await
 }
+#[cfg(target_os = "linux")]
 async fn run(
     listener: UnixListener,
     mut in_process_rx: tokio::sync::mpsc::Receiver<io::BoxIo>,
@@ -313,7 +320,168 @@ async fn run(
     cleanup
 }
 
-#[cfg(test)]
+#[cfg(not(target_os = "linux"))]
+pub(in crate::runtime) async fn start_in_process(
+    shared: Arc<Shared>,
+) -> Result<(Owner, tokio::sync::mpsc::Sender<io::BoxIo>)> {
+    let instance = sodashitsu_domain::new_id().map_err(|_| Error::Internal)?;
+    let realms = Realms::new(shared.clone(), instance)?;
+    let (stop, shutdown) = watch::channel(false);
+    let (finish, finished) = watch::channel(false);
+    let (drained, drained_state) = watch::channel(None);
+    let (in_process_tx, in_process_rx) = tokio::sync::mpsc::channel(PHYSICAL);
+    let owned_stop = stop.clone();
+    let task = tokio::spawn(async move {
+        run_in_process(
+            instance,
+            in_process_rx,
+            shared,
+            realms,
+            owned_stop,
+            shutdown,
+            drained,
+            finished,
+        )
+        .await
+    });
+    Ok((
+        Owner {
+            instance,
+            stop,
+            finish,
+            drained: drained_state,
+            task: Some(task),
+            outcome: None,
+        },
+        in_process_tx,
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn accepted_in_process_non_linux(
+    mut stream: io::BoxIo,
+    permit: OwnedSemaphorePermit,
+    shared: Arc<Shared>,
+    instance: Uuid,
+    realms: Realms,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<()> {
+    let _permit = permit;
+    let bootstrap = async {
+        let mut decoder = Decoder::new();
+        let mut encoder = Encoder::new();
+        let frame = io::read(&mut stream, &mut decoder)
+            .await?
+            .ok_or(Error::InvalidInput)?;
+        match frame.control().map_err(|_| Error::InvalidInput)? {
+            Control::Connect { .. } | Control::Attach { .. } => {}
+            _ => return Err(Error::InvalidInput),
+        }
+        let (proof, lifetime) = peer::authenticate_in_process_non_linux(instance)?;
+        let nonce = frame.channel_id();
+        let hello = Control::Hello {
+            server_instance_id: instance,
+            capabilities: CAPABILITIES
+                .into_iter()
+                .filter(|value| {
+                    (*value != OPERATOR_REQUESTS_CAPABILITY || shared.extensions.tasks().is_some())
+                        && *value != GRAPH_AGENT_CAPABILITY
+                        && *value != GRAPH_APPROVAL_DELEGATE_CAPABILITY
+                })
+                .map(str::to_owned)
+                .collect(),
+        };
+        io::write(
+            &mut stream,
+            &mut encoder,
+            hello.kind(),
+            nonce,
+            &hello.encode().map_err(|_| Error::Internal)?,
+        )
+        .await?;
+        Ok((decoder, encoder, proof, lifetime, nonce))
+    };
+    if *shutdown.borrow() || shared.clients.status() != Status::Running {
+        return Err(Error::Closed);
+    }
+    let mut status = shared.clients.subscribe();
+    let (decoder, encoder, proof, lifetime, nonce) = tokio::select! { biased;
+        _ = shutdown.changed() => return Err(Error::Closed),
+        _ = status.changed() => return Err(Error::Closed),
+        result = tokio::time::timeout(Duration::from_secs(10), bootstrap) => result.map_err(|_| Error::Unavailable)??,
+    };
+    let (handle, owner, incoming) = mux::start(stream, nonce, decoder, encoder)?;
+    link::run(
+        shared, realms, proof, lifetime, handle, owner, incoming, shutdown,
+    )
+    .await
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn run_in_process(
+    instance: Uuid,
+    mut in_process_rx: tokio::sync::mpsc::Receiver<io::BoxIo>,
+    shared: Arc<Shared>,
+    realms: Realms,
+    stop: watch::Sender<bool>,
+    mut shutdown: watch::Receiver<bool>,
+    drained: watch::Sender<Option<Result<()>>>,
+    mut finish: watch::Receiver<bool>,
+) -> Result<()> {
+    let mut status = shared.clients.subscribe();
+    let slots = Arc::new(Semaphore::new(PHYSICAL));
+    let mut links = JoinSet::new();
+    let mut complete = true;
+    let realm_owner = realms.run();
+    tokio::pin!(realm_owner);
+    let result: Result<()> = async {
+        loop {
+            if *shutdown.borrow() || shared.clients.status() != Status::Running {
+                return Ok(());
+            }
+            tokio::select! { biased;
+                _ = status.changed() => (),
+                _ = shutdown.changed() => (),
+                result = &mut realm_owner => return match result {
+                    Ok(()) if *shutdown.borrow() || shared.clients.status() != Status::Running => Ok(()),
+                    Ok(()) => Err(Error::Closed),
+                    Err(error) => Err(error),
+                },
+                done = links.join_next(), if !links.is_empty() => {
+                    complete &= !matches!(done, Some(Err(_)) | Some(Ok(Err(Error::ShutdownIncomplete))));
+                },
+                incoming = in_process_rx.recv() => {
+                    if let Some(stream) = incoming {
+                        if let Ok(permit) = slots.clone().try_acquire_owned() {
+                            links.spawn(accepted_in_process_non_linux(stream, permit, shared.clone(), instance, realms.clone(), shutdown.clone()));
+                        }
+                    }
+                },
+            }
+        }
+    }
+    .await;
+    stop.send_replace(true);
+    complete &= realms.close_all().is_ok();
+    while let Some(done) = links.join_next().await {
+        complete &= !matches!(done, Err(_) | Ok(Err(Error::ShutdownIncomplete)));
+    }
+    complete &= slots.acquire_many(PHYSICAL as u32).await.is_ok();
+    let result = if complete {
+        result
+    } else {
+        Err(Error::ShutdownIncomplete)
+    };
+    drained.send_replace(Some(result));
+    while !*finish.borrow_and_update() {
+        if finish.changed().await.is_err() {
+            break;
+        }
+    }
+    result
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use crate::runtime::http::AgentHttpFixture;

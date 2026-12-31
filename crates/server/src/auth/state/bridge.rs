@@ -82,10 +82,14 @@ impl AuthService {
         if state.bridges.len() >= MAX_BRIDGES {
             return Err(Error::LimitExceeded);
         }
+        #[cfg(target_os = "linux")]
+        let local_collision = state.local_terminal_sessions.contains_key(&normal_hash);
+        #[cfg(not(target_os = "linux"))]
+        let local_collision = false;
         if state.bridges.contains_key(&hash)
             || state.memo.contains_key(&hash)
             || state.memo.contains_key(&normal_hash)
-            || state.local_terminal_sessions.contains_key(&normal_hash)
+            || local_collision
             || state
                 .data
                 .token()
