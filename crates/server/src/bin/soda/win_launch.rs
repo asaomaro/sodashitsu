@@ -1,9 +1,14 @@
 //! Windows default `soda` launcher: starts (or reuses) the local background server
 //! on default port 127.0.0.1:7780 and attaches the native Windows console TUI.
 
+use hyper::{
+    Method, Request,
+    client::conn::http1,
+    header::{COOKIE, HOST},
+};
+use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sodashitsu_management_client::loopback::Loopback;
 use std::{
     ffi::OsString,
     io::{self, BufRead, BufReader, Write},
@@ -12,6 +17,8 @@ use std::{
     process::{Command, ExitCode, Stdio},
     time::Duration,
 };
+use tokio::net::TcpStream;
+use url::Url;
 use uuid::Uuid;
 
 pub(super) const DAEMON_COMMAND: &str = "__serve-detached";
@@ -104,19 +111,57 @@ fn extract_first_pane(doc: &Value) -> Option<Uuid> {
     None
 }
 
-async fn fetch_state(url: &str, session: &str) -> Option<Value> {
-    let client = Loopback::parse(url).ok()?;
-    let resp = tokio::time::timeout(
-        Duration::from_secs(5),
-        client.api_get(session, "/api/v1/state"),
+async fn fetch_state_once(url: &str, session: &str) -> Option<Value> {
+    let parsed = Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    let port = parsed.port_or_known_default()?;
+    let tcp = tokio::time::timeout(
+        Duration::from_secs(3),
+        TcpStream::connect((host, port)),
     )
     .await
     .ok()?
     .ok()?;
-    if resp.status != 200 {
+    let (mut sender, conn) = http1::handshake(TokioIo::new(tcp)).await.ok()?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let authority = match parsed.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host.to_owned(),
+    };
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/state")
+        .header(HOST, authority)
+        .header(COOKIE, format!("soda_session={session}"))
+        .body(axum::body::Body::empty())
+        .ok()?;
+    let resp = tokio::time::timeout(Duration::from_secs(5), sender.send_request(req))
+        .await
+        .ok()?
+        .ok()?;
+    if !resp.status().is_success() {
         return None;
     }
-    serde_json::from_slice::<Value>(&resp.body).ok()
+    let bytes = tokio::time::timeout(
+        Duration::from_secs(5),
+        axum::body::to_bytes(axum::body::Body::new(resp.into_body()), 4 * 1024 * 1024),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    serde_json::from_slice::<Value>(&bytes).ok()
+}
+
+async fn fetch_state(url: &str, session: &str) -> Option<Value> {
+    for _ in 0..10 {
+        if let Some(doc) = fetch_state_once(url, session).await {
+            return Some(doc);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    None
 }
 
 fn spawn_detached(state_dir: &Path) -> Result<ReadyFrame, String> {
