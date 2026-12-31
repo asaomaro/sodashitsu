@@ -234,8 +234,15 @@ async function main() {
     console.log("PASS [6]: Deleted all workspaces -> 0 workspaces");
 
     // 7. Create a new workspace from 0 workspaces via UI ("＋ 新規" -> "workspace")
+    //    and verify "pane" is disabled while workspaces == 0.
     await page.locator('button[title="新規"]:visible').click();
     await page.waitForTimeout(300);
+    const paneItemZero = page.locator("li:visible").filter({ hasText: /^pane/i }).first();
+    const paneDisabledZero = await paneItemZero.getAttribute("aria-disabled");
+    if (paneDisabledZero !== "true") {
+      throw new Error(`FAIL [7]: Expected "pane" menu item to be disabled at 0 workspaces, got aria-disabled=${paneDisabledZero}`);
+    }
+    console.log("PASS [7a]: 'pane' item in '＋ 新規' menu is disabled at 0 workspaces");
     await page.locator("li:visible").filter({ hasText: /^workspace$/i }).first().click();
     await page.waitForTimeout(2000);
     const stRecreated = await getState(page);

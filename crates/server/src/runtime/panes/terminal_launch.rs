@@ -51,12 +51,30 @@ impl LaunchDefaults {
             .filter(|s| Path::new(s).is_absolute() && !s.contains('\0'))
             .or_else(|| Some("/bin/sh".into()));
         #[cfg(not(unix))]
-        let shell = std::env::var("COMSPEC")
-            .ok()
-            .filter(|s| !s.is_empty() && !s.contains('\0'))
-            .or_else(|| Some("powershell.exe".into()));
+        let shell = {
+            let pwsh = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+            if Path::new(pwsh).is_file() {
+                Some(pwsh.into())
+            } else {
+                std::env::var("COMSPEC")
+                    .ok()
+                    .filter(|s| Path::new(s).is_absolute() && !s.contains('\0'))
+                    .or_else(|| Some(r"C:\Windows\System32\cmd.exe".into()))
+            }
+        };
+        let current = std::env::current_dir().ok().and_then(absolute);
+        #[cfg(not(unix))]
+        let current = {
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(Path::to_path_buf));
+            match (current, exe_dir) {
+                (Some(cur), Some(dir)) if cur == dir => home.clone().or(Some(cur)),
+                (cur, _) => cur,
+            }
+        };
         Self {
-            current: std::env::current_dir().ok().and_then(absolute),
+            current,
             home,
             shell,
         }

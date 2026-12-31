@@ -596,13 +596,20 @@ const items = computed<MenuItem[]>(() => {
   if (target.kind === "new") {
     // サイドバーの「新規」（モダンの配置。20261008-ui-style AC15）。どれも今ある操作を呼ぶだけ（新しい操作は作らない）。
     const workspaceId = view.workspaceId;
+    const hasWorkspace = session.workspaces.size > 0 && workspaceId !== null;
     return [
       { label: "workspace", run: () => actions.run({ type: "newWorkspace" }) },
       // 基本画面の「分割」の既定（`split_vertical`＝右へ）と同じ。グラフの画面では、見えない基本画面を変えるので出さない。
       ...(view.screen === "base"
-        ? [{ label: "pane", run: () => actions.run({ type: "split", dir: "right" }) }]
+        ? [
+            {
+              label: "pane",
+              run: () => actions.run({ type: "split", dir: "right" }),
+              ...(!hasWorkspace ? { disabledReason: "ワークスペースがありません" } : {}),
+            },
+          ]
         : []),
-      ...(workspaceId
+      ...(hasWorkspace
         ? [{ label: "グループ…", run: () => actions.createGroupForWorkspace(workspaceId) }]
         : []),
     ];
@@ -792,6 +799,7 @@ onBeforeUnmount(() => {
 /* 選べない行（理由つき。無効な部品として薄くする。`uiTokens.test.ts` の薄さの検査は `[aria-disabled="true"]` を除く） */
 .context-menu li[aria-disabled="true"] {
   opacity: 0.55;
+  cursor: not-allowed;
 }
 .context-menu-reason {
   font-size: 0.85em;
