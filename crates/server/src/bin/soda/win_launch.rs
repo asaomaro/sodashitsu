@@ -274,6 +274,60 @@ async fn fetch_state(url: &str, session: &str) -> Option<Value> {
     None
 }
 
+async fn local_login_probe(url: &str) -> Option<String> {
+    let parsed = Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    let port = parsed.port_or_known_default()?;
+    let tcp = tokio::time::timeout(
+        Duration::from_secs(2),
+        TcpStream::connect((host, port)),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let (mut sender, conn) = http1::handshake(TokioIo::new(tcp)).await.ok()?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let authority = match parsed.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host.to_owned(),
+    };
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/local-login")
+        .header(HOST, authority)
+        .body(axum::body::Body::empty())
+        .ok()?;
+    let resp = tokio::time::timeout(Duration::from_secs(3), sender.send_request(req))
+        .await
+        .ok()?
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    for val in resp.headers().get_all(hyper::header::SET_COOKIE) {
+        if let Ok(s) = val.to_str()
+            && let Some(rest) = s.strip_prefix("soda_rust_session=")
+            && let Some(token) = rest.split(';').next()
+            && !token.is_empty()
+        {
+            return Some(token.to_owned());
+        }
+    }
+    None
+}
+
+async fn create_default_workspace(url: &str, session: &str) -> Option<Uuid> {
+    let cwd = std::env::var("USERPROFILE").unwrap_or_else(|_| r"C:\".to_owned());
+    let shell = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+    let body = serde_json::json!({ "cwd": cwd, "shell": shell }).to_string();
+    let val = api_request(url, session, Method::POST, "/api/v1/workspaces", Some(&body)).await?;
+    val.get("pane_id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+}
+
 async fn issue_otp(url: &str, session: &str) -> Option<String> {
     let val = api_request(
         url,
@@ -404,13 +458,18 @@ struct ActiveServer {
 }
 
 fn ensure_server(rt: &tokio::runtime::Runtime, state_dir: &Path) -> Result<ActiveServer, String> {
-    if let Ok(bytes) = std::fs::read(state_dir.join(SESSION_FILE))
-        && let Ok(saved) = serde_json::from_slice::<SavedSession>(&bytes)
+    const DEFAULT_URL: &str = "http://127.0.0.1:7780";
+    let saved_opt = std::fs::read(state_dir.join(SESSION_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<SavedSession>(&bytes).ok());
+
+    // 1. Try saved session from win-tui-session.json
+    if let Some(saved) = &saved_opt
         && let Some(doc) = rt.block_on(fetch_state(&saved.url, &saved.session))
     {
         return Ok(ActiveServer {
-            url: saved.url,
-            session: saved.session,
+            url: saved.url.clone(),
+            session: saved.session.clone(),
             doc,
             initial_token: None,
             pid: saved.pid,
@@ -418,6 +477,35 @@ fn ensure_server(rt: &tokio::runtime::Runtime, state_dir: &Path) -> Result<Activ
         });
     }
 
+    // 2. If a local server is already listening on 127.0.0.1:7780 (e.g. started via `soda serve`,
+    //    WSL2, or stale win-tui-session.json), authenticate via loopback `/api/v1/local-login`.
+    let probe_url = saved_opt
+        .as_ref()
+        .map(|s| s.url.as_str())
+        .unwrap_or(DEFAULT_URL);
+    if let Some(session) = rt.block_on(local_login_probe(probe_url))
+        && let Some(doc) = rt.block_on(fetch_state(probe_url, &session))
+    {
+        let pid = saved_opt.as_ref().and_then(|s| s.pid);
+        let refreshed = SavedSession {
+            url: probe_url.to_owned(),
+            session: session.clone(),
+            pid,
+        };
+        if let Ok(bytes) = serde_json::to_vec(&refreshed) {
+            let _ = std::fs::write(state_dir.join(SESSION_FILE), bytes);
+        }
+        return Ok(ActiveServer {
+            url: probe_url.to_owned(),
+            session,
+            doc,
+            initial_token: None,
+            pid,
+            reused: true,
+        });
+    }
+
+    // 3. Otherwise start a new background server on 127.0.0.1:7780
     let ready = spawn_detached(state_dir)?;
     let Some(doc) = rt.block_on(fetch_state(&ready.url, &ready.session)) else {
         return Err(format!(
@@ -506,9 +594,21 @@ pub(super) fn run(args: &[OsString]) -> ExitCode {
             }
         }
         Mode::Tui => {
-            let Some(pane_id) = extract_first_pane(&active.doc) else {
-                eprintln!("soda: no terminal pane available (Web UI: {})", active.url);
-                return ExitCode::from(1);
+            let pane_id = match extract_first_pane(&active.doc) {
+                Some(id) => id,
+                None => match rt.block_on(create_default_workspace(&active.url, &active.session)) {
+                    Some(id) => id,
+                    None => {
+                        eprintln!("soda: no terminal pane available (Web UI: {})", active.url);
+                        if is_standalone_console() {
+                            eprint!("Press Enter to close...");
+                            let _ = io::stderr().flush();
+                            let mut line = String::new();
+                            let _ = io::stdin().read_line(&mut line);
+                        }
+                        return ExitCode::from(1);
+                    }
+                },
             };
             drop(rt);
             // SAFETY: single-threaded right before launching win_tui::run_cli.
