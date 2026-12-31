@@ -194,6 +194,9 @@ fn main() -> ExitCode {
         println!("sodactl {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    if cdp_bridge::matches(&args) {
+        return handle_result(cdp_bridge::run(&args).map(|()| ExitCode::SUCCESS));
+    }
     // Extract global `--token <TOKEN>` or `--token=<TOKEN>` before `--` (TS `sodactl --token` parity).
     let mut filtered = Vec::with_capacity(args.len());
     let mut after_sep = false;
