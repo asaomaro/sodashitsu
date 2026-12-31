@@ -691,12 +691,13 @@ mod win_gui {
         GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowRect, HICON, HWND_NOTOPMOST,
         HWND_TOPMOST, ICONINFO, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_SEPARATOR,
         MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-        SPI_GETWORKAREA, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-        SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu,
-        TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_CLOSE,
-        WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-        WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+        SPI_GETWORKAREA, SPI_SETWORKAREA, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer,
+        SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
+        WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE,
+        WM_DPICHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+        WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
         WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP,
     };
 
@@ -704,6 +705,7 @@ mod win_gui {
     const TRAY_UID: u32 = 1;
     const TIMER_ANIM_ID: usize = 1;
     const TIMER_LIVE_SYNC_ID: usize = 2;
+    const TIMER_DISPLAY_RECONCILE_ID: usize = 3;
     const IDM_TOGGLE_VISIBILITY: usize = 1001;
     const IDM_TOGGLE_TOPMOST: usize = 1002;
     const IDM_RESET_POS: usize = 1003;
@@ -761,6 +763,9 @@ mod win_gui {
         drag_moved: bool,
         drag_start_cursor: POINT,
         drag_start_win: POINT,
+        last_work_area: Option<super::WorkArea>,
+        rel_anchor: Option<(f64, f64)>,
+        last_dpi: u32,
     }
 
     struct SettingsUiState {
@@ -1128,6 +1133,167 @@ mod win_gui {
             (x, y)
         } else {
             (100, 100)
+        }
+    }
+
+    fn current_work_area_for(hwnd: HWND) -> Option<super::WorkArea> {
+        let mon = unsafe {
+            windows_sys::Win32::Graphics::Gdi::MonitorFromWindow(
+                hwnd,
+                windows_sys::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST,
+            )
+        };
+        if !mon.is_null() {
+            let mut mi: windows_sys::Win32::Graphics::Gdi::MONITORINFO = unsafe { zeroed() };
+            mi.cbSize =
+                std::mem::size_of::<windows_sys::Win32::Graphics::Gdi::MONITORINFO>() as u32;
+            if unsafe { windows_sys::Win32::Graphics::Gdi::GetMonitorInfoW(mon, &mut mi) } != 0
+                && mi.rcWork.right > mi.rcWork.left
+                && mi.rcWork.bottom > mi.rcWork.top
+            {
+                return Some(super::WorkArea {
+                    left: mi.rcWork.left,
+                    top: mi.rcWork.top,
+                    right: mi.rcWork.right,
+                    bottom: mi.rcWork.bottom,
+                });
+            }
+        }
+        let mut work: RECT = unsafe { zeroed() };
+        if unsafe {
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut RECT as *mut _, 0)
+        } != 0
+            && work.right > work.left
+            && work.bottom > work.top
+        {
+            return Some(super::WorkArea {
+                left: work.left,
+                top: work.top,
+                right: work.right,
+                bottom: work.bottom,
+            });
+        }
+        None
+    }
+
+    fn record_portrait_anchor(hwnd: HWND) {
+        let mut wr: RECT = unsafe { zeroed() };
+        if unsafe { GetWindowRect(hwnd, &mut wr) } == 0 {
+            return;
+        }
+        let Some(area) = current_work_area_for(hwnd) else {
+            return;
+        };
+        PORTRAIT_STATE.with(|cell| {
+            if let Some(st) = cell.borrow_mut().as_mut() {
+                st.last_work_area = Some(area);
+                st.rel_anchor = Some(super::relative_anchor_in_work_area(
+                    (wr.left, wr.top),
+                    (st.width, st.height),
+                    area,
+                ));
+                let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+                if dpi >= 96 {
+                    st.last_dpi = dpi;
+                }
+            }
+        });
+    }
+
+    fn reconcile_portrait_display(hwnd: HWND, only_if_drifted: bool) {
+        let Some(new_area) = current_work_area_for(hwnd) else {
+            return;
+        };
+        let mut wr: RECT = unsafe { zeroed() };
+        if unsafe { GetWindowRect(hwnd, &mut wr) } == 0 {
+            return;
+        }
+        let cur_dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+        let snapshot = PORTRAIT_STATE.with(|cell| {
+            let guard = cell.borrow();
+            let st = guard.as_ref()?;
+            if st.dragging {
+                return None;
+            }
+            Some((
+                st.character.clone(),
+                st.character_size,
+                st.width,
+                st.height,
+                st.last_work_area,
+                st.rel_anchor,
+                st.last_dpi,
+            ))
+        });
+        let Some((character, char_size, mut w, mut h, prev_area, anchor, prev_dpi)) = snapshot
+        else {
+            return;
+        };
+
+        let dpi_changed = cur_dpi >= 96 && prev_dpi >= 96 && cur_dpi != prev_dpi;
+        let area_changed = prev_area != Some(new_area);
+        let out_of_bounds = wr.left < new_area.left
+            || wr.top < new_area.top
+            || wr.left + w > new_area.right
+            || wr.top + h > new_area.bottom;
+        if only_if_drifted && !dpi_changed && !area_changed && !out_of_bounds {
+            return;
+        }
+
+        if dpi_changed
+            && let Some((nw, nh, bgra)) =
+                unsafe { render_layered_portrait_sized(hwnd, &character, char_size, false) }
+        {
+            w = nw;
+            h = nh;
+            PORTRAIT_STATE.with(|cell| {
+                if let Some(st) = cell.borrow_mut().as_mut() {
+                    st.width = nw;
+                    st.height = nh;
+                    st.base_bgra = bgra;
+                    st.talk_bgra =
+                        load_talk_variant_bgra(&st.character, nh.max(1) as u32, &st.base_bgra);
+                    st.blink_bgra =
+                        load_blink_variant_bgra(&st.character, nh.max(1) as u32, &st.base_bgra);
+                    st.last_dpi = cur_dpi;
+                }
+            });
+        }
+
+        let (nx, ny) =
+            super::reconcile_position((wr.left, wr.top), (w, h), prev_area, anchor, new_area);
+        let moved = nx != wr.left || ny != wr.top;
+        if moved {
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    nx,
+                    ny,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            crate::windows_native_ui::save_portrait_position(nx, ny);
+        }
+        PORTRAIT_STATE.with(|cell| {
+            if let Some(st) = cell.borrow_mut().as_mut() {
+                st.last_work_area = Some(new_area);
+                if st.rel_anchor.is_none() {
+                    st.rel_anchor = Some(super::relative_anchor_in_work_area(
+                        (nx, ny),
+                        (w, h),
+                        new_area,
+                    ));
+                }
+                if cur_dpi >= 96 {
+                    st.last_dpi = cur_dpi;
+                }
+            }
+        });
+        if moved || area_changed || dpi_changed {
+            crate::windows_native_ui::on_display_changed();
         }
     }
 
@@ -1797,6 +1963,7 @@ mod win_gui {
                     if unsafe { GetWindowRect(hwnd, &mut wr) } != 0 {
                         crate::windows_native_ui::save_portrait_position(wr.left, wr.top);
                     }
+                    record_portrait_anchor(hwnd);
                 }
                 if was_click {
                     PORTRAIT_STATE.with(|cell| {
@@ -1809,12 +1976,32 @@ mod win_gui {
                 }
                 0
             }
+            WM_DISPLAYCHANGE | WM_DPICHANGED => {
+                reconcile_portrait_display(hwnd, false);
+                unsafe {
+                    SetTimer(hwnd, TIMER_DISPLAY_RECONCILE_ID, 500, None);
+                }
+                0
+            }
+            WM_SETTINGCHANGE => {
+                if wparam == SPI_SETWORKAREA as usize {
+                    reconcile_portrait_display(hwnd, false);
+                    unsafe {
+                        SetTimer(hwnd, TIMER_DISPLAY_RECONCILE_ID, 500, None);
+                    }
+                }
+                0
+            }
             WM_TIMER => {
                 if wparam == TIMER_ANIM_ID {
                     tick_portrait_animation(hwnd);
                 } else if wparam == TIMER_LIVE_SYNC_ID {
+                    reconcile_portrait_display(hwnd, true);
                     crate::windows_native_ui::trigger_live_sync_async();
                     crate::windows_native_ui::check_due_local_reminders();
+                } else if wparam == TIMER_DISPLAY_RECONCILE_ID {
+                    unsafe { KillTimer(hwnd, TIMER_DISPLAY_RECONCILE_ID) };
+                    reconcile_portrait_display(hwnd, false);
                 }
                 0
             }
@@ -1892,6 +2079,7 @@ mod win_gui {
                             SetWindowPos(hwnd, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
                         }
                         crate::windows_native_ui::save_portrait_position(x, y);
+                        record_portrait_anchor(hwnd);
                         crate::windows_native_ui::on_portrait_moved();
                     }
                     IDM_CHAR_FEMALE
@@ -2001,6 +2189,7 @@ mod win_gui {
                 unsafe {
                     KillTimer(hwnd, TIMER_ANIM_ID);
                     KillTimer(hwnd, TIMER_LIVE_SYNC_ID);
+                    KillTimer(hwnd, TIMER_DISPLAY_RECONCILE_ID);
                 }
                 crate::windows_native_ui::shutdown_all_windows();
                 unsafe { remove_tray_icon(hwnd) };
@@ -2131,8 +2320,12 @@ mod win_gui {
                     drag_moved: false,
                     drag_start_cursor: POINT { x: 0, y: 0 },
                     drag_start_win: POINT { x: 0, y: 0 },
+                    last_work_area: None,
+                    rel_anchor: None,
+                    last_dpi: windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd),
                 });
             });
+            record_portrait_anchor(hwnd);
             crate::windows_native_ui::init_ui_manager(
                 hwnd,
                 &initial_char,
@@ -2834,6 +3027,63 @@ pub fn run_cli(args: &[String]) -> ExitCode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WorkArea {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+pub(crate) fn relative_anchor_in_work_area(
+    pos: (i32, i32),
+    size: (i32, i32),
+    area: WorkArea,
+) -> (f64, f64) {
+    let avail_w = (area.right - area.left - size.0).max(0);
+    let avail_h = (area.bottom - area.top - size.1).max(0);
+    let rx = if avail_w > 0 {
+        ((pos.0 - area.left) as f64 / avail_w as f64).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let ry = if avail_h > 0 {
+        ((pos.1 - area.top) as f64 / avail_h as f64).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (rx, ry)
+}
+
+pub(crate) fn clamp_pos_to_work_area(
+    pos: (i32, i32),
+    size: (i32, i32),
+    area: WorkArea,
+) -> (i32, i32) {
+    let max_x = (area.right - size.0).max(area.left);
+    let max_y = (area.bottom - size.1).max(area.top);
+    (pos.0.clamp(area.left, max_x), pos.1.clamp(area.top, max_y))
+}
+
+pub(crate) fn reconcile_position(
+    cur_pos: (i32, i32),
+    size: (i32, i32),
+    prev_area: Option<WorkArea>,
+    anchor: Option<(f64, f64)>,
+    new_area: WorkArea,
+) -> (i32, i32) {
+    if let (Some(prev), Some((rx, ry))) = (prev_area, anchor)
+        && prev != new_area
+    {
+        let avail_w = (new_area.right - new_area.left - size.0).max(0);
+        let avail_h = (new_area.bottom - new_area.top - size.1).max(0);
+        let nx = new_area.left + (rx.clamp(0.0, 1.0) * avail_w as f64).round() as i32;
+        let ny = new_area.top + (ry.clamp(0.0, 1.0) * avail_h as f64).round() as i32;
+        return clamp_pos_to_work_area((nx, ny), size, new_area);
+    }
+    clamp_pos_to_work_area(cur_pos, size, new_area)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2984,5 +3234,69 @@ mod tests {
         assert_eq!(load_settings(&cfg).unwrap_err().exit_code(), 1);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reconcile_position_preserves_anchor_across_display_unplug_and_resolution_change() {
+        let size = (220, 220);
+        // 1. Portrait at bottom-right of 2560x1440 external monitor to the right of 1920x1080 internal
+        let ext_right = WorkArea {
+            left: 1920,
+            top: 0,
+            right: 4480,
+            bottom: 1400,
+        };
+        let internal = WorkArea {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let pos_on_ext = (4480 - 220 - 16, 1400 - 220 - 8);
+        let anchor = relative_anchor_in_work_area(pos_on_ext, size, ext_right);
+        let moved = reconcile_position(pos_on_ext, size, Some(ext_right), Some(anchor), internal);
+        assert!(moved.0 >= internal.left && moved.0 + size.0 <= internal.right);
+        assert!(moved.1 >= internal.top && moved.1 + size.1 <= internal.bottom);
+        // Still near bottom-right of internal display
+        assert!(moved.0 > internal.right - size.0 - 32);
+        assert!(moved.1 > internal.bottom - size.1 - 32);
+
+        // 2. External monitor to the LEFT (-2560..0) unplugged -> preserves bottom-right on internal
+        let ext_left = WorkArea {
+            left: -2560,
+            top: 0,
+            right: 0,
+            bottom: 1400,
+        };
+        let pos_on_left = (-220 - 16, 1400 - 220 - 8);
+        let anchor_left = relative_anchor_in_work_area(pos_on_left, size, ext_left);
+        let moved_left = reconcile_position(
+            pos_on_left,
+            size,
+            Some(ext_left),
+            Some(anchor_left),
+            internal,
+        );
+        assert!(moved_left.0 > internal.right - size.0 - 32);
+        assert!(moved_left.1 > internal.bottom - size.1 - 32);
+
+        // 3. Resolution shrunk from 2560x1440 to 1280x720
+        let small = WorkArea {
+            left: 0,
+            top: 0,
+            right: 1280,
+            bottom: 680,
+        };
+        let moved_small = reconcile_position(moved, size, Some(internal), Some(anchor), small);
+        assert!(moved_small.0 >= small.left && moved_small.0 + size.0 <= small.right);
+        assert!(moved_small.1 >= small.top && moved_small.1 + size.1 <= small.bottom);
+
+        // 4. Unchanged work area with valid position -> no movement
+        let steady = reconcile_position((500, 300), size, Some(internal), Some((0.2, 0.2)), internal);
+        assert_eq!(steady, (500, 300));
+
+        // 5. Unchanged work area but out-of-bounds -> clamped cleanly
+        let clamped = reconcile_position((3000, 2000), size, Some(internal), None, internal);
+        assert_eq!(clamped, (1920 - 220, 1040 - 220));
     }
 }

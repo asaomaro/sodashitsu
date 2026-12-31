@@ -3280,6 +3280,96 @@ pub fn on_portrait_moved() {
     reposition_bubble_above_portrait();
 }
 
+pub fn on_display_changed() {
+    reposition_bubble_above_portrait();
+    let (portrait_hwnd, extra_hwnds) = UI.with(|cell| {
+        let guard = cell.borrow();
+        let Some(ui) = guard.as_ref() else {
+            return (null_mut(), Vec::new());
+        };
+        let mut hwnds = Vec::new();
+        if let Some(s) = ui.settings.as_ref() {
+            hwnds.push(s.hwnd);
+        }
+        if let Some(t) = ui.tools.as_ref() {
+            hwnds.push(t.hwnd);
+        }
+        (ui.portrait_hwnd, hwnds)
+    });
+    let area = work_area_rect_for(portrait_hwnd);
+    let area_w = (area.right - area.left).max(1);
+    let area_h = (area.bottom - area.top).max(1);
+
+    // Clamp open tools/settings windows into the active monitor work area.
+    for hwnd in extra_hwnds {
+        if hwnd.is_null() || unsafe { IsWindow(hwnd) == 0 } {
+            continue;
+        }
+        let mut r: RECT = unsafe { zeroed() };
+        if unsafe { GetWindowRect(hwnd, &mut r) } == 0 {
+            continue;
+        }
+        let w = (r.right - r.left).min(area_w).max(1);
+        let h = (r.bottom - r.top).min(area_h).max(1);
+        let nx = r.left.clamp(area.left, (area.right - w).max(area.left));
+        let ny = r.top.clamp(area.top, (area.bottom - h).max(area.top));
+        if nx != r.left || ny != r.top || w != (r.right - r.left) || h != (r.bottom - r.top) {
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    nx,
+                    ny,
+                    w,
+                    h,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
+
+    // Reposition active notice popup next to the portrait inside the new work area.
+    let notice_hwnd = NOTICE_POPUP.with(|cell| cell.borrow().as_ref().map(|n| n.hwnd));
+    if let Some(nh) = notice_hwnd
+        && !nh.is_null()
+        && unsafe { IsWindow(nh) != 0 }
+    {
+        let mut nr: RECT = unsafe { zeroed() };
+        let mut pr: RECT = unsafe { zeroed() };
+        if unsafe { GetWindowRect(nh, &mut nr) } != 0 {
+            let pw = (nr.right - nr.left).min(area_w).max(1);
+            let ph = (nr.bottom - nr.top).min(area_h).max(1);
+            let scale = dpi_scale(portrait_hwnd);
+            let (nx, ny) = if !portrait_hwnd.is_null()
+                && unsafe { GetWindowRect(portrait_hwnd, &mut pr) != 0 }
+            {
+                (
+                    (pr.left - pw - dip_to_px(4, scale))
+                        .clamp(area.left, (area.right - pw).max(area.left)),
+                    (pr.top + ((pr.bottom - pr.top) - ph) / 2)
+                        .clamp(area.top, (area.bottom - ph).max(area.top)),
+                )
+            } else {
+                (
+                    nr.left.clamp(area.left, (area.right - pw).max(area.left)),
+                    nr.top.clamp(area.top, (area.bottom - ph).max(area.top)),
+                )
+            };
+            unsafe {
+                SetWindowPos(
+                    nh,
+                    null_mut(),
+                    nx,
+                    ny,
+                    pw,
+                    ph,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
+}
+
 pub fn shutdown_all_windows() {
     let hwnds: Vec<HWND> = UI.with(|cell| {
         let mut guard = cell.borrow_mut();
