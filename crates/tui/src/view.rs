@@ -141,7 +141,16 @@ impl fmt::Display for Error {
             Self::MachineSelection => f.write_str("machine selection"),
             Self::MachineReady => f.write_str("machine ready"),
             Self::MachineCancel => f.write_str("machine selection cancelled"),
-            Self::NotTerminal => f.write_str("a foreground Linux terminal is required"),
+            Self::NotTerminal => {
+                #[cfg(target_os = "linux")]
+                {
+                    f.write_str("a foreground Linux terminal is required")
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    f.write_str("a foreground terminal is required")
+                }
+            }
             Self::TerminalBusy => f.write_str("outer terminal alternate screen is already in use"),
             Self::AlternateUnavailable => {
                 f.write_str("outer terminal alternate screen cannot be enabled")

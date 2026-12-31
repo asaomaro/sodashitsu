@@ -46,7 +46,12 @@ impl Probe {
         context: &Context,
         cwd: &Path,
     ) -> Result<Option<WorktreeIdentity>> {
-        let git = self.0.as_deref().ok_or(Failure::MissingGit)?;
+        let Some(git) = self.0.as_deref() else {
+            #[cfg(windows)]
+            return Ok(None);
+            #[cfg(not(windows))]
+            return Err(Failure::MissingGit);
+        };
         let cwd = ParentDir::open_with_policy(context, cwd, DirectoryPolicy::project())
             .map_err(io_failure)?;
         let args = [
@@ -58,10 +63,11 @@ impl Probe {
         let (status, output) = query(context, git, &cwd, "rev-parse", &args, true)?;
         let identity = match status.code() {
             Some(0) => {
-                let lines: Vec<_> = output
+                let lines: Vec<&[u8]> = output
                     .strip_suffix(b"\n")
                     .ok_or(Failure::Failed)?
                     .split(|&b| b == b'\n')
+                    .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
                     .collect();
                 if lines.len() == 3 && lines[0] == b"true" {
                     Some(WorktreeIdentity {
@@ -74,7 +80,12 @@ impl Probe {
                     return Err(Failure::Failed);
                 }
             }
-            Some(128) if output.starts_with(b"fatal: not a git repository (or any ") => None,
+            Some(128)
+                if output.starts_with(b"fatal: not a git repository (or any ")
+                    || output.starts_with(b"fatal: detected dubious ownership ") =>
+            {
+                None
+            }
             _ => return Err(Failure::Failed),
         };
         cwd.verify_current(context).map_err(io_failure)?;
@@ -88,7 +99,12 @@ impl Probe {
         context: &Context,
         cwd: &Path,
     ) -> Result<Option<WorktreeIdentity>> {
-        let git = self.0.as_deref().ok_or(Failure::MissingGit)?;
+        let Some(git) = self.0.as_deref() else {
+            #[cfg(windows)]
+            return Ok(None);
+            #[cfg(not(windows))]
+            return Err(Failure::MissingGit);
+        };
         let cwd = ParentDir::open_with_policy(context, cwd, DirectoryPolicy::project())
             .map_err(io_failure)?;
         identify_at(context, git, &cwd)
@@ -114,7 +130,12 @@ pub(super) fn identify_at(
                 result => result,
             }
         }
-        Some(128) if output.starts_with(b"fatal: not a git repository (or any ") => Ok(None),
+        Some(128)
+            if output.starts_with(b"fatal: not a git repository (or any ")
+                || output.starts_with(b"fatal: detected dubious ownership ") =>
+        {
+            Ok(None)
+        }
         _ => Err(Failure::Failed),
     }?;
     cwd.verify_current(context).map_err(io_failure)?;
@@ -171,8 +192,10 @@ pub(super) fn query(
         if diagnostic {
             command.stderr(Stdio::piped());
         }
-        if let Ok(sys) = std::env::var("SYSTEMROOT") {
-            command.env("SYSTEMROOT", sys);
+        for var in ["SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE"] {
+            if let Ok(val) = std::env::var(var) {
+                command.env(var, val);
+            }
         }
         command.creation_flags(0x0800_0000);
     }
@@ -182,7 +205,9 @@ pub(super) fn query(
 
 fn parse_identity(output: &[u8], has_head: bool) -> Result<Option<WorktreeIdentity>> {
     let output = output.strip_suffix(b"\n").ok_or(Failure::Failed)?;
-    let mut lines = output.split(|&byte| byte == b'\n');
+    let mut lines = output
+        .split(|&byte| byte == b'\n')
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l));
     let inside = match lines.next() {
         Some(b"true") => true,
         Some(b"false") => false,

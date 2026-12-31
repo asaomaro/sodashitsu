@@ -212,7 +212,7 @@ impl Terminal {
             }
         }
 
-        let mut init_seq = String::from("\x1b[?1049h\x1b[?1004h");
+        let mut init_seq = String::from("\x1b[22;0t\x1b[?1049h\x1b[?1004h");
         if interactive {
             init_seq.push_str("\x1b[?2004h");
         }
@@ -398,7 +398,7 @@ impl Terminal {
             self.entered = false;
             let mut out = io::stdout().lock();
             let _ = out.write_all(
-                b"\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[0m\x1b[?1049l",
+                b"\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[0m\x1b[?1049l\x1b[23;0t",
             );
             let _ = out.flush();
         }

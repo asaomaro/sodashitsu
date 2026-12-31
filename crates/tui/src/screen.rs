@@ -1582,6 +1582,33 @@ fn stripped_window_title(raw: &str) -> String {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+static LAST_WINDOW_TITLE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+static HAS_WAITING_NOTIFICATIONS: AtomicBool = AtomicBool::new(false);
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn write_window_title_if_changed(
+    output: &mut String,
+    workspace_label: &str,
+    has_notifications: bool,
+) {
+    if workspace_label.is_empty() {
+        return;
+    }
+    let clean = stripped_window_title(workspace_label);
+    let title = if has_notifications {
+        format!("🔔 Sodashitsu — {clean}")
+    } else {
+        format!("Sodashitsu — {clean}")
+    };
+    let mut last = LAST_WINDOW_TITLE.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_deref() != Some(title.as_str()) {
+        let _ = write!(output, "\x1b]2;{title}\x07");
+        *last = Some(title);
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn clear_and_tab_bar_chrome(
     size: Size,
     chrome: &TabBarChrome<'_>,
@@ -1593,10 +1620,11 @@ pub(crate) fn clear_and_tab_bar_chrome(
     if matches!(cursor_mode, CursorMode::Terminal) {
         output.push_str("\x1b[?25l");
     }
-    if !chrome.workspace_label.is_empty() {
-        let clean = stripped_window_title(chrome.workspace_label);
-        let _ = write!(output, "\x1b]2;Sodashitsu — {clean}\x07");
-    }
+    write_window_title_if_changed(
+        &mut output,
+        chrome.workspace_label,
+        HAS_WAITING_NOTIFICATIONS.load(AtomicOrdering::Relaxed),
+    );
     if clear_screen {
         let _ = write!(output, "\x1b[0m{}{}\x1b[2J", pal.bg, pal.fg);
     } else {
@@ -1610,6 +1638,11 @@ pub(crate) fn clear_and_tab_bar_chrome(
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn refresh_tab_bar_chrome(size: Size, chrome: &TabBarChrome<'_>) -> String {
     let mut output = String::from("\x1b7\x1b[0m\x1b[1;1H\x1b[2K");
+    write_window_title_if_changed(
+        &mut output,
+        chrome.workspace_label,
+        HAS_WAITING_NOTIFICATIONS.load(AtomicOrdering::Relaxed),
+    );
     write_styled_tab_bar_chrome(&mut output, size.columns, chrome);
     output.push_str("\x1b8");
     output
@@ -2183,6 +2216,11 @@ pub(crate) fn paint_sidebar(
     workspace_states: &std::collections::BTreeMap<uuid::Uuid, AgentDisplayState>,
 ) {
     let notification_count = waiting_panes.len();
+    let has_notifications = notification_count > 0;
+    HAS_WAITING_NOTIFICATIONS.store(has_notifications, AtomicOrdering::Relaxed);
+    if let Some((_, ws_label)) = workspaces.iter().find(|(id, _)| *id == active_workspace) {
+        write_window_title_if_changed(output, ws_label, has_notifications);
+    }
     use unicode_width::UnicodeWidthChar;
     if area.width == 0 || area.height == 0 {
         return;
