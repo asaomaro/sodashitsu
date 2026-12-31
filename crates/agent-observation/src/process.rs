@@ -93,6 +93,10 @@ fn kind(process: &ProcessObservation) -> std::result::Result<Option<Kind>, ()> {
     let argv = process.argv0_name().and_then(literal);
     let comm = process.command_name().and_then(literal);
     let wrapper = process.runtime_wrapper().map(|wrapper| match wrapper {
+        RuntimeWrapper::Claude => Kind::Claude,
+        RuntimeWrapper::Codex => Kind::Codex,
+        RuntimeWrapper::Copilot => Kind::Copilot,
+        RuntimeWrapper::Opencode => Kind::Opencode,
         RuntimeWrapper::Bob => Kind::Bob,
         RuntimeWrapper::Cursor => Kind::Cursor,
         RuntimeWrapper::Pi => Kind::Pi,

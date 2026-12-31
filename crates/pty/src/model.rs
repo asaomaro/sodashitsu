@@ -15,6 +15,10 @@ pub struct ForegroundStamp(pub(crate) u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuntimeWrapper {
+    Claude,
+    Codex,
+    Copilot,
+    Opencode,
     Bob,
     Cursor,
     Pi,

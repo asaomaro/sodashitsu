@@ -890,7 +890,213 @@ pub struct ProcessObservation {
     parent_pid: u32,
     executable: Option<String>,
     command: Option<String>,
+    runtime_wrapper: Option<crate::RuntimeWrapper>,
     input_image: Option<ProcessImage>,
+}
+
+const PROCESS_VM_READ: u32 = 0x0010;
+
+#[cfg(target_pointer_width = "64")]
+#[repr(C)]
+struct ProcessBasicInformation {
+    reserved1: *mut std::ffi::c_void,
+    peb_base_address: *mut std::ffi::c_void,
+    reserved2: [*mut std::ffi::c_void; 2],
+    unique_process_id: usize,
+    reserved3: *mut std::ffi::c_void,
+}
+
+#[cfg(target_pointer_width = "64")]
+#[repr(C)]
+struct UnicodeString {
+    length: u16,
+    maximum_length: u16,
+    buffer: *mut u16,
+}
+
+#[cfg(target_pointer_width = "64")]
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtQueryInformationProcess(
+        process_handle: HANDLE,
+        process_information_class: u32,
+        process_information: *mut std::ffi::c_void,
+        process_information_length: u32,
+        return_length: *mut u32,
+    ) -> i32;
+}
+
+#[cfg(target_pointer_width = "64")]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn ReadProcessMemory(
+        h_process: HANDLE,
+        lp_base_address: *const std::ffi::c_void,
+        lp_buffer: *mut std::ffi::c_void,
+        n_size: usize,
+        lp_number_of_bytes_read: *mut usize,
+    ) -> i32;
+}
+
+#[cfg(target_pointer_width = "64")]
+fn query_windows_command_line(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: Standard Win32 PEB CommandLine read with bounded length and null/status checks.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let result = (|| {
+            let mut pbi: ProcessBasicInformation = std::mem::zeroed();
+            let mut ret_len = 0u32;
+            let status = NtQueryInformationProcess(
+                handle,
+                0, // ProcessBasicInformation
+                (&mut pbi as *mut ProcessBasicInformation).cast(),
+                std::mem::size_of::<ProcessBasicInformation>() as u32,
+                &mut ret_len,
+            );
+            if status != 0 || pbi.peb_base_address.is_null() {
+                return None;
+            }
+            let mut params_ptr: *const std::ffi::c_void = null();
+            let mut read = 0usize;
+            if ReadProcessMemory(
+                handle,
+                pbi.peb_base_address.cast::<u8>().add(0x20).cast(),
+                (&mut params_ptr as *mut *const std::ffi::c_void).cast(),
+                std::mem::size_of::<*const std::ffi::c_void>(),
+                &mut read,
+            ) == 0
+                || params_ptr.is_null()
+            {
+                return None;
+            }
+            let mut cmdline: UnicodeString = std::mem::zeroed();
+            if ReadProcessMemory(
+                handle,
+                params_ptr.cast::<u8>().add(0x70).cast(),
+                (&mut cmdline as *mut UnicodeString).cast(),
+                std::mem::size_of::<UnicodeString>(),
+                &mut read,
+            ) == 0
+                || cmdline.buffer.is_null()
+                || cmdline.length == 0
+            {
+                return None;
+            }
+            let byte_len = (cmdline.length as usize).min(8192);
+            let unit_len = byte_len / 2;
+            if unit_len == 0 {
+                return None;
+            }
+            let mut buf = vec![0u16; unit_len];
+            if ReadProcessMemory(
+                handle,
+                cmdline.buffer.cast(),
+                buf.as_mut_ptr().cast(),
+                unit_len * 2,
+                &mut read,
+            ) == 0
+            {
+                return None;
+            }
+            let got_units = (read / 2).min(unit_len);
+            Some(String::from_utf16_lossy(&buf[..got_units]))
+        })();
+        CloseHandle(handle);
+        result
+    }
+}
+
+#[cfg(not(target_pointer_width = "64"))]
+fn query_windows_command_line(_pid: u32) -> Option<String> {
+    None
+}
+
+fn identify_windows_runtime_wrapper(runtime: &str, cmdline: &str) -> Option<crate::RuntimeWrapper> {
+    let norm = cmdline.replace('\\', "/").to_ascii_lowercase();
+    let is_python = runtime == "python"
+        || runtime
+            .strip_prefix("python")
+            .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+    if is_python {
+        return norm.contains("/hermes").then_some(crate::RuntimeWrapper::Hermes);
+    }
+    if !matches!(runtime, "node" | "bun" | "deno") {
+        return None;
+    }
+    // Check known npm/package script paths in bounded command line.
+    if norm.contains("@anthropic-ai/claude-code")
+        || norm.contains("/claude-code/")
+        || norm.contains("/bin/claude")
+        || norm.contains("/claude.js")
+        || norm.contains("/claude.mjs")
+    {
+        return Some(crate::RuntimeWrapper::Claude);
+    }
+    if norm.contains("@openai/codex") || norm.contains("/codex/") || norm.contains("/bin/codex") {
+        return Some(crate::RuntimeWrapper::Codex);
+    }
+    if norm.contains("@github/copilot")
+        || norm.contains("/copilot-cli/")
+        || norm.contains("/bin/copilot")
+    {
+        return Some(crate::RuntimeWrapper::Copilot);
+    }
+    if norm.contains("@google/gemini-cli")
+        || norm.contains("/gemini-cli/")
+        || norm.contains("/bin/gemini")
+    {
+        return Some(crate::RuntimeWrapper::Gemini);
+    }
+    if norm.contains("/opencode") || norm.contains("opencode-ai") {
+        return Some(crate::RuntimeWrapper::Opencode);
+    }
+    if norm.contains("/cline/") || norm.contains("@cline/") || norm.contains("/bin/cline") {
+        return Some(crate::RuntimeWrapper::Cline);
+    }
+    if norm.contains("@earendil-works/pi-coding-agent") || norm.contains("/bin/pi") {
+        return Some(crate::RuntimeWrapper::Pi);
+    }
+    if norm.contains("@oh-my-pi/pi-coding-agent") || norm.contains("/bin/omp") {
+        return Some(crate::RuntimeWrapper::Omp);
+    }
+    if norm.contains("@moonshot-ai/kimi-code") || norm.contains("/bin/kimi") {
+        return Some(crate::RuntimeWrapper::Kimi);
+    }
+    if norm.contains("@qwen-code/qwen-code") || norm.contains("/bin/qwen") {
+        return Some(crate::RuntimeWrapper::Qwen);
+    }
+    if norm.contains("@letta-ai/letta-code") || norm.contains("/bin/letta") {
+        return Some(crate::RuntimeWrapper::Letta);
+    }
+    if norm.contains("mastracode") {
+        return Some(crate::RuntimeWrapper::Mastracode);
+    }
+    if norm.contains("bobshell") || norm.contains("/bin/bob") {
+        return Some(crate::RuntimeWrapper::Bob);
+    }
+    if norm.contains("cursor-agent") {
+        return Some(crate::RuntimeWrapper::Cursor);
+    }
+    None
+}
+
+fn detect_windows_runtime_wrapper(pid: u32, executable: Option<&str>) -> Option<crate::RuntimeWrapper> {
+    let runtime = executable?;
+    let is_script_runtime = matches!(runtime, "node" | "bun" | "deno" | "python")
+        || runtime
+            .strip_prefix("python")
+            .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+    if !is_script_runtime {
+        return None;
+    }
+    let cmdline = query_windows_command_line(pid)?;
+    identify_windows_runtime_wrapper(runtime, &cmdline)
 }
 
 fn query_windows_image_stem(pid: u32) -> Option<String> {
@@ -982,6 +1188,7 @@ fn sample_windows_process_tree(root_pid: u32) -> Result<Vec<ProcessObservation>,
         }
         let (pid, parent_pid, ref comm) = entries[idx];
         let executable = query_windows_image_stem(pid).or_else(|| comm.clone());
+        let runtime_wrapper = detect_windows_runtime_wrapper(pid, executable.as_deref());
         let image = ProcessImage {
             pid,
             executable: executable.clone(),
@@ -991,6 +1198,7 @@ fn sample_windows_process_tree(root_pid: u32) -> Result<Vec<ProcessObservation>,
             parent_pid,
             executable: executable.clone(),
             command: comm.clone().or(executable),
+            runtime_wrapper,
             input_image: Some(image),
         });
         if let Some(children) = by_parent.get(&pid) {
@@ -1092,11 +1300,10 @@ impl ObservationProbe {
             return Err(ObservationError::Closed);
         }
         let processes = sample_windows_process_tree(self.pid)?;
-        let foreground_pid = processes.last().map(|p| p.pid).unwrap_or(self.pid);
         Ok(ObservationSample {
             root_pid: self.pid,
             captured_at: Instant::now(),
-            foreground: ForegroundStamp(foreground_pid),
+            foreground: ForegroundStamp(self.pid),
             processes,
         })
     }
@@ -1147,7 +1354,7 @@ impl ProcessObservation {
         self.command.as_deref()
     }
     pub fn runtime_wrapper(&self) -> Option<crate::RuntimeWrapper> {
-        None
+        self.runtime_wrapper
     }
     pub fn pid(&self) -> u32 {
         self.pid
