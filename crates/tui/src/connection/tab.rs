@@ -415,6 +415,7 @@ pub(crate) struct TabConnection {
     agent_display_states: std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
     agent_display_observed: std::collections::BTreeSet<Uuid>,
     agent_display_labels: std::collections::BTreeMap<Uuid, String>,
+    agent_meta: std::collections::BTreeMap<Uuid, crate::screen::PaneAgentMeta>,
     all_pane_runs: std::collections::BTreeMap<Uuid, (Uuid, Uuid)>,
     agent_display_done_meta: std::collections::BTreeMap<Uuid, (Uuid, Uuid, Uuid, u64)>,
     agent_display_seen_queue: std::collections::VecDeque<(Uuid, Uuid, Uuid, Uuid, u64)>,
@@ -841,6 +842,7 @@ impl Endpoint {
         let mut agent_display_states = std::collections::BTreeMap::new();
         let mut agent_display_observed = std::collections::BTreeSet::new();
         let mut agent_display_labels = std::collections::BTreeMap::new();
+        let mut agent_meta = std::collections::BTreeMap::new();
         let mut agent_display_done_meta = std::collections::BTreeMap::new();
         for (&pane_id, entry) in &subscriptions {
             all_pane_runs.insert(pane_id, (selection.scope.workspace, entry.target.run_id));
@@ -856,6 +858,7 @@ impl Endpoint {
                 &mut agent_display_observed,
                 &mut agent_display_states,
                 &mut agent_display_labels,
+                &mut agent_meta,
                 &mut agent_display_done_meta,
                 true,
             );
@@ -898,6 +901,7 @@ impl Endpoint {
             agent_display_states,
             agent_display_observed,
             agent_display_labels,
+            agent_meta,
             all_pane_runs,
             agent_display_done_meta,
             agent_display_seen_queue: std::collections::VecDeque::new(),
@@ -986,6 +990,7 @@ pub(crate) fn test_connection(
         agent_display_states: std::collections::BTreeMap::new(),
         agent_display_observed: std::collections::BTreeSet::new(),
         agent_display_labels: std::collections::BTreeMap::new(),
+        agent_meta: std::collections::BTreeMap::new(),
         all_pane_runs: std::collections::BTreeMap::new(),
         agent_display_done_meta: std::collections::BTreeMap::new(),
         agent_display_seen_queue: std::collections::VecDeque::new(),
@@ -1005,6 +1010,7 @@ fn ingest_view_model_into(
     observed: &mut std::collections::BTreeSet<Uuid>,
     states: &mut std::collections::BTreeMap<Uuid, crate::screen::AgentDisplayState>,
     labels: &mut std::collections::BTreeMap<Uuid, String>,
+    meta: &mut std::collections::BTreeMap<Uuid, crate::screen::PaneAgentMeta>,
     done_meta: &mut std::collections::BTreeMap<Uuid, (Uuid, Uuid, Uuid, u64)>,
     overwrite_states: bool,
 ) {
@@ -1089,11 +1095,47 @@ fn ingest_view_model_into(
                 };
                 labels.insert(pane_id, display);
             }
+            let kind = item
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+            let kind_label = item
+                .get("kindLabel")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&kind)
+                .to_owned();
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+            let state_str = item
+                .get("state")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unknown")
+                .to_owned();
+            let session_id = item
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned);
+            meta.insert(
+                pane_id,
+                crate::screen::PaneAgentMeta {
+                    kind,
+                    kind_label,
+                    name,
+                    state_str,
+                    session_id,
+                },
+            );
         }
         if overwrite_states {
             observed.retain(|id| live_observed.contains(id));
             states.retain(|id, _| live_observed.contains(id));
             labels.retain(|id, _| live_observed.contains(id));
+            meta.retain(|id, _| live_observed.contains(id));
             done_meta.retain(|id, _| live_observed.contains(id));
         }
     }
@@ -1289,6 +1331,10 @@ impl TabConnection {
         self.agent_display_labels.get(&pane_id).map(String::as_str)
     }
 
+    pub(crate) fn pane_agent_meta(&self, pane_id: Uuid) -> Option<&crate::screen::PaneAgentMeta> {
+        self.agent_meta.get(&pane_id)
+    }
+
     pub(crate) fn has_untracked_terminal_pane(&self) -> bool {
         if !self.local || self.all_pane_runs.len() >= 64 {
             return false;
@@ -1313,6 +1359,7 @@ impl TabConnection {
             &mut self.agent_display_observed,
             &mut self.agent_display_states,
             &mut self.agent_display_labels,
+            &mut self.agent_meta,
             &mut self.agent_display_done_meta,
             false,
         );
@@ -1471,12 +1518,31 @@ impl TabConnection {
                 } else {
                     self.agent_display_done_meta.remove(&pane_id);
                 }
+                let kind = agent
+                    .and_then(|a| a.get("kind"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !kind.is_empty() {
+                    let entry = self.agent_meta.entry(pane_id).or_default();
+                    if entry.kind != kind {
+                        entry.kind = kind.to_owned();
+                        if entry.kind_label.is_empty() {
+                            entry.kind_label = kind.to_owned();
+                        }
+                        changed = true;
+                    }
+                    if entry.state_str != state {
+                        entry.state_str = state.to_owned();
+                        changed = true;
+                    }
+                }
                 if self.agent_display_observed.insert(pane_id) {
                     changed = true;
                 }
                 Some(resolved)
             } else {
                 self.agent_display_done_meta.remove(&pane_id);
+                self.agent_meta.remove(&pane_id);
                 if self.agent_display_observed.remove(&pane_id) {
                     changed = true;
                 }
@@ -2141,6 +2207,7 @@ impl TabConnection {
                         .retain(|id, _| live_panes.contains(id));
                     self.agent_display_labels
                         .retain(|id, _| live_panes.contains(id));
+                    self.agent_meta.retain(|id, _| live_panes.contains(id));
                     self.agent_display_done_meta
                         .retain(|id, _| live_panes.contains(id));
                     if self.graph_active {

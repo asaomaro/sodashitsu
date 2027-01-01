@@ -78,7 +78,7 @@ pub(crate) fn is_single_pane_tab() -> bool {
     SINGLE_PANE_TAB.load(AtomicOrdering::Relaxed)
 }
 static STATUS_SYMBOLS: AtomicBool = AtomicBool::new(true);
-static PANE_STATUSLINE: AtomicBool = AtomicBool::new(false);
+static PANE_STATUSLINE: AtomicBool = AtomicBool::new(true);
 static SYSTEM_FOOTER: AtomicBool = AtomicBool::new(false);
 static ONBOARDING_SEEN: AtomicBool = AtomicBool::new(false);
 pub(crate) fn onboarding_seen() -> bool {
@@ -1747,8 +1747,123 @@ pub(crate) fn refresh_tab_bar(size: Size, heading: &str) -> String {
     output
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PaneAgentMeta {
+    pub kind: String,
+    pub kind_label: String,
+    pub name: String,
+    pub state_str: String,
+    pub session_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaneHeaderButton {
+    Menu,
+    Info,
+    AddView,
+    Messages,
+    Summary,
+    Notes,
+    Todos,
+    Compact,
+    Usage,
+    Permissions,
+    Fork,
+    AgentMore,
+    SplitRight,
+    SplitDown,
+    Zoom,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PaneHeaderButtonHit {
+    pub x: usize,
+    pub w: usize,
+    pub action: PaneHeaderButton,
+    pub text: &'static str,
+}
+
+/// Compute exact TypeScript `frame.ts:paneButtons()` + `conversation.ts:headerActionsFor()`
+/// layout for a pane top border, shared between painting and mouse hit-testing.
+pub(crate) fn pane_header_buttons(
+    area: Area,
+    has_agent: bool,
+    zoomed: bool,
+    agent_kind: Option<&str>,
+    has_session: bool,
+) -> Vec<PaneHeaderButtonHit> {
+    if area.width < 8 {
+        return Vec::new();
+    }
+    let kind = agent_kind.unwrap_or("");
+    let mut extras: Vec<(PaneHeaderButton, &'static str)> = Vec::new();
+    if has_agent {
+        let is_claude_or_codex = matches!(kind, "claude" | "codex");
+        if is_claude_or_codex {
+            extras.push((PaneHeaderButton::Messages, "[≡]"));
+            extras.push((PaneHeaderButton::Summary, "[Σ]"));
+        }
+        if !kind.is_empty() {
+            extras.push((PaneHeaderButton::Notes, "[✎]"));
+        }
+        if is_claude_or_codex {
+            extras.push((PaneHeaderButton::Todos, "[☑]"));
+        }
+        if matches!(kind, "claude" | "codex" | "copilot") {
+            extras.push((PaneHeaderButton::Compact, "[↘]"));
+        }
+        if matches!(kind, "claude" | "codex" | "copilot" | "agy") {
+            extras.push((PaneHeaderButton::Usage, "[%]"));
+            extras.push((PaneHeaderButton::Permissions, "[✓]"));
+        }
+        if matches!(kind, "claude" | "codex" | "copilot") {
+            extras.push((PaneHeaderButton::Fork, "[⑂]"));
+        }
+    }
+    let _ = has_session;
+    let room = area.width.saturating_sub(39) / 3;
+    let overflow = extras.len() > room;
+    let take = if overflow {
+        room.saturating_sub(1)
+    } else {
+        extras.len().min(room)
+    };
+    let mut actions: Vec<(PaneHeaderButton, &'static str)> = Vec::new();
+    if area.width >= 11 {
+        actions.push((PaneHeaderButton::Menu, "[⋮]"));
+    }
+    if has_agent && area.width >= 16 {
+        actions.push((PaneHeaderButton::Info, "[i]"));
+    }
+    if area.width >= 19 {
+        actions.push((PaneHeaderButton::AddView, "[+]"));
+    }
+    actions.extend_from_slice(&extras[..take]);
+    if overflow && area.width >= 16 {
+        actions.push((PaneHeaderButton::AgentMore, "[⋯]"));
+    }
+    if area.width >= 25 {
+        actions.push((PaneHeaderButton::SplitRight, "[│]"));
+        actions.push((PaneHeaderButton::SplitDown, "[─]"));
+    }
+    actions.push((PaneHeaderButton::Zoom, if zoomed { "[↙]" } else { "[□]" }));
+    actions.push((PaneHeaderButton::Close, "[×]"));
+
+    let total_w = actions.len() * 3;
+    let mut x = (area.column + area.width).saturating_sub(1 + total_w);
+    actions
+        .into_iter()
+        .map(|(action, text)| {
+            let hit = PaneHeaderButtonHit { x, w: 3, action, text };
+            x += 3;
+            hit
+        })
+        .collect()
+}
+
 /// Paint a TypeScript `frame.ts`-style 4-sided box border and top header bar for a pane
-/// (`┌─ ● title ─── [⋮][+][│][─][□][×]─┐`, `│ ... │`, `└────────┘`).
+/// (`┌─ ● title ─── [⋮][i][+][≡][Σ][✎][☑][↘][%][✓][⑂][│][─][□][×]─┐`, `│ ... │`, `└────────┘`).
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn pane_frame_heading(
     output: &mut String,
@@ -1758,6 +1873,8 @@ pub(crate) fn pane_frame_heading(
     zoomed: bool,
     state: Option<AgentDisplayState>,
     cropped: bool,
+    agent_kind: Option<&str>,
+    has_session: bool,
 ) {
     use unicode_width::UnicodeWidthChar;
     if area.width == 0 || area.height == 0 {
@@ -1770,26 +1887,10 @@ pub(crate) fn pane_frame_heading(
     } else {
         pal.border_fg
     };
-    let buttons = if area.width >= 36 {
-        if zoomed {
-            "[⋮][+][│][─][↙][×]"
-        } else {
-            "[⋮][+][│][─][□][×]"
-        }
-    } else if area.width >= 30 {
-        if zoomed {
-            "[⋮][│][─][↙][×]"
-        } else {
-            "[⋮][│][─][□][×]"
-        }
-    } else if area.width >= 18 {
-        if zoomed { "[⋮][↙][×]" } else { "[⋮][□][×]" }
-    } else if area.width >= 14 {
-        if zoomed { "[↙][×]" } else { "[□][×]" }
-    } else {
-        ""
-    };
-    let btn_w: usize = buttons.chars().filter_map(UnicodeWidthChar::width).sum();
+    let has_agent = state.is_some() || agent_kind.is_some_and(|k| !k.is_empty());
+    let btn_hits = pane_header_buttons(area, has_agent, zoomed, agent_kind, has_session);
+    let buttons: String = btn_hits.iter().map(|b| b.text).collect();
+    let btn_w: usize = btn_hits.len() * 3;
     output.push_str(pal.bg);
     output.push_str(border_fg);
     if focused {
@@ -1847,7 +1948,7 @@ pub(crate) fn pane_frame_heading(
         output.push_str("\x1b[22m");
         output.push_str(pal.menu_bg);
         output.push_str(pal.fg);
-        output.push_str(buttons);
+        output.push_str(&buttons);
         used += btn_w;
         output.push_str(pal.bg);
         output.push_str(border_fg);
@@ -2782,56 +2883,113 @@ pub(crate) fn paint_pane_dividers(
     }
 }
 
-/// Paint TypeScript `PaneStatuslines`-style per-pane bottom statusline (inside the pane frame).
+/// Paint TypeScript `PaneStatuslines`-style per-pane bottom session statusline
+/// (`⋮  <name> · <engine> · <state> · <session> ... ↕`).
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn paint_pane_statusline(
     output: &mut String,
     area: Area,
     heading: &str,
     focused: bool,
-    cols: usize,
-    rows: usize,
+    state: Option<AgentDisplayState>,
+    agent_meta: Option<&PaneAgentMeta>,
+    enabled: bool,
 ) {
     use unicode_width::UnicodeWidthChar;
-    let Some(row) = area.statusline_row(pane_statusline_enabled()) else {
+    let Some(row) = area.statusline_row(enabled) else {
         return;
     };
-    let inner_w = area.width.saturating_sub(2);
-    if inner_w < 6 {
+    let inner = area.pane_body();
+    if inner.width < 8 {
         return;
     }
     let pal = current_palette();
-    position(output, area.column + 1, row);
-    output.push_str(pal.menu_bg);
-    output.push_str(if focused { pal.fg } else { pal.idle_fg });
-    let state_ch = if focused { '●' } else { '○' };
-    let left = format!(" {state_ch} {heading}");
-    let right = format!("{cols}×{rows} ⋮ ");
-    let width_of = |s: &str| -> usize { s.chars().filter_map(UnicodeWidthChar::width).sum() };
-    let rw = width_of(&right);
-    let left_budget = inner_w.saturating_sub(rw + 1);
-    let mut used = 0usize;
-    for ch in left.chars().filter(|c| !c.is_control()) {
-        let Some(w) = ch.width() else { continue };
-        if used + w > left_budget {
-            break;
+    position(output, inner.column, row);
+    output.push_str(pal.bg);
+    output.push_str(pal.fg);
+    output.push('⋮');
+    output.push(' ');
+    let mut used = 2usize;
+    let max_body = inner.width.saturating_sub(1); // reserve 1 col for right `↕`
+
+    let mut segments: Vec<(String, &str)> = Vec::new();
+    if let Some(meta) = agent_meta {
+        let name = if !meta.name.trim().is_empty() {
+            meta.name.clone()
+        } else if !heading.trim().is_empty() {
+            heading.to_owned()
+        } else {
+            meta.kind_label.clone()
+        };
+        if !name.is_empty() {
+            segments.push((name, pal.working_fg));
         }
-        output.push(ch);
-        used += w;
-    }
-    if inner_w > used + rw {
-        for _ in 0..inner_w.saturating_sub(used + rw) {
-            output.push(' ');
-            used += 1;
+        if !meta.kind.is_empty() {
+            segments.push((meta.kind.clone(), pal.working_fg));
         }
-        output.push_str(pal.idle_fg);
-        output.push_str(&right);
-        used += rw;
+        let st_text = match state {
+            Some(AgentDisplayState::Working) => ("working", pal.working_fg),
+            Some(AgentDisplayState::Blocked) => ("blocked", pal.blocked_fg),
+            Some(AgentDisplayState::Done) => ("done", pal.done_fg),
+            Some(AgentDisplayState::Idle) => ("idle", pal.done_fg),
+            Some(AgentDisplayState::Unknown) => ("unknown", pal.idle_fg),
+            None => (
+                if meta.state_str.is_empty() {
+                    "idle"
+                } else {
+                    meta.state_str.as_str()
+                },
+                pal.done_fg,
+            ),
+        };
+        segments.push((st_text.0.to_owned(), st_text.1));
+        if let Some(sid) = meta.session_id.as_deref().filter(|s| !s.is_empty()) {
+            let short = if sid.len() > 12 { &sid[..12] } else { sid };
+            segments.push((short.to_owned(), pal.idle_fg));
+        }
+    } else if let Some(st) = state {
+        if !heading.trim().is_empty() {
+            segments.push((heading.to_owned(), pal.working_fg));
+        }
+        let (st_text, st_fg) = match st {
+            AgentDisplayState::Working => ("working", pal.working_fg),
+            AgentDisplayState::Blocked => ("blocked", pal.blocked_fg),
+            AgentDisplayState::Done => ("done", pal.done_fg),
+            AgentDisplayState::Idle => ("idle", pal.done_fg),
+            AgentDisplayState::Unknown => ("unknown", pal.idle_fg),
+        };
+        segments.push((st_text.to_owned(), st_fg));
+    } else {
+        let state_ch = if focused { '●' } else { '○' };
+        segments.push((format!("{state_ch} {heading}"), if focused { pal.fg } else { pal.idle_fg }));
     }
-    while used < inner_w {
+
+    for (idx, (text, color)) in segments.iter().enumerate() {
+        if idx > 0 {
+            if used + 3 > max_body {
+                break;
+            }
+            output.push_str(pal.idle_fg);
+            output.push_str(" · ");
+            used += 3;
+        }
+        output.push_str(color);
+        for ch in text.chars().filter(|c| !c.is_control()) {
+            let Some(w) = ch.width() else { continue };
+            if used + w > max_body {
+                break;
+            }
+            output.push(ch);
+            used += w;
+        }
+    }
+    output.push_str(pal.bg);
+    while used < max_body {
         output.push(' ');
         used += 1;
     }
+    output.push_str(pal.fg);
+    output.push('↕');
     output.push_str("\x1b[0m");
 }
 

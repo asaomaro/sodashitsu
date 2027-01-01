@@ -1956,6 +1956,11 @@ async fn get_view_model(State(shared): State<Arc<Shared>>, headers: HeaderMap) -
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let meta_store = load_metadata_store(shared.files.directory());
+    let saved_sessions: HashMap<String, SavedPaneAgentSession> =
+        fs::read(shared.files.directory().join(PANE_AGENT_SESSIONS_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
     let tokens_for = |id: &str| -> Value {
         meta_store
             .get(id)
@@ -2064,6 +2069,9 @@ async fn get_view_model(State(shared): State<Arc<Shared>>, headers: HeaderMap) -
                 sodashitsu_agent_observation::Kind::Claude
                     | sodashitsu_agent_observation::Kind::Codex
             );
+            let session_id = saved_sessions
+                .get(&item.pane_id.to_string())
+                .map(|s| s.session_id.as_str());
             agents.push(json!({
                 "workspaceId": item.workspace_id.to_string(),
                 "workspaceLabel": ws_label,
@@ -2077,6 +2085,7 @@ async fn get_view_model(State(shared): State<Arc<Shared>>, headers: HeaderMap) -
                 "kindLabel": canonical_agent_kind_label(state.agent.kind().as_str()),
                 "name": name,
                 "state": status_str,
+                "sessionId": session_id,
                 "completionSeq": state.completion_seq,
                 "seenSeq": state.seen_seq,
                 "observedAtMs": observed_at,

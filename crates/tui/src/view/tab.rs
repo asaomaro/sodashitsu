@@ -2296,16 +2296,25 @@ impl Viewer<'_> {
             }
             let title = self.pane_heading_text(entry.pane);
             let focused = self.active == Some(entry.pane);
-            let body = entry
-                .area
-                .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+            let meta = self.connection.pane_agent_meta(entry.pane);
+            let statusline_on = crate::screen::pane_statusline_enabled()
+                && (state.is_some() || meta.is_some());
+            let body = entry.area.pane_body_with_statusline(statusline_on);
             let cropped = self
                 .panes
                 .get(&entry.pane)
                 .and_then(|p| p.projection.current())
                 .is_some_and(|s| s.header.cols > body.width || s.header.rows > body.height);
             pane_frame_heading(
-                &mut out, entry.area, &title, focused, zoomed, state, cropped,
+                &mut out,
+                entry.area,
+                &title,
+                focused,
+                zoomed,
+                state,
+                cropped,
+                meta.map(|m| m.kind.as_str()),
+                meta.is_some_and(|m| m.session_id.is_some()),
             );
         }
         let show_cursor = self.native_cursor()
@@ -2339,6 +2348,16 @@ impl Viewer<'_> {
         self.write(&heading, None).await
     }
 
+    fn pane_statusline_active(&self, pane_id: Uuid) -> bool {
+        crate::screen::pane_statusline_enabled()
+            && (self.connection.pane_agent_meta(pane_id).is_some()
+                || self.connection.is_observed_agent(pane_id)
+                || self
+                    .connection
+                    .agent_display_states()
+                    .contains_key(&pane_id))
+    }
+
     async fn sync_pty_sizes_to_tui(&mut self) {
         if self.signals.remote {
             return;
@@ -2352,7 +2371,7 @@ impl Viewer<'_> {
                 let pane = self.panes.get(&entry.pane)?;
                 let body = entry
                     .area
-                    .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+                    .pane_body_with_statusline(self.pane_statusline_active(entry.pane));
                 if body.width < 2 || body.height < 2 || body.width > 4096 || body.height > 4096 {
                     return None;
                 }
@@ -4131,54 +4150,111 @@ impl Viewer<'_> {
                     self.require_pane_choice = false;
                     self.arrangement_stopped_selection = None;
                 }
-                // Check pane top header button clicks: `[⋮][+][│][─][□][×]─┐` near right edge.
-                // Trailing `─┐` occupies 2 columns (`from_right` 1..=2).
+                // Check pane top header button clicks using exact shared `pane_header_buttons()` layout.
                 if mouse.y == hit_box.area.row {
-                    if hit_box.area.width >= 14 {
-                        let right_end = hit_box.area.column + hit_box.area.width;
-                        let from_right = right_end.saturating_sub(mouse.x);
-                        if (3..=5).contains(&from_right) {
-                            self.signals
-                                .tab_management_keys
-                                .push(TabManagementKey::PaneClose);
-                            return Ok(None);
-                        } else if (6..=8).contains(&from_right) {
-                            return self.edit_displayed_tab(TabEdit::Zoom).await;
-                        } else if hit_box.area.width >= 30 && (9..=11).contains(&from_right) {
-                            return self
-                                .edit_displayed_tab(TabEdit::Split(
-                                    sodashitsu_domain::Direction::Down,
-                                ))
-                                .await;
-                        } else if hit_box.area.width >= 30 && (12..=14).contains(&from_right) {
-                            return self
-                                .edit_displayed_tab(TabEdit::Split(
-                                    sodashitsu_domain::Direction::Right,
-                                ))
-                                .await;
-                        } else if hit_box.area.width >= 36 && (15..=17).contains(&from_right) {
-                            if self.tab_management_supported() {
-                                self.signals.tab_management_keys.push(TabManagementKey::Add);
+                    let zoomed = self.connection.selection.zoom.is_some();
+                    let meta = self.connection.pane_agent_meta(hit_box.pane).cloned();
+                    let has_agent = meta.is_some()
+                        || self
+                            .connection
+                            .agent_display_states()
+                            .contains_key(&hit_box.pane);
+                    let buttons = crate::screen::pane_header_buttons(
+                        hit_box.area,
+                        has_agent,
+                        zoomed,
+                        meta.as_ref().map(|m| m.kind.as_str()),
+                        meta.as_ref().is_some_and(|m| m.session_id.is_some()),
+                    );
+                    if let Some(btn) = buttons
+                        .into_iter()
+                        .find(|b| mouse.x >= b.x && mouse.x < b.x + b.w)
+                    {
+                        use crate::screen::PaneHeaderButton;
+                        match btn.action {
+                            PaneHeaderButton::Close => {
+                                self.signals
+                                    .tab_management_keys
+                                    .push(TabManagementKey::PaneClose);
+                                return Ok(None);
                             }
-                            return Ok(None);
-                        } else if (hit_box.area.width >= 36 && (18..=20).contains(&from_right))
-                            || ((30..36).contains(&hit_box.area.width)
-                                && (15..=17).contains(&from_right))
-                            || ((18..30).contains(&hit_box.area.width)
-                                && (9..=11).contains(&from_right))
-                        {
-                            self.context_menu = Some(ContextMenuState {
-                                kind: ContextMenuKind::Pane,
-                                x: mouse.x,
-                                y: mouse.y + 1,
-                                selected: 0,
-                                target_id: None,
-                            });
-                            let exit = self.redraw().await?;
-                            if exit.is_none() {
-                                self.resume_input()?;
+                            PaneHeaderButton::Zoom => {
+                                return self.edit_displayed_tab(TabEdit::Zoom).await;
                             }
-                            return Ok(exit);
+                            PaneHeaderButton::SplitDown => {
+                                return self
+                                    .edit_displayed_tab(TabEdit::Split(
+                                        sodashitsu_domain::Direction::Down,
+                                    ))
+                                    .await;
+                            }
+                            PaneHeaderButton::SplitRight => {
+                                return self
+                                    .edit_displayed_tab(TabEdit::Split(
+                                        sodashitsu_domain::Direction::Right,
+                                    ))
+                                    .await;
+                            }
+                            PaneHeaderButton::AddView => {
+                                if self.tab_management_supported() {
+                                    self.signals.tab_management_keys.push(TabManagementKey::Add);
+                                }
+                                return Ok(None);
+                            }
+                            PaneHeaderButton::Menu | PaneHeaderButton::AgentMore => {
+                                self.context_menu = Some(ContextMenuState {
+                                    kind: ContextMenuKind::Pane,
+                                    x: mouse.x,
+                                    y: mouse.y + 1,
+                                    selected: 0,
+                                    target_id: None,
+                                });
+                                let exit = self.redraw().await?;
+                                if exit.is_none() {
+                                    self.resume_input()?;
+                                }
+                                return Ok(exit);
+                            }
+                            PaneHeaderButton::Info
+                            | PaneHeaderButton::Messages
+                            | PaneHeaderButton::Summary
+                            | PaneHeaderButton::Notes
+                            | PaneHeaderButton::Todos => {
+                                self.signals.tools_panel_keys.push(ToolsPanelKey::Open(
+                                    crate::input::ToolsPanelKind::Conversation,
+                                ));
+                                return Ok(None);
+                            }
+                            PaneHeaderButton::Usage => {
+                                self.signals.tools_panel_keys.push(ToolsPanelKey::Open(
+                                    crate::input::ToolsPanelKind::Usage,
+                                ));
+                                return Ok(None);
+                            }
+                            PaneHeaderButton::Compact => {
+                                if let Some(pane) = self.panes.get(&hit_box.pane) {
+                                    let target = pane.target;
+                                    self.send_bytes(target, b"/compact\r").await?;
+                                }
+                                return Ok(None);
+                            }
+                            PaneHeaderButton::Permissions => {
+                                if let Some(pane) = self.panes.get(&hit_box.pane) {
+                                    let target = pane.target;
+                                    let kind =
+                                        meta.as_ref().map(|m| m.kind.as_str()).unwrap_or("");
+                                    if kind == "claude" {
+                                        self.send_bytes(target, b"\x1b[Z").await?;
+                                    } else {
+                                        self.send_bytes(target, b"/permissions\r").await?;
+                                    }
+                                }
+                                return Ok(None);
+                            }
+                            PaneHeaderButton::Fork => {
+                                self.signals.fork_key = Some(ForkKey::Open);
+                                return Ok(None);
+                            }
                         }
                     }
                     // Dragging non-button portion of pane top border initiates pane-header DnD.
@@ -4860,9 +4936,14 @@ impl Viewer<'_> {
                 session.select_unit = crate::scrollback::SelectUnit::Character;
                 session.transient_click = false;
             }
-            let body_area = entry
-                .area
-                .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+            let statusline_on = crate::screen::pane_statusline_enabled()
+                && (self.connection.pane_agent_meta(entry.pane).is_some()
+                    || self.connection.is_observed_agent(entry.pane)
+                    || self
+                        .connection
+                        .agent_display_states()
+                        .contains_key(&entry.pane));
+            let body_area = entry.area.pane_body_with_statusline(statusline_on);
             let geometry = visible_body_with_viewport(
                 snapshot,
                 body_area,
@@ -4992,7 +5073,7 @@ impl Viewer<'_> {
         };
         let area = entry
             .area
-            .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+            .pane_body_with_statusline(self.pane_statusline_active(entry.pane));
         let geometry =
             visible_body_with_viewport(snapshot, area, self.viewport_for(entry.pane, snapshot))
                 .geometry();
@@ -5166,9 +5247,10 @@ impl Viewer<'_> {
                     .get(&entry.pane)
                     .copied()
             };
-            let body = entry
-                .area
-                .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+            let meta = self.connection.pane_agent_meta(entry.pane);
+            let statusline_on = crate::screen::pane_statusline_enabled()
+                && (state.is_some() || meta.is_some());
+            let body = entry.area.pane_body_with_statusline(statusline_on);
             let cropped = self
                 .panes
                 .get(&entry.pane)
@@ -5182,17 +5264,17 @@ impl Viewer<'_> {
                 zoomed,
                 state,
                 cropped,
+                meta.map(|m| m.kind.as_str()),
+                meta.is_some_and(|m| m.session_id.is_some()),
             );
-            let inner = entry
-                .area
-                .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
             crate::screen::paint_pane_statusline(
                 &mut output,
                 entry.area,
                 &title,
                 focused,
-                inner.width,
-                inner.height,
+                state,
+                meta,
+                statusline_on,
             );
         }
         for index in 0..self.boxes.len() {
@@ -5212,7 +5294,7 @@ impl Viewer<'_> {
                     snapshot,
                     entry
                         .area
-                        .pane_body_with_statusline(crate::screen::pane_statusline_enabled()),
+                        .pane_body_with_statusline(self.pane_statusline_active(entry.pane)),
                     self.viewport_for(entry.pane, snapshot),
                 );
                 pane_body_visible(&mut output, &body, self.highlight_cursor(entry.pane))?;
@@ -5220,7 +5302,7 @@ impl Viewer<'_> {
                 // Blank only the newly-added/unpainted pane's body area so existing panes stay intact.
                 let body_area = entry
                     .area
-                    .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+                    .pane_body_with_statusline(self.pane_statusline_active(entry.pane));
                 let pal = crate::screen::current_palette();
                 let blank = " ".repeat(body_area.width);
                 output.push_str(pal.bg);
@@ -5452,7 +5534,7 @@ impl Viewer<'_> {
         }
         let body = visible_body_with_viewport(
             snapshot,
-            area.pane_body_with_statusline(crate::screen::pane_statusline_enabled()),
+            area.pane_body_with_statusline(self.pane_statusline_active(pane)),
             self.viewport_for(pane, snapshot),
         );
         pane_cursor_visible(output, &body);
@@ -7160,9 +7242,9 @@ impl Viewer<'_> {
                         bodies.push(
                             visible_body_with_viewport(
                                 snapshot,
-                                entry.area.pane_body_with_statusline(
-                                    crate::screen::pane_statusline_enabled(),
-                                ),
+                                entry
+                                    .area
+                                    .pane_body_with_statusline(self.pane_statusline_active(entry.pane)),
                                 self.viewport_for(entry.pane, snapshot),
                             ),
                         );
@@ -7269,9 +7351,10 @@ impl Viewer<'_> {
                         .get(&entry.pane)
                         .copied()
                 };
-                let body = entry
-                    .area
-                    .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
+                let meta = self.connection.pane_agent_meta(entry.pane);
+                let statusline_on = crate::screen::pane_statusline_enabled()
+                    && (state.is_some() || meta.is_some());
+                let body = entry.area.pane_body_with_statusline(statusline_on);
                 let cropped = self
                     .panes
                     .get(&entry.pane)
@@ -7285,17 +7368,17 @@ impl Viewer<'_> {
                     zoomed,
                     state,
                     cropped,
+                    meta.map(|m| m.kind.as_str()),
+                    meta.is_some_and(|m| m.session_id.is_some()),
                 );
-                let inner = entry
-                    .area
-                    .pane_body_with_statusline(crate::screen::pane_statusline_enabled());
                 crate::screen::paint_pane_statusline(
                     &mut heading,
                     entry.area,
                     &title,
                     focused,
-                    inner.width,
-                    inner.height,
+                    state,
+                    meta,
+                    statusline_on,
                 );
             }
             let mut frame = String::with_capacity(heading.len() + 4096);
@@ -7316,9 +7399,9 @@ impl Viewer<'_> {
                         if eligible {
                             let visible = visible_body_with_viewport(
                                 snapshot,
-                                entry.area.pane_body_with_statusline(
-                                    crate::screen::pane_statusline_enabled(),
-                                ),
+                                entry
+                                    .area
+                                    .pane_body_with_statusline(self.pane_statusline_active(entry.pane)),
                                 self.viewport_for(entry.pane, snapshot),
                             );
                             pane_body_visible(

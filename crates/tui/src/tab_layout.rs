@@ -48,16 +48,17 @@ impl Area {
     /// Inner terminal body rectangle reserving 1 bottom row for the per-pane statusline when active.
     pub(crate) fn pane_body_with_statusline(self, statusline: bool) -> Area {
         let mut inner = self.pane_body();
-        if statusline && self.has_full_frame() && inner.height >= 3 {
+        if statusline && inner.height >= 2 && inner.width >= 8 {
             inner.height -= 1;
         }
         inner
     }
 
-    /// Row index for the per-pane statusline (just above the bottom frame border), if enabled and space permits.
+    /// Row index for the per-pane statusline (bottom row of `pane_body`), if enabled and space permits.
     pub(crate) fn statusline_row(self, statusline: bool) -> Option<usize> {
-        if statusline && self.has_full_frame() && self.height >= 5 {
-            Some(self.row + self.height - 2)
+        let inner = self.pane_body();
+        if statusline && inner.height >= 2 && inner.width >= 8 {
+            Some(inner.row + inner.height - 1)
         } else {
             None
         }
