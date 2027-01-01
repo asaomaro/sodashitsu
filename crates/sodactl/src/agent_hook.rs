@@ -38,8 +38,117 @@ pub(super) fn run(args: &[OsString]) -> Result<(), Failure> {
         linux::report(engine);
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = engine;
+    non_linux::report(engine);
     Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+mod non_linux {
+    use super::ReportedEngine;
+    use sodashitsu_protocol::json::{Limits, parse};
+    use std::{
+        io::{Read, Write},
+        net::{SocketAddr, TcpStream},
+        time::Duration,
+    };
+
+    const MAX_INPUT_BYTES: usize = 128 * 1024;
+    const IO_TIMEOUT: Duration = Duration::from_millis(500);
+
+    pub(super) fn report(engine: ReportedEngine) {
+        let (Ok(url), Ok(token), Ok(pane_id)) = (
+            std::env::var("SODA_HOOK_URL"),
+            std::env::var("SODA_HOOK_TOKEN"),
+            std::env::var("SODA_PANE_ID"),
+        ) else {
+            return;
+        };
+        if url.is_empty() || token.is_empty() || pane_id.is_empty() {
+            return;
+        }
+        let mut input = Vec::new();
+        let mut handle = std::io::stdin().take((MAX_INPUT_BYTES + 1) as u64);
+        if handle.read_to_end(&mut input).is_err() || input.is_empty() || input.len() > MAX_INPUT_BYTES {
+            return;
+        }
+        let Ok(value) = parse(
+            &input,
+            Limits {
+                input_bytes: MAX_INPUT_BYTES,
+                output_bytes: MAX_INPUT_BYTES,
+                max_depth: 16,
+                max_nodes: 2048,
+            },
+        ) else {
+            return;
+        };
+        let Some(object) = value.as_object() else {
+            return;
+        };
+        let event = match object.get("hook_event_name").and_then(|v| v.as_str()) {
+            Some("SessionStart") => "SessionStart",
+            Some("SessionEnd") => "SessionEnd",
+            None if matches!(
+                engine,
+                ReportedEngine::Agy
+                    | ReportedEngine::Copilot
+                    | ReportedEngine::Grok
+                    | ReportedEngine::Cursor
+            ) =>
+            {
+                "SessionStart"
+            }
+            _ => return,
+        };
+        let session_id = match engine {
+            ReportedEngine::Agy => object
+                .get("conversationId")
+                .or_else(|| object.get("session_id"))
+                .or_else(|| object.get("sessionId"))
+                .and_then(|v| v.as_str()),
+            _ => object
+                .get("session_id")
+                .or_else(|| object.get("sessionId"))
+                .and_then(|v| v.as_str()),
+        };
+        let session_id = session_id.unwrap_or("");
+        if event == "SessionStart" && session_id.is_empty() {
+            return;
+        }
+        let Some(rest) = url.strip_prefix("http://") else {
+            return;
+        };
+        let (host_port, path) = match rest.find('/') {
+            Some(idx) => (&rest[..idx], &rest[idx..]),
+            None => (rest, "/"),
+        };
+        let Ok(addr) = host_port.parse::<SocketAddr>() else {
+            return;
+        };
+        if !addr.ip().is_loopback() {
+            return;
+        }
+        let body = serde_json::json!({
+            "paneId": pane_id,
+            "engine": engine.as_str(),
+            "event": event,
+            "sessionId": session_id,
+        })
+        .to_string();
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nHost: {host_port}\r\nContent-Type: application/json\r\nX-Soda-Hook-Token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        if let Ok(mut stream) = TcpStream::connect_timeout(&addr, IO_TIMEOUT) {
+            let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+            let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+            if stream.write_all(request.as_bytes()).is_ok() {
+                let _ = stream.flush();
+                let mut sink = [0u8; 256];
+                let _ = stream.read(&mut sink);
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -138,7 +247,10 @@ mod linux {
                 return None;
             }
             let session = MuseSessionId::parse(object.get("session_id")?.as_str()?)?;
-            let source = Source::parse(object.get("source")?.as_str()?)?;
+            let source = match object.get("source") {
+                Some(v) => Source::parse(v.as_str()?)?,
+                None => Source::Startup,
+            };
             return Some(Event::MuseStart { session, source });
         }
         if engine == ReportedEngine::Agy {
@@ -195,7 +307,10 @@ mod linux {
             "SessionStart" => Some(Event::Start {
                 engine,
                 session,
-                source: Source::parse(object.get("source")?.as_str()?)?,
+                source: match object.get("source") {
+                    Some(v) => Source::parse(v.as_str()?)?,
+                    None => Source::Startup,
+                },
             }),
             "SessionEnd" => Some(Event::End { engine, session }),
             "Notification"

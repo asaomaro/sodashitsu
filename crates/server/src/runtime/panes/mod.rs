@@ -993,6 +993,26 @@ impl Hub {
         pane_socket: Option<String>,
         management_port: u16,
     ) -> Result<Self> {
+        Self::start_with_hook(
+            document,
+            files,
+            auth,
+            clients,
+            pane_socket,
+            management_port,
+            None,
+        )
+    }
+
+    pub fn start_with_hook(
+        document: Arc<SessionDocument>,
+        files: Arc<StateFiles>,
+        auth: AuthService,
+        clients: Arc<Clients>,
+        pane_socket: Option<String>,
+        management_port: u16,
+        hook_endpoint: Option<(String, String)>,
+    ) -> Result<Self> {
         preflight(&document)?;
         let source = Source::new(document);
         let (send, receive) = mpsc::channel(32);
@@ -1000,6 +1020,7 @@ impl Hub {
         let state = hub::State::new(source.clone(), files, auth.clone(), clients.clone())?;
         let state = state
             .with_pane_socket(pane_socket)
+            .with_hook_endpoint(hook_endpoint)
             .with_management_port(management_port)
             .with_graph_job_route(send.downgrade());
         #[cfg(all(test, target_os = "linux"))]

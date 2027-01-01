@@ -293,6 +293,7 @@ struct Slot {
     terminal: Option<LiveSession>,
     exit: Option<ExitReport>,
     error: Option<&'static str>,
+    pending_auto_resume: bool,
 }
 impl Slot {
     fn new(
@@ -331,6 +332,7 @@ impl Slot {
             terminal: None,
             exit: None,
             error: None,
+            pending_auto_resume: false,
         }
     }
 
@@ -820,6 +822,7 @@ pub(super) struct State {
     pub(super) notice_changes: NoticeChanges,
     preview: super::preview::Registry,
     pane_socket: Option<String>,
+    hook_endpoint: Option<(String, String)>,
     #[cfg(all(test, target_os = "linux"))]
     pub(super) invocation_lookups: Arc<std::sync::atomic::AtomicUsize>,
     spawns: Arc<Semaphore>,
@@ -2319,11 +2322,12 @@ impl State {
             for tab in &workspace.tabs {
                 for pane in &tab.panes {
                     if pane.content.terminal().is_some() {
-                        let slot = Slot::new(
+                        let mut slot = Slot::new(
                             pane.clone(),
                             notice_changes.workspace(workspace.id),
                             agents.clone(),
                         );
+                        slot.pending_auto_resume = true;
                         slots.insert(pane.id, slot);
                     }
                 }
@@ -2380,6 +2384,7 @@ impl State {
             notice_changes,
             preview: super::preview::Registry::new(0),
             pane_socket: None,
+            hook_endpoint: None,
             #[cfg(all(test, target_os = "linux"))]
             invocation_lookups: Arc::default(),
             spawns: Arc::new(Semaphore::new(2)),
@@ -2420,6 +2425,11 @@ impl State {
         self
     }
 
+    pub(super) fn with_hook_endpoint(mut self, endpoint: Option<(String, String)>) -> Self {
+        self.hook_endpoint = endpoint;
+        self
+    }
+
     pub(super) fn with_management_port(mut self, port: u16) -> Self {
         self.preview = super::preview::Registry::new(port);
         self
@@ -2451,6 +2461,8 @@ impl State {
                     Some(
                         "SODA_TOKEN"
                             | "SODA_SESSION"
+                            | "SODA_HOOK_URL"
+                            | "SODA_HOOK_TOKEN"
                             | SOCKET_ENV
                             | PANE_ENV
                             | RUN_ENV
@@ -2465,6 +2477,12 @@ impl State {
                 (PANE_ENV.into(), _pane.to_string().into()),
                 (RUN_ENV.into(), _run.id.to_string().into()),
                 (CAPABILITY_ENV.into(), capability.encode().into()),
+            ]);
+        } else if let Some((url, token)) = &self.hook_endpoint {
+            environment.extend([
+                (PANE_ENV.into(), _pane.to_string().into()),
+                ("SODA_HOOK_URL".into(), url.into()),
+                ("SODA_HOOK_TOKEN".into(), token.into()),
             ]);
         }
         environment
@@ -2785,10 +2803,19 @@ impl State {
         }
         let run_id = run.id;
         let slot = self.slots.get_mut(&id).ok_or(Error::Internal)?;
+        let should_auto_resume = std::mem::take(&mut slot.pending_auto_resume);
         slot.install(run, handle);
         slot.terminal = None;
         slot.exit = None;
         slot.error = None;
+        if should_auto_resume
+            && crate::runtime::web_extras::auto_resume_enabled(self.files.directory())
+            && let Some(cmd) =
+                crate::runtime::web_extras::resume_command_for_pane(self.files.directory(), id)
+            && let Some(handle) = slot.handle.as_ref()
+        {
+            handle.send_auto_resume(format!("{cmd}\r").into_bytes());
+        }
         self.watch_pane_exit(id, run_id);
         if self.graph_owners.contains(&id) {
             self.forget_graph_run(id);
@@ -3517,17 +3544,6 @@ impl State {
                 } else {
                     self.start_terminal(id).await
                 };
-                if !already_running
-                    && result.is_ok()
-                    && crate::runtime::web_extras::auto_resume_enabled(self.files.directory())
-                    && let Some(cmd) = crate::runtime::web_extras::resume_command_for_pane(
-                        self.files.directory(),
-                        id,
-                    )
-                    && let Some(handle) = self.slots.get(&id).and_then(|s| s.handle.as_ref())
-                {
-                    handle.send_auto_resume(format!("{cmd}\r").into_bytes());
-                }
                 let _ = reply.send(result);
             }
             Job::EnsureNotEmpty(cwd, shell, reply) => {
@@ -4191,6 +4207,7 @@ impl State {
                         Ok(handle) => {
                             let run_id = run.id;
                             if let Some(slot) = self.slots.get_mut(&item.pane_id) {
+                                slot.pending_auto_resume = false;
                                 slot.install(run, handle);
                                 slot.terminal = None;
                                 slot.exit = None;

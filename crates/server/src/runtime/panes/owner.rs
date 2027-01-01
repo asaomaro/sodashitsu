@@ -1311,35 +1311,40 @@ impl Handle {
         let activity = self.activity.clone();
         let input_epoch = self.activity.manual_input.load(Ordering::Acquire);
         tokio::spawn(async move {
-            // Wait for the spawned shell to settle and hold foreground (herdr `pane_shell_is_idle` parity).
-            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            // Wait for the spawned shell to print its prompt and settle before
+            // injecting the resume command (covers slow .bashrc/.zshrc on WSL/Linux
+            // and PowerShell/ConPTY profile startup on Windows).
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            if activity.manual_input.load(Ordering::Acquire) != input_epoch {
+                return;
+            }
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(8000);
+            let settle = std::time::Duration::from_millis(500);
+            let mut last_seq = probe.output_sequence().unwrap_or(0);
+            let mut quiet_since = tokio::time::Instant::now();
+            while tokio::time::Instant::now() < deadline {
+                if activity.manual_input.load(Ordering::Acquire) != input_epoch {
+                    return;
+                }
+                let now_seq = probe.output_sequence().unwrap_or(last_seq);
+                if now_seq != last_seq {
+                    last_seq = now_seq;
+                    quiet_since = tokio::time::Instant::now();
+                }
+                #[cfg(target_os = "linux")]
+                let fg_ready = probe.has_root_foreground();
+                #[cfg(not(target_os = "linux"))]
+                let fg_ready = true;
+                if last_seq > 0 && fg_ready && quiet_since.elapsed() >= settle {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
             if activity.manual_input.load(Ordering::Acquire) != input_epoch {
                 return;
             }
             #[cfg(target_os = "linux")]
-            {
-                let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(2600);
-                let mut ready = false;
-                while tokio::time::Instant::now() < deadline {
-                    if activity.manual_input.load(Ordering::Acquire) != input_epoch {
-                        return;
-                    }
-                    if probe.has_root_foreground() {
-                        ready = true;
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
-                if !ready {
-                    return;
-                }
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                let _ = probe;
-                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-            }
-            if activity.manual_input.load(Ordering::Acquire) != input_epoch {
+            if !probe.has_root_foreground() {
                 return;
             }
             let _ = send.try_send(Control::AutoResumeInput(Some(input_epoch), bytes));

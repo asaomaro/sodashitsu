@@ -431,6 +431,52 @@ struct SavedPaneAgentSession {
     session_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PaneSessionHookBody {
+    pane_id: String,
+    engine: String,
+    event: String,
+    #[serde(default)]
+    session_id: String,
+}
+
+async fn post_pane_session_hook(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    Json(body): Json<PaneSessionHookBody>,
+) -> Response {
+    let supplied = headers
+        .get("x-soda-hook-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if shared.hook_token.is_empty() || supplied != shared.hook_token {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Ok(pane_id) = Uuid::parse_str(body.pane_id.trim()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    match body.event.as_str() {
+        "SessionStart" => {
+            if !body.session_id.trim().is_empty() {
+                record_pane_agent_session(
+                    shared.files.directory(),
+                    pane_id,
+                    body.engine.trim(),
+                    body.session_id.trim(),
+                );
+            }
+        }
+        "SessionEnd" => {
+            if shared.clients.status() == super::lifecycle::Status::Running {
+                clear_pane_agent_session(shared.files.directory(), pane_id);
+            }
+        }
+        _ => {}
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 pub(in crate::runtime) fn auto_resume_enabled(state_dir: &Path) -> bool {
     fs::read(state_dir.join(AUTO_RESUME_FILE))
         .ok()
@@ -5771,6 +5817,10 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
         .route(
             "/api/v1/panes/{id}/scrollback-edit",
             post(edit_pane_scrollback),
+        )
+        .route(
+            "/api/v1/hooks/pane-session",
+            post(post_pane_session_hook).layer(DefaultBodyLimit::max(4096)),
         )
 }
 

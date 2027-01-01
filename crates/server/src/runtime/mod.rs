@@ -213,6 +213,7 @@ struct Shared {
     ws_output_test: Arc<ws::publication::TestOutput>,
     machines: Arc<std::sync::OnceLock<machines::Handle>>,
     outbound_delegations: Arc<std::sync::OnceLock<Arc<machines::reverse::OutboundDelegations>>>,
+    hook_token: String,
     #[cfg(all(test, target_os = "linux"))]
     bridge_realms: Arc<std::sync::OnceLock<bridge::realm::WeakRealms>>,
 }
@@ -458,17 +459,31 @@ impl Server {
                 assistant_settings.ensure_started_on_boot(&assistant_url, session_id.expose());
             }
         }
+        let mut hook_token_bytes = [0u8; 32];
+        getrandom::fill(&mut hook_token_bytes).map_err(|_| Error::Internal)?;
+        let hook_token: String = hook_token_bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         #[cfg(target_os = "linux")]
         let invocation_name = Some(invocation_endpoint.name().to_owned());
         #[cfg(not(target_os = "linux"))]
         let invocation_name = None;
-        let panes = panes::Hub::start(
+        #[cfg(target_os = "linux")]
+        let hook_endpoint = None;
+        #[cfg(not(target_os = "linux"))]
+        let hook_endpoint = Some((
+            format!("http://127.0.0.1:{}/api/v1/hooks/pane-session", address.port()),
+            hook_token.clone(),
+        ));
+        let panes = panes::Hub::start_with_hook(
             document,
             files.clone(),
             auth.clone(),
             clients.clone(),
             invocation_name,
             address.port(),
+            hook_endpoint,
         )?;
         #[cfg(target_os = "linux")]
         let initial_handoff: Option<handoff::LastHandoff> =
@@ -624,6 +639,7 @@ impl Server {
             ws_output_test: Arc::default(),
             machines: Arc::new(std::sync::OnceLock::new()),
             outbound_delegations: Arc::new(std::sync::OnceLock::new()),
+            hook_token,
             #[cfg(all(test, target_os = "linux"))]
             bridge_realms: Arc::new(std::sync::OnceLock::new()),
         });
