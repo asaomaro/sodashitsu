@@ -328,6 +328,9 @@ fn new_viewer<'a>(
         pane_drag: None,
         tab_drag: None,
         context_menu: None,
+        onboarding_open: !cfg!(test)
+            && std::env::var_os("SODA_TUI_SKIP_ONBOARDING").is_none()
+            && !crate::screen::onboarding_seen(),
         modal_mode: ModalMode::Normal,
         last_click: None,
         pending_initial_pty_sync: true,
@@ -448,6 +451,7 @@ struct Viewer<'a> {
     pane_drag: Option<PaneDrag>,
     tab_drag: Option<TabDrag>,
     context_menu: Option<ContextMenuState>,
+    onboarding_open: bool,
     modal_mode: ModalMode,
     last_click: Option<(Uuid, crate::scrollback::CellPos, Instant, u8)>,
     pending_initial_pty_sync: bool,
@@ -2217,7 +2221,9 @@ impl Viewer<'_> {
                             && mouse.button == 0)
             }
             Action::Key(_)
-                if self.context_menu.is_some() || self.modal_mode != ModalMode::Normal =>
+                if self.onboarding_open
+                    || self.context_menu.is_some()
+                    || self.modal_mode != ModalMode::Normal =>
             {
                 true
             }
@@ -2682,6 +2688,16 @@ impl Viewer<'_> {
                 if self.modal_mode != ModalMode::Normal =>
             {
                 return Ok(None);
+            }
+            Action::Key(bytes) if self.onboarding_open => {
+                match bytes.as_slice() {
+                    b"\r" | b"\n" | b"\x1b" | b"\x1b[C" | b"\x1bOC" | b"l" => {
+                        self.onboarding_open = false;
+                        crate::screen::mark_onboarding_seen();
+                        return self.redraw_after_action().await;
+                    }
+                    _ => return Ok(None),
+                }
             }
             Action::Key(bytes) if self.context_menu.is_some() => {
                 if let Some(mut menu) = self.context_menu {
@@ -5241,6 +5257,9 @@ impl Viewer<'_> {
         {
             crate::screen::paint_floating_toast(&mut output, size, msg);
         }
+        if self.onboarding_open {
+            crate::screen::paint_onboarding_modal(&mut output, size);
+        }
         if let Some(menu) = self.context_menu {
             crate::screen::paint_context_menu(
                 &mut output,
@@ -7359,6 +7378,9 @@ impl Viewer<'_> {
                     .and_then(Interactive::priority_notice)
             {
                 crate::screen::paint_floating_toast(&mut frame, size, msg);
+            }
+            if self.onboarding_open {
+                crate::screen::paint_onboarding_modal(&mut frame, size);
             }
             if let Some(menu) = self.context_menu {
                 crate::screen::paint_context_menu(

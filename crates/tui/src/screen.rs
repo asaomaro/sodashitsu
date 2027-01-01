@@ -94,7 +94,79 @@ pub(crate) fn mark_onboarding_seen() {
 pub(crate) fn is_light_theme() -> bool {
     ensure_tui_state_loaded();
     let idx = ACTIVE_THEME.load(AtomicOrdering::Relaxed) % THEME_COUNT;
-    matches!(idx, 10..=16 | 18)
+    matches!(idx, 10..=17)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn paint_onboarding_modal(output: &mut String, size: Size) {
+    use unicode_width::UnicodeWidthChar;
+    let body_lines: [&str; 7] = [
+        "マウスで操作できる端末です。",
+        "サイドバーを押して workspace を切り替え、pane の境界をドラッグして",
+        "大きさを変え、右クリックでメニューを開きます。",
+        "",
+        "ctrl+b で prefix モード · ctrl+b ? でキー割り当て",
+        "ctrl+b s で設定を開きます。",
+        "次に：設定の「エージェント連携」で、状態をより確かに取れます。",
+    ];
+    let width = 72usize.min(size.columns.saturating_sub(2));
+    let height = (body_lines.len() + 7).min(size.rows.saturating_sub(2));
+    if width < 24 || height < 10 {
+        return;
+    }
+    let pal = current_palette();
+    let x0 = (size.columns.saturating_sub(width)) / 2;
+    let y0 = (size.rows.saturating_sub(height)) / 2;
+    let inner_w = width - 2;
+    let pad_line = |out: &mut String, text: &str, max_w: usize| {
+        let mut used = 0usize;
+        for ch in text.chars() {
+            let Some(w) = ch.width() else { continue };
+            if used + w > max_w {
+                break;
+            }
+            out.push(ch);
+            used += w;
+        }
+        for _ in used..max_w {
+            out.push(' ');
+        }
+    };
+
+    position(output, x0, y0);
+    let _ = write!(output, "{}{}┌{}┐", pal.menu_bg, pal.border_fg, "─".repeat(inner_w));
+    for r in 1..(height - 1) {
+        position(output, x0, y0 + r);
+        let _ = write!(output, "{}{}│", pal.menu_bg, pal.border_fg);
+        let content_w = inner_w.saturating_sub(2);
+        output.push(' ');
+        if r == 1 {
+            let _ = write!(output, "{}\x1b[1m", pal.fg);
+            pad_line(output, "Sodashitsu（操舵室）", content_w);
+            output.push_str("\x1b[22m");
+        } else if r == 2 {
+            output.push_str(pal.idle_fg);
+            pad_line(output, "コーディングエージェントのための端末の作業場", content_w);
+        } else if r >= 4 && r < 4 + body_lines.len() {
+            output.push_str(pal.fg);
+            pad_line(output, body_lines[r - 4], content_w);
+        } else if r == height - 2 {
+            let btn = " ↵ はじめる ";
+            let btn_w: usize = btn.chars().filter_map(UnicodeWidthChar::width).sum();
+            let left_pad = content_w.saturating_sub(btn_w);
+            for _ in 0..left_pad {
+                output.push(' ');
+            }
+            let _ = write!(output, "{}{}\x1b[1m{btn}\x1b[22m{}", pal.accent_bg, pal.fg, pal.menu_bg);
+        } else {
+            for _ in 0..content_w {
+                output.push(' ');
+            }
+        }
+        let _ = write!(output, "{} {}│", pal.menu_bg, pal.border_fg);
+    }
+    position(output, x0, y0 + height - 1);
+    let _ = write!(output, "{}{}└{}┘\x1b[0m", pal.menu_bg, pal.border_fg, "─".repeat(inner_w));
 }
 static SPACES_COLLAPSED: AtomicBool = AtomicBool::new(false);
 static AGENTS_COLLAPSED: AtomicBool = AtomicBool::new(false);
