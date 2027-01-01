@@ -247,6 +247,8 @@ export const useSettingsStore = defineStore("settings", () => {
   /** 新しい workspace・tab・分割を開く場所の方針と、「指定した場所」のパス（方針が `path` のときだけ使う）。 */
   const newCwdPolicy = ref<NewCwdPolicy>(loadNewCwdPolicy(initial["newCwdPolicy"]));
   const newCwdPath = ref(loadNewCwdPath(initial["newCwdPath"]));
+  /** workspace に PJ フォルダが設定されている場合、新規ペイン・タブのカレントディレクトリに PJ フォルダを優先する。 */
+  const newCwdPreferProjectDir = ref(initial["newCwdPreferProjectDir"] === true);
   /** Windows で pane のシェルに場所の知らせを差し込むか（20260928-windows-pane-cwd。読むのはサーバ。次に開く pane から効く）。 */
   const shellCwdTracking = ref(loadShellCwdTracking(initial["shellCwdTracking"]));
   /**
@@ -468,6 +470,11 @@ export const useSettingsStore = defineStore("settings", () => {
   function setNewCwdPath(v: string): void {
     newCwdPath.value = v;
     writePrefs({ newCwdPath: v });
+  }
+
+  function setNewCwdPreferProjectDir(v: boolean): void {
+    newCwdPreferProjectDir.value = v;
+    writePrefs({ newCwdPreferProjectDir: v });
   }
 
   /**
@@ -748,6 +755,7 @@ export const useSettingsStore = defineStore("settings", () => {
     setFileLocality,
     newCwdPolicy,
     newCwdPath,
+    newCwdPreferProjectDir,
     shellCwdTracking,
     displayScriptEnabled,
     setDisplayScriptEnabled,
@@ -791,6 +799,7 @@ export const useSettingsStore = defineStore("settings", () => {
     setScrollback,
     setNewCwdPolicy,
     setNewCwdPath,
+    setNewCwdPreferProjectDir,
     setShellCwdTracking,
     setTheme,
     setThemeAuto,cycleThemeMode,

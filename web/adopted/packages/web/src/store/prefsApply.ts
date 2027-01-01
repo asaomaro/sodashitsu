@@ -77,6 +77,7 @@ export function applyPrefsToStores(pinia: Pinia, raw: Record<string, unknown>): 
   set("scrollback", loadScrollbackPref(raw["scrollback"]));
   set("newCwdPolicy", loadNewCwdPolicy(raw["newCwdPolicy"]));
   set("newCwdPath", loadNewCwdPath(raw["newCwdPath"]));
+  set("newCwdPreferProjectDir", raw["newCwdPreferProjectDir"] === true);
   set("displayPanelInitial", loadDisplayPanelInitial(raw["displayPanelInitial"]));
   set("displayPanelDock", loadDisplayPanelDock(raw["displayPanelDock"]));
   set("displayBandEdge", loadDisplayBandEdge(raw["displayBandEdge"]));

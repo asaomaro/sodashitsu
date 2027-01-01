@@ -419,7 +419,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     const hold = nativeView ? undefined : this.input?.holdInput(this.view.focusedPaneId); // D99：応答までに打った文字は新しい pane へ
     // 元の pane は焦点の pane が**作る先の workspace にあるときだけ**（無ければ載せない → その workspace の場所。design D7）。
     // **ダイアログを閉じた後に読む**——開いている間に焦点の pane が閉じられたら、閉じたときに戻す先へ差し替わっている（D97）。
-    const newCwd = this.newCwdFor(this.focusedPaneIn(ctx.workspaceId));
+    const newCwd = this.newCwdFor(this.focusedPaneIn(ctx.workspaceId), ctx.workspaceId);
     this.conn
       .request("tab.create", { workspaceId: ctx.workspaceId, ...(trimmed ? { label: trimmed } : {}), ...(plugin ? { plugin } : { newCwd }), ...(nativeView ? { nativeView } : {}) })
       .then((result) => {
@@ -879,7 +879,18 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
    * 新しく開く場所（20260921-new-terminal-cwd）。方針はこのブラウザの設定から、その時点の値で作る——設定を変えても
    * 既に開いている pane には何も送らない（AC10）。「引き継ぐ」の元の pane は呼ぶ側が決める（design D7）。
    */
-  private newCwdFor(sourcePaneId: string | null): NewCwd {
+  private newCwdFor(sourcePaneId: string | null, workspaceId?: string | null): NewCwd {
+    if (this.settings.newCwdPreferProjectDir) {
+      const wsId =
+        workspaceId ??
+        (sourcePaneId
+          ? this.session.tabs.get(this.session.panes.get(sourcePaneId)?.tabId ?? "")?.workspaceId
+          : null);
+      const projectDir = wsId ? this.session.workspaces.get(wsId)?.projectDir?.trim() : "";
+      if (projectDir) {
+        return { policy: "path", path: projectDir };
+      }
+    }
     return buildNewCwd(this.settings.newCwdPolicy, this.settings.newCwdPath, sourcePaneId);
   }
 
@@ -950,9 +961,10 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   /** T22（`ContextMenu`）から任意の pane を対象に呼ぶ（フォーカス中とは限らない）。 */
   splitPane(paneId: string, dir: "right" | "down"): void {
     const hold = this.input?.holdInput(this.view.focusedPaneId); // D99：応答までに打った文字は新しい pane へ
+    const paneWsId = this.session.tabs.get(this.session.panes.get(paneId)?.tabId ?? "")?.workspaceId;
     // 「引き継ぐ」の元は分割する pane そのもの（`paneId`）なので、元の pane は載せない（design D7）。
     this.conn
-      .request("pane.split", { paneId, direction: dir, newCwd: this.newCwdFor(null) })
+      .request("pane.split", { paneId, direction: dir, newCwd: this.newCwdFor(null, paneWsId) })
       .then((r) => {
         this.view.focusPane(r.pane.id); // AC-I4：新しい pane へフォーカスを移す
         this.releaseHold(hold, r.pane.id);
@@ -1922,6 +1934,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
     this.settings.statusSymbols = loadStatusSymbols(raw["statusSymbols"]);
     this.settings.scrollback = loadScrollbackPref(raw["scrollback"]);
     this.settings.newCwdPolicy = loadNewCwdPolicy(raw["newCwdPolicy"]);
+    this.settings.newCwdPreferProjectDir = raw["newCwdPreferProjectDir"] === true;
     this.settings.newCwdPath = loadNewCwdPath(raw["newCwdPath"]);
     this.settings.shellCwdTracking = loadShellCwdTracking(raw["shellCwdTracking"]); // 20260928-windows-pane-cwd
     this.settings.displayPanelInitial = loadDisplayPanelInitial(raw["displayPanelInitial"]); // 20261008-display-layout

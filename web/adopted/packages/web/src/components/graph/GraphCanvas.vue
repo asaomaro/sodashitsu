@@ -2292,7 +2292,14 @@ function addPaneDeps(current:()=>boolean): AddPaneDeps {
     workspaces: session.workspaces,
     tabs: session.tabs,
     panes: session.panes,
-    newCwdFor: (id) => buildNewCwd(settings.newCwdPolicy, settings.newCwdPath, id),
+    newCwdFor: (id) => {
+      if (settings.newCwdPreferProjectDir) {
+        const wsId = session.tabs.get(session.panes.get(id)?.tabId ?? "")?.workspaceId;
+        const projectDir = wsId ? session.workspaces.get(wsId)?.projectDir?.trim() : "";
+        if (projectDir) return { policy: "path", path: projectDir };
+      }
+      return buildNewCwd(settings.newCwdPolicy, settings.newCwdPath, id);
+    },
     hasNode: (k) => graph.nodes.some((n) => n.key === k),
     refreshGraph: () => graph.load(),
     updateGraph: async (build) => {

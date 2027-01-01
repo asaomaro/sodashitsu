@@ -1126,6 +1126,18 @@ impl Viewer<'_> {
                         Err(error) => break Err(error),
                     }
                 }
+                Ok(Exit::PaneEnded) => match self.recover_tab_change().await {
+                    Ok(None) => continue,
+                    Ok(Some(exit)) => break Ok(exit),
+                    Err(_) => break Ok(Exit::PaneEnded),
+                },
+                Err(Error::Connection(
+                    connection::Error::TabUnavailable | connection::Error::PaneUnavailable,
+                )) => match self.recover_tab_change().await {
+                    Ok(None) => continue,
+                    Ok(Some(exit)) => break Ok(exit),
+                    Err(error) => break Err(error),
+                },
                 Err(Error::Connection(connection::Error::Transport)) if self.can_reconnect() => {
                     match self.reconnect().await {
                         Ok(None) => continue,
@@ -1194,6 +1206,78 @@ impl Viewer<'_> {
 
     fn retire_readiness_watch(&mut self) {
         drop(self.fork_watch.take_if(|watch| !watch.holds_notice()));
+    }
+
+    async fn recover_tab_change(&mut self) -> Result<Option<Exit>, Error> {
+        let current_tab = self.connection.selection.scope.tab;
+        let current_ws = self.connection.selection.scope.workspace;
+        self.suspend_for_switch().await?;
+        let endpoint = self.endpoint;
+        let session = self.session;
+        let mut replacement: Option<Result<TabConnection, connection::Error>> = None;
+        let exit = self
+            .signals
+            .guard(self.terminal, async {
+                let res = match endpoint.connect_tab(current_tab, session).await {
+                    Ok(conn) => Ok(conn),
+                    Err(
+                        connection::Error::TabUnavailable | connection::Error::PaneUnavailable,
+                    ) => {
+                        let fallback_tab = endpoint
+                            .api_json(hyper::Method::GET, "/api/v1/state", session, None)
+                            .await
+                            .ok()
+                            .and_then(|val| {
+                                let wss = val
+                                    .get("snapshot")
+                                    .and_then(|s| s.get("workspaces"))
+                                    .or_else(|| val.get("workspaces"))
+                                    .and_then(|w| w.as_array())?;
+                                let pick_from_ws = |ws: &serde_json::Value| -> Option<Uuid> {
+                                    let tabs = ws.get("tabs")?.as_array()?;
+                                    let tab_id_of = |t: &serde_json::Value| -> Option<Uuid> {
+                                        t.get("id")
+                                            .or_else(|| t.get("tab_id"))
+                                            .and_then(|v| v.as_str())
+                                            .and_then(|s| Uuid::parse_str(s).ok())
+                                    };
+                                    if let Some(active) = ws
+                                        .get("active_tab_id")
+                                        .or_else(|| ws.get("activeTabId"))
+                                        .and_then(|v| v.as_str())
+                                        .and_then(|s| Uuid::parse_str(s).ok())
+                                        && tabs.iter().any(|t| tab_id_of(t) == Some(active))
+                                    {
+                                        return Some(active);
+                                    }
+                                    tabs.first().and_then(tab_id_of)
+                                };
+                                wss.iter()
+                                    .find(|ws| {
+                                        ws.get("id")
+                                            .and_then(|v| v.as_str())
+                                            .and_then(|s| Uuid::parse_str(s).ok())
+                                            == Some(current_ws)
+                                    })
+                                    .and_then(pick_from_ws)
+                                    .or_else(|| wss.iter().find_map(pick_from_ws))
+                            });
+                        match fallback_tab {
+                            Some(tab_id) => endpoint.connect_tab(tab_id, session).await,
+                            None => Err(connection::Error::TabUnavailable),
+                        }
+                    }
+                    Err(e) => Err(e),
+                };
+                replacement = Some(res);
+                Ok(())
+            })
+            .await?;
+        if exit.is_some() {
+            return Ok(exit);
+        }
+        let next = replacement.ok_or(connection::Error::Protocol)??;
+        self.display_tab(next, false, false).await
     }
 
     async fn reconnect(&mut self) -> Result<Option<Exit>, Error> {

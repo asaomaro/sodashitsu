@@ -1663,6 +1663,19 @@ function onNativeCancel(ev: Event): void {
             絶対パスか ~/ で始まるパス（~
             だけならホーム）。使えない場所なら、代わりの場所で開いて知らせます。
           </p>
+          <label class="settings-checkbox">
+            <input
+              type="checkbox"
+              :checked="settings.newCwdPreferProjectDir"
+              @change="
+                settings.setNewCwdPreferProjectDir(($event.target as HTMLInputElement).checked)
+              "
+            />
+            <span>PJフォルダが設定されている場合はPJフォルダを優先する</span>
+          </label>
+          <p class="settings-note">
+            workspace にPJフォルダが設定されている場合のみ、上の選択よりPJフォルダを優先して新規ペイン・タブを開きます（未設定時は上の設定に従います）。
+          </p>
         </fieldset>
         <fieldset class="settings-fieldset" data-settings-display-panel-initial>
           <legend class="settings-legend">表示のパネルの初めの状態</legend>
