@@ -423,12 +423,15 @@ async fn set_vscode_settings(
 }
 
 const PANE_AGENT_SESSIONS_FILE: &str = "pane-agent-sessions.json";
+const PANE_CWDS_FILE: &str = "pane-cwds.json";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SavedPaneAgentSession {
     engine: String,
     session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cwd: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -439,6 +442,62 @@ struct PaneSessionHookBody {
     event: String,
     #[serde(default)]
     session_id: String,
+    #[serde(default)]
+    cwd: Option<String>,
+}
+
+pub(in crate::runtime) fn record_pane_cwd(state_dir: &Path, pane_id: Uuid, cwd: &str) {
+    let trimmed = cwd.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 || trimmed.contains('\0') {
+        return;
+    }
+    if !Path::new(trimmed).is_dir() {
+        return;
+    }
+    let mut map: HashMap<String, String> = fs::read(state_dir.join(PANE_CWDS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let key = pane_id.to_string();
+    if map.get(&key).is_some_and(|v| v == trimmed) {
+        return;
+    }
+    map.insert(key, trimmed.to_owned());
+    if let Ok(bytes) = serde_json::to_vec(&map) {
+        let _ = atomic_write_json(state_dir, PANE_CWDS_FILE, &bytes);
+    }
+}
+
+pub(in crate::runtime) fn saved_pane_cwd(state_dir: &Path, pane_id: Uuid) -> Option<String> {
+    let key = pane_id.to_string();
+    if let Some(dir) = fs::read(state_dir.join(PANE_CWDS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<HashMap<String, String>>(&b).ok())
+        .and_then(|m| m.get(&key).cloned())
+        .filter(|d| !d.is_empty() && Path::new(d).is_dir())
+    {
+        return Some(dir);
+    }
+    fs::read(state_dir.join(PANE_AGENT_SESSIONS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<HashMap<String, SavedPaneAgentSession>>(&b).ok())
+        .and_then(|m| m.get(&key).and_then(|s| s.cwd.clone()))
+        .filter(|d| !d.is_empty() && Path::new(d).is_dir())
+}
+
+pub(in crate::runtime) fn remove_pane_cwd(state_dir: &Path, pane_id: Uuid) {
+    let path = state_dir.join(PANE_CWDS_FILE);
+    let Ok(bytes) = fs::read(&path) else {
+        return;
+    };
+    let Ok(mut map) = serde_json::from_slice::<HashMap<String, String>>(&bytes) else {
+        return;
+    };
+    if map.remove(&pane_id.to_string()).is_some()
+        && let Ok(out) = serde_json::to_vec(&map)
+    {
+        let _ = atomic_write_json(state_dir, PANE_CWDS_FILE, &out);
+    }
 }
 
 async fn post_pane_session_hook(
@@ -456,14 +515,23 @@ async fn post_pane_session_hook(
     let Ok(pane_id) = Uuid::parse_str(body.pane_id.trim()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
+    let cwd = body
+        .cwd
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && Path::new(s).is_dir());
+    if let Some(dir) = cwd {
+        record_pane_cwd(shared.files.directory(), pane_id, dir);
+    }
     match body.event.as_str() {
         "SessionStart" => {
             if !body.session_id.trim().is_empty() {
-                record_pane_agent_session(
+                record_pane_agent_session_with_cwd(
                     shared.files.directory(),
                     pane_id,
                     body.engine.trim(),
                     body.session_id.trim(),
+                    cwd,
                 );
             }
         }
@@ -500,9 +568,26 @@ pub(in crate::runtime) fn record_pane_agent_session(
     engine: &str,
     session_id: &str,
 ) {
+    record_pane_agent_session_with_cwd(state_dir, pane_id, engine, session_id, None);
+}
+
+pub(in crate::runtime) fn record_pane_agent_session_with_cwd(
+    state_dir: &Path,
+    pane_id: Uuid,
+    engine: &str,
+    session_id: &str,
+    cwd: Option<&str>,
+) {
     let sid = session_id.trim();
     if !is_safe_session_id(sid) {
         return;
+    }
+    let clean_cwd = cwd
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 4096 && !s.contains('\0') && Path::new(s).is_dir())
+        .map(str::to_owned);
+    if let Some(dir) = clean_cwd.as_deref() {
+        record_pane_cwd(state_dir, pane_id, dir);
     }
     let mut map: HashMap<String, SavedPaneAgentSession> =
         fs::read(state_dir.join(PANE_AGENT_SESSIONS_FILE))
@@ -510,9 +595,10 @@ pub(in crate::runtime) fn record_pane_agent_session(
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
     let key = pane_id.to_string();
+    let effective_cwd = clean_cwd.or_else(|| map.get(&key).and_then(|v| v.cwd.clone()));
     if map
         .get(&key)
-        .is_some_and(|v| v.engine == engine && v.session_id == sid)
+        .is_some_and(|v| v.engine == engine && v.session_id == sid && v.cwd == effective_cwd)
     {
         return;
     }
@@ -521,6 +607,7 @@ pub(in crate::runtime) fn record_pane_agent_session(
         SavedPaneAgentSession {
             engine: engine.to_owned(),
             session_id: sid.to_owned(),
+            cwd: effective_cwd,
         },
     );
     if let Ok(bytes) = serde_json::to_vec(&map) {

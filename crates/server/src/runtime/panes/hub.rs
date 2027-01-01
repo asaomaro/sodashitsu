@@ -548,11 +548,19 @@ impl Slot {
             engine, session, ..
         } = self.report.parent()
         {
-            crate::runtime::web_extras::record_pane_agent_session(
+            let live_cwd = self.handle.as_ref().and_then(|h| {
+                let deadline = Instant::now() + std::time::Duration::from_millis(50);
+                h.directory_probe()
+                    .working_directory(deadline)
+                    .ok()
+                    .map(|p| p.to_string_lossy().into_owned())
+            });
+            crate::runtime::web_extras::record_pane_agent_session_with_cwd(
                 state_dir,
                 self.pane.id,
                 engine.as_str(),
                 session.as_str(),
+                live_cwd.as_deref(),
             );
         }
     }
@@ -2606,7 +2614,12 @@ impl State {
             .sum())
     }
     fn interactive_spawn(&self, pane: &Pane, run: &PaneRun) -> Result<SpawnSpec> {
-        let (cwd, shell) = pane.content.terminal().ok_or(Error::InvalidInput)?;
+        let (initial_cwd, shell) = pane.content.terminal().ok_or(Error::InvalidInput)?;
+        let effective_cwd = crate::runtime::web_extras::saved_pane_cwd(
+            self.files.directory(),
+            pane.id,
+        )
+        .unwrap_or_else(|| initial_cwd.to_owned());
         let filtered_env = std::env::vars_os().filter(|(k, _)| {
             !matches!(
                 k.to_str(),
@@ -2626,7 +2639,7 @@ impl State {
         Ok(SpawnSpec {
             program: shell.into(),
             args: vec![],
-            cwd: cwd.into(),
+            cwd: effective_cwd.into(),
             env: self.run_environment(
                 filtered_env.chain([
                     ("TERM".into(), "xterm-256color".into()),
@@ -3636,7 +3649,21 @@ impl State {
                         }
                     }
                 }
-                // Live cwd tracking -> auto-update workspace label when still using auto-generated name
+                // Live cwd tracking -> persist per-pane cwd for restart restoration & auto-update workspace label
+                for (&pane_id, slot) in &self.slots {
+                    let Some(handle) = slot.handle.as_ref() else {
+                        continue;
+                    };
+                    let deadline = Instant::now() + std::time::Duration::from_millis(50);
+                    if let Ok(live_cwd) = handle.directory_probe().working_directory(deadline) {
+                        let live_cwd_str = live_cwd.to_string_lossy();
+                        crate::runtime::web_extras::record_pane_cwd(
+                            self.files.directory(),
+                            pane_id,
+                            &live_cwd_str,
+                        );
+                    }
+                }
                 if let Ok(doc) = self.current() {
                     let mut renames: Vec<(Uuid, String)> = Vec::new();
                     for ws in &doc.snapshot().workspaces {
@@ -3677,6 +3704,14 @@ impl State {
             Job::ApplyEdit(edit, reply) => {
                 let res = {
                     if let sodashitsu_domain::Edit::ClosePane { pane_id } = &edit {
+                        crate::runtime::web_extras::remove_pane_cwd(
+                            self.files.directory(),
+                            *pane_id,
+                        );
+                        crate::runtime::web_extras::clear_pane_agent_session(
+                            self.files.directory(),
+                            *pane_id,
+                        );
                         match self
                             .current()
                             .and_then(|doc| self.plan_close_pane(&doc, *pane_id).map(|c| (doc, c)))
@@ -4866,11 +4901,20 @@ impl State {
                         agent_report::State::Reported {
                             engine, session, ..
                         } => {
-                            crate::runtime::web_extras::record_pane_agent_session(
+                            let live_cwd = slot.handle.as_ref().and_then(|h| {
+                                let deadline =
+                                    Instant::now() + std::time::Duration::from_millis(50);
+                                h.directory_probe()
+                                    .working_directory(deadline)
+                                    .ok()
+                                    .map(|p| p.to_string_lossy().into_owned())
+                            });
+                            crate::runtime::web_extras::record_pane_agent_session_with_cwd(
                                 &state_dir_for_report,
                                 slot.pane.id,
                                 engine.as_str(),
                                 session.as_str(),
+                                live_cwd.as_deref(),
                             );
                         }
                         agent_report::State::Ended => {
@@ -6097,8 +6141,17 @@ pub(super) async fn run(
         state.graph_remote_peers.clear();
         while state.graph_remote_tasks.join_next().await.is_some() {}
     }
-    for slot in state.slots.values() {
+    for (&pane_id, slot) in &state.slots {
         if let Some(handle) = &slot.handle {
+            let deadline = Instant::now() + std::time::Duration::from_millis(50);
+            if let Ok(live_cwd) = handle.directory_probe().working_directory(deadline) {
+                let live_cwd_str = live_cwd.to_string_lossy();
+                crate::runtime::web_extras::record_pane_cwd(
+                    state.files.directory(),
+                    pane_id,
+                    &live_cwd_str,
+                );
+            }
             handle.stop();
         }
     }

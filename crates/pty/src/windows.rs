@@ -1012,6 +1012,97 @@ fn query_windows_command_line(pid: u32) -> Option<String> {
     }
 }
 
+#[cfg(target_pointer_width = "64")]
+fn query_windows_working_directory(pid: u32) -> Option<PathBuf> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: Standard Win32 PEB CurrentDirectory.DosPath (offset 0x38 in
+    // RTL_USER_PROCESS_PARAMETERS on x64) read with bounded length and null/status checks.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let result = (|| {
+            let mut pbi: ProcessBasicInformation = std::mem::zeroed();
+            let mut ret_len = 0u32;
+            let status = NtQueryInformationProcess(
+                handle,
+                0,
+                (&mut pbi as *mut ProcessBasicInformation).cast(),
+                std::mem::size_of::<ProcessBasicInformation>() as u32,
+                &mut ret_len,
+            );
+            if status != 0 || pbi.peb_base_address.is_null() {
+                return None;
+            }
+            let mut params_ptr: *const std::ffi::c_void = null();
+            let mut read = 0usize;
+            if ReadProcessMemory(
+                handle,
+                pbi.peb_base_address.cast::<u8>().add(0x20).cast(),
+                (&mut params_ptr as *mut *const std::ffi::c_void).cast(),
+                std::mem::size_of::<*const std::ffi::c_void>(),
+                &mut read,
+            ) == 0
+                || params_ptr.is_null()
+            {
+                return None;
+            }
+            let mut dos_path: UnicodeString = std::mem::zeroed();
+            if ReadProcessMemory(
+                handle,
+                params_ptr.cast::<u8>().add(0x38).cast(),
+                (&mut dos_path as *mut UnicodeString).cast(),
+                std::mem::size_of::<UnicodeString>(),
+                &mut read,
+            ) == 0
+                || dos_path.buffer.is_null()
+                || dos_path.length == 0
+            {
+                return None;
+            }
+            let byte_len = (dos_path.length as usize).min(4096);
+            let unit_len = byte_len / 2;
+            if unit_len == 0 {
+                return None;
+            }
+            let mut buf = vec![0u16; unit_len];
+            if ReadProcessMemory(
+                handle,
+                dos_path.buffer.cast(),
+                buf.as_mut_ptr().cast(),
+                unit_len * 2,
+                &mut read,
+            ) == 0
+            {
+                return None;
+            }
+            let got_units = (read / 2).min(unit_len);
+            let raw = String::from_utf16_lossy(&buf[..got_units]);
+            let trimmed = raw.trim_end_matches('\0');
+            if trimmed.is_empty() {
+                return None;
+            }
+            let cleaned = if trimmed.len() > 3 && trimmed.ends_with('\\') {
+                trimmed.trim_end_matches('\\')
+            } else {
+                trimmed
+            };
+            let path = PathBuf::from(cleaned);
+            path.is_dir().then_some(path)
+        })();
+        CloseHandle(handle);
+        result
+    }
+}
+
+#[cfg(not(target_pointer_width = "64"))]
+fn query_windows_working_directory(_pid: u32) -> Option<PathBuf> {
+    None
+}
+
 #[cfg(not(target_pointer_width = "64"))]
 fn query_windows_command_line(_pid: u32) -> Option<String> {
     None
@@ -1286,6 +1377,21 @@ impl ObservationProbe {
         ))
     }
     pub fn working_directory(&self, _deadline: Instant) -> Result<PathBuf, ObservationError> {
+        if let Ok(processes) = sample_windows_process_tree(self.pid) {
+            // Prefer the deepest active child process's CWD (e.g. claude/codex launched
+            // from PowerShell after `cd`), since PowerShell's `Set-Location` updates child
+            // `lpCurrentDirectory` rather than its own PEB CurrentDirectory.
+            for proc in processes.iter().rev() {
+                if proc.pid != self.pid
+                    && let Some(dir) = query_windows_working_directory(proc.pid)
+                {
+                    return Ok(dir);
+                }
+            }
+        }
+        if let Some(dir) = query_windows_working_directory(self.pid) {
+            return Ok(dir);
+        }
         Ok(self.cwd.clone())
     }
     pub fn foreground(&self) -> Result<ForegroundStamp, ObservationError> {

@@ -128,11 +128,21 @@ mod non_linux {
         if !addr.ip().is_loopback() {
             return;
         }
+        let cwd = object
+            .get("cwd")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+            .or_else(|| {
+                std::env::current_dir()
+                    .ok()
+                    .and_then(|p| p.to_str().map(str::to_owned))
+            });
         let body = serde_json::json!({
             "paneId": pane_id,
             "engine": engine.as_str(),
             "event": event,
             "sessionId": session_id,
+            "cwd": cwd,
         })
         .to_string();
         let request = format!(
