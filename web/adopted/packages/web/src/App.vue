@@ -97,7 +97,7 @@ const paneGapPx = computed(() => `${paneGapPxFor(settings.uiStyle, settings.pane
           :data-screen="def.id"
           :inert="view.screen !== def.id"
         >
-          <component v-if="!['history','connections','resources','inbox','agents'].includes(def.id) || view.screen===def.id" :is="def.component" />
+          <component v-if="!['history','connections','resources','inbox','agents','board'].includes(def.id) || view.screen===def.id" :is="def.component" />
         </div>
       </div>
       <aside v-if="inboxDrawerOpen && (view.screen === 'base' || view.screen === 'graph')" class="inbox-right-drawer" data-inbox-drawer>

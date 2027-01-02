@@ -7,6 +7,7 @@ mod apps;
 mod artifacts;
 mod assets;
 mod assistant_settings;
+mod board;
 pub(crate) mod bridge;
 mod caller;
 mod cdp_share;

@@ -10,6 +10,7 @@ mod agent_read;
 mod agent_session_tools;
 mod agent_start;
 mod approval_reply;
+mod board;
 mod cdp_bridge;
 mod client;
 mod ext;
@@ -273,6 +274,9 @@ fn main() -> ExitCode {
                 "--machine is only supported for state, pane info, and pane status",
             )));
         }
+    }
+    if args.first().is_some_and(|arg| arg == "board") {
+        return board::run(&args[1..]);
     }
     if args.first().is_some_and(|arg| arg == "statusline-run") {
         return statusline_run::run(&args[1..]);

@@ -372,7 +372,7 @@ fn save_vscode_permissions(
     Ok(perms)
 }
 
-fn authorize(shared: &Shared, headers: &HeaderMap) -> bool {
+pub(super) fn authorize(shared: &Shared, headers: &HeaderMap) -> bool {
     let Some(secret) = http::session(headers, shared) else {
         return false;
     };

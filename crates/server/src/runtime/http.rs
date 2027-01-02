@@ -320,6 +320,7 @@ async fn receive_body(request: Request, next: Next) -> Response {
         256 * 1024
     } else if request.uri().path().starts_with("/api/v1/desktop/agent/")
         || request.uri().path().starts_with("/api/v1/assistant/app/")
+        || request.uri().path().starts_with("/api/v1/board/")
         || request
             .uri()
             .path()
@@ -1258,6 +1259,7 @@ fn complete_router(router: Router<Arc<Shared>>, shared: Arc<Shared>) -> Router {
         .merge(schedules::routes())
         .merge(reminders::routes())
         .merge(super::web_extras::routes())
+        .merge(super::board::routes())
         .merge(files::routes())
         .merge(work::routes())
         .merge(agents::routes())

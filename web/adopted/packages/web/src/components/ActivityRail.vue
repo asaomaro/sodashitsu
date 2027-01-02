@@ -84,7 +84,7 @@ function onClickInbox(): void {
   }
 }
 
-function switchScreen(id: "agents" | "graph" | "schedule" | "dashboard" | "connections"): void {
+function switchScreen(id: "agents" | "board" | "graph" | "schedule" | "dashboard" | "connections"): void {
   closeInboxDrawer();
   if (id === "graph") analyticsSelected.value = false;
   if (id === "dashboard") analyticsSelected.value = true;
@@ -153,6 +153,24 @@ function openSettings(): void {
         </svg>
         <span class="rail-label">AI</span>
         <span v-if="agentBadge" class="rail-badge" aria-hidden="true">{{ agentBadge }}</span>
+      </button>
+
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'board' }"
+        data-screen-id="board"
+        :aria-pressed="view.screen === 'board'"
+        title="連絡板（チャンネル）"
+        aria-label="連絡板"
+        @click="switchScreen('board')"
+      >
+        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
+          <path d="M3.5 5.2A1.7 1.7 0 0 1 5.2 3.5h9.6a1.7 1.7 0 0 1 1.7 1.7v7.1a1.7 1.7 0 0 1-1.7 1.7H8.5l-3.4 2.6c-.4.3-.9 0-.9-.5V14h-.7a1.7 1.7 0 0 1-1.7-1.7V5.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M6.8 7.5h6.4M6.8 10.3h4.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">連絡板</span>
       </button>
 
       <button

@@ -955,26 +955,19 @@ watchDragInterrupt(view, () => {
     <div ref="sectionsEl" class="sidebar-sections">
     <section
       ref="spacesEl"
-      class="sidebar-spaces sidebar-section-fill"
-      :class="{ 'sidebar-section-folded': spacesFolded }"
+      class="sidebar-spaces sidebar-section-fill pj-cards-container"
       aria-label="PJ"
     >
-      <div v-if="!view.sidebarCollapsed" class="sidebar-section-header">
-        <button data-assistant-feature type="button" ref="spacesToggleEl" class="sidebar-btn sidebar-section-toggle" :aria-expanded="!spacesFolded" :aria-label="spacesFolded ? `spaces（${spacesCount} 件）` : undefined" aria-controls="sidebar-spaces-body" @click="view.toggleSectionCollapsed('spaces')" @keydown="onButtonKeydown">
-          <span class="sidebar-section-mark" aria-hidden="true">{{ spacesFolded ? "▸" : "▾" }}</span>
-          <span class="sidebar-section-title">PJ</span>
-          <span v-if="spacesFolded" class="sidebar-section-count">{{ spacesCount }}</span>
-        </button>
-        <button data-assistant-feature v-if="!spacesFolded" type="button" class="sidebar-btn sidebar-sort-btn" :aria-label="`並び順: ${WORKSPACE_SORT_LABEL[view.workspaceSort]}（押すと切り替え）`" @click="view.toggleWorkspaceSort()" @keydown="onButtonKeydown">
-          {{ WORKSPACE_SORT_LABEL[view.workspaceSort] }}
-        </button>
-      </div>
-      <div id="sidebar-spaces-body" class="sidebar-section-body">
+      <div id="sidebar-spaces-body" class="sidebar-section-body pj-cards-body">
       <template v-for="section in machineSections" :key="section.id">
         <MachineHeader v-if="machines.hasMachines" :machine-id="section.id" :label="section.label" :compact="view.sidebarCollapsed" />
         <template v-if="!machines.hasMachines || !machines.collapsed[section.id]">
           <template v-if="section.id === machines.selectedId">
-            <template v-for="row in spaces" :key="row.key">
+            <div
+              v-for="row in spaces"
+              :key="row.key"
+              :class="row.workspace && !view.sidebarCollapsed ? ['pj-card', { 'pj-card-current': row.isCurrent }] : undefined"
+            >
             <div
               class="sidebar-row"
               :class="{
@@ -1122,7 +1115,7 @@ watchDragInterrupt(view, () => {
                 <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>{{ appTab.label }}</span>
               </button>
             </div>
-            </template>
+            </div>
           </template>
           <MachineRows v-else :machine-id="section.id" :compact="view.sidebarCollapsed" />
         </template>
@@ -1747,6 +1740,36 @@ watchDragInterrupt(view, () => {
   cursor: default;
   pointer-events: none;
 }
+.pj-cards-container {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+}
+.pj-cards-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+.pj-card {
+  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 85%, var(--soda-bg, #1e1f29));
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.pj-card-current {
+  border-color: color-mix(in srgb, var(--soda-accent, #6070a1) 55%, var(--soda-menu-border, #44475a));
+}
+.pj-card > .sidebar-row {
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  padding: 7px 10px;
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 3%, transparent);
+}
+.pj-card-current > .sidebar-row {
+  background: color-mix(in srgb, var(--soda-accent, #6070a1) 14%, transparent);
+}
 .pj-band-toggle {
   margin-left: auto;
   flex: none;
@@ -1765,9 +1788,8 @@ watchDragInterrupt(view, () => {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 2px 6px 6px 18px;
-  padding-left: 8px;
-  border-left: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 80%, transparent);
+  padding: 6px 6px 8px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 70%, transparent);
 }
 .pj-band-btn {
   display: flex;
