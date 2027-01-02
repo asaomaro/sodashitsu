@@ -117,7 +117,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'captain' || captainDrawerOpen }"
         data-screen-id="captain"
         :aria-pressed="view.screen === 'captain' || captainDrawerOpen"
@@ -135,7 +135,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'inbox' || inboxDrawerOpen }"
         data-screen-id="inbox"
         data-notification-bell
@@ -155,7 +155,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'base' }"
         data-screen-id="base"
         :aria-pressed="view.screen === 'base'"
@@ -172,7 +172,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'agents' }"
         data-screen-id="agents"
         :aria-pressed="view.screen === 'agents'"
@@ -191,7 +191,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'board' }"
         data-screen-id="board"
         :aria-pressed="view.screen === 'board'"
@@ -209,7 +209,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'graph' }"
         data-screen-id="graph"
         :aria-pressed="view.screen === 'graph'"
@@ -229,7 +229,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'schedule' }"
         data-screen-id="schedule"
         :aria-pressed="view.screen === 'schedule'"
@@ -247,7 +247,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': isAnalyticsHub }"
         data-screen-id="dashboard"
         data-usage-analytics
@@ -265,7 +265,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'apps' }"
         data-screen-id="apps"
         :aria-pressed="view.screen === 'apps'"
@@ -285,7 +285,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         :class="{ 'rail-btn-active': view.screen === 'connections' }"
         data-screen-id="connections"
         :aria-pressed="view.screen === 'connections'"
@@ -310,7 +310,7 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn"
+        class="rail-btn soda-button-plain"
         data-rail-settings
         title="設定"
         aria-label="設定"
@@ -329,14 +329,14 @@ function openSettings(): void {
 
 <style scoped>
 .activity-rail {
-  width: 56px;
+  width: 54px;
   flex: none;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  padding: 8px 0;
-  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 88%, var(--soda-bg, #1e1f29));
+  padding: 6px 0;
+  background: color-mix(in srgb, var(--soda-bg, #1e1f29) 70%, var(--soda-menu-bg, #282a36));
   border-right: 1px solid var(--soda-menu-border, #44475a);
   user-select: none;
   z-index: 4;
@@ -344,50 +344,48 @@ function openSettings(): void {
 .rail-group {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 5px;
+  align-items: stretch;
+  gap: 2px;
   width: 100%;
 }
 .rail-btn {
   position: relative;
-  width: 44px;
+  width: 100%;
   min-height: 44px;
-  padding: 4px 2px;
-  border-radius: 10px;
-  border: 1px solid transparent;
+  padding: 5px 2px;
+  border-radius: 0;
+  border: 0;
   background: transparent;
-  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 68%, transparent);
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 54%, transparent);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   cursor: pointer;
   font: inherit;
-  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition: color 0.12s ease, background 0.12s ease;
 }
 .rail-btn:hover {
-  background: var(--soda-menu-hover-bg, #343746);
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 5%, transparent);
   color: var(--soda-fg, #f8f8f2);
 }
 .rail-btn:focus-visible {
-  outline: 2px solid var(--soda-accent, #6070a1);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--soda-accent, #62d8bd);
+  outline-offset: -2px;
 }
 .rail-btn-active {
-  background: color-mix(in srgb, var(--soda-accent, #6070a1) 20%, var(--soda-menu-bg, #282a36));
-  border-color: color-mix(in srgb, var(--soda-accent, #6070a1) 50%, var(--soda-menu-border, #44475a));
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 6%, transparent);
   color: var(--soda-fg, #f8f8f2);
 }
 .rail-btn-active::before {
   content: "";
   position: absolute;
-  left: -6px;
-  top: 8px;
-  bottom: 8px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--soda-accent, #6070a1);
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: var(--soda-accent, #62d8bd);
 }
 .rail-label {
   font-size: 9.5px;
@@ -396,8 +394,8 @@ function openSettings(): void {
 }
 .rail-badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: 3px;
+  right: 5px;
   min-width: 15px;
   height: 15px;
   padding: 0 4px;

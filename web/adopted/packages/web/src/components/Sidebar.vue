@@ -1007,6 +1007,17 @@ watchDragInterrupt(view, () => {
       </button>
     </div>
     <!-- ScreenSwitcher は ActivityRail へ統合済み -->
+    <header v-if="!view.sidebarCollapsed" class="pj-explorer-head">
+      <span class="pj-explorer-title">プロジェクト</span>
+      <div class="pj-explorer-actions">
+        <button data-assistant-feature type="button" class="pj-head-icon soda-button-plain" data-sidebar-act="new" aria-label="新規" title="新規 PJ を追加" aria-haspopup="menu" :aria-expanded="newMenuOpen ? 'true' : 'false'" @click="onOpenNewMenu" @keydown="onButtonKeydown">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+        <button data-assistant-feature type="button" class="pj-head-icon soda-button-plain" data-sidebar-act="menu" aria-label="メニュー" title="メニュー" aria-haspopup="menu" :aria-expanded="globalMenuOpen ? 'true' : 'false'" @click="onOpenGlobalMenu" @keydown="onButtonKeydown">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.1" fill="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </header>
     <div ref="sectionsEl" class="sidebar-sections">
     <section
       ref="spacesEl"
@@ -1073,6 +1084,21 @@ watchDragInterrupt(view, () => {
                 <StateIcon v-if="i === 0 && !row.workspace" class="sidebar-state-icon sidebar-group-state" :state="row.state" />
                 <!-- 種類の印（グループの見出し・worktree グループの先頭の行と子）。「グループなし」には付けない。畳んだサイドバーではアイコンだけ。 -->
                 <SidebarKindIcon v-if="i === 0 && (row.kind === 'group' || row.kind === 'worktreeHead' || row.kind === 'worktreeChild')" :kind="row.kind === 'group' ? 'group' : 'worktreeGroup'" :compact="view.sidebarCollapsed" />
+                <button
+                  v-if="i === 0 && !view.sidebarCollapsed && row.workspace"
+                  type="button"
+                  class="pj-band-toggle"
+                  :aria-expanded="isPjExpanded(row.workspace.id)"
+                  :aria-label="`${row.workspace.label} のメニューを${isPjExpanded(row.workspace.id) ? '閉じる' : '開く'}`"
+                  @pointerdown.stop
+                  @pointerup.stop
+                  @click.stop="togglePjExpanded(row.workspace.id)"
+                >
+                  <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                    <path v-if="isPjExpanded(row.workspace.id)" d="M2.5 4.2 6 7.8 9.5 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                    <path v-else d="M4.2 2.5 7.8 6 4.2 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
                 <ShortcutNumber v-if="row.workspace && i === 0" :number="workspaceNumbers.get(row.workspace.id)" target="workspace" />
               <template v-if="line === null">
                   <StateIcon v-if="row.workspace" class="sidebar-state-icon" :state="row.state" />
@@ -1100,18 +1126,6 @@ watchDragInterrupt(view, () => {
                 <!-- 畳んだ worktree グループの、隠れている worktree の数。worktree グループの行のブランチ名は 1 行目の右（設定の 1 行目に git の項目があれば出さない）。 -->
                 <span v-if="i === 0 && !view.sidebarCollapsed && row.hiddenCount > 0" class="sidebar-wt-plus" :aria-label="`隠れている worktree ${row.hiddenCount} 件`">+{{ row.hiddenCount }}</span>
                 <span v-if="i === 0 && !view.sidebarCollapsed && row.branch !== null" class="sidebar-wt-branch" :title="row.branch">{{ row.branch }}</span>
-                <button
-                  v-if="i === 0 && !view.sidebarCollapsed && row.workspace"
-                  type="button"
-                  class="pj-band-toggle"
-                  :aria-expanded="isPjExpanded(row.workspace.id)"
-                  :aria-label="`${row.workspace.label} のメニューを${isPjExpanded(row.workspace.id) ? '閉じる' : '開く'}`"
-                  @pointerdown.stop
-                  @pointerup.stop
-                  @click.stop="togglePjExpanded(row.workspace.id)"
-                >
-                  {{ isPjExpanded(row.workspace.id) ? "▾" : "▸" }}
-                </button>
               </div>
             </div>
             <div
@@ -1206,7 +1220,7 @@ watchDragInterrupt(view, () => {
     </section>
     </div>
 
-    <div class="sidebar-footer sidebar-footer-modern">
+    <div v-if="view.sidebarCollapsed" class="sidebar-footer sidebar-footer-modern">
       <!-- モダンの配置（20261008-ui-style AC14・AC15）: 「新規」と「メニュー」を、通知のベルと並べて最下部に置く（spaces の区画の中の同じボタンは出さない）。畳んだサイドバーでは縦に並ぶ（印だけ。読み上げの名前は保つ）。 -->
         <button data-assistant-feature type="button" class="sidebar-btn sidebar-footer-new" data-sidebar-act="new" aria-label="新規" title="新規" aria-haspopup="menu" :aria-expanded="newMenuOpen ? 'true' : 'false'" @click="onOpenNewMenu" @keydown="onButtonKeydown">
           {{ view.sidebarCollapsed ? "＋" : "＋ 新規" }}
@@ -1820,6 +1834,39 @@ watchDragInterrupt(view, () => {
   cursor: default;
   pointer-events: none;
 }
+.pj-explorer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 6px 14px;
+  flex: none;
+}
+.pj-explorer-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 64%, transparent);
+}
+.pj-explorer-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.pj-head-icon {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 64%, transparent);
+  cursor: pointer;
+}
+.pj-head-icon:hover {
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 8%, transparent);
+  color: var(--soda-fg, #f8f8f2);
+}
 .pj-cards-container {
   background: transparent !important;
   border: 0 !important;
@@ -1828,38 +1875,47 @@ watchDragInterrupt(view, () => {
 .pj-cards-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 4px 2px;
+  gap: 0;
+  padding: 0;
 }
 .pj-card {
-  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 85%, var(--soda-bg, #1e1f29));
-  border: 1px solid var(--soda-menu-border, #44475a);
-  border-radius: 10px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 60%, transparent);
+  border-radius: 0;
   overflow: hidden;
 }
-.pj-card-current {
-  border-color: color-mix(in srgb, var(--soda-accent, #6070a1) 55%, var(--soda-menu-border, #44475a));
+.pj-card:first-child {
+  border-top: 0;
 }
 .pj-card > .sidebar-row {
   margin: 0;
   border-radius: 0;
   border: 0;
-  padding: 7px 10px;
-  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 3%, transparent);
+  padding: 6px 10px 6px 8px;
+  background: transparent;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.pj-card > .sidebar-row:hover {
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 5%, transparent);
 }
 .pj-card-current > .sidebar-row {
-  background: color-mix(in srgb, var(--soda-accent, #6070a1) 14%, transparent);
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 4%, transparent);
+  color: var(--soda-fg, #f8f8f2);
 }
 .pj-band-toggle {
-  margin-left: auto;
   flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
   border: 0;
   background: transparent;
   color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 65%, transparent);
   cursor: pointer;
-  padding: 0 4px;
-  font-size: 11px;
-  line-height: 1;
+  padding: 0;
+  margin-right: 2px;
 }
 .pj-band-toggle:hover {
   color: var(--soda-fg, #f8f8f2);
@@ -1867,32 +1923,31 @@ watchDragInterrupt(view, () => {
 .pj-band {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 6px 8px 10px;
-  border-top: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 70%, transparent);
+  gap: 1px;
+  padding: 2px 6px 8px 18px;
+  border-top: 0;
 }
 .pj-band-btn {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
   text-align: left;
   font: inherit;
   font-size: 12px;
-  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 78%, transparent);
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 74%, transparent);
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  border: 0;
+  border-radius: 5px;
   padding: 4px 8px;
   cursor: pointer;
 }
 .pj-band-btn:hover {
-  background: var(--soda-menu-hover-bg, #343746);
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 6%, transparent);
   color: var(--soda-fg, #f8f8f2);
 }
 .pj-band-btn-active {
-  background: color-mix(in srgb, var(--soda-accent, #6070a1) 20%, var(--soda-menu-bg, #282a36));
-  border-color: color-mix(in srgb, var(--soda-accent, #6070a1) 45%, transparent);
+  background: color-mix(in srgb, var(--soda-accent, #62d8bd) 14%, transparent);
   color: var(--soda-fg, #f8f8f2);
   font-weight: 600;
 }
