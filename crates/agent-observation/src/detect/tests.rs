@@ -484,6 +484,31 @@ fn codex_agent_navigation_footer_keeps_empty_composer_guards() {
 }
 
 #[test]
+fn codex_wrapped_multiword_model_footer_and_compact_agent_nav_are_detected() {
+    let mut t = terminal(90, 26);
+    draw(
+        &mut t,
+        &[
+            (20, "› \x1b[2mAsk Codex to do anything\x1b[0m"),
+            (
+                22,
+                "GPT-6.3 Astra medium · Ask for approval · yukkuri-work · main · +221 -0 · weekly 64%",
+            ),
+            (
+                23,
+                "left · Context 79% left · 270M in · 751K out · Main [default]",
+            ),
+            (
+                24,
+                "←for agents · ? for shortcuts                  ⚠ 1 warning · f2 to view",
+            ),
+        ],
+        (2, 20),
+    );
+    assert_eq!(evidence(Kind::Codex, &t), Evidence::ScreenIdle);
+}
+
+#[test]
 fn current_claude_auto_mode_requires_its_empty_prompt_and_footer_together() {
     let mut t = current_composer(Kind::Claude);
     assert_eq!(evidence(Kind::Claude, &t), Evidence::ScreenIdle);

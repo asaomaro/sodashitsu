@@ -218,15 +218,7 @@ pub fn editable_composer(kind: Kind, screen: &Screen) -> bool {
             if empty {
                 return true;
             }
-            match footer(&lines[row + 1..]).as_slice() {
-                ["? for shortcuts"] => true,
-                [model] => codex_model_footer(model),
-                [model, controls] => {
-                    codex_footer(model, controls)
-                        || (codex_model_footer(model) && codex_warning(controls))
-                }
-                _ => false,
-            }
+            codex_footer_lines(&footer(&lines[row + 1..]), true)
         }
         Kind::Claude => {
             let Some(top) = lines[..row].iter().rposition(|line| rule(line)) else {
@@ -523,47 +515,28 @@ fn codex_prompt(s: &Screen) -> Option<usize> {
     if s.cursor.0 == 2 {
         if let Some(prompt) = s.lines.get(row).map(String::as_str) {
             let after = footer(&s.lines[row + 1..]);
-            let matched = match (prompt, after.as_slice()) {
-                ("›", ["? for shortcuts"]) => Some(row),
-                (p, ["? for shortcuts"]) if p.starts_with("› ") && s.dim_cursor_suffix => Some(row),
-                ("›", [model]) if codex_model_footer(model) => Some(row),
-                ("›", [model, controls]) if codex_footer(model, controls) => Some(row),
-                (p, [model])
-                    if p.starts_with("› ") && s.dim_cursor_suffix && codex_model_footer(model) =>
-                {
-                    Some(row)
-                }
-                (p, [model, controls])
-                    if p.starts_with("› ") && s.dim_cursor_suffix && codex_footer(model, controls) =>
-                {
-                    Some(row)
-                }
-                _ => None,
-            };
-            if matched.is_some() {
-                return matched;
+            let prompt_ok = prompt == "›" || (prompt.starts_with("› ") && s.dim_cursor_suffix);
+            if prompt_ok && codex_footer_lines(&after, false) {
+                return Some(row);
             }
         }
     }
     // Fallback for real Codex CLI when the hardware cursor is hidden/parked
     // (e.g. after server handoff replay or ratatui cursor parking): require an
-    // empty `›` prompt near the bottom followed by a genuine Codex model footer.
+    // empty `›` prompt (or default placeholder) near the bottom followed by a
+    // genuine Codex model footer.
     for (idx, line) in s
         .lines
         .iter()
         .enumerate()
         .filter(|(_, l)| !l.is_empty())
         .rev()
-        .take(6)
+        .take(8)
     {
-        if line == "›" {
+        let prompt_ok = line == "›" || (line.starts_with("› ") && s.dim_cursor_suffix);
+        if prompt_ok {
             let after = footer(&s.lines[idx + 1..]);
-            let ok = match after.as_slice() {
-                [model] => codex_model_footer(model),
-                [model, controls] => codex_footer(model, controls),
-                _ => false,
-            };
-            if ok {
+            if codex_footer_lines(&after, false) && !matches!(after.as_slice(), ["? for shortcuts"]) {
                 return Some(idx);
             }
         }
@@ -612,14 +585,54 @@ fn detect_codex_live(screen: &Screen) -> Option<Evidence> {
     }
     None
 }
-fn codex_footer(model: &str, controls: &str) -> bool {
-    let controls = controls.strip_prefix("← for agents · ").unwrap_or(controls);
-    codex_model_footer(model)
-        && controls
-            .strip_prefix("? for shortcuts")
-            .is_some_and(|suffix| {
-                suffix.is_empty() || codex_warning(suffix.trim_start_matches(' '))
-            })
+fn codex_controls(controls: &str) -> bool {
+    let controls = controls
+        .strip_prefix('←')
+        .map(str::trim_start)
+        .and_then(|rest| rest.strip_prefix("for agents · "))
+        .unwrap_or(controls);
+    controls
+        .strip_prefix("? for shortcuts")
+        .is_some_and(|suffix| {
+            suffix.is_empty() || codex_warning(suffix.trim_start_matches(' '))
+        })
+}
+
+fn codex_wrapped_model_continuation(line: &str) -> bool {
+    line.contains(" · ")
+        && !line.starts_with('←')
+        && !line.starts_with("? ")
+        && !line.contains("? for shortcuts")
+        && !line.contains("Press enter")
+        && !line.contains("f2 to view")
+}
+
+fn codex_footer_lines(after: &[&str], allow_warning_only: bool) -> bool {
+    if after.is_empty() || after.len() > 4 {
+        return false;
+    }
+    if after.len() == 1 {
+        return after[0] == "? for shortcuts" || codex_model_footer(after[0]);
+    }
+    let last = after[after.len() - 1];
+    let has_trailing_controls =
+        codex_controls(last) || (allow_warning_only && codex_warning(last));
+    let model_lines = if has_trailing_controls {
+        &after[..after.len() - 1]
+    } else {
+        after
+    };
+    if model_lines.is_empty() {
+        return false;
+    }
+    if model_lines[1..]
+        .iter()
+        .any(|line| !codex_wrapped_model_continuation(line))
+    {
+        return false;
+    }
+    let model = model_lines.join(" ");
+    codex_model_footer(&model)
 }
 
 fn codex_model_footer(model: &str) -> bool {
@@ -628,11 +641,13 @@ fn codex_model_footer(model: &str) -> bool {
         return false;
     }
     let profile = parts[0];
-    let profile_ok = if let Some((name, effort)) = profile.split_once(' ') {
+    let profile_ok = if let Some((name, effort)) = profile.rsplit_once(' ') {
         !name.is_empty()
+            && name.split_whitespace().count() <= 3
+            && name.bytes().any(|c| c.is_ascii_digit())
             && name
                 .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"._-:".contains(&c))
+                .all(|c| c.is_ascii_alphanumeric() || b"._-: ".contains(&c))
             && [
                 "default", "minimal", "none", "low", "medium", "high", "xhigh", "max",
             ]

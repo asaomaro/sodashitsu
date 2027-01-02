@@ -7,7 +7,6 @@ import ViewerTabView from "../components/ViewerTabView.vue";
 import { useViewerTabsStore } from "../store/viewerTabs.js";
 import { computed } from "vue";
 import NativeTabView from "../components/NativeTabView.vue";
-import TabBar from "../components/TabBar.vue";
 import TabWorkspace from "../components/TabWorkspace.vue";
 import TabViews from "../components/TabViews.vue";
 import PjFilesView from "../components/PjFilesView.vue";
@@ -53,7 +52,6 @@ function openProjectFolderDialog(): void {
 
 <template>
   <div class="base-screen">
-    <TabBar view-actions />
     <TabViews v-if="currentTab && !viewers.active" :tab="currentTab" />
     <div
       class="app-panes"

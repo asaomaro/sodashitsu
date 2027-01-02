@@ -347,13 +347,42 @@ function pjAppTabs(wsId: string) {
     (t) => t.workspaceId === wsId && t.nativeApp && t.nativeApp.extensionKey !== "builtin:workspace",
   );
 }
-function agentsForWorkspace(wsId: string) {
-  return agents.value.filter((a) => a.workspace?.id === wsId);
+function terminalTabsForWorkspace(wsId: string) {
+  const ws = session.workspaces.get(wsId);
+  if (!ws) return [];
+  return ws.tabIds
+    .map((id) => session.tabs.get(id))
+    .filter((t): t is NonNullable<typeof t> => !!t && !t.nativeApp)
+    .map((tab) => {
+      const states = [...session.panes.values()]
+        .filter((p) => p.tabId === tab.id)
+        .map((p) =>
+          p.agent === undefined
+            ? "unknown"
+            : displayStateFor(p.agent, seen.getSeenSeq(p.agent?.instanceId ?? "", p.agent?.serverSeenSeq ?? 0)),
+        );
+      return {
+        tab,
+        state: aggregate(states) as keyof typeof STATE_PRIORITY | null,
+      };
+    });
 }
-function openPjAgent(wsId: string, tabId: string, paneId: string): void {
+function openPjTerminalTab(wsId: string, tabId: string): void {
+  if (view.workspaceId !== wsId) {
+    focusWorkspace(wsId);
+  }
   setPjViewMode("terminal");
   if (view.screen !== "base") view.setScreen("base");
-  focusPane(paneId, tabId, wsId);
+  view.tabId = tabId;
+  void conn?.request("tab.focus", { tabId }).catch(() => undefined);
+}
+function openNewTerminalTab(wsId: string): void {
+  if (view.workspaceId !== wsId) {
+    focusWorkspace(wsId);
+  }
+  setPjViewMode("terminal");
+  if (view.screen !== "base") view.setScreen("base");
+  actions?.newTabInWorkspace(wsId);
 }
 function openPjAppTab(wsId: string, tabId: string): void {
   if (view.workspaceId !== wsId) {
@@ -1091,26 +1120,41 @@ watchDragInterrupt(view, () => {
               data-pj-band
               :data-pj-band-id="row.workspace.id"
             >
+              <div class="pj-band-row">
+                <button
+                  type="button"
+                  class="pj-band-btn pj-band-row-main"
+                  :class="{ 'pj-band-btn-active': isTerminalActive(row.workspace.id) }"
+                  data-pj-action="terminal"
+                  @click="openPjMode(row.workspace.id, 'terminal')"
+                >
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.2 6.8 8 4.5 9.8M8 9.8h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>端末</span>
+                </button>
+                <button
+                  type="button"
+                  class="pj-band-inline-add"
+                  data-pj-action="new-tab"
+                  title="新しい端末タブを追加"
+                  aria-label="新しい端末タブを追加"
+                  @click.stop="openNewTerminalTab(row.workspace.id)"
+                >
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+              </div>
               <button
+                v-for="t in terminalTabsForWorkspace(row.workspace.id)"
+                :key="t.tab.id"
                 type="button"
-                class="pj-band-btn"
-                :class="{ 'pj-band-btn-active': isTerminalActive(row.workspace.id) }"
-                data-pj-action="terminal"
-                @click="openPjMode(row.workspace.id, 'terminal')"
+                class="pj-band-btn pj-band-tab"
+                :class="{ 'pj-band-tab-active': isTerminalActive(row.workspace.id) && view.tabId === t.tab.id }"
+                :data-pj-tab="t.tab.id"
+                :title="t.tab.label"
+                @click="openPjTerminalTab(row.workspace.id, t.tab.id)"
+                @contextmenu="onPjAppContextMenu($event, t.tab.id)"
               >
-                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.2 6.8 8 4.5 9.8M8 9.8h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>端末</span>
-              </button>
-              <button
-                v-for="a in agentsForWorkspace(row.workspace.id)"
-                :key="a.pane.id"
-                type="button"
-                class="pj-band-btn pj-band-agent"
-                :data-agent-pane="a.pane.id"
-                :title="`${a.agent.name || a.agent.label}${a.model ? ' · ' + a.model : ''}`"
-                @click="openPjAgent(row.workspace.id, a.pane.tabId, a.pane.id)"
-              >
-                <StateIcon class="sidebar-state-icon" :state="a.state" />
-                <span class="pj-band-agent-label">{{ a.agent.name || a.agent.label }}</span>
+                <StateIcon class="sidebar-state-icon" :state="t.state" />
+                <span class="pj-band-tab-label">{{ t.tab.label }}</span>
+                <span v-if="t.tab.zoomedPaneId" class="pj-band-tab-zoom">Z</span>
               </button>
               <button
                 type="button"
@@ -1851,6 +1895,52 @@ watchDragInterrupt(view, () => {
   border-color: color-mix(in srgb, var(--soda-accent, #6070a1) 45%, transparent);
   color: var(--soda-fg, #f8f8f2);
   font-weight: 600;
+}
+.pj-band-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.pj-band-row-main {
+  flex: 1;
+  min-width: 0;
+}
+.pj-band-inline-add {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 60%, transparent);
+  cursor: pointer;
+}
+.pj-band-inline-add:hover {
+  background: var(--soda-menu-hover-bg, #343746);
+  color: var(--soda-fg, #f8f8f2);
+}
+.pj-band-tab {
+  padding-left: 20px;
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 74%, transparent);
+}
+.pj-band-tab-active {
+  background: color-mix(in srgb, var(--soda-accent, #6070a1) 16%, transparent);
+  color: var(--soda-fg, #f8f8f2);
+  font-weight: 600;
+}
+.pj-band-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.pj-band-tab-zoom {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.75;
 }
 .pj-band-add-app {
   color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 56%, transparent);
