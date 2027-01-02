@@ -12,6 +12,7 @@ import { paneNameOf, stateLabel,subagentCountLabel,subagentStateLabel,subagentMo
 import { analyticsSelected } from "./navigation.js";
 const UsageAnalytics = defineAsyncComponent(() => import("./UsageAnalytics.vue"));
 import StateIcon from "../components/StateIcon.vue";
+import AnalyticsHubNav from "../components/AnalyticsHubNav.vue";
 import AccountCard from "./AccountCard.vue";
 import { ConnectionKey } from "../injection.js";
 import { displayStateFor, useSeenStore } from "../store/seen.js";
@@ -278,8 +279,7 @@ const loading = computed(() => !usage.loaded && !usage.unsupported && !usage.fai
   >
     <header class="dash-head">
       <h2 class="dash-title">{{ analyticsSelected ? "エージェント利用分析" : "ダッシュボード" }}</h2>
-      <button type="button" :aria-pressed="!analyticsSelected" @click="analyticsSelected = false">状況一覧</button>
-      <button type="button" :aria-pressed="analyticsSelected" data-dash-analysis @click="analyticsSelected = true">利用分析</button>
+      <AnalyticsHubNav />
       <div v-if="!analyticsSelected" class="dash-tools">
         <label class="dash-tool">
           <span>並べ替え</span>

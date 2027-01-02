@@ -31,6 +31,7 @@ import StatuslineSettingsDialog from "./components/StatuslineSettingsDialog.vue"
 import SettingsDialog from "./components/SettingsDialog.vue";
 import PrefixIndicator from "./components/PrefixIndicator.vue";
 import ReconnectOverlay from "./components/ReconnectOverlay.vue";
+import ActivityRail from "./components/ActivityRail.vue";
 import Sidebar from "./components/Sidebar.vue";
 import SubagentListDialog from "./components/SubagentListDialog.vue";
 import Toast from "./components/Toast.vue";
@@ -81,7 +82,8 @@ const paneGapPx = computed(() => `${paneGapPxFor(settings.uiStyle, settings.pane
   <div v-else class="app-shell" :style="{ '--soda-pane-gap': paneGapPx }">
     <MobileShell v-if="isMobile" />
     <div v-else class="app-desktop">
-      <Sidebar />
+      <ActivityRail />
+      <Sidebar v-show="view.screen === 'base' || view.screen === 'graph'" />
       <!-- 主な領域。画面の一覧（`screens/screens.ts`）から作った画面を重ねて置き、見えているのは `view.screen` の 1 つだけ。見えない画面は、**大きさを保ったまま** `visibility: hidden` と
            `inert` で見えなくするだけ（`display: none`・`v-show`・`v-if` は使わない。基本画面の pane の箱が 0×0 になると、`client.view` が 1×1 を申告して全部の PTY が縮む。D11） -->
       <div class="app-main">

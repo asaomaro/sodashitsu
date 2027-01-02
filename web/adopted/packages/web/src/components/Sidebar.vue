@@ -22,7 +22,6 @@ import StateIcon from "./StateIcon.vue";
 import DragPreview from "./DragPreview.vue";
 import MachineHeader from "./MachineHeader.vue";
 import MachineRows from "./MachineRows.vue";
-import ScreenSwitcher from "./ScreenSwitcher.vue";
 import { useGraphSpacesStore } from "../store/graphSpaces.js";
 import { useUiStyle } from "../composables/useUiStyle.js";
 import { useNormalMachinesStore } from "../store/normalMachines.js";
@@ -927,8 +926,7 @@ watchDragInterrupt(view, () => {
         <template v-else>session: {{ sessionLabel }} ⇄</template>
       </button>
     </div>
-    <!-- 画面の切り替え（基本画面・グラフ。20261008-graph-first）。session の下・workspace の一覧の上 -->
-    <ScreenSwitcher />
+    <!-- ScreenSwitcher は ActivityRail へ統合済み -->
     <div ref="sectionsEl" class="sidebar-sections" :class="{ 'sidebar-sections-split': showSectionDivider }">
     <section
       ref="spacesEl"
@@ -940,7 +938,7 @@ watchDragInterrupt(view, () => {
       <div v-if="!view.sidebarCollapsed" class="sidebar-section-header">
         <button data-assistant-feature type="button" ref="spacesToggleEl" class="sidebar-btn sidebar-section-toggle" :aria-expanded="!spacesFolded" :aria-label="spacesFolded ? `spaces（${spacesCount} 件）` : undefined" aria-controls="sidebar-spaces-body" @click="view.toggleSectionCollapsed('spaces')" @keydown="onButtonKeydown">
           <span class="sidebar-section-mark" aria-hidden="true">{{ spacesFolded ? "▸" : "▾" }}</span>
-          <span class="sidebar-section-title">spaces</span>
+          <span class="sidebar-section-title">PJ</span>
           <span v-if="spacesFolded" class="sidebar-section-count">{{ spacesCount }}</span>
         </button>
         <button data-assistant-feature v-if="!spacesFolded" type="button" class="sidebar-btn sidebar-sort-btn" :aria-label="`並び順: ${WORKSPACE_SORT_LABEL[view.workspaceSort]}（押すと切り替え）`" @click="view.toggleWorkspaceSort()" @keydown="onButtonKeydown">

@@ -1,0 +1,299 @@
+<script setup lang="ts">
+import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
+import { badgeText } from "@sodashitsu/client-core";
+import { ActionDispatcherKey, LocalClientFactoryKey } from "../injection.js";
+import { analyticsSelected } from "../dashboard/navigation.js";
+import { useNotificationsStore } from "../store/notifications.js";
+import { useViewStore } from "../store/view.js";
+import ThemeModeToggle from "./ThemeModeToggle.vue";
+
+const view = useViewStore();
+const actions = inject(ActionDispatcherKey, null);
+const notifications = useNotificationsStore();
+const factory = inject(LocalClientFactoryKey, null);
+
+const pendingPairings = ref(0);
+const local = factory?.(() => void refreshPending());
+let timer: ReturnType<typeof setInterval> | undefined;
+
+async function refreshPending(): Promise<void> {
+  try {
+    if (local) {
+      pendingPairings.value = (await local.request("machine.pairing_requests", {})).requests.length;
+    }
+  } catch {
+    pendingPairings.value = 0;
+  }
+}
+
+onMounted(() => {
+  local?.start();
+  timer = setInterval(() => void refreshPending(), 5000);
+});
+onBeforeUnmount(() => {
+  local?.stop();
+  if (timer) clearInterval(timer);
+});
+
+const isAnalyticsHub = computed(() =>
+  view.screen === "dashboard" || view.screen === "resources" || view.screen === "history",
+);
+const notifyCount = computed(() => notifications.historyCount);
+const notifyBadge = computed(() => badgeText(notifyCount.value));
+const pairingBadge = computed(() => badgeText(pendingPairings.value));
+
+function onClickProjects(): void {
+  if (view.screen === "base") {
+    actions?.run({ type: "toggleSidebar" });
+  } else {
+    view.setScreen("base");
+  }
+}
+
+function openAnalyticsHub(): void {
+  if (!isAnalyticsHub.value) {
+    view.setScreen("dashboard");
+  }
+}
+
+function openNotifications(): void {
+  view.openDialogWithContext({ kind: "notificationHistory", opener: "bell" });
+}
+
+function openSettings(): void {
+  view.openDialogWithContext({ kind: "settings" });
+}
+</script>
+
+<template>
+  <nav class="activity-rail" data-activity-rail aria-label="操舵室ナビゲーション">
+    <div class="rail-group">
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'base' }"
+        data-screen-id="base"
+        :aria-pressed="view.screen === 'base'"
+        title="PJ・端末（再クリックでサイドバー開閉）"
+        aria-label="PJ・端末"
+        @click="onClickProjects"
+      >
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l1.6 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        </svg>
+        <span class="rail-label">PJ</span>
+      </button>
+
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'graph' }"
+        data-screen-id="graph"
+        :aria-pressed="view.screen === 'graph'"
+        title="グラフ"
+        aria-label="グラフ"
+        @click="analyticsSelected = false; view.setScreen('graph')"
+      >
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <circle cx="5" cy="5.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <circle cx="15" cy="5.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <circle cx="10" cy="14.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M7 6.3 12.8 6.3M6.2 7.5 8.9 12.5M13.8 7.5 11.1 12.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">グラフ</span>
+      </button>
+
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'schedule' }"
+        data-screen-id="schedule"
+        :aria-pressed="view.screen === 'schedule'"
+        title="処理の予約"
+        aria-label="予約"
+        @click="view.setScreen('schedule')"
+      >
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <rect x="3" y="4" width="14" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M6.5 2.5v3M13.5 2.5v3M3 8h14M7 11.5h2.5M7 14h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">予約</span>
+      </button>
+
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': isAnalyticsHub }"
+        data-screen-id="dashboard"
+        data-usage-analytics
+        :aria-pressed="isAnalyticsHub"
+        title="分析・状況（状況一覧 / 利用分析 / リソース / 履歴）"
+        aria-label="分析・状況"
+        @click="openAnalyticsHub"
+      >
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <path d="M4 15.5V10M8.5 15.5V6.5M13 15.5V9M16.5 15.5V4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">分析</span>
+      </button>
+
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'connections' }"
+        data-screen-id="connections"
+        :aria-pressed="view.screen === 'connections'"
+        :title="pendingPairings ? `外部接続（承認待ち ${pendingPairings} 件）` : '外部接続'"
+        :aria-label="pendingPairings ? `外部接続（承認待ち ${pendingPairings} 件）` : '外部接続'"
+        @click="view.setScreen('connections')"
+      >
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <circle cx="10" cy="10" r="6.8" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M3.5 10h13M10 3.3c1.8 2 2.7 4.2 2.7 6.7S11.8 14.7 10 16.7c-1.8-2-2.7-4.2-2.7-6.7S8.2 5.3 10 3.3Z" fill="none" stroke="currentColor" stroke-width="1.3" />
+        </svg>
+        <span class="rail-label">接続</span>
+        <span v-if="pairingBadge" class="rail-badge rail-badge-warn" aria-hidden="true">{{ pairingBadge }}</span>
+      </button>
+    </div>
+
+    <div class="rail-group rail-bottom">
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        data-notification-bell
+        :title="notifyCount > 0 ? `通知一覧（${notifyCount} 件）` : '通知一覧'"
+        :aria-label="notifyCount > 0 ? `通知一覧（${notifyCount} 件）` : '通知一覧'"
+        aria-haspopup="dialog"
+        @click="openNotifications"
+      >
+        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
+          <path d="M10 2.5a4.5 4.5 0 0 0-4.5 4.5v2.4c0 .6-.2 1.2-.6 1.6l-1.3 1.5a.7.7 0 0 0 .5 1.1h11.8a.7.7 0 0 0 .5-1.1l-1.3-1.5c-.4-.4-.6-1-.6-1.6V7A4.5 4.5 0 0 0 10 2.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M8 15.8a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">通知</span>
+        <span v-if="notifyBadge" class="rail-badge" aria-hidden="true">{{ notifyBadge }}</span>
+      </button>
+
+      <div class="rail-theme-wrap">
+        <ThemeModeToggle variant="sidebar" />
+      </div>
+
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        data-rail-settings
+        title="設定"
+        aria-label="設定"
+        aria-haspopup="dialog"
+        @click="openSettings"
+      >
+        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
+          <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M10 3v1.8M10 15.2V17M3 10h1.8M15.2 10H17M5.1 5.1l1.3 1.3M13.6 13.6l1.3 1.3M14.9 5.1l-1.3 1.3M6.4 13.6l-1.3 1.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">設定</span>
+      </button>
+    </div>
+  </nav>
+</template>
+
+<style scoped>
+.activity-rail {
+  width: 56px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 88%, var(--soda-bg, #1e1f29));
+  border-right: 1px solid var(--soda-menu-border, #44475a);
+  user-select: none;
+  z-index: 4;
+}
+.rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+.rail-btn {
+  position: relative;
+  width: 44px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 68%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  font: inherit;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.rail-btn:hover {
+  background: var(--soda-menu-hover-bg, #343746);
+  color: var(--soda-fg, #f8f8f2);
+}
+.rail-btn:focus-visible {
+  outline: 2px solid var(--soda-accent, #6070a1);
+  outline-offset: 2px;
+}
+.rail-btn-active {
+  background: color-mix(in srgb, var(--soda-accent, #6070a1) 20%, var(--soda-menu-bg, #282a36));
+  border-color: color-mix(in srgb, var(--soda-accent, #6070a1) 50%, var(--soda-menu-border, #44475a));
+  color: var(--soda-fg, #f8f8f2);
+}
+.rail-btn-active::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--soda-accent, #6070a1);
+}
+.rail-label {
+  font-size: 9.5px;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+.rail-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--soda-accent, #6070a1);
+  color: var(--soda-accent-fg, #f8f8f2);
+  font-size: 9.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+.rail-badge-warn {
+  background: var(--soda-warn-fg, #e3b85f);
+  color: #111;
+}
+.rail-theme-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+</style>
