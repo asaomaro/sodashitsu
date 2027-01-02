@@ -10,13 +10,13 @@ import NativeTabView from "../components/NativeTabView.vue";
 import TabBar from "../components/TabBar.vue";
 import TabWorkspace from "../components/TabWorkspace.vue";
 import TabViews from "../components/TabViews.vue";
-import WorkspaceView from "../components/WorkspaceView.vue";
+import PjFilesView from "../components/PjFilesView.vue";
+import PjGitView from "../components/PjGitView.vue";
 import { useMachinesStore } from "../store/machines.js";
 import { useNormalSessionStore } from "../store/normalSession.js";
 import { useSettingsStore } from "../store/settings.js";
 import { useViewStore } from "../store/view.js";
 import {
-  pjGitSubView,
   pjSplitView,
   pjViewMode,
   setPjViewMode,
@@ -111,10 +111,6 @@ function openProjectFolderDialog(): void {
             <small v-if="currentWorkspace?.projectDir" class="pj-feature-dir">{{ currentWorkspace.projectDir }}</small>
           </div>
           <div class="pj-feature-controls">
-            <div v-if="pjViewMode === 'git'" class="pj-seg" role="group" aria-label="Git 表示切替">
-              <button type="button" :aria-pressed="pjGitSubView === 'git-diff'" @click="pjGitSubView = 'git-diff'">変更差分</button>
-              <button type="button" :aria-pressed="pjGitSubView === 'git-graph'" @click="pjGitSubView = 'git-graph'">履歴グラフ</button>
-            </div>
             <button type="button" class="pj-ctrl-btn" :aria-pressed="pjSplitView" @click="togglePjSplitView">
               {{ pjSplitView ? "全幅表示" : "端末と並べる" }}
             </button>
@@ -128,21 +124,17 @@ function openProjectFolderDialog(): void {
           <button type="button" class="pj-ctrl-btn pj-ctrl-primary" @click="openProjectFolderDialog">PJ フォルダを設定する</button>
         </div>
         <div v-else class="pj-feature-body">
-          <WorkspaceView
+          <PjFilesView
             v-if="pjViewMode === 'files'"
             :key="`pj-files:${view.workspaceId}:${currentWorkspace.projectDir}`"
             :workspace-id="view.workspaceId"
-            :tab-id="currentTab?.id ?? view.workspaceId"
-            kind="development"
-            standalone
+            :project-dir="currentWorkspace.projectDir"
           />
-          <WorkspaceView
+          <PjGitView
             v-else
-            :key="`pj-git:${pjGitSubView}:${view.workspaceId}:${currentWorkspace.projectDir}`"
+            :key="`pj-git:${view.workspaceId}:${currentWorkspace.projectDir}`"
             :workspace-id="view.workspaceId"
-            :tab-id="currentTab?.id ?? view.workspaceId"
-            :kind="pjGitSubView"
-            standalone
+            :project-dir="currentWorkspace.projectDir"
           />
         </div>
       </section>

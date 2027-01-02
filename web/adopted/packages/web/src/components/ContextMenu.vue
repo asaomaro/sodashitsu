@@ -401,12 +401,6 @@ const items = computed<MenuItem[]>(() => {
     // その間は `prefix+G` から始められるようにしてある（decisions.md D3）。
     const ws = session.workspaces.get(target.workspaceId);
     const isGit = ws?.git != null;
-    // 所属は項目で見る（worktree の子の行でも、操作は項目の全体に働く）。
-    const currentGroupId = itemGroupIdOf(session, target.workspaceId);
-    const inGroup = currentGroupId !== null;
-    // 移し先に選べるグループがあるか（所属ありのときは今のグループを除く）。
-    const hasOtherGroup =
-      session.groups.size - (inGroup && session.groups.has(currentGroupId) ? 1 : 0) > 0;
     return [
       { label: "名前の変更", run: () => actions.renameWorkspaceById(target.workspaceId) },
       { label: "PJフォルダを設定…", run: () => actions.setProjectFolder(target.workspaceId) },
@@ -417,27 +411,6 @@ const items = computed<MenuItem[]>(() => {
             { label: "worktree を開く…", run: () => actions.openWorktree(target.workspaceId) },
           ]
         : []),
-      // 20260923-workspace-grouping（herdr に前例が無い独自拡張）。項目の並びは design「画面」のとおり
-      // （所属なし: 追加・新規／所属あり: 移す・外す・新規）。
-      ...(inGroup
-        ? [
-            ...(hasOtherGroup
-              ? [
-                  {
-                    label: "別のグループへ移す…",
-                    run: () => actions.openGroupPicker(target.workspaceId),
-                  },
-                ]
-              : []),
-            {
-              label: "グループから外す",
-              run: () => actions.removeWorkspaceFromGroup(target.workspaceId),
-            },
-          ]
-        : hasOtherGroup
-          ? [{ label: "グループへ追加…", run: () => actions.openGroupPicker(target.workspaceId) }]
-          : []),
-      // モダンの配置では、グループは「新規」のメニューから作る（20261008-ui-style AC16）。
     ];
   }
   if (target.kind === "group") {
@@ -538,50 +511,19 @@ const items = computed<MenuItem[]>(() => {
     return out;
   }
   if (target.kind === "graphFrame") {
-    const info = graphSpaces.infoMap.get(target.workspaceId);
-    const inWorktreeGroup = info?.parentId != null; // worktree グループの中の workspace だけを移す操作は出さない
-    const groupId = itemGroupIdOf(session, target.workspaceId);
     return [
       {
         label: "pane を足す",
         run: () => graphSpaces.requestCommand("addPane", target.workspaceId),
       },
-      ...(inWorktreeGroup
-        ? []
-        : [
-            {
-              label: "別のグループへ移す…",
-              run: () => actions.openGroupPicker(target.workspaceId),
-            },
-            ...(groupId !== null
-              ? [
-                  {
-                    label: "グループから外す",
-                    run: () => void actions.moveItemToGroup(target.workspaceId, null),
-                  },
-                ]
-              : []),
-          ]),
       {
-        label: "workspace を閉じる",
+        label: "PJ を閉じる",
         run: () => closeFromGraph({ type: "workspace", id: target.workspaceId }),
       },
     ];
   }
   if (target.kind === "graphGroupFrame") {
-    // worktree グループの外側の囲いの見出し（PR4 T15b）。ひとかたまりで動く（中の workspace だけを移す操作は出さない）。
-    const groupId = itemGroupIdOf(session, target.workspaceId);
-    return [
-      { label: "別のグループへ移す…", run: () => actions.openGroupPicker(target.workspaceId) },
-      ...(groupId !== null
-        ? [
-            {
-              label: "グループから外す",
-              run: () => void actions.moveItemToGroup(target.workspaceId, null),
-            },
-          ]
-        : []),
-    ];
+    return [];
   }
   if (target.kind === "ungrouped") {
     // 「グループなし」の見出し（追補 01 B）：名前の変更・削除は無い。並べ替えは `item.move_by` が要るので、`layout` の無い古いサーバには何も出さない
@@ -594,23 +536,18 @@ const items = computed<MenuItem[]>(() => {
       : [];
   }
   if (target.kind === "new") {
-    // サイドバーの「新規」（モダンの配置。20261008-ui-style AC15）。どれも今ある操作を呼ぶだけ（新しい操作は作らない）。
     const workspaceId = view.workspaceId;
     const hasWorkspace = session.workspaces.size > 0 && workspaceId !== null;
     return [
-      { label: "workspace", run: () => actions.run({ type: "newWorkspace" }) },
-      // 基本画面の「分割」の既定（`split_vertical`＝右へ）と同じ。グラフの画面では、見えない基本画面を変えるので出さない。
+      { label: "新規 PJ", run: () => actions.run({ type: "newWorkspace" }) },
       ...(view.screen === "base"
         ? [
             {
-              label: "pane",
+              label: "新規ペイン",
               run: () => actions.run({ type: "split", dir: "right" }),
-              ...(!hasWorkspace ? { disabledReason: "ワークスペースがありません" } : {}),
+              ...(!hasWorkspace ? { disabledReason: "PJ がありません" } : {}),
             },
           ]
-        : []),
-      ...(hasWorkspace
-        ? [{ label: "グループ…", run: () => actions.createGroupForWorkspace(workspaceId) }]
         : []),
     ];
   }

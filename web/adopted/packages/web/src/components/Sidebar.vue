@@ -321,6 +321,14 @@ function pjAppTabs(wsId: string) {
     (t) => t.workspaceId === wsId && t.nativeApp && t.nativeApp.extensionKey !== "builtin:workspace",
   );
 }
+function agentsForWorkspace(wsId: string) {
+  return agents.value.filter((a) => a.workspace?.id === wsId);
+}
+function openPjAgent(wsId: string, tabId: string, paneId: string): void {
+  setPjViewMode("terminal");
+  if (view.screen !== "base") view.setScreen("base");
+  focusPane(paneId, tabId, wsId);
+}
 function openPjAppTab(wsId: string, tabId: string): void {
   if (view.workspaceId !== wsId) {
     focusWorkspace(wsId);
@@ -944,13 +952,12 @@ watchDragInterrupt(view, () => {
       </button>
     </div>
     <!-- ScreenSwitcher は ActivityRail へ統合済み -->
-    <div ref="sectionsEl" class="sidebar-sections" :class="{ 'sidebar-sections-split': showSectionDivider }">
+    <div ref="sectionsEl" class="sidebar-sections">
     <section
       ref="spacesEl"
-      class="sidebar-spaces"
-      :class="{ 'sidebar-section-folded': spacesFolded, 'sidebar-section-fill': agentsFolded && !spacesFolded }"
-      :style="sectionFlex?.spaces"
-      aria-label="spaces"
+      class="sidebar-spaces sidebar-section-fill"
+      :class="{ 'sidebar-section-folded': spacesFolded }"
+      aria-label="PJ"
     >
       <div v-if="!view.sidebarCollapsed" class="sidebar-section-header">
         <button data-assistant-feature type="button" ref="spacesToggleEl" class="sidebar-btn sidebar-section-toggle" :aria-expanded="!spacesFolded" :aria-label="spacesFolded ? `spaces（${spacesCount} 件）` : undefined" aria-controls="sidebar-spaces-body" @click="view.toggleSectionCollapsed('spaces')" @keydown="onButtonKeydown">
@@ -1075,6 +1082,18 @@ watchDragInterrupt(view, () => {
                 <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.2 6.8 8 4.5 9.8M8 9.8h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>端末</span>
               </button>
               <button
+                v-for="a in agentsForWorkspace(row.workspace.id)"
+                :key="a.pane.id"
+                type="button"
+                class="pj-band-btn pj-band-agent"
+                :data-agent-pane="a.pane.id"
+                :title="`${a.agent.name || a.agent.label}${a.model ? ' · ' + a.model : ''}`"
+                @click="openPjAgent(row.workspace.id, a.pane.tabId, a.pane.id)"
+              >
+                <StateIcon class="sidebar-state-icon" :state="a.state" />
+                <span class="pj-band-agent-label">{{ a.agent.name || a.agent.label }}</span>
+              </button>
+              <button
                 type="button"
                 class="pj-band-btn"
                 :class="{ 'pj-band-btn-active': row.isCurrent && view.screen === 'base' && pjViewMode === 'files' }"
@@ -1111,91 +1130,6 @@ watchDragInterrupt(view, () => {
       </div>
 
 
-    </section>
-
-    <div
-      v-if="showSectionDivider"
-      ref="sectionDividerEl"
-      class="sidebar-section-divider resize-handle resize-handle-y"
-      :class="{ 'resize-handle-active': sectionDrag.dragging.value }"
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="spaces と agents の境目"
-      :aria-valuenow="sectionPercent"
-      aria-valuemin="0"
-      aria-valuemax="100"
-      tabindex="0"
-      @pointerdown="sectionDrag.onPointerDown"
-      @pointermove="sectionDrag.onPointerMove"
-      @pointerup="sectionDrag.onPointerEnd"
-      @pointercancel="sectionDrag.onPointerEnd"
-      @lostpointercapture="sectionDrag.onPointerEnd"
-      @keydown="onSectionDividerKeydown"
-    />
-
-    <section
-      ref="agentsEl"
-      class="sidebar-agents"
-      :class="{ 'sidebar-section-folded': agentsFolded, 'sidebar-section-fill': spacesFolded && !agentsFolded }"
-      :style="sectionFlex?.agents"
-      aria-label="agents"
-    >
-      <div v-if="!view.sidebarCollapsed" class="sidebar-section-header">
-        <button data-assistant-feature type="button" ref="agentsToggleEl" class="sidebar-btn sidebar-section-toggle" :aria-expanded="!agentsFolded" :aria-label="agentsFolded ? `agents（${agents.length} 件${agentsBlocked ? '・入力待ちあり' : ''}）` : undefined" aria-controls="sidebar-agents-body" @click="view.toggleSectionCollapsed('agents')" @keydown="onButtonKeydown">
-          <span class="sidebar-section-mark" aria-hidden="true">{{ agentsFolded ? "▸" : "▾" }}</span>
-          <span class="sidebar-section-title">agents</span>
-          <template v-if="agentsFolded">
-            <span class="sidebar-section-count">{{ agents.length }}</span>
-            <StateIcon v-if="agentsBlocked" class="sidebar-state-icon" state="blocked" />
-          </template>
-        </button>
-        <button data-assistant-feature v-if="!agentsFolded" type="button" class="sidebar-btn sidebar-sort-btn" :aria-label="`並び順: ${AGENT_SORT_LABEL[view.agentSort]}（押すと切り替え）`" @click="view.toggleAgentSort()" @keydown="onButtonKeydown">
-          {{ AGENT_SORT_LABEL[view.agentSort] }}
-        </button>
-      </div>
-      <div id="sidebar-agents-body" class="sidebar-section-body">
-      <!-- `tabindex="-1"` と `data-agent-pane` は、一覧のダイアログを閉じたときのフォーカスの戻り先（ボタンが無ければ行。20261004-subagent-display）。Tab の順には入れない。 -->
-      <template v-for="{ pane, workspace, state, lines, agent, model,modelTitle } in agents" :key="pane.id">
-      <div class="sidebar-row" :title="`${agent.name || agent.label}${model ? ` ${model}` : ''} · ${subagentStatus(agent)}${modelTitle&&modelTitle!==model?` · ${modelTitle}`:''}`" tabindex="-1" :data-agent-pane="pane.id" @click="focusPane(pane.id, pane.tabId, workspace?.id ?? '')">
-        <!-- 畳んだサイドバーは今までどおり状態の印だけ（20260927-sidebar-row-tokens）。 -->
-        <ShortcutNumber :number="agentNumbers.get(pane.id)" target="agent" />
-        <div v-if="view.sidebarCollapsed" class="sidebar-row-line1">
-          <StateIcon class="sidebar-state-icon" :state="state" />
-        </div>
-        <template v-else>
-          <div v-for="(line, i) in lines" :key="i" :class="i === 0 ? 'sidebar-row-line1' : 'sidebar-row-line2'">
-            <template v-for="(t, j) in line" :key="j">
-              <StateIcon v-if="t.kind === 'state_icon'" class="sidebar-state-icon" :state="state" :style="tokenStyleAttr(t.style)" />
-              <span v-else-if="t.kind === 'text'" v-bind="textTokenAttrs(t, i)">{{ t.text }}</span>
-            </template>
-            <!-- 子の開閉は1行目の右端。 -->
-            <button data-assistant-feature
-              v-if="i === 0 && (subagentCount(agent) > 0 || agent.subagents?.countIncomplete)"
-              type="button"
-              class="sidebar-subagent-btn"
-              :data-subagent-pane="pane.id"
-              :aria-label="`${subagentCountLabel(agent.subagents)}を${subagentsExpanded(agent) ? '折りたたむ' : '展開'}`"
-              :aria-expanded="subagentsExpanded(agent)"
-              :aria-controls="`sidebar-subagents-${pane.id}`"
-              @pointerdown.stop
-              @click.stop="toggleSubagents(agent)"
-              @keydown="onButtonKeydown"
-            >
-              <span class="sidebar-subagent-icon" :class="{'is-expanded':subagentsExpanded(agent)}" aria-hidden="true">▸</span>
-              <span v-if="!subagentsExpanded(agent)" class="sidebar-subagent-count" aria-hidden="true">{{ subagentCount(agent) }}{{ agent.subagents?.countIncomplete ? "+" : "" }}</span>
-            </button>
-          </div>
-        </template>
-      </div>
-      <div v-if="!view.sidebarCollapsed && (subagentCount(agent)>0 || agent.subagents?.countIncomplete) && subagentsExpanded(agent)" :id="`sidebar-subagents-${pane.id}`" class="sidebar-subagents" role="group" :aria-label="`${agent.label} のサブエージェント`">
-        <div v-for="child in agent.subagents!.items.slice(0,64)" :key="child.id" class="sidebar-row sidebar-subagent-row" :data-subagent-id="child.id" :title="childTitle(child)"  :role="child.canRequestTranscript ? 'button' : undefined" :tabindex="child.canRequestTranscript ? 0 : undefined" :aria-label="child.canRequestTranscript ? `${childSession(child)}の会話を開く` : childSession(child)" @click.stop="child.canRequestTranscript && childConversation.open(pane.id,child.id)" @keydown.enter.stop.prevent="child.canRequestTranscript && childConversation.open(pane.id,child.id)" @keydown.space.stop.prevent="child.canRequestTranscript && childConversation.open(pane.id,child.id)">
-          <div class="sidebar-row-line1"><StateIcon class="sidebar-state-icon sidebar-subagent-status" variant="subagent" :state="child.state ?? 'unknown'" /><span class="sidebar-label">{{ childSession(child) }}{{ child.background ? '（バックグラウンド）' : '' }}</span></div>
-          <div v-if="childModel(child)" class="sidebar-row-line2 sidebar-label">{{ childModel(child) }}</div>
-        </div>
-        <div v-if="subagentsMoreLabel({...agent.subagents!,items:agent.subagents!.items.slice(0,64)})" class="sidebar-subagent-more">{{ subagentsMoreLabel({...agent.subagents!,items:agent.subagents!.items.slice(0,64)}) }}</div>
-      </div>
-      </template>
-      </div>
     </section>
     </div>
 
@@ -1860,9 +1794,14 @@ watchDragInterrupt(view, () => {
   color: var(--soda-fg, #f8f8f2);
   font-weight: 600;
 }
-.pj-band-app span:last-child {
+.pj-band-app span:last-child,
+.pj-band-agent-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.pj-band-agent {
+  padding-left: 18px;
+  font-size: 11.5px;
 }
 </style>

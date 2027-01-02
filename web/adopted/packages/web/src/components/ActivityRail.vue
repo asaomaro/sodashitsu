@@ -48,6 +48,15 @@ const blockedAgentCount = computed(() => {
   return n;
 });
 
+const activeAgentCount = computed(() => {
+  let n = 0;
+  for (const pane of session.panes.values()) {
+    if (pane.agent) n++;
+  }
+  return n;
+});
+const agentBadge = computed(() => badgeText(activeAgentCount.value));
+
 const inboxCount = computed(
   () => blockedAgentCount.value + pendingPairings.value + notifications.historyCount,
 );
@@ -75,9 +84,10 @@ function onClickInbox(): void {
   }
 }
 
-function switchScreen(id: "graph" | "schedule" | "dashboard" | "connections"): void {
+function switchScreen(id: "agents" | "graph" | "schedule" | "dashboard" | "connections"): void {
   closeInboxDrawer();
   if (id === "graph") analyticsSelected.value = false;
+  if (id === "dashboard") analyticsSelected.value = true;
   view.setScreen(id);
 }
 
@@ -124,6 +134,25 @@ function openSettings(): void {
           <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l1.6 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
         </svg>
         <span class="rail-label">PJ</span>
+      </button>
+
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'agents' }"
+        data-screen-id="agents"
+        :aria-pressed="view.screen === 'agents'"
+        :title="activeAgentCount > 0 ? `エージェント一覧（${activeAgentCount} 件）` : 'エージェント一覧'"
+        :aria-label="activeAgentCount > 0 ? `エージェント一覧（${activeAgentCount} 件）` : 'エージェント一覧'"
+        @click="switchScreen('agents')"
+      >
+        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
+          <rect x="4" y="6" width="12" height="9" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M10 3v3M7.5 10.5h.01M12.5 10.5h.01M7.5 13h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">AI</span>
+        <span v-if="agentBadge" class="rail-badge" aria-hidden="true">{{ agentBadge }}</span>
       </button>
 
       <button
