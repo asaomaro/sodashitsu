@@ -52,7 +52,7 @@ function openProjectFolderDialog(): void {
 
 <template>
   <div class="base-screen">
-    <TabViews v-if="currentTab && !viewers.active" :tab="currentTab" />
+    <TabViews v-if="currentTab && !viewers.active && (!pjOverlayActive || pjSplitView)" :tab="currentTab" />
     <div
       class="app-panes"
       :class="{
