@@ -4,12 +4,17 @@ import { badgeText } from "@sodashitsu/client-core";
 import { ActionDispatcherKey, LocalClientFactoryKey } from "../injection.js";
 import { analyticsSelected } from "../dashboard/navigation.js";
 import { useNotificationsStore } from "../store/notifications.js";
+import { useNormalSessionStore } from "../store/normalSession.js";
+import { useSeenStore, displayStateFor } from "../store/seen.js";
 import { useViewStore } from "../store/view.js";
+import { closeInboxDrawer, inboxDrawerOpen, toggleInboxDrawer } from "../store/pjPanel.js";
 import ThemeModeToggle from "./ThemeModeToggle.vue";
 
 const view = useViewStore();
 const actions = inject(ActionDispatcherKey, null);
 const notifications = useNotificationsStore();
+const session = useNormalSessionStore();
+const seen = useSeenStore();
 const factory = inject(LocalClientFactoryKey, null);
 
 const pendingPairings = ref(0);
@@ -35,12 +40,23 @@ onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
 });
 
-const isAnalyticsHub = computed(() =>
-  view.screen === "dashboard" || view.screen === "resources" || view.screen === "history",
+const blockedAgentCount = computed(() => {
+  let n = 0;
+  for (const pane of session.panes.values()) {
+    if (pane.agent && displayStateFor(pane.agent, seen.getSeenSeq(pane.agent.instanceId, pane.agent.serverSeenSeq)) === "blocked") n++;
+  }
+  return n;
+});
+
+const inboxCount = computed(
+  () => blockedAgentCount.value + pendingPairings.value + notifications.historyCount,
 );
-const notifyCount = computed(() => notifications.historyCount);
-const notifyBadge = computed(() => badgeText(notifyCount.value));
+const inboxBadge = computed(() => badgeText(inboxCount.value));
 const pairingBadge = computed(() => badgeText(pendingPairings.value));
+
+const isAnalyticsHub = computed(
+  () => view.screen === "dashboard" || view.screen === "resources" || view.screen === "history",
+);
 
 function onClickProjects(): void {
   if (view.screen === "base") {
@@ -50,14 +66,19 @@ function onClickProjects(): void {
   }
 }
 
-function openAnalyticsHub(): void {
-  if (!isAnalyticsHub.value) {
-    view.setScreen("dashboard");
+function onClickInbox(): void {
+  if (view.screen === "base" || view.screen === "graph") {
+    toggleInboxDrawer();
+  } else {
+    closeInboxDrawer();
+    view.setScreen("inbox");
   }
 }
 
-function openNotifications(): void {
-  view.openDialogWithContext({ kind: "notificationHistory", opener: "bell" });
+function switchScreen(id: "graph" | "schedule" | "dashboard" | "connections"): void {
+  closeInboxDrawer();
+  if (id === "graph") analyticsSelected.value = false;
+  view.setScreen(id);
 }
 
 function openSettings(): void {
@@ -68,6 +89,26 @@ function openSettings(): void {
 <template>
   <nav class="activity-rail" data-activity-rail aria-label="操舵室ナビゲーション">
     <div class="rail-group">
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'inbox' || inboxDrawerOpen }"
+        data-screen-id="inbox"
+        data-notification-bell
+        :aria-pressed="view.screen === 'inbox' || inboxDrawerOpen"
+        :title="inboxCount > 0 ? `要対応インボックス（${inboxCount} 件）` : '要対応インボックス'"
+        :aria-label="inboxCount > 0 ? `要対応インボックス（${inboxCount} 件）` : '要対応インボックス'"
+        @click="onClickInbox"
+      >
+        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
+          <path d="M10 2.5a4.5 4.5 0 0 0-4.5 4.5v2.4c0 .6-.2 1.2-.6 1.6l-1.3 1.5a.7.7 0 0 0 .5 1.1h11.8a.7.7 0 0 0 .5-1.1l-1.3-1.5c-.4-.4-.6-1-.6-1.6V7A4.5 4.5 0 0 0 10 2.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M8 15.8a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">要対応</span>
+        <span v-if="inboxBadge" class="rail-badge" :class="{ 'rail-badge-warn': blockedAgentCount > 0 || pendingPairings > 0 }" aria-hidden="true">{{ inboxBadge }}</span>
+      </button>
+
       <button
         data-assistant-feature
         type="button"
@@ -94,7 +135,7 @@ function openSettings(): void {
         :aria-pressed="view.screen === 'graph'"
         title="グラフ"
         aria-label="グラフ"
-        @click="analyticsSelected = false; view.setScreen('graph')"
+        @click="switchScreen('graph')"
       >
         <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
           <circle cx="5" cy="5.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -114,7 +155,7 @@ function openSettings(): void {
         :aria-pressed="view.screen === 'schedule'"
         title="処理の予約"
         aria-label="予約"
-        @click="view.setScreen('schedule')"
+        @click="switchScreen('schedule')"
       >
         <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
           <rect x="3" y="4" width="14" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -133,7 +174,7 @@ function openSettings(): void {
         :aria-pressed="isAnalyticsHub"
         title="分析・状況（状況一覧 / 利用分析 / リソース / 履歴）"
         aria-label="分析・状況"
-        @click="openAnalyticsHub"
+        @click="switchScreen('dashboard')"
       >
         <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
           <path d="M4 15.5V10M8.5 15.5V6.5M13 15.5V9M16.5 15.5V4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
@@ -150,7 +191,7 @@ function openSettings(): void {
         :aria-pressed="view.screen === 'connections'"
         :title="pendingPairings ? `外部接続（承認待ち ${pendingPairings} 件）` : '外部接続'"
         :aria-label="pendingPairings ? `外部接続（承認待ち ${pendingPairings} 件）` : '外部接続'"
-        @click="view.setScreen('connections')"
+        @click="switchScreen('connections')"
       >
         <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
           <circle cx="10" cy="10" r="6.8" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -162,24 +203,6 @@ function openSettings(): void {
     </div>
 
     <div class="rail-group rail-bottom">
-      <button
-        data-assistant-feature
-        type="button"
-        class="rail-btn"
-        data-notification-bell
-        :title="notifyCount > 0 ? `通知一覧（${notifyCount} 件）` : '通知一覧'"
-        :aria-label="notifyCount > 0 ? `通知一覧（${notifyCount} 件）` : '通知一覧'"
-        aria-haspopup="dialog"
-        @click="openNotifications"
-      >
-        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
-          <path d="M10 2.5a4.5 4.5 0 0 0-4.5 4.5v2.4c0 .6-.2 1.2-.6 1.6l-1.3 1.5a.7.7 0 0 0 .5 1.1h11.8a.7.7 0 0 0 .5-1.1l-1.3-1.5c-.4-.4-.6-1-.6-1.6V7A4.5 4.5 0 0 0 10 2.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-          <path d="M8 15.8a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-        </svg>
-        <span class="rail-label">通知</span>
-        <span v-if="notifyBadge" class="rail-badge" aria-hidden="true">{{ notifyBadge }}</span>
-      </button>
-
       <div class="rail-theme-wrap">
         <ThemeModeToggle variant="sidebar" />
       </div>

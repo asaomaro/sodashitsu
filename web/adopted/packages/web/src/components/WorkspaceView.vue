@@ -17,6 +17,7 @@ const props = defineProps<{
   targetPaneId?: string | undefined;
   showHeading?: boolean;
   ownerId?: string;
+  standalone?: boolean;
 }>();
 const native = inject(NativeCompositionKey)!;
 const client = native.client;
@@ -95,7 +96,7 @@ async function restoreEditor(){
 }
 function captureOwner(){
  const epoch=generation,project=session.workspaces.get(props.workspaceId)?.projectDir,connection=client.connectionId;
- return ()=>mounted&&visible.value&&!document.hidden&&native.workspaceLocal()&&generation===epoch&&client.connectionId===connection&&!!project&&session.workspaces.get(props.workspaceId)?.projectDir===project&&!!client.state?.snapshot.workspaces.find(w=>w.id===props.workspaceId&&w.project_dir===project)?.tabs.some(t=>t.id===props.tabId&&(t.views.some(v=>v.id===props.ownerId&&v.extension_key===BUILTIN_WORKSPACE_KEY)||t.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key===BUILTIN_WORKSPACE_KEY)));
+ return ()=>mounted&&visible.value&&!document.hidden&&native.workspaceLocal()&&generation===epoch&&client.connectionId===connection&&!!project&&session.workspaces.get(props.workspaceId)?.projectDir===project&&!!client.state?.snapshot.workspaces.find(w=>w.id===props.workspaceId&&w.project_dir===project)&&(props.standalone===true||!!client.state?.snapshot.workspaces.find(w=>w.id===props.workspaceId&&w.project_dir===project)?.tabs.some(t=>t.id===props.tabId&&(t.views.some(v=>v.id===props.ownerId&&v.extension_key===BUILTIN_WORKSPACE_KEY)||t.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key===BUILTIN_WORKSPACE_KEY))));
 }
 async function checkSave(){
  if(!visible.value||document.hidden||!native.workspaceLocal()||!editorCanCheck.value)return;
@@ -119,7 +120,7 @@ const cancelReads=new Set<()=>void>();
 const stopObserve=native.observeWorkspace(document=>{
   const w=document?.snapshot.workspaces.find(w=>w.id===props.workspaceId),tab=w?.tabs.find(t=>t.id===props.tabId);
   const project=w?.project_dir??null;
-  const bound=!!tab && !!props.ownerId && (tab.views.some(v=>v.id===props.ownerId&&v.extension_key==='builtin:workspace')||tab.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key==='builtin:workspace'));
+  const bound=props.standalone===true ? !!w : (!!tab && !!props.ownerId && (tab.views.some(v=>v.id===props.ownerId&&v.extension_key==='builtin:workspace')||tab.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key==='builtin:workspace')));
   if(!bound||project!==projectSeen){projectSeen=project;generation++;for(const cancel of cancelReads)cancel();cancelReads.clear();editor.sync(null,generation);}
 });
 const rootEl = ref<HTMLElement | null>(null), visible=ref(false);
@@ -165,8 +166,10 @@ async function call(operation:WorkspaceToolsParams["operation"],extra:Partial<Wo
   if(!project || !connection || client.phase!=='ready')throw new Error('PJフォルダを確認してください');
   let cancel!:()=>void;const cancelled=new Promise<void>(resolve=>{cancel=resolve;});cancelReads.add(cancel);
   const current=()=>{
-    const tab=client.state?.snapshot.workspaces.find(w=>w.id===props.workspaceId&&w.project_dir===project)?.tabs.find(t=>t.id===props.tabId);
-    return visible.value&&!document.hidden&&epoch===generation&&client.connectionId===connection&&client.phase==='ready'&&native.workspaceLocal()&&session.workspaces.get(props.workspaceId)?.projectDir===project&&!!props.ownerId&&!!tab&&(tab.views.some(v=>v.id===props.ownerId&&v.extension_key===BUILTIN_WORKSPACE_KEY)||tab.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key===BUILTIN_WORKSPACE_KEY));
+    const w=client.state?.snapshot.workspaces.find(w=>w.id===props.workspaceId&&w.project_dir===project);
+    const tab=w?.tabs.find(t=>t.id===props.tabId);
+    const ownerOk=props.standalone===true ? !!w : (!!props.ownerId&&!!tab&&(tab.views.some(v=>v.id===props.ownerId&&v.extension_key===BUILTIN_WORKSPACE_KEY)||tab.panes.some(p=>p.content.kind==='app'&&p.content.binding.id===props.ownerId&&p.content.binding.extension_key===BUILTIN_WORKSPACE_KEY)));
+    return visible.value&&!document.hidden&&epoch===generation&&client.connectionId===connection&&client.phase==='ready'&&native.workspaceLocal()&&session.workspaces.get(props.workspaceId)?.projectDir===project&&ownerOk;
   };
   try {
     if(!current())throw new Error('stale-workspace-view');
@@ -462,6 +465,7 @@ watch([staged, diffPath, () => selection.value.commit], () => {
           :target-pane-id="targetPaneId"
           :tab-id="tabId"
           :owner-id="ownerId"
+          :standalone="standalone"
           :kind="section"
           :show-heading="true"
         />

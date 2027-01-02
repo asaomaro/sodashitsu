@@ -38,6 +38,7 @@
 - **廃止事項**:
   - 現行「端末アプリ（`builtin:workspace`）」の概念・追加導線を廃止。
   - ワークスペース間のパネル移動（D&D）を廃止。
+  - 手動グループ化（`GroupPickerDialog`・手動グループ作成/D&D）を廃止（Worktree 連携のみ維持し、PJ 整理で完結させる）。
   - `statusline` の識別子を `builtin:workspace` から独立させる。
 - **PJ 標準機能**:
   - `📂 ファイル`（ファイルブラウザ・検索・閲覧/編集、安全な `FileOperations` は維持）と `🔀 Git`（変更差分・履歴グラフ・Worktree）を PJ 直下の標準機能として提供（全幅表示と端末横の分割表示の両対応）。

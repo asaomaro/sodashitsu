@@ -9,11 +9,10 @@ import { type SectionBox, clampRatio, ratioFromOffset, ratioPercent, stepRatio }
 import { useNormalSessionStore } from "../store/normalSession.js";
 import { useUsageStore } from "../store/usage.js";
 import { useSeenStore, aggregate, displayStateFor, STATE_PRIORITY } from "../store/seen.js";
-import { observedAgentModel,subagentEffortLabel,subagentModelLabel,subagentStateLabel, subagentCountLabel, subagentsMoreLabel, orderedAgentPaneIds, paneMoveBlock } from "@sodashitsu/client-core";
+import { observedAgentModel,subagentEffortLabel,subagentModelLabel,subagentStateLabel, subagentCountLabel, subagentsMoreLabel, orderedAgentPaneIds } from "@sodashitsu/client-core";
 import { type DropAnchor, type ItemRow, dropBefore, nextAnchorOf, sameItemTarget, groupIdOfNavigateKey, isUngroupedNavigateKey, navigateKeyOfUngrouped, hiddenWorktreeCount, visibleGroupMembers } from "@sodashitsu/client-core";
 import { currentSidebarTree } from "../store/sidebarTree.js";
-import ThemeModeToggle from "./ThemeModeToggle.vue";
-import NotificationBell from "./NotificationBell.vue";
+import { pjViewMode, setPjViewMode, type PjViewMode } from "../store/pjPanel.js";
 import SidebarKindIcon from "./SidebarKindIcon.vue";
 import { type AgentSort, SIDEBAR_WIDTH, type WorkspaceSort, useViewStore } from "../store/view.js";
 import { useSettingsStore } from "../store/settings.js";
@@ -293,26 +292,44 @@ const spaces = computed<SpaceRow[]>(() => {
 });
 
 /**
- * pane の名前をドラッグしている間、落とせない workspace の id（20261008-web-tab-dnd。移動元と同じ worktree でない行）。
- * ドラッグ元がストアに無ければ空（どの行も断らない）。古いサーバの workspace（git はあるが worktreeKey が無い）は断らない（lenient）。
+ * ワークスペース間のパネル移動は廃止（2027-01-02 方針）。
  */
-const paneDropScope = computed<{ blocked: ReadonlySet<string>; allowed: ReadonlySet<string> }>(() => {
-  const blocked = new Set<string>();
-  const allowed = new Set<string>();
-  const drag = view.paneDrag;
-  if (!drag) return { blocked, allowed };
-  const pane = session.panes.get(drag.sourcePaneId);
-  const tab = pane ? session.tabs.get(pane.tabId) : undefined;
-  const source = tab ? session.workspaces.get(tab.workspaceId) : undefined;
-  if (!source) return { blocked, allowed };
-  for (const ws of session.workspaces.values()) {
-    if (paneMoveBlock(source, ws, { lenient: true }) !== null) blocked.add(ws.id);
-    else allowed.add(ws.id);
-  }
-  return { blocked, allowed };
-});
+const paneDropScope = computed<{ blocked: ReadonlySet<string>; allowed: ReadonlySet<string> }>(() => ({
+  blocked: new Set<string>(),
+  allowed: new Set<string>(),
+}));
 const paneDropBlockedIds = computed(() => paneDropScope.value.blocked);
 const paneDropAllowedIds = computed(() => paneDropScope.value.allowed);
+
+const pjBandManual = ref<Record<string, boolean>>({});
+function isPjExpanded(wsId: string): boolean {
+  if (wsId in pjBandManual.value) return pjBandManual.value[wsId] === true;
+  return view.workspaceId === wsId;
+}
+function togglePjExpanded(wsId: string): void {
+  pjBandManual.value = { ...pjBandManual.value, [wsId]: !isPjExpanded(wsId) };
+}
+function openPjMode(wsId: string, mode: PjViewMode): void {
+  if (view.workspaceId !== wsId) {
+    focusWorkspace(wsId);
+  }
+  setPjViewMode(mode);
+  if (view.screen !== "base") view.setScreen("base");
+}
+function pjAppTabs(wsId: string) {
+  return [...session.tabs.values()].filter(
+    (t) => t.workspaceId === wsId && t.nativeApp && t.nativeApp.extensionKey !== "builtin:workspace",
+  );
+}
+function openPjAppTab(wsId: string, tabId: string): void {
+  if (view.workspaceId !== wsId) {
+    focusWorkspace(wsId);
+  }
+  setPjViewMode("terminal");
+  if (view.screen !== "base") view.setScreen("base");
+  view.tabId = tabId;
+  void conn?.request("tab.focus", { tabId }).catch(() => undefined);
+}
 
 /** 「新規」のメニュー（モダンの配置）が開いているか。 */
 const newMenuOpen = computed(() => view.contextMenu?.target.kind === "new");
@@ -950,9 +967,8 @@ watchDragInterrupt(view, () => {
         <MachineHeader v-if="machines.hasMachines" :machine-id="section.id" :label="section.label" :compact="view.sidebarCollapsed" />
         <template v-if="!machines.hasMachines || !machines.collapsed[section.id]">
           <template v-if="section.id === machines.selectedId">
+            <template v-for="row in spaces" :key="row.key">
             <div
-              v-for="row in spaces"
-              :key="row.key"
               class="sidebar-row"
               :class="{
                 'sidebar-row-current': row.isCurrent,
@@ -970,7 +986,6 @@ watchDragInterrupt(view, () => {
                 'sidebar-row-pane-drop-allowed': !!row.workspace && paneDropAllowedIds.has(row.workspace.id),
               }"
               :data-workspace-row-key="row.key"
-              :data-drop-workspace-id="row.workspace?.id"
               :aria-current="row.isCurrent ? 'true' : undefined"
               @contextmenu="onRowContextMenu($event, row)"
               @pointerdown="onRowPointerDown($event, row)"
@@ -1030,8 +1045,65 @@ watchDragInterrupt(view, () => {
                 <!-- 畳んだ worktree グループの、隠れている worktree の数。worktree グループの行のブランチ名は 1 行目の右（設定の 1 行目に git の項目があれば出さない）。 -->
                 <span v-if="i === 0 && !view.sidebarCollapsed && row.hiddenCount > 0" class="sidebar-wt-plus" :aria-label="`隠れている worktree ${row.hiddenCount} 件`">+{{ row.hiddenCount }}</span>
                 <span v-if="i === 0 && !view.sidebarCollapsed && row.branch !== null" class="sidebar-wt-branch" :title="row.branch">{{ row.branch }}</span>
+                <button
+                  v-if="i === 0 && !view.sidebarCollapsed && row.workspace"
+                  type="button"
+                  class="pj-band-toggle"
+                  :aria-expanded="isPjExpanded(row.workspace.id)"
+                  :aria-label="`${row.workspace.label} のメニューを${isPjExpanded(row.workspace.id) ? '閉じる' : '開く'}`"
+                  @pointerdown.stop
+                  @pointerup.stop
+                  @click.stop="togglePjExpanded(row.workspace.id)"
+                >
+                  {{ isPjExpanded(row.workspace.id) ? "▾" : "▸" }}
+                </button>
               </div>
             </div>
+            <div
+              v-if="!view.sidebarCollapsed && row.workspace && isPjExpanded(row.workspace.id)"
+              class="pj-band"
+              data-pj-band
+              :data-pj-band-id="row.workspace.id"
+            >
+              <button
+                type="button"
+                class="pj-band-btn"
+                :class="{ 'pj-band-btn-active': row.isCurrent && view.screen === 'base' && pjViewMode === 'terminal' }"
+                data-pj-action="terminal"
+                @click="openPjMode(row.workspace.id, 'terminal')"
+              >
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.2 6.8 8 4.5 9.8M8 9.8h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>端末</span>
+              </button>
+              <button
+                type="button"
+                class="pj-band-btn"
+                :class="{ 'pj-band-btn-active': row.isCurrent && view.screen === 'base' && pjViewMode === 'files' }"
+                data-pj-action="files"
+                @click="openPjMode(row.workspace.id, 'files')"
+              >
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 4.5A1.2 1.2 0 0 1 3.2 3.3h3.2l1.2 1.4h5.2A1.2 1.2 0 0 1 14 5.9v5.6a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.5v-7Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span>ファイル</span>
+              </button>
+              <button
+                type="button"
+                class="pj-band-btn"
+                :class="{ 'pj-band-btn-active': row.isCurrent && view.screen === 'base' && pjViewMode === 'git' }"
+                data-pj-action="git"
+                @click="openPjMode(row.workspace.id, 'git')"
+              >
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><circle cx="4.5" cy="3.8" r="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="4.5" cy="12.2" r="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11.5" cy="5.5" r="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 5.3v5.4M11.5 7c0 2.5-3 2.5-7 3.7" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Git</span>
+              </button>
+              <button
+                v-for="appTab in pjAppTabs(row.workspace.id)"
+                :key="appTab.id"
+                type="button"
+                class="pj-band-btn pj-band-app"
+                :class="{ 'pj-band-btn-active': row.isCurrent && view.screen === 'base' && pjViewMode === 'terminal' && view.tabId === appTab.id }"
+                @click="openPjAppTab(row.workspace.id, appTab.id)"
+              >
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>{{ appTab.label }}</span>
+              </button>
+            </div>
+            </template>
           </template>
           <MachineRows v-else :machine-id="section.id" :compact="view.sidebarCollapsed" />
         </template>
@@ -1135,9 +1207,6 @@ watchDragInterrupt(view, () => {
         <button data-assistant-feature type="button" class="sidebar-btn sidebar-footer-menu" data-sidebar-act="menu" aria-label="メニュー" title="メニュー" aria-haspopup="menu" :aria-expanded="globalMenuOpen ? 'true' : 'false'" @click="onOpenGlobalMenu" @keydown="onButtonKeydown">
           {{ view.sidebarCollapsed ? "⋯" : "メニュー" }}
         </button>
-      <!-- 通知のベル（20261005-notify-bell）。畳んでも見える帯なので、先送りした件数のバッヂがいつでも見える。 -->
-      <ThemeModeToggle variant="sidebar" />
-      <NotificationBell variant="sidebar" />
 
     </div>
 
@@ -1743,5 +1812,57 @@ watchDragInterrupt(view, () => {
   right: 0; /* 畳んだ状態は nav が `overflow-x: hidden` で、外へはみ出すと `scrollWidth` が増える */
   cursor: default;
   pointer-events: none;
+}
+.pj-band-toggle {
+  margin-left: auto;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 65%, transparent);
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 1;
+}
+.pj-band-toggle:hover {
+  color: var(--soda-fg, #f8f8f2);
+}
+.pj-band {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 6px 6px 18px;
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 80%, transparent);
+}
+.pj-band-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 78%, transparent);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.pj-band-btn:hover {
+  background: var(--soda-menu-hover-bg, #343746);
+  color: var(--soda-fg, #f8f8f2);
+}
+.pj-band-btn-active {
+  background: color-mix(in srgb, var(--soda-accent, #6070a1) 20%, var(--soda-menu-bg, #282a36));
+  border-color: color-mix(in srgb, var(--soda-accent, #6070a1) 45%, transparent);
+  color: var(--soda-fg, #f8f8f2);
+  font-weight: 600;
+}
+.pj-band-app span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

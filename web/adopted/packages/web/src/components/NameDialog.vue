@@ -150,14 +150,13 @@ function onNativeCancel(ev: Event): void {
         <span>タブの種類</span>
         <select v-model="pluginKey" aria-label="タブの種類">
           <option value="">ターミナル</option>
-          <option :value="BUILTIN_WORKSPACE_KEY" :disabled="!projectDir || !catalog">開発（標準）</option>
           <option v-for="ext in plugins" :key="ext.selection.extension_key" :value="ext.selection.extension_key" :disabled="!ext.main?.available">{{ ext.main?.declaration.title }}（{{ ext.scope === 'user' ? 'ユーザー' : 'PJ' }}）</option>
         </select>
       </label>
       <p v-if="view.dialogContext?.kind === 'newTab' && selectionStale" role="status">アプリの候補が変わりました。もう一度選択してください。</p>
       <p v-if="view.dialogContext?.kind === 'newTab'" class="name-dialog-hint name-dialog-project">
         <template v-if="projectDir"><span>PJフォルダ</span><span class="name-dialog-path">{{ projectDir }}</span></template>
-        <template v-else>プラグインを使うには、spaces のメニューでPJフォルダを設定してください。</template>
+        <template v-else>プラグインを使うには、PJ のメニューでPJフォルダを設定してください。</template>
       </p>
       <p v-if="view.dialogContext?.kind === 'projectFolder'" class="name-dialog-hint">サーバ側の絶対パスを指定してください。新しいターミナルとプラグインはこのフォルダを使います。空欄で設定を解除します。</p>
       <!-- workspace の名前を変えるときだけ（tab・pane の見た目は変えない。20260921-workspace-auto-label の design D8）。 -->

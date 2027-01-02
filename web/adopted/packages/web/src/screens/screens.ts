@@ -1,3 +1,4 @@
+import InboxScreen from "./InboxScreen.vue";
 import ResourcesScreen from "./ResourcesScreen.vue";
 import HistoryScreen from "./HistoryScreen.vue";
 import ConnectionsScreen from "./ConnectionsScreen.vue";
@@ -29,6 +30,7 @@ export interface ScreenDef {
 
 export const SCREENS = [
   { id: "base", label: "端末", shortLabel: "端", component: BaseScreen },
+  { id: "inbox", label: "要対応", shortLabel: "要", title: "要対応インボックス", component: InboxScreen },
   { id: "graph", label: "グラフ", shortLabel: "グ", component: GraphScreen },
   // 3 つ目の画面（20261010-agent-usage PR3）。起動しているエージェントの利用状況の一覧とアカウントの枠。
   // ボタンの名前は短く「利用状況」（既定の 240px のサイドバーで、前の 2 つと並んで切れない）。画面の中の見出し・文書・モバイルの入口は「ダッシュボード」。
