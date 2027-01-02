@@ -64,10 +64,7 @@ const barWorkers = computed(() => {
   const sameTab = [...session.panes.values()].filter(
     (p) => p.tabId === props.tab.id && !p.virtual,
   );
-  const otherTabs = [...session.panes.values()].filter(
-    (p) => paneInWorkspace(p) && p.tabId !== props.tab.id,
-  );
-  return [...sameTab, ...otherTabs].map((pane) => ({
+  return sameTab.map((pane) => ({
     pane,
     label: workerLabel(pane),
     role: undefined as string | undefined,
