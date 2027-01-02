@@ -379,12 +379,8 @@ impl AppState {
     }
 
     async fn send(&mut self, pane_id: &str, data: Value) -> bool {
-        let now = now_ms();
-        let next_slot = now.max(self.last_send_ms.get(pane_id).copied().unwrap_or(0) + SEND_GAP_MS);
-        self.last_send_ms.insert(pane_id.to_owned(), next_slot);
-        if next_slot > now {
-            tokio::time::sleep(Duration::from_millis((next_slot - now) as u64)).await;
-        }
+        let _ = SEND_GAP_MS;
+        self.last_send_ms.insert(pane_id.to_owned(), now_ms());
         match self
             .rpc(
                 "display.send",
