@@ -45,10 +45,12 @@ onBeforeUnmount(()=>{dead=true;clearInterval(timer);document.removeEventListener
 </script>
 <template>
  <section class="resource-monitor" aria-label="リソースモニター">
-  <header><div><h1>リソースモニター</h1><p>操舵室と作業中のプロセスの使用量</p></div><div class="resource-actions"><button data-assistant-action @click="paused=!paused">{{paused?'自動更新を再開':'自動更新を一時停止'}}</button><button data-assistant-action :disabled="busy" @click="refresh(true)">更新</button></div></header>
+  <header class="rm-bar">
+    <p class="rm-sub">操舵室と作業中プロセスの CPU・メモリ使用量<template v-if="data"> · {{data.system.hostname ?? '—'}} · {{data.system.cpuCount ?? '—'}} CPU · {{new Date(data.sampledAt).toLocaleTimeString()}} 更新</template></p>
+    <div class="resource-actions"><button data-assistant-action @click="paused=!paused">{{paused?'自動更新を再開':'自動更新を一時停止'}}</button><button data-assistant-action :disabled="busy" @click="refresh(true)">更新</button></div>
+  </header>
   <p v-if="error" role="alert" class="resource-error">{{error}}<span v-if="data"> 最後に取得した情報を表示しています。</span></p>
   <template v-if="data">
-   <p class="resource-meta">{{data.system.hostname ?? '—'}} · {{data.system.cpuCount ?? '—'}} CPU · {{new Date(data.sampledAt).toLocaleTimeString()}} 更新 · {{paused?'一時停止中':'3秒ごとに更新'}}</p>
    <div class="resource-cards" aria-label="操舵室関連プロセスの合計">
     <article data-resource-total="cpu"><span>操舵室関連 CPU 合計</span><strong>{{percent(totals.cpu)}}</strong><small>取得済み {{totals.cpuCount}} / {{totals.count}} プロセス · 1コアを100%</small></article>
     <article data-resource-total="memory"><span>操舵室関連 メモリ合計 (RSS)</span><strong>{{bytes(totals.rss)}}</strong><small>取得済み {{totals.memoryCount}} / {{totals.count}} プロセス · 共有ページの重複を含む</small></article>

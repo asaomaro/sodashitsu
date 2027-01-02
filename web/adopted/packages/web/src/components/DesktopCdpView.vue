@@ -600,29 +600,108 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  background: var(--soda-bg, #202124);
-  color: var(--soda-fg, #eee);
-  padding: 8px;
-  gap: 6px;
-  font: 13px system-ui;
+  background: var(--soda-bg, #1e1f29);
+  color: var(--soda-fg, #f8f8f2);
+  padding: 12px 16px;
+  gap: 10px;
+  font: 13px system-ui, sans-serif;
   overflow: auto;
 }
 .desktop-cdp.connected:not(.info-open) header,
 .desktop-cdp.connected:not(.info-open) .connection-tools,
-.desktop-cdp.connected:not(.info-open) .scale-note { display:none; }
-.desktop-cdp.connected .cdp-status { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-.desktop-cdp.soda-viewport-maximized { padding:0; gap:0; border:0; }
-.desktop-cdp.soda-viewport-maximized > .screen { position:absolute; inset:0; }
-.desktop-cdp.soda-viewport-maximized > :where(:not(.screen)) { position:relative; z-index:2; background:var(--soda-bg, #202124); }
-.desktop-cdp.soda-viewport-maximized > .toolbar { align-self:flex-end; margin:8px; padding:4px 8px; border-radius:4px; z-index:3; max-width:calc(100% - 32px); }
-.desktop-cdp.soda-viewport-maximized > .viewer-input { position:absolute; left:8px; right:8px; bottom:8px; }
-.desktop-cdp.soda-viewport-maximized > .viewer-input form { padding:4px; }
-.viewer-toolbar-content { display:contents; }
-.viewer-collapse-button { width:28px; height:28px; min-width:28px; min-height:28px; padding:0; flex:0 0 28px; }
-.desktop-cdp > .viewer-toolbar.toolbar-collapsed { position:absolute; top:8px; right:8px; margin:0; padding:2px; border-radius:4px; z-index:3; }
-.viewer-input { display:flex; align-items:center; gap:4px; }
-.viewer-input form { flex:1; min-width:0; }
-.desktop-cdp > .viewer-input.input-collapsed { position:absolute; left:auto; right:8px; bottom:8px; padding:2px; border-radius:4px; z-index:3; }
+.desktop-cdp.connected:not(.info-open) .scale-note {
+  display: none;
+}
+.desktop-cdp.connected .cdp-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.desktop-cdp.soda-viewport-maximized {
+  padding: 0;
+  gap: 0;
+  border: 0;
+}
+.desktop-cdp.soda-viewport-maximized > .screen {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  border: 0;
+}
+.desktop-cdp.soda-viewport-maximized > :where(:not(.screen)) {
+  position: relative;
+  z-index: 2;
+  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 92%, transparent);
+}
+.desktop-cdp.soda-viewport-maximized > .toolbar {
+  align-self: flex-end;
+  margin: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 9px;
+  backdrop-filter: blur(6px);
+  z-index: 3;
+  max-width: calc(100% - 32px);
+}
+.desktop-cdp.soda-viewport-maximized > .viewer-input {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 9px;
+  backdrop-filter: blur(6px);
+}
+.desktop-cdp.soda-viewport-maximized > .viewer-input form {
+  padding: 2px;
+}
+.viewer-toolbar-content {
+  display: contents;
+}
+.viewer-collapse-button {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  flex: 0 0 30px;
+}
+.desktop-cdp > .viewer-toolbar.toolbar-collapsed {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 92%, transparent);
+  z-index: 3;
+}
+.viewer-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.viewer-input form {
+  flex: 1;
+  min-width: 0;
+}
+.desktop-cdp > .viewer-input.input-collapsed {
+  position: absolute;
+  left: auto;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px;
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 92%, transparent);
+}
 header,
 .toolbar,
 form {
@@ -631,19 +710,58 @@ form {
   flex-wrap: wrap;
   align-items: center;
 }
+header {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--soda-menu-border, #44475a);
+}
 header span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.toolbar {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--soda-menu-bg, #282a36);
+  border: 1px solid var(--soda-menu-border, #44475a);
+}
 p {
   margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 78%, transparent);
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--soda-fg, #f8f8f2);
+  background: var(--soda-bg, #1e1f29);
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 7px;
+  padding: 5px 10px;
 }
 button,
 select {
-  min-height: 34px;
+  min-height: 32px;
 }
-select { max-width: 100%; }
+button {
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) {
+  background: var(--soda-menu-hover-bg, #343746);
+  border-color: color-mix(in srgb, var(--soda-accent, #62d8bd) 45%, var(--soda-menu-border));
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+select {
+  max-width: 100%;
+}
 textarea {
   width: 100%;
   min-height: 85px;
@@ -654,8 +772,18 @@ input {
   min-width: 160px;
   min-height: 32px;
 }
-.fit-toggle { display: flex; align-items: center; gap: 6px; }
-.fit-toggle input { flex: none; min-width: 0; min-height: 0; }
+.fit-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.fit-toggle input {
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
 .screen {
   flex: 1;
   min-width: 0;
@@ -664,9 +792,13 @@ input {
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
-  background: #111;
+  background: #0d0e14;
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 10px;
 }
-.screen.fitting { overflow: hidden; }
+.screen.fitting {
+  overflow: hidden;
+}
 canvas {
   display: block;
   flex: none;
@@ -678,6 +810,6 @@ canvas {
   cursor: crosshair;
 }
 .controlling:focus {
-  outline: 2px solid #69a8ff;
+  outline: 2px solid var(--soda-accent, #62d8bd);
 }
 </style>

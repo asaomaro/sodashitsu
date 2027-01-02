@@ -32,6 +32,7 @@ import SettingsDialog from "./components/SettingsDialog.vue";
 import PrefixIndicator from "./components/PrefixIndicator.vue";
 import ReconnectOverlay from "./components/ReconnectOverlay.vue";
 import ActivityRail from "./components/ActivityRail.vue";
+import AnalyticsHubNav from "./components/AnalyticsHubNav.vue";
 import CaptainPanel from "./components/CaptainPanel.vue";
 import InboxPanel from "./components/InboxPanel.vue";
 import Sidebar from "./components/Sidebar.vue";
@@ -63,6 +64,8 @@ const view = useViewStore();
 const settings = useSettingsStore();
 
 const isMobile = isMobileViewport();
+const ANALYTICS_SCREENS = new Set(["dashboard", "resources", "history"]);
+const isAnalyticsHub = computed(() => ANALYTICS_SCREENS.has(view.screen));
 
 /**
  * pane の枠・隙間の太さ（20260922-appearance-settings-rest。design「US4」）。`PaneFrame.vue`・
@@ -89,12 +92,16 @@ const paneGapPx = computed(() => `${paneGapPxFor(settings.uiStyle, settings.pane
       <Sidebar v-show="view.screen === 'base' || view.screen === 'graph'" />
       <!-- 主な領域。画面の一覧（`screens/screens.ts`）から作った画面を重ねて置き、見えているのは `view.screen` の 1 つだけ。見えない画面は、**大きさを保ったまま** `visibility: hidden` と
            `inert` で見えなくするだけ（`display: none`・`v-show`・`v-if` は使わない。基本画面の pane の箱が 0×0 になると、`client.view` が 1×1 を申告して全部の PTY が縮む。D11） -->
-      <div class="app-main">
+      <div class="app-main" :class="{ 'app-main-analytics': isAnalyticsHub }">
+        <AnalyticsHubNav v-if="isAnalyticsHub" class="app-analytics-header" />
         <div
           v-for="def in SCREENS"
           :key="def.id"
           class="app-screen"
-          :class="{ 'app-screen-hidden': view.screen !== def.id }"
+          :class="{
+            'app-screen-hidden': view.screen !== def.id,
+            'app-screen-below-hub': ANALYTICS_SCREENS.has(def.id),
+          }"
           :data-screen="def.id"
           :inert="view.screen !== def.id"
         >
@@ -210,6 +217,17 @@ body {
   position: absolute;
   inset: 0;
   min-width: 0;
+}
+.app-analytics-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 49px;
+  z-index: 6;
+}
+.app-screen-below-hub {
+  top: 49px;
 }
 .app-screen-hidden {
   visibility: hidden;

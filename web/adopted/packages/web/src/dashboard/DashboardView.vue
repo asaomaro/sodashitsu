@@ -12,7 +12,6 @@ import { paneNameOf, stateLabel,subagentCountLabel,subagentStateLabel,subagentMo
 import { analyticsSelected } from "./navigation.js";
 const UsageAnalytics = defineAsyncComponent(() => import("./UsageAnalytics.vue"));
 import StateIcon from "../components/StateIcon.vue";
-import AnalyticsHubNav from "../components/AnalyticsHubNav.vue";
 import AccountCard from "./AccountCard.vue";
 import { ConnectionKey } from "../injection.js";
 import { displayStateFor, useSeenStore } from "../store/seen.js";
@@ -277,10 +276,8 @@ const loading = computed(() => !usage.loaded && !usage.unsupported && !usage.fai
     tabindex="-1"
     @keydown="onRootKeydown"
   >
-    <header class="dash-head">
-      <h2 class="dash-title">{{ analyticsSelected ? "エージェント利用分析" : "ダッシュボード" }}</h2>
-      <AnalyticsHubNav />
-      <div v-if="!analyticsSelected" class="dash-tools">
+    <header v-if="!analyticsSelected" class="dash-head">
+      <div class="dash-tools">
         <label class="dash-tool">
           <span>並べ替え</span>
           <select v-model="sortKey" class="dash-select" data-dash-sort>
@@ -410,7 +407,7 @@ const loading = computed(() => !usage.loaded && !usage.unsupported && !usage.fai
   box-sizing: border-box;
   height: 100%;
   overflow: auto;
-  padding: var(--soda-shape-pad, 0.8em);
+  padding: 18px 22px 28px;
   background: var(--soda-bg, #1e1f29);
   color: var(--soda-fg, #f8f8f2);
   outline: none;
@@ -423,34 +420,31 @@ const loading = computed(() => !usage.loaded && !usage.unsupported && !usage.fai
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.6em 1.2em;
-  margin-bottom: 0.6em;
-}
-.dash-head > button { font: inherit; padding: .3em .6em; color: inherit; background: var(--soda-menu-bg, #282a36); border: 1px solid var(--soda-menu-border, #44475a); border-radius: 4px; cursor: pointer; }
-.dash-head > button[aria-pressed="true"] { border-color: var(--soda-accent, #80aaff); }
-.dash-title {
-  margin: 0;
-  font-size: 1.05em;
-  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 10px 14px;
+  margin-bottom: 14px;
 }
 .dash-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6em 1em;
+  gap: 8px 12px;
 }
 .dash-tool {
   display: inline-flex;
   align-items: center;
-  gap: 0.4em;
+  gap: 6px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 78%, transparent);
 }
 .dash-select {
-  min-height: var(--soda-shape-control-h, 0);
+  min-height: 30px;
   background: var(--soda-menu-bg, #282a36);
   color: var(--soda-menu-fg, #f8f8f2);
   border: 1px solid var(--soda-menu-border, #44475a);
-  border-radius: var(--soda-shape-radius-s, 3px);
+  border-radius: 8px;
   font: inherit;
-  padding: 0.15em 0.4em;
+  font-size: 12.5px;
+  padding: 4px 10px;
 }
 .dash-sub {
   margin: 0.8em 0 0.4em;
