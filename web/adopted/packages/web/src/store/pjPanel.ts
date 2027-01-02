@@ -77,6 +77,49 @@ export function requestAppOpenTerminal(
   };
 }
 
+export interface AgentPickerSelection {
+  kind: string;
+  model: string;
+  effort: string;
+}
+
+export interface ActiveAgentPicker {
+  title: string;
+  kind: string;
+  model: string;
+  effort: string;
+  allowUnset: boolean;
+  resolve: (selection: AgentPickerSelection | null) => void;
+}
+
+export const activeAgentPicker = ref<ActiveAgentPicker | null>(null);
+
+export function openAgentPicker(opts: {
+  title?: string;
+  kind?: string;
+  model?: string;
+  effort?: string;
+  allowUnset?: boolean;
+}): Promise<AgentPickerSelection | null> {
+  if (activeAgentPicker.value) {
+    activeAgentPicker.value.resolve(null);
+    activeAgentPicker.value = null;
+  }
+  return new Promise((resolve) => {
+    activeAgentPicker.value = {
+      title: opts.title?.trim() || "エージェント・モデルを選択",
+      kind: opts.kind ?? "",
+      model: opts.model ?? "",
+      effort: opts.effort ?? "",
+      allowUnset: opts.allowUnset === true,
+      resolve: (selection) => {
+        activeAgentPicker.value = null;
+        resolve(selection);
+      },
+    };
+  });
+}
+
 export function setAppLayoutMode(mode: AppLayoutMode): void {
   appLayoutMode.value = mode;
 }

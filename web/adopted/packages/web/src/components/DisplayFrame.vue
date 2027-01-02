@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed,inject,onBeforeUnmount,onMounted,watch,ref } from 'vue';
 import type { NativeDisplayInfo } from '../display/faceInfo.js';
-import { DisplayControllerKey,DisplayHostKey,NativeCompositionKey } from '../injection.js';
+import { ConnectionKey,DisplayControllerKey,DisplayHostKey,NativeCompositionKey } from '../injection.js';
 import { useDisplayStore } from '../store/display.js';
 import { useViewStore } from '../store/view.js';
 import { headFocusTarget } from '../display/displayOps.js';
@@ -10,10 +10,10 @@ import NativeFrame from '../../../../../src/components/DisplayFrame.vue';
 import { PrefixRelay } from '../display/prefixRelay.js';
 import { beginRelayNavigation, parkFocusAfterRelay } from '../display/relayFocus.js';
 import { chordToKeyInput } from '@sodashitsu/client-core';
-import { requestAppOpenTerminal, setAppTerminalBar } from '../store/pjPanel.js';
-import type { TerminalBarItem, TerminalOpenMode } from '../../../../../src/display-frame/protocol';
+import { openAgentPicker, requestAppOpenTerminal, setAppTerminalBar } from '../store/pjPanel.js';
+import type { AgentModelsCatalog, TerminalBarItem, TerminalOpenMode } from '../../../../../src/display-frame/protocol';
 const props=defineProps<{info:NativeDisplayInfo;content?:unknown;main?:boolean;directCheck?:()=>boolean}>();
-const composition=inject(NativeCompositionKey,null);
+const composition=inject(NativeCompositionKey,null),conn=inject(ConnectionKey,null);
 const controller=inject(DisplayControllerKey,null),host=inject(DisplayHostKey,undefined),store=useDisplayStore(),view=useViewStore();
 const entry=computed(()=>{void store.infos;return controller?.view(props.info.id) ?? null;});
 const frame=ref<InstanceType<typeof NativeFrame>|null>(null),head=ref<HTMLElement>();
@@ -42,6 +42,23 @@ watch(()=>props.info.version,sync);
 onBeforeUnmount(()=>{relay?.dispose();relay=null;unregisterFrame(props.info.id,registration);setAppTerminalBar(props.info.paneId,null);props.main ? controller?.manager.visibility(props.info.metadata,false) : controller?.ordinary(props.info.metadata,false,false);});
 function onOpenTerminal(paneId:string|null,mode:TerminalOpenMode){requestAppOpenTerminal(props.info.paneId,paneId,mode);}
 function onTerminalBar(items:TerminalBarItem[]|null){setAppTerminalBar(props.info.paneId,items);}
+function pickAgent(req:{title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean}){
+ return openAgentPicker({title:req.title,kind:req.kind,model:req.model,effort:req.effort,allowUnset:req.allow_unset});
+}
+async function fetchAgentModels(req:{kind:string;refresh?:boolean}):Promise<AgentModelsCatalog>{
+ if(!conn)return {kind:req.kind,models:[],message:'unavailable'};
+ try{
+  const cat=await conn.request('agent.model_options',{kind:req.kind as Parameters<typeof conn.request<'agent.model_options'>>[1]['kind'],refresh:req.refresh===true});
+  return {
+   kind:req.kind,
+   models:cat.models.map(m=>({id:m.id,label:m.label,efforts:[...m.efforts]})),
+   ...(cat.source!==undefined?{source:cat.source}:{}),
+   ...(cat.message!==undefined?{message:cat.message}:{}),
+   ...(cat.cached!==undefined?{cached:cat.cached}:{}),
+   ...(cat.fetchedAt!==undefined?{fetchedAt:cat.fetchedAt}:{}),
+  };
+ }catch{return {kind:req.kind,models:[],message:'unavailable'};}
+}
 function escape(){host?.focusTerminal(props.info.paneId);}
 function engaged(value:boolean){
  if(!value)relay?.dispose();
@@ -54,7 +71,7 @@ function closing(element:HTMLElement){
 </script>
 <template>
  <div class="display-frame-wrap">
-  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" :terminal="terminal" external-controls @escape="escape" @closing="closing" @engaged="engaged" @open-terminal="onOpenTerminal" @terminal-bar="onTerminalBar" />
+  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" :terminal="terminal" :pick-agent="pickAgent" :fetch-agent-models="fetchAgentModels" external-controls @escape="escape" @closing="closing" @engaged="engaged" @open-terminal="onOpenTerminal" @terminal-bar="onTerminalBar" />
   <p v-if="entry?.error" class="display-frame-note" role="status">表示を読み込めませんでした。</p>
  </div>
 </template>

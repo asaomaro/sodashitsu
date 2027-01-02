@@ -29,6 +29,7 @@ import SessionSwitchDialog from "./components/SessionSwitchDialog.vue";
 import SystemFooterSettingsDialog from "./components/SystemFooterSettingsDialog.vue";
 import StatuslineSettingsDialog from "./components/StatuslineSettingsDialog.vue";
 import SettingsDialog from "./components/SettingsDialog.vue";
+import AgentPickerDialog from "./components/AgentPickerDialog.vue";
 import PrefixIndicator from "./components/PrefixIndicator.vue";
 import ReconnectOverlay from "./components/ReconnectOverlay.vue";
 import ActivityRail from "./components/ActivityRail.vue";
@@ -122,6 +123,7 @@ const paneGapPx = computed(() => `${paneGapPxFor(settings.uiStyle, settings.pane
     <NotificationHistoryDialog />
     <AccountCostDialog v-if="view.accountCostAccount" :key="view.accountCostAccount.accountKey" :account="view.accountCostAccount" @close="view.accountCostAccount = null" />
     <SettingsDialog />
+    <AgentPickerDialog />
     <StatuslineSettingsDialog />
     <SystemFooterSettingsDialog />
     <HelpDialog />

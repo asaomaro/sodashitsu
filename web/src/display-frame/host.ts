@@ -1,4 +1,4 @@
-import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage, type PrefixChord, type RelayKey, type Appearance, type ComponentRect, type TerminalCapability, type TerminalOpenMode, type TerminalBarItem } from './protocol';
+import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage, type PrefixChord, type RelayKey, type Appearance, type ComponentRect, type TerminalCapability, type TerminalOpenMode, type TerminalBarItem, type AgentPickerSelection, type AgentModelsCatalog } from './protocol';
 
 export type FrameFailure = 'render_failed' | 'unsupported' | 'navigated' | 'unresponsive';
 export interface FrameCallbacks {
@@ -12,6 +12,8 @@ export interface FrameCallbacks {
   openLink?(url:string):void;
   openTerminal?(pane_id:string|null,mode:TerminalOpenMode):void;
   terminalBar?(items:TerminalBarItem[]|null):void;
+  agentPick?(req:{request_id:number;title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean}):void;
+  agentModels?(req:{request_id:number;kind:string;refresh?:boolean}):void;
   terminalMount?(slot:number,pane:string,interactive:boolean):void;
   terminalGeometry?(slot:number,rect:ComponentRect,clip:ComponentRect):void;
   terminalUnmount?(slot:number):void;
@@ -104,6 +106,12 @@ export class FrameHost {
         case 'terminal-bar':
           if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
           this.#callbacks.terminalBar?.(message.items);break;
+        case 'agent-pick':
+          if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
+          this.#callbacks.agentPick?.({request_id:message.request_id,title:message.title,kind:message.kind,model:message.model,effort:message.effort,allow_unset:message.allow_unset});break;
+        case 'agent-models':
+          if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
+          this.#callbacks.agentModels?.({request_id:message.request_id,kind:message.kind,refresh:message.refresh});break;
         case 'viewport-maximize':
           if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
           this.#callbacks.viewportMaximize?.(message.maximized);break;
@@ -158,6 +166,14 @@ export class FrameHost {
     if (this.#closed || !this.#ready || !this.#rendered || this.#mode !== 'script') return false;
     const message = parentMessage({ type: 'data', data_json }, this.#mode);
     exactJSON(data_json); return this.#post(message);
+  }
+  agentPickResult(request_id: number, selection: AgentPickerSelection | null): boolean {
+    if (this.#closed || !this.#ready || !this.#rendered || this.#mode !== 'script') return false;
+    return this.#post(parentMessage({ type: 'agent-pick-result', request_id, selection }, this.#mode));
+  }
+  agentModelsResult(request_id: number, catalog: AgentModelsCatalog): boolean {
+    if (this.#closed || !this.#ready || !this.#rendered || this.#mode !== 'script') return false;
+    return this.#post(parentMessage({ type: 'agent-models-result', request_id, catalog }, this.#mode));
   }
   setVisible(visible: boolean) {
     if (this.#closed || this.#visible === visible) return;

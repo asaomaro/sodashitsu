@@ -10,6 +10,8 @@ export interface BridgeHandlers {
   close(): void;
   prefixState?(pending:boolean,request_id:number):void;
   prefixUpdate?(prefix:import('./protocol').PrefixChord):void;
+  agentPickResult?(request_id:number,selection:import('./protocol').AgentPickerSelection|null):void;
+  agentModelsResult?(request_id:number,catalog:import('./protocol').AgentModelsCatalog):void;
 }
 /** Isolated child endpoint. No author body or credentials cross the public window channel. */
 export function connectBridge(window: Window, expectedMode: Mode, handlers: BridgeHandlers) {
@@ -20,7 +22,7 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
   const add = window.addEventListener.bind(window), remove = window.removeEventListener.bind(window);
   const hello: Bootstrap = { type: 'soda.display.hello', protocol: 1, mode: expectedMode, nonce };
   let port: MessagePort | null = null, send: ((message: ChildMessage) => void) | null = null;
-  let closed = false, rendered = false, direct = false, terminal=false, nextPrefixId=0;
+  let closed = false, rendered = false, direct = false, terminal=false, nextPrefixId=0, nextAgentReqId=0;
   const close = () => {
     if (closed) return;
     closed = true; remove('message', bind);
@@ -58,6 +60,12 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
           case 'data':
             if (!rendered) throw new Error('data before render');
             handlers.data(exactJSON(message.data_json)); break;
+          case 'agent-pick-result':
+            if (!rendered || expectedMode !== 'script') throw new Error('agent-pick-result before render');
+            handlers.agentPickResult?.(message.request_id, message.selection); break;
+          case 'agent-models-result':
+            if (!rendered || expectedMode !== 'script') throw new Error('agent-models-result before render');
+            handlers.agentModelsResult?.(message.request_id, message.catalog); break;
         }
       } catch { fail(); }
     };
@@ -83,6 +91,20 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
     openLink(url:string):void {if(!closed&&rendered&&expectedMode==='script')send?.({type:'open-link',url});},
     openTerminal(pane_id:string|null,mode:import('./protocol').TerminalOpenMode):boolean {if(closed||!rendered||expectedMode!=='script'||!send)return false;send({type:'open-terminal',pane_id,mode});return true;},
     setTerminalBar(items:import('./protocol').TerminalBarItem[]|null):boolean {if(closed||!rendered||expectedMode!=='script'||!send)return false;send({type:'terminal-bar',items});return true;},
+    agentPick(opts:{title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean}):number|null {
+      if(closed||!rendered||expectedMode!=='script'||!send)return null;
+      if(nextAgentReqId===4294967295)return null;
+      const request_id=++nextAgentReqId;
+      send({type:'agent-pick',request_id,...opts});
+      return request_id;
+    },
+    agentModels(kind:string,refresh?:boolean):number|null {
+      if(closed||!rendered||expectedMode!=='script'||!send)return null;
+      if(nextAgentReqId===4294967295)return null;
+      const request_id=++nextAgentReqId;
+      send({type:'agent-models',request_id,kind,...(refresh!==undefined?{refresh}:{})});
+      return request_id;
+    },
     terminalMount(slot:number,pane_id:string,interactive:boolean):boolean {if(closed||!rendered||!terminal||!send)return false;send({type:'terminal-mount',slot,pane_id,interactive});return true;},
     terminalGeometry(slot:number,rect:import('./protocol').ComponentRect,clip:import('./protocol').ComponentRect):void {if(!closed&&rendered&&terminal)send?.({type:'terminal-geometry',slot,rect,clip});},
     terminalUnmount(slot:number):void {if(!closed&&rendered&&terminal)send?.({type:'terminal-unmount',slot});},

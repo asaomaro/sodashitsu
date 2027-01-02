@@ -4,7 +4,7 @@ import { action, CONTENT_BYTES, type ParentMessage } from './protocol';
 import { text, ProtocolError } from '../protocol';
 import type { connectBridge } from './bridge';
 
-type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity' | 'viewportMaximize' | 'terminalMount' | 'terminalGeometry' | 'terminalUnmount' | 'openLink' | 'openTerminal' | 'setTerminalBar'>;
+type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity' | 'viewportMaximize' | 'terminalMount' | 'terminalGeometry' | 'terminalUnmount' | 'openLink' | 'openTerminal' | 'setTerminalBar' | 'agentPick' | 'agentModels'>;
 /** Same realm as the author, deliberately not an authorization boundary or an OS sandbox. */
 export function mountScript(window: Window & typeof globalThis, root: HTMLElement, bridge: Bridge) {
   const theme = themeRenderer(window);
@@ -27,6 +27,8 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
   let viewportSupported=false,terminalSupported=false,terminalInput=false;
   const own=Object.defineProperty,make=Object.create,freeze=Object.freeze;
   const listeners:Record<number,(message:unknown)=>void>=make(null);let listenerCount=0;
+  const pendingPicks:Record<number,(value:import('./protocol').AgentPickerSelection|null)=>void>=make(null);
+  const pendingModels:Record<number,(value:import('./protocol').AgentModelsCatalog)=>void>=make(null);
   const notify=(message:unknown)=>{const count=listenerCount;for(let i=0;i<count;i++){const listener=listeners[i];if(typeof listener==='function')try{apply(listener,undefined,[message]);}catch{/* listener isolation */}}};
   const terminals=terminalComponents(window,bridge,notify);
   let latestRequest:number|null=null, awaitingKeyReply=false;
@@ -70,7 +72,7 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
   const api = Object.freeze({
     get theme(){return theme.snapshot();},
     get components(){return freeze(terminalSupported?['terminal']:[]);},
-    get features(){const value=make(null);own(value,'terminalInput',{value:terminalInput,enumerable:true});own(value,'viewportMaximize',{value:viewportSupported,enumerable:true});own(value,'openTerminal',{value:true,enumerable:true});own(value,'terminalBar',{value:true,enumerable:true});return freeze(value);},
+    get features(){const value=make(null);own(value,'terminalInput',{value:terminalInput,enumerable:true});own(value,'viewportMaximize',{value:viewportSupported,enumerable:true});own(value,'openTerminal',{value:true,enumerable:true});own(value,'terminalBar',{value:true,enumerable:true});own(value,'pickAgent',{value:true,enumerable:true});own(value,'agentModels',{value:true,enumerable:true});return freeze(value);},
     mount(kind:unknown,element:unknown,options:unknown){return terminals.mount(kind,element,options);},
     maximize(value:unknown){return typeof value==='boolean'&&viewportSupported&&!closed&&rendered&&bridge.viewportMaximize(value);},
     openTerminal(paneId?:unknown,options?:unknown):boolean {
@@ -95,6 +97,33 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
         normalized.push(r.role !== undefined ? { paneId: r.paneId, label: r.label.slice(0, 80), role: r.role.slice(0, 32) } : { paneId: r.paneId, label: r.label.slice(0, 80) });
       }
       return bridge.setTerminalBar(normalized);
+    },
+    pickAgent(options?:unknown):Promise<import('./protocol').AgentPickerSelection|null> {
+      if (closed || !rendered) return Promise.resolve(null);
+      const opts: { title?: string; kind?: string; model?: string; effort?: string; allow_unset?: boolean } = {};
+      if (options && typeof options === 'object') {
+        const o = options as Record<string, unknown>;
+        if (typeof o.title === 'string' && o.title.trim()) opts.title = o.title.slice(0, 120);
+        if (typeof o.kind === 'string') opts.kind = o.kind.slice(0, 32);
+        if (typeof o.model === 'string') opts.model = o.model.slice(0, 128);
+        if (typeof o.effort === 'string') opts.effort = o.effort.slice(0, 32);
+        if (typeof o.allowUnset === 'boolean') opts.allow_unset = o.allowUnset;
+      }
+      const id = bridge.agentPick(opts);
+      if (id === null) return Promise.resolve(null);
+      return new Promise((resolve) => { pendingPicks[id] = resolve; });
+    },
+    getAgentModels(kind:unknown,options?:unknown):Promise<import('./protocol').AgentModelsCatalog> {
+      if (closed || !rendered || typeof kind !== 'string' || !kind.trim()) {
+        return Promise.resolve({ kind: typeof kind === 'string' ? kind : '', models: [], message: 'invalid_kind' });
+      }
+      const refresh = options && typeof options === 'object' && typeof (options as { refresh?: unknown }).refresh === 'boolean'
+        ? (options as { refresh: boolean }).refresh
+        : undefined;
+      const cleanKind = kind.slice(0, 32);
+      const id = bridge.agentModels(cleanKind, refresh);
+      if (id === null) return Promise.resolve({ kind: cleanKind, models: [], message: 'unavailable' });
+      return new Promise((resolve) => { pendingModels[id] = resolve; });
     },
     onMessage(listener:unknown){if(typeof listener!=='function')return ()=>{};const id=listenerCount++;own(listeners,id,{value:listener,configurable:true});return ()=>{delete listeners[id];};},
     action(name: unknown, data?: unknown): boolean {
@@ -140,6 +169,14 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
     data(value: unknown) {
       if (closed || !rendered) throw new ProtocolError();
       dispatch(new Message('message', { data: value }));notify(value);
+    },
+    agentPickResult(request_id: number, selection: import('./protocol').AgentPickerSelection | null) {
+      const resolve = pendingPicks[request_id];
+      if (resolve) { delete pendingPicks[request_id]; resolve(selection); }
+    },
+    agentModelsResult(request_id: number, catalog: import('./protocol').AgentModelsCatalog) {
+      const resolve = pendingModels[request_id];
+      if (resolve) { delete pendingModels[request_id]; resolve(catalog); }
     },
     close() {
       if (closed) return;

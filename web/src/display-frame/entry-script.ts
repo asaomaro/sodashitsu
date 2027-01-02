@@ -12,5 +12,7 @@ const bridge = connectBridge(window, 'script', {
   close: () => renderer?.close(),
   prefixState: (pending,request_id) => renderer?.prefixState(pending,request_id),
   prefixUpdate: prefix => renderer?.prefixUpdate(prefix),
+  agentPickResult: (request_id,selection) => renderer?.agentPickResult(request_id,selection),
+  agentModelsResult: (request_id,catalog) => renderer?.agentModelsResult(request_id,catalog),
 });
 renderer = mountScript(window, root, bridge);

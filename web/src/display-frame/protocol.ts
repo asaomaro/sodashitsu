@@ -165,11 +165,13 @@ function componentSlot(value:unknown):number {return typeof value==='number'&&sa
 export interface TerminalCapability {input:boolean}
 function terminalCapability(value:unknown):TerminalCapability {const o=object(value,['input']);return {input:flag(o.input)};}
 export type ParentMessage = { type: 'render'; format: Format; content: string; appearance:Appearance; viewportMaximize?:boolean; terminal?:TerminalCapability; direct?:true; prefix?:PrefixChord }
-  | {type:'component-error';slot:number;error:'pane_not_available'} | {type:'viewport-state';maximized:boolean;reason?:'user-action-required'} | {type:'theme';appearance:Appearance} | {type:'prefix-update';prefix:PrefixChord} | { type: 'data'; data_json: string } | { type: 'ping'; id: string } | { type: 'prefix-state'; request_id:number; pending:boolean } | { type: 'close' };
+  | {type:'component-error';slot:number;error:'pane_not_available'} | {type:'viewport-state';maximized:boolean;reason?:'user-action-required'} | {type:'theme';appearance:Appearance} | {type:'prefix-update';prefix:PrefixChord} | { type: 'data'; data_json: string } | { type: 'ping'; id: string } | { type: 'prefix-state'; request_id:number; pending:boolean } | { type: 'agent-pick-result'; request_id:number; selection:AgentPickerSelection|null } | { type: 'agent-models-result'; request_id:number; catalog:AgentModelsCatalog } | { type: 'close' };
 export function parentMessage(value: unknown, expectedMode: Mode): ParentMessage {
   const type = (value as { type?: unknown } | null)?.type;
   if (type === 'close') { object(value, ['type']); return { type }; }
   if (type === 'ping') { const o = object(value, ['type', 'id']); return { type, id: uuid(o.id) }; }
+  if (type === 'agent-pick-result' && expectedMode === 'script') { const o = object(value, ['type', 'request_id', 'selection']); return { type, request_id: integer(o.request_id, 1, 4294967295), selection: agentPickerSelection(o.selection) }; }
+  if (type === 'agent-models-result' && expectedMode === 'script') { const o = object(value, ['type', 'request_id', 'catalog']); return { type, request_id: integer(o.request_id, 1, 4294967295), catalog: agentModelsCatalog(o.catalog) }; }
   if(type==='component-error'&&expectedMode==='script'){const o=object(value,['type','slot','error']);if(o.error!=='pane_not_available')invalid();return {type,slot:componentSlot(o.slot),error:'pane_not_available'};}
   if(type==='viewport-state'&&expectedMode==='script'){const has=!!value&&typeof value==='object'&&nativeHasOwn(value,'reason');const o=object(value,has?['type','maximized','reason']:['type','maximized']);if(has&&o.reason!=='user-action-required')invalid();return {type,maximized:flag(o.maximized),...(has?{reason:'user-action-required' as const}:{})};}
   if(type==='theme'){const o=object(value,['type','appearance']);return {type,appearance:appearance(o.appearance)};}
@@ -193,6 +195,34 @@ export function parentMessage(value: unknown, expectedMode: Mode): ParentMessage
 }
 export type TerminalOpenMode = 'split' | 'terminal' | 'app';
 export interface TerminalBarItem { paneId: string; label: string; role?: string }
+export interface AgentPickerSelection { kind: string; model: string; effort: string }
+export interface AgentModelOption { id: string; label: string; efforts: string[] }
+export interface AgentModelsCatalog { kind: string; models: AgentModelOption[]; source?: string; message?: string; cached?: boolean; fetchedAt?: number }
+function agentPickerSelection(value: unknown): AgentPickerSelection | null {
+  if (value === null) return null;
+  const o = object(value, ['kind', 'model', 'effort']);
+  return { kind: text(o.kind, 32), model: text(o.model, 128), effort: text(o.effort, 32) };
+}
+function agentModelsCatalog(value: unknown): AgentModelsCatalog {
+  if (!value || typeof value !== 'object' || nativeIsArray(value)) return invalid();
+  const r = value as Record<string, unknown>;
+  const kind = text(r.kind, 32);
+  if (!nativeIsArray(r.models) || r.models.length > 256) return invalid();
+  const models: AgentModelOption[] = [];
+  for (let i = 0; i < r.models.length; i++) {
+    const m = object(r.models[i], ['id', 'label', 'efforts']);
+    if (!nativeIsArray(m.efforts) || m.efforts.length > 16) return invalid();
+    const efforts: string[] = [];
+    for (let j = 0; j < m.efforts.length; j++) efforts.push(text(m.efforts[j], 32));
+    models.push({ id: text(m.id, 128), label: text(m.label, 160), efforts });
+  }
+  const out: AgentModelsCatalog = { kind, models };
+  if (r.source !== undefined) out.source = text(r.source, 32);
+  if (r.message !== undefined) out.message = text(r.message, 512);
+  if (r.cached !== undefined) out.cached = flag(r.cached);
+  if (r.fetchedAt !== undefined) out.fetchedAt = integer(r.fetchedAt, 0, Number.MAX_SAFE_INTEGER);
+  return out;
+}
 function terminalOpenMode(value: unknown): TerminalOpenMode {
   return value === 'split' || value === 'terminal' || value === 'app' ? value : invalid();
 }
@@ -213,13 +243,33 @@ function terminalBarItems(value: unknown): TerminalBarItem[] | null {
   }
   return out;
 }
-export type ChildMessage = {type:'open-link';url:string}| {type:'open-terminal';pane_id:string|null;mode:TerminalOpenMode}| {type:'terminal-bar';items:TerminalBarItem[]|null}| {type:'terminal-mount';slot:number;pane_id:string;interactive:boolean}|{type:'terminal-geometry';slot:number;rect:ComponentRect;clip:ComponentRect}|{type:'terminal-unmount';slot:number}| {type:'viewport-maximize';maximized:boolean}| {type:'prefix-start';request_id:number}|{type:'prefix-key';request_id:number;input:RelayKey}|{type:'direct-activity'}|{ type: 'ready' } | { type: 'escape' } | { type: 'pong'; id: string }
+export type ChildMessage = {type:'open-link';url:string}| {type:'open-terminal';pane_id:string|null;mode:TerminalOpenMode}| {type:'terminal-bar';items:TerminalBarItem[]|null}| {type:'agent-pick';request_id:number;title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean}| {type:'agent-models';request_id:number;kind:string;refresh?:boolean}| {type:'terminal-mount';slot:number;pane_id:string;interactive:boolean}|{type:'terminal-geometry';slot:number;rect:ComponentRect;clip:ComponentRect}|{type:'terminal-unmount';slot:number}| {type:'viewport-maximize';maximized:boolean}| {type:'prefix-start';request_id:number}|{type:'prefix-key';request_id:number;input:RelayKey}|{type:'direct-activity'}|{ type: 'ready' } | { type: 'escape' } | { type: 'pong'; id: string }
   | { type: 'failed'; reason: 'render_failed' | 'unsupported' } | Action;
 export function childMessage(value: unknown): ChildMessage {
   const type = (value as { type?: unknown } | null)?.type;
   if(type==='open-link'){const o=object(value,['type','url']);if(typeof o.url!=='string'||o.url.length>2048)invalid();return {type,url:o.url as string};}
   if(type==='open-terminal'){const o=object(value,['type','pane_id','mode']);return {type,pane_id:o.pane_id===null?null:uuid(o.pane_id),mode:terminalOpenMode(o.mode)};}
   if(type==='terminal-bar'){const o=object(value,['type','items']);return {type,items:terminalBarItems(o.items)};}
+  if(type==='agent-pick'){
+    if(!value||typeof value!=='object'||nativeIsArray(value))return invalid();
+    const r=value as Record<string,unknown>;
+    const allowed=['type','request_id','title','kind','model','effort','allow_unset'];
+    for(const k of nativeKeys(r))if(!allowed.includes(k))return invalid();
+    const out:Extract<ChildMessage,{type:'agent-pick'}>={type,request_id:integer(r.request_id,1,4294967295)};
+    if(r.title!==undefined)out.title=text(r.title,120);
+    if(r.kind!==undefined)out.kind=text(r.kind,32);
+    if(r.model!==undefined)out.model=text(r.model,128);
+    if(r.effort!==undefined)out.effort=text(r.effort,32);
+    if(r.allow_unset!==undefined)out.allow_unset=flag(r.allow_unset);
+    return out;
+  }
+  if(type==='agent-models'){
+    if(!value||typeof value!=='object'||nativeIsArray(value))return invalid();
+    const r=value as Record<string,unknown>;
+    const hasRefresh=nativeHasOwn(r,'refresh')&&r.refresh!==undefined;
+    const o=object(r,hasRefresh?['type','request_id','kind','refresh']:['type','request_id','kind']);
+    return {type,request_id:integer(o.request_id,1,4294967295),kind:text(o.kind,32),...(hasRefresh?{refresh:flag(o.refresh)}:{})};
+  }
   if(type==='terminal-mount'){const o=object(value,['type','slot','pane_id','interactive']);return {type,slot:componentSlot(o.slot),pane_id:uuid(o.pane_id),interactive:flag(o.interactive)};}
   if(type==='terminal-geometry'){const o=object(value,['type','slot','rect','clip']);return {type,slot:componentSlot(o.slot),rect:componentRect(o.rect),clip:componentRect(o.clip)};}
   if(type==='terminal-unmount'){const o=object(value,['type','slot']);return {type,slot:componentSlot(o.slot)};}

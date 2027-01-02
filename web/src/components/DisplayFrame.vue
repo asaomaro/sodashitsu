@@ -6,11 +6,11 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { displayFocusKey, type DisplayFocusLease } from '../display-focus';
 import { FrameHost } from '../display-frame/host';
 import {externalDisplayLink} from '../display-frame/link';
-import type {PrefixChord,RelayKey,TerminalBarItem,TerminalOpenMode} from '../display-frame/protocol';
+import type {PrefixChord,RelayKey,TerminalBarItem,TerminalOpenMode,AgentPickerSelection,AgentModelsCatalog} from '../display-frame/protocol';
 import type { DisplayAttachment, DisplayClient, DisplayView } from '../display-client';
 type Rect={x:number;y:number;width:number;height:number};
 type TerminalFactory=(pane:string,current:()=>boolean,focused:(textarea:HTMLTextAreaElement)=>boolean,register:(textarea:HTMLTextAreaElement,current:()=>boolean)=>()=>void,failed:()=>void)=>EmbeddedTerminalPort;
-const props=defineProps<{terminal?:TerminalFactory;entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement;externalControls?:boolean;direct?:{prefix:PrefixChord;current:()=>boolean;start:()=>boolean;key:(input:RelayKey)=>boolean;activity:()=>boolean}}>();
+const props=defineProps<{terminal?:TerminalFactory;entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement;externalControls?:boolean;direct?:{prefix:PrefixChord;current:()=>boolean;start:()=>boolean;key:(input:RelayKey)=>boolean;activity:()=>boolean};pickAgent?:(req:{title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean})=>Promise<AgentPickerSelection|null>;fetchAgentModels?:(req:{kind:string;refresh?:boolean})=>Promise<AgentModelsCatalog>}>();
 const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement];engaged:[boolean];openTerminal:[string|null,TerminalOpenMode];terminalBar:[TerminalBarItem[]|null]}>();
 const focus=inject(displayFocusKey,null),engaged=ref(false),visible=ref(false);
 const scripted=computed(()=>props.entry.metadata.format==='script-html');
@@ -102,6 +102,14 @@ onMounted(()=>{
   openLink:requestLink,
   openTerminal:(paneId,mode)=>{if(live&&!props.blocked)emit('openTerminal',paneId,mode);},
   terminalBar:items=>{if(live)emit('terminalBar',items);},
+  agentPick:req=>{
+   if(!live||!props.pickAgent){host?.agentPickResult(req.request_id,null);return;}
+   void props.pickAgent(req).then(sel=>{if(live)host?.agentPickResult(req.request_id,sel);}).catch(()=>{if(live)host?.agentPickResult(req.request_id,null);});
+  },
+  agentModels:req=>{
+   if(!live||!props.fetchAgentModels){host?.agentModelsResult(req.request_id,{kind:req.kind,models:[],message:'unavailable'});return;}
+   void props.fetchAgentModels(req).then(cat=>{if(live)host?.agentModelsResult(req.request_id,cat);}).catch(()=>{if(live)host?.agentModelsResult(req.request_id,{kind:req.kind,models:[],message:'unavailable'});});
+  },
   terminalMount:mountTerminal,terminalGeometry,terminalUnmount:unmountTerminal,
   directActivity:()=>{if(currentDirect()&&props.direct?.activity())focusLease?.directActivity();},
   failed:reason=>{if(live)lease?.failed(reason);},
