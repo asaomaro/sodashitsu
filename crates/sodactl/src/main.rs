@@ -29,6 +29,7 @@ mod project_transport;
 mod shortcuts;
 mod statusline_run;
 mod web_preview;
+mod work_items;
 #[cfg(target_os = "linux")]
 mod work_mcp;
 mod workspace;
@@ -277,6 +278,9 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|arg| arg == "board") {
         return board::run(&args[1..]);
+    }
+    if args.first().is_some_and(|arg| arg == "work-item") {
+        return work_items::run(&args[1..]);
     }
     if args.first().is_some_and(|arg| arg == "statusline-run") {
         return statusline_run::run(&args[1..]);

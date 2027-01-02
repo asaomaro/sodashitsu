@@ -1,10 +1,11 @@
 import AgentsScreen from "./AgentsScreen.vue";
 import BoardScreen from "./BoardScreen.vue";
+import CaptainScreen from "./CaptainScreen.vue";
 import InboxScreen from "./InboxScreen.vue";
 import ResourcesScreen from "./ResourcesScreen.vue";
 import HistoryScreen from "./HistoryScreen.vue";
 import ConnectionsScreen from "./ConnectionsScreen.vue";
-import ScheduleScreen from "./ScheduleScreen.vue";
+import TasksScreen from "./TasksScreen.vue";
 import type { Component } from "vue";
 import BaseScreen from "./BaseScreen.vue";
 import DashboardScreen from "./DashboardScreen.vue";
@@ -32,6 +33,7 @@ export interface ScreenDef {
 
 export const SCREENS = [
   { id: "base", label: "端末", shortLabel: "端", component: BaseScreen },
+  { id: "captain", label: "船長", shortLabel: "船", title: "船長（司令室）", component: CaptainScreen },
   { id: "inbox", label: "要対応", shortLabel: "要", title: "要対応インボックス", component: InboxScreen },
   { id: "agents", label: "エージェント", shortLabel: "エ", title: "稼働エージェント一覧", component: AgentsScreen },
   { id: "board", label: "連絡板", shortLabel: "連", title: "連絡板（チャンネル）", component: BoardScreen },
@@ -47,10 +49,10 @@ export const SCREENS = [
   },
   {
     id: "schedule",
-    label: "予約",
-    shortLabel: "予",
-    title: "処理の予約",
-    component: ScheduleScreen,
+    label: "タスク・予約",
+    shortLabel: "タ",
+    title: "タスクボード・処理の予約",
+    component: TasksScreen,
   },
   {id:"resources",label:"リソースモニター",shortLabel:"資",component:ResourcesScreen},
   {id:"history",label:"セッション履歴",shortLabel:"履",component:HistoryScreen},

@@ -7,7 +7,13 @@ import { useNotificationsStore } from "../store/notifications.js";
 import { useNormalSessionStore } from "../store/normalSession.js";
 import { useSeenStore, displayStateFor } from "../store/seen.js";
 import { useViewStore } from "../store/view.js";
-import { closeInboxDrawer, inboxDrawerOpen, toggleInboxDrawer } from "../store/pjPanel.js";
+import {
+  captainDrawerOpen,
+  closeAllDrawers,
+  inboxDrawerOpen,
+  toggleCaptainDrawer,
+  toggleInboxDrawer,
+} from "../store/pjPanel.js";
 import ThemeModeToggle from "./ThemeModeToggle.vue";
 
 const view = useViewStore();
@@ -75,17 +81,26 @@ function onClickProjects(): void {
   }
 }
 
+function onClickCaptain(): void {
+  if (view.screen === "base" || view.screen === "graph") {
+    toggleCaptainDrawer();
+  } else {
+    closeAllDrawers();
+    view.setScreen("captain");
+  }
+}
+
 function onClickInbox(): void {
   if (view.screen === "base" || view.screen === "graph") {
     toggleInboxDrawer();
   } else {
-    closeInboxDrawer();
+    closeAllDrawers();
     view.setScreen("inbox");
   }
 }
 
 function switchScreen(id: "agents" | "board" | "graph" | "schedule" | "dashboard" | "connections"): void {
-  closeInboxDrawer();
+  closeAllDrawers();
   if (id === "graph") analyticsSelected.value = false;
   if (id === "dashboard") analyticsSelected.value = true;
   view.setScreen(id);
@@ -99,6 +114,24 @@ function openSettings(): void {
 <template>
   <nav class="activity-rail" data-activity-rail aria-label="操舵室ナビゲーション">
     <div class="rail-group">
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'captain' || captainDrawerOpen }"
+        data-screen-id="captain"
+        :aria-pressed="view.screen === 'captain' || captainDrawerOpen"
+        title="船長（総監督司令室）"
+        aria-label="船長"
+        @click="onClickCaptain"
+      >
+        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
+          <circle cx="10" cy="10" r="6.8" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <polygon points="10,5.2 11.9,10 10,14.8 8.1,10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+        </svg>
+        <span class="rail-label">船長</span>
+      </button>
+
       <button
         data-assistant-feature
         type="button"
@@ -200,15 +233,15 @@ function openSettings(): void {
         :class="{ 'rail-btn-active': view.screen === 'schedule' }"
         data-screen-id="schedule"
         :aria-pressed="view.screen === 'schedule'"
-        title="処理の予約"
-        aria-label="予約"
+        title="タスクボード・処理の予約"
+        aria-label="タスク"
         @click="switchScreen('schedule')"
       >
         <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
           <rect x="3" y="4" width="14" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" />
           <path d="M6.5 2.5v3M13.5 2.5v3M3 8h14M7 11.5h2.5M7 14h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
         </svg>
-        <span class="rail-label">予約</span>
+        <span class="rail-label">タスク</span>
       </button>
 
       <button

@@ -51,6 +51,7 @@ mod tls;
 mod transport;
 pub mod voice;
 mod web_extras;
+mod work_items;
 mod web_preferences;
 mod work;
 mod work_binding;

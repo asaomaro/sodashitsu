@@ -2935,8 +2935,12 @@ fn tail_non_empty_lines(text: &str, max_lines: usize) -> String {
     lines[start..].join("\n")
 }
 
-async fn assistant_chat_poll(State(shared): State<Arc<Shared>>, headers: HeaderMap) -> Response {
-    if !authorize(&shared, &headers) {
+async fn assistant_chat_poll(
+    State(shared): State<Arc<Shared>>,
+    headers: HeaderMap,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
+) -> Response {
+    if !authorize(&shared, &headers) && !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let messages: Vec<Value> = fs::read(shared.files.directory().join(ASSISTANT_CHAT_FILE))
@@ -2990,9 +2994,10 @@ fn is_device_disabled(state_dir: &Path, headers: &HeaderMap) -> bool {
 async fn assistant_chat_send(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
+    peer: Option<axum::Extension<super::http::preview_origin::AcceptedPeer>>,
     Json(req): Json<AssistantChatReq>,
 ) -> Response {
-    if !authorize(&shared, &headers) {
+    if !authorize(&shared, &headers) && !is_local_settings_peer(&shared, &headers, peer.as_ref()) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     if is_device_disabled(shared.files.directory(), &headers) {
