@@ -404,7 +404,7 @@ impl AppState {
         list_key: &str,
         items: &[Value],
     ) -> bool {
-        let parts = chunk_items(items, 40_000);
+        let parts = chunk_items(items, 512_000);
         self.seq += 1;
         let generation = self.seq;
         let total = parts.len();
@@ -450,7 +450,7 @@ impl AppState {
             if serde_json::to_vec(&Value::Object(obj.clone()))
                 .map(|b| b.len())
                 .unwrap_or(0)
-                > 55_000
+                > 800_000
             {
                 obj.insert("values".to_owned(), json!({}));
             }
@@ -471,7 +471,7 @@ impl AppState {
     ) -> Result<()> {
         let doc = data::load_doc(root, slug, name).await?;
         let clean = strip_control(&doc.text);
-        let parts = chunk_text(&clean, 40_000);
+        let parts = chunk_text(&clean, 512_000);
         self.seq += 1;
         let generation = self.seq;
         let total = parts.len();

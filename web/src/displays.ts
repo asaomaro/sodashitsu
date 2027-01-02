@@ -76,7 +76,7 @@ export function displayPanes(value: unknown): UUID[] {
 export function displayPacket(value: unknown, wireBytes: number): DisplayPacket | null {
   const event = (value as { event?: unknown } | null)?.event;
   if (event !== 'displays_changed' && event !== 'display_message') return null;
-  integer(wireBytes, 1, event === 'displays_changed' ? 128 * 1024 : 256 * 1024);
+  integer(wireBytes, 1, event === 'displays_changed' ? 128 * 1024 : 4 * 1024 * 1024);
   if (event === 'displays_changed') {
     const o = object(value, ['event', 'subscription', 'message_id', 'epoch', 'displays']);
     if (!Array.isArray(o.displays) || o.displays.length > 64) return fail();
@@ -86,7 +86,7 @@ export function displayPacket(value: unknown, wireBytes: number): DisplayPacket 
   }
   const o = object(value, ['event', 'subscription', 'message_id', ...TARGET, 'data_json']);
   // This is an encoded native JSON string. Only the frame codec interprets its numbers.
-  return { event, subscription: uuid(o.subscription), message_id: uuid(o.message_id), pane_id: uuid(o.pane_id), id: uuid(o.id), version: uuid(o.version), data_json: text(o.data_json, 65536) };
+  return { event, subscription: uuid(o.subscription), message_id: uuid(o.message_id), pane_id: uuid(o.pane_id), id: uuid(o.id), version: uuid(o.version), data_json: text(o.data_json, 1024 * 1024) };
 }
 export function displaySubscribe(value: unknown): UUID { return uuid(object(value, ['subscription']).subscription); }
 export function displayFrameReply(value: unknown): boolean { return bool(object(value, ['registered']).registered); }

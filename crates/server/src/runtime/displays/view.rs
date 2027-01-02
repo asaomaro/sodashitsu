@@ -12,7 +12,7 @@ use uuid::Uuid;
 pub(super) const PANES: usize = 64;
 pub(super) const PREPARED: usize = 64;
 pub(super) const QUEUE: usize = 16;
-pub(super) const QUEUE_BYTES: usize = 256 * 1024;
+pub(super) const QUEUE_BYTES: usize = 8 * 1024 * 1024;
 pub(super) const METADATA_BYTES: usize = 128 * 1024;
 pub(super) const ACK_MS: u64 = 3000;
 

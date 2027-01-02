@@ -44,7 +44,7 @@ export const DISPLAY_SET_RATE = { perSec: 10, burst: 10 } as const;
 /** pane ごとの `set` の量（続けて 8 MiB まで・毎秒 2 MiB 戻る）。 */
 export const DISPLAY_SET_BYTES_RATE = { perSec: 2 * 1024 * 1024, burst: 8 * 1024 * 1024 } as const;
 /** `display.send` のデータ（JSON の UTF-8）。 */
-export const DISPLAY_SEND_MAX_BYTES = 64 * 1024;
+export const DISPLAY_SEND_MAX_BYTES = 1024 * 1024;
 /** pane ごとの `send` の頻度。 */
 export const DISPLAY_SEND_RATE = { perSec: 20, burst: 20 } as const;
 /** **サーバの側で、pane ごとに**数える。これだけ取ったら、その pane のスクリプトが動く面を全部止めて、冷却に入る。 */

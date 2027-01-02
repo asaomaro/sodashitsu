@@ -25,6 +25,7 @@ export type Mode = 'static' | 'script';
 export type Format = 'text' | 'markdown' | 'html' | 'script-html';
 export type Fields = Record<string, string>;
 export const CONTENT_BYTES = 2 * 1024 * 1024;
+export const SEND_BYTES = 1024 * 1024;
 const nativeParse = JSON.parse.bind(JSON) as (raw: string, reviver?: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
 const nativeBigInt = BigInt;
 const nativeStringify = JSON.stringify.bind(JSON);
@@ -75,14 +76,14 @@ function checkJSON(raw: string): void {
     const start = at++;
     while (at < raw.length) {
       const c = raw[at++]!;
-      if (c === '"') return text(nativeParse(raw.slice(start, at)), 65536);
+      if (c === '"') return text(nativeParse(raw.slice(start, at)), SEND_BYTES);
       if (c === '\\') at++;
     }
     return invalid();
   };
   const value = (depth: number): void => {
     space();
-    if (++nodes > 4096 || depth > 8) invalid();
+    if (++nodes > 65536 || depth > 8) invalid();
     const c = raw[at];
     if (c === '{' || c === '[') {
       at++; space();
@@ -112,7 +113,7 @@ function checkJSON(raw: string): void {
   if (at !== raw.length) invalid();
 }
 export function exactJSON(value: unknown): unknown {
-  const raw = text(value, 65536);
+  const raw = text(value, SEND_BYTES);
   if (!exactJSONSupported()) invalid();
   try {
     checkJSON(raw);
@@ -176,7 +177,7 @@ export function parentMessage(value: unknown, expectedMode: Mode): ParentMessage
   if (type === 'prefix-state' && expectedMode === 'script') { const o=object(value,['type','request_id','pending']);return {type,request_id:integer(o.request_id,1,4294967295),pending:flag(o.pending)}; }
   if (type === 'data' && expectedMode === 'script') {
     const o = object(value, ['type', 'data_json']);
-    return { type, data_json: text(o.data_json, 65536) };
+    return { type, data_json: text(o.data_json, SEND_BYTES) };
   }
   if (type === 'render') {
     const direct=!!value && typeof value==='object' && nativeHasOwn(value,'direct');
