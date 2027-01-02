@@ -191,11 +191,35 @@ export function parentMessage(value: unknown, expectedMode: Mode): ParentMessage
   }
   return invalid();
 }
-export type ChildMessage = {type:'open-link';url:string}| {type:'terminal-mount';slot:number;pane_id:string;interactive:boolean}|{type:'terminal-geometry';slot:number;rect:ComponentRect;clip:ComponentRect}|{type:'terminal-unmount';slot:number}| {type:'viewport-maximize';maximized:boolean}| {type:'prefix-start';request_id:number}|{type:'prefix-key';request_id:number;input:RelayKey}|{type:'direct-activity'}|{ type: 'ready' } | { type: 'escape' } | { type: 'pong'; id: string }
+export type TerminalOpenMode = 'split' | 'terminal' | 'app';
+export interface TerminalBarItem { paneId: string; label: string; role?: string }
+function terminalOpenMode(value: unknown): TerminalOpenMode {
+  return value === 'split' || value === 'terminal' || value === 'app' ? value : invalid();
+}
+function terminalBarItems(value: unknown): TerminalBarItem[] | null {
+  if (value === null) return null;
+  if (!nativeIsArray(value) || value.length > 32) return invalid();
+  const out: TerminalBarItem[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const raw = value[i];
+    if (!raw || typeof raw !== 'object' || nativeIsArray(raw)) return invalid();
+    const hasRole = nativeHasOwn(raw, 'role') && (raw as Record<string, unknown>).role !== undefined;
+    const o = object(raw, hasRole ? ['paneId', 'label', 'role'] : ['paneId', 'label']);
+    const paneId = uuid(o.paneId);
+    const label = text(o.label, 80);
+    if (!label.trim()) return invalid();
+    const role = hasRole ? text(o.role, 32) : undefined;
+    out.push(role !== undefined ? { paneId, label, role } : { paneId, label });
+  }
+  return out;
+}
+export type ChildMessage = {type:'open-link';url:string}| {type:'open-terminal';pane_id:string|null;mode:TerminalOpenMode}| {type:'terminal-bar';items:TerminalBarItem[]|null}| {type:'terminal-mount';slot:number;pane_id:string;interactive:boolean}|{type:'terminal-geometry';slot:number;rect:ComponentRect;clip:ComponentRect}|{type:'terminal-unmount';slot:number}| {type:'viewport-maximize';maximized:boolean}| {type:'prefix-start';request_id:number}|{type:'prefix-key';request_id:number;input:RelayKey}|{type:'direct-activity'}|{ type: 'ready' } | { type: 'escape' } | { type: 'pong'; id: string }
   | { type: 'failed'; reason: 'render_failed' | 'unsupported' } | Action;
 export function childMessage(value: unknown): ChildMessage {
   const type = (value as { type?: unknown } | null)?.type;
   if(type==='open-link'){const o=object(value,['type','url']);if(typeof o.url!=='string'||o.url.length>2048)invalid();return {type,url:o.url as string};}
+  if(type==='open-terminal'){const o=object(value,['type','pane_id','mode']);return {type,pane_id:o.pane_id===null?null:uuid(o.pane_id),mode:terminalOpenMode(o.mode)};}
+  if(type==='terminal-bar'){const o=object(value,['type','items']);return {type,items:terminalBarItems(o.items)};}
   if(type==='terminal-mount'){const o=object(value,['type','slot','pane_id','interactive']);return {type,slot:componentSlot(o.slot),pane_id:uuid(o.pane_id),interactive:flag(o.interactive)};}
   if(type==='terminal-geometry'){const o=object(value,['type','slot','rect','clip']);return {type,slot:componentSlot(o.slot),rect:componentRect(o.rect),clip:componentRect(o.clip)};}
   if(type==='terminal-unmount'){const o=object(value,['type','slot']);return {type,slot:componentSlot(o.slot)};}

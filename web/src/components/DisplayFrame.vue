@@ -6,12 +6,12 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { displayFocusKey, type DisplayFocusLease } from '../display-focus';
 import { FrameHost } from '../display-frame/host';
 import {externalDisplayLink} from '../display-frame/link';
-import type {PrefixChord,RelayKey} from '../display-frame/protocol';
+import type {PrefixChord,RelayKey,TerminalBarItem,TerminalOpenMode} from '../display-frame/protocol';
 import type { DisplayAttachment, DisplayClient, DisplayView } from '../display-client';
 type Rect={x:number;y:number;width:number;height:number};
 type TerminalFactory=(pane:string,current:()=>boolean,focused:(textarea:HTMLTextAreaElement)=>boolean,register:(textarea:HTMLTextAreaElement,current:()=>boolean)=>()=>void,failed:()=>void)=>EmbeddedTerminalPort;
 const props=defineProps<{terminal?:TerminalFactory;entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement;externalControls?:boolean;direct?:{prefix:PrefixChord;current:()=>boolean;start:()=>boolean;key:(input:RelayKey)=>boolean;activity:()=>boolean}}>();
-const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement];engaged:[boolean]}>();
+const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement];engaged:[boolean];openTerminal:[string|null,TerminalOpenMode];terminalBar:[TerminalBarItem[]|null]}>();
 const focus=inject(displayFocusKey,null),engaged=ref(false),visible=ref(false);
 const scripted=computed(()=>props.entry.metadata.format==='script-html');
 let focusLease:DisplayFocusLease|null=null,visibility:IntersectionObserver|null=null;
@@ -100,6 +100,8 @@ onMounted(()=>{
   prefixKey:input=>relayAllowed()?props.direct?.key(input)??false:false,
   viewportMaximize:requestViewport,
   openLink:requestLink,
+  openTerminal:(paneId,mode)=>{if(live&&!props.blocked)emit('openTerminal',paneId,mode);},
+  terminalBar:items=>{if(live)emit('terminalBar',items);},
   terminalMount:mountTerminal,terminalGeometry,terminalUnmount:unmountTerminal,
   directActivity:()=>{if(currentDirect()&&props.direct?.activity())focusLease?.directActivity();},
   failed:reason=>{if(live)lease?.failed(reason);},

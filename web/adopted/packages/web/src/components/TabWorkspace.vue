@@ -32,6 +32,20 @@ const showAppLayer = computed(
   () => props.active !== false && isNativeApp.value && (appLayoutMode.value === "app" || appLayoutMode.value === "split"),
 );
 
+const externalSplitPane = computed(() => {
+  if (!isNativeApp.value || appLayoutMode.value === "app" || !appFocusedWorkerId.value) return null;
+  const p = session.panes.get(appFocusedWorkerId.value);
+  if (
+    p &&
+    !p.virtual &&
+    session.tabs.get(p.tabId)?.workspaceId === props.tab.workspaceId &&
+    p.tabId !== props.tab.id
+  ) {
+    return p;
+  }
+  return null;
+});
+
 const effectiveZoom = computed(() => {
   if (isNativeApp.value && appFocusedWorkerId.value) {
     const p = session.panes.get(appFocusedWorkerId.value);
@@ -109,7 +123,13 @@ onBeforeUnmount(() => {
         :aria-hidden="appOnly || !!tab.nativeView || undefined"
         data-work-panes
       >
+        <TerminalPane
+          v-if="externalSplitPane"
+          :key="externalSplitPane.id"
+          :pane-id="externalSplitPane.id"
+        />
         <PaneLayout
+          v-else
           :workspace-id="tab.workspaceId"
           :tab-id="tab.id"
           :layout="tab.layout"

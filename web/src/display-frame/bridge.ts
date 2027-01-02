@@ -81,6 +81,8 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
       const request_id=++nextPrefixId;send({type:'prefix-key',request_id,input});return request_id;
     },
     openLink(url:string):void {if(!closed&&rendered&&expectedMode==='script')send?.({type:'open-link',url});},
+    openTerminal(pane_id:string|null,mode:import('./protocol').TerminalOpenMode):boolean {if(closed||!rendered||expectedMode!=='script'||!send)return false;send({type:'open-terminal',pane_id,mode});return true;},
+    setTerminalBar(items:import('./protocol').TerminalBarItem[]|null):boolean {if(closed||!rendered||expectedMode!=='script'||!send)return false;send({type:'terminal-bar',items});return true;},
     terminalMount(slot:number,pane_id:string,interactive:boolean):boolean {if(closed||!rendered||!terminal||!send)return false;send({type:'terminal-mount',slot,pane_id,interactive});return true;},
     terminalGeometry(slot:number,rect:import('./protocol').ComponentRect,clip:import('./protocol').ComponentRect):void {if(!closed&&rendered&&terminal)send?.({type:'terminal-geometry',slot,rect,clip});},
     terminalUnmount(slot:number):void {if(!closed&&rendered&&terminal)send?.({type:'terminal-unmount',slot});},

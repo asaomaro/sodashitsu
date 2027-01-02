@@ -34,6 +34,49 @@ export const appLayoutMode = ref<AppLayoutMode>("app");
 export const appSplitRatio = ref<number>(loadAppSplitRatio());
 export const appFocusedWorkerId = ref<string | null>(null);
 
+export interface AppTerminalBarItem {
+  paneId: string;
+  label: string;
+  role?: string;
+}
+
+export interface AppOpenTerminalRequest {
+  seq: number;
+  displayPaneId: string;
+  paneId: string | null;
+  mode: AppLayoutMode;
+}
+
+export const appTerminalBarOverrides = ref<Record<string, AppTerminalBarItem[]>>({});
+export const appOpenTerminalRequest = ref<AppOpenTerminalRequest | null>(null);
+let openTerminalSeq = 0;
+
+export function setAppTerminalBar(
+  displayPaneId: string,
+  items: AppTerminalBarItem[] | null,
+): void {
+  const next = { ...appTerminalBarOverrides.value };
+  if (!items || items.length === 0) {
+    delete next[displayPaneId];
+  } else {
+    next[displayPaneId] = items;
+  }
+  appTerminalBarOverrides.value = next;
+}
+
+export function requestAppOpenTerminal(
+  displayPaneId: string,
+  paneId: string | null,
+  mode: AppLayoutMode,
+): void {
+  appOpenTerminalRequest.value = {
+    seq: ++openTerminalSeq,
+    displayPaneId,
+    paneId,
+    mode,
+  };
+}
+
 export function setAppLayoutMode(mode: AppLayoutMode): void {
   appLayoutMode.value = mode;
 }

@@ -4,7 +4,7 @@ import { action, CONTENT_BYTES, type ParentMessage } from './protocol';
 import { text, ProtocolError } from '../protocol';
 import type { connectBridge } from './bridge';
 
-type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity' | 'viewportMaximize' | 'terminalMount' | 'terminalGeometry' | 'terminalUnmount' | 'openLink'>;
+type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity' | 'viewportMaximize' | 'terminalMount' | 'terminalGeometry' | 'terminalUnmount' | 'openLink' | 'openTerminal' | 'setTerminalBar'>;
 /** Same realm as the author, deliberately not an authorization boundary or an OS sandbox. */
 export function mountScript(window: Window & typeof globalThis, root: HTMLElement, bridge: Bridge) {
   const theme = themeRenderer(window);
@@ -70,9 +70,32 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
   const api = Object.freeze({
     get theme(){return theme.snapshot();},
     get components(){return freeze(terminalSupported?['terminal']:[]);},
-    get features(){const value=make(null);own(value,'terminalInput',{value:terminalInput,enumerable:true});own(value,'viewportMaximize',{value:viewportSupported,enumerable:true});return freeze(value);},
+    get features(){const value=make(null);own(value,'terminalInput',{value:terminalInput,enumerable:true});own(value,'viewportMaximize',{value:viewportSupported,enumerable:true});own(value,'openTerminal',{value:true,enumerable:true});own(value,'terminalBar',{value:true,enumerable:true});return freeze(value);},
     mount(kind:unknown,element:unknown,options:unknown){return terminals.mount(kind,element,options);},
     maximize(value:unknown){return typeof value==='boolean'&&viewportSupported&&!closed&&rendered&&bridge.viewportMaximize(value);},
+    openTerminal(paneId?:unknown,options?:unknown):boolean {
+      if (closed || !rendered) return false;
+      const id = paneId === undefined || paneId === null || paneId === '' ? null : typeof paneId === 'string' ? paneId : null;
+      if (paneId !== undefined && paneId !== null && paneId !== '' && typeof paneId !== 'string') return false;
+      const rawMode = options && typeof options === 'object' ? (options as { mode?: unknown }).mode : undefined;
+      const mode = rawMode === undefined ? 'split' : rawMode === 'split' || rawMode === 'terminal' || rawMode === 'app' ? rawMode : null;
+      if (!mode) return false;
+      return bridge.openTerminal(id, mode);
+    },
+    setTerminalBar(items:unknown):boolean {
+      if (closed || !rendered) return false;
+      if (items === null) return bridge.setTerminalBar(null);
+      if (!Array.isArray(items) || items.length > 32) return false;
+      const normalized: Array<{ paneId: string; label: string; role?: string }> = [];
+      for (const raw of items) {
+        if (!raw || typeof raw !== 'object') return false;
+        const r = raw as { paneId?: unknown; label?: unknown; role?: unknown };
+        if (typeof r.paneId !== 'string' || typeof r.label !== 'string' || !r.label.trim()) return false;
+        if (r.role !== undefined && typeof r.role !== 'string') return false;
+        normalized.push(r.role !== undefined ? { paneId: r.paneId, label: r.label.slice(0, 80), role: r.role.slice(0, 32) } : { paneId: r.paneId, label: r.label.slice(0, 80) });
+      }
+      return bridge.setTerminalBar(normalized);
+    },
     onMessage(listener:unknown){if(typeof listener!=='function')return ()=>{};const id=listenerCount++;own(listeners,id,{value:listener,configurable:true});return ()=>{delete listeners[id];};},
     action(name: unknown, data?: unknown): boolean {
       if (closed || !rendered) return false;

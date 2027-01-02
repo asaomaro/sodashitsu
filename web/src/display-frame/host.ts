@@ -1,4 +1,4 @@
-import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage, type PrefixChord, type RelayKey, type Appearance, type ComponentRect, type TerminalCapability } from './protocol';
+import { bootstrap, childMessage, exactJSON, parentMessage, type Action, type Format, type Mode, type ParentMessage, type PrefixChord, type RelayKey, type Appearance, type ComponentRect, type TerminalCapability, type TerminalOpenMode, type TerminalBarItem } from './protocol';
 
 export type FrameFailure = 'render_failed' | 'unsupported' | 'navigated' | 'unresponsive';
 export interface FrameCallbacks {
@@ -10,6 +10,8 @@ export interface FrameCallbacks {
   directActivity?():void;
   viewportMaximize?(maximized:boolean):void;
   openLink?(url:string):void;
+  openTerminal?(pane_id:string|null,mode:TerminalOpenMode):void;
+  terminalBar?(items:TerminalBarItem[]|null):void;
   terminalMount?(slot:number,pane:string,interactive:boolean):void;
   terminalGeometry?(slot:number,rect:ComponentRect,clip:ComponentRect):void;
   terminalUnmount?(slot:number):void;
@@ -96,6 +98,12 @@ export class FrameHost {
         case 'open-link':
           if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
           this.#callbacks.openLink?.(message.url);break;
+        case 'open-terminal':
+          if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
+          this.#callbacks.openTerminal?.(message.pane_id, message.mode);break;
+        case 'terminal-bar':
+          if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
+          this.#callbacks.terminalBar?.(message.items);break;
         case 'viewport-maximize':
           if(!this.#rendered||this.#mode!=='script'){this.#fail('render_failed');return;}
           this.#callbacks.viewportMaximize?.(message.maximized);break;

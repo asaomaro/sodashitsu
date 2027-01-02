@@ -10,6 +10,8 @@ import NativeFrame from '../../../../../src/components/DisplayFrame.vue';
 import { PrefixRelay } from '../display/prefixRelay.js';
 import { beginRelayNavigation, parkFocusAfterRelay } from '../display/relayFocus.js';
 import { chordToKeyInput } from '@sodashitsu/client-core';
+import { requestAppOpenTerminal, setAppTerminalBar } from '../store/pjPanel.js';
+import type { TerminalBarItem, TerminalOpenMode } from '../../../../../src/display-frame/protocol';
 const props=defineProps<{info:NativeDisplayInfo;content?:unknown;main?:boolean;directCheck?:()=>boolean}>();
 const composition=inject(NativeCompositionKey,null);
 const controller=inject(DisplayControllerKey,null),host=inject(DisplayHostKey,undefined),store=useDisplayStore(),view=useViewStore();
@@ -37,7 +39,9 @@ const terminal=computed(()=>{
 function sync(){if(props.main)controller?.manager.releaseOrdinary(props.info.metadata);else controller?.ordinary(props.info.metadata,false,true);}
 onMounted(()=>{head.value=headFocusTarget(props.info.id) ?? undefined;sync();registerFrame(props.info.id,registration);});
 watch(()=>props.info.version,sync);
-onBeforeUnmount(()=>{relay?.dispose();relay=null;unregisterFrame(props.info.id,registration);props.main ? controller?.manager.visibility(props.info.metadata,false) : controller?.ordinary(props.info.metadata,false,false);});
+onBeforeUnmount(()=>{relay?.dispose();relay=null;unregisterFrame(props.info.id,registration);setAppTerminalBar(props.info.paneId,null);props.main ? controller?.manager.visibility(props.info.metadata,false) : controller?.ordinary(props.info.metadata,false,false);});
+function onOpenTerminal(paneId:string|null,mode:TerminalOpenMode){requestAppOpenTerminal(props.info.paneId,paneId,mode);}
+function onTerminalBar(items:TerminalBarItem[]|null){setAppTerminalBar(props.info.paneId,items);}
 function escape(){host?.focusTerminal(props.info.paneId);}
 function engaged(value:boolean){
  if(!value)relay?.dispose();
@@ -50,7 +54,7 @@ function closing(element:HTMLElement){
 </script>
 <template>
  <div class="display-frame-wrap">
-  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" :terminal="terminal" external-controls @escape="escape" @closing="closing" @engaged="engaged" />
+  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" :terminal="terminal" external-controls @escape="escape" @closing="closing" @engaged="engaged" @open-terminal="onOpenTerminal" @terminal-bar="onTerminalBar" />
   <p v-if="entry?.error" class="display-frame-note" role="status">表示を読み込めませんでした。</p>
  </div>
 </template>

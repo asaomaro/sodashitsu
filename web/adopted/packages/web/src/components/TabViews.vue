@@ -11,6 +11,8 @@ import { useViewStore } from "../store/view.js";
 import {
   appFocusedWorkerId,
   appLayoutMode,
+  appOpenTerminalRequest,
+  appTerminalBarOverrides,
   focusAppWorker,
   setAppLayoutMode,
   type AppLayoutMode,
@@ -42,6 +44,35 @@ const selected = computed(() => filtered.value.find((c) => c.key === choice.valu
 const workers = computed(() =>
   [...session.panes.values()].filter((p) => p.tabId === props.tab.id && !p.virtual),
 );
+function paneInWorkspace(p: { tabId: string; virtual?: boolean } | undefined): boolean {
+  if (!p || p.virtual) return false;
+  return session.tabs.get(p.tabId)?.workspaceId === props.tab.workspaceId;
+}
+
+const barWorkers = computed(() => {
+  const displayPaneId = props.tab.displayPaneId;
+  const overrides = displayPaneId ? appTerminalBarOverrides.value[displayPaneId] : undefined;
+  if (overrides && overrides.length > 0) {
+    return overrides
+      .map((item) => {
+        const pane = session.panes.get(item.paneId);
+        if (!pane || !paneInWorkspace(pane)) return null;
+        return { pane, label: item.label, role: item.role };
+      })
+      .filter((x): x is { pane: (typeof workers.value)[number]; label: string; role: string | undefined } => x !== null);
+  }
+  const sameTab = [...session.panes.values()].filter(
+    (p) => p.tabId === props.tab.id && !p.virtual,
+  );
+  const otherTabs = [...session.panes.values()].filter(
+    (p) => paneInWorkspace(p) && p.tabId !== props.tab.id,
+  );
+  return [...sameTab, ...otherTabs].map((pane) => ({
+    pane,
+    label: workerLabel(pane),
+    role: undefined as string | undefined,
+  }));
+});
 const missingProject = computed(
   () => selected.value?.def.requiresProject !== false && !workspace.value?.projectDir,
 );
@@ -128,13 +159,33 @@ async function selectWorker(paneId: string | null) {
   if (appLayoutMode.value === "app") {
     setAppLayoutMode("split");
   }
+  const targetPane = paneId ? session.panes.get(paneId) : null;
+  const inSameTab = !!targetPane && targetPane.tabId === props.tab.id;
   if (props.tab.nativeApp && props.tab.nativeApp.perspective !== "terminal") {
-    await perspective("terminal", paneId ?? undefined);
-  } else if (paneId && workers.value.some((p) => p.id === paneId)) {
+    await perspective("terminal", inSameTab ? (paneId ?? undefined) : undefined);
+  } else if (paneId && inSameTab) {
     view.focusPane(paneId);
     void conn?.request("pane.focus", { paneId }).catch(() => undefined);
   }
 }
+
+watch(
+  () => appOpenTerminalRequest.value,
+  async (req) => {
+    if (!req || !props.tab.nativeApp || req.displayPaneId !== props.tab.displayPaneId) return;
+    if (req.mode === "app") {
+      await selectLayout("app");
+      return;
+    }
+    const targetPane = req.paneId ? session.panes.get(req.paneId) : null;
+    focusAppWorker(targetPane && paneInWorkspace(targetPane) ? targetPane.id : null);
+    await selectLayout(req.mode);
+    if (targetPane && targetPane.tabId === props.tab.id) {
+      view.focusPane(targetPane.id);
+      void conn?.request("pane.focus", { paneId: targetPane.id }).catch(() => undefined);
+    }
+  },
+);
 
 function workerState(p: (typeof workers.value)[number]) {
   if (!p.agent) return "idle" as const;
@@ -168,28 +219,28 @@ function workerLabel(p: (typeof workers.value)[number]): string {
         </button>
       </div>
 
-      <div v-if="workers.length" class="tab-workers" role="group" aria-label="アプリの作業端末">
+      <div v-if="barWorkers.length" class="tab-workers" role="group" aria-label="アプリの作業端末">
         <button
-          v-if="workers.length > 1"
+          v-if="barWorkers.length > 1"
           type="button"
           class="worker-pill"
           :aria-pressed="appLayoutMode !== 'app' && appFocusedWorkerId === null"
           @click="selectWorker(null)"
         >
-          すべて ({{ workers.length }})
+          すべて ({{ barWorkers.length }})
         </button>
         <button
-          v-for="p in workers"
-          :key="p.id"
+          v-for="item in barWorkers"
+          :key="item.pane.id"
           type="button"
           class="worker-pill"
-          :data-app-worker="p.id"
-          :aria-pressed="appLayoutMode !== 'app' && (appFocusedWorkerId === p.id || workers.length === 1)"
-          :title="workerLabel(p)"
-          @click="selectWorker(workers.length === 1 ? null : p.id)"
+          :data-app-worker="item.pane.id"
+          :aria-pressed="appLayoutMode !== 'app' && (appFocusedWorkerId === item.pane.id || (barWorkers.length === 1 && appFocusedWorkerId === null))"
+          :title="item.role ? `${item.label} (${item.role})` : item.label"
+          @click="selectWorker(item.pane.id)"
         >
-          <StateIcon :state="workerState(p)" />
-          <span>{{ workerLabel(p) }}</span>
+          <StateIcon :state="workerState(item.pane)" />
+          <span>{{ item.label }}</span>
         </button>
       </div>
     </template>
