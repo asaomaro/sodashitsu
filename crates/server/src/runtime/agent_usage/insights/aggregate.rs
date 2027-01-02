@@ -362,8 +362,13 @@ fn query_limited(
                     Payload::Activity { name } => {
                         if current {
                             let slot = match name.as_str() {
-                                "task_started" | "session.start" => Some(&mut activity.started),
-                                "task_complete" | "session.idle" => Some(&mut activity.completed),
+                                "task_started" | "session.start" | "started" | "USER_INPUT" => {
+                                    Some(&mut activity.started)
+                                }
+                                "task_complete"
+                                | "session.idle"
+                                | "terminal"
+                                | "PLANNER_RESPONSE" => Some(&mut activity.completed),
                                 "turn_aborted" => Some(&mut activity.aborted),
                                 "task_failed" => Some(&mut activity.failed),
                                 _ => None,
@@ -626,6 +631,20 @@ fn query_limited(
         .to_zoned(jiff::tz::TimeZone::UTC)
         .date()
         .to_string();
+    let unsupported_kinds: Vec<String> = sodashitsu_protocol::agent_kind::AgentKind::ALL
+        .into_iter()
+        .filter(|k| {
+            !matches!(
+                k,
+                sodashitsu_protocol::agent_kind::AgentKind::Claude
+                    | sodashitsu_protocol::agent_kind::AgentKind::Codex
+                    | sodashitsu_protocol::agent_kind::AgentKind::Copilot
+                    | sodashitsu_protocol::agent_kind::AgentKind::Muse
+                    | sodashitsu_protocol::agent_kind::AgentKind::Agy
+            )
+        })
+        .map(|k| k.as_str().to_owned())
+        .collect();
     Ok(wire::Snapshot {
         version: 1,
         from: request.from.clone(),
@@ -635,7 +654,7 @@ fn query_limited(
         partial,
         collecting: slice.collecting,
         retained_from,
-        unsupported_kinds: vec![],
+        unsupported_kinds,
         activity,
         totals: totals_group,
         previous,
@@ -867,5 +886,80 @@ mod tests {
         assert_eq!(snapshot.totals.calls, 1);
         assert_eq!(snapshot.totals.tools, 1);
         assert_eq!(snapshot.totals.errors, 1);
+    }
+    #[test]
+    fn muse_and_agy_activity_and_unsupported_kinds_are_reported() {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        let tx = db.transaction().unwrap();
+        tx.execute_batch(super::super::index_slice::SCHEMA).unwrap();
+        let session = Session {
+            id: "agy:012345678901234567890123:012345678901234567890123".into(),
+            label: "agy-sess".into(),
+            first_observed_ms: Some(1_700_000_000_000),
+            kind: insights::Kind::Agy,
+            account: "account".into(),
+            account_label: "account".into(),
+            project: "project".into(),
+            project_label: "project".into(),
+            role: insights::Role::Main,
+            parent: None,
+        };
+        tx.execute(
+            "INSERT INTO sessions(id,data) VALUES(?1,?2)",
+            params![session.id, serde_json::to_string(&session).unwrap()],
+        )
+        .unwrap();
+        for (id, name) in [
+            ("a1", "USER_INPUT"),
+            ("a2", "PLANNER_RESPONSE"),
+            ("a3", "started"),
+            ("a4", "terminal"),
+        ] {
+            let event = Event {
+                id: id.into(),
+                session: session.id.clone(),
+                at_ms: 1_704_067_200_000,
+                model: "model".into(),
+                payload: Payload::Activity { name: name.into() },
+            };
+            tx.execute(
+                "INSERT INTO events(id,session,at,kind,data) VALUES(?1,?2,?3,'activity',?4)",
+                params![
+                    event.id,
+                    event.session,
+                    event.at_ms,
+                    serde_json::to_string(&event).unwrap()
+                ],
+            )
+            .unwrap();
+        }
+        let request = wire::Request::parse(json!({"from":"2024-01-01","to":"2024-01-01","timezone":"UTC","kind":null,"model":null,"project":null,"account":null,"role":null,"session":null})).unwrap();
+        let range = Range::parse(&request).unwrap();
+        let slice = insights::InsightsSlice {
+            sessions: vec![],
+            events: vec![],
+            cursors: vec![],
+            reset_sessions: vec![],
+            coverage: vec![],
+            positions: Default::default(),
+            collecting: false,
+            partial: false,
+        };
+        let snapshot = query(
+            None,
+            &tx,
+            &request,
+            &range,
+            &BTreeMap::new(),
+            &slice,
+            1_600_000_000_000,
+            1_704_153_600_000,
+        )
+        .unwrap();
+        assert!(snapshot.valid());
+        assert_eq!(snapshot.activity.started, 2);
+        assert_eq!(snapshot.activity.completed, 2);
+        assert!(snapshot.unsupported_kinds.contains(&"gemini".to_owned()));
+        assert!(!snapshot.unsupported_kinds.contains(&"claude".to_owned()));
     }
 }

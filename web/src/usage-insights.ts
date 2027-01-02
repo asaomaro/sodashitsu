@@ -29,7 +29,7 @@ export function usageInsights(v:unknown,params:ReturnType<typeof insightParams>)
  const partial=bool(r.partial),collecting=bool(r.collecting);if(collecting&&!partial)throw new ProtocolError();
  const a=object(r.activity,['started','completed','aborted','failed']), o=object(r.options,['kinds','models','projects','accounts']);
  return {from:params.from,to:params.to,timezone:params.timezone,asOf:safe(r.as_of_ms),retainedFrom:date(r.retained_from),partial,collecting,
-  unsupportedKinds:array(r.unsupported_kinds,5,v=>choice(v,['muse','agy'] as const)),
+  unsupportedKinds:array(r.unsupported_kinds,32,v=>label(v,32)),
   activity:{started:safe(a.started),completed:safe(a.completed),aborted:safe(a.aborted),failed:safe(a.failed)},totals:group(r.totals),previous:group(r.previous),
   byDay:array(r.by_day,367,group),byDayRole:array(r.by_day_role,1101,group),previousByDay:array(r.previous_by_day,367,group),
   byKind:array(r.by_kind,257,group),byModel:array(r.by_model,257,group),byProject:array(r.by_project,257,group),byAccount:array(r.by_account,257,group),byRole:array(r.by_role,257,group),byHour:array(r.by_hour,257,group),

@@ -10,7 +10,7 @@ import { useUsageStore } from "../store/usage.js";
 import UsageInsightsPanel from "./UsageInsightsPanel.vue";
 import UsageAccountCost from "./UsageAccountCost.vue";
 import AgentUsageReport from "./AgentUsageReport.vue";
-const screen = ref("overview"),
+const screen = ref<"overview" | "compare" | "agents" | "report">("overview"),
   insightSelection = ref<UsageInsightsParams | null>(null),
   historyRange = ref<{ from: string; to: string } | null>(null);
 const usage = useUsageStore(),
@@ -44,8 +44,17 @@ watch(
       accountKey.value = "";
       cost.value = null;
     }
+    if (!accountKey.value && screen.value === "compare" && accounts.length > 0) {
+      accountKey.value = accounts[0]!.accountKey;
+    }
   },
+  { immediate: true },
 );
+watch(screen, (next) => {
+  if (next === "compare" && !accountKey.value && usage.accounts.length > 0) {
+    accountKey.value = usage.accounts[0]!.accountKey;
+  }
+});
 async function loadCost() {
   const requestVersion = ++version;
   loader.invalidate(); cost.value = null; error.value = "";
@@ -97,22 +106,24 @@ async function generate() {
   }
 }
 watch([screen,pageVisible,()=>view.screen,()=>view.connectionState,()=>machines.selectedId,accountKey,insightSelection],()=>retireReport(),{flush:'sync'});
+const tabs: { id: "overview" | "compare" | "agents" | "report"; label: string; hint: string }[] = [
+  { id: "overview", label: "概要", hint: "KPI・推移・制限" },
+  { id: "compare", label: "内訳・コスト", hint: "USD・種類・モデル" },
+  { id: "agents", label: "セッション・ツール", hint: "親子・ツール成功率" },
+  { id: "report", label: "AI レポート", hint: "5軸の定性分析" },
+];
 </script>
 <template>
   <section class="analytics" aria-label="エージェント利用分析" data-usage-analytics-panel>
     <nav class="analysis-navigation" aria-label="利用分析の画面">
       <button
-        v-for="tab in [
-          ['overview', '概要'],
-          ['compare', '比較'],
-          ['agents', '親子・ツール'],
-          ['report', 'エージェント分析'],
-        ]"
-        :key="tab[0]"
-        :aria-pressed="screen === tab[0]"
-        @click="screen = tab[0]!"
+        v-for="tab in tabs"
+        :key="tab.id"
+        :aria-pressed="screen === tab.id"
+        @click="screen = tab.id"
       >
-        {{ tab[1] }}
+        <span class="tab-label">{{ tab.label }}</span>
+        <small class="tab-hint">{{ tab.hint }}</small>
       </button>
     </nav>
     <UsageInsightsPanel
@@ -121,22 +132,25 @@ watch([screen,pageVisible,()=>view.screen,()=>view.connectionState,()=>machines.
       :active="screen !== 'report'"
       @loaded="historyRange = $event"
       @insights="insightSelection = $event"
-    />
-    <UsageAccountCost
-      v-show="screen === 'compare'"
-      :accounts="usage.accounts"
-      :selected="accountKey"
-      :cost="cost"
-      :busy="costBusy"
-      :error="error"
-      @select="accountKey = $event"
-      @refresh="loadCost"
-    />
+    >
+      <template #compare-top>
+        <UsageAccountCost
+          v-if="screen === 'compare'"
+          :accounts="usage.accounts"
+          :selected="accountKey"
+          :cost="cost"
+          :busy="costBusy"
+          :error="error"
+          @select="accountKey = $event"
+          @refresh="loadCost"
+        />
+      </template>
+    </UsageInsightsPanel>
     <section v-show="screen === 'report'" class="agent-analysis" data-agent-analysis>
       <header class="analysis-heading">
         <span class="eyebrow">AGENT ANALYSIS</span>
         <h2>作業と利用の傾向を、次の改善につなげる</h2>
-        <p>現在の取り組み、使われ方、改善案をまとめたレポートを作成します。</p>
+        <p>現在の取り組み、使われ方、改善案を 5 軸の観点でまとめたレポートを作成します。</p>
       </header>
       <section class="report-settings" aria-label="レポート生成設定">
         <div class="report-controls">
@@ -204,16 +218,43 @@ watch([screen,pageVisible,()=>view.screen,()=>view.connectionState,()=>machines.
 </template>
 <style scoped>
 .analytics {
-  max-width: 100rem;
+  max-width: 104rem;
   margin: auto;
-  line-height: 1.7;
+  line-height: 1.6;
   min-width: 0;
 }
 .analysis-navigation {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
-  margin: 8px 0 20px;
+  margin: 6px 0 18px;
+  padding: 5px;
+  background: color-mix(in srgb, var(--soda-menu-bg) 80%, transparent);
+  border: 1px solid var(--soda-menu-border);
+  border-radius: 14px;
+}
+.analysis-navigation button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 14px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.analysis-navigation button:hover:not([aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--soda-fg) 6%, transparent);
+}
+.tab-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.tab-hint {
+  font-size: 11px;
+  color: color-mix(in srgb, var(--soda-fg) 65%, transparent);
 }
 button,
 select,
@@ -242,11 +283,14 @@ button:disabled {
   cursor: default;
 }
 .analysis-navigation button[aria-pressed="true"] {
-  border-color: var(--soda-accent);
+  border-color: color-mix(in srgb, var(--soda-accent) 65%, var(--soda-menu-border));
   background: color-mix(in srgb, var(--soda-accent) 16%, var(--soda-menu-bg));
 }
+.analysis-navigation button[aria-pressed="true"] .tab-hint {
+  color: color-mix(in srgb, var(--soda-fg) 82%, transparent);
+}
 .analysis-heading {
-  margin: 28px 0;
+  margin: 20px 0;
 }
 .eyebrow {
   font-size: 11px;
@@ -254,9 +298,9 @@ button:disabled {
   color: var(--soda-accent);
 }
 .analysis-heading h2 {
-  font-size: clamp(22px, 3vw, 30px);
+  font-size: clamp(20px, 2.6vw, 28px);
   line-height: 1.4;
-  margin: 8px 0;
+  margin: 6px 0;
 }
 .analysis-heading p,
 .scope-caption,
@@ -265,7 +309,7 @@ details,
   color: color-mix(in srgb, var(--soda-fg) 76%, transparent);
 }
 .report-settings {
-  padding: 22px;
+  padding: 20px;
   border: 1px solid var(--soda-menu-border);
   border-radius: 16px;
   background: var(--soda-menu-bg);
@@ -300,26 +344,26 @@ details {
   font-size: 12px;
 }
 .scope-caption {
-  margin: 14px 0 8px;
+  margin: 12px 0 6px;
 }
 summary {
   cursor: pointer;
 }
 .analysis-status {
-  padding: 18px;
+  padding: 16px;
   border-left: 3px solid var(--soda-accent);
   background: color-mix(in srgb, var(--soda-accent) 7%, transparent);
 }
 .report-empty {
   text-align: center;
-  padding: 42px 24px;
+  padding: 40px 24px;
   border: 1px dashed var(--soda-menu-border);
-  border-radius: 18px;
-  margin-top: 22px;
+  border-radius: 16px;
+  margin-top: 20px;
   background: color-mix(in srgb, var(--soda-accent) 3%, var(--soda-menu-bg));
 }
 .empty-symbol {
-  font-size: 46px;
+  font-size: 42px;
   color: var(--soda-accent);
 }
 .report-preview-labels {
@@ -327,13 +371,18 @@ summary {
   justify-content: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-top: 26px;
+  margin-top: 22px;
 }
 .report-preview-labels span {
   border: 1px solid var(--soda-menu-border);
   border-radius: 10px;
-  padding: 10px 14px;
+  padding: 8px 14px;
   font-size: 12px;
+}
+@media (max-width: 780px) {
+  .analysis-navigation {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 680px) {
   .report-settings {

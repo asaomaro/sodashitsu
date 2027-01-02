@@ -99,11 +99,11 @@ const money = (n: number | undefined) =>
 </template>
 <style scoped>
 .account-cost {
-  margin-top: 24px;
+  margin-top: 0;
   border: 1px solid var(--soda-menu-border);
-  border-radius: 17px;
-  background: var(--soda-menu-bg);
-  padding: 24px;
+  border-radius: 14px;
+  background: var(--soda-panel-bg, var(--soda-menu-bg));
+  padding: 18px 20px;
   min-width: 0;
 }
 header {

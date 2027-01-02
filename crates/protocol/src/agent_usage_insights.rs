@@ -229,7 +229,7 @@ impl Snapshot {
             && safe(&self.timezone, 80, 80)
             && (!self.collecting || self.partial)
             && self.coverage.len() <= 5
-            && self.unsupported_kinds.len() <= 2
+            && self.unsupported_kinds.len() <= 32
             && self.sessions.len() <= 500
             && self.tools.len() <= 200
             && self.options.kinds.len() <= 5
