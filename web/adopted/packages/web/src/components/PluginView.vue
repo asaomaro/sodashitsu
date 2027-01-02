@@ -5,12 +5,10 @@ import type { PluginTab } from "@sodashitsu/protocol";
 import {useSettingsStore} from "../store/settings.js";
 import { useDisplayStore } from "../store/display.js";
 import { useSessionStore } from "../store/session.js";
-import { displayLabel } from "../display/displayLabel.js";
 import DisplayFrame from "./DisplaySurface.vue";
 import {primaryFace} from '../../../../../src/app-views';
 import {faceInfo} from '../display/faceInfo.js';
 import {useViewStore} from '../store/view.js';
-import DisplayScriptMark from "./DisplayScriptMark.vue";
 import WorkspaceView from "./WorkspaceView.vue";
 
 const props = defineProps<{ paneId: string; plugin?: PluginTab; mobile?:boolean }>();
@@ -43,7 +41,7 @@ const info=computed(()=>face.value?.entry ? faceInfo(face.value.entry.metadata) 
 function directCurrent():boolean {
   const entry=face.value?.entry, current=info.value;
   const tab=useSessionStore().tabs.get(view.tabId ?? '');
-  return !!entry && !!current && tab?.nativeApp?.paneId===props.paneId && tab.nativeApp.perspective==='app'
+  return !!entry && !!current && tab?.nativeApp?.paneId===props.paneId
     && entry.metadata.id===current.id && entry.metadata.version===current.version
     && entry.metadata.owner.scope!=='pane' && entry.metadata.format==='script-html';
 }
@@ -53,12 +51,6 @@ const content = computed(() => info.value ? displays.contents.get(info.value.id)
 <template>
   <section ref="root" tabindex="-1" class="plugin-view" data-plugin-view :data-mobile-view="mobile || undefined" :data-plugin="appKey" :data-display-root="info?.id">
     <WorkspaceView v-if="builtin" :key="`${builtin.id}:${native?.workspaceEpoch.value ?? 0}`" :workspace-id="builtin.workspace" :tab-id="builtin.tab" :owner-id="builtin.id" kind="development" />
-    <header v-else-if="info" class="plugin-view-head" data-display-chrome>
-      <span>{{ displayLabel(info) }}</span>
-      <DisplayScriptMark :info="info" part="mark" :main="directCurrent()" />
-      <DisplayScriptMark :info="info" part="button" :main="directCurrent()" />
-      <DisplayScriptMark :info="info" part="end" :main="directCurrent()" />
-    </header>
     <DisplayFrame v-if="info && !builtin" :key="info.id" :info="info" :content="content" main :direct-check="directCurrent" />
     <div v-else-if="!builtin" class="plugin-view-empty" role="status">
       {{ face?.reason ?? 'アプリの情報を確認しています。' }}

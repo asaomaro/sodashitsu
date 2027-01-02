@@ -4,13 +4,22 @@ import { BUILTIN_WORKSPACE_KEY, BUILTIN_WEB_VIEWS, viewSupportsTarget } from "@s
 import type { Tab, TabViewInstance } from "@sodashitsu/protocol";
 import { ConnectionKey,NativeCompositionKey } from "../injection.js";
 import { useSessionStore } from "../store/session.js";
+import { displayStateFor, useSeenStore } from "../store/seen.js";
+import StateIcon from "./StateIcon.vue";
 import AppOperationStatus from "../../../../../src/components/AppOperationStatus.vue";
 import { useViewStore } from "../store/view.js";
+import {
+  appFocusedWorkerId,
+  appLayoutMode,
+  focusAppWorker,
+  setAppLayoutMode,
+  type AppLayoutMode,
+} from "../store/pjPanel.js";
 
 const props = defineProps<{ tab: Tab; showAddButton?: boolean }>();
 const conn = inject(ConnectionKey);
 const native=inject(NativeCompositionKey,null);
-const session = useSessionStore(), view = useViewStore();
+const session = useSessionStore(), seen = useSeenStore(), view = useViewStore();
 const dialog = ref<HTMLDialogElement | null>(null);
 const choice = ref(""),
   target = ref<"tab" | "pane">("tab"),
@@ -106,8 +115,31 @@ async function add() {
     if(view.dialogContext===ctx)close();
   } catch {view.toast('ビューを追加できません。拡張の状態とPJフォルダを確認してください');}
 }
-async function showWorker(id: string) {
-  if(workers.value.some(p=>p.id===id))await perspective('terminal',id);
+async function selectLayout(mode: AppLayoutMode) {
+  setAppLayoutMode(mode);
+  if (mode === "app" && props.tab.nativeApp?.perspective !== "app") {
+    await perspective("app");
+  }
+}
+
+async function selectWorker(paneId: string | null) {
+  focusAppWorker(paneId);
+  if (appLayoutMode.value === "app") {
+    setAppLayoutMode("split");
+  }
+  if (paneId && workers.value.some((p) => p.id === paneId)) {
+    view.focusPane(paneId);
+    void conn?.request("pane.focus", { paneId }).catch(() => undefined);
+  }
+}
+
+function workerState(p: (typeof workers.value)[number]) {
+  if (!p.agent) return "idle" as const;
+  return displayStateFor(p.agent, seen.getSeenSeq(p.agent.instanceId, p.agent.serverSeenSeq));
+}
+
+function workerLabel(p: (typeof workers.value)[number]): string {
+  return p.agent?.name || p.agent?.label || p.label || p.title || "ターミナル";
 }
 
 </script>
@@ -116,27 +148,52 @@ async function showWorker(id: string) {
   <div
     v-if="tab.nativeApp || showAddButton || operations.length"
     class="tab-views"
-    aria-label="タブのビュー"
+    data-app-shell-bar
+    aria-label="アプリ共通バー"
   >
-    <div v-if="tab.nativeApp" class="tab-perspectives" role="group" aria-label="パースペクティブ">
-      <button :disabled="perspectiveBusy" :aria-pressed="tab.nativeApp?.perspective === 'terminal'" @click="perspective('terminal')">
-        作業画面
-      </button>
-      <button :disabled="perspectiveBusy" :aria-pressed="tab.nativeApp?.perspective === 'app'" @click="perspective('app')">
-        アプリ画面
-      </button>
-    </div>
+    <template v-if="tab.nativeApp">
+      <strong class="app-bar-title">{{ tab.label }}</strong>
+      <div class="tab-perspectives" role="group" aria-label="表示レイアウト">
+        <button type="button" :aria-pressed="appLayoutMode === 'app'" @click="selectLayout('app')">
+          アプリ
+        </button>
+        <button type="button" data-app-split-btn :aria-pressed="appLayoutMode === 'split'" @click="selectLayout('split')">
+          並べて表示
+        </button>
+        <button type="button" :aria-pressed="appLayoutMode === 'terminal'" @click="selectLayout('terminal')">
+          端末
+        </button>
+      </div>
+
+      <div v-if="workers.length" class="tab-workers" role="group" aria-label="アプリの作業端末">
+        <button
+          v-if="workers.length > 1"
+          type="button"
+          class="worker-pill"
+          :aria-pressed="appLayoutMode !== 'app' && appFocusedWorkerId === null"
+          @click="selectWorker(null)"
+        >
+          すべて ({{ workers.length }})
+        </button>
+        <button
+          v-for="p in workers"
+          :key="p.id"
+          type="button"
+          class="worker-pill"
+          :data-app-worker="p.id"
+          :aria-pressed="appLayoutMode !== 'app' && (appFocusedWorkerId === p.id || workers.length === 1)"
+          :title="workerLabel(p)"
+          @click="selectWorker(workers.length === 1 ? null : p.id)"
+        >
+          <StateIcon :state="workerState(p)" />
+          <span>{{ workerLabel(p) }}</span>
+        </button>
+      </div>
+    </template>
     <details v-if="native && operations.length"><summary>アプリ操作の結果</summary>
       <AppOperationStatus v-for="op in operations" :key="op.id" :operation="op" :owner="native.apps.operations" :disabled="view.connectionState!=='open'" />
     </details>
     <button data-assistant-action v-if="showAddButton" class="tab-add-view" @click="open">ビューを追加</button>
-    <div v-if="tab.nativeApp && workers.length > 1" class="tab-workers" aria-label="ペインを選択">
-      <span>ペインを選択:</span>
-      <button v-for="p in workers" :key="p.id" @click="showWorker(p.id)">
-        {{ p.agent?.label ?? p.label ?? "ターミナル"
-        }}<span v-if="p.agent"> · {{ p.agent.state }}</span>
-      </button>
-    </div>
   </div>
   <dialog ref="dialog" class="view-picker" @click.self="close" @cancel.prevent="close">
     <form @submit.prevent="add">
@@ -182,36 +239,94 @@ async function showWorker(id: string) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: 8px 12px;
+  padding: 6px 14px;
   flex: none;
-  border-bottom: 1px solid var(--soda-menu-border);
+  border-bottom: 1px solid var(--soda-menu-border, #44475a);
+  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 60%, var(--soda-bg, #1e1f29));
+  color: var(--soda-fg, #f8f8f2);
   font-size: 12px;
+}
+.app-bar-title {
+  font-size: 13px;
+  white-space: nowrap;
 }
 .tab-add-view {
   margin-left: auto;
   color: var(--soda-fg);
-  background: var(--soda-menu-bg);
-  border: var(--soda-shape-seg-border, 1px) solid var(--soda-menu-border);
-  border-radius: var(--soda-shape-seg-radius, 4px);
-  padding: var(--soda-shape-seg-pad-y, 4px) var(--soda-shape-seg-pad-x, 8px);
+  background: var(--soda-bg);
+  border: 1px solid var(--soda-menu-border);
+  border-radius: 7px;
+  padding: 4px 10px;
+  cursor: pointer;
 }
 .tab-add-view:hover {
   background: var(--soda-menu-hover-bg);
 }
-.tab-perspectives,
-.tab-workers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.tab-perspectives {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--soda-menu-border, #44475a);
+  background: var(--soda-bg, #1e1f29);
 }
-.tab-views button {
+.tab-perspectives button {
   font: inherit;
-  min-height: 26px;
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 74%, transparent);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tab-perspectives button:hover {
+  color: var(--soda-fg, #f8f8f2);
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 6%, transparent);
 }
 .tab-perspectives button[aria-pressed="true"] {
-  outline: 2px solid var(--soda-accent);
-  outline-offset: -2px;
+  color: var(--soda-fg, #f8f8f2);
+  background: color-mix(in srgb, var(--soda-accent, #62d8bd) 18%, var(--soda-menu-bg, #282a36));
+  border-color: color-mix(in srgb, var(--soda-accent, #62d8bd) 48%, transparent);
+  font-weight: 600;
+}
+.tab-workers {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+.worker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 80%, transparent);
+  background: var(--soda-bg, #1e1f29);
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+  max-width: 200px;
+}
+.worker-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.worker-pill:hover {
+  border-color: color-mix(in srgb, var(--soda-accent, #62d8bd) 55%, var(--soda-menu-border));
+  color: var(--soda-fg, #f8f8f2);
+}
+.worker-pill[aria-pressed="true"] {
+  border-color: var(--soda-accent, #62d8bd);
+  background: color-mix(in srgb, var(--soda-accent, #62d8bd) 16%, var(--soda-bg, #1e1f29));
+  color: var(--soda-fg, #f8f8f2);
+  font-weight: 600;
 }
 .tab-view-instance {
   display: inline-flex;

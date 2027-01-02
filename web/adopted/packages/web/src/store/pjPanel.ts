@@ -3,8 +3,10 @@ import { computed, ref } from "vue";
 export type PjViewMode = "terminal" | "files" | "git";
 export type PjGitSubView = "git-diff" | "git-graph";
 export type RightPanelTab = "captain" | "inbox" | "board";
+export type AppLayoutMode = "app" | "split" | "terminal";
 
 const RIGHT_WIDTH_KEY = "soda.rightPanelWidth";
+const APP_SPLIT_KEY = "soda.appSplitRatio";
 function loadRightPanelWidth(): number {
   try {
     const raw = Number(localStorage.getItem(RIGHT_WIDTH_KEY));
@@ -14,10 +16,41 @@ function loadRightPanelWidth(): number {
   }
   return 390;
 }
+function loadAppSplitRatio(): number {
+  try {
+    const raw = Number(localStorage.getItem(APP_SPLIT_KEY));
+    if (Number.isFinite(raw) && raw >= 25 && raw <= 75) return Math.round(raw);
+  } catch {
+    // ignore storage errors
+  }
+  return 58;
+}
 
 export const pjViewMode = ref<PjViewMode>("terminal");
 export const pjGitSubView = ref<PjGitSubView>("git-diff");
 export const pjSplitView = ref<boolean>(false);
+
+export const appLayoutMode = ref<AppLayoutMode>("app");
+export const appSplitRatio = ref<number>(loadAppSplitRatio());
+export const appFocusedWorkerId = ref<string | null>(null);
+
+export function setAppLayoutMode(mode: AppLayoutMode): void {
+  appLayoutMode.value = mode;
+}
+
+export function setAppSplitRatio(pct: number): void {
+  const clamped = Math.max(25, Math.min(75, Math.round(pct)));
+  appSplitRatio.value = clamped;
+  try {
+    localStorage.setItem(APP_SPLIT_KEY, String(clamped));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function focusAppWorker(paneId: string | null): void {
+  appFocusedWorkerId.value = paneId;
+}
 
 export const rightPanelTab = ref<RightPanelTab | null>(null);
 export const lastRightPanelTab = ref<RightPanelTab>("captain");

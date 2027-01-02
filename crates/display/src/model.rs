@@ -365,14 +365,7 @@ impl Model {
                     && e.snapshot.metadata.name == input.name
             })
             .map(|(id, e)| (*id, e));
-        if input.format == Format::ScriptHtml
-            && self
-                .script_cooldown
-                .get(&input.pane)
-                .is_some_and(|until| now.mono_ms < *until)
-        {
-            return Err(Error::RateLimited);
-        }
+        let _ = &self.script_cooldown;
         if old.is_some_and(|(_, e)| e.snapshot.metadata.owner.id() != owner) {
             return Err(Error::Conflict);
         }
