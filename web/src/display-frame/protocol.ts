@@ -194,6 +194,8 @@ export function parentMessage(value: unknown, expectedMode: Mode): ParentMessage
   return invalid();
 }
 export type TerminalOpenMode = 'split' | 'terminal' | 'app';
+export type NavigateTarget = 'files' | 'git' | 'board' | 'tasks';
+export interface NavigateRequest { target: NavigateTarget; path?: string; sub_view?: 'diff' | 'graph' }
 export interface TerminalBarItem { paneId: string; label: string; role?: string }
 export interface AgentPickerSelection { kind: string; model: string; effort: string }
 export interface AgentModelOption { id: string; label: string; efforts: string[] }
@@ -243,13 +245,24 @@ function terminalBarItems(value: unknown): TerminalBarItem[] | null {
   }
   return out;
 }
-export type ChildMessage = {type:'open-link';url:string}| {type:'open-terminal';pane_id:string|null;mode:TerminalOpenMode}| {type:'terminal-bar';items:TerminalBarItem[]|null}| {type:'agent-pick';request_id:number;title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean}| {type:'agent-models';request_id:number;kind:string;refresh?:boolean}| {type:'terminal-mount';slot:number;pane_id:string;interactive:boolean}|{type:'terminal-geometry';slot:number;rect:ComponentRect;clip:ComponentRect}|{type:'terminal-unmount';slot:number}| {type:'viewport-maximize';maximized:boolean}| {type:'prefix-start';request_id:number}|{type:'prefix-key';request_id:number;input:RelayKey}|{type:'direct-activity'}|{ type: 'ready' } | { type: 'escape' } | { type: 'pong'; id: string }
+export type ChildMessage = {type:'open-link';url:string}| {type:'open-terminal';pane_id:string|null;mode:TerminalOpenMode}| {type:'terminal-bar';items:TerminalBarItem[]|null}| {type:'navigate';target:NavigateTarget;path?:string;sub_view?:'diff'|'graph'}| {type:'agent-pick';request_id:number;title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean}| {type:'agent-models';request_id:number;kind:string;refresh?:boolean}| {type:'terminal-mount';slot:number;pane_id:string;interactive:boolean}|{type:'terminal-geometry';slot:number;rect:ComponentRect;clip:ComponentRect}|{type:'terminal-unmount';slot:number}| {type:'viewport-maximize';maximized:boolean}| {type:'prefix-start';request_id:number}|{type:'prefix-key';request_id:number;input:RelayKey}|{type:'direct-activity'}|{ type: 'ready' } | { type: 'escape' } | { type: 'pong'; id: string }
   | { type: 'failed'; reason: 'render_failed' | 'unsupported' } | Action;
 export function childMessage(value: unknown): ChildMessage {
   const type = (value as { type?: unknown } | null)?.type;
   if(type==='open-link'){const o=object(value,['type','url']);if(typeof o.url!=='string'||o.url.length>2048)invalid();return {type,url:o.url as string};}
   if(type==='open-terminal'){const o=object(value,['type','pane_id','mode']);return {type,pane_id:o.pane_id===null?null:uuid(o.pane_id),mode:terminalOpenMode(o.mode)};}
   if(type==='terminal-bar'){const o=object(value,['type','items']);return {type,items:terminalBarItems(o.items)};}
+  if(type==='navigate'){
+    if(!value||typeof value!=='object'||nativeIsArray(value))return invalid();
+    const r=value as Record<string,unknown>;
+    for(const k of nativeKeys(r))if(!['type','target','path','sub_view'].includes(k))return invalid();
+    const target=r.target;
+    if(target!=='files'&&target!=='git'&&target!=='board'&&target!=='tasks')return invalid();
+    const out:Extract<ChildMessage,{type:'navigate'}>={type,target};
+    if(r.path!==undefined)out.path=text(r.path,1024);
+    if(r.sub_view!==undefined){if(r.sub_view!=='diff'&&r.sub_view!=='graph')return invalid();out.sub_view=r.sub_view;}
+    return out;
+  }
   if(type==='agent-pick'){
     if(!value||typeof value!=='object'||nativeIsArray(value))return invalid();
     const r=value as Record<string,unknown>;

@@ -189,6 +189,91 @@ fn authorized(
         || peer.is_some_and(|axum::Extension(p)| p.is_local_settings(headers))
 }
 
+pub(in crate::runtime) fn list_channels_sync(state_dir: &Path) -> std::result::Result<Vec<ChannelInfo>, String> {
+    let conn = open_db(state_dir).map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT c.id, c.slug, c.name, c.workspace_id, c.description, c.created_at_ms,
+                    (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id),
+                    (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND m.pinned != 0),
+                    (SELECT MAX(m.created_at_ms) FROM messages m WHERE m.channel_id = c.id)
+             FROM channels c
+             ORDER BY CASE WHEN c.id = 'general' THEN 0 ELSE 1 END,
+                      COALESCE((SELECT MAX(m.created_at_ms) FROM messages m WHERE m.channel_id = c.id), c.created_at_ms) DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(ChannelInfo {
+                id: row.get(0)?,
+                slug: row.get(1)?,
+                name: row.get(2)?,
+                workspace_id: row.get(3)?,
+                description: row.get(4)?,
+                created_at_ms: row.get(5)?,
+                message_count: row.get(6)?,
+                pinned_count: row.get(7)?,
+                last_message_at_ms: row.get(8)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())
+}
+
+pub(in crate::runtime) fn post_message_sync(
+    state_dir: &Path,
+    channel_id_or_slug: &str,
+    author_type: &str,
+    author_name: &str,
+    pane_id: Option<&str>,
+    body: &str,
+    pinned: bool,
+) -> std::result::Result<BoardMessage, String> {
+    let body = body.trim().to_string();
+    if body.is_empty() || body.len() > MAX_BODY_LEN {
+        return Err("invalid_message_body".into());
+    }
+    let author_type = match author_type {
+        "human" => "human",
+        "captain" => "captain",
+        _ => "agent",
+    }
+    .to_string();
+    let author_name = author_name.trim().chars().take(64).collect::<String>();
+    let author_name = if author_name.is_empty() {
+        "AI エージェント".into()
+    } else {
+        author_name
+    };
+    let pane_id = pane_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let conn = open_db(state_dir).map_err(|e| e.to_string())?;
+    let channel = resolve_channel(&conn, channel_id_or_slug)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "channel_not_found".to_owned())?;
+    let id = Uuid::new_v4().to_string();
+    let ts = now_ms();
+    conn.execute(
+        "INSERT INTO messages (id, channel_id, author_type, author_name, pane_id, body, pinned, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![id, channel.id, author_type, author_name, pane_id, body, i64::from(pinned), ts],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(BoardMessage {
+        id,
+        channel_id: channel.id,
+        author_type,
+        author_name,
+        pane_id,
+        body,
+        pinned,
+        created_at_ms: ts,
+    })
+}
+
 async fn list_channels(
     State(shared): State<Arc<Shared>>,
     peer: Option<axum::Extension<http::preview_origin::AcceptedPeer>>,

@@ -44,6 +44,7 @@ pub(in crate::runtime) struct ScreenPorts {
     artifacts: Option<Arc<crate::runtime::artifacts::Broker>>,
     tasks: Option<Arc<crate::runtime::tasks::Broker>>,
     notices: Option<Arc<super::notices::ExtensionNotices>>,
+    state_dir: Option<std::path::PathBuf>,
 }
 impl ScreenPorts {
     pub fn new(
@@ -58,6 +59,7 @@ impl ScreenPorts {
             artifacts: None,
             tasks: None,
             notices: None,
+            state_dir: None,
             base: NoServices::new().map_err(|_| Error::Internal)?,
         })
     }
@@ -73,6 +75,10 @@ impl ScreenPorts {
     }
     pub fn with_notices(mut self, notices: Arc<super::notices::ExtensionNotices>) -> Self {
         self.notices = Some(notices);
+        self
+    }
+    pub fn with_state_dir(mut self, state_dir: std::path::PathBuf) -> Self {
+        self.state_dir = Some(state_dir);
         self
     }
 }
@@ -116,6 +122,19 @@ impl Ports for ScreenPorts {
             features
                 .methods
                 .extend(["notice.publish".into(), "notice.revoke".into()]);
+        }
+        if self.state_dir.is_some() {
+            features.methods.extend(
+                [
+                    "board.channels",
+                    "board.post",
+                    "work_item.list",
+                    "work_item.create",
+                    "work_item.update",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+            );
         }
         if c.allow
             .contains(&sodashitsu_extension_host::registration::Allow::DesktopAgent)
@@ -294,6 +313,88 @@ impl Ports for ScreenPorts {
                     }
                 };
                 return Ok(Some(val));
+            }
+            if let Some(state_dir) = &self.state_dir
+                && matches!(
+                    r.method(),
+                    "board.channels"
+                        | "board.post"
+                        | "work_item.list"
+                        | "work_item.create"
+                        | "work_item.update"
+                )
+            {
+                let dir = state_dir.clone();
+                let params = r.params().cloned().unwrap_or(Value::Null);
+                let ext_name = c.id.clone();
+                let method = r.method().to_owned();
+                let res = tokio::task::spawn_blocking(move || -> std::result::Result<Value, BusinessError> {
+                    match method.as_str() {
+                        "board.channels" => {
+                            let channels = crate::runtime::board::list_channels_sync(&dir)
+                                .map_err(|e| BusinessError::new("internal", &e))?;
+                            Ok(json!({ "channels": channels }))
+                        }
+                        "board.post" => {
+                            let channel = params
+                                .get("channelId")
+                                .or_else(|| params.get("channel"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("general");
+                            let body = params
+                                .get("body")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| BusinessError::new("invalid_params", "body is required"))?;
+                            let author_type = params
+                                .get("authorType")
+                                .and_then(Value::as_str)
+                                .unwrap_or("agent");
+                            let author_name = params
+                                .get("authorName")
+                                .and_then(Value::as_str)
+                                .unwrap_or(&ext_name);
+                            let pane_id = params.get("paneId").and_then(Value::as_str);
+                            let pinned = params.get("pinned").and_then(Value::as_bool).unwrap_or(false);
+                            let msg = crate::runtime::board::post_message_sync(
+                                &dir,
+                                channel,
+                                author_type,
+                                author_name,
+                                pane_id,
+                                body,
+                                pinned,
+                            )
+                            .map_err(|e| BusinessError::new("invalid_params", &e))?;
+                            Ok(json!({ "message": msg }))
+                        }
+                        "work_item.list" => {
+                            let status = params.get("status").and_then(Value::as_str);
+                            let workspace_id = params.get("workspaceId").and_then(Value::as_str);
+                            let items = crate::runtime::work_items::list_items_sync(&dir, status, workspace_id)
+                                .map_err(|e| BusinessError::new("internal", &e))?;
+                            Ok(json!({ "items": items }))
+                        }
+                        "work_item.create" => {
+                            let item = crate::runtime::work_items::create_item_sync(&dir, &params)
+                                .map_err(|e| BusinessError::new("invalid_params", &e))?;
+                            Ok(json!({ "item": item }))
+                        }
+                        "work_item.update" => {
+                            let id = params
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| BusinessError::new("invalid_params", "id is required"))?;
+                            let item = crate::runtime::work_items::update_item_sync(&dir, id, &params)
+                                .map_err(|e| BusinessError::new("invalid_params", &e))?
+                                .ok_or_else(|| BusinessError::new("not_found", "work item not found"))?;
+                            Ok(json!({ "item": item }))
+                        }
+                        _ => Err(BusinessError::new("unsupported", "unknown method")),
+                    }
+                })
+                .await
+                .map_err(|_| BusinessError::new("internal", "task join error"))??;
+                return Ok(Some(res));
             }
             if let Some(notices) = &self.notices
                 && let Some(value) = notices.handle(c, r)?

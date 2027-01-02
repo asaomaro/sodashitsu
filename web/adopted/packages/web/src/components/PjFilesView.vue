@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, watch } from "vue";
 import { NativeCompositionKey } from "../injection.js";
+import { pjOpenFileRequest } from "../store/pjPanel.js";
 import type { FileEntry, FileMatch, FileRead } from "../../../../../src/files.js";
 
 const props = defineProps<{ workspaceId: string; projectDir: string }>();
@@ -197,7 +198,18 @@ watch(() => [props.workspaceId, props.projectDir], () => {
   clearSearch();
   void initTree();
 });
-onMounted(() => void initTree());
+watch(
+  () => pjOpenFileRequest.value,
+  (req) => {
+    if (req?.path) void openFile(req.path);
+  },
+);
+onMounted(async () => {
+  await initTree();
+  if (pjOpenFileRequest.value?.path) {
+    void openFile(pjOpenFileRequest.value.path);
+  }
+});
 </script>
 
 <template>

@@ -6,12 +6,12 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { displayFocusKey, type DisplayFocusLease } from '../display-focus';
 import { FrameHost } from '../display-frame/host';
 import {externalDisplayLink} from '../display-frame/link';
-import type {PrefixChord,RelayKey,TerminalBarItem,TerminalOpenMode,AgentPickerSelection,AgentModelsCatalog} from '../display-frame/protocol';
+import type {PrefixChord,RelayKey,TerminalBarItem,TerminalOpenMode,NavigateRequest,AgentPickerSelection,AgentModelsCatalog} from '../display-frame/protocol';
 import type { DisplayAttachment, DisplayClient, DisplayView } from '../display-client';
 type Rect={x:number;y:number;width:number;height:number};
 type TerminalFactory=(pane:string,current:()=>boolean,focused:(textarea:HTMLTextAreaElement)=>boolean,register:(textarea:HTMLTextAreaElement,current:()=>boolean)=>()=>void,failed:()=>void)=>EmbeddedTerminalPort;
 const props=defineProps<{terminal?:TerminalFactory;entry:DisplayView;manager:DisplayClient;blocked:boolean;head?:HTMLElement;externalControls?:boolean;direct?:{prefix:PrefixChord;current:()=>boolean;start:()=>boolean;key:(input:RelayKey)=>boolean;activity:()=>boolean};pickAgent?:(req:{title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean})=>Promise<AgentPickerSelection|null>;fetchAgentModels?:(req:{kind:string;refresh?:boolean})=>Promise<AgentModelsCatalog>}>();
-const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement];engaged:[boolean];openTerminal:[string|null,TerminalOpenMode];terminalBar:[TerminalBarItem[]|null]}>();
+const emit=defineEmits<{escape:[];problem:[];closing:[HTMLElement];engaged:[boolean];openTerminal:[string|null,TerminalOpenMode];terminalBar:[TerminalBarItem[]|null];navigate:[NavigateRequest]}>();
 const focus=inject(displayFocusKey,null),engaged=ref(false),visible=ref(false);
 const scripted=computed(()=>props.entry.metadata.format==='script-html');
 let focusLease:DisplayFocusLease|null=null,visibility:IntersectionObserver|null=null;
@@ -102,6 +102,7 @@ onMounted(()=>{
   openLink:requestLink,
   openTerminal:(paneId,mode)=>{if(live&&!props.blocked)emit('openTerminal',paneId,mode);},
   terminalBar:items=>{if(live)emit('terminalBar',items);},
+  navigate:req=>{if(live&&!props.blocked)emit('navigate',req);},
   agentPick:req=>{
    if(!live||!props.pickAgent){host?.agentPickResult(req.request_id,null);return;}
    void props.pickAgent(req).then(sel=>{if(live)host?.agentPickResult(req.request_id,sel);}).catch(()=>{if(live)host?.agentPickResult(req.request_id,null);});

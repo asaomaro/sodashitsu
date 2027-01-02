@@ -4,7 +4,7 @@ import { action, CONTENT_BYTES, type ParentMessage } from './protocol';
 import { text, ProtocolError } from '../protocol';
 import type { connectBridge } from './bridge';
 
-type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity' | 'viewportMaximize' | 'terminalMount' | 'terminalGeometry' | 'terminalUnmount' | 'openLink' | 'openTerminal' | 'setTerminalBar' | 'agentPick' | 'agentModels'>;
+type Bridge = Pick<ReturnType<typeof connectBridge>, 'action' | 'escape' | 'fail' | 'prefixStart' | 'prefixKey' | 'directActivity' | 'viewportMaximize' | 'terminalMount' | 'terminalGeometry' | 'terminalUnmount' | 'openLink' | 'openTerminal' | 'setTerminalBar' | 'navigate' | 'agentPick' | 'agentModels'>;
 /** Same realm as the author, deliberately not an authorization boundary or an OS sandbox. */
 export function mountScript(window: Window & typeof globalThis, root: HTMLElement, bridge: Bridge) {
   const theme = themeRenderer(window);
@@ -72,7 +72,7 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
   const api = Object.freeze({
     get theme(){return theme.snapshot();},
     get components(){return freeze(terminalSupported?['terminal']:[]);},
-    get features(){const value=make(null);own(value,'terminalInput',{value:terminalInput,enumerable:true});own(value,'viewportMaximize',{value:viewportSupported,enumerable:true});own(value,'openTerminal',{value:true,enumerable:true});own(value,'terminalBar',{value:true,enumerable:true});own(value,'pickAgent',{value:true,enumerable:true});own(value,'agentModels',{value:true,enumerable:true});return freeze(value);},
+    get features(){const value=make(null);own(value,'terminalInput',{value:terminalInput,enumerable:true});own(value,'viewportMaximize',{value:viewportSupported,enumerable:true});own(value,'openTerminal',{value:true,enumerable:true});own(value,'terminalBar',{value:true,enumerable:true});own(value,'pickAgent',{value:true,enumerable:true});own(value,'agentModels',{value:true,enumerable:true});own(value,'openFile',{value:true,enumerable:true});own(value,'openGit',{value:true,enumerable:true});own(value,'openBoard',{value:true,enumerable:true});own(value,'openTasks',{value:true,enumerable:true});return freeze(value);},
     mount(kind:unknown,element:unknown,options:unknown){return terminals.mount(kind,element,options);},
     maximize(value:unknown){return typeof value==='boolean'&&viewportSupported&&!closed&&rendered&&bridge.viewportMaximize(value);},
     openTerminal(paneId?:unknown,options?:unknown):boolean {
@@ -97,6 +97,26 @@ export function mountScript(window: Window & typeof globalThis, root: HTMLElemen
         normalized.push(r.role !== undefined ? { paneId: r.paneId, label: r.label.slice(0, 80), role: r.role.slice(0, 32) } : { paneId: r.paneId, label: r.label.slice(0, 80) });
       }
       return bridge.setTerminalBar(normalized);
+    },
+    openFile(path?:unknown):boolean {
+      if (closed || !rendered) return false;
+      if (path !== undefined && path !== null && typeof path !== 'string') return false;
+      const clean = typeof path === 'string' && path.trim() ? path.trim().slice(0, 1024) : undefined;
+      return bridge.navigate({ target: 'files', ...(clean ? { path: clean } : {}) });
+    },
+    openGit(subView?:unknown):boolean {
+      if (closed || !rendered) return false;
+      const sv = subView === 'graph' ? 'graph' : subView === 'diff' || subView === undefined ? 'diff' : null;
+      if (!sv) return false;
+      return bridge.navigate({ target: 'git', sub_view: sv });
+    },
+    openBoard():boolean {
+      if (closed || !rendered) return false;
+      return bridge.navigate({ target: 'board' });
+    },
+    openTasks():boolean {
+      if (closed || !rendered) return false;
+      return bridge.navigate({ target: 'tasks' });
     },
     pickAgent(options?:unknown):Promise<import('./protocol').AgentPickerSelection|null> {
       if (closed || !rendered) return Promise.resolve(null);

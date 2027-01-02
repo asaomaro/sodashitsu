@@ -91,6 +91,7 @@ export function connectBridge(window: Window, expectedMode: Mode, handlers: Brid
     openLink(url:string):void {if(!closed&&rendered&&expectedMode==='script')send?.({type:'open-link',url});},
     openTerminal(pane_id:string|null,mode:import('./protocol').TerminalOpenMode):boolean {if(closed||!rendered||expectedMode!=='script'||!send)return false;send({type:'open-terminal',pane_id,mode});return true;},
     setTerminalBar(items:import('./protocol').TerminalBarItem[]|null):boolean {if(closed||!rendered||expectedMode!=='script'||!send)return false;send({type:'terminal-bar',items});return true;},
+    navigate(req:import('./protocol').NavigateRequest):boolean {if(closed||!rendered||expectedMode!=='script'||!send)return false;send({type:'navigate',...req});return true;},
     agentPick(opts:{title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean}):number|null {
       if(closed||!rendered||expectedMode!=='script'||!send)return null;
       if(nextAgentReqId===4294967295)return null;

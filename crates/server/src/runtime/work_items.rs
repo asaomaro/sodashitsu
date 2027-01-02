@@ -163,6 +163,173 @@ fn authorized(
         || peer.is_some_and(|axum::Extension(p)| p.is_local_settings(headers))
 }
 
+pub(in crate::runtime) fn list_items_sync(
+    state_dir: &Path,
+    status: Option<&str>,
+    workspace_id: Option<&str>,
+) -> std::result::Result<Vec<WorkItem>, String> {
+    let conn = open_db(state_dir).map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, description, status, priority, workspace_id, workspace_label,
+                    assignee, pane_id, channel_id, source, source_ref, created_at_ms, updated_at_ms
+             FROM work_items
+             ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+                      updated_at_ms DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], row_to_item)
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .into_iter()
+        .filter(|it| status.is_none_or(|s| it.status == s))
+        .filter(|it| workspace_id.is_none_or(|w| it.workspace_id.as_deref() == Some(w)))
+        .collect())
+}
+
+pub(in crate::runtime) fn create_item_sync(
+    state_dir: &Path,
+    raw: &serde_json::Value,
+) -> std::result::Result<WorkItem, String> {
+    let req: CreateWorkItemReq =
+        serde_json::from_value(raw.clone()).map_err(|_| "invalid_params".to_owned())?;
+    let title = req.title.trim().chars().take(200).collect::<String>();
+    if title.is_empty() {
+        return Err("empty_title".into());
+    }
+    let description = req
+        .description
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(8000)
+        .collect::<String>();
+    let status = norm_status(req.status.as_deref());
+    let priority = norm_priority(req.priority.as_deref());
+    let workspace_id = req.workspace_id.filter(|s| !s.trim().is_empty());
+    let workspace_label = req
+        .workspace_label
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(80)
+        .collect::<String>();
+    let assignee = req
+        .assignee
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(80)
+        .collect::<String>();
+    let pane_id = req.pane_id.filter(|s| !s.trim().is_empty());
+    let channel_id = req.channel_id.filter(|s| !s.trim().is_empty());
+    let source = norm_source(req.source.as_deref().or(Some("agent")));
+    let source_ref = req.source_ref.filter(|s| !s.trim().is_empty());
+    let conn = open_db(state_dir).map_err(|e| e.to_string())?;
+    let id = Uuid::new_v4().to_string();
+    let ts = now_ms();
+    conn.execute(
+        "INSERT INTO work_items (id, title, description, status, priority, workspace_id, workspace_label, assignee, pane_id, channel_id, source, source_ref, created_at_ms, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![id, title, description, status, priority, workspace_id, workspace_label, assignee, pane_id, channel_id, source, source_ref, ts, ts],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(WorkItem {
+        id,
+        title,
+        description,
+        status,
+        priority,
+        workspace_id,
+        workspace_label,
+        assignee,
+        pane_id,
+        channel_id,
+        source,
+        source_ref,
+        created_at_ms: ts,
+        updated_at_ms: ts,
+    })
+}
+
+pub(in crate::runtime) fn update_item_sync(
+    state_dir: &Path,
+    id: &str,
+    raw: &serde_json::Value,
+) -> std::result::Result<Option<WorkItem>, String> {
+    let req: UpdateWorkItemReq =
+        serde_json::from_value(raw.clone()).map_err(|_| "invalid_params".to_owned())?;
+    let conn = open_db(state_dir).map_err(|e| e.to_string())?;
+    let existing = conn
+        .query_row(
+            "SELECT id, title, description, status, priority, workspace_id, workspace_label,
+                    assignee, pane_id, channel_id, source, source_ref, created_at_ms, updated_at_ms
+             FROM work_items WHERE id = ?1",
+            [id],
+            row_to_item,
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some(mut item) = existing else {
+        return Ok(None);
+    };
+    if let Some(t) = req.title {
+        let trimmed = t.trim().chars().take(200).collect::<String>();
+        if !trimmed.is_empty() {
+            item.title = trimmed;
+        }
+    }
+    if let Some(d) = req.description {
+        item.description = d.trim().chars().take(8000).collect();
+    }
+    if let Some(s) = req.status {
+        item.status = norm_status(Some(&s));
+    }
+    if let Some(p) = req.priority {
+        item.priority = norm_priority(Some(&p));
+    }
+    if let Some(w) = req.workspace_id {
+        item.workspace_id = if w.trim().is_empty() { None } else { Some(w) };
+    }
+    if let Some(wl) = req.workspace_label {
+        item.workspace_label = wl.trim().chars().take(80).collect();
+    }
+    if let Some(a) = req.assignee {
+        item.assignee = a.trim().chars().take(80).collect();
+    }
+    if let Some(p) = req.pane_id {
+        item.pane_id = if p.trim().is_empty() { None } else { Some(p) };
+    }
+    if let Some(c) = req.channel_id {
+        item.channel_id = if c.trim().is_empty() { None } else { Some(c) };
+    }
+    item.updated_at_ms = now_ms();
+    conn.execute(
+        "UPDATE work_items
+         SET title=?1, description=?2, status=?3, priority=?4, workspace_id=?5,
+             workspace_label=?6, assignee=?7, pane_id=?8, channel_id=?9, updated_at_ms=?10
+         WHERE id=?11",
+        params![
+            item.title,
+            item.description,
+            item.status,
+            item.priority,
+            item.workspace_id,
+            item.workspace_label,
+            item.assignee,
+            item.pane_id,
+            item.channel_id,
+            item.updated_at_ms,
+            item.id
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Some(item))
+}
+
 async fn list_items(
     State(shared): State<Arc<Shared>>,
     peer: Option<axum::Extension<http::preview_origin::AcceptedPeer>>,

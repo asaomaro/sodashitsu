@@ -29,6 +29,14 @@ function loadAppSplitRatio(): number {
 export const pjViewMode = ref<PjViewMode>("terminal");
 export const pjGitSubView = ref<PjGitSubView>("git-diff");
 export const pjSplitView = ref<boolean>(false);
+export const pjOpenFileRequest = ref<{ seq: number; path: string } | null>(null);
+let pjOpenFileSeq = 0;
+
+export function requestPjOpenFile(path: string): void {
+  const clean = path.trim().replace(/^\/+/, "");
+  if (!clean) return;
+  pjOpenFileRequest.value = { seq: ++pjOpenFileSeq, path: clean };
+}
 
 export const appLayoutMode = ref<AppLayoutMode>("app");
 export const appSplitRatio = ref<number>(loadAppSplitRatio());

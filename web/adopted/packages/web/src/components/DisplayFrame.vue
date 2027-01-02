@@ -10,8 +10,8 @@ import NativeFrame from '../../../../../src/components/DisplayFrame.vue';
 import { PrefixRelay } from '../display/prefixRelay.js';
 import { beginRelayNavigation, parkFocusAfterRelay } from '../display/relayFocus.js';
 import { chordToKeyInput } from '@sodashitsu/client-core';
-import { openAgentPicker, requestAppOpenTerminal, setAppTerminalBar } from '../store/pjPanel.js';
-import type { AgentModelsCatalog, TerminalBarItem, TerminalOpenMode } from '../../../../../src/display-frame/protocol';
+import { openAgentPicker, openRightPanel, pjGitSubView, requestAppOpenTerminal, requestPjOpenFile, setAppTerminalBar, setPjViewMode } from '../store/pjPanel.js';
+import type { AgentModelsCatalog, NavigateRequest, TerminalBarItem, TerminalOpenMode } from '../../../../../src/display-frame/protocol';
 const props=defineProps<{info:NativeDisplayInfo;content?:unknown;main?:boolean;directCheck?:()=>boolean}>();
 const composition=inject(NativeCompositionKey,null),conn=inject(ConnectionKey,null);
 const controller=inject(DisplayControllerKey,null),host=inject(DisplayHostKey,undefined),store=useDisplayStore(),view=useViewStore();
@@ -42,6 +42,12 @@ watch(()=>props.info.version,sync);
 onBeforeUnmount(()=>{relay?.dispose();relay=null;unregisterFrame(props.info.id,registration);setAppTerminalBar(props.info.paneId,null);props.main ? controller?.manager.visibility(props.info.metadata,false) : controller?.ordinary(props.info.metadata,false,false);});
 function onOpenTerminal(paneId:string|null,mode:TerminalOpenMode){requestAppOpenTerminal(props.info.paneId,paneId,mode);}
 function onTerminalBar(items:TerminalBarItem[]|null){setAppTerminalBar(props.info.paneId,items);}
+function onNavigate(req:NavigateRequest){
+ if(req.target==='files'){setPjViewMode('files');if(req.path)requestPjOpenFile(req.path);return;}
+ if(req.target==='git'){pjGitSubView.value=req.sub_view==='graph'?'git-graph':'git-diff';setPjViewMode('git');return;}
+ if(req.target==='board'){openRightPanel('board');return;}
+ if(req.target==='tasks'){view.setScreen('schedule');return;}
+}
 function pickAgent(req:{title?:string;kind?:string;model?:string;effort?:string;allow_unset?:boolean}){
  return openAgentPicker({title:req.title,kind:req.kind,model:req.model,effort:req.effort,allowUnset:req.allow_unset});
 }
@@ -71,7 +77,7 @@ function closing(element:HTMLElement){
 </script>
 <template>
  <div class="display-frame-wrap">
-  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" :terminal="terminal" :pick-agent="pickAgent" :fetch-agent-models="fetchAgentModels" external-controls @escape="escape" @closing="closing" @engaged="engaged" @open-terminal="onOpenTerminal" @terminal-bar="onTerminalBar" />
+  <NativeFrame ref="frame" v-if="entry && !entry.collapsed" :key="entry.instance" :entry="entry" :manager="controller!.manager" :blocked="blocked" :head="head" :direct="direct" :terminal="terminal" :pick-agent="pickAgent" :fetch-agent-models="fetchAgentModels" external-controls @escape="escape" @closing="closing" @engaged="engaged" @open-terminal="onOpenTerminal" @terminal-bar="onTerminalBar" @navigate="onNavigate" />
   <p v-if="entry?.error" class="display-frame-note" role="status">表示を読み込めませんでした。</p>
  </div>
 </template>

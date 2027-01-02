@@ -252,7 +252,8 @@ impl Host {
             control::ScreenPorts::new(clients.clone(), displays.clone(), Some(apps.clone()))?
                 .with_artifacts(artifacts.clone())
                 .with_tasks(tasks.clone())
-                .with_notices(notices.clone()),
+                .with_notices(notices.clone())
+                .with_state_dir(files.directory().to_path_buf()),
         );
         let controller = Controller::with_ports(options, ports).map_err(controller_error)?;
         let mut host = Self::own(controller, files, clients, auth, source, displays, apps)?;
