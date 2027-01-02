@@ -1,19 +1,10 @@
 import type { InjectionKey } from 'vue';
 import type { UUID } from './protocol';
-const WINDOW_MS=60_000,COOLDOWN_MS=300_000,HISTORY_LIMIT=64;
-interface History { attempts:number[]; until:number }
-/** Monotonic, bounded pane policy. Changing a face/version cannot clear a pane cooldown. */
+/** Internal-app mode: focus-steal strikes and 5-minute cooldowns are disabled (2027-01-02). */
 export class FocusBudget {
- readonly #history=new Map<UUID,History>();#overflowUntil=0;
  constructor(readonly now:()=>number){}
- #prune(){const now=this.now();for(const [pane,history] of this.#history){history.attempts=history.attempts.filter(time=>now-time<WINDOW_MS);if(history.until<=now&&!history.attempts.length)this.#history.delete(pane);}}
- blocked(pane:UUID):boolean{this.#prune();const now=this.now();return this.#overflowUntil>now||(this.#history.get(pane)?.until??0)>now;}
- strike(pane:UUID):boolean{
-  if(this.blocked(pane))return true;
-  let history=this.#history.get(pane);
-  if(!history){if(this.#history.size>=HISTORY_LIMIT){this.#overflowUntil=this.now()+COOLDOWN_MS;return true;}history={attempts:[],until:0};this.#history.set(pane,history);}
-  history.attempts.push(this.now());if(history.attempts.length>=3){history.until=this.now()+COOLDOWN_MS;history.attempts=[];return true;}return false;
- }
+ blocked(_pane:UUID):boolean{return false;}
+ strike(_pane:UUID):boolean{return false;}
 }
 interface Entry {pane:UUID;frame:HTMLIFrameElement;head:()=>HTMLElement|null;failed:()=>void;changed:(engaged:boolean)=>void;blocked:boolean;engaged:boolean;closed:boolean;revision:number;direct?:()=>boolean;restore?:()=>HTMLElement|null;terminals:Map<HTMLTextAreaElement,()=>boolean>}
 export interface DisplayFocusLease {engage(event:Event):void;setBlocked(blocked:boolean):void;check():void;escape():void;activateDirect():void;directActivity():void;registerTerminal(element:HTMLTextAreaElement,current:()=>boolean):()=>void;close():void}
@@ -55,12 +46,11 @@ export class DisplayFocus {
    const owner=[...this.#entries.values()].find(candidate=>(candidate.restore?.()===active||(active instanceof HTMLTextAreaElement&&candidate.terminals.get(active)?.()))&&this.#enabled(candidate)&&candidate.engaged);
    if(owner){for(const other of this.#entries.values())if(other!==owner)this.#disengage(other);return;}
    if(active instanceof HTMLElement&&this.#usable(active))this.#previous=active;for(const other of this.#entries.values())this.#disengage(other);return;}
-  if(!entry||!this.#current(entry)||entry.engaged&&!entry.blocked)return;
-  // A delayed notification must not move focus after the user has already left this frame.
-  const previous=this.#usable(this.#previous)?this.#previous:entry.head();
-  if(this.#usable(previous)){if(previous instanceof HTMLIFrameElement)previous.contentWindow?.focus();else previous.focus({preventScroll:true});}
-  if(!this.#current(entry))return;
-  if(this.#budget.strike(entry.pane))for(const candidate of [...this.#entries.values()])if(this.#budget.blocked(candidate.pane))this.#fail(candidate);
+  if(!entry||!this.#current(entry)||entry.blocked)return;
+  if(!entry.engaged){
+   for(const other of this.#entries.values())if(other!==entry)this.#disengage(other);
+   entry.engaged=true;entry.revision++;entry.changed(true);
+  }
  }
  #fail(entry:Entry){if(!this.#current(entry))return;this.#close(entry);entry.failed();}
  #close(entry:Entry){if(entry.closed)return;entry.closed=true;entry.revision++;entry.engaged=false;entry.terminals.clear();this.#entries.delete(entry.frame);if(!this.#entries.size&&this.#timer!==null){this.#window.clearTimeout(this.#timer);this.#timer=null;}entry.changed(false);}

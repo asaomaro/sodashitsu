@@ -554,26 +554,16 @@ impl Model {
         let snap = self.observe(target, now)?;
         let pane = snap.metadata.target.pane();
         match reason {
-            ClosedReason::FocusSteal => {
-                let strikes = self.focus_strikes.entry(pane).or_insert(0);
-                *strikes = strikes.saturating_add(1);
-                if *strikes < 3 {
-                    self.last_mono = now.mono_ms;
-                    return Ok(Vec::new());
-                }
-                self.focus_strikes.remove(&pane);
-                self.script_cooldown
-                    .insert(pane, now.mono_ms.saturating_add(COOLDOWN_MS));
-                self.remove_where(now, reason, |e| {
-                    e.snapshot.metadata.target.pane() == pane
-                        && e.snapshot.metadata.format == Format::ScriptHtml
-                })
+            // Internal-app mode: ignore focus_steal / unresponsive abuse reports so internal
+            // plugin screens are never killed or put into 5-minute cooldown (2027-01-02).
+            ClosedReason::FocusSteal | ClosedReason::Unresponsive => {
+                let _ = (COOLDOWN_MS, pane, &self.focus_strikes);
+                self.last_mono = now.mono_ms;
+                Ok(Vec::new())
             }
             ClosedReason::Navigated => {
                 if snap.metadata.format == Format::ScriptHtml {
                     self.focus_strikes.remove(&pane);
-                    self.script_cooldown
-                        .insert(pane, now.mono_ms.saturating_add(COOLDOWN_MS));
                     self.remove_where(now, reason, |e| {
                         e.snapshot.metadata.target.pane() == pane
                             && e.snapshot.metadata.format == Format::ScriptHtml

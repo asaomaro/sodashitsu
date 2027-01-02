@@ -113,7 +113,7 @@ export class FrameHost {
     if (this.#closed) return;
     const now = this.#window.performance.now();
     if (!this.#visible || this.element.ownerDocument.visibilityState !== 'visible') { this.#lastResponse = now; this.#pendingPing = null; return; }
-    if (now - this.#lastResponse >= 10000) { this.#fail('unresponsive'); return; }
+    // Internal-app mode: do not kill heavy/slow plugin frames as unresponsive (2027-01-02).
     if (this.#ready && !this.#pendingPing) {
       this.#pendingPing = this.#window.crypto.randomUUID(); this.#post({ type: 'ping', id: this.#pendingPing });
     }
