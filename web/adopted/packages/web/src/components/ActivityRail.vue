@@ -110,6 +110,11 @@ function onClickBoard(): void {
   }
 }
 
+function openCompanionFull(id: "captain" | "inbox" | "board"): void {
+  closeAllDrawers();
+  view.setScreen(id);
+}
+
 function switchScreen(id: "agents" | "graph" | "schedule" | "dashboard" | "apps" | "connections"): void {
   closeAllDrawers();
   if (id === "graph") analyticsSelected.value = false;
@@ -125,16 +130,21 @@ function openSettings(): void {
 <template>
   <nav class="activity-rail" data-activity-rail aria-label="操舵室ナビゲーション">
     <div class="rail-group">
+      <!-- 伴走・右サイドバー系（左クリック: 右パネル開閉 / 右クリック: 全画面で開く） -->
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn soda-button-plain"
-        :class="{ 'rail-btn-active': view.screen === 'captain' || captainDrawerOpen }"
+        class="rail-btn rail-btn-companion soda-button-plain"
+        :class="{
+          'rail-btn-active': view.screen === 'captain',
+          'rail-btn-drawer-active': captainDrawerOpen && (view.screen === 'base' || view.screen === 'graph'),
+        }"
         data-screen-id="captain"
         :aria-pressed="view.screen === 'captain' || captainDrawerOpen"
-        title="船長（総監督司令室）"
+        title="船長（左クリック: 右パネル / 右クリック: 全画面）"
         aria-label="船長"
         @click="onClickCaptain"
+        @contextmenu.prevent="openCompanionFull('captain')"
       >
         <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
           <circle cx="10" cy="10" r="6.8" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -146,14 +156,18 @@ function openSettings(): void {
       <button
         data-assistant-feature
         type="button"
-        class="rail-btn soda-button-plain"
-        :class="{ 'rail-btn-active': view.screen === 'inbox' || inboxDrawerOpen }"
+        class="rail-btn rail-btn-companion soda-button-plain"
+        :class="{
+          'rail-btn-active': view.screen === 'inbox',
+          'rail-btn-drawer-active': inboxDrawerOpen && (view.screen === 'base' || view.screen === 'graph'),
+        }"
         data-screen-id="inbox"
         data-notification-bell
         :aria-pressed="view.screen === 'inbox' || inboxDrawerOpen"
-        :title="inboxCount > 0 ? `要対応インボックス（${inboxCount} 件）` : '要対応インボックス'"
+        :title="inboxCount > 0 ? `要対応インボックス（${inboxCount} 件・右クリックで全画面）` : '要対応インボックス（左クリック: 右パネル / 右クリック: 全画面）'"
         :aria-label="inboxCount > 0 ? `要対応インボックス（${inboxCount} 件）` : '要対応インボックス'"
         @click="onClickInbox"
+        @contextmenu.prevent="openCompanionFull('inbox')"
       >
         <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
           <path d="M10 2.5a4.5 4.5 0 0 0-4.5 4.5v2.4c0 .6-.2 1.2-.6 1.6l-1.3 1.5a.7.7 0 0 0 .5 1.1h11.8a.7.7 0 0 0 .5-1.1l-1.3-1.5c-.4-.4-.6-1-.6-1.6V7A4.5 4.5 0 0 0 10 2.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
@@ -163,6 +177,31 @@ function openSettings(): void {
         <span v-if="inboxBadge" class="rail-badge" :class="{ 'rail-badge-warn': blockedAgentCount > 0 || pendingPairings > 0 }" aria-hidden="true">{{ inboxBadge }}</span>
       </button>
 
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn rail-btn-companion soda-button-plain"
+        :class="{
+          'rail-btn-active': view.screen === 'board',
+          'rail-btn-drawer-active': boardDrawerOpen && (view.screen === 'base' || view.screen === 'graph'),
+        }"
+        data-screen-id="board"
+        :aria-pressed="view.screen === 'board' || boardDrawerOpen"
+        title="連絡板（左クリック: 右パネル / 右クリック: 全画面）"
+        aria-label="連絡板"
+        @click="onClickBoard"
+        @contextmenu.prevent="openCompanionFull('board')"
+      >
+        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
+          <path d="M3.5 5.2A1.7 1.7 0 0 1 5.2 3.5h9.6a1.7 1.7 0 0 1 1.7 1.7v7.1a1.7 1.7 0 0 1-1.7 1.7H8.5l-3.4 2.6c-.4.3-.9 0-.9-.5V14h-.7a1.7 1.7 0 0 1-1.7-1.7V5.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          <path d="M6.8 7.5h6.4M6.8 10.3h4.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <span class="rail-label">連絡板</span>
+      </button>
+
+      <hr class="rail-divider" aria-hidden="true" />
+
+      <!-- 中央メインステージ系 -->
       <button
         data-assistant-feature
         type="button"
@@ -197,24 +236,6 @@ function openSettings(): void {
         </svg>
         <span class="rail-label">AI</span>
         <span v-if="agentBadge" class="rail-badge" aria-hidden="true">{{ agentBadge }}</span>
-      </button>
-
-      <button
-        data-assistant-feature
-        type="button"
-        class="rail-btn soda-button-plain"
-        :class="{ 'rail-btn-active': view.screen === 'board' || (boardDrawerOpen && (view.screen === 'base' || view.screen === 'graph')) }"
-        data-screen-id="board"
-        :aria-pressed="view.screen === 'board' || boardDrawerOpen"
-        title="連絡板（チャンネル）"
-        aria-label="連絡板"
-        @click="onClickBoard"
-      >
-        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
-          <path d="M3.5 5.2A1.7 1.7 0 0 1 5.2 3.5h9.6a1.7 1.7 0 0 1 1.7 1.7v7.1a1.7 1.7 0 0 1-1.7 1.7H8.5l-3.4 2.6c-.4.3-.9 0-.9-.5V14h-.7a1.7 1.7 0 0 1-1.7-1.7V5.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-          <path d="M6.8 7.5h6.4M6.8 10.3h4.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-        </svg>
-        <span class="rail-label">連絡板</span>
       </button>
 
       <button
@@ -397,6 +418,26 @@ function openSettings(): void {
   bottom: 4px;
   width: 2px;
   background: var(--soda-accent, #62d8bd);
+}
+.rail-btn-drawer-active {
+  background: color-mix(in srgb, #9b7dff 15%, transparent);
+  color: #b89eff;
+}
+.rail-btn-drawer-active::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2.5px;
+  background: #9b7dff;
+}
+.rail-divider {
+  width: 28px;
+  height: 1px;
+  margin: 5px auto;
+  border: 0;
+  background: var(--soda-menu-border, #44475a);
 }
 .rail-label {
   font-size: 9.5px;
