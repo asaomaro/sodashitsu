@@ -1,4 +1,5 @@
 import AgentsScreen from "./AgentsScreen.vue";
+import AppsScreen from "./AppsScreen.vue";
 import BoardScreen from "./BoardScreen.vue";
 import CaptainScreen from "./CaptainScreen.vue";
 import InboxScreen from "./InboxScreen.vue";
@@ -56,6 +57,7 @@ export const SCREENS = [
   },
   {id:"resources",label:"リソースモニター",shortLabel:"資",component:ResourcesScreen},
   {id:"history",label:"セッション履歴",shortLabel:"履",component:HistoryScreen},
+  {id:"apps",label:"アプリ",shortLabel:"ア",title:"独立アプリ（リモートデスクトップ・プレビュー等）",component:AppsScreen},
   {id:"connections",label:"外部接続",shortLabel:"接",component:ConnectionsScreen},
 ] as const satisfies readonly ScreenDef[];
 

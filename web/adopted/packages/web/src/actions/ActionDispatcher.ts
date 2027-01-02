@@ -363,7 +363,7 @@ export class ActionDispatcher implements ActionPort, FocusPort, UiPort {
   setNativeApps(owner:import('../../../../../candidate/native-apps').NativeApps):void { this.nativeApps=owner; }
   confirmNativeApp(label:string,selection:import('../../../../../src/apps').AppSelection,revision:number):void {
     const ctx=this.view.dialogContext,owner=this.nativeApps;
-    if(ctx?.kind!=='newTab'||!owner)return;
+    if((ctx?.kind!=='newTab' && ctx?.kind!=='addPjApp')||!owner)return;
     const workspace=ctx.workspaceId,selected={workspace:this.view.workspaceId,tab:this.view.tabId,pane:this.view.focusedPaneId,screen:this.view.screen};
     const unchanged=()=>this.machines.selectedId===LOCAL_MACHINE_ID && this.view.workspaceId===selected.workspace && this.view.tabId===selected.tab && this.view.focusedPaneId===selected.pane && this.view.screen===selected.screen;
     const physical=owner.client.connectionId;

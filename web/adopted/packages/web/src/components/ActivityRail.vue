@@ -99,7 +99,7 @@ function onClickInbox(): void {
   }
 }
 
-function switchScreen(id: "agents" | "board" | "graph" | "schedule" | "dashboard" | "connections"): void {
+function switchScreen(id: "agents" | "board" | "graph" | "schedule" | "dashboard" | "apps" | "connections"): void {
   closeAllDrawers();
   if (id === "graph") analyticsSelected.value = false;
   if (id === "dashboard") analyticsSelected.value = true;
@@ -260,6 +260,26 @@ function openSettings(): void {
           <path d="M4 15.5V10M8.5 15.5V6.5M13 15.5V9M16.5 15.5V4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
         </svg>
         <span class="rail-label">分析</span>
+      </button>
+
+      <button
+        data-assistant-feature
+        type="button"
+        class="rail-btn"
+        :class="{ 'rail-btn-active': view.screen === 'apps' }"
+        data-screen-id="apps"
+        :aria-pressed="view.screen === 'apps'"
+        title="独立アプリ（リモートデスクトップ・VS Code・Webプレビュー等）"
+        aria-label="アプリ"
+        @click="switchScreen('apps')"
+      >
+        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
+          <rect x="3" y="3" width="5.8" height="5.8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <rect x="11.2" y="3" width="5.8" height="5.8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <rect x="3" y="11.2" width="5.8" height="5.8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <rect x="11.2" y="11.2" width="5.8" height="5.8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.5" />
+        </svg>
+        <span class="rail-label">アプリ</span>
       </button>
 
       <button

@@ -566,10 +566,10 @@ const syncAppDemand=()=>{
  const dialog=view.dialogContext;
  const closeTarget=dialog?.kind==='confirmClose'?dialog.targets[0]:undefined;
  const closeTab=closeTarget?.type==='tab'?session.tabs.get(closeTarget.id):closeTarget?.type==='pane'?session.tabs.get(session.panes.get(closeTarget.id)?.tabId ?? ''):undefined;
- const workspace=dialog?.kind==='newTab'||dialog?.kind==='projectFolder'?dialog.workspaceId:closeTab?.workspaceId ?? view.workspaceId;
+ const workspace=dialog?.kind==='newTab'||dialog?.kind==='addPjApp'||dialog?.kind==='projectFolder'?dialog.workspaceId:closeTab?.workspaceId ?? view.workspaceId;
  const tab=view.tabId ? session.tabs.get(view.tabId) : undefined;
  const hasApp=!!tab && [...session.panes.values()].some(p=>p.tabId===tab.id && p.virtual);
- const needed=dialog?.kind==='newTab'||dialog?.kind==='projectFolder'||dialog?.kind==='addView'||dialog?.kind==='confirmClose' && !!closeTab && (!!closeTab.nativeApp || !!closeTab.views?.length)||!!tab?.nativeApp||!!tab?.views?.length||hasApp;
+ const needed=dialog?.kind==='newTab'||dialog?.kind==='addPjApp'||dialog?.kind==='projectFolder'||dialog?.kind==='addView'||dialog?.kind==='confirmClose' && !!closeTab && (!!closeTab.nativeApp || !!closeTab.views?.length)||!!tab?.nativeApp||!!tab?.views?.length||hasApp;
  connection.apps.view(workspace,needed && machines.selectedId===LOCAL_MACHINE_ID && view.connectionState==='open' && !document.hidden);
  displayController.sync();
 };

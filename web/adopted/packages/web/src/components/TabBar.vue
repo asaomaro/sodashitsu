@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import ViewerTabBar from "./ViewerTabBar.vue";
 import { useViewerTabsStore } from "../store/viewerTabs.js";
 import ShortcutNumber from "./ShortcutNumber.vue";
 import { computed, inject, nextTick, onUnmounted, ref, watch } from "vue";
@@ -42,13 +41,15 @@ const { tabBarAlways } = useUiStyle();
 const tabs = computed(() => {
   const ws = view.workspaceId ? session.workspaces.get(view.workspaceId) : undefined;
   if (!ws) return [];
-  return ws.tabIds.map((id) => session.tabs.get(id)).filter((t): t is NonNullable<typeof t> => !!t);
+  return ws.tabIds
+    .map((id) => session.tabs.get(id))
+    .filter((t): t is NonNullable<typeof t> => !!t && !t.nativeApp);
 });
 
 const root = ref<HTMLElement | null>(null);
 const tabsEl = ref<HTMLElement | null>(null);
-/** tab バーが見えているか（`v-if` と同じ条件をここにも持つ）。 */
-const visible = computed(() => viewers.visible.length > 0 || tabBarAlways.value || tabs.value.length !== 1 || (props.viewActions && !!view.tabId));
+/** tab バーが見えているか（`v-if` と同じ条件をここにも持つ）。PJ アプリ表示中は端末タブバーを隠す。 */
+const visible = computed(() => !currentTab.value?.nativeApp && (tabBarAlways.value || tabs.value.length !== 1 || (props.viewActions && !!view.tabId)));
 
 /**
  * tab バーの中にフォーカスがあるまま非表示になるとき（自動非表示。AC-I6）、選ばれている pane の
@@ -396,13 +397,8 @@ function onWheel(ev: WheelEvent): void {
       </button>
     </div>
     <span v-if="view.paneDrag?.overTabId" class="tab-bar-drop-hint" role="status">ここへ移動：{{ tabs.find(t => t.id === view.paneDrag?.overTabId)?.label }}（離して確定）</span>
-    <button data-assistant-action type="button" class="tab-bar-new tab-bar-action" :disabled="!view.workspaceId" aria-label="新しいタブ" @click="onNewTab" @keydown="onButtonKeydown">＋</button>
+    <button data-assistant-action type="button" class="tab-bar-new tab-bar-action" :disabled="!view.workspaceId" aria-label="新しい端末タブ" @click="onNewTab" @keydown="onButtonKeydown">＋</button>
     <span v-if="rightText" class="tab-bar-right" aria-hidden="true">{{ rightText }}</span>
-    <ViewerTabBar>
-      <template #actions>
-        <button data-assistant-action v-if="viewActions && settings.workViewButtonVisible" type="button" class="tab-bar-action tab-bar-add-view" :disabled="!currentTab || !!viewers.active" @click="currentTab && view.openDialogWithContext({ kind: 'addView', tabId: currentTab.id })" @keydown="onButtonKeydown">＋作業ビュー</button>
-      </template>
-    </ViewerTabBar>
   </div>
 </template>
 

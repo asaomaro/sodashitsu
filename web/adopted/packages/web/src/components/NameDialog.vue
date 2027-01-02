@@ -17,7 +17,7 @@ import { useViewStore } from "../store/view.js";
  */
 // `createGroup`/`renameGroup`（20260923-workspace-grouping）もこのダイアログを再利用する——
 // どちらも「1行で名前を決める」という点で `renameWorkspace` 等と同じ形だから。
-const NAME_KINDS = new Set(["projectFolder", "newTab", "renamePane", "renameTab", "renameWorkspace", "createGroup", "renameGroup"]);
+const NAME_KINDS = new Set(["projectFolder", "newTab", "addPjApp", "renamePane", "renameTab", "renameWorkspace", "createGroup", "renameGroup"]);
 
 const session = useSessionStore();
 const view = useViewStore();
@@ -31,11 +31,11 @@ const pluginKey = ref("");
 const native=inject(NativeCompositionKey,null);
 const builtinRevision=ref<number|null>(null);
 const captured=ref<{selection:import("../../../../../src/apps").AppSelection;revision:number}|null>(null);
-const catalog=computed(()=>{void native?.apps.revision.value;const ctx=view.dialogContext;const c=native?.apps.catalog.catalog;return ctx?.kind==='newTab'&&c?.workspace_id===ctx.workspaceId?c:null;});
+const catalog=computed(()=>{void native?.apps.revision.value;const ctx=view.dialogContext;const c=native?.apps.catalog.catalog;return ctx?.kind==='addPjApp'&&c?.workspace_id===ctx.workspaceId?c:null;});
 const plugins=computed(()=>catalog.value?.candidates.filter(c=>c.main!==null) ?? []);
 const selectionStale=computed(()=>{if(!pluginKey.value)return false;if(pluginKey.value===BUILTIN_WORKSPACE_KEY)return !projectDir.value||!catalog.value||builtinRevision.value!==catalog.value.source_revision;const c=catalog.value,saved=captured.value,item=plugins.value.find(v=>v.selection.extension_key===pluginKey.value);return !c||!saved||!item?.main?.available||c.source_revision!==saved.revision||JSON.stringify(item.selection)!==JSON.stringify(saved.selection);});
 watch(pluginKey,key=>{builtinRevision.value=key===BUILTIN_WORKSPACE_KEY ? catalog.value?.source_revision ?? null : null;const c=plugins.value.find(v=>v.selection.extension_key===key),catalogue=catalog.value;captured.value=c && catalogue ? {selection:{...c.selection},revision:catalogue.source_revision}:null;});
-const projectDir = computed(() => { const ctx = view.dialogContext; return ctx?.kind === "newTab" ? session.workspaces.get(ctx.workspaceId)?.projectDir : undefined; });
+const projectDir = computed(() => { const ctx = view.dialogContext; return ctx?.kind === "addPjApp" ? session.workspaces.get(ctx.workspaceId)?.projectDir : undefined; });
 /** 開いたときのプリフィル値（newTab の「変更なし」判定用。D75）。 */
 let openedWithValue = "";
 
@@ -47,6 +47,7 @@ function initialValue(): string {
     const ws = session.workspaces.get(ctx.workspaceId);
     return ws ? String(ws.tabIds.length + 1) : "";
   }
+  if (ctx.kind === "addPjApp") return "";
   if (ctx.kind === "renamePane" || ctx.kind === "renameTab" || ctx.kind === "renameWorkspace" || ctx.kind === "renameGroup") return ctx.currentLabel;
   return ""; // createGroup は空から始める（新規作成なので今の名前が無い）
 }
@@ -56,7 +57,9 @@ function title(): string {
     case "projectFolder":
       return "PJフォルダを設定";
     case "newTab":
-      return "新しい tab の名前";
+      return "新しい端末タブの名前";
+    case "addPjApp":
+      return "PJ にアプリを追加";
     case "renamePane":
       return "pane の名前を変更";
     case "renameTab":
@@ -95,17 +98,15 @@ const confirm = (): void => {
   const ctx = view.dialogContext;
   if (!ctx) return;
   if (ctx.kind === "newTab") {
+    actions.confirmNewTab(value.value);
+  } else if (ctx.kind === "addPjApp") {
     const trimmed = value.value.trim();
-    // プリフィルから変更していなければ、送信対象を空文字にして「送らない」判定へ合流させる（D75）。
-    if(pluginKey.value===BUILTIN_WORKSPACE_KEY) {
-      if(!projectDir.value||!catalog.value||builtinRevision.value!==catalog.value.source_revision)return;
-      actions.confirmNativeBuiltin(trimmed===openedWithValue.trim()?'開発':value.value,catalog.value.source_revision);
-    } else if(pluginKey.value) {
-      const ext=plugins.value.find(e=>e.selection.extension_key===pluginKey.value),saved=captured.value,c=catalog.value;
-      if(!ext?.main?.available || !saved || !c || c.source_revision!==saved.revision || JSON.stringify(ext.selection)!==JSON.stringify(saved.selection))return;
-      const label=trimmed===openedWithValue.trim()?ext.main.declaration.title:value.value;
-      actions.confirmNativeApp(label,saved.selection,saved.revision);
-    } else actions.confirmNewTab(value.value);
+    const ext = plugins.value.find((e) => e.selection.extension_key === pluginKey.value);
+    const saved = captured.value;
+    const c = catalog.value;
+    if (!ext?.main?.available || !saved || !c || c.source_revision !== saved.revision || JSON.stringify(ext.selection) !== JSON.stringify(saved.selection)) return;
+    const label = trimmed || ext.main.declaration.title;
+    actions.confirmNativeApp(label, saved.selection, saved.revision);
   } else if (ctx.kind === "projectFolder") actions.confirmProjectFolder(value.value);
   else if (ctx.kind === "renamePane") actions.confirmRenamePane(value.value);
   else if (ctx.kind === "renameTab") actions.confirmRenameTab(value.value);
@@ -136,34 +137,36 @@ function onNativeCancel(ev: Event): void {
 <template>
   <dialog ref="dialogEl" class="name-dialog" @cancel="onNativeCancel" @click.self="cancel">
     <form method="dialog" @submit.prevent="confirm">
+      <label v-if="view.dialogContext?.kind === 'addPjApp'" class="name-dialog-label">
+        <span>追加する PJ アプリ</span>
+        <select v-model="pluginKey" aria-label="追加する PJ アプリ">
+          <option value="" disabled>アプリを選択してください…</option>
+          <option v-for="ext in plugins" :key="ext.selection.extension_key" :value="ext.selection.extension_key" :disabled="!ext.main?.available">{{ ext.main?.declaration.title }}（{{ ext.scope === 'user' ? 'ユーザー' : 'PJ' }}）</option>
+        </select>
+      </label>
       <label class="name-dialog-label">
-        <span>{{ title() }}</span>
+        <span>{{ view.dialogContext?.kind === 'addPjApp' ? '表示名（空欄ならアプリ名）' : title() }}</span>
         <input
           ref="inputEl"
           v-model="value"
           type="text"
           class="name-dialog-input"
+          :placeholder="view.dialogContext?.kind === 'addPjApp' ? '省略可' : undefined"
           :aria-describedby="workspaceHint ? 'name-dialog-hint' : undefined"
         />
       </label>
-      <label v-if="view.dialogContext?.kind === 'newTab'" class="name-dialog-label">
-        <span>タブの種類</span>
-        <select v-model="pluginKey" aria-label="タブの種類">
-          <option value="">ターミナル</option>
-          <option v-for="ext in plugins" :key="ext.selection.extension_key" :value="ext.selection.extension_key" :disabled="!ext.main?.available">{{ ext.main?.declaration.title }}（{{ ext.scope === 'user' ? 'ユーザー' : 'PJ' }}）</option>
-        </select>
-      </label>
-      <p v-if="view.dialogContext?.kind === 'newTab' && selectionStale" role="status">アプリの候補が変わりました。もう一度選択してください。</p>
-      <p v-if="view.dialogContext?.kind === 'newTab'" class="name-dialog-hint name-dialog-project">
+      <p v-if="view.dialogContext?.kind === 'addPjApp' && !plugins.length" class="name-dialog-hint">この PJ で利用可能なアプリが見つかりません。</p>
+      <p v-if="view.dialogContext?.kind === 'addPjApp' && selectionStale" role="status">アプリの候補が変わりました。もう一度選択してください。</p>
+      <p v-if="view.dialogContext?.kind === 'addPjApp'" class="name-dialog-hint name-dialog-project">
         <template v-if="projectDir"><span>PJフォルダ</span><span class="name-dialog-path">{{ projectDir }}</span></template>
-        <template v-else>プラグインを使うには、PJ のメニューでPJフォルダを設定してください。</template>
+        <template v-else>PJ アプリを使うには、PJ のメニューで PJ フォルダを設定してください。</template>
       </p>
       <p v-if="view.dialogContext?.kind === 'projectFolder'" class="name-dialog-hint">サーバ側の絶対パスを指定してください。新しいターミナルとプラグインはこのフォルダを使います。空欄で設定を解除します。</p>
       <!-- workspace の名前を変えるときだけ（tab・pane の見た目は変えない。20260921-workspace-auto-label の design D8）。 -->
       <p v-if="workspaceHint" id="name-dialog-hint" class="name-dialog-hint">{{ workspaceHint }}</p>
       <div class="name-dialog-actions">
         <button data-assistant-action type="button" @click="cancel">キャンセル</button>
-        <button data-assistant-action type="submit" :disabled="view.dialogContext?.kind==='newTab' && (selectionStale || !!pluginKey && native?.apps.perspectiveChanging)">OK</button>
+        <button data-assistant-action type="submit" :disabled="view.dialogContext?.kind==='addPjApp' && (!pluginKey || selectionStale || native?.apps.perspectiveChanging)">OK</button>
       </div>
     </form>
   </dialog>

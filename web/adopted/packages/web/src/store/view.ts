@@ -266,6 +266,7 @@ export type DialogContext =
   | { kind: "statuslineSettings" }
   | { kind: "systemFooterSettings" }
   | { kind: "addView"; tabId: string; paneId?: string }
+  | { kind: "addPjApp"; workspaceId: string }
   | { kind: "newTab"; workspaceId: string }
   | { kind: "projectFolder"; workspaceId: string; currentPath: string }
   | { kind: "renamePane"; paneId: string; currentLabel: string }

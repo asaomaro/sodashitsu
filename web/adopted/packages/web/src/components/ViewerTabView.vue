@@ -7,12 +7,17 @@ import NativeWebPreviewMount from "./NativeWebPreviewMount.vue";
 import { useViewStore } from "../store/view.js";
 import RemoteDesktopWindow from "./RemoteDesktopWindow.vue";
 import DesktopCdpView from "./DesktopCdpView.vue";
-const props = defineProps<{ tab: ViewerTab }>();
+const props = defineProps<{ tab: ViewerTab; standalone?: boolean; active?: boolean }>();
 const machines = useMachinesStore(),
   tabs = useViewerTabsStore(),
   view = useViewStore();
 const label = computed(
   () => machines.sections.find((m) => m.id === props.tab.machineId)?.label ?? props.tab.machineId,
+);
+const isActive = computed(() =>
+  props.standalone
+    ? (props.active ?? true) && view.screen === "apps"
+    : tabs.active?.id === props.tab.id && view.screen === "base" && view.workspaceId === props.tab.workspaceId,
 );
 </script>
 <template>
@@ -24,15 +29,15 @@ const label = computed(
     @keydown.stop
     @keyup.stop
   >
-    <NativeWebPreviewMount v-if="tab.kind === 'web-preview'" :tab-id="tab.id" :workspace-id="tab.workspaceId" fallback-pane-id="" :active="tabs.active?.id === tab.id && view.screen === 'base' && view.workspaceId === tab.workspaceId" />
+    <NativeWebPreviewMount v-if="tab.kind === 'web-preview'" :tab-id="tab.id" :workspace-id="tab.workspaceId" fallback-pane-id="" :active="isActive" />
     <RemoteDesktopWindow :key="tab.machineId"
-      v-else-if="tab.kind === 'desktop' && tabs.active?.id === tab.id && view.screen === 'base' && view.workspaceId === tab.workspaceId"
+      v-else-if="tab.kind === 'desktop' && isActive"
       embedded
       :machine-id="tab.machineId"
       :label="label"
       @close="tabs.remove(tab.id)"
     />
-    <DesktopCdpView v-else-if="tab.kind === 'vscode'" :machine-id="tab.machineId" :machine-label="label" :enabled="tabs.active?.id === tab.id && view.screen === 'base' && view.workspaceId === tab.workspaceId" />
+    <DesktopCdpView v-else-if="tab.kind === 'vscode'" :machine-id="tab.machineId" :machine-label="label" :enabled="isActive" />
   </div>
 </template>
 <style scoped>

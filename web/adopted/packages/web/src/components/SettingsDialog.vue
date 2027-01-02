@@ -1951,93 +1951,84 @@ function onNativeCancel(ev: Event): void {
 
 <style scoped>
 .settings-dialog {
-  box-shadow: var(--soda-shape-shadow, none);
-  /* 狭い画面（幅 320〜385px の携帯）でもはみ出さない。以前の `min-width: 22em` は content-box で、枠と padding を含めて 386px になっていた。
-     背が高くなった（いまは 6 節）ので、画面の高さも越えないようにして中をスクロールさせる（`overflow` は UA の `dialog:modal` の既定が auto）。
-     **`100vh` ではなく `100%`**（モーダルの `<dialog>` の包含ブロックは見えている領域）——iOS Safari の `100vh` はツールバーを畳んだときの
-     高さなので、ツールバーが出ている間はダイアログが画面から切れる。 */
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.48);
   box-sizing: border-box;
   min-width: min(22em, calc(100% - 16px));
-  max-width: min(34em, calc(100% - 16px));
-  max-height: calc(100% - 16px);
-  padding: 1em;
-  /* 上の余白は題名の行（sticky）に持たせる——ダイアログの padding の内側で止まると、その上の帯を中身が透けて流れる。
-     焦点が移ったときに行が題名の行の下に隠れないよう、スクロールの止まる位置も題名の行の分だけ下げる（WCAG 2.4.11。review ラウンド2）。 */
-  padding-top: 0;
-  scroll-padding-top: calc(1em + 2rem + 0.8em);
-  /* 節「キー」の結果の文（下に固定）の分。フォーカスが移ったとき、その帯の下に隠れないよう、スクロールの止まる位置も上げる（WCAG 2.4.11）。 */
+  max-width: min(38em, calc(100% - 16px));
+  max-height: calc(100% - 24px);
+  padding: 0 1.25em 1.5em;
+  scroll-padding-top: calc(3.6rem + 0.8em);
   scroll-padding-bottom: calc(1.4em + 1.3em + 0.6em);
-  background: var(--soda-menu-bg, #282a36);
+  background: var(--soda-bg, #1e1f29);
   color: var(--soda-fg, #f8f8f2);
   border: 1px solid var(--soda-menu-border, #44475a);
-  border-radius: var(--soda-shape-radius-l);
-  /* Keep the dialog as the scroll container; clip native scrollbar ends to its frame. */
-  clip-path: inset(0 round var(--soda-shape-radius-l));
+  border-radius: 14px;
+  clip-path: inset(0 round 14px);
+  --settings-menu-w: 13.5em;
+  --settings-header-h: 3.7rem;
 }
 .settings-dialog::backdrop {
-  background: var(--soda-backdrop, rgba(0, 0, 0, 0.4));
-}
-/* 左に節の一覧（サイドメニュー。20261004-settings-side-menu）。**スクロールの入れ物は `<dialog>` 自身のまま**——題名の行・節「キー」の下の帯・
-   `scroll-padding`・既存の E2E がそれに依存する。そこで `<dialog>` の中を grid の 2 列にし、メニューを sticky にする。
-   幅 767px 以下は 1 列のまま（メニューを出さない。`mobileViewportQuery()` と同じ式）。`--settings-view-h` は `<dialog>` の見えている高さ（script が入れる）。 */
-.settings-dialog {
-  --settings-menu-w: 13em;
-  --settings-header-h: calc(1em + 2rem + 0.8em);
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(4px);
 }
 .settings-dialog[open] {
   display: grid;
   grid-template-columns: var(--settings-menu-w) minmax(0, 1fr);
-  column-gap: 1em;
+  column-gap: 1.25em;
   align-content: start;
-  /* 本文の幅（34em）に、メニューの幅と、列の間（`column-gap` の 1em）を足す。 */
-  max-width: min(calc(34em + var(--settings-menu-w) + 1em), calc(100% - 16px));
+  max-width: min(56rem, calc(100% - 24px));
+  width: min(56rem, calc(100% - 24px));
 }
 .settings-dialog[open] > .settings-header {
   grid-column: 1 / -1;
 }
 .settings-menu-col {
   align-self: stretch;
+  border-right: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 75%, transparent);
+  padding-right: 0.75em;
 }
 .settings-menu {
   position: sticky;
-  top: var(--settings-header-h);
-  max-height: calc(var(--settings-view-h, 100dvh) - var(--settings-header-h) - 1em);
+  top: calc(var(--settings-header-h) + 0.5rem);
+  max-height: calc(var(--settings-view-h, 100dvh) - var(--settings-header-h) - 1.5em);
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 0.2em;
+  gap: 3px;
 }
 .settings-menu-item {
   flex: none;
   text-align: left;
   font: inherit;
-  color: inherit;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 76%, transparent);
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-left: 3px solid transparent;
-  border-radius: 0 var(--soda-shape-radius) var(--soda-shape-radius) 0;
-  padding: 0.35em 0.7em;
+  border-radius: 8px;
+  padding: 0.45em 0.8em;
   cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
-/* メニューは `overflow-y: auto` で、外側の枠（UA の outline）は切れる。キーでフォーカスしたときは内側に枠を描く。 */
 .settings-menu-item:focus-visible {
   outline: 2px solid var(--soda-focus, #8be9fd);
   outline-offset: -2px;
 }
 .settings-menu-item:hover {
-  background: var(--soda-menu-hover, rgba(255, 255, 255, 0.08));
+  background: var(--soda-menu-hover-bg, #343746);
+  color: var(--soda-fg, #f8f8f2);
 }
-/* 今の節。色に頼らない（太字と左の線）。 */
 .settings-menu-item[aria-current="true"] {
-  font-weight: bold;
-  border-left-color: currentColor;
+  font-weight: 600;
+  color: var(--soda-fg, #f8f8f2);
+  background: color-mix(in srgb, var(--soda-accent, #62d8bd) 16%, var(--soda-menu-bg, #282a36));
+  border-left-color: var(--soda-accent, #62d8bd);
 }
 .settings-body {
   min-width: 0;
+  padding-top: 0.35em;
 }
-/* 見出しへのフォーカス（節へ移った後）。**`:focus-visible` は使わない**——マウスで項目を押してプログラムから移したときは付かず、枠が出ない。
-   見出しはプログラムからしかフォーカスされない。節「キー」の見出しは子のコンポーネントなので `:deep`。 */
 .settings-body :deep(h3[tabindex="-1"]:focus) {
   outline: 2px solid var(--soda-focus, #8be9fd);
   outline-offset: 2px;
@@ -2045,40 +2036,62 @@ function onNativeCancel(ev: Event): void {
 @media (max-width: 767px) {
   .settings-dialog[open] {
     display: block;
-    max-width: min(34em, calc(100% - 16px));
+    max-width: min(36em, calc(100% - 16px));
+    width: auto;
   }
   .settings-menu-col {
     display: none;
   }
 }
-/* 題名の行（「閉じる」）は、ダイアログを下までスクロールしても見えるようにする——小さい画面では端末の節まで下げると流れてしまう。 */
 .settings-header {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1em;
-  margin: 0 0 0.8em;
-  padding-top: 1em;
-  background: var(--soda-menu-bg, #282a36);
+  margin: 0 -1.25em 1em;
+  padding: 0.85em 1.25em;
+  background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 85%, var(--soda-bg, #1e1f29));
+  border-bottom: 1px solid var(--soda-menu-border, #44475a);
 }
 .settings-close {
   flex: none;
-  min-height: var(--soda-shape-control-h, 2rem);
+  min-height: 2rem;
   font: inherit;
+  font-size: 12.5px;
   color: inherit;
-  background: transparent;
+  background: var(--soda-bg, #1e1f29);
   border: 1px solid var(--soda-menu-border, #44475a);
-  border-radius: var(--soda-shape-radius);
-  padding: 0.2em 0.8em;
+  border-radius: 8px;
+  padding: 0.25em 0.9em;
   cursor: pointer;
+}
+.settings-close:hover {
+  background: var(--soda-menu-hover-bg, #343746);
 }
 .settings-title {
   margin: 0;
-  font-size: 1em; /* 見出しにしても大きさは以前の題名（<p>）のまま。UA の既定の h2（1.5em）にしない */
-  font-weight: bold;
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.settings-section {
+  background: var(--soda-menu-bg, #282a36);
+  border: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 85%, transparent);
+  border-radius: 12px;
+  padding: 15px 18px;
+}
+.settings-section + .settings-section {
+  margin-top: 14px;
+}
+.settings-heading {
+  margin: 0 0 0.75em;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--soda-fg, #f8f8f2);
+  padding-bottom: 0.45em;
+  border-bottom: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 60%, transparent);
 }
 .settings-list {
   list-style: none;
@@ -2086,64 +2099,72 @@ function onNativeCancel(ev: Event): void {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.8em;
+  gap: 8px;
 }
 .settings-switch {
   display: flex;
   align-items: center;
-  gap: 0.6em;
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  gap: 0.8em;
   width: 100%;
   font: inherit;
+  font-size: 13px;
   color: inherit;
-  background: transparent;
-  border: 1px solid var(--soda-menu-border, #44475a);
-  border-radius: var(--soda-shape-radius);
-  padding: 0.4em 0.6em;
-  min-height: var(--soda-shape-control-h, auto);
+  background: var(--soda-bg, #1e1f29);
+  border: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 78%, transparent);
+  border-radius: 9px;
+  padding: 0.55em 0.85em;
+  min-height: var(--soda-shape-control-h, 2.2rem);
   cursor: pointer;
   text-align: left;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.settings-switch:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--soda-accent, #62d8bd) 45%, var(--soda-menu-border));
 }
 .settings-switch:disabled {
-  opacity: 0.5;
+  opacity: 0.48;
   cursor: default;
 }
 .settings-mark {
   flex: none;
-  min-width: 2em;
+  min-width: 2.5em;
   text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
   border: 1px solid var(--soda-menu-border, #44475a);
-  border-radius: var(--soda-shape-radius-s);
-  padding: 0 0.2em;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--soda-menu-bg, #282a36);
 }
 .settings-switch[aria-checked="true"] .settings-mark {
-  background: var(--soda-menu-active-bg, #44475a);
+  background: color-mix(in srgb, var(--soda-accent, #62d8bd) 24%, var(--soda-bg, #1e1f29));
+  border-color: var(--soda-accent, #62d8bd);
+  color: var(--soda-accent, #62d8bd);
 }
 .settings-note {
-  margin: 0.3em 0 0;
-  font-size: 0.85em;
-  opacity: 0.8;
+  margin: 0.35em 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 68%, transparent);
 }
 .settings-reopen-onboarding {
   margin: 1em 0 0;
 }
 .settings-reopen-button {
-  min-height: var(--soda-shape-control-h, 2rem);
+  min-height: 2rem;
   font: inherit;
+  font-size: 12.5px;
   color: inherit;
-  background: transparent;
+  background: var(--soda-bg, #1e1f29);
   border: 1px solid var(--soda-menu-border, #44475a);
-  border-radius: var(--soda-shape-radius);
-  padding: 0.2em 0.8em;
+  border-radius: 8px;
+  padding: 0.3em 0.9em;
   cursor: pointer;
 }
-.settings-section + .settings-section {
-  margin-top: 1em;
-}
-.settings-heading {
-  margin: 0 0 0.5em;
-  font-size: 0.95em;
-  font-weight: bold;
-  opacity: 0.85;
+.settings-reopen-button:hover {
+  background: var(--soda-menu-hover-bg, #343746);
 }
 .settings-fieldset {
   margin: 0;
@@ -2151,79 +2172,94 @@ function onNativeCancel(ev: Event): void {
   border: none;
   display: flex;
   flex-direction: column;
-  gap: 0.3em;
+  gap: 0.35em;
 }
 .settings-legend {
   padding: 0;
-  margin-bottom: 0.4em;
+  margin-bottom: 0.45em;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 86%, transparent);
 }
 .settings-fieldset + .settings-fieldset {
   margin-top: 1em;
+  padding-top: 0.9em;
+  border-top: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 55%, transparent);
 }
-/* 見た目は UA の既定のまま（ほかの入力欄——`NameDialog` 等——と同じ）。背景を透かして枠を薄くすると、値が入って placeholder が
-   消えたとき欄であることを示すのが薄い枠だけになる（WCAG 1.4.11）。 */
 .settings-path {
   box-sizing: border-box;
   width: 100%;
   font: inherit;
-  padding: 0.3em 0.5em;
+  font-size: 13px;
+  color: var(--soda-fg, #f8f8f2);
+  background: var(--soda-bg, #1e1f29);
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 8px;
+  padding: 0.45em 0.7em;
 }
 .settings-radio {
   display: flex;
   align-items: center;
-  gap: 0.5em;
-  /* 押せる大きさ（WCAG 2.5.8 の最小 24px）。押し間違えると隣の値がその場で保存されるので、携帯では特に要る。 */
-  min-height: var(--soda-shape-control-h, 1.75rem);
+  gap: 0.55em;
+  min-height: 1.9rem;
+  font-size: 13px;
   cursor: pointer;
 }
 .settings-theme {
   display: flex;
   flex-direction: column;
-  gap: 0.5em;
+  gap: 0.65em;
 }
-/* 狭い画面では選択肢が次の行へ回り、全幅を使う（「既定（〈対の名前〉）」が切れない）。 */
 .settings-select-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.3em 0.8em;
+  gap: 0.4em 0.8em;
+  font-size: 13px;
 }
 .settings-select-row > span {
   flex: none;
 }
-/* 見た目は UA の既定のまま（入力欄と同じ。color-scheme で明暗に合う）。押せる大きさは WCAG 2.5.8 の 24px 以上。 */
 .settings-select {
   font: inherit;
-  min-height: var(--soda-shape-control-h, 1.75rem);
+  font-size: 12.5px;
+  color: var(--soda-fg, #f8f8f2);
+  background: var(--soda-bg, #1e1f29);
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 8px;
+  padding: 0.3em 0.65em;
+  min-height: 2rem;
   max-width: 100%;
 }
-/* 項目のすぐ下の、小さな補足（20261008-ui-style AC24）。 */
 .settings-sub {
   display: block;
-  margin: 0.2em 0 0;
-  font-size: 0.85em;
-  opacity: 0.7;
+  margin: 0.25em 0 0;
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 64%, transparent);
 }
 .settings-hint {
   margin: 1em 0 0;
-  font-size: 0.85em;
-  opacity: 0.7;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 66%, transparent);
 }
-/* `KeySettings.vue` の `.keys-btn` と同じ見た目（`scoped` なので共有できず、値をそろえるだけ）。
- * 20260922-tabbar-pane-appearance（PR #12 から取り込み）・20260922-theme-custom-overrides の両方が使う。 */
 .settings-btn {
   font: inherit;
+  font-size: 12px;
   color: inherit;
-  background: transparent;
+  background: var(--soda-bg, #1e1f29);
   border: 1px solid var(--soda-menu-border, #44475a);
-  border-radius: var(--soda-shape-radius);
-  padding: 0.15em 0.7em;
-  min-height: var(--soda-shape-control-h, 1.75rem);
+  border-radius: 7px;
+  padding: 0.25em 0.8em;
+  min-height: 1.9rem;
   cursor: pointer;
+  white-space: nowrap;
+}
+.settings-btn:hover:not(:disabled) {
+  background: var(--soda-menu-hover-bg, #343746);
 }
 .settings-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.42;
   cursor: default;
 }
 .agent-integration-row {
@@ -2231,6 +2267,10 @@ function onNativeCancel(ev: Event): void {
   align-items: center;
   justify-content: space-between;
   gap: 1em;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--soda-bg, #1e1f29);
+  border: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 70%, transparent);
 }
 .agent-integration-label {
   display: flex;
@@ -2240,7 +2280,6 @@ function onNativeCancel(ev: Event): void {
 .agent-integration-status {
   margin: 0;
 }
-/* 「更新」は、右端の導入・解除のボタンの隣へ寄せる（行は両端寄せ）。 */
 .agent-integration-update {
   margin-left: auto;
 }
@@ -2250,7 +2289,7 @@ function onNativeCancel(ev: Event): void {
   border: none;
   display: flex;
   flex-direction: column;
-  gap: 0.5em;
+  gap: 0.55em;
 }
 .tabbar-right-list {
   list-style: none;
@@ -2258,13 +2297,13 @@ function onNativeCancel(ev: Event): void {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.4em;
+  gap: 0.45em;
 }
 .tabbar-right-entry {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4em;
+  gap: 0.45em;
 }
 .tabbar-right-entry-kind {
   flex: none;
@@ -2292,8 +2331,8 @@ function onNativeCancel(ev: Event): void {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.3em 0.8em;
-  border-top: 1px solid var(--soda-menu-border, #44475a);
-  padding-top: 0.5em;
+  border-top: 1px solid color-mix(in srgb, var(--soda-menu-border, #44475a) 65%, transparent);
+  padding-top: 0.55em;
 }
 .theme-override-label {
   flex: 1 1 12em;
@@ -2308,7 +2347,7 @@ function onNativeCancel(ev: Event): void {
 .theme-override-field {
   display: flex;
   align-items: center;
-  gap: 0.3em;
+  gap: 0.35em;
 }
 .theme-override-bucket-label {
   font-size: 0.85em;
@@ -2316,11 +2355,15 @@ function onNativeCancel(ev: Event): void {
 }
 .theme-override-input {
   box-sizing: border-box;
-  width: 8em;
+  width: 8.5em;
   font: inherit;
-  font-family: monospace;
-  padding: 0.15em 0.4em;
-  min-height: var(--soda-shape-control-h, 1.75rem);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--soda-fg, #f8f8f2);
+  background: var(--soda-bg, #1e1f29);
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 7px;
+  padding: 0.2em 0.5em;
+  min-height: 1.9rem;
 }
 .theme-override-confirm {
   display: flex;

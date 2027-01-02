@@ -313,8 +313,34 @@ function openPjMode(wsId: string, mode: PjViewMode): void {
   if (view.workspaceId !== wsId) {
     focusWorkspace(wsId);
   }
+  if (mode === "terminal") {
+    const curTab = view.tabId ? session.tabs.get(view.tabId) : undefined;
+    if (!curTab || curTab.workspaceId !== wsId || curTab.nativeApp) {
+      const ws = session.workspaces.get(wsId);
+      const termTab = ws?.tabIds.map((id) => session.tabs.get(id)).find((t) => t && !t.nativeApp);
+      if (termTab) {
+        view.tabId = termTab.id;
+        void conn?.request("tab.focus", { tabId: termTab.id }).catch(() => undefined);
+      }
+    }
+  }
   setPjViewMode(mode);
   if (view.screen !== "base") view.setScreen("base");
+}
+function isTerminalActive(wsId: string): boolean {
+  if (view.workspaceId !== wsId || view.screen !== "base" || pjViewMode.value !== "terminal") return false;
+  const curTab = view.tabId ? session.tabs.get(view.tabId) : undefined;
+  return !curTab?.nativeApp;
+}
+function openAddPjApp(wsId: string): void {
+  if (view.workspaceId !== wsId) {
+    focusWorkspace(wsId);
+  }
+  view.openDialogWithContext({ kind: "addPjApp", workspaceId: wsId });
+}
+function onPjAppContextMenu(ev: MouseEvent, tabId: string): void {
+  ev.preventDefault();
+  actions?.openContextMenu({ kind: "tab", tabId }, { x: ev.clientX, y: ev.clientY });
 }
 function pjAppTabs(wsId: string) {
   return [...session.tabs.values()].filter(
@@ -1068,7 +1094,7 @@ watchDragInterrupt(view, () => {
               <button
                 type="button"
                 class="pj-band-btn"
-                :class="{ 'pj-band-btn-active': row.isCurrent && view.screen === 'base' && pjViewMode === 'terminal' }"
+                :class="{ 'pj-band-btn-active': isTerminalActive(row.workspace.id) }"
                 data-pj-action="terminal"
                 @click="openPjMode(row.workspace.id, 'terminal')"
               >
@@ -1111,8 +1137,18 @@ watchDragInterrupt(view, () => {
                 class="pj-band-btn pj-band-app"
                 :class="{ 'pj-band-btn-active': row.isCurrent && view.screen === 'base' && pjViewMode === 'terminal' && view.tabId === appTab.id }"
                 @click="openPjAppTab(row.workspace.id, appTab.id)"
+                @contextmenu="onPjAppContextMenu($event, appTab.id)"
               >
                 <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>{{ appTab.label }}</span>
+              </button>
+              <button
+                type="button"
+                class="pj-band-btn pj-band-add-app"
+                data-pj-action="add-app"
+                title="この PJ にアプリ（yukkuri-studio / aidev 等）を追加"
+                @click="openAddPjApp(row.workspace.id)"
+              >
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>アプリ追加</span>
               </button>
             </div>
             </div>
@@ -1815,6 +1851,13 @@ watchDragInterrupt(view, () => {
   border-color: color-mix(in srgb, var(--soda-accent, #6070a1) 45%, transparent);
   color: var(--soda-fg, #f8f8f2);
   font-weight: 600;
+}
+.pj-band-add-app {
+  color: color-mix(in srgb, var(--soda-fg, #f8f8f2) 56%, transparent);
+  font-size: 11.5px;
+}
+.pj-band-add-app:hover {
+  color: var(--soda-fg, #f8f8f2);
 }
 .pj-band-app span:last-child,
 .pj-band-agent-label {
