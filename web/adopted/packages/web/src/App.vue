@@ -33,8 +33,7 @@ import PrefixIndicator from "./components/PrefixIndicator.vue";
 import ReconnectOverlay from "./components/ReconnectOverlay.vue";
 import ActivityRail from "./components/ActivityRail.vue";
 import AnalyticsHubNav from "./components/AnalyticsHubNav.vue";
-import CaptainPanel from "./components/CaptainPanel.vue";
-import InboxPanel from "./components/InboxPanel.vue";
+import RightCompanionDrawer from "./components/RightCompanionDrawer.vue";
 import Sidebar from "./components/Sidebar.vue";
 import SubagentListDialog from "./components/SubagentListDialog.vue";
 import Toast from "./components/Toast.vue";
@@ -47,7 +46,7 @@ import { SCREENS } from "./screens/screens.js";
 import MobileShell from "./mobile/MobileShell.vue";
 import { paneGapPxFor, useSettingsStore } from "./store/settings.js";
 import { useViewStore } from "./store/view.js";
-import { captainDrawerOpen, inboxDrawerOpen } from "./store/pjPanel.js";
+import { rightPanelTab } from "./store/pjPanel.js";
 
 /**
  * 接続の状態で LoginView / DetachedView / 本体を切り替える（T26。design「接続・ログイン・初回表示」
@@ -108,12 +107,7 @@ const paneGapPx = computed(() => `${paneGapPxFor(settings.uiStyle, settings.pane
           <component v-if="!['history','connections','resources','inbox','agents','board','captain'].includes(def.id) || view.screen===def.id" :is="def.component" />
         </div>
       </div>
-      <aside v-if="inboxDrawerOpen && (view.screen === 'base' || view.screen === 'graph')" class="inbox-right-drawer" data-inbox-drawer>
-        <InboxPanel drawer />
-      </aside>
-      <aside v-else-if="captainDrawerOpen && (view.screen === 'base' || view.screen === 'graph')" class="inbox-right-drawer" data-captain-drawer>
-        <CaptainPanel drawer />
-      </aside>
+      <RightCompanionDrawer v-if="rightPanelTab && (view.screen === 'base' || view.screen === 'graph')" />
     </div>
     <SystemFooter v-if="!isMobile" />
     <ContextMenu />

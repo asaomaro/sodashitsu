@@ -8,9 +8,11 @@ import { useNormalSessionStore } from "../store/normalSession.js";
 import { useSeenStore, displayStateFor } from "../store/seen.js";
 import { useViewStore } from "../store/view.js";
 import {
+  boardDrawerOpen,
   captainDrawerOpen,
   closeAllDrawers,
   inboxDrawerOpen,
+  toggleBoardDrawer,
   toggleCaptainDrawer,
   toggleInboxDrawer,
 } from "../store/pjPanel.js";
@@ -99,7 +101,16 @@ function onClickInbox(): void {
   }
 }
 
-function switchScreen(id: "agents" | "board" | "graph" | "schedule" | "dashboard" | "apps" | "connections"): void {
+function onClickBoard(): void {
+  if (view.screen === "base" || view.screen === "graph") {
+    toggleBoardDrawer();
+  } else {
+    closeAllDrawers();
+    view.setScreen("board");
+  }
+}
+
+function switchScreen(id: "agents" | "graph" | "schedule" | "dashboard" | "apps" | "connections"): void {
   closeAllDrawers();
   if (id === "graph") analyticsSelected.value = false;
   if (id === "dashboard") analyticsSelected.value = true;
@@ -192,12 +203,12 @@ function openSettings(): void {
         data-assistant-feature
         type="button"
         class="rail-btn soda-button-plain"
-        :class="{ 'rail-btn-active': view.screen === 'board' }"
+        :class="{ 'rail-btn-active': view.screen === 'board' || (boardDrawerOpen && (view.screen === 'base' || view.screen === 'graph')) }"
         data-screen-id="board"
-        :aria-pressed="view.screen === 'board'"
+        :aria-pressed="view.screen === 'board' || boardDrawerOpen"
         title="連絡板（チャンネル）"
         aria-label="連絡板"
-        @click="switchScreen('board')"
+        @click="onClickBoard"
       >
         <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true">
           <path d="M3.5 5.2A1.7 1.7 0 0 1 5.2 3.5h9.6a1.7 1.7 0 0 1 1.7 1.7v7.1a1.7 1.7 0 0 1-1.7 1.7H8.5l-3.4 2.6c-.4.3-.9 0-.9-.5V14h-.7a1.7 1.7 0 0 1-1.7-1.7V5.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />

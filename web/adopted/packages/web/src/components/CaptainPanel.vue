@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useNormalSessionStore } from "../store/normalSession.js";
 import { useSeenStore, displayStateFor } from "../store/seen.js";
 import { useViewStore } from "../store/view.js";
-import { closeCaptainDrawer, toggleInboxDrawer } from "../store/pjPanel.js";
+import { closeCaptainDrawer, openRightPanel, toggleInboxDrawer } from "../store/pjPanel.js";
 
 const props = withDefaults(defineProps<{ drawer?: boolean }>(), { drawer: false });
 
@@ -147,6 +147,11 @@ function openBoard(): void {
   view.setScreen("board");
 }
 
+function returnToRightPanel(): void {
+  openRightPanel("captain");
+  view.setScreen("base");
+}
+
 function onKeydown(ev: KeyboardEvent): void {
   if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
     ev.preventDefault();
@@ -167,14 +172,13 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="captain-panel" :class="{ 'captain-drawer': drawer }" data-captain-panel aria-label="船長（総監督司令室）">
-    <header class="cap-head">
+    <header v-if="!drawer" class="cap-head">
       <div>
         <h2>船長（総監督）</h2>
         <small>デスクトップアシスタントと同一セッション同期</small>
       </div>
       <div class="cap-actions">
-        <button v-if="drawer" type="button" class="cap-btn" @click="expandToFull">全画面</button>
-        <button v-if="drawer" type="button" class="cap-btn" @click="closeCaptainDrawer">閉じる</button>
+        <button type="button" class="cap-btn" data-return-right-panel title="端末画面へ戻り右サイドバーに表示" @click="returnToRightPanel">右パネルに戻す</button>
       </div>
     </header>
 

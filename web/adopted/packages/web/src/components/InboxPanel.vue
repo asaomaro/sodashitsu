@@ -5,7 +5,7 @@ import { useNormalSessionStore } from "../store/normalSession.js";
 import { useSeenStore, displayStateFor } from "../store/seen.js";
 import { useNotificationsStore } from "../store/notifications.js";
 import { useViewStore } from "../store/view.js";
-import { closeInboxDrawer, setPjViewMode } from "../store/pjPanel.js";
+import { closeInboxDrawer, openRightPanel, setPjViewMode } from "../store/pjPanel.js";
 import StateIcon from "./StateIcon.vue";
 
 const props = withDefaults(defineProps<{ drawer?: boolean }>(), { drawer: false });
@@ -99,6 +99,11 @@ function dismissHistory(key: string): void {
   notifications.removeHistory(key);
 }
 
+function returnToRightPanel(): void {
+  openRightPanel("inbox");
+  view.setScreen("base");
+}
+
 function clearAllHistory(): void {
   notifications.clearHistory();
 }
@@ -106,14 +111,13 @@ function clearAllHistory(): void {
 
 <template>
   <section class="inbox-panel" :class="{ 'inbox-drawer-mode': drawer }" data-inbox-panel aria-label="要対応インボックス">
-    <header class="inbox-head">
+    <header v-if="!drawer" class="inbox-head">
       <div>
         <h2>要対応インボックス</h2>
         <small>承認待ち・完了確認・接続申請・通知履歴を一元表示</small>
       </div>
       <div class="inbox-head-actions">
-        <button v-if="drawer" type="button" class="inbox-btn" title="全画面で開く" @click="expandToFull">全画面</button>
-        <button v-if="drawer" type="button" class="inbox-btn" aria-label="閉じる" @click="closeInboxDrawer">閉じる</button>
+        <button type="button" class="inbox-btn" data-return-right-panel title="端末画面へ戻り右サイドバーに表示" @click="returnToRightPanel">右パネルに戻す</button>
       </div>
     </header>
 

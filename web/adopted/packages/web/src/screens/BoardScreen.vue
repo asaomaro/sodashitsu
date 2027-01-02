@@ -3,7 +3,9 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } fr
 import { ConnectionKey } from "../injection.js";
 import { useNormalSessionStore } from "../store/normalSession.js";
 import { useViewStore } from "../store/view.js";
-import { setPjViewMode } from "../store/pjPanel.js";
+import { openRightPanel, setPjViewMode } from "../store/pjPanel.js";
+
+const props = withDefaults(defineProps<{ drawer?: boolean }>(), { drawer: false });
 
 interface ChannelInfo {
   id: string;
@@ -206,17 +208,22 @@ function selectChannel(id: string): void {
   void fetchMessages(true);
 }
 
+function returnToRightPanel(): void {
+  openRightPanel("board");
+  view.setScreen("base");
+}
+
 watch(
   () => view.screen,
   (s) => {
-    if (s === "board") void refreshAll(false);
+    if (s === "board" || props.drawer) void refreshAll(false);
   },
 );
 
 onMounted(() => {
   void refreshAll(true);
   pollTimer = setInterval(() => {
-    if (view.screen === "board" && !document.hidden) {
+    if ((view.screen === "board" || props.drawer) && !document.hidden) {
       void fetchChannels();
       void fetchMessages(false);
     }
@@ -228,9 +235,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="board-screen" data-board-screen aria-label="連絡板（チャンネル）">
-    <!-- Left Channel List -->
-    <aside class="board-channels">
+  <section class="board-screen" :class="{ 'board-drawer-mode': drawer }" data-board-screen aria-label="連絡板（チャンネル）">
+    <!-- Left Channel List (hidden in compact right-drawer mode) -->
+    <aside v-if="!drawer" class="board-channels">
       <header class="ch-head">
         <h2>連絡板</h2>
         <button type="button" class="ch-add-btn" @click="creatingChannel = !creatingChannel">
@@ -279,10 +286,31 @@ onBeforeUnmount(() => {
     <main class="board-main">
       <header class="board-head">
         <div class="board-title-wrap">
-          <h1># {{ activeChannel?.name ?? "全体連絡" }}</h1>
-          <small v-if="activeChannel?.description">{{ activeChannel.description }}</small>
+          <select
+            v-if="drawer"
+            :value="activeChannelId"
+            class="drawer-ch-select"
+            aria-label="チャンネルを選択"
+            @change="selectChannel(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="ch in channels" :key="ch.id" :value="ch.id"># {{ ch.name }}</option>
+          </select>
+          <template v-else>
+            <h1># {{ activeChannel?.name ?? "全体連絡" }}</h1>
+            <small v-if="activeChannel?.description">{{ activeChannel.description }}</small>
+          </template>
         </div>
         <div class="board-head-actions">
+          <button
+            v-if="!drawer"
+            type="button"
+            class="board-btn"
+            data-return-right-panel
+            title="端末画面へ戻り右サイドバーに表示"
+            @click="returnToRightPanel"
+          >
+            右パネルに戻す
+          </button>
           <button
             type="button"
             class="board-btn"
@@ -650,5 +678,25 @@ onBeforeUnmount(() => {
 .send-btn {
   padding: 9px 18px;
   font-size: 13px;
+}
+.drawer-ch-select {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: inherit;
+  background: var(--soda-bg, #1e1f29);
+  border: 1px solid var(--soda-menu-border, #44475a);
+  border-radius: 7px;
+  padding: 4px 8px;
+  max-width: 170px;
+}
+.board-drawer-mode .board-head {
+  padding: 8px 12px;
+}
+.board-drawer-mode .board-stream {
+  padding: 10px 12px;
+}
+.board-drawer-mode .board-composer {
+  padding: 8px 12px;
 }
 </style>
