@@ -274,6 +274,99 @@ pub(in crate::runtime) fn post_message_sync(
     })
 }
 
+pub(in crate::runtime) fn create_channel_sync(
+    state_dir: &Path,
+    name: &str,
+    workspace_id: Option<&str>,
+    description: Option<&str>,
+) -> std::result::Result<ChannelInfo, String> {
+    let name = name.trim().trim_start_matches('#').trim().to_string();
+    if name.is_empty() || name.chars().count() > MAX_NAME_LEN {
+        return Err("invalid_channel_name".into());
+    }
+    let desc = description
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(MAX_DESC_LEN)
+        .collect::<String>();
+    let ws_id = workspace_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let conn = open_db(state_dir).map_err(|e| e.to_string())?;
+    let id = Uuid::new_v4().to_string();
+    let base_slug = slugify(&name);
+    let slug = if resolve_channel(&conn, &base_slug)
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        format!("{}-{}", base_slug, &id[..6])
+    } else {
+        base_slug
+    };
+    let ts = now_ms();
+    conn.execute(
+        "INSERT INTO channels (id, slug, name, workspace_id, description, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id, slug, name, ws_id, desc, ts],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(ChannelInfo {
+        id,
+        slug,
+        name,
+        workspace_id: ws_id,
+        description: desc,
+        created_at_ms: ts,
+        message_count: 0,
+        pinned_count: 0,
+        last_message_at_ms: None,
+    })
+}
+
+pub(in crate::runtime) fn list_messages_sync(
+    state_dir: &Path,
+    channel_id_or_slug: &str,
+    limit: i64,
+) -> std::result::Result<(ChannelInfo, Vec<BoardMessage>), String> {
+    let limit = limit.clamp(1, 500);
+    let conn = open_db(state_dir).map_err(|e| e.to_string())?;
+    let channel = resolve_channel(&conn, channel_id_or_slug)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "channel_not_found".to_owned())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, channel_id, author_type, author_name, pane_id, body, pinned, created_at_ms
+             FROM (
+                 SELECT id, channel_id, author_type, author_name, pane_id, body, pinned, created_at_ms
+                 FROM messages
+                 WHERE channel_id = ?1
+                 ORDER BY created_at_ms DESC
+                 LIMIT ?2
+             )
+             ORDER BY created_at_ms ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let msgs = stmt
+        .query_map(params![channel.id, limit], |row| {
+            Ok(BoardMessage {
+                id: row.get(0)?,
+                channel_id: row.get(1)?,
+                author_type: row.get(2)?,
+                author_name: row.get(3)?,
+                pane_id: row.get(4)?,
+                body: row.get(5)?,
+                pinned: row.get::<_, i64>(6)? != 0,
+                created_at_ms: row.get(7)?,
+            })
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok((channel, msgs))
+}
+
 async fn list_channels(
     State(shared): State<Arc<Shared>>,
     peer: Option<axum::Extension<http::preview_origin::AcceptedPeer>>,

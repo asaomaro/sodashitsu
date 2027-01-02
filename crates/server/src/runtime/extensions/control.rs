@@ -127,6 +127,8 @@ impl Ports for ScreenPorts {
             features.methods.extend(
                 [
                     "board.channels",
+                    "board.create_channel",
+                    "board.messages",
                     "board.post",
                     "work_item.list",
                     "work_item.create",
@@ -318,6 +320,8 @@ impl Ports for ScreenPorts {
                 && matches!(
                     r.method(),
                     "board.channels"
+                        | "board.create_channel"
+                        | "board.messages"
                         | "board.post"
                         | "work_item.list"
                         | "work_item.create"
@@ -334,6 +338,34 @@ impl Ports for ScreenPorts {
                             let channels = crate::runtime::board::list_channels_sync(&dir)
                                 .map_err(|e| BusinessError::new("internal", &e))?;
                             Ok(json!({ "channels": channels }))
+                        }
+                        "board.create_channel" => {
+                            let name = params
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| BusinessError::new("invalid_params", "name is required"))?;
+                            let workspace_id = params.get("workspaceId").and_then(Value::as_str);
+                            let description = params.get("description").and_then(Value::as_str);
+                            let channel = crate::runtime::board::create_channel_sync(
+                                &dir,
+                                name,
+                                workspace_id,
+                                description,
+                            )
+                            .map_err(|e| BusinessError::new("invalid_params", &e))?;
+                            Ok(json!({ "channel": channel }))
+                        }
+                        "board.messages" => {
+                            let channel = params
+                                .get("channelId")
+                                .or_else(|| params.get("channel"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("general");
+                            let limit = params.get("limit").and_then(Value::as_i64).unwrap_or(100);
+                            let (ch, messages) =
+                                crate::runtime::board::list_messages_sync(&dir, channel, limit)
+                                    .map_err(|e| BusinessError::new("invalid_params", &e))?;
+                            Ok(json!({ "channel": ch, "messages": messages }))
                         }
                         "board.post" => {
                             let channel = params
@@ -370,8 +402,16 @@ impl Ports for ScreenPorts {
                         "work_item.list" => {
                             let status = params.get("status").and_then(Value::as_str);
                             let workspace_id = params.get("workspaceId").and_then(Value::as_str);
-                            let items = crate::runtime::work_items::list_items_sync(&dir, status, workspace_id)
-                                .map_err(|e| BusinessError::new("internal", &e))?;
+                            let target_app = params.get("targetApp").and_then(Value::as_str);
+                            let parent_id = params.get("parentId").and_then(Value::as_str);
+                            let items = crate::runtime::work_items::list_items_sync(
+                                &dir,
+                                status,
+                                workspace_id,
+                                target_app,
+                                parent_id,
+                            )
+                            .map_err(|e| BusinessError::new("internal", &e))?;
                             Ok(json!({ "items": items }))
                         }
                         "work_item.create" => {
