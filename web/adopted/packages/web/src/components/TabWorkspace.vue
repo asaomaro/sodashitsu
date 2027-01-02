@@ -27,9 +27,7 @@ const zoom = computed(() =>
 );
 const isNativeApp = computed(() => !!props.tab.nativeApp && !!props.tab.displayPaneId);
 const showSplit = computed(() => isNativeApp.value && appLayoutMode.value === "split");
-const appOnly = computed(
-  () => isNativeApp.value && appLayoutMode.value === "app" && props.tab.nativeApp?.perspective === "app",
-);
+const appOnly = computed(() => isNativeApp.value && appLayoutMode.value === "app");
 const showAppLayer = computed(
   () => props.active !== false && isNativeApp.value && (appLayoutMode.value === "app" || appLayoutMode.value === "split"),
 );

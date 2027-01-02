@@ -117,8 +117,9 @@ async function add() {
 }
 async function selectLayout(mode: AppLayoutMode) {
   setAppLayoutMode(mode);
-  if (mode === "app" && props.tab.nativeApp?.perspective !== "app") {
-    await perspective("app");
+  const want: "app" | "terminal" = mode === "app" ? "app" : "terminal";
+  if (props.tab.nativeApp && props.tab.nativeApp.perspective !== want) {
+    await perspective(want);
   }
 }
 
@@ -127,7 +128,9 @@ async function selectWorker(paneId: string | null) {
   if (appLayoutMode.value === "app") {
     setAppLayoutMode("split");
   }
-  if (paneId && workers.value.some((p) => p.id === paneId)) {
+  if (props.tab.nativeApp && props.tab.nativeApp.perspective !== "terminal") {
+    await perspective("terminal", paneId ?? undefined);
+  } else if (paneId && workers.value.some((p) => p.id === paneId)) {
     view.focusPane(paneId);
     void conn?.request("pane.focus", { paneId }).catch(() => undefined);
   }
