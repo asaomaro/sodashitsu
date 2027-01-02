@@ -1065,7 +1065,11 @@ function onNativeCancel(ev: Event): void {
          背景のタップの余地も無いので、閉じる手段を画面に出す（review ラウンド1 の指摘。先例は HelpDialog の［閉じる］）。 -->
     <div class="settings-header">
       <h2 id="settings-title" class="settings-title">設定</h2>
-      <button data-assistant-action type="button" class="settings-close" @click="cancel">閉じる</button>
+      <div class="settings-header-actions">
+        <button data-assistant-action type="button" class="settings-close" @click="cancel(); actions?.run({ type: 'help' })">キー一覧</button>
+        <button data-assistant-action type="button" class="settings-close" @click="cancel(); actions?.run({ type: 'detach' })">切り離し</button>
+        <button data-assistant-action type="button" class="settings-close" @click="cancel">閉じる</button>
+      </div>
     </div>
     <!-- 左の列（幅 768px 以上だけ）。**入れ物は grid のセルいっぱいに伸ばす**——`@click.self` は `<dialog>` 自身が押されたときだけ閉じるので、
          メニューを直に grid の子にしてセルより短くすると、その下の空きを押して閉じてしまう。項目は右の節の見出しから作る（20261004-settings-side-menu の design）。 -->
@@ -1369,30 +1373,6 @@ function onNativeCancel(ev: Event): void {
             </button>
           </li>
           <li class="settings-row">
-            <button
-              type="button"
-              role="switch"
-              class="settings-switch"
-              :aria-checked="settings.workViewButtonVisible"
-              @click="settings.setWorkViewButtonVisible(!settings.workViewButtonVisible)"
-            >
-              <span class="settings-mark">{{ settings.workViewButtonVisible ? "入" : "切" }}</span
-              ><span>タブバーに「＋作業ビュー」ボタンを表示する</span>
-            </button>
-          </li>
-          <li class="settings-row">
-            <button
-              type="button"
-              role="switch"
-              class="settings-switch"
-              :aria-checked="settings.connectionViewButtonVisible"
-              @click="settings.setConnectionViewButtonVisible(!settings.connectionViewButtonVisible)"
-            >
-              <span class="settings-mark">{{ settings.connectionViewButtonVisible ? "入" : "切" }}</span
-              ><span>タブバーに「＋接続ビュー」ボタンを表示する</span>
-            </button>
-          </li>
-          <li class="settings-row">
             <fieldset class="settings-fieldset">
               <legend class="settings-legend">pane の枠・隙間の太さ</legend>
               <label v-for="c in paneFrameChoices" :key="c.value" class="settings-radio">
@@ -1402,21 +1382,6 @@ function onNativeCancel(ev: Event): void {
                   :value="c.value"
                   :checked="settings.paneFrameThickness === c.value"
                   @change="choosePaneFrameThickness(c.value)"
-                />
-                <span>{{ c.label }}</span>
-              </label>
-            </fieldset>
-          </li>
-          <li class="settings-row">
-            <fieldset class="settings-fieldset">
-              <legend class="settings-legend">画面の様式</legend>
-              <label v-for="c in uiStyleChoices" :key="c.value" class="settings-radio">
-                <input
-                  type="radio"
-                  name="settings-ui-style"
-                  :value="c.value"
-                  :checked="settings.uiStyle === c.value"
-                  @change="chooseUiStyle(c.value)"
                 />
                 <span>{{ c.label }}</span>
               </label>
@@ -2055,6 +2020,12 @@ function onNativeCancel(ev: Event): void {
   padding: 0.85em 1.25em;
   background: color-mix(in srgb, var(--soda-menu-bg, #282a36) 85%, var(--soda-bg, #1e1f29));
   border-bottom: 1px solid var(--soda-menu-border, #44475a);
+}
+.settings-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 .settings-close {
   flex: none;

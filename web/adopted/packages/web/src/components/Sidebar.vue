@@ -302,9 +302,17 @@ const paneDropBlockedIds = computed(() => paneDropScope.value.blocked);
 const paneDropAllowedIds = computed(() => paneDropScope.value.allowed);
 
 const pjBandManual = ref<Record<string, boolean>>({});
+watch(
+  () => view.workspaceId,
+  (wsId) => {
+    if (wsId && !(wsId in pjBandManual.value)) {
+      pjBandManual.value = { ...pjBandManual.value, [wsId]: true };
+    }
+  },
+  { immediate: true },
+);
 function isPjExpanded(wsId: string): boolean {
-  if (wsId in pjBandManual.value) return pjBandManual.value[wsId] === true;
-  return view.workspaceId === wsId;
+  return pjBandManual.value[wsId] === true;
 }
 function togglePjExpanded(wsId: string): void {
   pjBandManual.value = { ...pjBandManual.value, [wsId]: !isPjExpanded(wsId) };
@@ -1010,11 +1018,11 @@ watchDragInterrupt(view, () => {
     <header v-if="!view.sidebarCollapsed" class="pj-explorer-head">
       <span class="pj-explorer-title">プロジェクト</span>
       <div class="pj-explorer-actions">
-        <button data-assistant-feature type="button" class="pj-head-icon soda-button-plain" data-sidebar-act="new" aria-label="新規" title="新規 PJ を追加" aria-haspopup="menu" :aria-expanded="newMenuOpen ? 'true' : 'false'" @click="onOpenNewMenu" @keydown="onButtonKeydown">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <button data-assistant-feature type="button" class="pj-head-icon soda-button-plain" data-sidebar-act="goto" aria-label="移動" title="移動（PJ・タブ・ペインを検索して移動）" @click="actions?.run({ type: 'goto' })" @keydown="onButtonKeydown">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.3 10.3 3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
-        <button data-assistant-feature type="button" class="pj-head-icon soda-button-plain" data-sidebar-act="menu" aria-label="メニュー" title="メニュー" aria-haspopup="menu" :aria-expanded="globalMenuOpen ? 'true' : 'false'" @click="onOpenGlobalMenu" @keydown="onButtonKeydown">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.1" fill="currentColor"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor"/></svg>
+        <button data-assistant-feature type="button" class="pj-head-icon soda-button-plain" data-sidebar-act="new" aria-label="新規 PJ" title="新規 PJ を追加" @click="actions?.run({ type: 'newWorkspace' })" @keydown="onButtonKeydown">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
       </div>
     </header>
@@ -1870,6 +1878,7 @@ watchDragInterrupt(view, () => {
 .pj-cards-container {
   background: transparent !important;
   border: 0 !important;
+  border-radius: 0 !important;
   padding: 0 !important;
 }
 .pj-cards-body {
@@ -1901,7 +1910,9 @@ watchDragInterrupt(view, () => {
   background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 5%, transparent);
 }
 .pj-card-current > .sidebar-row {
-  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 4%, transparent);
+  background: color-mix(in srgb, var(--soda-fg, #f8f8f2) 5%, transparent);
+  background-image: none;
+  box-shadow: none;
   color: var(--soda-fg, #f8f8f2);
 }
 .pj-band-toggle {

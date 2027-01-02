@@ -22,8 +22,8 @@ export function resolveTabBarAlways(pref: boolean | null, isModern: boolean, mob
 export function useUiStyle() {
   const settings = useSettingsStore();
   const mobile = isMobileViewport();
-  const isModern = computed(() => settings.uiStyle === "modern");
-  const modernLayout = computed(() => isModern.value && !mobile.value);
-  const tabBarAlways = computed(() => resolveTabBarAlways(settings.tabBarAlways, isModern.value, mobile.value));
+  const isModern = computed(() => true);
+  const modernLayout = computed(() => !mobile.value);
+  const tabBarAlways = computed(() => resolveTabBarAlways(settings.tabBarAlways, true, mobile.value));
   return { isModern, modernLayout, tabBarAlways };
 }
