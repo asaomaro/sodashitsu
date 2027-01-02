@@ -5915,9 +5915,179 @@ pub(super) fn routes() -> Router<Arc<Shared>> {
             post(edit_pane_scrollback),
         )
         .route(
+            "/api/v1/panes/{id}/dropped-folder",
+            post(upload_dropped_folder_file)
+                .layer(DefaultBodyLimit::max(MAX_DROPPED_FOLDER_FILE_BYTES)),
+        )
+        .route(
             "/api/v1/hooks/pane-session",
             post(post_pane_session_hook).layer(DefaultBodyLimit::max(4096)),
         )
+}
+
+const MAX_DROPPED_FOLDER_FILE_BYTES: usize = 50 * 1024 * 1024;
+const MAX_DROPPED_FOLDER_DEPTH: usize = 16;
+
+fn decode_base64url(raw: &str) -> Option<Vec<u8>> {
+    let mut s = raw.replace('-', "+").replace('_', "/");
+    while !s.len().is_multiple_of(4) {
+        s.push('=');
+    }
+    let table = |c: u8| -> Option<u8> {
+        match c {
+            b'A'..=b'Z' => Some(c - b'A'),
+            b'a'..=b'z' => Some(c - b'a' + 26),
+            b'0'..=b'9' => Some(c - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    for chunk in bytes.chunks_exact(4) {
+        let a = table(chunk[0])?;
+        let b = table(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = table(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = table(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Some(out)
+}
+
+async fn upload_dropped_folder_file(
+    State(shared): State<Arc<Shared>>,
+    AxumPath(pane_raw): AxumPath<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    if !authorize(&shared, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if Uuid::parse_str(pane_raw.trim()).is_err() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if body.len() > MAX_DROPPED_FOLDER_FILE_BYTES {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({ "error": { "code": "dropped_file_limit" } })),
+        )
+            .into_response();
+    }
+    let drop_id = headers
+        .get("x-soda-drop-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| Uuid::parse_str(s.trim()).ok());
+    let Some(drop_id) = drop_id else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": "dropped_file_invalid" } })),
+        )
+            .into_response();
+    };
+    let rel_raw = headers
+        .get("x-soda-rel-path")
+        .and_then(|v| v.to_str().ok())
+        .and_then(decode_base64url)
+        .and_then(|b| String::from_utf8(b).ok());
+    let Some(rel_raw) = rel_raw else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": "dropped_file_invalid" } })),
+        )
+            .into_response();
+    };
+    let is_empty_dir = rel_raw.ends_with('/');
+    let trimmed = rel_raw.trim_end_matches('/');
+    if trimmed.is_empty()
+        || trimmed.len() > 1024
+        || trimmed.starts_with('/')
+        || trimmed.contains('\\')
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": "dropped_file_invalid" } })),
+        )
+            .into_response();
+    }
+    let parts: Vec<&str> = trimmed.split('/').collect();
+    if parts.is_empty()
+        || parts.len() > MAX_DROPPED_FOLDER_DEPTH
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || *p == "." || *p == ".." || p.len() > 200)
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "code": "dropped_file_invalid" } })),
+        )
+            .into_response();
+    }
+    let batch_dir = shared
+        .files
+        .directory()
+        .join("dropped-files")
+        .join(format!("soda-drop-{drop_id}"));
+    if fs::create_dir_all(&batch_dir).is_err() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": { "code": "dropped_file_storage" } })),
+        )
+            .into_response();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&batch_dir, fs::Permissions::from_mode(0o700));
+    }
+    let mut target = batch_dir.clone();
+    for seg in &parts {
+        target.push(seg);
+    }
+    if is_empty_dir {
+        if fs::create_dir_all(&target).is_err() {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": { "code": "dropped_file_storage" } })),
+            )
+                .into_response();
+        }
+    } else {
+        if let Some(parent) = target.parent()
+            && fs::create_dir_all(parent).is_err()
+        {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": { "code": "dropped_file_storage" } })),
+            )
+                .into_response();
+        }
+        if fs::write(&target, &body).is_err() {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": { "code": "dropped_file_storage" } })),
+            )
+                .into_response();
+        }
+    }
+    let folder_path = batch_dir.join(parts[0]);
+    (
+        StatusCode::CREATED,
+        Json(json!({
+            "folderPath": folder_path.to_string_lossy(),
+            "filePath": target.to_string_lossy(),
+        })),
+    )
+        .into_response()
 }
 
 #[cfg(test)]

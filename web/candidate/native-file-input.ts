@@ -98,6 +98,78 @@ export class NativeImageInput {
   resetForMachineSwitch():void { this.generation++;for(const scope of this.scopes)scope.abort();this.scopes.clear(); }
 }
 
+const MAX_FOLDER_FILES = 500;
+const MAX_FOLDER_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_FOLDER_TOTAL_BYTES = 256 * 1024 * 1024;
+
+function encodeRelPathBase64Url(relPath: string): string {
+  const bytes = new TextEncoder().encode(relPath);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+  return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+function quoteShellPath(p: string): string {
+  if (/^[A-Za-z]:\\/.test(p)) return `'${p.replaceAll("'", "''")}'`;
+  return `'${p.replaceAll("'", "'\\''")}'`;
+}
+
+function readAllDirEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
+  return new Promise((resolve, reject) => {
+    const out: FileSystemEntry[] = [];
+    const step = () => {
+      reader.readEntries((batch) => {
+        if (!batch.length) { resolve(out); return; }
+        out.push(...batch);
+        step();
+      }, reject);
+    };
+    step();
+  });
+}
+
+function readFileEntry(entry: FileSystemFileEntry): Promise<File> {
+  return new Promise((resolve, reject) => entry.file(resolve, reject));
+}
+
+async function collectDroppedEntries(
+  entries: FileSystemEntry[],
+): Promise<{ items: { relPath: string; file: File | null }[]; rootNames: string[]; totalBytes: number }> {
+  const items: { relPath: string; file: File | null }[] = [];
+  const rootNames: string[] = [];
+  let totalBytes = 0;
+
+  async function walk(entry: FileSystemEntry, prefix: string): Promise<void> {
+    const name = entry.name.replaceAll('/', '_').replaceAll('\\', '_');
+    const relPath = prefix ? `${prefix}/${name}` : name;
+    if (entry.isDirectory) {
+      const dir = entry as FileSystemDirectoryEntry;
+      const children = await readAllDirEntries(dir.createReader());
+      if (!children.length) {
+        items.push({ relPath: `${relPath}/`, file: null });
+      } else {
+        for (const child of children) {
+          if (items.length >= MAX_FOLDER_FILES) throw new Error('dropped_folder_too_many');
+          await walk(child, relPath);
+        }
+      }
+    } else if (entry.isFile) {
+      const file = await readFileEntry(entry as FileSystemFileEntry);
+      if (file.size > MAX_FOLDER_FILE_BYTES) throw new Error('dropped_file_limit');
+      totalBytes += file.size;
+      if (totalBytes > MAX_FOLDER_TOTAL_BYTES) throw new Error('dropped_file_limit');
+      items.push({ relPath, file });
+    }
+  }
+
+  for (const entry of entries) {
+    const rootName = entry.name.replaceAll('/', '_').replaceAll('\\', '_');
+    if (rootName && !rootNames.includes(rootName)) rootNames.push(rootName);
+    await walk(entry, '');
+  }
+  return { items, rootNames, totalBytes };
+}
+
 /** Keeps source drag interaction; transfer ownership and ordering remain in Client. */
 export class NativeFileInput {
   private scopes=new Set<AbortController>();
@@ -116,6 +188,23 @@ export class NativeFileInput {
   dropTransfer(pane:string,transfer:DataTransfer):void {
     const file=Array.from(transfer.types).includes('Files')||hasFileUri(transfer);
     if(!file){const text=transfer.getData('text/plain');if(text)this.text(pane,text);return;}
+    // Synchronously capture FileSystemEntry handles before DataTransfer clears.
+    const rawItems = Array.from(transfer.items ?? []).filter(item => item.kind === 'file');
+    const entries: FileSystemEntry[] = [];
+    let hasDirectory = false;
+    for (const item of rawItems) {
+      try {
+        const entry = item.webkitGetAsEntry?.();
+        if (entry) {
+          entries.push(entry);
+          if (entry.isDirectory) hasDirectory = true;
+        }
+      } catch { /* ignore */ }
+    }
+    if (hasDirectory && entries.length > 0) {
+      void this.dropFolderEntries(pane, entries);
+      return;
+    }
     const result=readTerminalDrop(transfer);
     if('code' in result){this.toast(droppedFileMessage(result.code)??'ファイルを受け付けられませんでした。');return;}
     const registry=this.registry(),entry=registry.get(pane),status=this.client.statuses.get(pane),run=status?.status==='running'?status.run_id:null;
@@ -144,6 +233,64 @@ export class NativeFileInput {
     this.waiters.add(check);scope.signal.addEventListener('abort',stop,{once:true});
     timer=setTimeout(()=>{stop();this.scopes.delete(scope);scope.abort();this.toast('入力先の端末を確認できませんでした。');},20000);
     this.refresh();check();
+  }
+  private async dropFolderEntries(pane: string, entries: FileSystemEntry[]): Promise<void> {
+    const registry = this.registry(), entry = registry.get(pane);
+    const status = this.client.statuses.get(pane), run = status?.status === 'running' ? status.run_id : null;
+    if (!entry || !run || !registry.isVisible(pane) || !this.allowed(pane) || this.gate.blocksTransfer(pane)) return;
+    try {
+      const collected = await collectDroppedEntries(entries);
+      if (!collected.items.length) {
+        this.toast('フォルダ内にアップロード可能なファイルが見つかりませんでした。');
+        return;
+      }
+      const dropId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now().toString(16)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
+      this.toast(`フォルダをアップロード中... (0/${collected.items.length})`);
+      const rootPaths = new Map<string, string>();
+      let uploaded = 0;
+      for (const item of collected.items) {
+        const res = await fetch(`/api/v1/panes/${encodeURIComponent(pane)}/dropped-folder`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'x-soda-drop-id': dropId,
+            'x-soda-rel-path': encodeRelPathBase64Url(item.relPath),
+          },
+          body: item.file ?? new Uint8Array(0),
+        });
+        if (!res.ok) {
+          if (res.status === 413) throw new Error('dropped_file_limit');
+          throw new Error(`upload_failed_${res.status}`);
+        }
+        const json = await res.json() as { folderPath?: string; filePath?: string };
+        const topName = item.relPath.split('/')[0] ?? '';
+        if (topName && !rootPaths.has(topName)) {
+          const isTopDir = entries.some(e => e.isDirectory && e.name.replaceAll('/', '_').replaceAll('\\', '_') === topName);
+          const p = isTopDir ? json.folderPath : json.filePath;
+          if (p) rootPaths.set(topName, p);
+        }
+        uploaded++;
+      }
+      const paths = collected.rootNames
+        .map(n => rootPaths.get(n))
+        .filter((p): p is string => !!p);
+      if (paths.length) {
+        const pasted = paths.map(quoteShellPath).join(' ') + ' ';
+        this.text(pane, pasted);
+        this.toast(`フォルダをアップロードしました（${uploaded}件）`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg === 'dropped_folder_too_many') {
+        this.toast(`フォルダ内のファイル数が上限（${MAX_FOLDER_FILES}件）を超えています。`);
+      } else if (msg === 'dropped_file_limit') {
+        this.toast('ファイルサイズが上限を超えています（1ファイル50MB・合計256MBまで）。');
+      } else {
+        this.toast('フォルダのアップロードに失敗しました。');
+      }
+    }
   }
   private text(pane:string,text:string):void {
     const registry=this.registry(),entry=registry.get(pane),status=this.client.statuses.get(pane),run=status?.status==='running'?status.run_id:null;

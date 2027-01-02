@@ -149,7 +149,11 @@ fn terminal_file_body_limit(request: &Request) -> Option<usize> {
     terminal_files::body_limit(request)
 }
 fn streamed_pane_upload(request: &Request) -> bool {
-    clipboard_image::direct_body(request) || dropped_file::direct_body(request)
+    clipboard_image::direct_body(request)
+        || dropped_file::direct_body(request)
+        || (request.method() == axum::http::Method::POST
+            && request.uri().path().starts_with("/api/v1/panes/")
+            && request.uri().path().ends_with("/dropped-folder"))
 }
 
 fn reminder_namespace(request: &Request) -> bool {
